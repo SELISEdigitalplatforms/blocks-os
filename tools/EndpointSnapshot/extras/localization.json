@@ -1,0 +1,23 @@
+[
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "health/live",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-localization/server/Api/Program.cs"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "health/ready",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-localization/server/Api/Program.cs"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "ping",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-localization/server/Api/Program.cs"
+  }
+]

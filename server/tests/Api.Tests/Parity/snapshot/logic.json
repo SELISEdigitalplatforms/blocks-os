@@ -1,0 +1,1073 @@
+[
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Actions/GetForFunction",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ActionsController.cs (ActionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Actions/GetForWorkflow",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ActionsController.cs (ActionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Certificate/UploadCertificate",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/CertificateController.cs (CertificateController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Deployment/AccessToken",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/DeploymentController.cs (DeploymentController)"
+  },
+  {
+    "area": "logic",
+    "method": "DELETE",
+    "template": "api/Deployment/DeleteAuthorization",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/DeploymentController.cs (DeploymentController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Deployment/GetBranches",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/DeploymentController.cs (DeploymentController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Deployment/GetRepos",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/DeploymentController.cs (DeploymentController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Deployment/GetReposList",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/DeploymentController.cs (DeploymentController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Deployment/GetUser",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/DeploymentController.cs (DeploymentController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Deployment/GithubBranchExists",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/DeploymentController.cs (DeploymentController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Deployment/IsAuthorized",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/DeploymentController.cs (DeploymentController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Deployment/RemoveAuthorization",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/DeploymentController.cs (DeploymentController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Deployment/UpdateRepoDomain",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/DeploymentController.cs (DeploymentController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/fn/runs/{runId}",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/fn/runs/{runId}/result",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "DELETE",
+    "template": "api/fn/{functionId}/{**path}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/fn/{functionId}/{**path}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "PATCH",
+    "template": "api/fn/{functionId}/{**path}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/fn/{functionId}/{**path}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "PUT",
+    "template": "api/fn/{functionId}/{**path}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Functions/CancelRun",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Functions/Create",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "DELETE",
+    "template": "api/Functions/Delete",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Functions/Deploy",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Functions/Export",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Functions/Get",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Functions/GetAll",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Functions/GetAuditLog",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Functions/GetBuild",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Functions/GetEventSettings",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Functions/GetLimits",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Functions/GetPendingDeploy",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Functions/GetQueueStatus",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Functions/GetRun",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Functions/GetRunLogs",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Functions/GetRuns",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Functions/GetVersions",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Functions/GetVersionSource",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Functions/Import",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Functions/ImportPreview",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Functions/ReplayRun",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Functions/Save",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Functions/SaveEventSettings",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Functions/StreamRun",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Functions/Test",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Functions/Update",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/FunctionsController.cs (FunctionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "DELETE",
+    "template": "api/Health/DeleteHealth",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/HealthController.cs (HealthController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Health/Ping/{itemId}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/HealthController.cs (HealthController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Health/SaveHealth",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/HealthController.cs (HealthController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Health/UpdateHealth",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/HealthController.cs (HealthController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Language/Gets",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/LanguageController.cs (LanguageController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Mail/GetMailBoxMail",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Mail/GetMailBoxMails",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Mail/Gets",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Mail/Send",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Mail/SendToAny",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Monitor/GetIncidentList",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Monitor/GetMonitorById",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Monitor/GetMonitorDetails",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Monitor/GetMonitorDownTime",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Monitor/GetMonitorList",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Monitor/GetMonitorListByRepoId",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Monitor/GetMonitorResponseTime",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Monitor/IsExternalServiceConfigured",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Notification/Get",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/NotificationController.cs (NotificationController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Notification/Gets",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/NotificationController.cs (NotificationController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/notificationHub",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Program.cs: app.MapHub\u003CNotificationHub\u003E(\u0022/api/notificationHub\u0022); Genesis NotificationHub is [Authorize]"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/notificationHub/negotiate",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Program.cs: app.MapHub\u003CNotificationHub\u003E(\u0022/api/notificationHub\u0022); Genesis NotificationHub is [Authorize]"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Notifier/devices",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/NotifierDevicesController.cs (NotifierDevicesController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Notifier/devices/all",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/NotifierDeviceAdminController.cs (NotifierDeviceAdminController)"
+  },
+  {
+    "area": "logic",
+    "method": "DELETE",
+    "template": "api/Notifier/devices/all/{id}",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/NotifierDeviceAdminController.cs (NotifierDeviceAdminController)"
+  },
+  {
+    "area": "logic",
+    "method": "DELETE",
+    "template": "api/Notifier/devices/{token}",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/NotifierDevicesController.cs (NotifierDevicesController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Notifier/GetNotifications",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/Notifier.cs (NotifierController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Notifier/GetUnreadNotificationsBySubscriptionFilter",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/Notifier.cs (NotifierController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Notifier/MarkAllNotificationAsRead",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/Notifier.cs (NotifierController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Notifier/MarkNotificationAsRead",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/Notifier.cs (NotifierController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Notifier/Notify",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/Notifier.cs (NotifierSendController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Notifier/push-status",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/NotifierPushStatusController.cs (NotifierPushStatusController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Notifier/push-test",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/NotifierPushTestController.cs (NotifierPushTestController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Notifier/push-test/notification",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/NotifierPushTestController.cs (NotifierPushTestController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Notifier/push-web-config",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/NotifierPushWebConfigController.cs (NotifierPushWebConfigController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Notifier/SendSecretNotification",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/Notifier.cs (NotifierSendController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/People/Gets",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/PeopleController.cs (PeopleController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Project/Get",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Project/Gets",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Proxies",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Proxies",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Proxies/import/apply",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Proxies/import/preview",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Proxies/openapi/preview",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Proxies/test",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "DELETE",
+    "template": "api/Proxies/{proxyId}",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Proxies/{proxyId}",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "PATCH",
+    "template": "api/Proxies/{proxyId}",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "PUT",
+    "template": "api/Proxies/{proxyId}",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Proxies/{proxyId}/executions",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Proxies/{proxyId}/executions/{executionId}",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Proxies/{proxyId}/export",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Proxies/{proxyId}/overview",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Proxies/{proxyId}/versions",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Proxies/{proxyId}/versions/{versionId}/revert",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "DELETE",
+    "template": "api/proxy/gateway/{slug}/{**path}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/proxy/gateway/{slug}/{**path}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "PATCH",
+    "template": "api/proxy/gateway/{slug}/{**path}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/proxy/gateway/{slug}/{**path}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "PUT",
+    "template": "api/proxy/gateway/{slug}/{**path}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/ProxiesController.cs (ProxiesController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Scheduler/CreateSchedule",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/SchedulerController.cs (SchedulerController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Scheduler/DeleteSchedule",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/SchedulerController.cs (SchedulerController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Scheduler/GetScheduleExecution",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ScheduleExecutionsController.cs (ScheduleExecutionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Scheduler/GetScheduleExecutions",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ScheduleExecutionsController.cs (ScheduleExecutionsController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Scheduler/GetSchedules",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/SchedulerController.cs (SchedulerController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Scheduler/PreviewScheduleRuns",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/SchedulerController.cs (SchedulerController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Scheduler/UpdateSchedule",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/SchedulerController.cs (SchedulerController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Secret/GetAll",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/SecretController.cs (SecretController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Service/GetAll",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/ServiceController.cs (ServiceController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Storage/CompleteUpload",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/StorageController.cs (StorageController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Storage/DeleteFile",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/StorageController.cs (StorageController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Storage/GetFile",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/StorageController.cs (StorageController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Storage/GetFiles",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/StorageController.cs (StorageController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Storage/GetPreSignedUrlForUpload",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/StorageController.cs (StorageController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Template/Gets",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/Template.cs (TemplateController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/Create",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/CreateVersion",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "DELETE",
+    "template": "api/Workflow/Delete",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/Duplicate",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Workflow/Get",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/GetAll",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Workflow/GetExecution",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Workflow/GetExecutionLogs",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Workflow/GetExecutions",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/GetVersions",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/GetWorkflowByVersion",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/Import",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/Workflow/LastSuccessfullExecution",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/PublishNewVersion",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/PublishVersion",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/Restore",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/ResumeExecution",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/StepExecute",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/TriggerListener",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/Unpublish",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "PUT",
+    "template": "api/Workflow/Update",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "PUT",
+    "template": "api/Workflow/UpdateSettings",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/UpdateVersion",
+    "anonymous": false,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/webhook-test/{tenantId}/{workflowId}/{webhookId}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/webhook-test/{workflowId}/{webhookId}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/Webhook/{tenantId}/{workflowId}/{webhookId}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/Webhook/{workflowId}/{webhookId}",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "csp-report",
+    "anonymous": true,
+    "source": "blocks-logic/server/Api/Program.cs: CspReportEndpoint middleware (Api/Security/CspReportEndpoint.cs), runs before authentication"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "health/live",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-logic/server/Api/Program.cs"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "health/ready",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-logic/server/Api/Program.cs"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "ping",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-logic/server/Api/Program.cs"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "SesEvents/Receive",
+    "anonymous": true,
+    "source": "blocks-logic/server/MailBoxSyncService/Controllers/SesEventsController.cs (SesEventsController)"
+  }
+]
