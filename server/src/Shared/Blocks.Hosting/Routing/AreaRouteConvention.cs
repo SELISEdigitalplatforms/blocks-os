@@ -53,8 +53,9 @@ public sealed class AreaRouteConvention : IApplicationModelConvention
 
     /// <summary>
     /// The area of a controller namespace: the segment after <c>Api.Controllers</c>, lower case; <c>null</c>
-    /// when the namespace is not under <c>Api.Controllers.&lt;segment&gt;</c>. A segment that is not an area
-    /// fails, so a misplaced controller cannot silently end up outside <c>/api/&lt;area&gt;</c>.
+    /// when the namespace does not contain <c>Api.Controllers</c>. A segment that is not an area, or no segment
+    /// (a controller directly in <c>...Api.Controllers</c>), fails, so a misplaced controller cannot silently end up
+    /// outside <c>/api/&lt;area&gt;</c> (where the legacy os rewrite would make it unreachable).
     /// </summary>
     public static string? AreaFromNamespace(string? controllerNamespace)
     {
@@ -64,10 +65,17 @@ public sealed class AreaRouteConvention : IApplicationModelConvention
         }
 
         var segments = controllerNamespace.Split('.');
-        for (var i = 0; i + 2 < segments.Length; i++)
+        for (var i = 0; i + 1 < segments.Length; i++)
         {
             if (segments[i] == "Api" && segments[i + 1] == "Controllers")
             {
+                if (i + 2 == segments.Length)
+                {
+                    throw new InvalidOperationException(
+                        $"Controller namespace '{controllerNamespace}' names no area; put the controller in "
+                        + $"'{controllerNamespace}.<Area>', one of: {string.Join(", ", Areas.All)}.");
+                }
+
                 var segment = segments[i + 2];
                 if (!Areas.All.Contains(segment))
                 {

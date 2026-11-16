@@ -109,6 +109,27 @@ public class AreaRouteConventionTests
         act.Should().Throw<InvalidOperationException>().WithMessage("*Bogus*");
     }
 
+    [Theory]
+    [InlineData("Api.Controllers")]
+    [InlineData("BlocksOs.Api.Controllers")]
+    public void Controller_directly_in_Api_Controllers_fails_fast(string controllerNamespace)
+    {
+        var act = () => AreaRouteConvention.AreaFromNamespace(controllerNamespace);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*'{controllerNamespace}' names no area*");
+    }
+
+    [Fact]
+    public void Controller_directly_in_Api_Controllers_fails_the_convention()
+    {
+        var model = new ApplicationModel();
+        model.Controllers.Add(new ControllerModel(typeof(Api.Controllers.NoAreaController).GetTypeInfo(), []));
+
+        var act = () => new AreaRouteConvention().Apply(model);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*names no area*");
+    }
+
     [Fact]
     public void Convention_is_inserted_ahead_of_genesis()
     {

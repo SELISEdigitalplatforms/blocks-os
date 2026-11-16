@@ -16,12 +16,28 @@ public static class AreaFormLimits
 {
     /// <summary>
     /// On <c>/api/&lt;area&gt;/**</c>, gives the request a form feature with the area's limits before anything reads
-    /// the form, so Genesis's early read (tenant resolution, before authentication) obeys them. Call it after
-    /// <c>UseRouting</c> and before authentication (Genesis's <c>beforeAuthentication</c> hook): an endpoint's own
-    /// <see cref="RequestFormLimitsAttribute"/> (e.g. data's 101 MB upload) is used instead of the area limits.
-    /// Nothing is read here: an over-limit form fails where it failed on the old hosts (Genesis swallows its own
-    /// read failure; MVC's form value provider turns it into a model error, so an <c>[ApiController]</c> action
-    /// answers 400 ValidationProblemDetails before it runs).
+    /// the form; an endpoint's own <see cref="RequestFormLimitsAttribute"/> (e.g. data's 101 MB upload) is used
+    /// instead of the area limits. Nothing is read here: an over-limit form fails where it failed on the old hosts
+    /// (Genesis swallows its own read failure; MVC's form value provider turns it into a model error, so an
+    /// <c>[ApiController]</c> action answers 400 ValidationProblemDetails before it runs).
+    /// <para>
+    /// <b>Where to call it (Api <c>Program.cs</c>):</b> after an explicit <c>app.UseRouting()</c> (it needs the
+    /// endpoint for its metadata) and before <c>ApplicationConfigurations.ConfigureMiddleware(app)</c>:
+    /// <code>
+    /// app.UseRouting();
+    /// app.UseAreaFormLimits(Areas.Os, 15 * 1024 * 1024, null); // ... one per area
+    /// ApplicationConfigurations.ConfigureMiddleware(app);
+    /// </code>
+    /// Not in Genesis's <c>beforeAuthentication</c> hook: Genesis's <c>ConfigureApiBranchMiddleware</c> runs
+    /// <c>TenantValidationMiddleware</c> before that hook, and it reads the form (<c>TenantContextHelper</c>) for
+    /// every <c>/api</c> controller request without a tenant header or query value. Genesis's own
+    /// <c>UseRouting()</c> later skips matching because the endpoint is already set. The early routing sees the path
+    /// before Genesis's <c>UsePathBase</c>, so the Api must not set a Swagger <c>PathBase</c>.
+    /// </para>
+    /// <para>
+    /// A request whose form feature already exists when this runs means it was placed after something that reads
+    /// the form; it throws rather than silently applying the wrong limits.
+    /// </para>
     /// </summary>
     public static IApplicationBuilder UseAreaFormLimits(this IApplicationBuilder app, string area, long multipartBytes, int? valueBytes)
     {
@@ -51,11 +67,16 @@ public static class AreaFormLimits
             : areaOptions;
 
         var features = context.Features;
-        if (features.Get<IFormFeature>()?.Form is null)
+        if (features.Get<IFormFeature>() is not null)
         {
-            // The form has not been read yet, so the limits can still be set (as RequestFormLimitsFilter does).
-            features.Set<IFormFeature>(new FormFeature(context.Request, options));
+            // HttpRequest creates the feature on the first form access, so something has read (or tried to
+            // read) the form with other limits already; a new feature now would sit over a consumed body.
+            throw new InvalidOperationException(
+                "UseAreaFormLimits ran after the form was read. Call it right after app.UseRouting() and before "
+                + "ApplicationConfigurations.ConfigureMiddleware(app), ahead of Genesis's TenantValidationMiddleware.");
         }
+
+        features.Set<IFormFeature>(new FormFeature(context.Request, options));
     }
 
     private static FormOptions FromAttribute(RequestFormLimitsAttribute a) => new()
