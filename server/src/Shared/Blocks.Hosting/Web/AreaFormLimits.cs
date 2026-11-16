@@ -19,8 +19,9 @@ public static class AreaFormLimits
     /// the form, so Genesis's early read (tenant resolution, before authentication) obeys them. Call it after
     /// <c>UseRouting</c> and before authentication (Genesis's <c>beforeAuthentication</c> hook): an endpoint's own
     /// <see cref="RequestFormLimitsAttribute"/> (e.g. data's 101 MB upload) is used instead of the area limits.
-    /// A multipart body whose declared length is over the multipart limit is read here; if a part is over the
-    /// limit the answer is 413 and the action never runs.
+    /// Nothing is read here: an over-limit form fails where it failed on the old hosts (Genesis swallows its own
+    /// read failure; MVC's form value provider turns it into a model error, so an <c>[ApiController]</c> action
+    /// answers 400 ValidationProblemDetails before it runs).
     /// </summary>
     public static IApplicationBuilder UseAreaFormLimits(this IApplicationBuilder app, string area, long multipartBytes, int? valueBytes)
     {
@@ -36,10 +37,14 @@ public static class AreaFormLimits
 
         return app.UseWhen(
             context => context.Request.Path.StartsWithSegments(areaPath, StringComparison.OrdinalIgnoreCase),
-            branch => branch.Use(next => context => ApplyAsync(context, next, areaOptions)));
+            branch => branch.Use(next => context =>
+            {
+                Apply(context, areaOptions);
+                return next(context);
+            }));
     }
 
-    private static async Task ApplyAsync(HttpContext context, RequestDelegate next, FormOptions areaOptions)
+    private static void Apply(HttpContext context, FormOptions areaOptions)
     {
         var options = context.GetEndpoint()?.Metadata.GetMetadata<RequestFormLimitsAttribute>() is { } actionLimits
             ? FromAttribute(actionLimits)
@@ -51,33 +56,6 @@ public static class AreaFormLimits
             // The form has not been read yet, so the limits can still be set (as RequestFormLimitsFilter does).
             features.Set<IFormFeature>(new FormFeature(context.Request, options));
         }
-
-        if (context.Request.HasFormContentType
-            && context.Request.ContentLength is { } declared
-            && declared > options.MultipartBodyLengthLimit)
-        {
-            try
-            {
-                await context.Request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false);
-            }
-            catch (InvalidDataException)
-            {
-                // A part is over the limit (or the oversized body is malformed): refuse before the action.
-                context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-                return;
-            }
-            catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
-            {
-                context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-                return;
-            }
-            catch (IOException)
-            {
-                // Not a size failure (aborted or truncated body): left to the later readers, as before.
-            }
-        }
-
-        await next(context).ConfigureAwait(false);
     }
 
     private static FormOptions FromAttribute(RequestFormLimitsAttribute a) => new()

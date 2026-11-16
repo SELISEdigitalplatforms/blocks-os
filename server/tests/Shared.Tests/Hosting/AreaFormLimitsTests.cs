@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Net;
+using System.Text.Json;
 using Blocks.Hosting.Web;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
@@ -9,137 +11,222 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Shared.Tests.Hosting;
-
-public sealed class AreaFormLimitsTests : IAsyncLifetime
+namespace Shared.Tests.Hosting.FormLimits
 {
-    private const long Mb = 1000 * 1000;
-    private const long MiB = 1024 * 1024;
-
-    private WebApplication _app = null!;
-    private HttpClient _client = null!;
-    private readonly List<string> _reached = [];
-
-    public async Task InitializeAsync()
+    /// <summary>Records which actions ran.</summary>
+    public sealed class UploadProbe
     {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseTestServer();
-        // A global limit below every area's, so a pass proves the area limit was applied.
-        builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = 5 * MiB);
-        _app = builder.Build();
+        public ConcurrentQueue<string> Reached { get; } = new();
+    }
 
-        _app.UseRouting();
-        _app.UseAreaFormLimits("os", 15 * MiB, null);
-        _app.UseAreaFormLimits("data", 15 * MiB, null);
-        _app.UseAreaFormLimits("logic", 50 * MiB, (int)(5 * MiB));
-
-        // Genesis resolving the tenant: reads the form before authentication and ignores failures.
-        _app.Use(async (context, next) =>
+    /// <summary>
+    /// Shaped like the old hosts' form actions (os/logic <c>CertificateController.UploadCertificate</c>,
+    /// data <c>FileController.UploadFileToLocalStorage</c>): <c>[ApiController]</c>, a form-bound file.
+    /// </summary>
+    [ApiController]
+    public class UploadProbeController(UploadProbe probe) : ControllerBase
+    {
+        [HttpPost("~/api/{area}/upload")]
+        public long Upload(string area, IFormFile? file)
         {
-            if (context.Request.HasFormContentType)
-            {
-                try { await context.Request.ReadFormAsync(); } catch { /* as TenantContextHelper */ }
-            }
-            await next(context);
-        });
+            probe.Reached.Enqueue(area);
+            return file?.Length ?? 0;
+        }
 
-        _app.MapPost("/api/{area}/upload", async (HttpContext context, string area) =>
+        /// <summary>A form without files (an IFormFile parameter makes [ApiController] accept multipart only).</summary>
+        [HttpPost("~/api/{area}/form")]
+        public long Form(string area, [FromForm] string? field)
         {
-            _reached.Add(area);
-            try
-            {
-                var form = await context.Request.ReadFormAsync();
-                return Results.Ok(form.Files.Sum(f => f.Length));
-            }
-            catch (InvalidDataException ex)
-            {
-                return Results.BadRequest(ex.Message);
-            }
-        });
-        _app.MapPost("/api/data/big-upload", async (HttpContext context) =>
-            {
-                _reached.Add("data-big");
-                var form = await context.Request.ReadFormAsync();
-                return Results.Ok(form.Files.Sum(f => f.Length));
-            })
-            .WithMetadata(new RequestFormLimitsAttribute { MultipartBodyLengthLimit = 101 * MiB });
+            probe.Reached.Enqueue(area + "-form");
+            return field?.Length ?? 0;
+        }
 
-        await _app.StartAsync();
-        _client = _app.GetTestClient();
-    }
-
-    public async Task DisposeAsync() => await _app.DisposeAsync();
-
-    private Task<HttpResponseMessage> UploadAsync(string path, long bytes)
-    {
-        var content = new MultipartFormDataContent
+        [HttpPost("~/api/data/big-upload")]
+        [RequestFormLimits(MultipartBodyLengthLimit = 101 * 1024 * 1024)]
+        public long BigUpload(IFormFile? file)
         {
-            { new ByteArrayContent(new byte[bytes]), "file", "upload.bin" },
-        };
-        return _client.PostAsync(path, content);
+            probe.Reached.Enqueue("data-big");
+            return file?.Length ?? 0;
+        }
     }
+}
 
-    [Fact]
-    public async Task Over_the_area_limit_is_413_before_the_action()
+namespace Shared.Tests.Hosting
+{
+    using Shared.Tests.Hosting.FormLimits;
+
+    /// <summary>
+    /// The merged host's per-area limits must give what the area's old host gave (design §7.4: each area keeps its
+    /// old host's behaviour). The old hosts set the limit globally (<c>Configure&lt;FormOptions&gt;</c> in each
+    /// <c>Program.cs</c>: os/data/localization/monitor 15 MiB, logic 50 MiB + value 5 MiB). Over the limit, ASP.NET's
+    /// form reader throws <see cref="InvalidDataException"/>; Genesis's tenant lookup
+    /// (<c>TenantContextHelper.ResolveTenantIdAsync</c>) swallows it; MVC's <c>FormValueProviderFactory</c> hits the
+    /// same cached failure, turns it into a model-state error, and <c>[ApiController]</c>'s
+    /// <c>ModelStateInvalidFilter</c> answers 400 ValidationProblemDetails before the action runs. Genesis's
+    /// <c>GlobalExceptionHandlerMiddleware</c> is never involved (nothing is thrown past MVC), and the answer is the
+    /// same whether or not Genesis read the form first (tenant in a header: it does not).
+    /// </summary>
+    public sealed class AreaFormLimitsTests : IAsyncLifetime
     {
-        using var response = await UploadAsync("/api/os/upload", 20 * Mb);
+        private const long Mb = 1000 * 1000;
+        private const long MiB = 1024 * 1024;
 
-        response.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
-        _reached.Should().BeEmpty();
-    }
+        private WebApplication _merged = null!;
+        private WebApplication _oldOs = null!;
+        private WebApplication _oldLogic = null!;
 
-    [Fact]
-    public async Task Under_the_area_limit_is_accepted_although_the_global_limit_is_lower()
-    {
-        using var response = await UploadAsync("/api/os/upload", 10 * Mb);
+        public async Task InitializeAsync()
+        {
+            // The merged Api: no global limit of its own (a low one, so a pass proves the area limit applied).
+            _merged = await StartAsync(globalLimits: o => o.MultipartBodyLengthLimit = 5 * MiB, app =>
+            {
+                app.UseAreaFormLimits("os", 15 * MiB, null);
+                app.UseAreaFormLimits("data", 15 * MiB, null);
+                app.UseAreaFormLimits("logic", 50 * MiB, (int)(5 * MiB));
+            });
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await response.Content.ReadAsStringAsync()).Should().Be((10 * Mb).ToString(System.Globalization.CultureInfo.InvariantCulture));
-    }
+            // The old hosts, as their Program.cs configured them.
+            _oldOs = await StartAsync(globalLimits: o => o.MultipartBodyLengthLimit = 15 * 1024 * 1024, _ => { });
+            _oldLogic = await StartAsync(globalLimits: o =>
+            {
+                o.MultipartBodyLengthLimit = 50L * 1024 * 1024;
+                o.ValueLengthLimit = (int)(5L * 1024 * 1024);
+            }, _ => { });
+        }
 
-    [Fact]
-    public async Task Forty_mib_to_a_fifty_mib_area_is_accepted()
-    {
-        using var response = await UploadAsync("/api/logic/upload", 40 * MiB);
+        private static async Task<WebApplication> StartAsync(Action<FormOptions> globalLimits, Action<WebApplication> areaLimits)
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseTestServer();
+            builder.Services.Configure(globalLimits);
+            builder.Services.AddSingleton<UploadProbe>();
+            builder.Services.AddControllers().AddApplicationPart(typeof(UploadProbeController).Assembly);
+            var app = builder.Build();
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        _reached.Should().Equal("logic");
-    }
+            app.UseRouting();
+            areaLimits(app); // Genesis's beforeAuthentication hook: after routing, before the tenant lookup
 
-    [Fact]
-    public async Task Value_limit_is_applied_to_the_form_read()
-    {
-        // ASP.NET applies ValueLengthLimit to url-encoded form values.
-        var content = new FormUrlEncodedContent([new("field", new string('a', (int)(6 * MiB)))]);
+            // Genesis TenantContextHelper: header, then query, then the form (failures ignored), before authentication.
+            app.Use(async (context, next) =>
+            {
+                if (!context.Request.Headers.ContainsKey("x-blocks-key") && context.Request.HasFormContentType)
+                {
+                    try { await context.Request.ReadFormAsync(); } catch { /* as TenantContextHelper */ }
+                }
+                await next(context);
+            });
 
-        using var response = await _client.PostAsync("/api/logic/upload", content);
+            app.MapControllers();
+            await app.StartAsync();
+            return app;
+        }
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await response.Content.ReadAsStringAsync()).Should().Contain("5242880");
-    }
+        public async Task DisposeAsync()
+        {
+            await _merged.DisposeAsync();
+            await _oldOs.DisposeAsync();
+            await _oldLogic.DisposeAsync();
+        }
 
-    [Fact]
-    public async Task Paths_outside_the_area_keep_the_global_limit()
-    {
-        using var response = await UploadAsync("/api/monitor/upload", 6 * MiB);
+        private static IReadOnlyCollection<string> Reached(WebApplication app) =>
+            app.Services.GetRequiredService<UploadProbe>().Reached;
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        _reached.Should().Equal("monitor");
-    }
+        private static async Task<(HttpStatusCode Status, string? ContentType, JsonElement? Body)> PostAsync(
+            WebApplication app, string path, HttpContent content, bool tenantInHeader)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = content };
+            if (tenantInHeader) request.Headers.Add("x-blocks-key", "tenant-key");
+            using var response = await app.GetTestClient().SendAsync(request);
+            var text = await response.Content.ReadAsStringAsync();
+            JsonElement? body = text.Length > 0 && text[0] == '{' ? JsonDocument.Parse(text).RootElement.Clone() : null;
+            return (response.StatusCode, response.Content.Headers.ContentType?.MediaType, body);
+        }
 
-    [Fact]
-    public async Task Action_form_limits_take_precedence_over_the_area_limit()
-    {
-        using var response = await UploadAsync("/api/data/big-upload", 20 * Mb);
+        private static MultipartFormDataContent File(long bytes) =>
+            new() { { new ByteArrayContent(new byte[bytes]), "file", "upload.bin" } };
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-    }
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Over_the_area_limit_answers_what_the_old_host_answered(bool tenantInHeader)
+        {
+            var old = await PostAsync(_oldOs, "/api/os/upload", File(20 * Mb), tenantInHeader);
+            var merged = await PostAsync(_merged, "/api/os/upload", File(20 * Mb), tenantInHeader);
 
-    [Fact]
-    public void Unknown_area_is_refused()
-    {
-        var act = () => _app.UseAreaFormLimits("iam", 15 * MiB, null);
+            // The old os host's answer: 400 ValidationProblemDetails naming the form read failure.
+            old.Status.Should().Be(HttpStatusCode.BadRequest);
+            old.ContentType.Should().Be("application/problem+json");
+            old.Body!.Value.GetProperty("title").GetString().Should().Be("One or more validation errors occurred.");
+            old.Body!.Value.GetProperty("errors").GetProperty("").EnumerateArray().Single().GetString()
+                .Should().Be("Failed to read the request form. Multipart body length limit 15728640 exceeded.");
+            Reached(_oldOs).Should().BeEmpty();
 
-        act.Should().Throw<ArgumentException>().WithMessage("*iam*");
+            // The merged host gives exactly that, and the action never runs.
+            merged.Status.Should().Be(old.Status);
+            merged.ContentType.Should().Be(old.ContentType);
+            merged.Body!.Value.GetProperty("title").GetString().Should().Be(old.Body!.Value.GetProperty("title").GetString());
+            merged.Body!.Value.GetProperty("errors").GetRawText().Should().Be(old.Body!.Value.GetProperty("errors").GetRawText());
+            Reached(_merged).Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Under_the_area_limit_is_accepted_although_the_global_limit_is_lower()
+        {
+            var merged = await PostAsync(_merged, "/api/os/upload", File(10 * Mb), tenantInHeader: false);
+
+            merged.Status.Should().Be(HttpStatusCode.OK);
+            Reached(_merged).Should().Equal("os");
+        }
+
+        [Fact]
+        public async Task Forty_mib_to_a_fifty_mib_area_is_accepted()
+        {
+            var merged = await PostAsync(_merged, "/api/logic/upload", File(40 * MiB), tenantInHeader: false);
+
+            merged.Status.Should().Be(HttpStatusCode.OK);
+            Reached(_merged).Should().Equal("logic");
+        }
+
+        [Fact]
+        public async Task Value_limit_answers_what_the_old_logic_host_answered()
+        {
+            // ASP.NET applies ValueLengthLimit to url-encoded form values.
+            HttpContent Content() => new FormUrlEncodedContent([new("field", new string('a', (int)(6 * MiB)))]);
+
+            var old = await PostAsync(_oldLogic, "/api/logic/form", Content(), tenantInHeader: false);
+            var merged = await PostAsync(_merged, "/api/logic/form", Content(), tenantInHeader: false);
+
+            old.Status.Should().Be(HttpStatusCode.BadRequest);
+            old.Body!.Value.GetProperty("errors").GetRawText().Should().Contain("5242880");
+            merged.Status.Should().Be(old.Status);
+            merged.Body!.Value.GetProperty("errors").GetRawText().Should().Be(old.Body!.Value.GetProperty("errors").GetRawText());
+            Reached(_merged).Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Action_form_limits_take_precedence_over_the_area_limit()
+        {
+            var merged = await PostAsync(_merged, "/api/data/big-upload", File(20 * Mb), tenantInHeader: false);
+
+            merged.Status.Should().Be(HttpStatusCode.OK);
+            Reached(_merged).Should().Equal("data-big");
+        }
+
+        [Fact]
+        public async Task Paths_outside_the_area_keep_the_global_limit()
+        {
+            var merged = await PostAsync(_merged, "/api/monitor/upload", File(6 * MiB), tenantInHeader: false);
+
+            merged.Status.Should().Be(HttpStatusCode.BadRequest);
+            Reached(_merged).Should().BeEmpty();
+        }
+
+        [Fact]
+        public void Unknown_area_is_refused()
+        {
+            var act = () => _merged.UseAreaFormLimits("iam", 15 * MiB, null);
+
+            act.Should().Throw<ArgumentException>().WithMessage("*iam*");
+        }
     }
 }

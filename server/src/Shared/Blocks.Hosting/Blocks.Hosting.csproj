@@ -8,6 +8,8 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="SeliseBlocks.Genesis.OS" />
+    <!-- Transitive pin (GHSA-wr8v-9x5q-ggcm); see Directory.Packages.props. -->
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Shared.Tests" />
