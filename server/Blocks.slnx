@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/Shared/">
+    <Project Path="src/Shared/Blocks.Distributed/Blocks.Distributed.csproj" />
     <Project Path="src/Shared/Blocks.Hosting/Blocks.Hosting.csproj" />
   </Folder>
   <Folder Name="/tests/">

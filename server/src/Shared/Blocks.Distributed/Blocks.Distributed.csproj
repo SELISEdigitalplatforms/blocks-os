@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Blocks.Distributed</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Redis is reached only through Genesis ICacheClient.CacheDatabase(). -->
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+    <!-- Transitive pin (GHSA-wr8v-9x5q-ggcm); see Directory.Packages.props. -->
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Shared.Tests" />
+  </ItemGroup>
+</Project>
