@@ -16,7 +16,7 @@ method). `template` is the route as served today, no leading slash, constraints 
   `server/MailBoxSyncService/Controllers/**`, a separate host with plain `AddControllers()`, so no `api/` prefix.
 - Everything else is hand-written in `extras/<area>.json` (copied next to the tool, merged into its output): Genesis
   `/ping`, `/health/live`, `/health/ready` (all five Api hosts call `ConfigureMiddleware`), data `api/gateway` GET and POST
-  (HotChocolate `MapGraphQL`), logic `api/notificationHub` (+ `/negotiate`) and `csp-report`, monitor `health/databases`.
+  (HotChocolate `MapGraphQL`), logic `api/notificationHub` (GET, long-polling POST and DELETE, `/negotiate` POST) and `csp-report`, monitor `health/databases`, and Genesis Swagger in every area (`GET swagger`, `swagger/index.html`, `swagger/v1/swagger.json`; `UseSwagger`/`UseSwaggerUI` run before auth, so anonymous).
   SPA fallbacks (`MapFallback`) and static files are not API endpoints and are left out.
 
 ## Route rules
