@@ -2,7 +2,7 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
-  <!-- One version per package, the highest in use across the five source repos (union minus unused).
+  <!-- A single version per package, the highest in use across the five source repos (union minus unused).
        SeliseBlocks.Genesis.OS 4.6.4 and SeliseBlocks.ReleaseDriver.OS 4.0.5 are the highest.
        Pins without a direct reference (kept on purpose; see the old repos' notes):
        - SeliseBlocks.Secrets.OS: ReleaseDriver.OS ships an assembly ref to it without declaring the dependency.
