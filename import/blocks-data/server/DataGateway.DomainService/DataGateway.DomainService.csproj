@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="FluentValidation" />
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+    <PackageReference Include="KubernetesClient" />
+    <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+    <PackageReference Include="SeliseBlocks.Secrets.OS" />
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Assets\**\*.*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The unit tests cover a few internal helpers directly (e.g. introspection detection). -->
+    <InternalsVisibleTo Include="XUnitTest" />
+    <!-- The temporary GraphQL project keeps test forwarders to a few internal engine members. Removed with it. -->
+    <InternalsVisibleTo Include="DataGateway.GraphQL" />
+  </ItemGroup>
+
+</Project>

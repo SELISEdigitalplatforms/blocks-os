@@ -1,0 +1,32 @@
+﻿using Blocks.Genesis;
+using Microsoft.AspNetCore.Mvc;
+using CloudConfiguration.DomainService.Notification.RequestModel;
+using CloudConfiguration.DomainService.Notification.ResponseModel;
+using CloudConfiguration.DomainService.Mail.RequestModel;
+using Blocks.Genesis.Entities.Data;
+using Blocks.Genesis.Entities.Os;
+
+namespace CloudConfiguration.DomainService.Shared.Services
+{
+    public interface IConfigurationService
+    {
+        #region Notification
+
+        Task<BaseResponse> SaveNotificationConfigurationAsync(SaveNotificatonConfigurationRequest configuration);
+        Task<GetNotificationConfigurationsResponse> GetNotificationConfigurationsAsync(GetNotificationConfigurationsRequest request);
+        Task<NotificationConfiguration> GetNotificatoinConfigurationAsync(GetNotificationConfigurationRequest request);
+        Task<BaseResponse> DeleteNotificationConfigurationAsync(DeleteNotificatoinConfigurationRequest request);
+
+        #endregion
+
+        #region Mail
+
+        Task<BaseMutationResponse> SaveMailConfigurationAsync(MailConfiguration configuration);
+        Task<MailConfiguration> GetMailConfigurationAsync(GetMailConfigurationRequest request);
+        Task<List<MailServerConfiguration>> GetAllMailConfigurationsAsync();
+        Task<BaseMutationResponse> DeleteMailConfigurationAsync(DeleteMailConfigurationRequest request);
+        Task<BaseMutationResponse> DuplicateMailConfigurationAsync(DuplicateMailConfigurationRequest request);
+
+        #endregion
+    }
+}

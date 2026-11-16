@@ -1,0 +1,17 @@
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "",
+      "Microsoft.Hosting.Lifetime": ""
+    }
+  },
+  "SwaggerOptions": {
+    "Version": "",
+    "Title": "",
+    "Description": "",
+    "XmlCommentsFilePath": "",
+    "EndpointUrl": "",
+    "EnableBearerAuth": boolean,
+    "ServiceName": ""
+  }
+}

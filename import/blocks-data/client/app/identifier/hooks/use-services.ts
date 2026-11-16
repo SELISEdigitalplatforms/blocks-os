@@ -1,0 +1,22 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { serviceRegistryService } from "@/identifier/services/service-registry.service";
+import { IGetAllServicesPayload, IRegisterServicePayload } from "@/identifier/types/services.type";
+
+export const useRegisterService = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: ["service", "register"],
+    mutationFn: (payload: IRegisterServicePayload) => serviceRegistryService.registerService(payload),
+    onSuccess: (res) => {
+      if (res.isSuccess) queryClient.invalidateQueries({ queryKey: ["services"] });
+    },
+  });
+};
+
+export const useGetAllServices = (options: IGetAllServicesPayload) => {
+  return useQuery({
+    queryKey: ["services", options.projectKey, options.page, options.pageSize],
+    queryFn: () => serviceRegistryService.getAllServices(options),
+    enabled: !!options.projectKey,
+  });
+};

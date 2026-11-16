@@ -1,0 +1,50 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="JUnitLogger" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Moq" />
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+	<ProjectReference Include="..\Api\Api.csproj" />
+	<ProjectReference Include="..\Proxy.DomainService\Proxy.DomainService.csproj" />
+	<ProjectReference Include="..\MailBoxSyncService\MailBoxSyncService.csproj" />
+	<ProjectReference Include="..\Worker\Worker.csproj" />
+	<ProjectReference Include="..\Functions.DomainService\Functions.DomainService.csproj" />
+	<!-- The runner's protocol constants, so the ceiling-parity test can compare the two halves
+	     directly instead of against copied literals. Contracts has no package references of its
+	     own, so this pulls nothing from the sandbox tree's separate package versions. -->
+	<ProjectReference Include="..\..\sandbox\src\Blocks.FunctionRunner.Contracts\Blocks.FunctionRunner.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Resources\Validators\" />
+  </ItemGroup>
+
+  <!--
+    SeliseBlocks.MonitorDriver.OS (pulled in transitively through Api) ships
+    Alert.DomainService.dll, which declares types under the same fully-qualified
+    names as this solution's own DomainService, notably
+    DomainService.Shared.Services.IHttpHelperServices. Nothing in the tests uses the
+    vendored copies, but their presence makes the local names ambiguous and blocks
+    any test that needs to mock one. Putting the vendored assembly behind an extern
+    alias hides it unless a file asks for it by name. See issue #181.
+  -->
+  <Target Name="HideVendoredDomainServiceTypes" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <ReferencePath Condition="'%(FileName)' == 'Alert.DomainService'">
+        <Aliases>vendored</Aliases>
+      </ReferencePath>
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -1,0 +1,24 @@
+﻿using FluentValidation;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Protocols;
+using CloudConfiguration.DomainService.Shared.Services;
+using CloudConfiguration.DomainService.Notification.RequestModel;
+using CloudConfiguration.DomainService.Notification.Validators;
+using CloudConfiguration.DomainService.Mail.RequestModel;
+using CloudConfiguration.DomainService.Mail.Validators;
+
+namespace CloudConfiguration.DomainService.Shared.Utilities
+{
+    public static class ApplicationServiceCollectionExtensions
+    {
+        public static void AddCloudConfigurationServices(this IServiceCollection serviceCollection)
+        {
+            serviceCollection.AddSingleton<IConfigurationService, ConfigurationService>();
+            serviceCollection.AddSingleton<IConfigurationRepository, ConfigurationRepository>();
+
+            serviceCollection.AddSingleton<IValidator<SaveNotificatonConfigurationRequest>, NotificationConfigurationValidator>();
+            serviceCollection.AddSingleton<IValidator<MailConfiguration>, MailConfigurationValidator>();
+        }
+    }
+}

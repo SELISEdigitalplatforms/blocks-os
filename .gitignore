@@ -1,0 +1,45 @@
+# Agent / worktree scratch
+.superpowers/
+.worktrees/
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+*.csproj.lscache
+TestResults/
+test-results/
+Directory.Build.local.props
+*.nupkg
+.sonarqube/
+
+# Node
+node_modules/
+dist/
+coverage/
+.vite/
+.react-router/
+playwright-report/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Secrets and local settings (templates named *.example stay tracked)
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pfx
+*.p12
+*.pem
+*.key
+*.jks
+appsettings.*.local.json

@@ -1,0 +1,1058 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Api</name>
+    </assembly>
+    <members>
+        <member name="T:Api.Controllers.DataGateway.DataAccessController">
+            <summary>
+            Controller for managing data access permissions.
+            Provides endpoints to set data access permissions for different schemas.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.DataGateway.DataAccessController.#ctor(DataGateway.DomainService.Services.IDataAccessService,DataGateway.DomainService.Services.IAccessGrantGuard)">
+            <summary>
+            Initializes a new instance of the <see cref="T:Api.Controllers.DataGateway.DataAccessController"/> class.
+            </summary>
+            <param name="dataAccessService">The data access service.</param>
+            <param name="guard">Access grant guard: only the system caller may write access.</param>
+        </member>
+        <member name="M:Api.Controllers.DataGateway.DataAccessController.ConfigureSecurity(DataGateway.DomainService.Models.ConfigureSchemaSecurityRequest)">
+            <summary>
+            Configures the security for a specific schema.
+            </summary>
+            <param name="request"></param>
+            <returns></returns>
+        </member>
+        <member name="M:Api.Controllers.DataGateway.DataAccessController.CreateDataAccessPolicy(DataGateway.DomainService.Models.CreateDataAccessPolicyRequest)">
+            <summary>
+            Creates a data access policy for a specific schema.
+            </summary>
+            <param name="request"></param>
+            <returns></returns>
+        </member>
+        <member name="M:Api.Controllers.DataGateway.DataAccessController.UpdateDataAccessPolicy(DataGateway.DomainService.Models.UpdateDataAccessPolicyRequest)">
+            <summary>
+            Updates a data access policy for a specific item.
+            </summary>
+            <param name="request"></param>
+            <returns>Returns the result of the update operation.</returns>
+        </member>
+        <member name="M:Api.Controllers.DataGateway.DataAccessController.DeleteDataAccessPolicy(System.String)">
+            <summary>
+            Deletes a data access policy for a specific item.
+            </summary>
+            <param name="itemId"></param>
+            <returns>Returns the result of the delete operation.</returns>
+        </member>
+        <member name="M:Api.Controllers.DataGateway.DataAccessController.GetDataAccessPolicy(System.String)">
+            <summary>
+            Gets all data access policies for a specific schema.
+            </summary>
+            <param name="schemaName"></param>
+            <returns></returns>
+        </member>
+        <member name="T:Api.Controllers.DataGateway.SchemaExchangeController">
+            <summary>
+            Controller for schema import and export operations.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.DataGateway.SchemaExchangeController.#ctor(DataGateway.DomainService.Services.ISchemaExportService,DataGateway.DomainService.Services.ISchemaImportService)">
+            <summary>
+            Initializes a new instance of the <see cref="T:Api.Controllers.DataGateway.SchemaExchangeController"/> class.
+            </summary>
+            <param name="schemaExportService">The schema export service.</param>
+            <param name="schemaImportService">The schema import service.</param>
+        </member>
+        <member name="M:Api.Controllers.DataGateway.SchemaExchangeController.ExportSchemas(DataGateway.DomainService.Models.ExportSchemaRequest)">
+            <summary>
+            Initiates an async export of all schema definitions for a project.
+            Returns immediately with the fileId. The exported JSON file is delivered via notification using MessageCoRelationId.
+            </summary>
+            <param name="request">Export options: ProjectKey, MessageCoRelationId, ExportOptions (Schema | AccessPolicies | ValidationRules | All).</param>
+            <returns>Returns Acknowledged=true and the fileId that can be used to download the exported file.</returns>
+        </member>
+        <member name="M:Api.Controllers.DataGateway.SchemaExchangeController.ImportSchemas(DataGateway.DomainService.Models.ImportSchemaRequest)">
+            <summary>
+            Initiates an async import of schema definitions from a previously exported file.
+            The FileId must reference a file uploaded to blob storage via an export operation.
+            Returns immediately with acknowledgement. Import result is delivered via notification using MessageCoRelationId.
+            </summary>
+            <param name="request">Import parameters: ProjectKey, FileId of the exported schema file, MessageCoRelationId.</param>
+            <returns>Returns Acknowledged=true when the import has been queued.</returns>
+        </member>
+        <member name="T:Api.Controllers.DataGatewayController">
+            <summary>
+            The Data Gateway's REST API: one set of routes for every entity, whatever its schema (spec 2026-11-04 §2):
+            standard methods on the collection <c>/api/gateway/{entity}</c> and the record <c>/api/gateway/{entity}/{id}</c>,
+            and custom methods, <c>POST /api/gateway/{entity}:{verb}</c>, for the operations that need a body and are not a
+            create or an update of one record. <c>{entity}</c> must pass the <see cref="T:Api.Controllers.SchemaNameRouteConstraint"/>, so a
+            segment with a ':' never reaches a standard method and a name no schema can have is a routing 404.
+            The controller only maps HTTP to <see cref="T:DataGateway.Rest.IGatewayRestService"/> and writes what it answers; the service
+            authenticates the caller, checks the entity's access level and runs the operation. There is no endpoint policy
+            here on purpose: an entity can be public, so the service decides per entity whether the caller must sign in.
+            A failure answers in the gateway's problem shape (<see cref="T:Api.Controllers.RestProblemFilterAttribute"/>), and a request body
+            is capped at <see cref="P:DataGateway.Rest.RestLimits.MaxRequestBodyBytes"/> (<see cref="T:Api.Controllers.RestRequestSizeLimitAttribute"/>).
+            </summary>
+            <remarks>
+            The entity is in each action's template rather than the controller's: the custom-method segment
+            <c>{entity}:{verb}</c> shares its segment with the entity, and an action template can only add segments after the
+            controller's. The final templates are the same either way, and keep the global <c>api</c> prefix.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.DataGatewayController.#ctor(DataGateway.Rest.IGatewayRestService)">
+            <summary>
+            The Data Gateway's REST API: one set of routes for every entity, whatever its schema (spec 2026-11-04 §2):
+            standard methods on the collection <c>/api/gateway/{entity}</c> and the record <c>/api/gateway/{entity}/{id}</c>,
+            and custom methods, <c>POST /api/gateway/{entity}:{verb}</c>, for the operations that need a body and are not a
+            create or an update of one record. <c>{entity}</c> must pass the <see cref="T:Api.Controllers.SchemaNameRouteConstraint"/>, so a
+            segment with a ':' never reaches a standard method and a name no schema can have is a routing 404.
+            The controller only maps HTTP to <see cref="T:DataGateway.Rest.IGatewayRestService"/> and writes what it answers; the service
+            authenticates the caller, checks the entity's access level and runs the operation. There is no endpoint policy
+            here on purpose: an entity can be public, so the service decides per entity whether the caller must sign in.
+            A failure answers in the gateway's problem shape (<see cref="T:Api.Controllers.RestProblemFilterAttribute"/>), and a request body
+            is capped at <see cref="P:DataGateway.Rest.RestLimits.MaxRequestBodyBytes"/> (<see cref="T:Api.Controllers.RestRequestSizeLimitAttribute"/>).
+            </summary>
+            <remarks>
+            The entity is in each action's template rather than the controller's: the custom-method segment
+            <c>{entity}:{verb}</c> shares its segment with the entity, and an action template can only add segments after the
+            controller's. The final templates are the same either way, and keep the global <c>api</c> prefix.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.DataGatewayController.Get(System.String)">
+            <summary>Lists records. The query string takes <c>order</c>, <c>select</c>, <c>pageNo</c>, <c>pageSize</c> and <c>includeTotalCount</c>; a filter (<c>where</c>) needs the body form, <c>POST /{entity}:query</c>.</summary>
+        </member>
+        <member name="M:Api.Controllers.DataGatewayController.Insert(System.String,System.Text.Json.JsonElement)">
+            <summary>Inserts one record; 201 with its <c>Location</c>, <c>/api/gateway/{entity}/{id}</c>.</summary>
+        </member>
+        <member name="M:Api.Controllers.DataGatewayController.GetById(System.String,System.String)">
+            <summary>Reads one record.</summary>
+        </member>
+        <member name="M:Api.Controllers.DataGatewayController.Update(System.String,System.String,System.Text.Json.JsonElement)">
+            <summary>Changes the fields the body names on one record.</summary>
+        </member>
+        <member name="M:Api.Controllers.DataGatewayController.Upsert(System.String,System.String,System.Text.Json.JsonElement)">
+            <summary>Writes one record under the given id: updates it when it exists (200), inserts it otherwise (201).</summary>
+        </member>
+        <member name="M:Api.Controllers.DataGatewayController.Delete(System.String,System.String,System.Boolean)">
+            <summary>Deletes one record; soft unless <paramref name="hardDelete"/> is set.</summary>
+        </member>
+        <member name="M:Api.Controllers.DataGatewayController.CustomMethod(System.String,System.String,System.Text.Json.JsonElement)">
+            <summary>
+            A custom method, by its <paramref name="verb"/> (exact, case included):
+            <list type="bullet">
+            <item><c>query</c>: lists records with the query as a JSON body: <c>where</c>, <c>order</c>, <c>select</c>, <c>paging</c>, <c>includeTotalCount</c>;</item>
+            <item><c>insertMany</c>: inserts the records of a JSON array;</item>
+            <item><c>updateMany</c>: changes every record a <c>where</c> selects: <c>{ "where": {…}, "input": {…} }</c>;</item>
+            <item><c>deleteMany</c>: deletes every record a <c>where</c> selects: <c>{ "where": {…} }</c>; soft unless the query has <c>hardDelete=true</c>.</item>
+            </list>
+            Any other verb is a 400 <c>UNKNOWN_METHOD</c> problem, and runs nothing; it is written to the request log, as the
+            action runs only for a request that bound.
+            </summary>
+            <remarks>
+            <c>hardDelete</c> is read in the <c>deleteMany</c> arm only, not bound as a parameter: a parameter would refuse
+            a bad value on every verb, even the unknown ones, before the verb is known.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.DataGatewayController.ReadHardDelete(Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary)">
+            <summary>
+            The query's <c>hardDelete</c> as a <c>[FromQuery] bool</c> reads it: absent is <c>false</c>, the first value is
+            taken, <c>true</c> and <c>false</c> in any case are accepted, and anything else (an empty value included) is a
+            model-state error with the framework's own message, so the answer is the one <c>DELETE /{entity}/{id}</c> gives.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.DataGatewayController.EchoedVerb(System.String)">
+            <summary>
+            The unknown verb as the problem detail and the log echo it: its first 64 characters, then "…". A surrogate pair
+            across the cut is dropped whole, so the echo is never half a character.
+            </summary>
+        </member>
+        <member name="T:Api.Controllers.RestActionResults">
+            <summary>Writes a <see cref="T:DataGateway.Rest.RestResult"/> the way every REST answer goes out: its status and body, and the problem media type for an error.</summary>
+        </member>
+        <member name="T:Api.Controllers.RestRequestSizeLimitAttribute">
+            <summary>
+            Caps the request body at <see cref="P:DataGateway.Rest.RestLimits.MaxRequestBodyBytes"/>. A resource filter, because the limit comes
+            from configuration and an attribute argument must be a constant. It runs before the body is read; a body over the
+            limit makes Kestrel fail the read with a 413 <see cref="T:Microsoft.AspNetCore.Http.BadHttpRequestException"/>, which
+            <see cref="T:Api.Controllers.RestProblemFilterAttribute"/> answers as a problem.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.RestRequestSizeLimitAttribute.OnResourceExecuting(Microsoft.AspNetCore.Mvc.Filters.ResourceExecutingContext)">
+            <inheritdoc />
+        </member>
+        <member name="M:Api.Controllers.RestRequestSizeLimitAttribute.OnResourceExecuted(Microsoft.AspNetCore.Mvc.Filters.ResourceExecutedContext)">
+            <inheritdoc />
+        </member>
+        <member name="T:Api.Controllers.RestProblemFilterAttribute">
+            <summary>
+            Answers in the gateway's problem shape (<c>{ type, title, status, code, detail, errors?, traceId }</c>) wherever
+            the framework would answer in its own, for the actions of the controller it is on and for no other controller:
+            <list type="bullet">
+            <item>a model-binding failure (an empty or malformed body, a query value that is not a bool) is a 400
+            <c>VALIDATION_ERROR</c>; this runs ahead of the one <c>[ApiController]</c> adds, so that one never answers;</item>
+            <item>a body that is not <c>application/json</c> (a missing content type, which <c>[Consumes]</c> refuses in the
+            action pipeline) is a 415 <c>UNSUPPORTED_MEDIA_TYPE</c>; a wrong one is refused earlier, by the router, and
+            <see cref="T:Blocks.Data.Api.Middleware.RestUnsupportedMediaTypeMiddleware"/> gives that the same body;</item>
+            <item>an exception goes through <see cref="T:DataGateway.Rest.Errors.GatewayProblemMapper"/>; a body over the size limit is a 413
+            <c>PAYLOAD_TOO_LARGE</c> and any other unreadable body a 400.</item>
+            </list>
+            </summary>
+        </member>
+        <member name="P:Api.Controllers.RestProblemFilterAttribute.Order">
+            <summary>Ahead of the model-state and client-error filters <c>[ApiController]</c> adds (both at -2000).</summary>
+        </member>
+        <member name="M:Api.Controllers.RestProblemFilterAttribute.OnActionExecuting(Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext)">
+            <inheritdoc />
+        </member>
+        <member name="M:Api.Controllers.RestProblemFilterAttribute.InvalidModel(Microsoft.AspNetCore.Http.HttpContext,Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary)">
+            <summary>The 400 <c>VALIDATION_ERROR</c> problem for a model-state with errors: one field error per message.</summary>
+        </member>
+        <member name="M:Api.Controllers.RestProblemFilterAttribute.OnActionExecuted(Microsoft.AspNetCore.Mvc.Filters.ActionExecutedContext)">
+            <inheritdoc />
+        </member>
+        <member name="M:Api.Controllers.RestProblemFilterAttribute.OnResultExecuting(Microsoft.AspNetCore.Mvc.Filters.ResultExecutingContext)">
+            <inheritdoc />
+        </member>
+        <member name="M:Api.Controllers.RestProblemFilterAttribute.OnResultExecuted(Microsoft.AspNetCore.Mvc.Filters.ResultExecutedContext)">
+            <inheritdoc />
+        </member>
+        <member name="M:Api.Controllers.RestProblemFilterAttribute.LogUnsupportedMediaType(Microsoft.AspNetCore.Http.HttpContext)">
+            <summary>
+            Writes the request-log entry of a refused wrong content type: the operation the route would have run, or
+            <c>unknown{Entity}</c> when that cannot be told (spec 2026-11-04 §4). No action ran, so nothing else logs it.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.RestProblemFilterAttribute.OnException(Microsoft.AspNetCore.Mvc.Filters.ExceptionContext)">
+            <inheritdoc />
+        </member>
+        <member name="M:Api.Controllers.RestProblemFilterAttribute.FromUnreadableBody(Microsoft.AspNetCore.Http.BadHttpRequestException,Microsoft.AspNetCore.Http.HttpContext)">
+            <summary>
+            Kestrel (or the server below it) refused to read the body: over the size limit is 413, anything else about the
+            body (cut short, timed out) is the caller's 400. The server's own message is not repeated.
+            </summary>
+        </member>
+        <member name="T:Api.Controllers.DataValidationController">
+            <summary>
+            DataValidationController is responsible for managing data validation rules.
+            It provides endpoints to create, update, delete, and retrieve validation rules for schema fields.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.DataValidationController.#ctor(DataGateway.DomainService.Services.IDataValidationService)">
+            <summary>
+            Initializes a new instance of the <see cref="T:Api.Controllers.DataValidationController"/> class.
+            </summary>
+            <param name="dataValidationService">The data validation service.</param>
+        </member>
+        <member name="M:Api.Controllers.DataValidationController.GetDataValidations(DataGateway.DomainService.Models.GetDataValidationListRequest)">
+            <summary>
+            Retrieves a paginated list of all data validations. Use this endpoint to view all available validations, optionally filtered by schema ID or field name.
+            </summary>
+            <param name="request">Request parameters for pagination and filtering: SchemaId, FieldName, Keyword, PageNo, PageSize, SortBy, SortDescending.</param>
+            <returns>Returns a paginated list of data validations.</returns>
+        </member>
+        <member name="M:Api.Controllers.DataValidationController.GetDataValidationByIdAsync(System.String)">
+            <summary>
+            Retrieves the details of a specific data validation by its unique ID.
+            </summary>
+            <param name="validationId">The unique identifier of the data validation to retrieve.</param>
+            <returns>Returns the data validation details if found, or an error message if not found.</returns>
+        </member>
+        <member name="M:Api.Controllers.DataValidationController.GetValidationsBySchemaIdAsync(System.String)">
+            <summary>
+            Retrieves all validations for a specific schema.
+            </summary>
+            <param name="schemaId">The schema ID to get validations for.</param>
+            <returns>Returns a list of data validations for the schema.</returns>
+        </member>
+        <member name="M:Api.Controllers.DataValidationController.GetValidationBySchemaAndFieldAsync(System.String,System.String)">
+            <summary>
+            Retrieves validation for a specific field in a schema.
+            </summary>
+            <param name="schemaId">The schema ID.</param>
+            <param name="fieldName">The field name.</param>
+            <returns>Returns the data validation for the specified field.</returns>
+        </member>
+        <member name="M:Api.Controllers.DataValidationController.CreateDataValidation(DataGateway.DomainService.Models.CreateDataValidationRequest)">
+            <summary>
+            Creates a new data validation. Use this endpoint to define validation rules for a schema field.
+            </summary>
+            <param name="request">Data validation details: SchemaId, FieldName, Validations (list of validation rules).</param>
+            <returns>Returns the created data validation or an error message if the operation fails.</returns>
+        </member>
+        <member name="M:Api.Controllers.DataValidationController.UpdateDataValidation(DataGateway.DomainService.Models.UpdateDataValidationRequest)">
+            <summary>
+            Updates an existing data validation. Use this endpoint to modify validation rules for a schema field.
+            </summary>
+            <param name="request">Updated data validation: ItemId (unique identifier), SchemaId, FieldName, Validations.</param>
+            <returns>Returns the updated data validation or an error message if the operation fails.</returns>
+        </member>
+        <member name="M:Api.Controllers.DataValidationController.DeleteDataValidationAsync(System.String)">
+            <summary>
+            Deletes a data validation by its unique ID.
+            </summary>
+            <param name="validationId">The unique identifier of the data validation to delete.</param>
+            <returns>Returns a success response if the validation is deleted, or an error message if the operation fails.</returns>
+        </member>
+        <member name="T:Api.Controllers.GraphLogController">
+            <summary>
+            Exposes GraphQL request history (query/mutation traces) for the current tenant, read from
+            the trace store that <c>Blocks.Genesis.MongoDBTraceExporter</c> writes to.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.GraphLogController.GetHistory(DataGateway.DomainService.Models.GetGraphLogHistoryRequest)">
+            <summary>
+            Retrieves a paginated, most-recent-first list of GraphQL request history for the
+            current tenant. Supports filtering by SchemaName (GraphQL field name), EntityName,
+            OperationType ("query"/"mutation"), Outcome ("allowed"/"denied"/"error"), exact
+            HTTP StatusCode, failure reason, Transport ("rest"/"graphql"; 400 for any other value),
+            sorting, and a From/To timestamp range.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.GraphLogController.GetAnalytics(DataGateway.DomainService.Models.GetGraphLogAnalyticsRequest)">
+            <summary>
+            Retrieves aggregated GraphQL request analytics for the current tenant: a requests-over-time
+            series (success vs. failed, bucketed daily or weekly) and per-field call/error stats.
+            </summary>
+        </member>
+        <member name="T:Api.Controllers.SchemaController">
+            <summary>
+            OperateSchemaController is responsible for managing schema operations.
+            It provides endpoints to reload the GraphQL schema configuration, which is necessary after making changes to schema definitions or data sources.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.#ctor(DataGateway.DomainService.Services.ISchemaDefinitionService,DataGateway.DomainService.Services.ISchemaChangeLogService)">
+            <summary>
+            Initializes a new instance of the <see cref="T:Api.Controllers.SchemaController"/> class.
+            </summary>
+            <param name="schemaService"></param>
+            <param name="schemaChangeLogService"></param>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.GetSchemaDefinitions(DataGateway.DomainService.Models.GetSchemaDefinitionListRequest)">
+            <summary>
+            Retrieves a paginated list of all schema definitions. Use this endpoint to view all available schemas, optionally filtered by a keyword.
+            </summary>
+            <param name="request">Request parameters for pagination and filtering: Keyword (search term), PageNo, PageSize, SortBy, SortDescending.</param>
+            <returns>Returns a paginated list of schema definitions.</returns>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.GetReferenceTargets(System.String,System.String)">
+            <summary>
+            The schemas a Reference or Must not exist in rule can point at: the tenant's entities and the system entities,
+            in two groups of at most 50, searched by name and description.
+            </summary>
+            <param name="keyword">Optional plain text to look for in names and descriptions.</param>
+            <param name="schemaName">Optional: only the schema of exactly this name (the picker's chosen target).</param>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.GetSchemaDefinitionsSummary(DataGateway.DomainService.Models.GetSchemaDefinitionListRequest)">
+            <summary>
+            Retrieves a paginated list of schema definitions along with an aggregation summary of access levels (Public, User, Custom) for Read, Write, Edit, and Delete operations.
+            </summary>
+            <param name="request">Request parameters for pagination and filtering.</param>
+            <returns>Returns a paginated list of schema definitions and an aggregation of access-level counts.</returns>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.GetSchemaDefinitionByIdAsync(System.String)">
+            <summary>
+            Retrieves the details of a specific schema definition by its unique ID. Use this endpoint to get the schema definition details, including its fields and type.
+            </summary>
+            <param name="id">The unique identifier of the schema definition to retrieve.</param>
+            <returns>Returns the schema definition details if found, or an error message if not found.</returns>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.GetUnadaptedSchemaChangeLogs">
+            <summary>
+            Gets all unadapted schema change logs.
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.GetEntityCollections(System.String)">
+            <summary>
+            Retrieves a list of all Entity-type schema collections with basic info.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.GetEntityCollectionByNameAsync(System.String)">
+            <summary>
+            Retrieves the details of a specific Entity-type schema by its collection name, including all fields.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.CreateSchemaDefinition(DataGateway.DomainService.Models.CreateSchemaDefinitionRequest)">
+            <summary>
+            Creates a new schema definition. Use this endpoint to define a new schema, including its name, collection name, fields, and type.
+            </summary>
+            <param name="request">Schema definition details: SchemaName, CollectionName, Fields (list of Name, Type, IsArray), SchemaType (Entity or Dto).</param>
+            <returns>Returns the created schema definition or an error message if the operation fails.</returns>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.CreateSchema(DataGateway.DomainService.Models.CreateSchemaRequest)">
+            <summary>
+            Saves field definitions for a schema. Use this endpoint to add or update fields in an existing schema.
+            </summary>
+            <param name="request">Field definitions to be saved: ItemId (schema identifier), Fields (list of field definitions).</param>
+            <returns>Returns a success response if the fields are saved, or an error message if the operation fails.</returns>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.SaveSchemaFields(DataGateway.DomainService.Models.SaveFieldDefinitionRequest)">
+            <summary>
+            Saves field definitions for a schema. Use this endpoint to add or update fields in an existing schema.
+            </summary>
+            <param name="request">Field definitions to be saved: ItemId (schema identifier), Fields (list of field definitions).</param>
+            <returns>Returns a success response if the fields are saved, or an error message if the operation fails.</returns>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.UpdateSchemaDefinition(DataGateway.DomainService.Models.UpdateSchemaDefinitionRequest)">
+            <summary>
+            Updates an existing schema definition. Use this endpoint to modify the structure or fields of an existing schema.
+            </summary>
+            <param name="request">Updated schema definition: ItemId (unique identifier), SchemaName, CollectionName, Fields, SchemaType.</param>
+            <returns>Returns the updated schema definition or an error message if the operation fails.</returns>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.UpdateSchema(DataGateway.DomainService.Models.UpdateSchemaRequest)">
+            <summary>
+            Updates an existing schema definition. Use this endpoint to modify the structure or fields of an existing schema.
+            </summary>
+            <param name="request">Updated schema definition: ItemId (unique identifier), SchemaName, CollectionName, Fields, SchemaType.</param>
+            <returns>Returns the updated schema definition or an error message if the operation fails.</returns>
+        </member>
+        <member name="M:Api.Controllers.SchemaController.DeleteSchemaDefinitionAsync(System.String)">
+            <summary>
+            Deletes a schema definition by its unique ID. This action cannot be undone.
+            </summary>
+            <param name="id">The unique identifier of the schema definition to delete.</param>
+            <returns>Returns a success response if the schema is deleted, or an error message if the operation fails.</returns>
+        </member>
+        <member name="T:Api.Controllers.SchemaFieldDefaultController">
+            <summary>
+            Default values of schema properties: filled in on insert when the property isn't sent.
+            Served under <c>schemas</c>, next to the other schema endpoints.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.SchemaFieldDefaultController.#ctor(DataGateway.DomainService.Services.ISchemaDefinitionService)">
+            <summary>
+            Initializes a new instance of the <see cref="T:Api.Controllers.SchemaFieldDefaultController"/> class.
+            </summary>
+            <param name="schemaService"></param>
+        </member>
+        <member name="M:Api.Controllers.SchemaFieldDefaultController.SetFieldDefault(DataGateway.DomainService.Models.SetFieldDefaultRequest)">
+            <summary>
+            Sets or clears one property's default value, applied on insert when the property isn't sent.
+            A nested property is addressed by its full dotted path (e.g. Read.Roles). Takes effect after publish.
+            </summary>
+            <param name="request">SchemaId, FieldName, and DefaultValue (Kind Static/Template/Now, Value, Offset), or a null DefaultValue to clear it.</param>
+            <returns>Success, or 400 with the reason (e.g. a template syntax error with its position).</returns>
+        </member>
+        <member name="T:Api.Controllers.SchemaIndexController">
+            <summary>
+            SchemaIndexController manages MongoDB indexes defined on a schema's data collection:
+            creating, listing, and deleting single-field or compound indexes.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.SchemaIndexController.#ctor(DataGateway.DomainService.Services.ISchemaIndexService)">
+            <summary>
+            Initializes a new instance of the <see cref="T:Api.Controllers.SchemaIndexController"/> class.
+            </summary>
+            <param name="schemaIndexService"></param>
+        </member>
+        <member name="M:Api.Controllers.SchemaIndexController.GetSchemaIndexes(System.String)">
+            <summary>
+            Retrieves every index defined on a schema.
+            </summary>
+            <param name="schemaDefinitionItemId">The unique identifier of the schema definition.</param>
+        </member>
+        <member name="M:Api.Controllers.SchemaIndexController.CreateSchemaIndex(DataGateway.DomainService.Models.CreateSchemaIndexRequest)">
+            <summary>
+            Creates a new index (single-field or compound) on an Entity-type schema's data collection.
+            </summary>
+            <param name="request">SchemaDefinitionItemId, ordered Fields (FieldName, Direction), and IsUnique.</param>
+        </member>
+        <member name="M:Api.Controllers.SchemaIndexController.DeleteSchemaIndex(System.String)">
+            <summary>
+            Deletes a schema index by its unique ID. This drops the underlying MongoDB index as well.
+            </summary>
+            <param name="itemId">The unique identifier of the schema index to delete.</param>
+        </member>
+        <member name="T:Api.Controllers.SchemaNameRouteConstraint">
+            <summary>
+            The <c>schemaName</c> route constraint: a route value matches only when it could be a schema name
+            (<see cref="T:DataGateway.DomainService.Validators.SchemaNameRules"/>: 1 to 50 letters, digits or '_', not starting with a digit). On the REST routes it
+            keeps a <c>{entity}:{verb}</c> segment off the standard routes (the ':' never passes), and makes the router answer
+            404 for a name no schema can have, before any action or the service runs (spec 2026-11-04 §3.1, §3.3).
+            </summary>
+        </member>
+        <member name="F:Api.Controllers.SchemaNameRouteConstraint.Name">
+            <summary>The name the constraint is registered under in <c>RouteOptions.ConstraintMap</c> (<c>Program.cs</c>).</summary>
+        </member>
+        <member name="M:Api.Controllers.SchemaNameRouteConstraint.Match(Microsoft.AspNetCore.Http.HttpContext,Microsoft.AspNetCore.Routing.IRouter,System.String,Microsoft.AspNetCore.Routing.RouteValueDictionary,Microsoft.AspNetCore.Routing.RouteDirection)">
+            <inheritdoc />
+        </member>
+        <member name="T:Api.Controllers.DirectoryController">
+             <summary>
+             Directory operations: create, read, list children, rename, move and delete.
+             </summary>
+             <remarks>
+             Creating a root directory is a separate permission from creating a nested one.
+             Anyone with Edit on a parent may add a subdirectory, but starting a new tree at the
+             root is a tenant-level act, so it is gated by
+             <c>blocks-data::directory::create-root-directory</c> and assigned to the owner role only.
+            
+             Reads that the caller may not see report 404 rather than 403 throughout. Saying
+             "forbidden" would confirm that a directory exists, which is enough to map a tree the
+             caller cannot open.
+             </remarks>
+        </member>
+        <member name="M:Api.Controllers.DirectoryController.CreateDirectory(DomainService.Storage.Dms.CreateDirectoryRequest)">
+            <summary>Creates a directory beneath an existing parent.</summary>
+        </member>
+        <member name="M:Api.Controllers.DirectoryController.CreateRootDirectory(DomainService.Storage.Dms.CreateDirectoryRequest)">
+            <summary>Creates a directory at the root of the tenant.</summary>
+        </member>
+        <member name="M:Api.Controllers.DirectoryController.GetDirectory(System.String)">
+            <summary>Directory details plus the operations the caller holds on it.</summary>
+        </member>
+        <member name="M:Api.Controllers.DirectoryController.UpdateDirectory(DomainService.Storage.Dms.UpdateDirectoryRequest)">
+            <summary>Renames a directory or updates its description.</summary>
+        </member>
+        <member name="M:Api.Controllers.DirectoryController.DeleteDirectory(DomainService.Storage.Dms.DeleteDirectoryRequest)">
+            <summary>Moves a directory to the trash, or removes it permanently.</summary>
+        </member>
+        <member name="M:Api.Controllers.DirectoryController.MoveDirectory(DomainService.Storage.Dms.MoveDirectoryRequest)">
+            <summary>Re-parents a directory and rewrites the cached ancestry beneath it.</summary>
+        </member>
+        <member name="T:Api.Controllers.FileController">
+            <summary>
+            Controller for managing file-related operations such as downloading, uploading, and deleting files.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.FileController.#ctor(Storage.DomainService.Services.IFileManagementService,Storage.DomainService.Services.IFileService)">
+            <summary>
+            Initializes a new instance of the <see cref="T:Api.Controllers.FileController"/> class.
+            </summary>
+            <param name="fileManagementService">Service for managing file operations.</param>
+            <param name="fileService">Service for file version, move and copy operations.</param>
+        </member>
+        <member name="M:Api.Controllers.FileController.GetFile(DomainService.Storage.GetFileRequest)">
+            <summary>
+            Retrieves a file for download based on the provided request.
+            </summary>
+            <param name="request">The request containing file details.</param>
+            <returns>A response containing the file details or null if not found.</returns>
+        </member>
+        <member name="M:Api.Controllers.FileController.GetFiles(DomainService.Storage.GetFilesRequest)">
+            <summary>
+            Retrieves multiple files for download based on the provided request.
+            </summary>
+            <param name="request">The request containing file details.</param>
+            <returns>A response containing the file details or null if not found.</returns>
+        </member>
+        <member name="M:Api.Controllers.FileController.GetFilesInfo(Storage.DomainService.Storage.GetFilesInfoRequest)">
+            <summary>
+            Retrieves multiple files Information.
+            </summary>
+            <param name="request">The request containing file details.</param>
+            <returns>A response containing the file details or null if not found.</returns>
+        </member>
+        <member name="M:Api.Controllers.FileController.GetPreSignedUrlForUpload(DomainService.Storage.GetPreSignedUrlForUploadRequest)">
+            <summary>
+            Generates a pre-signed URL for uploading a file.
+            </summary>
+            <param name="request">The request containing upload details.</param>
+            <returns>A response containing the pre-signed URL for upload.</returns>
+        </member>
+        <member name="M:Api.Controllers.FileController.CompleteUpload(DomainService.Storage.CompleteUploadRequest)">
+            <summary>
+            Verifies a quarantined upload and promotes it to its final key, or rejects it. Idempotent:
+            calling this again for an already-Verified or already-Rejected version returns that same outcome.
+            </summary>
+            <param name="request">The file and version to complete.</param>
+            <returns>The resulting verification status.</returns>
+        </member>
+        <member name="M:Api.Controllers.FileController.DeleteFile(DomainService.Storage.DeleteFileRequest)">
+            <summary>
+            Moves a file to trash, or permanently removes it when <c>Permanent</c> is true.
+            </summary>
+            <param name="request">The request containing file deletion details.</param>
+            <returns>A response indicating the result of the delete operation.</returns>
+        </member>
+        <member name="M:Api.Controllers.FileController.UploadFileToLocalStorage(DomainService.Storage.LocalStorageUploadRequest)">
+            <summary>
+            Uploads a file to local storage.
+            </summary>
+            <remarks>
+            The request body may be up to 101 MiB, for files up to the configuration's limit (at most 100 MiB). A larger body
+            is answered 413 with <c>errors.File = request_body_exceeds_maximum_allowed</c> before the file is processed.
+            </remarks>
+            <param name="request">The request containing the file stream and metadata for the upload.</param>
+            <returns>A response containing the details of the uploaded file.</returns>
+        </member>
+        <member name="M:Api.Controllers.FileController.DownloadFile(DomainService.Storage.DownloadFileRequest)">
+            <summary>
+            Downloads a file from local storage based on the provided request. (This endpoint is for internal use only!)
+            </summary>
+            <param name="request">The request containing file download details.</param>
+            <returns>A response containing the file stream and metadata of the downloaded file.</returns>
+        </member>
+        <member name="M:Api.Controllers.FileController.UpdateFileAdditionalInfo(Storage.DomainService.Storage.UpdateFileRequest)">
+            <summary>
+            Updates additional information for a file, such as metadata or custom attributes.
+            </summary>
+            <param name="command"></param>
+            <returns></returns>
+        </member>
+        <member name="M:Api.Controllers.FileController.GetFileVersions(DomainService.Storage.Dms.GetFileVersionsRequest)">
+            <summary>
+            Retrieves the version history of a file, including details about each version and pagination information.
+            </summary>
+            <param name="request"></param>
+            <returns></returns>
+        </member>
+        <member name="M:Api.Controllers.FileController.CreateFileVersion(DomainService.Storage.Dms.CreateFileVersionRequest)">
+            <summary>
+            Creates a new version of a file, allowing for version control and tracking of changes over time.
+            </summary>
+            <param name="request"></param>
+            <returns></returns>
+        </member>
+        <member name="M:Api.Controllers.FileController.CopyFile(DomainService.Storage.Dms.CopyFileRequest)">
+            <summary>
+            Copies a file into another directory without duplicating its stored bytes.
+            </summary>
+            <param name="request"></param>
+            <returns></returns>
+        </member>
+        <member name="M:Api.Controllers.FileController.MoveFile(DomainService.Storage.Dms.MoveFileRequest)">
+            <summary>
+            Moves a file to another directory without changing its stored bytes.
+            </summary>
+            <param name="request"></param>
+            <returns></returns>
+        </member>
+        <member name="M:Api.Controllers.FileController.RenameFile(DomainService.Storage.Dms.RenameFileRequest)">
+            <summary>
+            Renames a file, allowing for changing its name while keeping it in the same directory and preserving its stored bytes.
+            </summary>
+            <param name="request"></param>
+            <returns></returns>
+        </member>
+        <member name="T:Api.Controllers.ObjectController">
+            <summary>
+            Sharing, access policies, search and the trash.
+            </summary>
+            <remarks>
+            Every action here is authorised twice: the endpoint permission decides who may
+            call it at all, and the service resolves the caller's access to the specific
+            resource. Holding <c>blocks-data::object::grant-access</c> does not let anyone grant
+            access to a directory they cannot Manage.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.NotifyAccessChangedAsync(Storage.DomainService.Services.ObjectAccessOperationResult,System.String,Blocks.Genesis.Entities.Data.ObjectResourceType,Blocks.Genesis.Entities.Data.ObjectPrincipalType,System.String,System.String)">
+            <summary>
+            Tells the affected user that access to a stored item was given or removed. Best effort: it never
+            throws and never changes the response. Only a User principal gets it, and not the acting user.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.GetObjects(DomainService.Storage.Dms.GetObjectRequest)">
+            <summary>Access-resolved, cursor-paginated files and directories under one parent.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.SearchObjects(DomainService.Storage.Dms.ObjectSearchRequest)">
+            <summary>Name search across directorys and files the caller may view.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.GetTrash(DomainService.Storage.Dms.TrashRequest)">
+            <summary>Archived directorys and files the caller may view.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.GetSharedObjects(DomainService.Storage.Dms.SharedObjectRequest)">
+            <summary>Live files and directorys explicitly shared with the caller.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.RestoreFromTrash(DomainService.Storage.Dms.RestoreFromTrashRequest)">
+            <summary>Returns an archived item to its original parent.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.DeleteFromTrash(DomainService.Storage.Dms.DeleteFromTrashRequest)">
+            <summary>Removes an archived item for good.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.GetAccessPolicies(DomainService.Storage.Dms.GetAccessPoliciesRequest)">
+            <summary>The access entries on a resource.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.GrantAccess(DomainService.Storage.Dms.GrantAccessRequest)">
+            <summary>Creates an access entry. Requires Manage on the resource.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.UpdateAccessPolicy(DomainService.Storage.Dms.GrantAccessRequest)">
+            <summary>Updates an existing access entry.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.RevokeAccessPolicy(DomainService.Storage.Dms.RevokeAccessRequest)">
+            <summary>Deletes an access entry.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.ResolveAccess(System.String)">
+            <summary>The operations the calling user holds on a resource.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.ToggleInheritance(DomainService.Storage.Dms.ToggleInheritanceRequest)">
+            <summary>Switches a resource between inheriting its parent's access and standing alone.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.ShareObject(DomainService.Storage.Dms.ShareObjectRequest)">
+            <summary>Grants a principal an allow entry and records it as a share.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.ShareObjects(DomainService.Storage.Dms.ShareObjectsRequest)">
+            <summary>Shares several resources with several principals at one permission. All or nothing.</summary>
+        </member>
+        <member name="M:Api.Controllers.ObjectController.FindUserPolicyAsync(System.String,System.String)">
+            <summary>The access entry about to be removed, read first so its user can be told. Null when not found or on any error.</summary>
+        </member>
+        <member name="T:Api.Controllers.ZipDownloadController">
+            <summary>
+            Downloads a selection of files and folders as one streamed zip, in two calls: an authenticated prepare that
+            resolves and permission-checks the selection into a single-use ticket, then an anonymous GET (a browser
+            navigation cannot send a Bearer header) whose only authority is that ticket.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.ZipDownloadController.Prepare(Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadRequest)">
+            <summary>Resolves the selection into a ticket. 400 carries <c>errors.zip</c> with the reason.</summary>
+        </member>
+        <member name="M:Api.Controllers.ZipDownloadController.Download(System.String)">
+            <summary>Streams the ticket's zip. 404 when the ticket is unknown, used, expired or from another tenant.</summary>
+        </member>
+        <member name="T:DataGateway.Api.Controllers.GatewayOptionsController">
+            <summary>Read-only options for the Data console, resolved locally from the tenant's root document.</summary>
+        </member>
+        <member name="M:DataGateway.Api.Controllers.GatewayOptionsController.#ctor(DataGateway.DomainService.Services.IDataGatewayConfigurationService)">
+            <summary>Read-only options for the Data console, resolved locally from the tenant's root document.</summary>
+        </member>
+        <member name="M:DataGateway.Api.Controllers.GatewayOptionsController.GetAsync">
+            <summary>Returns collection naming and analytics options without exposing connection settings.</summary>
+        </member>
+        <member name="T:DataGateway.Api.Controllers.MockDataController">
+            <summary>
+            MockDataController provides endpoints to manage mock data operations.
+            It allows retrieving and deleting mock data for a specific project.
+            </summary>
+        </member>
+        <member name="M:DataGateway.Api.Controllers.MockDataController.#ctor(DataGateway.DomainService.Services.IMockDataService)">
+            <summary>
+            Initializes a new instance of the <see cref="T:DataGateway.Api.Controllers.MockDataController"/> class.
+            </summary>
+            <param name="dataManageService"></param>
+            <exception cref="T:System.ArgumentException"></exception>
+        </member>
+        <member name="M:DataGateway.Api.Controllers.MockDataController.GetMockDataAsync">
+            <summary>
+            Gets mock data from the database.
+            </summary>
+            <returns>Returns the mock data for the project.</returns>
+        </member>
+        <member name="M:DataGateway.Api.Controllers.MockDataController.DeleteMockData(DataGateway.DomainService.Models.DeleteMockDataRequest)">
+            <summary>
+            Deletes mock data from the database.
+            </summary>
+            <param name="request"></param>
+            <returns></returns>
+        </member>
+        <member name="T:DataGateway.Api.Controllers.SchemaConfigurationController">
+            <summary>
+            OperateSchemaController provides endpoints to manage GraphQL schema operations.
+            It allows reloading the schema configuration, which is necessary after making changes to schema definitions or data sources.
+            </summary>
+        </member>
+        <member name="M:DataGateway.Api.Controllers.SchemaConfigurationController.#ctor(DataGateway.DomainService.Services.ISchemaConfigurationService,Microsoft.Extensions.Logging.ILogger{DataGateway.Api.Controllers.SchemaConfigurationController})">
+            <summary>
+            Initializes a new instance of the <see cref="T:DataGateway.Api.Controllers.SchemaConfigurationController"/> class.
+            </summary>
+            <param name="configurationService">The configuration service.</param>
+            <param name="logger">The logger.</param>
+            <exception cref="T:System.ArgumentNullException">Thrown when the configuration service is null.</exception>
+        </member>
+        <member name="M:DataGateway.Api.Controllers.SchemaConfigurationController.ReloadDataGatewayServerAsync">
+            <summary>
+            Publishes the tenant's schema drafts to every gateway pod and resolves all unadapted changes.
+            The drafts are test-built first; if they build, they are stored as a new published version and made live
+            (every pod rebuilds when it sees the new version; pods never serve unpublished drafts), this pod's executor
+            is rebuilt before the response, and the pending schema changes are marked as adapted to the server.
+            Use this endpoint after making changes to schema definitions or data sources to refresh the schema and clear deployment badges in the UI.
+            </summary>
+            <returns>Returns a success response carrying the published version and the number of changes it published, 400 with the build error if the definitions do not build (nothing is published), or an error message if the operation fails.</returns>
+        </member>
+        <member name="M:DataGateway.Api.Controllers.SchemaConfigurationController.GetSchemaVersionHistoryAsync">
+            <summary>
+            Lists the tenant's published schema versions that can be rolled back to (the newest 10), newest first,
+            with the version that is live now.
+            </summary>
+            <returns>Returns the live version and the kept versions: when and by whom each was published, how many changes
+            it published, and whether it is the live one.</returns>
+        </member>
+        <member name="M:DataGateway.Api.Controllers.SchemaConfigurationController.RollbackSchemaVersionAsync(DataGateway.DomainService.Models.RollbackSchemaVersionRequest)">
+            <summary>
+            Makes an earlier published schema version live again on every gateway pod. The schema drafts are not touched;
+            changes that version does not include are marked unpublished again. The next publish gets a new version number.
+            </summary>
+            <param name="request">The version to roll back to; one of the versions in the version history.</param>
+            <returns>Returns the version now live and the one it replaced, or 404 if that version is not kept.</returns>
+        </member>
+        <member name="T:BlocksTemplate.Api.Controllers.RegexAssistantController">
+            <summary>
+            Controller for assisting with regex pattern generation using AI.
+            Provides an endpoint to generate regex patterns based on text descriptions.
+            </summary>
+        </member>
+        <member name="M:BlocksTemplate.Api.Controllers.RegexAssistantController.#ctor(DataGateway.DomainService.Services.RegexAssistant.IRegexAssistantService)">
+            <summary>
+            Initializes a new instance of the <see cref="T:BlocksTemplate.Api.Controllers.RegexAssistantController"/> class.
+            </summary>
+            <param name="regexAssistantService"></param>
+        </member>
+        <member name="M:BlocksTemplate.Api.Controllers.RegexAssistantController.GenerateRegex(DataGateway.DomainService.Services.RegexAssistant.RegexAssistantRequest)">
+            <summary>
+            Generates a regex pattern based on a text description using AI
+            </summary>
+            <param name="request">The regex generation request containing description and optional constraints</param>
+            <returns>Generated regex pattern</returns>
+        </member>
+        <member name="T:BlocksTemplate.Api.FrontendRuntimeValues">
+            <summary>Values the host injects into the console's <c>runtime-config.js</c> that do not come from the <c>FrontendRuntime</c> section.</summary>
+        </member>
+        <member name="F:BlocksTemplate.Api.FrontendRuntimeValues.GraphQLDeprecatedSinceKey">
+            <summary>Configuration key that holds the date the GraphQL API is deprecated since.</summary>
+        </member>
+        <member name="M:BlocksTemplate.Api.FrontendRuntimeValues.GraphQLDeprecatedSince(Microsoft.Extensions.Configuration.IConfiguration)">
+            <summary>The configured deprecation date, trimmed, or <c>null</c> when it is unset or blank.</summary>
+            <remarks>Reads the raw string so the Api project does not depend on the GraphQL project.</remarks>
+        </member>
+        <member name="T:BlocksTemplate.Api.GlobalApiRoutePrefixConvention">
+            <summary>Prepends a segment (e.g. <c>api</c>) to every controller’s attribute route template.</summary>
+        </member>
+        <member name="M:BlocksTemplate.Api.GlobalApiRoutePrefixConvention.#ctor(System.String)">
+            <summary>Prepends a segment (e.g. <c>api</c>) to every controller’s attribute route template.</summary>
+        </member>
+        <member name="T:Blocks.Data.Api.Filters.RequestBodyTooLargeFilterAttribute">
+            <summary>
+            Answers HTTP 413 with the upload error envelope (<c>{ isSuccess: false, errors: { File: "request_body_exceeds_maximum_allowed" } }</c>)
+            when a form request body is larger than the action's <see cref="T:Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute"/>. The action never runs.
+            </summary>
+            <remarks>
+            Kestrel signals an oversized body by failing the read with a 413 <see cref="T:Microsoft.AspNetCore.Http.BadHttpRequestException"/>. Left to model
+            binding, that read failure is kept only as a model-state message and <c>[ApiController]</c> answers it as a generic 400,
+            so this filter reads the form itself first. It is a resource filter: it runs after authorization (where the
+            <c>ProtectedEndPoint</c> policy refuses an unpermitted caller before any body is read) and after the authorization
+            filters that apply the request limits, and before model binding, which then reuses the form read here. Any other read
+            failure (a malformed or aborted body) is left to model binding, which answers it as before.
+            </remarks>
+        </member>
+        <member name="F:Blocks.Data.Api.Filters.RequestBodyTooLargeFilterAttribute.ErrorCode">
+            <summary>The error code returned under <c>errors.File</c>.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Filters.RequestBodyTooLargeFilterAttribute.OnResourceExecutionAsync(Microsoft.AspNetCore.Mvc.Filters.ResourceExecutingContext,Microsoft.AspNetCore.Mvc.Filters.ResourceExecutionDelegate)">
+            <inheritdoc />
+        </member>
+        <member name="T:Blocks.Data.Api.Filters.ValidateRequestAttribute">
+            <summary>
+            Runs the registered <see cref="T:FluentValidation.IValidator`1"/> for each action argument and answers 400
+            before the action runs when one fails. Nothing in the pipeline runs validators on its own,
+            so an endpoint whose request has a validator opts in with this attribute.
+            </summary>
+            <remarks>
+            Opt-in rather than global: the Data Gateway services validate inside the service, and the
+            upload and bulk-share endpoints report validation failures in their own response shape.
+            Arguments without a registered validator, and null arguments, are left to the action.
+            </remarks>
+        </member>
+        <member name="T:Blocks.Data.Api.Middleware.RestUnsupportedMediaTypeMiddleware">
+            <summary>
+            Gives the empty answers the router gives under the REST routes (<c>/api/gateway/{entity}…</c>) the gateway's
+            problem body:
+            <list type="bullet">
+            <item>415: a POST, PATCH or PUT with a content type other than <c>application/json</c> never reaches the
+            controller: the <c>[Consumes]</c> metadata makes the router refuse it, before any filter could answer. No action
+            ran, so this also writes the request-log entry (spec 2026-11-04 §4);</item>
+            <item>404 <c>NOT_FOUND</c>: no route matches the path, e.g. an old <c>/item</c> URL or an entity name no schema
+            can have (spec 2026-11-04 §3.3, §3.4);</item>
+            <item>405 <c>METHOD_NOT_ALLOWED</c>: the path exists but not for this method, e.g. <c>PATCH /{entity}</c>; the
+            router's <c>Allow</c> header is kept.</item>
+            </list>
+            An answer that already has a body (the service's own problems) is left as it is. The GraphQL endpoint
+            (<c>/api/gateway</c> itself) and every other route are left as they are.
+            </summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Middleware.RestUnsupportedMediaTypeMiddleware.#ctor(Microsoft.AspNetCore.Http.RequestDelegate)">
+            <summary>
+            Gives the empty answers the router gives under the REST routes (<c>/api/gateway/{entity}…</c>) the gateway's
+            problem body:
+            <list type="bullet">
+            <item>415: a POST, PATCH or PUT with a content type other than <c>application/json</c> never reaches the
+            controller: the <c>[Consumes]</c> metadata makes the router refuse it, before any filter could answer. No action
+            ran, so this also writes the request-log entry (spec 2026-11-04 §4);</item>
+            <item>404 <c>NOT_FOUND</c>: no route matches the path, e.g. an old <c>/item</c> URL or an entity name no schema
+            can have (spec 2026-11-04 §3.3, §3.4);</item>
+            <item>405 <c>METHOD_NOT_ALLOWED</c>: the path exists but not for this method, e.g. <c>PATCH /{entity}</c>; the
+            router's <c>Allow</c> header is kept.</item>
+            </list>
+            An answer that already has a body (the service's own problems) is left as it is. The GraphQL endpoint
+            (<c>/api/gateway</c> itself) and every other route are left as they are.
+            </summary>
+        </member>
+        <member name="F:Blocks.Data.Api.Middleware.RestUnsupportedMediaTypeMiddleware.SpaFallbackPattern">
+            <summary>
+            The SPA fallback's route pattern: every path that does not look like a file, except those under the REST
+            routes. Otherwise the fallback would answer an unmatched <c>GET</c> there with the SPA's page and a 200, hiding
+            the router's 404. Case-insensitive, as routing is.
+            </summary>
+        </member>
+        <member name="T:Blocks.Data.Api.Middleware.SecurityHeadersMiddleware">
+            <summary>
+            Browser security headers for SPA + API (OWASP ZAP DAST bar). The policy is built from
+            configuration once at startup (<see cref="T:Blocks.Data.Api.Security.ContentSecurityPolicy"/>); only its style nonce
+            varies per response (<see cref="T:Blocks.Data.Api.Security.StyleNonce"/>).
+            </summary>
+        </member>
+        <member name="F:Blocks.Data.Api.Middleware.SecurityHeadersMiddleware.StyleNonceItemKey">
+            <summary><see cref="P:Microsoft.AspNetCore.Http.HttpContext.Items"/> key for the response's style nonce.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Middleware.SecurityHeadersMiddleware.#ctor(Microsoft.AspNetCore.Http.RequestDelegate,System.String,Blocks.Data.Api.Security.StyleNonce)">
+            <summary>Creates the middleware with the policy built at startup and the nonce source.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Middleware.SecurityHeadersMiddleware.InvokeAsync(Microsoft.AspNetCore.Http.HttpContext)">
+            <summary>Sets the headers now and again when the response starts.</summary>
+        </member>
+        <member name="T:Blocks.Data.Api.Middleware.SpaShell">
+            <summary>
+            Serves the SPA shell (index.html) with the response's CSP style nonce (meta[name=csp-nonce]).
+            The shell is rendered from a template read once at startup instead of being sent verbatim by
+            the static file middleware, so it carries the same nonce as the response's header
+            (<see cref="F:Blocks.Data.Api.Middleware.SecurityHeadersMiddleware.StyleNonceItemKey"/>).
+            </summary>
+        </member>
+        <member name="F:Blocks.Data.Api.Middleware.SpaShell.PageMethods">
+            <summary>
+            The methods the SPA fallback answers (GET and HEAD), as <c>MapFallbackToFile</c> did. Any
+            other method is not a candidate, so the router keeps its 405/415 answers for it.
+            </summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Middleware.SpaShell.ReadTemplateAsync(System.String)">
+            <summary>
+            The shell template from the web root, or null when there is no built client. Read after
+            the frontend runtime settings were applied to the web root.
+            </summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Middleware.SpaShell.IsRootRequest(Microsoft.AspNetCore.Http.HttpRequest)">
+            <summary>
+            True for a GET or HEAD of "/" or "/index.html", which the static file middleware would
+            otherwise answer verbatim, with the nonce placeholder still in it.
+            </summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Middleware.SpaShell.InvokeAsync(Microsoft.AspNetCore.Http.HttpContext,Microsoft.AspNetCore.Http.RequestDelegate,System.String)">
+            <summary>Answers root requests with the rendered shell; passes everything else on.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Middleware.SpaShell.WriteAsync(Microsoft.AspNetCore.Http.HttpContext,System.String)">
+            <summary>
+            Writes the shell with the response's style nonce. Only GET and HEAD are pages, as with the
+            static file fallback before; any other method gets 404.
+            </summary>
+        </member>
+        <member name="T:Blocks.Data.Api.Security.ContentSecurityPolicy">
+            <summary>
+            Builds the SPA's Content-Security-Policy from configuration.
+            <para>
+            The origins come from the same <c>FrontendRuntime</c> section that fills the SPA's
+            runtime config, so the policy describes whatever environment the host is actually
+            running in. They used to be a hardcoded list of <c>dev-*</c> hosts compiled into the
+            middleware, which was correct on dev and blocked the SPA from reaching its own IAM
+            and sibling services on stg/prod. This mirrors the same fix in blocks-os and blocks-iam
+            (<c>server/Api/Security/ContentSecurityPolicy.cs</c>).
+            </para>
+            </summary>
+        </member>
+        <member name="F:Blocks.Data.Api.Security.ContentSecurityPolicy.ConnectOriginKeys">
+            <summary>
+            <c>FrontendRuntime</c> keys holding a URL the SPA makes requests to. Anything not
+            derivable from these (a CDN, a storage account, a third-party service) goes in
+            <c>Csp:ExtraConnectSrc</c> / <c>Csp:ExtraImgSrc</c> rather than back into code.
+            </summary>
+        </member>
+        <member name="F:Blocks.Data.Api.Security.ContentSecurityPolicy.WebSocketOriginKeys">
+            <summary>
+            Origins the SPA opens a WebSocket to (the Logic SignalR hub). A CSP source is
+            scheme-sensitive, so <c>https://host</c> does not permit <c>wss://host</c> and the
+            ws form has to be emitted separately.
+            </summary>
+        </member>
+        <member name="F:Blocks.Data.Api.Security.ContentSecurityPolicy.FormActionOriginKeys">
+            <summary>Where a login POST may be sent: the identity host and the portal.</summary>
+        </member>
+        <member name="F:Blocks.Data.Api.Security.ContentSecurityPolicy.StyleNoncePlaceholder">
+            <summary>
+            Stands in for the style nonce (see <see cref="T:Blocks.Data.Api.Security.StyleNonce"/>): in the policy built at
+            startup and in the built index.html (meta[name=csp-nonce]). Replaced on every response.
+            </summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.ContentSecurityPolicy.WithStyleNonce(System.String,System.String)">
+            <summary>The policy for one response, with the placeholder swapped for its nonce.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.ContentSecurityPolicy.RenderIndex(System.String,System.String)">
+            <summary>The SPA shell for one response, carrying the same nonce as its header.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.ContentSecurityPolicy.Build(Microsoft.Extensions.Configuration.IConfiguration)">
+            <summary>Builds the policy from the <c>FrontendRuntime</c> and <c>Csp</c> sections.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.ContentSecurityPolicy.BuildPolicy(System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IEnumerable{System.String})">
+            <summary>
+            The policy itself, separated from configuration so it can be asserted directly.
+            </summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.ContentSecurityPolicy.Normalize(System.Collections.Generic.IEnumerable{System.String})">
+            <summary>Reduce configured values to distinct, sorted origins.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.ContentSecurityPolicy.WebSocketOrigins(Microsoft.Extensions.Configuration.IConfiguration,System.Collections.Generic.IEnumerable{System.String})">
+            <summary>Same origins as <see cref="M:Blocks.Data.Api.Security.ContentSecurityPolicy.Origins(Microsoft.Extensions.Configuration.IConfiguration,System.Collections.Generic.IEnumerable{System.String})"/>, re-scheme'd to ws/wss.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.ContentSecurityPolicy.ToOrigin(System.String)">
+            <summary>
+            A CSP source is an origin, so any path, query or trailing slash is dropped. A value
+            that is not an absolute http(s)/ws(s) URL -- including an unfilled <c>__BLOCKS_*__</c>
+            placeholder -- is ignored rather than emitted verbatim, so a malformed secret cannot
+            inject a directive.
+            </summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.ContentSecurityPolicy.ToWebSocketOrigin(System.String)">
+            <summary>The WebSocket origin (wss scheme for https, ws for http) of an http(s) origin, or null if it is not one.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.ContentSecurityPolicy.Split(System.String)">
+            <summary>Space- or comma-separated list, for origins no runtime key describes.</summary>
+        </member>
+        <member name="T:Blocks.Data.Api.Security.StyleNonce">
+            <summary>
+            The CSP style nonce for a browser.
+            <para>
+            A fresh nonce on every response changes the HTML body on every request, and a scanner
+            comparing two responses for the same page (ZAP rule 10104, User Agent Fuzzer) then reports
+            every page. So the nonce is derived from a random per-browser seed held in an HttpOnly
+            cookie, keyed with a secret that never leaves the process. The same browser gets the same
+            shell; another browser, or the same one after the cookie expires, gets a different nonce.
+            A page cannot read the seed, and the nonce itself is hidden from CSS and the DOM.
+            </para>
+            </summary>
+        </member>
+        <member name="F:Blocks.Data.Api.Security.StyleNonce.SeedCookieName">
+            <summary>Host-only, Secure, HttpOnly cookie carrying the per-browser seed.</summary>
+        </member>
+        <member name="F:Blocks.Data.Api.Security.StyleNonce.SeedLifetime">
+            <summary>The seed is rotated by expiry, which also rotates the nonce.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.StyleNonce.#ctor(System.Byte[])">
+            <summary>Creates the nonce source with an HMAC key of at least 256 bits.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.StyleNonce.CreateWithRandomKey">
+            <summary>A process-local key: every response from this process uses it.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.StyleNonce.NewSeed">
+            <summary>A new random seed, base64url without padding (cookie-safe).</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.StyleNonce.IsValidSeed(System.String)">
+            <summary>True for a value <see cref="M:Blocks.Data.Api.Security.StyleNonce.NewSeed"/> could have produced.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.StyleNonce.For(System.String)">
+            <summary>The nonce for a seed: 128 bits of HMAC-SHA256(key, seed), base64.</summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.StyleNonce.ForRequest(Microsoft.AspNetCore.Http.HttpContext)">
+            <summary>
+            The nonce for one response. A request without a valid seed that may render the SPA shell
+            gets a new seed cookie; API calls and static files get a throwaway nonce and no cookie.
+            </summary>
+        </member>
+        <member name="M:Blocks.Data.Api.Security.StyleNonce.MayServeShell(System.String)">
+            <summary>True for "/index.html" and extension-less paths outside /api (SPA routes).</summary>
+        </member>
+        <member name="T:Program">
+            <summary>
+            Auto-generated public partial Program class for top-level statement apps.
+            </summary>
+        </member>
+    </members>
+</doc>
