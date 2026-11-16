@@ -8,5 +8,7 @@
   <Folder Name="/tools/">
     <Project Path="../tools/EndpointSnapshot/EndpointSnapshot.csproj" />
     <Project Path="../tools/EndpointSnapshot.Tests/EndpointSnapshot.Tests.csproj" />
+    <Project Path="../tools/SecretsMerge/SecretsMerge.csproj" />
+    <Project Path="../tools/SecretsMerge.Tests/SecretsMerge.Tests.csproj" />
   </Folder>
 </Solution>
