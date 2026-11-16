@@ -1,9 +1,21 @@
 <Solution>
+  <Folder Name="/src/DomainServices/">
+    <Project Path="src/DomainServices/Cloud.DomainService/Cloud.DomainService.csproj" />
+    <Project Path="src/DomainServices/Configuration.DomainService/Configuration.DomainService.csproj" />
+    <Project Path="src/DomainServices/Identifier.DomainService/Identifier.DomainService.csproj" />
+  </Folder>
   <Folder Name="/src/Shared/">
+    <Project Path="src/Shared/Blocks.DataAccess/Blocks.DataAccess.csproj" />
     <Project Path="src/Shared/Blocks.Distributed/Blocks.Distributed.csproj" />
     <Project Path="src/Shared/Blocks.Hosting/Blocks.Hosting.csproj" />
+    <Project Path="src/Shared/Blocks.Lmt/Blocks.Lmt.csproj" />
+    <Project Path="src/Shared/Blocks.Secrets/Blocks.Secrets.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Blocks.TestSupport/Blocks.TestSupport.csproj" />
+    <Project Path="tests/Cloud.DomainService.Tests/Cloud.DomainService.Tests.csproj" />
+    <Project Path="tests/Configuration.DomainService.Tests/Configuration.DomainService.Tests.csproj" />
+    <Project Path="tests/Identifier.DomainService.Tests/Identifier.DomainService.Tests.csproj" />
     <Project Path="tests/Shared.Tests/Shared.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
