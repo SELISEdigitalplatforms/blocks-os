@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -5,18 +6,22 @@ namespace Blocks.Distributed;
 
 /// <summary>
 /// <see cref="ILeaderLease"/> on <see cref="IDistributedLock"/> (key <c>leader:{name}</c>, ttl
-/// <see cref="DistributedOptions.LeaderLeaseTtl"/>).
+/// <see cref="DistributedOptions.LeaderLeaseTtl"/>, safety margin ttl/3).
 /// <list type="number">
 /// <item>Not leader: try to take the lock every ttl/3. A Redis failure counts as "not taken".</item>
-/// <item>Leader: run the work with a token linked to the caller's; every ttl/3 extend the lock to a full ttl.</item>
-/// <item>An extend that fails, is refused, or gets no answer within ttl/3 cancels the work's token at once. Since the
-/// last good renewal was sent at most ttl/3 before the next one starts, the work is cancelled no later than about
-/// 2/3 of a ttl after it, before the lock can expire and another instance take it.</item>
+/// <item>Validity: the lock is valid until <c>sent + ttl</c>, where <c>sent</c> is when the take (later: the last good
+/// extend) was sent; if the handle reports less time left (<see cref="ILockValidity"/>), that is used. The work's
+/// token is set to cancel at <c>validity - margin</c>, re-armed after every good extend. So the work is told to stop at
+/// least ttl/3 before the lock can expire in Redis, however late an answer came. A take that arrives with less than
+/// the margin left does not start the work at all.</item>
+/// <item>Leader: run the work with a token linked to the caller's; extend the lock to a full ttl every ttl/3, counted
+/// from the last send time. An extend that fails, is refused, or gets no answer within ttl/3 cancels the work's
+/// token at once. Whenever the renewal loop ends, for any reason, the token is cancelled.</item>
 /// <item>After the work stops, the lock is released (owner-checked) and, unless the caller is stopping or the work
 /// finished on its own, the instance goes back to step 1.</item>
 /// </list>
-/// A leader that dies without releasing is replaced once its lock expires: at most ttl plus one retry interval
-/// (ttl/3) later.
+/// The margin covers the work's own stop time only if the work honours its token promptly. A leader that dies without
+/// releasing is replaced once its lock expires: at most ttl plus one retry interval (ttl/3) later.
 /// </summary>
 public sealed partial class RedisLeaderLease : ILeaderLease
 {
@@ -24,6 +29,7 @@ public sealed partial class RedisLeaderLease : ILeaderLease
     private readonly ILogger<RedisLeaderLease> _logger;
     private readonly TimeSpan _ttl;
     private readonly TimeSpan _interval;
+    private readonly TimeSpan _margin;
 
     public RedisLeaderLease(IDistributedLock locks, IOptions<DistributedOptions> options, ILogger<RedisLeaderLease> logger)
     {
@@ -35,6 +41,7 @@ public sealed partial class RedisLeaderLease : ILeaderLease
         _ttl = options.Value.LeaderLeaseTtl;
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(_ttl, TimeSpan.Zero, nameof(DistributedOptions.LeaderLeaseTtl));
         _interval = _ttl / 3;
+        _margin = _ttl / 3;
     }
 
     public async Task RunWhileLeaderAsync(string name, Func<CancellationToken, Task> work, CancellationToken ct)
@@ -46,6 +53,7 @@ public sealed partial class RedisLeaderLease : ILeaderLease
         while (!ct.IsCancellationRequested)
         {
             ILockHandle? handle;
+            var sent = Stopwatch.GetTimestamp();
             try
             {
                 handle = await _locks.TryAcquireAsync(key, _ttl, ct).ConfigureAwait(false);
@@ -60,8 +68,7 @@ public sealed partial class RedisLeaderLease : ILeaderLease
                 bool finished;
                 await using (handle.ConfigureAwait(false))
                 {
-                    LogBecameLeader(_logger, name);
-                    finished = await RunTermAsync(name, handle, work, ct).ConfigureAwait(false);
+                    finished = await RunTermAsync(name, handle, sent, work, ct).ConfigureAwait(false);
                 }
 
                 if (finished)
@@ -82,47 +89,93 @@ public sealed partial class RedisLeaderLease : ILeaderLease
     }
 
     /// <summary>One term as leader. Returns true when the work completed on its own; false when it was stopped
-    /// (lease lost or caller stopping). Rethrows the work's own failures.</summary>
-    private async Task<bool> RunTermAsync(string name, ILockHandle handle, Func<CancellationToken, Task> work, CancellationToken ct)
+    /// (lease lost or caller stopping) or never started. Rethrows the work's own failures.</summary>
+    private async Task<bool> RunTermAsync(
+        string name, ILockHandle handle, long takeSent, Func<CancellationToken, Task> work, CancellationToken ct)
     {
+        var untilDeadline = UntilDeadline(ValidUntil(handle, takeSent));
+        if (untilDeadline <= TimeSpan.Zero)
+        {
+            LogTooLittleLeft(_logger, name);
+            return false;
+        }
+
         var term = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        term.CancelAfter(untilDeadline);
+
+        LogBecameLeader(_logger, name);
         var token = term.Token;
-        var renewal = RenewAsync(name, handle, term);
+        var renewal = RenewAsync(name, handle, takeSent, term);
+        Exception? workError = null;
         try
         {
             // Task.Run so a work delegate that blocks before its first await cannot hold up renewal.
             await Task.Run(() => work(token), CancellationToken.None).ConfigureAwait(false);
-            return !token.IsCancellationRequested;
+            return !StoppedByLease(name, token, ct);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
+            StoppedByLease(name, token, ct);
             return false;
+        }
+        catch (Exception ex)
+        {
+            workError = ex;
+            throw;
         }
         finally
         {
             // The work has stopped: stop renewing, then the caller releases the lock.
             await term.CancelAsync().ConfigureAwait(false);
-            await renewal.ConfigureAwait(false);
+            try
+            {
+                await renewal.ConfigureAwait(false);
+            }
+            catch (Exception ex) when (workError is not null)
+            {
+                // Keep the work's own exception; the renewal failure is only logged.
+                LogRenewalFailed(_logger, ex, name);
+            }
+
             term.Dispose();
         }
     }
 
-    /// <summary>Renews every ttl/3 until the term ends. Whenever this loop ends, for any reason, the term is
-    /// cancelled: the work never runs without renewal.</summary>
-    private async Task RenewAsync(string name, ILockHandle handle, CancellationTokenSource term)
+    /// <summary>True (and logged) when the term ended because the lease could not be kept, not because the caller
+    /// is stopping.</summary>
+    private bool StoppedByLease(string name, CancellationToken term, CancellationToken caller)
+    {
+        if (!term.IsCancellationRequested || caller.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        LogLeaseLost(_logger, name);
+        return true;
+    }
+
+    /// <summary>Extends every ttl/3 (counted from the last send) until the term ends, re-arming the deadline after
+    /// each good extend. Whenever this loop ends, for any reason, the term is cancelled: the work never runs without
+    /// renewal.</summary>
+    private async Task RenewAsync(string name, ILockHandle handle, long lastSent, CancellationTokenSource term)
     {
         var token = term.Token;
         try
         {
             while (!token.IsCancellationRequested)
             {
-                await Task.Delay(_interval, token).ConfigureAwait(false);
+                var wait = _interval - Stopwatch.GetElapsedTime(lastSent);
+                if (wait > TimeSpan.Zero)
+                {
+                    await Task.Delay(wait, token).ConfigureAwait(false);
+                }
 
+                var sent = Stopwatch.GetTimestamp();
                 bool renewed;
                 try
                 {
-                    // ExtendAsync never throws for Redis failures; bound it to ttl/3 so a hanging Redis is
-                    // noticed well before the lock can expire.
+                    // ExtendAsync never throws for Redis failures; bound it to ttl/3 so a hanging Redis is noticed
+                    // early. The deadline cancels the token anyway if validity minus the margin runs out first.
                     renewed = await handle.ExtendAsync(_ttl).WaitAsync(_interval, token).ConfigureAwait(false);
                 }
                 catch (TimeoutException)
@@ -130,16 +183,18 @@ public sealed partial class RedisLeaderLease : ILeaderLease
                     renewed = false;
                 }
 
-                if (!renewed)
+                if (!renewed || !ArmDeadline(term, ValidUntil(handle, sent)))
                 {
-                    LogLeaseLost(_logger, name);
+                    LogRenewalRefused(_logger, name);
                     return;
                 }
+
+                lastSent = sent;
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            // Term over.
+            // Term over (work done, caller stopping, or deadline reached).
         }
         finally
         {
@@ -147,9 +202,56 @@ public sealed partial class RedisLeaderLease : ILeaderLease
         }
     }
 
+    /// <summary>Stopwatch timestamp until which the lock is surely valid: <paramref name="sent"/> + ttl, or less if
+    /// the handle says so.</summary>
+    private long ValidUntil(ILockHandle handle, long sent)
+    {
+        var validUntil = sent + Ticks(_ttl);
+        if (handle is ILockValidity validity)
+        {
+            var remaining = validity.RemainingValidity;
+            if (remaining < _ttl)
+            {
+                validUntil = Math.Min(validUntil, Stopwatch.GetTimestamp() + Ticks(remaining));
+            }
+        }
+
+        return validUntil;
+    }
+
+    /// <summary>Cancels <paramref name="term"/> at <paramref name="validUntil"/> minus the margin; false (and
+    /// cancelled at once) when that moment has already passed.</summary>
+    private bool ArmDeadline(CancellationTokenSource term, long validUntil)
+    {
+        var left = UntilDeadline(validUntil);
+        if (left <= TimeSpan.Zero)
+        {
+            term.Cancel();
+            return false;
+        }
+
+        term.CancelAfter(left);
+        return true;
+    }
+
+    /// <summary>Time from now until <paramref name="validUntil"/> minus the margin (zero or less: already due).</summary>
+    private TimeSpan UntilDeadline(long validUntil) =>
+        Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), validUntil) - _margin;
+
+    private static long Ticks(TimeSpan span) => (long)(span.TotalSeconds * Stopwatch.Frequency);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Became leader for {Name}")]
     private static partial void LogBecameLeader(ILogger logger, string name);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Took the leader lease for {Name} too late to use it; retrying")]
+    private static partial void LogTooLittleLeft(ILogger logger, string name);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not renew the leader lease for {Name} in time")]
+    private static partial void LogRenewalRefused(ILogger logger, string name);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Lost the leader lease for {Name}; work cancelled, waiting to take it again")]
     private static partial void LogLeaseLost(ILogger logger, string name);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Leader lease renewal for {Name} failed while the work failed")]
+    private static partial void LogRenewalFailed(ILogger logger, Exception exception, string name);
 }

@@ -108,31 +108,44 @@ public sealed partial class RedisDistributedLock : IDistributedLock
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not extend Redis lock {Key}; the lock is lost")]
     internal static partial void LogExtendFailed(ILogger logger, Exception? exception, string key);
 
-    private sealed class RedisLockHandle(IDatabase db, RedisKey key, RedisValue owner, long validUntil, ILogger logger)
-        : ILockHandle
+    /// <param name="clock">Stopwatch timestamps; replaceable in tests.</param>
+    internal sealed class RedisLockHandle(
+        IDatabase db, RedisKey key, RedisValue owner, long validUntil, ILogger logger, Func<long>? clock = null)
+        : ILockHandle, ILockValidity
     {
         private const int _held = 0;
         private const int _lost = 1;
         private const int _disposedState = 2;
         private static readonly TimeSpan _releaseWait = TimeSpan.FromSeconds(2);
 
+        private readonly Func<long> _clock = clock ?? Stopwatch.GetTimestamp;
         private long _validUntil = validUntil;
         private int _state = _held;
 
-        public bool IsHeld =>
-            Volatile.Read(ref _state) == _held && Stopwatch.GetTimestamp() < Interlocked.Read(ref _validUntil);
+        public bool IsHeld => Volatile.Read(ref _state) == _held && _clock() < Interlocked.Read(ref _validUntil);
+
+        public TimeSpan RemainingValidity
+        {
+            get
+            {
+                var remaining = Stopwatch.GetElapsedTime(_clock(), Interlocked.Read(ref _validUntil));
+                return Volatile.Read(ref _state) == _held && remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+            }
+        }
 
         public async Task<bool> ExtendAsync(TimeSpan ttl)
         {
             ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
-            if (!IsHeld)
+            // One clock read for both "still held?" and "how long is left?": with two reads a pause between them
+            // could make the remaining time negative.
+            var sent = _clock();
+            var remaining = Stopwatch.GetElapsedTime(sent, Interlocked.Read(ref _validUntil));
+            if (Volatile.Read(ref _state) != _held || remaining <= TimeSpan.Zero)
             {
                 MarkLost();
                 return false;
             }
 
-            var sent = Stopwatch.GetTimestamp();
-            var remaining = Stopwatch.GetElapsedTime(sent, Interlocked.Read(ref _validUntil));
             bool extended;
             try
             {

@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Blocks.Distributed;
+using Microsoft.Extensions.Logging.Abstractions;
 using Blocks.Genesis;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -91,6 +93,24 @@ public sealed class DistributedLockTests(RedisFixture redis)
 
         (await a.Lock.TryAcquireAsync(key, TimeSpan.FromSeconds(30), default)).Should().BeNull();
         fresh!.IsHeld.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Extend_when_validity_runs_out_between_reads_returns_false_without_throwing()
+    {
+        await using var a = await RedisNode.ConnectAsync(redis.ConnectionString);
+        // A clock that jumps 10 s after its first read (a GC pause between "is it held?" and "how long is left?").
+        const long start = 1_000_000_000;
+        var reads = 0;
+        long Clock() => Interlocked.Increment(ref reads) == 1 ? start : start + (Stopwatch.Frequency * 10);
+        var handle = new RedisDistributedLock.RedisLockHandle(
+            a.Multiplexer.GetDatabase(), "blocks:lock:" + Wait.Key(), "owner", start + 1000,
+            NullLogger.Instance, Clock);
+
+        var extend = () => handle.ExtendAsync(TimeSpan.FromSeconds(5));
+
+        (await extend.Should().NotThrowAsync()).Subject.Should().BeFalse();
+        handle.IsHeld.Should().BeFalse();
     }
 
     [Fact]

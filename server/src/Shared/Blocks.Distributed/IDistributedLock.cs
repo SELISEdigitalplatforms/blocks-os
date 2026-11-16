@@ -35,3 +35,11 @@ public interface ILockHandle : IAsyncDisposable
     /// </summary>
     Task<bool> ExtendAsync(TimeSpan ttl);
 }
+
+/// <summary>Implemented by handles that know how long their lock is still valid (from when the last take or extend
+/// was sent). <see cref="RedisLeaderLease"/> uses it to stop work with a safety margin before the lock can expire.</summary>
+internal interface ILockValidity
+{
+    /// <summary>Time left before the lock may expire in Redis; zero once lost or disposed.</summary>
+    TimeSpan RemainingValidity { get; }
+}
