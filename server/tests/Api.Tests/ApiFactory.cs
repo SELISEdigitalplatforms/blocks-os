@@ -139,8 +139,22 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         _signingCertificate = CreateSigningCertificate();
 
+        // The service document, with the HostSecretTests markers (a root marker and one value per area), and the five
+        // old documents (KeyValueStores and the legacy Secrets collection), each with a marker the Api must never load.
+        var serviceDocument = new BsonDocument(SecretDocumentValue)
+        {
+            { HostSecretMarkers.ServiceMarkerKey, HostSecretMarkers.ServiceMarkerValue },
+            { "Areas", HostSecretMarkers.AreaValues },
+        };
         await RootDatabase.GetCollection<BsonDocument>("KeyValueStores").InsertOneAsync(
-            new BsonDocument { { "Key", ServiceSecretDocument.Key }, { "Value", SecretDocumentValue } });
+            new BsonDocument { { "Key", ServiceSecretDocument.Key }, { "Value", serviceDocument } });
+        foreach (var name in HostSecretMarkers.OldDocuments)
+        {
+            await RootDatabase.GetCollection<BsonDocument>("KeyValueStores").InsertOneAsync(
+                new BsonDocument { { "Key", name }, { "Value", new BsonDocument { { HostSecretMarkers.OldMarkerPrefix + name, "x" } } } });
+            await RootDatabase.GetCollection<BsonDocument>("Secrets").InsertOneAsync(
+                new BsonDocument { { "SecretKey", name }, { "KeyPairs", new BsonDocument { { HostSecretMarkers.OldMarkerPrefix + name, "x" } } } });
+        }
 
         await RootDatabase.GetCollection<BsonDocument>("Tenants").InsertOneAsync(new BsonDocument
         {

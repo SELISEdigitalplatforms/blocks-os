@@ -91,6 +91,68 @@ public sealed class EndpointParityTests(ApiFactory api)
         }
     }
 
+    /// <summary>
+    /// Nothing lost or added in total: the Api serves as many (method, route) pairs as the five snapshots list together,
+    /// less the documented, intended merges (<see cref="DocumentedMerges"/>). Each area's pairs are counted where they
+    /// are served: under <c>api/&lt;area&gt;/</c>, or at a moved host-level path. GraphQL and the hub take every method,
+    /// so they count once per method their snapshot lists.
+    /// </summary>
+    [Fact]
+    public void Total_endpoints_equal_the_sum_of_the_snapshots_less_documented_merges()
+    {
+        var snapshots = Areas.All.ToDictionary(a => a, ReadSnapshot, StringComparer.OrdinalIgnoreCase);
+        var sum = snapshots.Values.Sum(s => s.Count);
+        var live = LiveEndpoints();
+
+        var served = new HashSet<(string Method, string Template)>();
+        foreach (var (area, snapshot) in snapshots)
+        {
+            foreach (var entry in snapshot.Where(e => !HostLevelTemplates.Contains(e.Template)))
+            {
+                var expected = ExpectedTemplate(area, entry.Template);
+                if (live.Any(l => l.Template.Equals(expected, StringComparison.OrdinalIgnoreCase)
+                        && (l.Method.Equals(entry.Method, StringComparison.OrdinalIgnoreCase) || (l.AnyMethodByDesign && l.Method == "*"))))
+                {
+                    served.Add((entry.Method.ToUpperInvariant(), expected.ToUpperInvariant()));
+                }
+            }
+        }
+
+        // Live pairs that belong to an area: everything routed under api/<area>/, plus the moved host-level paths.
+        var movedTargets = MovedHostLevel.Values.Select(v => v.ToUpperInvariant()).ToHashSet();
+        var liveAreaCount = live
+            .Where(l => movedTargets.Contains(l.Template.ToUpperInvariant())
+                || Areas.All.Any(a => l.Template.StartsWith($"api/{a}/", StringComparison.OrdinalIgnoreCase)))
+            .SelectMany(l => l.AnyMethodByDesign && l.Method == "*"
+                ? snapshots.SelectMany(s => s.Value.Where(e => ExpectedTemplate(s.Key, e.Template).Equals(l.Template, StringComparison.OrdinalIgnoreCase))
+                    .Select(e => (e.Method.ToUpperInvariant(), l.Template.ToUpperInvariant())))
+                : [(l.Method.ToUpperInvariant(), l.Template.ToUpperInvariant())])
+            .Distinct()
+            .Count();
+        liveAreaCount.Should().BePositive();
+
+        // Host-level pairs, served once by the host whichever snapshots list them.
+        var hostLevel = snapshots.Values.SelectMany(s => s).Where(e => HostLevelTemplates.Contains(e.Template))
+            .Select(e => (e.Method.ToUpperInvariant(), e.Template.ToLowerInvariant())).Distinct().Count();
+
+        (liveAreaCount + hostLevel).Should().Be(sum - DocumentedMerges(snapshots), "live total = sum of the snapshots less the documented merges");
+        liveAreaCount.Should().Be(served.Count, "every live area pair is a snapshot pair");
+    }
+
+    /// <summary>
+    /// The documented, intended merges (design §7.1, the host-level rule in this class's summary): a host-level entry
+    /// (<c>ping</c>, <c>health/live</c>, <c>health/ready</c>, the three Swagger paths, <c>csp-report</c>) is served once
+    /// by the host however many snapshots list it. At the cut-off the six shared ones are in all five snapshots and
+    /// <c>csp-report</c> only in logic's: 6 x 5 - 6 = 24 entries merged. No area endpoint is merged.
+    /// </summary>
+    private static int DocumentedMerges(IReadOnlyDictionary<string, List<SnapshotEntry>> snapshots)
+    {
+        var hostLevel = snapshots.Values.SelectMany(s => s).Where(e => HostLevelTemplates.Contains(e.Template)).ToList();
+        var merged = hostLevel.Count - hostLevel.Select(e => (e.Method.ToUpperInvariant(), e.Template.ToLowerInvariant())).Distinct().Count();
+        merged.Should().Be(24, "six host-level routes are listed by all five snapshots");
+        return merged;
+    }
+
     [Fact]
     public void No_duplicate_method_and_template()
     {

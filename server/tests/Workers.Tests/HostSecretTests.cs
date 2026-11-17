@@ -59,7 +59,7 @@ public class HostSecretTests
         _ => throw new ArgumentOutOfRangeException(nameof(host), host, "Add the host's Program here."),
     };
 
-    // The Api row is added when the Api branch merges.
+    // The Api row is Api.Tests/HostSecretTests (it builds the Api by its real Program); its Every_host_has_a_row checks all ten.
     [Theory]
     [InlineData("Os.Worker")]
     [InlineData("Lmt.ManagedService.Worker")]
