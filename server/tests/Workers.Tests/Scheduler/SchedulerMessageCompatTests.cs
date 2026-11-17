@@ -25,6 +25,8 @@ public class SchedulerMessageCompatTests
         }
 
         public Task RegisterAllAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task ApplyManyAsync(IReadOnlyCollection<ScheduleRef> schedules, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     [Theory]

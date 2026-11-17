@@ -100,6 +100,30 @@ namespace Scheduler.DomainService.Tests
             _jobs.Verify(j => j.RemoveIfExists("s1-t1"), Times.Once);
         }
 
+        [Theory]
+        [InlineData("not a cron")]
+        [InlineData("61 * * * *")]
+        [InlineData("")]
+        public async Task Apply_InvalidCron_RemovesTheJob_NotifiesTheOwner_AndDoesNotThrow(string cron)
+        {
+            var sender = new Mock<DataAccess.InternalService.Notifications.IBuiltInNotificationSender>();
+            var registry = new ScheduleJobRegistry(
+                _repository.Object, _jobs.Object, new MemoryStorage(), new GrantingLock(), Mock.Of<ILogger<ScheduleJobRegistry>>(),
+                builtInNotifications: sender.Object);
+            var schedule = Schedule("s1", null);
+            schedule.CronExpression = cron;
+            schedule.Kind = ScheduleKind.Internal;
+            schedule.CreatedBy = "owner-1";
+            Stored(schedule);
+
+            await registry.Invoking(r => r.ApplyScheduleAsync("t1", "s1", CancellationToken.None)).Should().NotThrowAsync();
+
+            _registered.Should().BeEmpty();
+            _jobs.Verify(j => j.RemoveIfExists("s1-t1"), Times.Once);
+            sender.Verify(s => s.SendAsync("t1", It.IsAny<string>(), It.Is<IReadOnlyCollection<string>?>(u => u != null && u.Contains("owner-1")),
+                It.IsAny<DataAccess.InternalService.Notifications.BuiltInNotificationPayload>(), "s1", It.IsAny<CancellationToken>()), Times.Once);
+        }
+
         [Fact]
         public async Task Apply_Missing_RemovesTheJob()
         {

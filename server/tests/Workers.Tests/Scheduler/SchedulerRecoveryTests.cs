@@ -140,6 +140,9 @@ public sealed class SchedulerRecoveryTests(SchedulerRedisFixture redis)
         public Task ApplyScheduleAsync(string tenantId, string scheduleId, CancellationToken cancellationToken) =>
             inner.ApplyScheduleAsync(tenantId, scheduleId, cancellationToken);
 
+        public Task ApplyManyAsync(IReadOnlyCollection<ScheduleRef> schedules, CancellationToken cancellationToken) =>
+            inner.ApplyManyAsync(schedules, cancellationToken);
+
         public async Task RegisterAllAsync(CancellationToken cancellationToken)
         {
             using (passes.Enter())

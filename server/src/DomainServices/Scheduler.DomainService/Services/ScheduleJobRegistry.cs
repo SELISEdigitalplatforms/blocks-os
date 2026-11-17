@@ -20,6 +20,9 @@ namespace Scheduler.DomainService.Services
         /// <summary>Schedules applied at once by a reseed (different schedules, so different locks).</summary>
         private const int _reseedParallelism = 4;
 
+        /// <summary>Applies of one schedule in a row whose lock ran out during the write before giving up.</summary>
+        private const int _maxWriteAttempts = 3;
+
         private static readonly TimeSpan _firstRetryDelay = TimeSpan.FromMilliseconds(100);
         private static readonly TimeSpan _maxRetryDelay = TimeSpan.FromSeconds(2);
 
@@ -73,19 +76,39 @@ namespace Scheduler.DomainService.Services
             EnsureZoneData();
             var jobId = RecurringJobId(scheduleId, tenantId);
 
-            var handle = await AcquireAsync(tenantId, scheduleId, cancellationToken).ConfigureAwait(false);
-            try
+            for (var attempt = 1; ; attempt++)
             {
-                await ApplyLockedAsync(handle, tenantId, scheduleId, jobId).ConfigureAwait(false);
-            }
-            finally
-            {
-                await handle.DisposeAsync().ConfigureAwait(false);
+                var handle = await AcquireAsync(tenantId, scheduleId, cancellationToken).ConfigureAwait(false);
+                bool heldThroughWrite;
+                try
+                {
+                    heldThroughWrite = await ApplyLockedAsync(handle, tenantId, scheduleId, jobId).ConfigureAwait(false);
+                }
+                finally
+                {
+                    await handle.DisposeAsync().ConfigureAwait(false);
+                }
+
+                if (heldThroughWrite)
+                {
+                    return;
+                }
+
+                // The lock ran out during the write: it may have landed after another replica's apply. Apply again,
+                // so the job ends as stored.
+                LogLockLostDuringWrite(_logger, scheduleId, tenantId, attempt);
+                if (attempt >= _maxWriteAttempts)
+                {
+                    throw new ScheduleLockUnavailableException(tenantId, scheduleId, lost: true);
+                }
             }
         }
 
-        /// <summary>The read and the write, under the schedule's lock.</summary>
-        private async Task ApplyLockedAsync(ILockHandle handle, string tenantId, string scheduleId, string jobId)
+        /// <summary>
+        /// The read and the write, under the schedule's lock. Returns false when the lock was lost during the write
+        /// (checked with an owner-checked extend after it).
+        /// </summary>
+        private async Task<bool> ApplyLockedAsync(ILockHandle handle, string tenantId, string scheduleId, string jobId)
         {
             // System scope: Genesis hands a consumer the sender's context, and a user's data-access policy must never
             // hide the schedule (an apply would then remove its job).
@@ -102,29 +125,36 @@ namespace Scheduler.DomainService.Services
 
             if (!tenantActive)
             {
-                await EnsureStillHeldAsync(handle, tenantId, scheduleId).ConfigureAwait(false);
-                _recurringJobs.RemoveIfExists(jobId);
                 LogRemoved(_logger, scheduleId, tenantId, "of a disabled or removed tenant");
-                return;
+                return await RemoveAsync(handle, tenantId, scheduleId, jobId).ConfigureAwait(false);
             }
 
             if (schedule is null || !schedule.IsActive)
             {
-                await EnsureStillHeldAsync(handle, tenantId, scheduleId).ConfigureAwait(false);
-                _recurringJobs.RemoveIfExists(jobId);
                 LogRemoved(_logger, scheduleId, tenantId, schedule is null ? "gone" : "inactive");
-                return;
+                return await RemoveAsync(handle, tenantId, scheduleId, jobId).ConfigureAwait(false);
             }
+
+            // Workflow (internal) schedules tell their owner; others the tenant's configured audience.
+            var owner = schedule.Kind == ScheduleKind.Internal ? schedule.CreatedBy : null;
 
             if (!ScheduleTimeZones.TryResolve(schedule.TimeZone, out var timeZone))
             {
                 // Fail loud, never silently UTC: the job is dropped and the owner told. No rethrow, since a retry
                 // cannot bring missing zone data.
-                await EnsureStillHeldAsync(handle, tenantId, scheduleId).ConfigureAwait(false);
-                _recurringJobs.RemoveIfExists(jobId);
                 LogUnknownZone(_logger, scheduleId, tenantId, schedule.TimeZone);
+                var held = await RemoveAsync(handle, tenantId, scheduleId, jobId).ConfigureAwait(false);
                 await ScheduleRegistrationNotifier.NotifyAsync(_builtIn, tenantId, null, scheduleId, workflowId: null).ConfigureAwait(false);
-                return;
+                return held;
+            }
+
+            if (!ScheduleTimeZones.IsValidCron(schedule.CronExpression))
+            {
+                // Same as an unknown zone: a retry cannot fix the stored cron, so drop the job and tell the owner.
+                LogInvalidCron(_logger, scheduleId, tenantId, schedule.CronExpression);
+                var held = await RemoveAsync(handle, tenantId, scheduleId, jobId).ConfigureAwait(false);
+                await ScheduleRegistrationNotifier.NotifyAsync(_builtIn, tenantId, owner, scheduleId, workflowId: null).ConfigureAwait(false);
+                return held;
             }
 
             var options = new RecurringJobOptions
@@ -142,13 +172,19 @@ namespace Scheduler.DomainService.Services
             }
             catch (Exception)
             {
-                // Told once per schedule (throttled), then the original failure goes on to the queue's retry.
-                await ScheduleRegistrationNotifier.NotifyAsync(
-                    _builtIn, tenantId,
-                    schedule.Kind == ScheduleKind.Internal ? schedule.CreatedBy : null, // workflow schedules only
-                    scheduleId, workflowId: null).ConfigureAwait(false);
+                // Told once per schedule (throttled), then the original failure goes on to the retry.
+                await ScheduleRegistrationNotifier.NotifyAsync(_builtIn, tenantId, owner, scheduleId, workflowId: null).ConfigureAwait(false);
                 throw;
             }
+
+            return await handle.ExtendAsync(_options.LockTtl).ConfigureAwait(false);
+        }
+
+        private async Task<bool> RemoveAsync(ILockHandle handle, string tenantId, string scheduleId, string jobId)
+        {
+            await EnsureStillHeldAsync(handle, tenantId, scheduleId).ConfigureAwait(false);
+            _recurringJobs.RemoveIfExists(jobId);
+            return await handle.ExtendAsync(_options.LockTtl).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -159,20 +195,31 @@ namespace Scheduler.DomainService.Services
         public async Task RegisterAllAsync(CancellationToken cancellationToken)
         {
             EnsureZoneData();
-            var targets = new HashSet<(string TenantId, string ScheduleId)>();
+            var targets = new HashSet<ScheduleRef>();
             foreach (var tenant in await _scheduleRepository.GetSchedulesFromAllTenantsAsync().ConfigureAwait(false))
             {
                 foreach (var schedule in tenant.Schedules ?? [])
                 {
-                    targets.Add((tenant.TenantId, schedule.ItemId));
+                    targets.Add(new ScheduleRef(tenant.TenantId, schedule.ItemId));
                 }
             }
 
             targets.UnionWith(SchedulesWithAJob());
+            await ApplyManyAsync(targets, cancellationToken).ConfigureAwait(false);
+        }
 
+        /// <summary>
+        /// Applies each of <paramref name="schedules"/> (a few at once). Throws <see cref="ScheduleApplyIncompleteException"/>
+        /// listing the ones that failed, so a retry can apply just those.
+        /// </summary>
+        public async Task ApplyManyAsync(IReadOnlyCollection<ScheduleRef> schedules, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(schedules);
+            EnsureZoneData();
             var failures = new List<Exception>();
+            var failed = new List<ScheduleRef>();
             await Parallel.ForEachAsync(
-                targets,
+                schedules,
                 new ParallelOptions { MaxDegreeOfParallelism = _reseedParallelism, CancellationToken = cancellationToken },
                 async (target, ct) =>
                 {
@@ -186,22 +233,22 @@ namespace Scheduler.DomainService.Services
                         lock (failures)
                         {
                             failures.Add(ex);
+                            failed.Add(target);
                         }
                     }
                 }).ConfigureAwait(false);
 
             if (failures.Count > 0)
             {
-                throw new AggregateException(
-                    $"Scheduler reseed: {failures.Count} of {targets.Count} schedules were not applied.", failures);
+                throw new ScheduleApplyIncompleteException(failed, failures);
             }
         }
 
         /// <summary>The (tenant, schedule) of every recurring job in the shared storage, read from the job's arguments
         /// (ids contain dashes, so the job id cannot be split).</summary>
-        private List<(string TenantId, string ScheduleId)> SchedulesWithAJob()
+        private List<ScheduleRef> SchedulesWithAJob()
         {
-            var result = new List<(string, string)>();
+            var result = new List<ScheduleRef>();
             using var connection = _jobStorage.GetConnection();
             foreach (var job in connection.GetRecurringJobs())
             {
@@ -212,7 +259,7 @@ namespace Scheduler.DomainService.Services
                     && call.Args[0] is string scheduleId
                     && call.Args[1] is string tenantId)
                 {
-                    result.Add((tenantId, scheduleId));
+                    result.Add(new ScheduleRef(tenantId, scheduleId));
                 }
                 else
                 {
@@ -274,6 +321,12 @@ namespace Scheduler.DomainService.Services
 
         [LoggerMessage(Level = LogLevel.Information, Message = "Schedule {ScheduleId} (tenant {TenantId}) is {State}; its recurring job is removed.")]
         private static partial void LogRemoved(ILogger logger, string scheduleId, string tenantId, string state);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Schedule {ScheduleId} (tenant {TenantId}): lock ran out during the write (attempt {Attempt}); applying again.")]
+        private static partial void LogLockLostDuringWrite(ILogger logger, string scheduleId, string tenantId, int attempt);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "Schedule {ScheduleId} (tenant {TenantId}) has invalid cron {Cron}; not registered.")]
+        private static partial void LogInvalidCron(ILogger logger, string scheduleId, string tenantId, string? cron);
 
         [LoggerMessage(Level = LogLevel.Error, Message = "No time zone data in this image (Asia/Dhaka does not resolve): the scheduler refuses to reseed, add or remove jobs. Install tzdata.")]
         private static partial void LogZoneDataMissing(ILogger logger);

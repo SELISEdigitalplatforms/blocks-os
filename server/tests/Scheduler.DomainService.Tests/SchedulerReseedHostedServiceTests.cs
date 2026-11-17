@@ -85,6 +85,25 @@ namespace Scheduler.DomainService.Tests
         }
 
         [Fact]
+        public async Task After_a_partial_failure_only_the_failed_schedules_are_retried()
+        {
+            var clock = new RecordingClock(fire: true);
+            ScheduleRef[] failed = [new("t1", "s2"), new("t2", "s9")];
+            _registry.Setup(r => r.RegisterAllAsync(It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new ScheduleApplyIncompleteException(failed, [new TimeoutException("lock")]));
+            var retried = new List<IReadOnlyCollection<ScheduleRef>>();
+            _registry.Setup(r => r.ApplyManyAsync(It.IsAny<IReadOnlyCollection<ScheduleRef>>(), It.IsAny<CancellationToken>()))
+                .Callback<IReadOnlyCollection<ScheduleRef>, CancellationToken>((s, _) => retried.Add(s))
+                .Returns(Task.CompletedTask);
+
+            await RunAsync(Create(clock));
+
+            _registry.Verify(r => r.RegisterAllAsync(It.IsAny<CancellationToken>()), Times.Once);
+            retried.Should().ContainSingle().Which.Should().BeEquivalentTo(failed);
+            clock.Delays.Should().Equal(TimeSpan.FromSeconds(2));
+        }
+
+        [Fact]
         public async Task Stopping_during_a_wait_ends_the_retries_quietly()
         {
             var clock = new RecordingClock(fire: false);

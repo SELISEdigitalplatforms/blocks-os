@@ -170,6 +170,9 @@ internal sealed class ReplicaSetup
     /// <summary>The registry's time-zone data probe; null for the real one.</summary>
     public Func<bool>? ZoneDataAvailable { get; set; }
 
+    /// <summary>Wraps the job manager the registry writes through.</summary>
+    public Func<IRecurringJobManager, IRecurringJobManager>? WrapJobs { get; set; }
+
     public RecordingLogger<ScheduleJobRegistry> Log { get; } = new();
 }
 
@@ -197,7 +200,7 @@ internal sealed class SchedulerReplica : IAsyncDisposable
         Jobs = new RecurringJobManager(Storage);
         Repository = setup.Repository ?? world.NewRepository();
         Registry = new ScheduleJobRegistry(
-            Repository, Jobs, Storage, Lock, setup.Log, Options.Create(setup.Apply), zoneDataAvailable: setup.ZoneDataAvailable);
+            Repository, setup.WrapJobs?.Invoke(Jobs) ?? Jobs, Storage, Lock, setup.Log, Options.Create(setup.Apply), zoneDataAvailable: setup.ZoneDataAvailable);
         Publisher = new SchedulePublisherService(
             NullLogger<SchedulePublisherService>.Instance, world.NewRepository(), world.NewMessageClient(), world.NewTenants());
     }

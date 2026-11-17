@@ -110,6 +110,9 @@ namespace Scheduler.DomainService.Utils
             input.Trim().Equals("UTC", StringComparison.OrdinalIgnoreCase)
             || input.Trim().Equals("Etc/UTC", StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>True when Hangfire can schedule <paramref name="cron"/> (Cronos, 5 fields or 6 with seconds).</summary>
+        public static bool IsValidCron(string? cron) => cron is not null && TryParseCron(cron, out _);
+
         private static bool TryParseCron(string cron, out CronExpression expression)
         {
             expression = null!;

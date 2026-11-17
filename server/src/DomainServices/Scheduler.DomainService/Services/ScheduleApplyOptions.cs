@@ -28,6 +28,32 @@ namespace Scheduler.DomainService.Services
         public TimeSpan Interval { get; set; } = TimeSpan.FromMinutes(5);
     }
 
+    /// <summary>Some schedules of a reseed or reconcile were not applied; <see cref="Failed"/> lists them.</summary>
+    public sealed class ScheduleApplyIncompleteException : AggregateException
+    {
+        public ScheduleApplyIncompleteException()
+        {
+        }
+
+        public ScheduleApplyIncompleteException(string message)
+            : base(message)
+        {
+        }
+
+        public ScheduleApplyIncompleteException(string message, Exception innerException)
+            : base(message, innerException)
+        {
+        }
+
+        public ScheduleApplyIncompleteException(IReadOnlyList<ScheduleRef> failed, IEnumerable<Exception> errors)
+            : base($"{failed?.Count ?? 0} schedules were not applied.", errors)
+        {
+            Failed = failed ?? [];
+        }
+
+        public IReadOnlyList<ScheduleRef> Failed { get; } = [];
+    }
+
     public sealed class TimeZoneDataMissingException : Exception
     {
         public TimeZoneDataMissingException()

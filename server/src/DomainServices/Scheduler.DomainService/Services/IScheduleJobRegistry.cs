@@ -1,5 +1,8 @@
 namespace Scheduler.DomainService.Services
 {
+    /// <summary>One schedule of one tenant.</summary>
+    public readonly record struct ScheduleRef(string TenantId, string ScheduleId);
+
     public interface IScheduleJobRegistry
     {
         /// <summary>
@@ -12,5 +15,11 @@ namespace Scheduler.DomainService.Services
 
         /// <summary>The reseed: <see cref="ApplyScheduleAsync"/> for every stored schedule and every existing job.</summary>
         Task RegisterAllAsync(CancellationToken cancellationToken);
+
+        /// <summary>
+        /// <see cref="ApplyScheduleAsync"/> for each of <paramref name="schedules"/>; throws
+        /// <see cref="ScheduleApplyIncompleteException"/> listing the ones that failed.
+        /// </summary>
+        Task ApplyManyAsync(IReadOnlyCollection<ScheduleRef> schedules, CancellationToken cancellationToken);
     }
 }

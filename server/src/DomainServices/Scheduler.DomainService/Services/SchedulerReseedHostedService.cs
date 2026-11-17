@@ -35,17 +35,32 @@ namespace Scheduler.DomainService.Services
         {
             LogStarting(_logger);
 
+            // After a partial failure only the schedules that failed are applied again.
+            IReadOnlyCollection<ScheduleRef>? retryOnly = null;
             for (var attempt = 1; !stoppingToken.IsCancellationRequested; attempt++)
             {
                 try
                 {
-                    await _scheduleJobRegistry.RegisterAllAsync(stoppingToken).ConfigureAwait(false);
+                    if (retryOnly is null)
+                    {
+                        await _scheduleJobRegistry.RegisterAllAsync(stoppingToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await _scheduleJobRegistry.ApplyManyAsync(retryOnly, stoppingToken).ConfigureAwait(false);
+                    }
+
                     LogCompleted(_logger, attempt);
                     return;
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
                     return;
+                }
+                catch (ScheduleApplyIncompleteException ex) when (ex.Failed.Count > 0)
+                {
+                    retryOnly = ex.Failed;
+                    LogAttemptFailed(_logger, ex, attempt, DelayAfterAttempt(attempt).TotalSeconds);
                 }
 #pragma warning disable CA1031 // Any failure (Mongo, Redis, a lock not taken) means: wait and retry.
                 catch (Exception ex)
