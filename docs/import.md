@@ -3,6 +3,10 @@
 The five source repos were copied (tracked files of `dev`) into `import/<repo>/` by `tools/import.sh`.
 Later hotfixes are hand-ported and logged in `docs/hotfix-log.md`.
 
+`import/` was deleted in Task 26, once everything in it had moved or was accounted for in `docs/test-exclusions.md`.
+The comments that cite `import/<repo>/...` name the cut-off source; read it from git:
+`git archive 001db596 import/<repo> | tar -x -C <dir>` (commit `001db596`, "import five repos at cut-off").
+
 | repo | sha | date | who |
 |---|---|---|---|
 | blocks-os | 2405f4c1937b66d4a1f96fb0b535409179fe7210 | 2026-11-16 | lakitur.rahman@selisegroup.com |

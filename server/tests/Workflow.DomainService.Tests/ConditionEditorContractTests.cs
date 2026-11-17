@@ -12,17 +12,14 @@ namespace Workflow.DomainService.Tests
     /// </summary>
     public class ConditionEditorContractTests
     {
-        private const string FieldsDir = "client/app/modules/workflow/components/node-inspector/form-builder/fields";
+        private const string FieldsDir = "client/app/modules/logic/workflow/components/node-inspector/form-builder/fields";
 
         private static string RepoFile(string relative)
         {
             for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
             {
-                // Logic's console is still under import/blocks-logic until stage B (Task 24) folds it into client/app.
-                foreach (var candidate in new[] { Path.Combine(dir.FullName, relative), Path.Combine(dir.FullName, "import", "blocks-logic", relative) })
-                {
-                    if (File.Exists(candidate)) return File.ReadAllText(candidate);
-                }
+                var candidate = Path.Combine(dir.FullName, relative);
+                if (File.Exists(candidate)) return File.ReadAllText(candidate);
             }
             throw new FileNotFoundException($"{relative} not found above {AppContext.BaseDirectory}");
         }

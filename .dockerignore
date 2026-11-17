@@ -1,5 +1,4 @@
 .git
-import/
 client/node_modules
 client/dist
 e2e/

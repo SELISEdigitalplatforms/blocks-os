@@ -28,11 +28,34 @@ Cut-off count (`import/blocks-localization/server/XUnitTest`, run on a copy): 24
 
 Arithmetic: the moved tests are 194 + 36 + 4 + 1 = 235 (counted by running them). The excluded files hold 2 + 1 + 1 + 20 + 14 + 5 + 32
 + 32 = 107 (every `[Fact]` is 1, every `[InlineData]` row is 1; no `[MemberData]`, `[ClassData]`, `Skip` or commented-out
-attribute in them). 235 + 107 = 342 against 340 (2409 - 2069): **2 tests more than the stage A figure.** Checked and ruled out:
-duplicate `[InlineData]` rows (none in the excluded or the moved files; xunit collapses identical rows), skipped and commented
-attributes (none). Not found: the cause may be that the stage A count of 340 was taken from the run output, which would be 2 lower
-if two of these rows share a theory display name; the old Api and Worker projects were not built to settle it. The new repo's own
-counts are exact: 194 + 36 + 5 moved tests pass.
+attribute in them). 235 + 107 = 342 against 340 (2409 - 2069): 2 tests more than the stage A figure.
+
+**Settled in Task 26 by running the cut-off suite** (`git archive 001db596`, built and run with a Mongo on
+localhost:27017 and the `testdata/glossary` vectors next to it): 2,409 results, of which the host-level files above
+give exactly 342 (controllers 194, worker 36, the 4 + 1 single tests, registries 2, route convention 2, ping 20,
+console security 83). So the other 2,409 - 342 = **2,067** moved to `Localization.DomainService.Tests`, not 2,069: the
+stage A figure was the new project's run count, 2 higher than the old tests it took. Every one of the 2,067 is found by
+class and test name (or, for renamed classes, by test name) among the new solution's results. Final row:
+**2,409 = 2,067 + 235 moved + 107 excluded.** (Without the vectors file the old suite reports 2,367: its
+`ValidationVectorTests` theory gives 2 results instead of 44.)
+
+## Os (Tasks 6 and 7; counted in Task 26)
+
+Cut-off count (`import/blocks-os/server/XUnitTest` at `001db596`, built and run in Task 26): **2,792** results, all
+passing. (`dotnet test --list-tests` shows 2,773 because it lists a non-serializable `[MemberData]` theory once; a
+static count gives 2,714 cases plus 28 data-driven theories.)
+
+| Where | Tests | Result |
+|---|---|---|
+| everything except the row below | 2,772 | moved (domain service test projects, `Api.Tests/Os`, `Api.Tests/Hosting`, `Workers.Tests`) |
+| `Worker/PeriodicPingBackgroundServiceTests` | 20 | excluded: `Shared.Tests/Hosting` covers the one shared `Blocks.Hosting` copy |
+
+Check: 2,725 of the 2,792 results match a new result by class and test name; the other 67 are theory rows whose
+arguments name old types (`typeof(BlocksOs.Api.Controllers.…)`, `LmtColdArchiveRestoreWorker.Consumers.…`) and run
+under the new names with the same row counts: `NamedPermissionProtectionTests` 58 (60 in both), `LmtConsumerRegistrationTests`
+5 (8 in both), `ProjectPolicyCoverageTests` 3 (3 in both), and `OsRepositoryDenialTests.UpdateResourceUsageConsumer_Denied_DoesNotWrite`,
+now `Workers.Tests` `UpdateResourceUsageConsumerDenialTests` (the other 6 rows stay in `Identifier.DomainService.Tests`).
+**2,792 = 2,772 moved + 20 excluded.**
 
 New tests are not counted here.
 
