@@ -11,11 +11,22 @@ export const CONSOLE_HOME = "/app/console";
 
 type EnvironmentLookup = (itemId: string) => Promise<boolean>;
 
-/** The environment is known from the project store, or else from the project list the API returns. */
+const GROUP_PAGE_SIZE = 100;
+/** A safety stop; 100 pages of 100 project groups is far past any account. */
+const MAX_GROUP_PAGES = 100;
+
+/**
+ * The environment is known from the project store, or else from the project list the API returns, paged
+ * until the environment turns up or a page comes back short.
+ */
 const environmentExists: EnvironmentLookup = async (itemId) => {
   if (useProjectStore.getState().projects.some((project) => project.itemId === itemId)) return true;
-  const groups = await projectService.getProjects(0, 100);
-  return groups.some((group) => group.projects.some((project) => project.itemId === itemId));
+  for (let page = 0; page < MAX_GROUP_PAGES; page++) {
+    const groups = await projectService.getProjects(page, GROUP_PAGE_SIZE);
+    if (groups.some((group) => group.projects.some((project) => project.itemId === itemId))) return true;
+    if (groups.length < GROUP_PAGE_SIZE) return false;
+  }
+  return false;
 };
 
 const encodePath = (rest: string) =>
@@ -42,7 +53,8 @@ const newEnvironmentPath = (area: string, itemId: string, rest: string): string 
       if (path === "profile") return "/app/profile";
       return path ? `${base}/${path}` : base;
     case "monitor":
-      return path ? `${base}/monitor/${path}` : `${base}/monitor`;
+      // The monitor index renders its dashboard, so an old console home lands there.
+      return `${base}/monitor/${path || "dashboard"}`;
     default:
       return null;
   }

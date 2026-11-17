@@ -632,7 +632,7 @@
   {
     "area": "monitor",
     "old": "/app/:itemId",
-    "new": "/app/:itemId/monitor"
+    "new": "/app/:itemId/monitor/dashboard"
   },
   {
     "area": "monitor",

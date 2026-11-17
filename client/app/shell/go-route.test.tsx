@@ -37,7 +37,7 @@ describe("resolveOldConsoleUrl", () => {
     expect(await resolveOldConsoleUrl("monitor", "env-1", "monitor/m1", "", "#h", known)).toBe(
       "/app/env-1/monitor/monitor/m1#h",
     );
-    expect(await resolveOldConsoleUrl("monitor", "env-1", "", "", "", known)).toBe("/app/env-1/monitor");
+    expect(await resolveOldConsoleUrl("monitor", "env-1", "", "", "", known)).toBe("/app/env-1/monitor/dashboard");
     expect(await resolveOldConsoleUrl("monitor", "env-1", "dashboard", "", "", known)).toBe(
       "/app/env-1/monitor/dashboard",
     );
@@ -95,6 +95,24 @@ describe("GoRoute", () => {
     renderAt("/app/go/localization/env-1/services/language");
     expect(await screen.findByTestId("where")).toHaveTextContent("/app/env-1/services/language");
     expect(h.getProjects).not.toHaveBeenCalled();
+  });
+
+  it("finds an environment on a later page of project groups", async () => {
+    const full = Array.from({ length: 100 }, (_, i) => ({ projects: [{ itemId: `other-${i}` }] }));
+    h.getProjects.mockImplementation(async (page: number) =>
+      page === 0 ? full : [{ projects: [{ itemId: "env-9" }] }],
+    );
+    renderAt("/app/go/data/env-9/storage");
+    expect(await screen.findByTestId("where")).toHaveTextContent("/app/env-9/storage");
+    expect(h.getProjects).toHaveBeenCalledTimes(2);
+    expect(h.getProjects.mock.calls[1][0]).toBe(1);
+  });
+
+  it("stops paging at the first short page", async () => {
+    h.getProjects.mockResolvedValue([{ projects: [{ itemId: "env-1" }] }]);
+    renderAt("/app/go/data/missing/storage");
+    await screen.findByTestId("where");
+    expect(h.getProjects).toHaveBeenCalledTimes(1);
   });
 
   it("sends an unknown environment to console home with a message", async () => {
