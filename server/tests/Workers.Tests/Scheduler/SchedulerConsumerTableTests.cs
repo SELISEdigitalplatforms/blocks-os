@@ -65,17 +65,19 @@ public class SchedulerConsumerTableTests
     }
 
     [Fact]
-    public void Hosted_services_are_the_hangfire_server_the_reseed_and_the_notification_worker()
+    public void Hosted_services_are_the_hangfire_server_the_reseed_the_reconcile_and_the_notification_worker()
     {
         using var built = WorkerHostFactory.BuildFor<Scheduler.Worker.Program>();
 
-        // As in the old host: AddHangfireServer, the startup reseed, and NotificationWorker from AddBlocksNotifications.
+        // As in the old host (AddHangfireServer, the startup reseed, NotificationWorker from AddBlocksNotifications), plus
+        // the leader-only periodic reconcile.
         // AddHangfireServer registers its hosted service through a factory: its type is the factory's return type.
         built.Services.Where(d => d.ServiceType == typeof(IHostedService))
             .Select(d => (d.ImplementationType ?? d.ImplementationFactory?.Method.ReturnType)!.FullName)
             .Should().BeEquivalentTo(
             "Hangfire.BackgroundJobServerHostedService",
             typeof(SchedulerReseedHostedService).FullName,
+            typeof(SchedulerReconcileHostedService).FullName,
             "Blocks.Genesis.Notifications.NotificationWorker");
     }
 

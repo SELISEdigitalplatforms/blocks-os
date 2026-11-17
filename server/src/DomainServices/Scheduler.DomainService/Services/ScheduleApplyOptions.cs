@@ -11,6 +11,21 @@ namespace Scheduler.DomainService.Services
         /// gives up with <see cref="ScheduleLockUnavailableException"/>, so the message or the reseed is retried.
         /// </summary>
         public TimeSpan LockWait { get; set; } = TimeSpan.FromSeconds(30);
+
+        /// <summary>
+        /// How long a registry consumer keeps retrying a failed apply (with backoff) before it gives up. Genesis acks
+        /// the message either way; the periodic reconcile applies what was missed.
+        /// </summary>
+        public TimeSpan ConsumerRetryBudget { get; set; } = TimeSpan.FromMinutes(1);
+    }
+
+    /// <summary>The leader-only periodic reconcile (<see cref="SchedulerReconcileHostedService"/>).</summary>
+    public sealed class SchedulerReconcileOptions
+    {
+        public const string SectionName = "Scheduler:Reconcile";
+
+        /// <summary>Time between two reconciles of every schedule.</summary>
+        public TimeSpan Interval { get; set; } = TimeSpan.FromMinutes(5);
     }
 
     public sealed class TimeZoneDataMissingException : Exception

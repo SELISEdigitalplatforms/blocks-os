@@ -2,6 +2,7 @@ using FluentAssertions;
 using Scheduler.DomainService.Consumers;
 using Scheduler.DomainService.Events;
 using Scheduler.DomainService.Services;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 
 namespace Workers.Tests.SchedulerHost;
@@ -100,24 +101,34 @@ public sealed class ScheduleApplyTests(SchedulerRedisFixture redis)
         SchedulerWorld.Jobs(fast.Storage).Should().BeEmpty("the stale 'active' read was never written");
     }
 
+    /// <summary>
+    /// Redis down: nothing is applied unlocked. The consumer retries with backoff for its budget, then gives up (Genesis
+    /// acks the message anyway, so the periodic reconcile is what brings the schedule in later; see
+    /// SchedulerRecoveryTests). A reseed fails and is retried by its hosted service.
+    /// </summary>
     [Fact]
-    public async Task Redis_down_applies_nothing_and_fails_so_the_message_is_retried()
+    public async Task Redis_down_applies_nothing_and_the_consumer_gives_up_after_retrying_for_its_budget()
     {
         using var world = new SchedulerWorld();
-        var fastFail = new ScheduleApplyOptions { LockTtl = TimeSpan.FromSeconds(3), LockWait = TimeSpan.FromSeconds(3) };
+        var fastFail = new ScheduleApplyOptions
+        {
+            LockTtl = TimeSpan.FromSeconds(3), LockWait = TimeSpan.FromSeconds(1), ConsumerRetryBudget = TimeSpan.FromSeconds(5),
+        };
         await using var replica = await SchedulerReplica.ConnectToClosedPortAsync("a", world, fastFail);
         var active = SchedulerWorld.NewScheduleId();
         var gone = SchedulerWorld.NewScheduleId();
         world.Save(SchedulerWorld.Workflow(active));
         world.SeedJob(replica.Storage, gone);
 
-        var upsert = () => new ScheduleJobUpsertedConsumer(replica.Registry)
+        var upsert = () => new ScheduleJobUpsertedConsumer(replica.Registry, Options.Create(fastFail))
             .Consume(new ScheduleJobUpsertedEvent { ItemId = active, TenantId = world.TenantId });
-        var delete = () => new ScheduleJobDeletedConsumer(replica.Registry)
+        var delete = () => new ScheduleJobDeletedConsumer(replica.Registry, Options.Create(fastFail))
             .Consume(new ScheduleJobDeletedEvent { ItemId = gone, TenantId = world.TenantId });
         var reseed = () => replica.Registry.RegisterAllAsync(CancellationToken.None);
 
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         await upsert.Should().ThrowAsync<ScheduleLockUnavailableException>();
+        clock.Elapsed.Should().BeGreaterThan(TimeSpan.FromSeconds(4), "the consumer retried for its budget before giving up");
         await delete.Should().ThrowAsync<ScheduleLockUnavailableException>();
         await reseed.Should().ThrowAsync<Exception>("a reseed that could not apply every schedule fails and is retried");
 

@@ -45,6 +45,10 @@ namespace Scheduler.DomainService.Utils
             services.AddSingleton<IConsumer<ScheduleJobUpsertedEvent>, ScheduleJobUpsertedConsumer>();
             services.AddSingleton<IConsumer<ScheduleJobDeletedEvent>, ScheduleJobDeletedConsumer>();
             services.AddHostedService<SchedulerReseedHostedService>();
+            // One replica (Redis lease) reconciles every schedule on an interval: Genesis acks a message whose consumer
+            // failed, so a missed upsert or delete is caught here.
+            services.AddOptions<SchedulerReconcileOptions>().BindConfiguration(SchedulerReconcileOptions.SectionName);
+            services.AddHostedService<SchedulerReconcileHostedService>();
             return services;
         }
     }
