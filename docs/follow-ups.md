@@ -9,6 +9,13 @@
   message duplicates them. Fix: a Redis done-key per event (`logic:workflow-import:done:{TenantId}:{FileId}:{MessageCoRelationId}`,
   set after a successful import, checked first, with a lock around the import so two replicas cannot both run it), and a
   test that delivers one event twice, also concurrently, and finds one set of workflows. Behaviour change for clients: none.
+- **Unique partial index on the function run `IdempotencyKey`.** A run started by an event is keyed
+  `{EventId}-{FunctionId}` (`FunctionInvocationService`), but the runs collection has no unique index on it: the event start
+  lock in Redis is the only guard, so a run can be stored twice if that lock is lost (Redis restart, expiry during a slow
+  start). Add a unique index on `IdempotencyKey` with `partialFilterExpression {IdempotencyKey: {$exists: true}}` (older run
+  documents may have none; the retry path rewrites the key on the same document to `{runId}-{attempt}`, still unique), created additively by the worker as the
+  MailBoxSync index is (skip and warn per tenant when existing duplicates refuse the build), and catch the duplicate-key
+  error as "already started".
 
 ## Upstream proposal: genesis `AppSwitcher` with in-app items and a hide list
 
@@ -36,4 +43,6 @@ genesis's switcher shows only those. Two grid buttons exist, in two places, whic
 `BLOCKS_ALLOWED_SERVICES` default from the Api.
 
 Note: `blocks-iam` is in the Api default for forward compatibility; genesis 4.5 has no IAM tile in `APP_SWITCHER_DATA`, so
-IAM is reached from the console itself (`/app/:itemId/iam`).
+IAM is in the console itself, not a separate app: the side-nav group "Identity Access" of an environment, at
+`/app/:itemId/iam/...` (`settings`, `users`, `roles`, `organizations`, `permissions`; the old `/app/:itemId/idp/*` paths
+redirect there, see `client/app/router.tsx`). There is no `/app/iam` route without an environment id.
