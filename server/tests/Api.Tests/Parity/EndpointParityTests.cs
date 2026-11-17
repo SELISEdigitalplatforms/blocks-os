@@ -1,0 +1,127 @@
+using System.Net;
+using System.Text.Json;
+using Blocks.Hosting.Routing;
+using FluentAssertions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Api.Tests.Parity;
+
+/// <summary>
+/// No endpoint removed (Global Constraints): every (method, route) of an area's cut-off snapshot
+/// (<c>Parity/snapshot/&lt;area&gt;.json</c>, Task 2) is served at <c>api/&lt;area&gt;/&lt;route&gt;</c> with the same
+/// anonymous flag. One row per area; rows are added as areas fold in.
+/// <para>
+/// Templates are compared case-insensitively: the snapshot is camelCase-normalised and ASP.NET routing matches
+/// literals case-insensitively anyway. Anonymous means what a client sees and what the snapshot tool recorded:
+/// <c>[AllowAnonymous]</c>, or no <c>IAuthorizeData</c> at all (Genesis treats both as public).
+/// </para>
+/// <para>
+/// <b>Host-level entries</b> (<c>ping</c>, <c>health/*</c>, <c>csp-report</c>, Swagger, SES) are not under
+/// <c>api/&lt;area&gt;/</c>. Rule: they are served once, by the host, at their old path (Genesis maps <c>/ping</c>,
+/// <c>/health/live</c>, <c>/health/ready</c> and Swagger as middleware, not endpoints); the test requests each and
+/// expects neither 404 nor a server error. Exceptions, when their areas fold in: SES at <c>logic/SesEvents/Receive</c> and
+/// monitor's <c>health/databases</c> at <c>api/monitor/health/databases</c> (design §7.1), checked as endpoints.
+/// </para>
+/// </summary>
+[Collection(ApiCollection.Name)]
+public sealed class EndpointParityTests(ApiFactory api)
+{
+    private static readonly HashSet<string> HostLevelTemplates = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ping", "health/live", "health/ready", "swagger", "swagger/index.html", "swagger/v1/swagger.json", "csp-report",
+    };
+
+    public sealed record SnapshotEntry(string Area, string Method, string Template, bool Anonymous, string Source);
+
+    private sealed record LiveEndpoint(string Area, string Method, string Template, bool Anonymous);
+
+    [Theory]
+    [InlineData(Areas.Os)]
+    public async Task Area_matches_snapshot(string area)
+    {
+        var snapshot = ReadSnapshot(area);
+        snapshot.Should().NotBeEmpty();
+        var live = LiveEndpoints();
+
+        var missing = new List<string>();
+        var wrongFlag = new List<string>();
+        foreach (var entry in snapshot.Where(e => !HostLevelTemplates.Contains(e.Template)))
+        {
+            var expected = ExpectedTemplate(area, entry.Template);
+            var match = live.FirstOrDefault(l =>
+                l.Method.Equals(entry.Method, StringComparison.OrdinalIgnoreCase)
+                && l.Template.Equals(expected, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                missing.Add($"{entry.Method} {expected}");
+            }
+            else if (match.Anonymous != entry.Anonymous)
+            {
+                wrongFlag.Add($"{entry.Method} {expected}: anonymous {match.Anonymous}, snapshot {entry.Anonymous}");
+            }
+        }
+
+        missing.Should().BeEmpty("every snapshot endpoint must be served under api/{0}/", area);
+        wrongFlag.Should().BeEmpty();
+
+        // Nothing in the area that the snapshot does not know (a new route here would be a design change).
+        var expectedAll = snapshot.Select(e => (e.Method.ToUpperInvariant(), ExpectedTemplate(area, e.Template).ToUpperInvariant())).ToHashSet();
+        live.Where(l => l.Area == area)
+            .Select(l => $"{l.Method} {l.Template}")
+            .Where(l => !expectedAll.Contains((l.Split(' ')[0].ToUpperInvariant(), l.Split(' ', 2)[1].ToUpperInvariant())))
+            .Should().BeEmpty("the {0} area serves only its snapshot's endpoints", area);
+
+        // Host-level entries: served once, at the old path.
+        using var client = api.CreateTenantClient();
+        foreach (var entry in snapshot.Where(e => HostLevelTemplates.Contains(e.Template)))
+        {
+            using var request = new HttpRequestMessage(new HttpMethod(entry.Method), "/" + entry.Template);
+            using var response = await client.SendAsync(request);
+            response.StatusCode.Should().NotBe(HttpStatusCode.NotFound, "{0} /{1} is served at host level", entry.Method, entry.Template);
+            ((int)response.StatusCode).Should().BeLessThan(500, "{0} /{1} works", entry.Method, entry.Template);
+        }
+    }
+
+    [Fact]
+    public void No_duplicate_method_and_template()
+    {
+        LiveEndpoints()
+            .GroupBy(l => (l.Method.ToUpperInvariant(), l.Template.ToUpperInvariant()))
+            .Where(g => g.Count() > 1)
+            .Select(g => $"{g.Key.Item1} {g.Key.Item2}")
+            .Should().BeEmpty();
+    }
+
+    private static string ExpectedTemplate(string area, string template) =>
+        template.StartsWith("api/", StringComparison.OrdinalIgnoreCase) ? $"api/{area}/{template[4..]}" : template;
+
+    private static List<SnapshotEntry> ReadSnapshot(string area)
+    {
+        var json = File.ReadAllText(RepoPaths.Output("Parity", "snapshot", area + ".json"));
+        return JsonSerializer.Deserialize<List<SnapshotEntry>>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+    }
+
+    private List<LiveEndpoint> LiveEndpoints()
+    {
+        var sources = api.Services.GetServices<EndpointDataSource>();
+        var result = new List<LiveEndpoint>();
+        foreach (var endpoint in sources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>())
+        {
+            var action = endpoint.Metadata.GetMetadata<ControllerActionDescriptor>();
+            var area = action is null ? null : AreaRouteConvention.AreaFromNamespace(action.ControllerTypeInfo.Namespace);
+            var anonymous = endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null
+                || endpoint.Metadata.GetMetadata<IAuthorizeData>() is null;
+            var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["*"];
+            foreach (var method in methods)
+            {
+                result.Add(new LiveEndpoint(area ?? string.Empty, method, endpoint.RoutePattern.RawText!.Trim('/'), anonymous));
+            }
+        }
+
+        return result;
+    }
+}

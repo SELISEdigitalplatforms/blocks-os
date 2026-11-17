@@ -5,6 +5,14 @@
     <Project Path="src/DomainServices/Identifier.DomainService/Identifier.DomainService.csproj" />
     <Project Path="src/DomainServices/Monitor.DomainService/Monitor.DomainService.csproj" />
   </Folder>
+  <Folder Name="/src/Hosts/">
+    <Project Path="src/Hosts/Api/Api.csproj" />
+  </Folder>
+  <Folder Name="/src/Hosts/Workers/">
+    <Project Path="src/Hosts/Workers/Lmt.ArchiveRestore.Worker/Lmt.ArchiveRestore.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Lmt.ManagedService.Worker/Lmt.ManagedService.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Os.Worker/Os.Worker.csproj" />
+  </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/Blocks.DataAccess/Blocks.DataAccess.csproj" />
     <Project Path="src/Shared/Blocks.Distributed/Blocks.Distributed.csproj" />
@@ -13,12 +21,14 @@
     <Project Path="src/Shared/Blocks.Secrets/Blocks.Secrets.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Api.Tests/Api.Tests.csproj" />
     <Project Path="tests/Blocks.TestSupport/Blocks.TestSupport.csproj" />
     <Project Path="tests/Cloud.DomainService.Tests/Cloud.DomainService.Tests.csproj" />
     <Project Path="tests/Configuration.DomainService.Tests/Configuration.DomainService.Tests.csproj" />
     <Project Path="tests/Identifier.DomainService.Tests/Identifier.DomainService.Tests.csproj" />
     <Project Path="tests/Monitor.DomainService.Tests/Monitor.DomainService.Tests.csproj" />
     <Project Path="tests/Shared.Tests/Shared.Tests.csproj" />
+    <Project Path="tests/Workers.Tests/Workers.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="../tools/EndpointSnapshot/EndpointSnapshot.csproj" />
