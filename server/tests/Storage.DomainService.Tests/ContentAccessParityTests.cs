@@ -1,4 +1,8 @@
+using Blocks.Genesis;
 using Blocks.TestSupport;
+using Microsoft.Extensions.DependencyInjection;
+using Blocks.Extension.DependencyInjection;
+using Storage.DomainService.Certificates;
 using FluentAssertions;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -115,19 +119,37 @@ public class ContentAccessParityTests : IClassFixture<MongoIntegrationFixture>
     }
 
     [Fact]
-    public async Task The_shared_file_collections_are_left_to_Storage_DomainService_and_keep_their_names()
+    public async Task The_registrations_resolve_the_content_access_and_certificate_services_for_real()
     {
-        // Logic's own FileManagementService (dead code: no controller used it) was dropped with the provider copies;
-        // the one implementation of Files, FileVersions and Directorys is Storage.DomainService's.
         var tenant = MongoIntegrationFixture.NewTenantId();
         using var ctx = new IntegrationContext(tenant);
-        await _mongo.Collection<BsonDocument>("Files").InsertOneAsync(new BsonDocument { { "_id", "f1" }, { "TenantId", tenant } });
-        (await _mongo.Collection<BsonDocument>("Files").CountDocumentsAsync(new BsonDocument("TenantId", tenant))).Should().Be(1);
-        var sources = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "DomainServices", "Storage.DomainService"), "*.cs", SearchOption.AllDirectories)
-            .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
-            .Select(File.ReadAllText).ToList();
-        sources.Should().Contain(s => s.Contains("GetCollection<BsonDocument>(\"Files\")") || s.Contains("GetCollection<File>(\"Files\")"));
-        sources.Should().Contain(s => s.Contains("\"FileVersions\""));
-        sources.Should().Contain(s => s.Contains("\"Directorys\""));
+        var services = new ServiceCollection();
+        services.AddSingleton(_mongo.DbContextProvider);
+        // What the host provides (Genesis): the registrations below only add their own services on top of these.
+        services.AddSingleton(Moq.Mock.Of<ITenants>());
+        services.AddSingleton(Moq.Mock.Of<IBlocksSecret>());
+        services.AddSingleton(Moq.Mock.Of<ICacheClient>());
+        services.AddLogging();
+        services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        services.AddBlocksStorageConfiguration();
+        services.AddContentAccess();
+        services.AddCertificateStorage();
+        services.AddContentAccess();
+        services.AddCertificateStorage();
+
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        var resolver = provider.GetRequiredService<IContentAccessResolver>();
+        provider.GetRequiredService<IContentAccessRepository>().Should().BeOfType<ContentAccessRepository>();
+        provider.GetRequiredService<ICertificateStorageService>().Should().BeOfType<CertificateStorageService>();
+        services.Count(d => d.ServiceType == typeof(IContentAccessResolver)).Should().Be(1, "calling the registration twice adds nothing");
+
+        // The resolved resolver reads what the old code wrote.
+        var resource = "file-" + Guid.NewGuid().ToString("N");
+        await _mongo.Collection<BsonDocument>("ContentAccessPolicies").InsertOneAsync(Policy(tenant, resource, ctx_UserId(), "Download", "Allow"));
+        (await resolver.ResolveAsync(new ContentResourceDescriptor { ResourceId = resource, CreatedBy = "someone-else" }, ContentPermission.Download))
+            .Should().BeTrue();
     }
+
+    private static string ctx_UserId() => BlocksContext.GetContext()!.UserId;
 }

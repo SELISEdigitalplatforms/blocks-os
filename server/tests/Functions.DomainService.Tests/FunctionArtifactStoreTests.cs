@@ -213,6 +213,7 @@ namespace Functions.DomainService.Tests
             url.Should().Be("https://signed/download");
             asked!.FileName.Should().Be("blocks-fn-artifacts/tenant-1/b1.tar");
             asked.AccessModifier.Should().Be(AccessModifier.Private);
+            asked.ProjectKey.Should().Be(Tenant, "the SFTP provider builds its download link from the project key");
             asked.ExpiryDuration.Should().Be(TimeSpan.FromHours(1));
         }
 

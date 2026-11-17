@@ -386,4 +386,17 @@ public class IdentifierParityTests : IClassFixture<MongoIntegrationFixture>
         groups.Single(g => g.TenantGroupId == "g-2").NonSharedProject.Select(p => p.TenantId).Should().Equal("t-shared-b");
         groups.Single(g => g.TenantGroupId == "g-2").AccessPolicies.Should().Equal("read", "write");
     }
+
+    [Fact]
+    public void The_logic_registration_adds_content_access_certificate_storage_the_secret_catalog_and_the_readers()
+    {
+        var services = new ServiceCollection();
+        services.AddLogicSharedServices();
+        services.AddLogicSharedServices();
+
+        var names = services.Select(d => d.ServiceType.Name).ToList();
+        names.Should().Contain(["IContentAccessResolver", "IContentAccessRepository", "ICertificateStorageService", "ISecretCatalogService",
+            nameof(LogicProjectReader), nameof(LogicPeopleReader), nameof(LogicServiceReader)]);
+        names.Count(n => n == "IContentAccessResolver").Should().Be(1);
+    }
 }
