@@ -1,17 +1,24 @@
 namespace AliasTable;
 
 /// <summary>One endpoint of the parity snapshot (<c>server/tests/Api.Tests/Parity/snapshot/&lt;area&gt;.json</c>).</summary>
-public sealed record SnapshotEndpoint(string Area, string Method, string Template, bool Anonymous);
+public sealed record SnapshotEndpoint(string Area, string Method, string Template, bool Anonymous, string Source = "");
 
 /// <summary>One path rule of an old host's ingress. <paramref name="Path"/> is a prefix, as in a Kubernetes Ingress.</summary>
-public sealed record IngressPath(string Path, bool WebSocket = false);
+public sealed record IngressPath(string Path, bool WebSocket = false, string? BackendService = null);
 
 /// <summary>
 /// An old Api host's ingress. <paramref name="Area"/> is the area the old service became (os, data, logic,
 /// localization, monitor; the mailbox host is logic). <paramref name="Settings"/> are the nginx limits found on its
-/// ingress.
+/// ingress. <paramref name="Mailbox"/>: the host of logic's MailBoxSyncService (SES). <paramref name="Warnings"/>:
+/// things in the ingress that change paths and need a human look.
 /// </summary>
-public sealed record IngressDefinition(string Host, string Area, IReadOnlyList<IngressPath> Paths, IngressSettings? Settings = null);
+public sealed record IngressDefinition(
+    string Host,
+    string Area,
+    IReadOnlyList<IngressPath> Paths,
+    IngressSettings? Settings = null,
+    bool Mailbox = false,
+    IReadOnlyList<string>? Warnings = null);
 
 /// <summary>Limits an ingress sets; null means the ingress does not set it (the controller default applies).</summary>
 public sealed record IngressSettings(
@@ -20,7 +27,8 @@ public sealed record IngressSettings(
     int? SendTimeoutSeconds = null,
     int? ConnectTimeoutSeconds = null,
     bool? ProxyBufferingOff = null,
-    bool WebSocketServices = false);
+    bool WebSocketServices = false,
+    bool? ProxyRequestBufferingOff = null);
 
 /// <summary>
 /// One alias on an old host: requests whose path starts with <paramref name="PathPrefix"/> go to

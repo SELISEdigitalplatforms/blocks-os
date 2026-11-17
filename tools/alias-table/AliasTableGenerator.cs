@@ -26,6 +26,9 @@ public static class AliasTableGenerator
         ("localization", ["api", "Key", "GetCloudUilmFile"]),
         ("localization", ["api", "Key", "GetUilmManifest"]),
         ("logic", ["SesEvents", "Receive"]),
+        ("localization", ["api", "Language", "Gets"]),
+        ("localization", ["api", "Module", "Gets"]),
+        ("monitor", ["api", "Health", "Ping"]),
         ("*", ["ping"]),
     ];
 
@@ -52,22 +55,29 @@ public static class AliasTableGenerator
         }
 
         var rules = new List<AliasRule>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var path in host.Paths)
+        var seen = new HashSet<string>(StringComparer.Ordinal); // nginx path prefixes are case-sensitive
+        foreach (var path in ExpandRoot(host, all))
         {
             var prefix = Normalize(path.Path);
             if (prefix.Length == 0 || !seen.Add(prefix))
             {
-                continue; // "/" is the console, not an API alias
+                continue; // "/" on a console host is the console, not an API alias
             }
 
             rules.Add(RuleFor(host.Host, own, path with { Path = prefix }, all));
         }
 
+        if (host.Mailbox && !rules.Any(r => r.Target == "/logic/SesEvents/Receive"))
+        {
+            throw new AliasTableException(
+                $"Host '{host.Host}' is the mailbox host but its ingress gives no rule that reaches SesEvents/Receive; "
+                + "SNS would lose its subscription. List '/SesEvents/Receive' or '/' in the ingress definition.");
+        }
+
         // A blanket /api rule hides the paths that must stay aliased for good; list them so devops sees them.
         if (rules.Any(r => Segments(r.PathPrefix).Count == 1 && Segments(r.PathPrefix)[0].Equals("api", StringComparison.OrdinalIgnoreCase)))
         {
-            foreach (var (area, permanentPrefix) in _permanent.Where(p => p.Area == own && p.Prefix[0] == "api"))
+            foreach (var (_, permanentPrefix) in _permanent.Where(p => p.Area == own && p.Prefix[0] == "api"))
             {
                 var text = "/" + string.Join('/', permanentPrefix);
                 if (seen.Add(text))
@@ -77,7 +87,54 @@ public static class AliasTableGenerator
             }
         }
 
+        // The console's SignalR client connects to /api/NotificationHub (capital N); nginx matches case-sensitively, so
+        // the logic console host gets both spellings with WebSocket whether or not the ingress listed them.
+        if (own == "logic" && !host.Mailbox)
+        {
+            foreach (var hub in new[] { "/api/NotificationHub", "/api/notificationHub" })
+            {
+                if (seen.Add(hub))
+                {
+                    rules.Add(RuleFor(host.Host, own, new IngressPath(hub, WebSocket: true), all));
+                }
+            }
+        }
+
         return rules;
+    }
+
+    /// <summary>
+    /// The host's path rules, with "/" on a mailbox host replaced by the routes of logic's MailBoxSyncService (from the
+    /// snapshot's source column), since that host serves nothing else. "/" on a console host stays and is skipped.
+    /// </summary>
+    private static IEnumerable<IngressPath> ExpandRoot(IngressDefinition host, IReadOnlyList<SnapshotEndpoint> all)
+    {
+        foreach (var path in host.Paths)
+        {
+            if (host.Mailbox && Normalize(path.Path).Length == 0)
+            {
+                var routes = all
+                    .Where(e => e.Area == "logic" && e.Source.Contains("MailBoxSyncService", StringComparison.Ordinal))
+                    .Select(e => "/" + string.Join('/', Segments(e.Template).TakeWhile(s => !s.StartsWith('{'))))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+                if (routes.Count == 0)
+                {
+                    throw new AliasTableException(
+                        $"Host '{host.Host}' is the mailbox host and its '/' rule expands to the MailBoxSyncService routes, but the snapshot has none "
+                        + "(no logic endpoint with source MailBoxSyncService); SesEvents/Receive would not be aliased.");
+                }
+
+                foreach (var route in routes)
+                {
+                    yield return path with { Path = route };
+                }
+            }
+            else
+            {
+                yield return path;
+            }
+        }
     }
 
     /// <summary>True when <paramref name="target"/> (a path on the merged Api, possibly a prefix) is served by some snapshot endpoint.</summary>
@@ -109,7 +166,16 @@ public static class AliasTableGenerator
         }
 
         var areas = candidates.Select(e => e.Area).Distinct().ToList();
-        var area = areas.Contains(own) ? own
+        var backendArea = path.BackendService is null ? null : IngressReader.AreaOfService(path.BackendService);
+        if (backendArea is not null && !areas.Contains(backendArea))
+        {
+            throw new AliasTableException(
+                $"Host '{host}': path '{path.Path}' goes to backend '{path.BackendService}' ({backendArea}) in the ingress, but the endpoint snapshot says it belongs to "
+                + $"{string.Join(", ", areas)}. The snapshot and the ingress disagree; check which is right before generating.");
+        }
+
+        var area = backendArea is not null ? backendArea
+            : areas.Contains(own) ? own
             : areas.Contains("os") ? "os"
             : areas.Count == 1 ? areas[0]
             : throw new AliasTableException(
@@ -120,7 +186,7 @@ public static class AliasTableGenerator
         var (oldPrefix, newPrefix) = Prefixes(owner); // every owner prefix is covered by the rule or shorter than it (a rule is never shorter than "/api")
         var target = "/" + string.Join('/', [.. newPrefix, .. effective.Skip(oldPrefix.Length)]);
         var webSocket = path.WebSocket || candidates.Where(e => e.Area == area).All(e => IsHub(OldTemplate(e)));
-        var permanent = _permanent.Any(p => StartsWith(effective, p.Prefix));
+        var permanent = _permanent.Any(p => (p.Area == "*" || p.Area == area) && StartsWith(effective, p.Prefix));
         return new AliasRule(host, path.Path, target, webSocket, permanent);
     }
 

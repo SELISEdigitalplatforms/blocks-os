@@ -44,6 +44,23 @@ public static class Cli
             // Generate everything before writing anything, so a bad path leaves no half-finished output.
             var tables = hosts.Select(h => (Host: h, Rules: AliasTableGenerator.Generate(h, all))).ToList();
 
+            foreach (var warning in hosts.SelectMany(h => h.Warnings ?? []))
+            {
+                output.WriteLine("warning: " + warning);
+            }
+
+            // Paths the os host sends to another service outside /api (inside /api the Api routes by itself).
+            var osNotes = hosts.Where(h => h.Area == "os")
+                .SelectMany(h => h.Paths.Where(p => p.BackendService is not null
+                        && IngressReader.AreaOfService(p.BackendService) is { } backend && backend != "os"
+                        && !p.Path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) && !p.Path.Equals("/api", StringComparison.OrdinalIgnoreCase))
+                    .Select(p => new Dictionary<string, object> { ["host"] = h.Host, ["path"] = p.Path, ["backendService"] = p.BackendService!, ["area"] = IngressReader.AreaOfService(p.BackendService!)! }))
+                .ToList();
+            foreach (var note in osNotes)
+            {
+                output.WriteLine($"note: os host rule {note["path"]} goes to {note["backendService"]}; the merged os host serves it from the Api ({note["area"]}) or not at all: check");
+            }
+
             Directory.CreateDirectory(outDir);
             foreach (var (host, rules) in tables.Where(t => t.Host.Area != "os"))
             {
@@ -54,7 +71,7 @@ public static class Cli
             var found = IngressSettingsSummary.Largest(hosts.Select(h => h.Settings));
             File.WriteAllText(
                 Path.Combine(outDir, "os-host-ingress-settings.yaml"),
-                AliasTableWriter.SettingsToYaml(IngressSettingsSummary.WithRequiredFloor(found), hosts.Select(h => h.Host).Distinct().ToList(), found));
+                AliasTableWriter.SettingsToYaml(IngressSettingsSummary.WithRequiredFloor(found), hosts.Select(h => h.Host).Distinct().ToList(), found, osNotes));
             output.WriteLine("os-host-ingress-settings.yaml written");
             return 0;
         }

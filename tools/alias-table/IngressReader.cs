@@ -33,6 +33,44 @@ public static class IngressReader
         ["ses"] = "logic",
     };
 
+    /// <summary>
+    /// The area a backend service name stands for (<c>blocks-os</c>, <c>dev-blocks-logic</c>, <c>blocks-monitor-api</c>,
+    /// <c>blocks-logic-mailboxsync</c>), or null when no part of the name is an area.
+    /// </summary>
+    public static string? AreaOfService(string service)
+    {
+        foreach (var token in service.ToLowerInvariant().Split('-', '_', '.'))
+        {
+            if (token.StartsWith("mailbox", StringComparison.Ordinal))
+            {
+                return "logic";
+            }
+
+            if (token is "os" or "data" or "logic" or "localization" or "monitor")
+            {
+                return token;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsMailboxLabel(string host) => HostLabel(host) is "mail" or "mailbox" or "ses";
+
+    private static string HostLabel(string host)
+    {
+        var label = host.Split('.')[0].ToLowerInvariant();
+        foreach (var prefix in _environmentPrefixes)
+        {
+            if (label.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return label[prefix.Length..];
+            }
+        }
+
+        return label;
+    }
+
     public static IReadOnlyList<IngressDefinition> ReadDirectory(string dir)
     {
         var files = Directory.EnumerateFiles(dir, "*.y*ml", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToList();
@@ -113,7 +151,7 @@ public static class IngressReader
                 paths.Add(item switch
                 {
                     YamlScalarNode s => new IngressPath(s.Value ?? string.Empty),
-                    YamlMappingNode m => new IngressPath(Scalar(m, "path") ?? throw new AliasTableException($"{source}: a path entry of '{host}' has no path."), Scalar(m, "webSocket") == "true"),
+                    YamlMappingNode m => new IngressPath(Scalar(m, "path") ?? throw new AliasTableException($"{source}: a path entry of '{host}' has no path."), Scalar(m, "webSocket") == "true", Scalar(m, "backendService")),
                     _ => throw new AliasTableException($"{source}: paths of '{host}' must be strings or {{ path, webSocket }}."),
                 });
             }
@@ -128,10 +166,11 @@ public static class IngressReader
                 Seconds(Scalar(map, "sendTimeoutSeconds")),
                 Seconds(Scalar(map, "connectTimeoutSeconds")),
                 Scalar(map, "proxyBufferingOff") is { } off ? off == "true" : null,
-                Scalar(map, "webSocketServices") == "true");
+                Scalar(map, "webSocketServices") == "true",
+                Scalar(map, "proxyRequestBufferingOff") is { } requestOff ? requestOff == "true" : null);
         }
 
-        return new IngressDefinition(host, area.ToLowerInvariant(), paths, settings);
+        return new IngressDefinition(host, area.ToLowerInvariant(), paths, settings, Scalar(root, "mailbox") == "true" || IsMailboxLabel(host));
     }
 
     private static IEnumerable<IngressDefinition> ReadIngress(YamlMappingNode root, string source)
@@ -151,12 +190,28 @@ public static class IngressReader
 
             var paths = Sequence(Map(rule, "http"), "paths")
                 .OfType<YamlMappingNode>()
-                .Select(p => Scalar(p, "path"))
-                .Where(p => p is not null)
-                .Select(p => new IngressPath(LiteralPrefix(p!)))
+                .Where(p => Scalar(p, "path") is not null)
+                .Select(p => new IngressPath(LiteralPrefix(Scalar(p, "path")!), false, Scalar(Map(Map(p, "backend"), "service"), "name")))
                 .ToList();
-            yield return new IngressDefinition(host, (annotated ?? AreaFromHost(host, null, source)).ToLowerInvariant(), paths, settings);
+            var mailbox = IsMailboxLabel(host) || paths.Any(p => p.BackendService is { } b && b.Contains("mailbox", StringComparison.OrdinalIgnoreCase));
+            yield return new IngressDefinition(host, (annotated ?? AreaFromHost(host, null, source)).ToLowerInvariant(), paths, settings, mailbox, WarningsFor(host, annotations));
         }
+    }
+
+    /// <summary>Annotations that change what path the backend sees: the rules below them cannot be read literally.</summary>
+    private static List<string> WarningsFor(string host, YamlMappingNode? annotations)
+    {
+        var warnings = new List<string>();
+        foreach (var name in new[] { "rewrite-target", "use-regex" })
+        {
+            var value = Value(annotations, NginxPrefix + name);
+            if (value is not null && !(name == "use-regex" && !string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)))
+            {
+                warnings.Add($"{host}: annotation {name} is set ({value}); path rules are read literally (a regex path counts as its literal start), so check this host's table against the ingress by hand");
+            }
+        }
+
+        return warnings;
     }
 
     private static IngressSettings? ReadAnnotations(YamlMappingNode? annotations)
@@ -172,7 +227,8 @@ public static class IngressReader
         var connect = Value(annotations, NginxPrefix + "proxy-connect-timeout");
         var buffering = Value(annotations, NginxPrefix + "proxy-buffering");
         var webSocket = Value(annotations, NginxPrefix + "websocket-services");
-        if (size is null && read is null && send is null && connect is null && buffering is null && webSocket is null)
+        var requestBuffering = Value(annotations, NginxPrefix + "proxy-request-buffering");
+        if (size is null && read is null && send is null && connect is null && buffering is null && webSocket is null && requestBuffering is null)
         {
             return null;
         }
@@ -183,7 +239,8 @@ public static class IngressReader
             Seconds(send),
             Seconds(connect),
             buffering is null ? null : string.Equals(buffering, "off", StringComparison.OrdinalIgnoreCase),
-            !string.IsNullOrWhiteSpace(webSocket));
+            !string.IsNullOrWhiteSpace(webSocket),
+            requestBuffering is null ? null : string.Equals(requestBuffering, "off", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>A regex rule such as <c>/api(/|$)(.*)</c> covers everything under its literal start: <c>/api</c>.</summary>

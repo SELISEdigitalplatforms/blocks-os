@@ -23,11 +23,11 @@ public static class SnapshotReader
 
             var rows = JsonSerializer.Deserialize<List<Row>>(File.ReadAllText(file), _json)
                 ?? throw new AliasTableException($"Snapshot file '{file}' is empty.");
-            all.AddRange(rows.Select(r => new SnapshotEndpoint(r.Area ?? area, r.Method ?? string.Empty, r.Template ?? string.Empty, r.Anonymous)));
+            all.AddRange(rows.Select(r => new SnapshotEndpoint(r.Area ?? area, r.Method ?? string.Empty, r.Template ?? string.Empty, r.Anonymous, r.Source ?? string.Empty)));
         }
 
         return all;
     }
 
-    private sealed record Row(string? Area, string? Method, string? Template, bool Anonymous);
+    private sealed record Row(string? Area, string? Method, string? Template, bool Anonymous, string? Source);
 }
