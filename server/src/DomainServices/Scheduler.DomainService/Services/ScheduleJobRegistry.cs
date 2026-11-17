@@ -18,10 +18,10 @@ namespace Scheduler.DomainService.Services
     public sealed partial class ScheduleJobRegistry : IScheduleJobRegistry
     {
         /// <summary>Schedules applied at once by a reseed (different schedules, so different locks).</summary>
-        private const int ReseedParallelism = 4;
+        private const int _reseedParallelism = 4;
 
-        private static readonly TimeSpan FirstRetryDelay = TimeSpan.FromMilliseconds(100);
-        private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan _firstRetryDelay = TimeSpan.FromMilliseconds(100);
+        private static readonly TimeSpan _maxRetryDelay = TimeSpan.FromSeconds(2);
 
         private readonly IScheduleRepository _scheduleRepository;
         private readonly IRecurringJobManager _recurringJobs;
@@ -64,12 +64,25 @@ namespace Scheduler.DomainService.Services
             ArgumentException.ThrowIfNullOrWhiteSpace(scheduleId);
             var jobId = RecurringJobId(scheduleId, tenantId);
 
-            await using var handle = await AcquireAsync(tenantId, scheduleId, cancellationToken);
-            var schedule = await _scheduleRepository.GetByIdAsync(scheduleId, tenantId);
+            var handle = await AcquireAsync(tenantId, scheduleId, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await ApplyLockedAsync(handle, tenantId, scheduleId, jobId).ConfigureAwait(false);
+            }
+            finally
+            {
+                await handle.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>The read and the write, under the schedule's lock.</summary>
+        private async Task ApplyLockedAsync(ILockHandle handle, string tenantId, string scheduleId, string jobId)
+        {
+            var schedule = await _scheduleRepository.GetByIdAsync(scheduleId, tenantId).ConfigureAwait(false);
 
             if (schedule is null || !schedule.IsActive)
             {
-                await EnsureStillHeldAsync(handle, tenantId, scheduleId);
+                await EnsureStillHeldAsync(handle, tenantId, scheduleId).ConfigureAwait(false);
                 _recurringJobs.RemoveIfExists(jobId);
                 LogRemoved(_logger, scheduleId, tenantId, schedule is null ? "gone" : "inactive");
                 return;
@@ -79,10 +92,10 @@ namespace Scheduler.DomainService.Services
             {
                 // Fail loud, never silently UTC: the job is dropped and the owner told. No rethrow, since a retry
                 // cannot bring missing zone data.
-                await EnsureStillHeldAsync(handle, tenantId, scheduleId);
+                await EnsureStillHeldAsync(handle, tenantId, scheduleId).ConfigureAwait(false);
                 _recurringJobs.RemoveIfExists(jobId);
                 LogUnknownZone(_logger, scheduleId, tenantId, schedule.TimeZone);
-                await ScheduleRegistrationNotifier.NotifyAsync(_builtIn, tenantId, null, scheduleId, workflowId: null);
+                await ScheduleRegistrationNotifier.NotifyAsync(_builtIn, tenantId, null, scheduleId, workflowId: null).ConfigureAwait(false);
                 return;
             }
 
@@ -93,7 +106,7 @@ namespace Scheduler.DomainService.Services
                 MisfireHandling = MisfireHandlingMode.Ignorable,
             };
 
-            await EnsureStillHeldAsync(handle, tenantId, scheduleId);
+            await EnsureStillHeldAsync(handle, tenantId, scheduleId).ConfigureAwait(false);
             try
             {
                 _recurringJobs.AddOrUpdate<SchedulePublisherService>(
@@ -105,7 +118,7 @@ namespace Scheduler.DomainService.Services
                 await ScheduleRegistrationNotifier.NotifyAsync(
                     _builtIn, tenantId,
                     schedule.Kind == ScheduleKind.Internal ? schedule.CreatedBy : null, // workflow schedules only
-                    scheduleId, workflowId: null);
+                    scheduleId, workflowId: null).ConfigureAwait(false);
                 throw;
             }
         }
@@ -118,7 +131,7 @@ namespace Scheduler.DomainService.Services
         public async Task RegisterAllAsync(CancellationToken cancellationToken)
         {
             var targets = new HashSet<(string TenantId, string ScheduleId)>();
-            foreach (var tenant in await _scheduleRepository.GetSchedulesFromAllTenantsAsync())
+            foreach (var tenant in await _scheduleRepository.GetSchedulesFromAllTenantsAsync().ConfigureAwait(false))
             {
                 foreach (var schedule in tenant.Schedules ?? [])
                 {
@@ -131,12 +144,12 @@ namespace Scheduler.DomainService.Services
             var failures = new List<Exception>();
             await Parallel.ForEachAsync(
                 targets,
-                new ParallelOptions { MaxDegreeOfParallelism = ReseedParallelism, CancellationToken = cancellationToken },
+                new ParallelOptions { MaxDegreeOfParallelism = _reseedParallelism, CancellationToken = cancellationToken },
                 async (target, ct) =>
                 {
                     try
                     {
-                        await ApplyScheduleAsync(target.TenantId, target.ScheduleId, ct);
+                        await ApplyScheduleAsync(target.TenantId, target.ScheduleId, ct).ConfigureAwait(false);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
@@ -146,7 +159,7 @@ namespace Scheduler.DomainService.Services
                             failures.Add(ex);
                         }
                     }
-                });
+                }).ConfigureAwait(false);
 
             if (failures.Count > 0)
             {
@@ -189,10 +202,10 @@ namespace Scheduler.DomainService.Services
         {
             var key = LockKey(tenantId, scheduleId);
             var started = _timeProvider.GetTimestamp();
-            var delay = FirstRetryDelay;
+            var delay = _firstRetryDelay;
             while (true)
             {
-                var handle = await _locks.TryAcquireAsync(key, _options.LockTtl, cancellationToken);
+                var handle = await _locks.TryAcquireAsync(key, _options.LockTtl, cancellationToken).ConfigureAwait(false);
                 if (handle is not null)
                 {
                     return handle;
@@ -204,8 +217,8 @@ namespace Scheduler.DomainService.Services
                     throw new ScheduleLockUnavailableException(tenantId, scheduleId, lost: false);
                 }
 
-                await Task.Delay(delay, _timeProvider, cancellationToken);
-                delay = delay * 2 < MaxRetryDelay ? delay * 2 : MaxRetryDelay;
+                await Task.Delay(delay, _timeProvider, cancellationToken).ConfigureAwait(false);
+                delay = delay * 2 < _maxRetryDelay ? delay * 2 : _maxRetryDelay;
             }
         }
 
@@ -213,7 +226,7 @@ namespace Scheduler.DomainService.Services
         /// full ttl. A lock that expired while the read was slow means another replica may have applied since.</summary>
         private async Task EnsureStillHeldAsync(ILockHandle handle, string tenantId, string scheduleId)
         {
-            if (!await handle.ExtendAsync(_options.LockTtl))
+            if (!await handle.ExtendAsync(_options.LockTtl).ConfigureAwait(false))
             {
                 LogLockLost(_logger, scheduleId, tenantId);
                 throw new ScheduleLockUnavailableException(tenantId, scheduleId, lost: true);

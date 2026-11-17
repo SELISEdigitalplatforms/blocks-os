@@ -15,8 +15,9 @@ namespace Scheduler.DomainService.Consumers
 
         public async Task Consume(ScheduleJobUpsertedEvent @event)
         {
+            ArgumentNullException.ThrowIfNull(@event);
             // Re-reads the schedule under its lock; a failure goes back to the queue for a retry.
-            await _scheduleJobRegistry.ApplyScheduleAsync(@event.TenantId, @event.ItemId, CancellationToken.None);
+            await _scheduleJobRegistry.ApplyScheduleAsync(@event.TenantId, @event.ItemId, CancellationToken.None).ConfigureAwait(false);
         }
     }
 }

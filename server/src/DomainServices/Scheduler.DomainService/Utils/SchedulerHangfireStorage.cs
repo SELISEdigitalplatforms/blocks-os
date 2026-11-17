@@ -72,7 +72,9 @@ namespace Scheduler.DomainService.Utils
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
             ArgumentException.ThrowIfNullOrWhiteSpace(databaseName);
+#pragma warning disable CA2000 // The client lives as long as the storage: the process.
             var client = new MongoClient(connectionString);
+#pragma warning restore CA2000
             return new MongoStorage(client, databaseName, CreateOptions(DetectQueuedJobsStrategy(client)));
         }
     }

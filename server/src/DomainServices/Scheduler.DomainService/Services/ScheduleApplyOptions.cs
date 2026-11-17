@@ -17,13 +17,33 @@ namespace Scheduler.DomainService.Services
     /// An apply could not take the schedule's lock, or lost it before writing; nothing was applied. Thrown so the queue
     /// redelivers the message, or the reseed retries: a schedule is never applied without its lock.
     /// </summary>
-    public sealed class ScheduleLockUnavailableException(string tenantId, string scheduleId, bool lost)
-        : Exception(lost
-            ? $"Schedule {scheduleId} (tenant {tenantId}) not applied: its lock was lost before the write; retry later."
-            : $"Schedule {scheduleId} (tenant {tenantId}) not applied: its lock could not be taken; retry later.")
+    public sealed class ScheduleLockUnavailableException : Exception
     {
-        public string TenantId { get; } = tenantId;
+        public ScheduleLockUnavailableException()
+        {
+        }
 
-        public string ScheduleId { get; } = scheduleId;
+        public ScheduleLockUnavailableException(string message)
+            : base(message)
+        {
+        }
+
+        public ScheduleLockUnavailableException(string message, Exception innerException)
+            : base(message, innerException)
+        {
+        }
+
+        public ScheduleLockUnavailableException(string tenantId, string scheduleId, bool lost)
+            : base(lost
+                ? $"Schedule {scheduleId} (tenant {tenantId}) not applied: its lock was lost before the write; retry later."
+                : $"Schedule {scheduleId} (tenant {tenantId}) not applied: its lock could not be taken; retry later.")
+        {
+            TenantId = tenantId;
+            ScheduleId = scheduleId;
+        }
+
+        public string? TenantId { get; }
+
+        public string? ScheduleId { get; }
     }
 }

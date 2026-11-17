@@ -11,7 +11,7 @@ namespace Scheduler.DomainService.Services
     /// </summary>
     public sealed partial class SchedulerReseedHostedService : BackgroundService
     {
-        private static readonly TimeSpan MaxDelay = TimeSpan.FromSeconds(60);
+        private static readonly TimeSpan _maxDelay = TimeSpan.FromSeconds(60);
 
         private readonly IScheduleJobRegistry _scheduleJobRegistry;
         private readonly TimeProvider _timeProvider;
@@ -29,7 +29,7 @@ namespace Scheduler.DomainService.Services
 
         /// <summary>The wait after failed attempt <paramref name="attempt"/>: 2, 4, 8, 16, 32, then 60 seconds.</summary>
         public static TimeSpan DelayAfterAttempt(int attempt) =>
-            attempt >= 6 ? MaxDelay : TimeSpan.FromSeconds(Math.Min(1 << attempt, MaxDelay.TotalSeconds));
+            attempt >= 6 ? _maxDelay : TimeSpan.FromSeconds(Math.Min(1 << attempt, _maxDelay.TotalSeconds));
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
@@ -39,7 +39,7 @@ namespace Scheduler.DomainService.Services
             {
                 try
                 {
-                    await _scheduleJobRegistry.RegisterAllAsync(stoppingToken);
+                    await _scheduleJobRegistry.RegisterAllAsync(stoppingToken).ConfigureAwait(false);
                     LogCompleted(_logger, attempt);
                     return;
                 }
@@ -47,14 +47,16 @@ namespace Scheduler.DomainService.Services
                 {
                     return;
                 }
+#pragma warning disable CA1031 // Any failure (Mongo, Redis, a lock not taken) means: wait and retry.
                 catch (Exception ex)
+#pragma warning restore CA1031
                 {
                     LogAttemptFailed(_logger, ex, attempt, DelayAfterAttempt(attempt).TotalSeconds);
                 }
 
                 try
                 {
-                    await Task.Delay(DelayAfterAttempt(attempt), _timeProvider, stoppingToken);
+                    await Task.Delay(DelayAfterAttempt(attempt), _timeProvider, stoppingToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
