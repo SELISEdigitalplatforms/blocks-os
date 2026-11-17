@@ -3,7 +3,6 @@
   <ItemGroup>
     <!-- The Office 365 failure-code mapping is exercised directly: it is a lookup table, and
          driving every branch of it through a live SMTP session would prove less. -->
-    <InternalsVisibleTo Include="Mail.DomainService.Tests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -24,6 +23,16 @@
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <PackageReference Include="SeliseBlocks.Genesis.OS" />
     <PackageReference Include="SeliseBlocks.StorageDriver.OS" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Workflow.DomainService.Tests" />
+    <InternalsVisibleTo Include="Functions.DomainService.Tests" />
+    <InternalsVisibleTo Include="Mail.DomainService.Tests" />
+    <InternalsVisibleTo Include="Notification.DomainService.Tests" />
+    <InternalsVisibleTo Include="Proxy.DomainService.Tests" />
+    <InternalsVisibleTo Include="Scheduler.DomainService.Tests" />
+    <InternalsVisibleTo Include="Logic.TestSupport" />
   </ItemGroup>
 
 </Project>

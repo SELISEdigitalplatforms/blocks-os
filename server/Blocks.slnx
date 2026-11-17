@@ -26,6 +26,7 @@
     <Project Path="src/Shared/Blocks.Secrets/Blocks.Secrets.csproj" />
     <Project Path="src/Shared/Logic.CloudConfiguration/Logic.CloudConfiguration.csproj" />
     <Project Path="src/Shared/Logic.Common/Logic.Common.csproj" />
+    <Project Path="src/Shared/Logic.Identifier/Logic.Identifier.csproj" />
     <Project Path="src/Shared/Logic.Notifications/Logic.Notifications.csproj" />
   </Folder>
   <Folder Name="/tests/">
@@ -34,6 +35,13 @@
     <Project Path="tests/Cloud.DomainService.Tests/Cloud.DomainService.Tests.csproj" />
     <Project Path="tests/Configuration.DomainService.Tests/Configuration.DomainService.Tests.csproj" />
     <Project Path="tests/Identifier.DomainService.Tests/Identifier.DomainService.Tests.csproj" />
+    <Project Path="tests/Workflow.DomainService.Tests/Workflow.DomainService.Tests.csproj" />
+    <Project Path="tests/Functions.DomainService.Tests/Functions.DomainService.Tests.csproj" />
+    <Project Path="tests/Mail.DomainService.Tests/Mail.DomainService.Tests.csproj" />
+    <Project Path="tests/Notification.DomainService.Tests/Notification.DomainService.Tests.csproj" />
+    <Project Path="tests/Proxy.DomainService.Tests/Proxy.DomainService.Tests.csproj" />
+    <Project Path="tests/Scheduler.DomainService.Tests/Scheduler.DomainService.Tests.csproj" />
+    <Project Path="tests/Logic.TestSupport/Logic.TestSupport.csproj" />
     <Project Path="tests/Shared.Tests/Shared.Tests.csproj" />
     <Project Path="tests/Workers.Tests/Workers.Tests.csproj" />
   </Folder>

@@ -1,0 +1,20 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+	  <PackageReference Include="Azure.ResourceManager.ServiceBus" />
+	  <PackageReference Include="FluentValidation" />
+	
+	  <PackageReference Include="SeliseBlocks.StorageDriver.OS" />
+	  <PackageReference Include="SixLabors.Fonts" />
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+    <ProjectReference Include="..\Blocks.Secrets\Blocks.Secrets.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\DomainServices\Mail.DomainService\Mail.DomainService.csproj" />
+  </ItemGroup>
+
+  
+
+  <!-- TEMPORARY HOME (phase 5 stage A): logic's own Identifier copy, deduped against Identifier.DomainService in Task 19. -->
+</Project>

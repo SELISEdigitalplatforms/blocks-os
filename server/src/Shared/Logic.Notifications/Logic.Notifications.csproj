@@ -13,12 +13,16 @@
   </ItemGroup>
 
   <ItemGroup>
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Workflow.DomainService.Tests" />
     <InternalsVisibleTo Include="Functions.DomainService.Tests" />
     <InternalsVisibleTo Include="Mail.DomainService.Tests" />
     <InternalsVisibleTo Include="Notification.DomainService.Tests" />
     <InternalsVisibleTo Include="Proxy.DomainService.Tests" />
     <InternalsVisibleTo Include="Scheduler.DomainService.Tests" />
+    <InternalsVisibleTo Include="Logic.TestSupport" />
   </ItemGroup>
 
 </Project>
