@@ -1,3 +1,4 @@
+import "@/modules/localization/i18n";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 

@@ -1,3 +1,4 @@
+import "@/modules/localization/i18n";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Deliberately does NOT mock the http module: the console's localization calls go to /api/localization/<same path as

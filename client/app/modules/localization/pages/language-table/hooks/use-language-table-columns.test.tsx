@@ -1,3 +1,4 @@
+import "@/modules/localization/i18n";
 import type { ReactNode } from "react";
 import { render, renderHook, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";

@@ -1,3 +1,4 @@
+import "@/modules/localization/i18n";
 import { describe, expect, it, vi } from "vitest";
 
 const { getRuntimeEnvMock } = vi.hoisted(() => ({

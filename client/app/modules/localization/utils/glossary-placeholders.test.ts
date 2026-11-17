@@ -1,3 +1,4 @@
+import "@/modules/localization/i18n";
 import { describe, expect, it } from "vitest";
 
 import { maskPlaceholders } from "@/modules/localization/utils/glossary-placeholders";

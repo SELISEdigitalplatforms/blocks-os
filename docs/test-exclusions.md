@@ -21,14 +21,19 @@ Cut-off count (`import/blocks-localization/server/XUnitTest`, run on a copy): 24
 | `Worker/ConsumerTests`, `DuplicatePreventionConsumerTests`, `EuroLMEnvironmentDataMigrationEventConsumerTests`, `GenerateUilmFilesWebhookBodyTests` | 36 | moved to `Workers.Tests/Localization` |
 | 3 permission tests inside `DuplicateKeyHandlingTests`, `UilmContentMigrationTests.Endpoint_PassesTheBodysTask_6_5` | 4 | moved to `Api.Tests/Localization/Controllers/KeyControllerRoutesTests` |
 | `UilmMaintenanceServiceTests.Consumer_PassesTheSchedulePayloadToTheService` | 1 | moved to `Workers.Tests/Localization/MaintenanceConsumerTests` |
-| `Api/ServiceRegistryTests`, `Worker/ServiceRegistryTests` | 2 | excluded: the two drifted registries became one `AddLocalizationServices`, covered by `AddLocalizationServicesTests` (stage A) |
-| `Api/GlobalApiRoutePrefixConventionTests` | 2 | excluded: the class is gone (the area route convention in `Blocks.Hosting` plus Genesis's `api/` prefix replace it; `EndpointParityTests` row `localization` covers the routes) |
-| `Worker/PeriodicPingBackgroundServiceTests` | about 20 | excluded: `Shared.Tests/Hosting` already covers the one shared `Blocks.Hosting` copy |
-| `Api/Middleware/SpaShellTests`, `Api/Middleware/SecurityHeadersMiddlewareTests`, `Api/Security/StyleNonceTests`, `Api/Security/ContentSecurityPolicyTests` | about 83 | excluded: they test localization's own copies of the console security classes, which no longer exist; the one shared copy in `Blocks.Hosting` has its tests in `Shared.Tests/Hosting` and `Api.Tests/Hosting` |
+| `Api/ServiceRegistryTests` (1), `Worker/ServiceRegistryTests` (1) | 2 | excluded: the two drifted registries became one `AddLocalizationServices`, covered by `AddLocalizationServicesTests` (stage A) |
+| `Api/GlobalApiRoutePrefixConventionTests` | 2 facts | excluded: the class is gone (the area route convention in `Blocks.Hosting` plus Genesis's `api/` prefix replace it; `EndpointParityTests` row `localization` covers the routes) |
+| `Worker/PeriodicPingBackgroundServiceTests` | 20 (12 facts + 8 rows) | excluded: `Shared.Tests/Hosting` already covers the one shared `Blocks.Hosting` copy |
+| `Api/Middleware/SpaShellTests` (14 = 6 facts + 8 rows), `Api/Middleware/SecurityHeadersMiddlewareTests` (5), `Api/Security/StyleNonceTests` (32 = 11 + 21), `Api/Security/ContentSecurityPolicyTests` (32 = 24 + 8) | 83 | excluded: they test localization's own copies of the console security classes, which no longer exist; the one shared copy in `Blocks.Hosting` has its tests in `Shared.Tests/Hosting` and `Api.Tests/Hosting` |
 
-Arithmetic: 2409 - 2069 (stage A) = 340 = 194 + 36 + 4 + 1 (moved, counted by running the moved tests) + 105 excluded.
-The excluded rows add up to 105 by difference; counting `[Fact]` and `[InlineData]` attributes in those files gives 107, so
-the per-file figures above marked "about" are within 2 of exact (the old Api and Worker projects were not built to run them).
+Arithmetic: the moved tests are 194 + 36 + 4 + 1 = 235 (counted by running them). The excluded files hold 2 + 1 + 1 + 20 + 14 + 5 + 32
++ 32 = 107 (every `[Fact]` is 1, every `[InlineData]` row is 1; no `[MemberData]`, `[ClassData]`, `Skip` or commented-out
+attribute in them). 235 + 107 = 342 against 340 (2409 - 2069): **2 tests more than the stage A figure.** Checked and ruled out:
+duplicate `[InlineData]` rows (none in the excluded or the moved files; xunit collapses identical rows), skipped and commented
+attributes (none). Not found: the cause may be that the stage A count of 340 was taken from the run output, which would be 2 lower
+if two of these rows share a theory display name; the old Api and Worker projects were not built to settle it. The new repo's own
+counts are exact: 194 + 36 + 5 moved tests pass.
+
 New tests are not counted here.
 
 ## Data (Task 10)

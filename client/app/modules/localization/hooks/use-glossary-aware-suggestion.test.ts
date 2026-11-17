@@ -1,3 +1,4 @@
+import "@/modules/localization/i18n";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";

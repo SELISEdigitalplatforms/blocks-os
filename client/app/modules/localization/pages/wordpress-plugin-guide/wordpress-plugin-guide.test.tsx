@@ -1,3 +1,4 @@
+import "@/modules/localization/i18n";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { WordPressPluginGuide } from "./wordpress-plugin-guide";

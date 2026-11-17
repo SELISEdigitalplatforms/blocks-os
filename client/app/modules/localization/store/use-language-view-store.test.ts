@@ -1,3 +1,4 @@
+import "@/modules/localization/i18n";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as cookieLib from "@/modules/localization/lib/cookie";

@@ -1,3 +1,4 @@
+import "@/modules/localization/i18n";
 import { describe, expect, it } from "vitest";
 
 import { toGlossaryNameFromSelection } from "./use-source-text-selection";

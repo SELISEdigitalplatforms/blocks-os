@@ -1,3 +1,4 @@
+import "@/modules/localization/i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {

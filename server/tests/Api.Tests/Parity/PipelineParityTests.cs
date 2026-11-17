@@ -74,9 +74,14 @@ public sealed class PipelineParityTests(ApiFactory api)
             response.Content.Headers.ContentType?.MediaType.Should().NotBe("text/html", "a wrong verb on /api never gets the console");
         }
 
-        // Form limit: one byte over is refused before the action runs; at the limit minus the envelope it binds. An area
-        // with no form-binding endpoint (localization) records no formLimit; its limit is asserted in LocalizationAreaTests.
-        if (root.TryGetProperty("formLimit", out var form))
+        // Form limit: one byte over is refused before the action runs; at the limit minus the envelope it binds. Every area
+        // records either a formLimit or an explicit "noFormEndpoints": true (an area that cannot bind a form); a file with
+        // neither fails, so the limit cannot be forgotten.
+        var hasFormLimit = root.TryGetProperty("formLimit", out var form);
+        var noForms = root.TryGetProperty("noFormEndpoints", out var noFormsValue) && noFormsValue.ValueKind == JsonValueKind.True;
+        (hasFormLimit || noForms).Should().BeTrue($"pipeline-{area}.json needs a formLimit or \"noFormEndpoints\": true");
+        hasFormLimit.Should().Be(!noForms, "formLimit and noFormEndpoints exclude each other");
+        if (hasFormLimit)
         {
             var limit = form.GetProperty("multipartBodyLengthLimit").GetInt64();
             using (var response = await PostFileAsync(client, form, (int)limit + 1))

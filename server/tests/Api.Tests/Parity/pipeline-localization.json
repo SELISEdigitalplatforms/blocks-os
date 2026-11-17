@@ -37,5 +37,18 @@
     "status": 405,
     "note": "Old localization answered a wrong verb on an API route with the SPA shell (MapFallback, any method). Accepted difference (design 7.4): 405."
   },
-  "formNote": "No localization endpoint binds a form, so no formLimit is recorded; the 15 MB area limit (old Program.cs) is asserted in LocalizationAreaTests."
+  "formLimit": {
+    "path": "/api/localization/Key/Save",
+    "field": "file",
+    "multipartBodyLengthLimit": 15728640,
+    "overLimitStatus": 400,
+    "overLimitContentType": "application/problem+json",
+    "overLimitKeys": [
+      "type",
+      "title",
+      "status",
+      "errors"
+    ],
+    "note": "Old localization Program.cs: MultipartBodyLengthLimit = 15 MB for every form. No localization endpoint binds a form, so any POST route serves as the probe: Genesis reads the form while validating the tenant, and an over-limit body fails there with the framework's 400 problem+json (same Kestrel/MVC behaviour as the old host)."
+  }
 }

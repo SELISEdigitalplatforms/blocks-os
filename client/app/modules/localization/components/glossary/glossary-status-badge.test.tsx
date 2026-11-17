@@ -1,3 +1,4 @@
+import "@/modules/localization/i18n";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 

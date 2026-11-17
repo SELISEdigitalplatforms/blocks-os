@@ -24,8 +24,8 @@ The vault values `AzureOpenAIEncryptedSecret`, `AzureAIEndpoint`, `AzureAIEncryp
 
 ### Anonymous endpoints external callers use
 
-Map these four paths on the public gateway to the Api (`/api/localization/...`); old URLs without `/localization` keep
-working through the Api's legacy rewrite only for the console, so external callers should move to the new prefix:
+Map these four paths on the public gateway to the Api (`/api/localization/...`); external callers should move to the new
+prefix:
 
 | Old | New |
 |---|---|
