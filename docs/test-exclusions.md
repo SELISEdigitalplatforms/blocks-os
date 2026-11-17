@@ -10,15 +10,26 @@ Moved in Task 7 to `server/tests/Workers.Tests/`: every worker-side os test (`Wo
 `Blocks.Hosting` copy of the service; the worker halves of `WebhookWiringTests`, `BuiltInNotificationActionTests`
 (`MigrationFailedNotificationTests`) and `OsRepositoryDenialTests` (`UpdateResourceUsageConsumer`)).
 
-## Localization (Phase 3 stage A)
+## Localization (Phase 3 stages A and B)
 
-No localization test is excluded for reading old repo files. Cut-off count (`import/blocks-localization/server/XUnitTest`, run on a
-copy): 2409 tests. 340 of them are host-level and wait for stage B (Api controllers, `Worker.Consumers`, the two
-`ServiceRegistryTests`, `GlobalApiRoutePrefixConventionTests`, the Api security/middleware tests, and five methods inside
-domain-service files: `DuplicateKeyHandlingTests` x3 (controller permission attributes), `UilmContentMigrationTests.Endpoint_PassesTheBodysTask_6_5`
-(KeyController), `UilmMaintenanceServiceTests.Consumer_PassesTheSchedulePayloadToTheService` (worker consumer)). They go to
-`Api.Tests` / `Workers.Tests` when the controllers and the worker move. Moved: 2069 tests to `Localization.DomainService.Tests`
-(plus the new tests).
+Cut-off count (`import/blocks-localization/server/XUnitTest`, run on a copy): 2409 tests. Stage A moved 2069 to
+`Localization.DomainService.Tests`; the other 340 were host-level and are accounted for here (stage B):
+
+| Where | Tests | Result |
+|---|---|---|
+| `Api/Controllers/*` (8 controller test files + helper) | 194 | moved to `Api.Tests/Localization/Controllers` (same tests, namespaces renamed) |
+| `Worker/ConsumerTests`, `DuplicatePreventionConsumerTests`, `EuroLMEnvironmentDataMigrationEventConsumerTests`, `GenerateUilmFilesWebhookBodyTests` | 36 | moved to `Workers.Tests/Localization` |
+| 3 permission tests inside `DuplicateKeyHandlingTests`, `UilmContentMigrationTests.Endpoint_PassesTheBodysTask_6_5` | 4 | moved to `Api.Tests/Localization/Controllers/KeyControllerRoutesTests` |
+| `UilmMaintenanceServiceTests.Consumer_PassesTheSchedulePayloadToTheService` | 1 | moved to `Workers.Tests/Localization/MaintenanceConsumerTests` |
+| `Api/ServiceRegistryTests`, `Worker/ServiceRegistryTests` | 2 | excluded: the two drifted registries became one `AddLocalizationServices`, covered by `AddLocalizationServicesTests` (stage A) |
+| `Api/GlobalApiRoutePrefixConventionTests` | 2 | excluded: the class is gone (the area route convention in `Blocks.Hosting` plus Genesis's `api/` prefix replace it; `EndpointParityTests` row `localization` covers the routes) |
+| `Worker/PeriodicPingBackgroundServiceTests` | about 20 | excluded: `Shared.Tests/Hosting` already covers the one shared `Blocks.Hosting` copy |
+| `Api/Middleware/SpaShellTests`, `Api/Middleware/SecurityHeadersMiddlewareTests`, `Api/Security/StyleNonceTests`, `Api/Security/ContentSecurityPolicyTests` | about 83 | excluded: they test localization's own copies of the console security classes, which no longer exist; the one shared copy in `Blocks.Hosting` has its tests in `Shared.Tests/Hosting` and `Api.Tests/Hosting` |
+
+Arithmetic: 2409 - 2069 (stage A) = 340 = 194 + 36 + 4 + 1 (moved, counted by running the moved tests) + 105 excluded.
+The excluded rows add up to 105 by difference; counting `[Fact]` and `[InlineData]` attributes in those files gives 107, so
+the per-file figures above marked "about" are within 2 of exact (the old Api and Worker projects were not built to run them).
+New tests are not counted here.
 
 ## Data (Task 10)
 

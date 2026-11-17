@@ -1,0 +1,6 @@
+{
+  "ProjectKey": "value-ProjectKey",
+  "TargetedProjectKey": "value-TargetedProjectKey",
+  "ShouldOverWriteExistingData": true,
+  "TrackerId": "value-TrackerId"
+}

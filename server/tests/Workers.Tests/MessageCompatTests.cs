@@ -10,6 +10,9 @@ using Identifier.DomainService.Projects;
 using Identifier.DomainService.Shared;
 using Identifier.DomainService.Shared.Dtos;
 using Identifier.DomainService.Shared.Entities;
+using Localization.DomainService.Services;
+using Localization.DomainService.Services.UilmStorage;
+using LocalizationEvents = Localization.DomainService.Shared.Events;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -30,9 +33,22 @@ public class MessageCompatTests
         typeof(BlocksAction), typeof(WebhookFanOutRetry), typeof(WebhookDeliveryJob),
     }.ToDictionary(t => t.Name);
 
+    private static readonly Dictionary<string, Type> LocalizationMessages = new[]
+    {
+        typeof(LocalizationEvents.GenerateUilmFilesEvent), typeof(LocalizationEvents.TranslateAllEvent), typeof(LocalizationEvents.TranslateBlocksLanguageKeyEvent),
+        typeof(LocalizationEvents.TranslateBlocksLanguageKeysEvent), typeof(LocalizationEvents.UilmImportEvent), typeof(LocalizationEvents.UilmExportEvent),
+        typeof(LocalizationEvents.EnvironmentDataMigrationEvent), typeof(LocalizationEvents.RecheckGlossaryViolationsEvent), typeof(PublishScheduleCommand),
+    }.ToDictionary(t => t.Name);
+
+    private static Type MessageType(string name) =>
+        OsMessages.TryGetValue(name, out var os) ? os : LocalizationMessages[name];
+
     /// <summary>Fixture keys: the type name, or <c>Type.variant</c> for a legacy or richer body of the same type.</summary>
     public static TheoryData<string> Os => new([.. OsMessages.Keys,
         "CreateUserByEmailPostEvent.legacy", "EmailTemplateCopyCommand.legacy", "BuiltInNotificationConfigurationChangedEvent.withsnapshot"]);
+
+    /// <summary>Localization.Worker's 9 messages (JSON written by the cut-off types) and the body from before ForceUpload existed.</summary>
+    public static TheoryData<string> Localization => new([.. LocalizationMessages.Keys, "GenerateUilmFilesEvent.legacy"]);
 
     private static string TypeName(string key) => key.Split('.')[0];
 
@@ -53,7 +69,7 @@ public class MessageCompatTests
     private static async Task<object> DeliverAsync(string key)
     {
         var name = TypeName(key);
-        var type = OsMessages[name];
+        var type = MessageType(name);
         var recording = typeof(RecordingConsumer<>).MakeGenericType(type);
         var services = new ServiceCollection();
         services.AddSingleton(typeof(IConsumer<>).MakeGenericType(type), recording);
@@ -82,6 +98,28 @@ public class MessageCompatTests
     }
 
     [Fact]
+    public void Every_localization_consumer_message_has_a_fixture()
+    {
+        var fixtures = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "messages"), "*.json")
+            .Select(Path.GetFileNameWithoutExtension);
+
+        fixtures.Should().Contain(LocalizationHost.ConsumerTableTests.ConsumedMessages);
+        LocalizationMessages.Keys.Should().BeEquivalentTo(LocalizationHost.ConsumerTableTests.ConsumedMessages);
+        fixtures.Should().Contain("GenerateUilmFilesEvent.legacy");
+    }
+
+    [Fact]
+    public async Task Localization_legacy_body_gets_the_default_of_the_missing_property()
+    {
+        var legacy = (LocalizationEvents.GenerateUilmFilesEvent)await DeliverAsync("GenerateUilmFilesEvent.legacy");
+        legacy.ForceUpload.Should().BeFalse();
+        legacy.Guid.Should().Be("value-Guid");
+
+        var current = (LocalizationEvents.GenerateUilmFilesEvent)await DeliverAsync("GenerateUilmFilesEvent");
+        current.ForceUpload.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Legacy_bodies_get_the_defaults_of_the_missing_properties()
     {
         var user = (CreateUserByEmailPostEvent)await DeliverAsync("CreateUserByEmailPostEvent.legacy");
@@ -99,28 +137,30 @@ public class MessageCompatTests
 
     [Theory]
     [MemberData(nameof(Os))]
+    [MemberData(nameof(Localization))]
     public async Task Old_json_reaches_the_consumer_as_the_new_type(string key)
     {
         var payload = await DeliverAsync(key);
 
-        payload.Should().BeOfType(OsMessages[TypeName(key)]);
+        payload.Should().BeOfType(MessageType(TypeName(key)));
     }
 
     [Theory]
     [MemberData(nameof(Os))]
+    [MemberData(nameof(Localization))]
     public async Task Old_json_keeps_every_value(string key)
     {
         var name = TypeName(key);
         var payload = await DeliverAsync(key);
 
         using var original = JsonDocument.Parse(Fixture(key));
-        using var roundTripped = JsonDocument.Parse(JsonSerializer.Serialize(payload, OsMessages[name]));
+        using var roundTripped = JsonDocument.Parse(JsonSerializer.Serialize(payload, MessageType(name)));
 
         // The new type has neither dropped nor gained a property.
-        var typeProperties = OsMessages[name].GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name);
+        var typeProperties = MessageType(name).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name);
         var fixtureProperties = original.RootElement.EnumerateObject().Select(p => p.Name).ToList();
         typeProperties.Should().Contain(fixtureProperties);
-        if (key == name && !OsMessages[name].Namespace!.StartsWith("Blocks.Genesis", StringComparison.Ordinal))
+        if (key == name && !MessageType(name).Namespace!.StartsWith("Blocks.Genesis", StringComparison.Ordinal))
         {
             // Our own types: the fixture covers every property (Genesis types have computed extras).
             fixtureProperties.Should().BeEquivalentTo(typeProperties);
