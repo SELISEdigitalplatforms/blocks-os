@@ -84,6 +84,39 @@ E2E_FEATURES=overview,users npm run test:features
 E2E_FEATURES=all npm run test:features
 ```
 
+**These suites need dev-IAM credentials.** Every UI suite here (os, data, localization, logic, monitor) signs in
+through the external dev-IAM OIDC login with `E2E_USERNAME` / `E2E_PASSWORD` (`support/login-helper.ts`), and the
+"API" specs (`logic/05-api`, `localization/08-uilm-storage`) reuse that signed-in session. None of them can run
+against a local stack as written; the two-replica suite below is the one that needs no IAM.
+
+### Two-replica suite (local, no IAM, no credentials)
+
+`playwright.replicas.config.ts` runs against `deploy/compose.replicas.yml`: Api x2 behind a round-robin nginx, each of
+the nine workers x2, one Mongo, Redis and RabbitMQ. The compose `seed` job writes the service secret document and a
+test tenant; `replicas/global-setup.ts` makes a fresh RSA key and certificate per run, stores the certificate where
+Genesis reads the tenant's token-signing certificate (Redis `tetocertpublic::<tenant>`), and the tests mint RS256
+tokens with it, as `Api.Tests`' `ApiFactory` does. Genesis's real JwtBearer and grant checks run; grants are
+`Permissions` rows the tests add.
+
+```bash
+export DOCKER_HOST=unix:///run/user/1000/docker.sock   # rootless Docker, if that is yours
+docker build -f deploy/Dockerfile.api -t blocks-os-net-react-api:replicas .
+docker build -f deploy/compose.replicas.workers.Dockerfile -t blocks-os-net-react-workers:replicas .
+docker compose -f deploy/compose.replicas.yml --env-file deploy/compose.replicas.env.example up -d
+cd e2e && npm ci
+npx playwright test -c playwright.replicas.config.ts
+docker compose -f ../deploy/compose.replicas.yml down -v
+```
+
+Projects: `api` (each area's read gives the same answer from api-1, api-2 and the proxy; a write through one replica
+is read through the other), `concurrency` (one schedule fire per minute with two scheduler replicas; one "No ping"
+incident and one monitor leader with two monitor replicas; about 4 minutes), `limits` (Kestrel's body limits on the
+real Api: 100 MiB upload passes, 102 MiB is 413, an action without its own limit keeps the 30,000,000-byte default) and
+`console` (the launcher and one page per area load through the proxy with a minted token; IAM's session calls are
+stubbed). Set `REPLICAS_CHROMIUM_PATH` to use a Chromium already on the machine instead of the pinned build.
+Not covered: MailBoxSync needs a mailbox configuration and Microsoft Graph access through IAM (its lock is covered by
+`Workers.Tests` `MailBoxSyncLockTests`).
+
 ### Target: a running Api
 
 The suite never starts the app. It targets a live Api (the console is served from its wwwroot) at

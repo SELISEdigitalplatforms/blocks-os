@@ -87,6 +87,12 @@ Open items found in review that are not blocking the merge.
   - monitor `GET api/Monitor/ExportUptimeReport`
 - **The 7 `MailController` cases of `MailTemplateTextSendPathTests`: none remain.** Task 26 moved them to
   `Api.Tests/Logic/Controllers/MailTemplateTextSendPathTests` (see docs/test-exclusions.md); nothing to do.
+- **Owner: _(to assign)_. The existing e2e suites need dev-IAM credentials.** Every UI suite in `e2e/` (os, data,
+  localization, logic, monitor) signs in through the external dev-IAM OIDC login with `E2E_USERNAME`/`E2E_PASSWORD`
+  (`e2e/support/login-helper.ts`), and the "API" specs (`logic/05-api`, `localization/08-uilm-storage`) reuse that
+  session, so none of them runs against a local stack or in CI without a real account. Task 26's two-replica suite
+  (`e2e/playwright.replicas.config.ts`) mints its own tokens instead and stubs IAM's session calls. To decide: give
+  the feature suites the same minted-token login for local runs, or a dedicated test account in a secret store for CI.
 
 ## Upstream proposal: genesis `AppSwitcher` with in-app items and a hide list
 

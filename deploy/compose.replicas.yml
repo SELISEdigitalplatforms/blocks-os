@@ -1,0 +1,156 @@
+# Two replicas of everything, on one machine: Api x2 behind a round-robin proxy, each of the nine workers x2, and one
+# Mongo, Redis and RabbitMQ. Local test values only; nothing here is a deploy setting (devops-handoff.md has those).
+#
+#   docker build -f deploy/Dockerfile.api -t blocks-os-net-react-api:replicas .
+#   docker build -f deploy/compose.replicas.workers.Dockerfile -t blocks-os-net-react-workers:replicas .
+#   docker compose -f deploy/compose.replicas.yml --env-file deploy/compose.replicas.env.example up -d
+#   cd e2e && npx playwright test -c playwright.replicas.config.ts
+#   docker compose -f deploy/compose.replicas.yml down -v
+#
+# Ports (127.0.0.1 only): the proxy on REPLICAS_PROXY_PORT (default 18080), api-1 and api-2 on the next two, so a test
+# can call each replica directly as well as through the proxy.
+#
+# Authentication: the hosts run Genesis's real JwtBearer. The `seed` job writes the service secret document and one
+# tenant whose token-signing certificate is read from Redis (`tetocertpublic::<tenant>`, where Genesis looks first);
+# e2e/replicas/global-setup.ts creates a fresh key and certificate for each run, puts it there and mints RS256 tokens
+# with it, as Api.Tests' ApiFactory does. No IAM, no credentials.
+
+name: blocks-replicas
+
+x-blocks-env: &blocks-env
+  BLOCKS_VAULT_TYPE: OnPrem
+  KeyVault__KeyVaultUrl: https://replicas.vault.azure.net/
+  BlocksSecret__DatabaseConnectionString: mongodb://mongo:27017
+  BlocksSecret__RootDatabaseName: ${REPLICAS_ROOT_DB:-blocks_replicas}
+  BlocksSecret__CacheConnectionString: redis:6379,abortConnect=false
+  BlocksSecret__MessageConnectionString: amqp://guest:guest@rabbitmq:5672
+  BlocksSecret__LmtMessageConnectionString: amqp://guest:guest@rabbitmq:5672
+  BlocksSecret__LogConnectionString: mongodb://mongo:27017
+  BlocksSecret__LogDatabaseName: ${REPLICAS_ROOT_DB:-blocks_replicas}_log
+  BlocksSecret__TraceConnectionString: mongodb://mongo:27017
+  BlocksSecret__TraceDatabaseName: ${REPLICAS_ROOT_DB:-blocks_replicas}_trace
+  BlocksSecret__MetricConnectionString: mongodb://mongo:27017
+  BlocksSecret__MetricDatabaseName: ${REPLICAS_ROOT_DB:-blocks_replicas}_metric
+  BlocksSecret__LmtBlobStorageConnectionString: UseDevelopmentStorage=true
+
+x-host: &host
+  restart: unless-stopped
+  environment:
+    <<: *blocks-env
+  depends_on:
+    seed: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+
+x-worker: &worker
+  <<: *host
+  image: blocks-os-net-react-workers:replicas
+
+services:
+  mongo:
+    image: mongo:8
+    command: ["--quiet"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-alpine
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 30
+
+  # One-shot: the service secret document and the test tenant (deploy/replicas/seed.js), before any host starts.
+  seed:
+    image: mongo:8
+    depends_on:
+      mongo: { condition: service_healthy }
+    environment:
+      REPLICAS_ROOT_DB: ${REPLICAS_ROOT_DB:-blocks_replicas}
+      REPLICAS_TENANT_ID: ${REPLICAS_TENANT_ID:-REPLICASTENANT0001}
+      REPLICAS_PROXY_PORT: ${REPLICAS_PROXY_PORT:-18080}
+    volumes:
+      - ./replicas/seed.js:/seed.js:ro
+    entrypoint: ["mongosh", "--quiet", "mongodb://mongo:27017", "/seed.js"]
+    restart: "no"
+
+  api-1: &api
+    <<: *host
+    image: blocks-os-net-react-api:replicas
+    hostname: api-1
+    ports: ["127.0.0.1:${REPLICAS_API1_PORT:-18081}:5000"]
+
+  api-2:
+    <<: *api
+    hostname: api-2
+    ports: ["127.0.0.1:${REPLICAS_API2_PORT:-18082}:5000"]
+
+  proxy:
+    image: nginx:1.27-alpine
+    depends_on: [api-1, api-2]
+    volumes:
+      - ./replicas/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports: ["127.0.0.1:${REPLICAS_PROXY_PORT:-18080}:8080"]
+
+  os-worker-1: &os-worker
+    <<: *worker
+    working_dir: /app/Os.Worker
+    entrypoint: ["dotnet", "Os.Worker.dll"]
+  os-worker-2: *os-worker
+
+  data-worker-1: &data-worker
+    <<: *worker
+    working_dir: /app/Data.Worker
+    entrypoint: ["dotnet", "Data.Worker.dll"]
+  data-worker-2: *data-worker
+
+  localization-worker-1: &localization-worker
+    <<: *worker
+    working_dir: /app/Localization.Worker
+    entrypoint: ["dotnet", "Localization.Worker.dll"]
+  localization-worker-2: *localization-worker
+
+  monitor-worker-1: &monitor-worker
+    <<: *worker
+    working_dir: /app/Monitor.Worker
+    entrypoint: ["dotnet", "Monitor.Worker.dll"]
+  monitor-worker-2: *monitor-worker
+
+  logic-worker-1: &logic-worker
+    <<: *worker
+    working_dir: /app/Logic.Worker
+    entrypoint: ["dotnet", "Logic.Worker.dll"]
+  logic-worker-2: *logic-worker
+
+  scheduler-worker-1: &scheduler-worker
+    <<: *worker
+    working_dir: /app/Scheduler.Worker
+    entrypoint: ["dotnet", "Scheduler.Worker.dll"]
+  scheduler-worker-2: *scheduler-worker
+
+  mailboxsync-worker-1: &mailboxsync-worker
+    <<: *worker
+    working_dir: /app/MailBoxSync.Worker
+    entrypoint: ["dotnet", "MailBoxSync.Worker.dll"]
+  mailboxsync-worker-2: *mailboxsync-worker
+
+  lmt-managedservice-worker-1: &lmt-managedservice-worker
+    <<: *worker
+    working_dir: /app/Lmt.ManagedService.Worker
+    entrypoint: ["dotnet", "Lmt.ManagedService.Worker.dll"]
+  lmt-managedservice-worker-2: *lmt-managedservice-worker
+
+  lmt-archiverestore-worker-1: &lmt-archiverestore-worker
+    <<: *worker
+    working_dir: /app/Lmt.ArchiveRestore.Worker
+    entrypoint: ["dotnet", "Lmt.ArchiveRestore.Worker.dll"]
+  lmt-archiverestore-worker-2: *lmt-archiverestore-worker
