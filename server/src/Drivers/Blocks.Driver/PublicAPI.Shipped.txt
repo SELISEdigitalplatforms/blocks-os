@@ -1,0 +1,20 @@
+#nullable enable
+Blocks.Extension.DependencyInjection.StorageDriverServiceExtension
+static Blocks.Extension.DependencyInjection.StorageDriverServiceExtension.RegisterBlocksStorageServices(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
+StorageDriver.IStorageDriverService
+StorageDriver.IStorageDriverService.CompleteUploadAsync(DomainService.Storage.CompleteUploadRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.CompleteUploadResponse!>!
+StorageDriver.IStorageDriverService.DeleteFileAsync(DomainService.Storage.DeleteFileRequest! deleteFileRequest) -> System.Threading.Tasks.Task<Blocks.Genesis.BaseResponse!>!
+StorageDriver.IStorageDriverService.GetBlobClientAsync(string! tenantId) -> System.Threading.Tasks.Task<Azure.Storage.Blobs.BlobClient!>!
+StorageDriver.IStorageDriverService.GetMultipleUrlsForDownloadFileAsync(DomainService.Storage.GetFilesRequest! request) -> System.Threading.Tasks.Task<System.Collections.Generic.List<DomainService.Storage.FileResponse!>?>!
+StorageDriver.IStorageDriverService.GetPerSignedUrlForUploadAsync(DomainService.Storage.GetPreSignedUrlForUploadRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.GetPreSignedUrlForUploadResponse!>!
+StorageDriver.IStorageDriverService.GetUrlForDownloadFileAsync(DomainService.Storage.GetFileRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.FileResponse?>!
+StorageDriver.IStorageDriverService.UploadFileToLocalStorageAsync(DomainService.Storage.LocalStorageUploadRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.LocalStorageUploadResponse!>!
+StorageDriver.StorageDriverService
+StorageDriver.StorageDriverService.CompleteUploadAsync(DomainService.Storage.CompleteUploadRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.CompleteUploadResponse!>!
+StorageDriver.StorageDriverService.DeleteFileAsync(DomainService.Storage.DeleteFileRequest! deleteFileRequest) -> System.Threading.Tasks.Task<Blocks.Genesis.BaseResponse!>!
+StorageDriver.StorageDriverService.GetBlobClientAsync(string! tenantId) -> System.Threading.Tasks.Task<Azure.Storage.Blobs.BlobClient!>!
+StorageDriver.StorageDriverService.GetMultipleUrlsForDownloadFileAsync(DomainService.Storage.GetFilesRequest! request) -> System.Threading.Tasks.Task<System.Collections.Generic.List<DomainService.Storage.FileResponse!>?>!
+StorageDriver.StorageDriverService.GetPerSignedUrlForUploadAsync(DomainService.Storage.GetPreSignedUrlForUploadRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.GetPreSignedUrlForUploadResponse!>!
+StorageDriver.StorageDriverService.GetUrlForDownloadFileAsync(DomainService.Storage.GetFileRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.FileResponse?>!
+StorageDriver.StorageDriverService.StorageDriverService(Storage.DomainService.Services.IFileManagementService! fileManagementService) -> void
+StorageDriver.StorageDriverService.UploadFileToLocalStorageAsync(DomainService.Storage.LocalStorageUploadRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.LocalStorageUploadResponse!>!

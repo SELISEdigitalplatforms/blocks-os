@@ -1,9 +1,11 @@
 <Solution>
   <Folder Name="/src/DomainServices/">
     <Project Path="src/DomainServices/Cloud.DomainService/Cloud.DomainService.csproj" />
+    <Project Path="src/DomainServices/DataGateway.DomainService/DataGateway.DomainService.csproj" />
     <Project Path="src/DomainServices/Configuration.DomainService/Configuration.DomainService.csproj" />
     <Project Path="src/DomainServices/Identifier.DomainService/Identifier.DomainService.csproj" />
     <Project Path="src/DomainServices/Localization.DomainService/Localization.DomainService.csproj" />
+    <Project Path="src/DomainServices/Storage.DomainService/Storage.DomainService.csproj" />
   </Folder>
   <Folder Name="/src/Hosts/">
     <Project Path="src/Hosts/Api/Api.csproj" />
@@ -18,15 +20,21 @@
     <Project Path="src/Shared/Blocks.Distributed/Blocks.Distributed.csproj" />
     <Project Path="src/Shared/Blocks.Hosting/Blocks.Hosting.csproj" />
     <Project Path="src/Shared/Blocks.Lmt/Blocks.Lmt.csproj" />
+    <Project Path="src/Shared/Blocks.Notifications/Blocks.Notifications.csproj" />
     <Project Path="src/Shared/Blocks.Secrets/Blocks.Secrets.csproj" />
+    <Project Path="src/Shared/DataGateway.GraphQL/DataGateway.GraphQL.csproj" />
+    <Project Path="src/Shared/DataGateway.Rest/DataGateway.Rest.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Api.Tests/Api.Tests.csproj" />
     <Project Path="tests/Blocks.TestSupport/Blocks.TestSupport.csproj" />
     <Project Path="tests/Cloud.DomainService.Tests/Cloud.DomainService.Tests.csproj" />
     <Project Path="tests/Configuration.DomainService.Tests/Configuration.DomainService.Tests.csproj" />
+    <Project Path="tests/DataGateway.DomainService.Tests/DataGateway.DomainService.Tests.csproj" />
+    <Project Path="tests/Drivers.Tests/Drivers.Tests.csproj" />
     <Project Path="tests/Identifier.DomainService.Tests/Identifier.DomainService.Tests.csproj" />
     <Project Path="tests/Localization.DomainService.Tests/Localization.DomainService.Tests.csproj" />
+    <Project Path="tests/Storage.DomainService.Tests/Storage.DomainService.Tests.csproj" />
     <Project Path="tests/Shared.Tests/Shared.Tests.csproj" />
     <Project Path="tests/Workers.Tests/Workers.Tests.csproj" />
   </Folder>

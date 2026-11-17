@@ -1,0 +1,194 @@
+#nullable enable
+const Storage.DomainService.Storage.ZipDownload.ZipDownloadLimits.LimitExceeded = "zip_limit_exceeded" -> string!
+const Storage.DomainService.Storage.ZipDownload.ZipDownloadLimits.ListingPageSize = 200 -> int
+const Storage.DomainService.Storage.ZipDownload.ZipDownloadLimits.MaxFiles = 5000 -> int
+const Storage.DomainService.Storage.ZipDownload.ZipDownloadLimits.MaxFolders = 5000 -> int
+const Storage.DomainService.Storage.ZipDownload.ZipDownloadLimits.MaxRequestIds = 1000 -> int
+const Storage.DomainService.Storage.ZipDownload.ZipDownloadLimits.MaxTotalBytes = 2147483648 -> long
+const Storage.DomainService.Storage.ZipDownload.ZipDownloadLimits.NothingToDownload = "zip_nothing_to_download" -> string!
+const Storage.DomainService.Storage.ZipDownload.ZipDownloadLimits.TicketTtlSeconds = 120 -> int
+const Storage.DomainService.Utilities.Constants.LocalUploadAcceptedSizeInBytes = 15728640 -> long
+const Storage.DomainService.Utilities.Constants.LocalUploadMaxRequestBodyInBytes = 105906176 -> long
+const Storage.DomainService.Utilities.Constants.MaxUploadSizeInBytes = 104857600 -> long
+DomainService.Storage.AwsS3StorageService.TryDeleteFileAsync(string! key) -> System.Threading.Tasks.Task<DomainService.Storage.BlobDeleteOutcome>!
+DomainService.Storage.AzureBlobStorageService.TryDeleteFileAsync(string! key) -> System.Threading.Tasks.Task<DomainService.Storage.BlobDeleteOutcome>!
+DomainService.Storage.BlobDeleteOutcome
+DomainService.Storage.BlobDeleteOutcome.BlobDeleteOutcome() -> void
+DomainService.Storage.BlobDeleteOutcome.BlobDeleteOutcome(DomainService.Storage.BlobDeleteStatus Status, int StatusCode = 0, string? ErrorCode = null) -> void
+DomainService.Storage.BlobDeleteOutcome.ErrorCode.get -> string?
+DomainService.Storage.BlobDeleteOutcome.ErrorCode.init -> void
+DomainService.Storage.BlobDeleteOutcome.Status.get -> DomainService.Storage.BlobDeleteStatus
+DomainService.Storage.BlobDeleteOutcome.Status.init -> void
+DomainService.Storage.BlobDeleteOutcome.StatusCode.get -> int
+DomainService.Storage.BlobDeleteOutcome.StatusCode.init -> void
+DomainService.Storage.BlobDeleteStatus
+DomainService.Storage.BlobDeleteStatus.Deleted = 0 -> DomainService.Storage.BlobDeleteStatus
+DomainService.Storage.BlobDeleteStatus.Fatal = 3 -> DomainService.Storage.BlobDeleteStatus
+DomainService.Storage.BlobDeleteStatus.NotFound = 1 -> DomainService.Storage.BlobDeleteStatus
+DomainService.Storage.BlobDeleteStatus.Skipped = 2 -> DomainService.Storage.BlobDeleteStatus
+DomainService.Storage.Dms.ShareObjectsRequest
+DomainService.Storage.Dms.ShareObjectsRequest.ExpiresAt.get -> System.DateTime?
+DomainService.Storage.Dms.ShareObjectsRequest.ExpiresAt.set -> void
+DomainService.Storage.Dms.ShareObjectsRequest.Permission.get -> Blocks.Genesis.Entities.Data.ObjectPermission
+DomainService.Storage.Dms.ShareObjectsRequest.Permission.set -> void
+DomainService.Storage.Dms.ShareObjectsRequest.Principals.get -> System.Collections.Generic.List<DomainService.Storage.Dms.SharePrincipal!>!
+DomainService.Storage.Dms.ShareObjectsRequest.Principals.set -> void
+DomainService.Storage.Dms.ShareObjectsRequest.ResourceIds.get -> System.Collections.Generic.List<string!>!
+DomainService.Storage.Dms.ShareObjectsRequest.ResourceIds.set -> void
+DomainService.Storage.Dms.ShareObjectsRequest.ShareObjectsRequest() -> void
+DomainService.Storage.Dms.SharePrincipal
+DomainService.Storage.Dms.SharePrincipal.OrganizationId.get -> string?
+DomainService.Storage.Dms.SharePrincipal.OrganizationId.set -> void
+DomainService.Storage.Dms.SharePrincipal.PrincipalId.get -> string?
+DomainService.Storage.Dms.SharePrincipal.PrincipalId.set -> void
+DomainService.Storage.Dms.SharePrincipal.PrincipalType.get -> Blocks.Genesis.Entities.Data.ObjectPrincipalType
+DomainService.Storage.Dms.SharePrincipal.PrincipalType.set -> void
+DomainService.Storage.Dms.SharePrincipal.SharePrincipal() -> void
+DomainService.Storage.IStorageService.TryDeleteFileAsync(string! key) -> System.Threading.Tasks.Task<DomainService.Storage.BlobDeleteOutcome>!
+DomainService.Storage.Services.SftpStorageService.TryDeleteFileAsync(string! key) -> System.Threading.Tasks.Task<DomainService.Storage.BlobDeleteOutcome>!
+static DomainService.Storage.AwsS3StorageService.MapDeleteException(System.Exception! exception) -> DomainService.Storage.BlobDeleteOutcome
+static DomainService.Storage.AzureBlobStorageService.MapDeleteException(System.Exception! exception) -> DomainService.Storage.BlobDeleteOutcome
+static DomainService.Storage.AzureBlobStorageService.MapDeleteResult(bool deleted) -> DomainService.Storage.BlobDeleteOutcome
+static DomainService.Storage.BlobDeleteOutcome.Deleted.get -> DomainService.Storage.BlobDeleteOutcome
+static DomainService.Storage.BlobDeleteOutcome.Fatal.get -> DomainService.Storage.BlobDeleteOutcome
+static DomainService.Storage.BlobDeleteOutcome.NotFound.get -> DomainService.Storage.BlobDeleteOutcome
+static DomainService.Storage.BlobDeleteOutcome.Skipped(int statusCode, string? errorCode) -> DomainService.Storage.BlobDeleteOutcome
+static Storage.DomainService.Entities.StorageConfigurationExtensions.GetEffectiveMaxFileSizeInBytes(this Blocks.Genesis.Entities.Data.StorageConfiguration! configuration) -> long
+static Storage.DomainService.Services.ObjectShareBatchResult.Failure(Storage.DomainService.Services.ObjectAccessOperationStatus status, System.Collections.Generic.IReadOnlyList<string!>? failedResourceIds = null) -> Storage.DomainService.Services.ObjectShareBatchResult!
+static Storage.DomainService.Services.ObjectShareBatchResult.Invalid(System.Collections.Generic.IReadOnlyDictionary<string!, string!>! errors) -> Storage.DomainService.Services.ObjectShareBatchResult!
+static Storage.DomainService.Services.ObjectShareBatchResult.Success(System.Collections.Generic.IReadOnlyList<Blocks.Genesis.Entities.Data.ObjectAccessPolicy!>! policies) -> Storage.DomainService.Services.ObjectShareBatchResult!
+static Storage.DomainService.Storage.ZipDownload.ZipNaming.BuildZipName(string? requestedName, string? singleFolderName, System.DateTime utcNow) -> string!
+static Storage.DomainService.Storage.ZipDownload.ZipNaming.SanitizeSegment(string? name) -> string!
+Storage.DomainService.Services.FileManagementService.FileManagementService(Storage.DomainService.Services.IFileRepository! fileRepository, DomainService.Storage.IStorageServiceFactory! storageServiceFactory, Storage.DomainService.Services.IFileVersionRepository! versionRepository, DomainService.Configuration.IStorageConfigurationProvider! configurationProvider, Storage.DomainService.Services.IFileDirectoryRepository! directoryRepository, FluentValidation.IValidator<DomainService.Storage.GetPreSignedUrlForUploadRequest!>! requestValidator, FluentValidation.IValidator<DomainService.Storage.LocalStorageUploadRequest!>! localStorageRequestValidator, FluentValidation.IValidator<Storage.DomainService.Storage.UpdateFileRequest!>! fileRequestValidator, Blocks.Genesis.IMessageClient! messageClient, Storage.DomainService.Services.IObjectAccessResolver! accessResolver, Storage.DomainService.Services.IObjectAccessRepository! accessRepository, Storage.DomainService.Services.IUploadKeyRouter! uploadKeyRouter, Storage.DomainService.Services.IUploadVerificationService! uploadVerificationService, Microsoft.Extensions.Logging.ILogger<Storage.DomainService.Services.FileManagementService!>! logger, Storage.DomainService.Services.IObjectItemWriter? objectItems = null) -> void
+Storage.DomainService.Services.FileManagementService.OpenZipSourceAsync(Storage.DomainService.Storage.ZipDownload.ZipSourceFile! source, Blocks.Genesis.Entities.Data.StorageConfiguration! configuration, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.IO.Stream?>!
+Storage.DomainService.Services.FileManagementService.ResolveZipSourcesAsync(System.Collections.Generic.IReadOnlyList<string!>! fileIds, bool authorize, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Storage.DomainService.Storage.ZipDownload.ZipSourceFile!>!>!
+Storage.DomainService.Services.FileVersionRepository.GetKeysReferencedByOtherFilesAsync(string! fileId, System.Collections.Generic.IReadOnlyCollection<string!>! keys) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyCollection<string!>!>!
+Storage.DomainService.Services.FileVersionRepository.GetVersionKeysAsync(string! fileId) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Blocks.Genesis.Entities.Data.FileVersion!>!>!
+Storage.DomainService.Services.IFileManagementService.OpenZipSourceAsync(Storage.DomainService.Storage.ZipDownload.ZipSourceFile! source, Blocks.Genesis.Entities.Data.StorageConfiguration! configuration, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.IO.Stream?>!
+Storage.DomainService.Services.IFileManagementService.ResolveZipSourcesAsync(System.Collections.Generic.IReadOnlyList<string!>! fileIds, bool authorize, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Storage.DomainService.Storage.ZipDownload.ZipSourceFile!>!>!
+Storage.DomainService.Services.IFileVersionRepository.GetKeysReferencedByOtherFilesAsync(string! fileId, System.Collections.Generic.IReadOnlyCollection<string!>! keys) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyCollection<string!>!>!
+Storage.DomainService.Services.IFileVersionRepository.GetVersionKeysAsync(string! fileId) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Blocks.Genesis.Entities.Data.FileVersion!>!>!
+Storage.DomainService.Services.InProcessStorageLockProvider
+Storage.DomainService.Services.InProcessStorageLockProvider.InProcessStorageLockProvider() -> void
+Storage.DomainService.Services.InProcessStorageLockProvider.TryAcquireAsync(string! key, System.TimeSpan ttl, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IAsyncDisposable?>
+Storage.DomainService.Services.IObjectAccessRepository.GrantManyAsync(System.Collections.Generic.IReadOnlyCollection<Blocks.Genesis.Entities.Data.ObjectAccessPolicy!>! policies, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectAccessRepository.WriteAuditManyAsync(System.Collections.Generic.IReadOnlyCollection<Blocks.Genesis.Entities.Data.ObjectAuditLog!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectManagementService.ShareObjectsAsync(DomainService.Storage.Dms.ShareObjectsRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectShareBatchResult!>!
+Storage.DomainService.Services.IStorageLockProvider
+Storage.DomainService.Services.IStorageLockProvider.TryAcquireAsync(string! key, System.TimeSpan ttl, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IAsyncDisposable?>
+Storage.DomainService.Services.ObjectAccessOperationStatus.InvalidRequest = 8 -> Storage.DomainService.Services.ObjectAccessOperationStatus
+Storage.DomainService.Services.ObjectAccessRepository.GrantManyAsync(System.Collections.Generic.IReadOnlyCollection<Blocks.Genesis.Entities.Data.ObjectAccessPolicy!>! policies, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectAccessRepository.WriteAuditManyAsync(System.Collections.Generic.IReadOnlyCollection<Blocks.Genesis.Entities.Data.ObjectAuditLog!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectManagementService.ObjectManagementService(Blocks.Genesis.IDbContextProvider! dbContextProvider, Storage.DomainService.Services.IObjectAccessRepository! accessRepository, Storage.DomainService.Services.IObjectAccessResolver! resolver, Storage.DomainService.Services.IObjectItemWriter? objectItems, FluentValidation.IValidator<DomainService.Storage.Dms.ShareObjectsRequest!>? shareObjectsValidator) -> void
+Storage.DomainService.Services.ObjectManagementService.ShareObjectsAsync(DomainService.Storage.Dms.ShareObjectsRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectShareBatchResult!>!
+Storage.DomainService.Services.ObjectShareBatchResult
+Storage.DomainService.Services.ObjectShareBatchResult.Errors.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Storage.DomainService.Services.ObjectShareBatchResult.Errors.init -> void
+Storage.DomainService.Services.ObjectShareBatchResult.FailedResourceIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Storage.DomainService.Services.ObjectShareBatchResult.FailedResourceIds.init -> void
+Storage.DomainService.Services.ObjectShareBatchResult.IsSuccess.get -> bool
+Storage.DomainService.Services.ObjectShareBatchResult.ObjectShareBatchResult() -> void
+Storage.DomainService.Services.ObjectShareBatchResult.Policies.get -> System.Collections.Generic.IReadOnlyList<Blocks.Genesis.Entities.Data.ObjectAccessPolicy!>!
+Storage.DomainService.Services.ObjectShareBatchResult.Policies.init -> void
+Storage.DomainService.Services.ObjectShareBatchResult.Status.get -> Storage.DomainService.Services.ObjectAccessOperationStatus
+Storage.DomainService.Services.ObjectShareBatchResult.Status.init -> void
+Storage.DomainService.Storage.Validators.PrepareZipDownloadRequestValidator
+Storage.DomainService.Storage.Validators.PrepareZipDownloadRequestValidator.PrepareZipDownloadRequestValidator() -> void
+Storage.DomainService.Storage.Validators.ShareObjectsRequestValidator
+Storage.DomainService.Storage.Validators.ShareObjectsRequestValidator.ShareObjectsRequestValidator() -> void
+Storage.DomainService.Storage.Validators.SharePrincipalValidator
+Storage.DomainService.Storage.Validators.SharePrincipalValidator.SharePrincipalValidator() -> void
+Storage.DomainService.Storage.ZipDownload.IZipDownloadService
+Storage.DomainService.Storage.ZipDownload.IZipDownloadService.PrepareAsync(Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadRequest! request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse!>!
+Storage.DomainService.Storage.ZipDownload.IZipDownloadService.TakeTicketAsync(string! ticket, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Storage.DomainService.Storage.ZipDownload.ZipTicket?>!
+Storage.DomainService.Storage.ZipDownload.IZipDownloadService.WriteZipAsync(Storage.DomainService.Storage.ZipDownload.ZipTicket! ticket, System.IO.Stream! output, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Storage.DomainService.Storage.ZipDownload.ZipWriteResult!>!
+Storage.DomainService.Storage.ZipDownload.IZipTicketStore
+Storage.DomainService.Storage.ZipDownload.IZipTicketStore.SaveAsync(Storage.DomainService.Storage.ZipDownload.ZipTicket! ticket) -> System.Threading.Tasks.Task<string!>!
+Storage.DomainService.Storage.ZipDownload.IZipTicketStore.TakeAsync(string! ticket) -> System.Threading.Tasks.Task<Storage.DomainService.Storage.ZipDownload.ZipTicket?>!
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadRequest
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadRequest.ConfigurationName.get -> string?
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadRequest.ConfigurationName.set -> void
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadRequest.DirectoryIds.get -> System.Collections.Generic.List<string!>!
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadRequest.DirectoryIds.set -> void
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadRequest.FileIds.get -> System.Collections.Generic.List<string!>!
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadRequest.FileIds.set -> void
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadRequest.PrepareZipDownloadRequest() -> void
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadRequest.ZipName.get -> string?
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadRequest.ZipName.set -> void
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse.FileCount.get -> int
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse.FileCount.set -> void
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse.PrepareZipDownloadResponse() -> void
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse.TenantId.get -> string!
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse.TenantId.set -> void
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse.Ticket.get -> string!
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse.Ticket.set -> void
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse.TotalBytes.get -> long
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse.TotalBytes.set -> void
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse.ZipName.get -> string!
+Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse.ZipName.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipDownloadLimits
+Storage.DomainService.Storage.ZipDownload.ZipDownloadService
+Storage.DomainService.Storage.ZipDownload.ZipDownloadService.PrepareAsync(Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadRequest! request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Storage.DomainService.Storage.ZipDownload.PrepareZipDownloadResponse!>!
+Storage.DomainService.Storage.ZipDownload.ZipDownloadService.TakeTicketAsync(string! ticket, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Storage.DomainService.Storage.ZipDownload.ZipTicket?>!
+Storage.DomainService.Storage.ZipDownload.ZipDownloadService.WriteZipAsync(Storage.DomainService.Storage.ZipDownload.ZipTicket! ticket, System.IO.Stream! output, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Storage.DomainService.Storage.ZipDownload.ZipWriteResult!>!
+Storage.DomainService.Storage.ZipDownload.ZipDownloadService.ZipDownloadService(Storage.DomainService.Services.IFileDirectoryRepository! directoryRepository, Storage.DomainService.Services.IObjectAccessResolver! accessResolver, Storage.DomainService.Services.IObjectDiscoveryService! discoveryService, Storage.DomainService.Services.IFileManagementService! fileManagementService, Storage.DomainService.Storage.ZipDownload.IZipTicketStore! ticketStore, DomainService.Configuration.IStorageConfigurationProvider! configurationProvider, Microsoft.Extensions.Logging.ILogger<Storage.DomainService.Storage.ZipDownload.ZipDownloadService!>! logger) -> void
+Storage.DomainService.Storage.ZipDownload.ZipEntryCopyException
+Storage.DomainService.Storage.ZipDownload.ZipEntryCopyException.FileId.get -> string!
+Storage.DomainService.Storage.ZipDownload.ZipEntryCopyException.ZipEntryCopyException(string! fileId, System.Exception! innerException) -> void
+Storage.DomainService.Storage.ZipDownload.ZipEntryKind
+Storage.DomainService.Storage.ZipDownload.ZipEntryKind.File = 1 -> Storage.DomainService.Storage.ZipDownload.ZipEntryKind
+Storage.DomainService.Storage.ZipDownload.ZipEntryKind.Folder = 0 -> Storage.DomainService.Storage.ZipDownload.ZipEntryKind
+Storage.DomainService.Storage.ZipDownload.ZipNaming
+Storage.DomainService.Storage.ZipDownload.ZipPathBuilder
+Storage.DomainService.Storage.ZipDownload.ZipPathBuilder.AddFile(string! parentPath, string! name) -> string!
+Storage.DomainService.Storage.ZipDownload.ZipPathBuilder.AddFolder(string! parentPath, string! name) -> string!
+Storage.DomainService.Storage.ZipDownload.ZipPathBuilder.ZipPathBuilder() -> void
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.AccessModifier.get -> Blocks.Genesis.Entities.Data.AccessModifier
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.AccessModifier.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.FileId.get -> string!
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.FileId.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.Name.get -> string!
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.Name.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.SizeInBytes.get -> long
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.SizeInBytes.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.StorageKey.get -> string?
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.StorageKey.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.TenantId.get -> string!
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.TenantId.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.VersionId.get -> string!
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.VersionId.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.VersionNo.get -> long
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.VersionNo.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipSourceFile.ZipSourceFile() -> void
+Storage.DomainService.Storage.ZipDownload.ZipTicket
+Storage.DomainService.Storage.ZipDownload.ZipTicket.ConfigurationName.get -> string!
+Storage.DomainService.Storage.ZipDownload.ZipTicket.ConfigurationName.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipTicket.Entries.get -> System.Collections.Generic.List<Storage.DomainService.Storage.ZipDownload.ZipTicketEntry!>!
+Storage.DomainService.Storage.ZipDownload.ZipTicket.Entries.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipTicket.TenantId.get -> string!
+Storage.DomainService.Storage.ZipDownload.ZipTicket.TenantId.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipTicket.UserId.get -> string!
+Storage.DomainService.Storage.ZipDownload.ZipTicket.UserId.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipTicket.ZipName.get -> string!
+Storage.DomainService.Storage.ZipDownload.ZipTicket.ZipName.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipTicket.ZipTicket() -> void
+Storage.DomainService.Storage.ZipDownload.ZipTicketEntry
+Storage.DomainService.Storage.ZipDownload.ZipTicketEntry.Kind.get -> Storage.DomainService.Storage.ZipDownload.ZipEntryKind
+Storage.DomainService.Storage.ZipDownload.ZipTicketEntry.Kind.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipTicketEntry.Source.get -> Storage.DomainService.Storage.ZipDownload.ZipSourceFile?
+Storage.DomainService.Storage.ZipDownload.ZipTicketEntry.Source.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipTicketEntry.ZipPath.get -> string!
+Storage.DomainService.Storage.ZipDownload.ZipTicketEntry.ZipPath.set -> void
+Storage.DomainService.Storage.ZipDownload.ZipTicketEntry.ZipTicketEntry() -> void
+Storage.DomainService.Storage.ZipDownload.ZipTicketStore
+Storage.DomainService.Storage.ZipDownload.ZipTicketStore.SaveAsync(Storage.DomainService.Storage.ZipDownload.ZipTicket! ticket) -> System.Threading.Tasks.Task<string!>!
+Storage.DomainService.Storage.ZipDownload.ZipTicketStore.TakeAsync(string! ticket) -> System.Threading.Tasks.Task<Storage.DomainService.Storage.ZipDownload.ZipTicket?>!
+Storage.DomainService.Storage.ZipDownload.ZipTicketStore.ZipTicketStore(Blocks.Genesis.ICacheClient! cache) -> void
+Storage.DomainService.Storage.ZipDownload.ZipWriteResult
+Storage.DomainService.Storage.ZipDownload.ZipWriteResult.EntriesSkipped.get -> int
+Storage.DomainService.Storage.ZipDownload.ZipWriteResult.EntriesSkipped.init -> void
+Storage.DomainService.Storage.ZipDownload.ZipWriteResult.EntriesWritten.get -> int
+Storage.DomainService.Storage.ZipDownload.ZipWriteResult.EntriesWritten.init -> void
+Storage.DomainService.Storage.ZipDownload.ZipWriteResult.ZipWriteResult(int EntriesWritten, int EntriesSkipped) -> void

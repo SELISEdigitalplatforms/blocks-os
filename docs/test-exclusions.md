@@ -19,3 +19,18 @@ domain-service files: `DuplicateKeyHandlingTests` x3 (controller permission attr
 (KeyController), `UilmMaintenanceServiceTests.Consumer_PassesTheSchedulePayloadToTheService` (worker consumer)). They go to
 `Api.Tests` / `Workers.Tests` when the controllers and the worker move. Moved: 2069 tests to `Localization.DomainService.Tests`
 (plus the new tests).
+
+## Data (Task 10)
+
+Cut-off count for blocks-data `XUnitTest`: 3779 (3778 pass; `ContentSecurityPolicyTests.ShippedIndexHtml_CarriesTheNoncePlaceholderAndTheShim`
+fails at the cut-off because it needs the client build, and is an Api test).
+Moved: 2438 in `DataGateway.DomainService.Tests` + 738 in `Storage.DomainService.Tests` = 3176.
+
+- Excluded: none. `ObjectListingService` and its 20 tests are kept (the package surface must equal `StorageDriver.OS` 4.2.0).
+- Not yet moved (not excluded), 603 tests, still in `import/blocks-data/server/XUnitTest/`: `Api/` (429) and `Worker/` (103),
+  plus five files that use Api or Worker types (`Architecture/RestArchitectureTests.cs`,
+  `DataGateway/DataSources/DataSourceErrorAndStartupTests.cs`, `DataGateway/GraphLogTransportTests.cs`,
+  `DataGateway/Services/AccessGrantGuardTests.cs`, `Notifications/BuiltInNotificationCallSiteTests.cs`) and
+  `Storage/ZipDownloadRegistrationTests.cs` (together 70). They move with the Api and workers in Tasks 12 to 14, with the same
+  namespace renames as the moved tests (`XUnitTest.DataGateway` -> `DataGateway.DomainService.Tests`, `XUnitTest.Storage` ->
+  `Storage.DomainService.Tests`, `XUnitTest.Infrastructure` -> `DataGateway.DomainService.Tests.Infrastructure`).
