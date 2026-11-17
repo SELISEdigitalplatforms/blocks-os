@@ -66,6 +66,9 @@ public sealed class Program : IWorkerHost
             .ConfigureAppConfiguration((_, builder) => builder.AddServiceSecretDocument(secret, Areas.Logic))
             .ConfigureServices((context, services) =>
             {
+                // First hosted service: a host without the slug reader's dependencies stops at start, before any
+                // consumer runs (registration order is start order).
+                services.AddHostedService<WorkflowImportSlugResolverCheck>();
                 services.AddHttpClient();
                 services.AddVerioSystemSettings();
                 services.AddHostedService<PeriodicPingBackgroundService>();
