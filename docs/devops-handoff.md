@@ -16,7 +16,7 @@ rewrite and only its upstream changes.
 | `api.domain.com/data/v4/gateway...` (GraphQL and REST), `.../files/...`, `.../objects/...`, every other data route | retarget to `os.seliseblocks.com` with the rewrite `/data/v4/<rest>` to `/api/data/<rest>`. `Host` header kept (Genesis matches the tenant by domain) |
 | Old data console host / service-to-service URLs on the data host | per-path alias on the old data host: `/api/<route>` to `/api/data/<route>` for every route of `server/tests/Api.Tests/Parity/snapshot/data.json`; WebSocket upgrade allowed. `/api/gateway` to `/api/data/gateway` |
 | Data console calls that belong to os (`/api/Log/*`, `/api/Notification/Save`, captcha, MFA) | `/api/<route>` to `/api/os/<route>` (they are os controllers) |
-| Data console SignalR | `/api/logic/notificationHub` once logic folds in; until then the old logic host |
+| Data console SignalR | `/api/logic/notificationHub` once logic folds in; until then the old logic host. `@seliseblocks/genesis-os` 4.5 builds the hub URL itself as `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub` (WebSocket, no negotiation), and the data module only listens to its window events. So with `BLOCKS_LOGIC_BASE_URL` on the new host the ingress must map `/api/NotificationHub` to `/api/logic/notificationHub` (WebSocket upgrade allowed); without that map the legacy os rewrite would send it to `/api/os/NotificationHub` |
 | `/ping`, `/health/live`, `/health/ready`, `/swagger*` | served once by the Api at the same paths; no alias needed |
 
 What the Api accepts (so the alias table can be checked against it): every data route at `/api/data/...`; the GraphQL
