@@ -13,7 +13,7 @@ const SOURCE = /\.(tsx?|css)$/;
 const TEST = /\.test\.tsx?$/;
 const COMMENT_LINE = /^\s*(\/\/|\/\*|\*)/;
 // `rounded` as a whole class token: not part of `rounded-md`, `foo-rounded`, `.rounded` selectors or a longer word.
-const BARE_ROUNDED = /(?<![\w\-./[])(?:[\w\-[\]=&>*]+:)*rounded(?![\w\-])/;
+const BARE_ROUNDED = /(?<![\w./[-])(?:[\w[\]=&>*-]+:)*rounded(?![\w-])/;
 
 const walk = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {

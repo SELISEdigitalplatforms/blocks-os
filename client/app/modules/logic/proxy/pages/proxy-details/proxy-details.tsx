@@ -3,7 +3,6 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { useProjectStore, useScopedPath, useT, tStatic } from "@seliseblocks/genesis-os";
 import { AlertTriangle, Download, EllipsisVertical, Loader2, Pause, Pen, Play, Trash2 } from "lucide-react";
 import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
-import { BREADCRUMB_CUSTOM_TITLES } from "@/constants/breadcrumb-custom-title";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
 import {
@@ -477,10 +476,8 @@ export const ProxyDetails = () => {
     if (proxyId && isFetched && !isLoading && !proxy) {
       showErrorToast({ errors: tStatic(LOGIC_PROXY_MODULE, "PROXY_DETAILS.PROXY_NOT_FOUND") });
       navigate(scoped("proxy"));
-    } else if (proxy?.name) {
-      BREADCRUMB_CUSTOM_TITLES[pathname] = proxy.name;
     }
-  }, [isFetched, isLoading, navigate, pathname, proxy, proxyId, scoped]);
+  }, [isFetched, isLoading, navigate, proxy, proxyId, scoped]);
 
   if (isLoading || !isFetched) {
     return <ProxyDetailsSkeleton />;
@@ -520,7 +517,7 @@ export const ProxyDetails = () => {
   return (
     <div className="flex min-h-screen flex-col">
       <div className="px-6 pb-2 pt-4">
-        <PageBreadcrumb breadcrumbIndex={3} />
+        <PageBreadcrumb breadcrumbIndex={3} customTitles={proxy.name ? { [pathname]: proxy.name } : undefined} />
       </div>
       <div className="flex-1 space-y-6 px-6 pb-8 pt-4">
         <div className="flex items-center justify-between gap-4 sm:items-start mb-3">

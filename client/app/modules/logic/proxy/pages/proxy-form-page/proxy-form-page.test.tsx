@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
+import { BREADCRUMB_CUSTOM_TITLES } from "@/constants/breadcrumb-custom-title";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 
 vi.mock("@/modules/logic/proxy/services", async () => ({
@@ -39,5 +40,34 @@ describe("ProxyFormPage", () => {
 
     expect(await screen.findByRole("heading", { name: "Edit Proxy" })).toBeTruthy();
     expect(screen.getByDisplayValue("Stripe Payments")).toBeTruthy();
+  });
+
+  it("shows the proxy's name and Edit in the breadcrumb without touching the shared title map", async () => {
+    const path = "/app/env-1/proxy/p1/edit";
+    renderWithProviders(
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/app/env-1/proxy/:proxyId/edit" element={<ProxyFormPage mode="edit" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const nav = await screen.findByRole("navigation", { name: /breadcrumb/i });
+    await waitFor(() => expect(within(nav).getByText("Stripe Payments")).toBeTruthy());
+    expect(within(nav).getByText("Edit")).toBeTruthy();
+    expect(BREADCRUMB_CUSTOM_TITLES[path]).toBeUndefined();
+  });
+
+  it("shows New proxy in the create breadcrumb", async () => {
+    renderWithProviders(
+      <MemoryRouter initialEntries={["/app/env-1/proxy/new"]}>
+        <Routes>
+          <Route path="/app/env-1/proxy/new" element={<ProxyFormPage mode="create" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const nav = await screen.findByRole("navigation", { name: /breadcrumb/i });
+    expect(within(nav).getByText("New Proxy")).toBeTruthy();
   });
 });

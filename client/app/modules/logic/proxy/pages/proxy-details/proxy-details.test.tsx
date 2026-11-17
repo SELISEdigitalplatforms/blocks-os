@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
+import { BREADCRUMB_CUSTOM_TITLES } from "@/constants/breadcrumb-custom-title";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 vi.mock("@/modules/logic/proxy/services", async () => ({
   proxyService: (await import("@/modules/logic/proxy/test-support/mock-proxy-service")).mockProxyService,
@@ -37,6 +38,21 @@ describe("ProxyDetails page", () => {
     vi.restoreAllMocks();
     mockProxyService.resetMockStore();
     vi.clearAllMocks();
+  });
+
+  it("shows the proxy's name in the breadcrumb without touching the shared title map", async () => {
+    const path = "/app/env-1/proxy/p1";
+    renderWithProviders(
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/app/env-1/proxy/:proxyId" element={<ProxyDetails />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const nav = await screen.findByRole("navigation", { name: /breadcrumb/i });
+    await waitFor(() => expect(within(nav).getByText("Stripe Payments")).toBeTruthy());
+    expect(BREADCRUMB_CUSTOM_TITLES[path]).toBeUndefined();
   });
 
   it("shows a route skeleton while the proxy is loading", async () => {
