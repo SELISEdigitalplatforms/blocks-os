@@ -285,8 +285,8 @@ namespace Workers.Tests.MailBoxSyncHost
             var factory = new FakeImapClientFactory(new[] { fakeClient });
             var service = new global::Mail.DomainService.MailboxSync.MailBoxSyncService(_mockRepository.Object, _mockMessageClient.Object, factory, MailSecretsTestDoubles.PasswordResolver());
 
-            _mockRepository.Setup(r => r.ExistsAsync("msg-1", "config-1", tenantId)).ReturnsAsync(false);
-            _mockRepository.Setup(r => r.ExistsAsync("msg-2", "config-1", tenantId)).ReturnsAsync(true);
+            _mockRepository.Setup(r => r.ExistsAsync("msg-1", tenantId)).ReturnsAsync(false);
+            _mockRepository.Setup(r => r.ExistsAsync("msg-2", tenantId)).ReturnsAsync(true);
 
             await service.SyncInboxAsync(config, tenantId);
 
@@ -367,7 +367,7 @@ namespace Workers.Tests.MailBoxSyncHost
         [Fact]
         public async Task StoreInboundAsync_AnAlreadyStoredMessage_WritesNothing()
         {
-            _mockRepository.Setup(r => r.ExistsAsync("seen@example.com", "config-1", "tenant-123")).ReturnsAsync(true);
+            _mockRepository.Setup(r => r.ExistsAsync("seen@example.com", "tenant-123")).ReturnsAsync(true);
 
             var stored = await _service.StoreInboundAsync(PasswordConfig(), "tenant-123", MessageWithId("seen@example.com"));
 

@@ -81,7 +81,7 @@ namespace Mail.DomainService.MailboxSync
             if (string.IsNullOrWhiteSpace(message.MessageId))
                 return false;
 
-            if (await _repository.ExistsAsync(message.MessageId, config.ItemId, tenantId))
+            if (await _repository.ExistsAsync(message.MessageId, tenantId))
                 return false;
 
             var body = message.TextBody;
@@ -128,7 +128,7 @@ namespace Mail.DomainService.MailboxSync
             }
             catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
             {
-                // Stored for this mailbox between the check above and this insert (a pass whose lock was lost, or
+                // Stored for the tenant between the check above and this insert (a pass whose lock was lost, or
                 // the old MailBoxSyncService during the switch-over): the partial unique index refused the second
                 // copy. The mail and its trigger belong to the insert that won.
                 _logger.LogInformation(

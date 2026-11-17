@@ -21,15 +21,13 @@ namespace Mail.DomainService.MailboxSync
             _dataAccess = dataAccess;
         }
 
-        public async Task<bool> ExistsAsync(string messageId, string configurationId, string tenantId)
+        public async Task<bool> ExistsAsync(string messageId, string tenantId)
         {
             var dbContext = _dbContextProvider.GetDatabase(tenantId);
             var mailCollection = dbContext.GetCollection<MailBoxEntity>($"{nameof(MailBoxEntity)}s");
-            // Per mailbox, as the partial unique index (InboundMailIndex) is: the same mail delivered to two of a
-            // tenant's mailboxes is stored once for each. (The old service checked the whole tenant.)
-            var filter = Builders<MailBoxEntity>.Filter.Eq(x => x.MessageId, messageId)
-                         & Builders<MailBoxEntity>.Filter.Eq(x => x.MailServerConfigurationId, configurationId)
-                         & Builders<MailBoxEntity>.Filter.Eq(x => x.IsInbound, true);
+            // The old service's check, unchanged: across the whole tenant, whichever mailbox stored it. The partial
+            // unique index (InboundMailIndex, {MessageId} where IsInbound) backs it up against insert races.
+            var filter = Builders<MailBoxEntity>.Filter.Eq(x => x.MessageId, messageId);
             // Sync worker: no user context, so the helper takes its no-user-context skip path.
             var scope = await _dataAccess.ReadAsync(LogicSchemas.MailBoxEntity, filter, "MailBoxSync.MailRepository.Exists", tenantId, useProjection: false);
             return scope.Granted && await mailCollection.Find(scope.Filter).AnyAsync();
@@ -85,7 +83,7 @@ namespace Mail.DomainService.MailboxSync
 
     public interface IMailBoxSyncRepository
     {
-        Task<bool> ExistsAsync(string messageId, string configurationId, string tenantId);
+        Task<bool> ExistsAsync(string messageId, string tenantId);
         Task InsertAsync(MailBoxEntity mail, string tenantId);
         Task<List<Tenant>> GetTenantsAsync();
         Task<List<MailServerConfiguration>> GetImapConfigurationsAsync(Tenant tenant);

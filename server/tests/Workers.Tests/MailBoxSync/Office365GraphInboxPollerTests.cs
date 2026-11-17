@@ -156,7 +156,7 @@ namespace Workers.Tests.MailBoxSyncHost
         public async Task AnAlreadyStoredMessage_IsNotDownloaded()
         {
             Page(null, new Office365InboxPage([Listed("m1")], null, DeltaLink));
-            _repository.Setup(r => r.ExistsAsync("m1@contoso.com", "cfg-in", "blocks-tenant")).ReturnsAsync(true);
+            _repository.Setup(r => r.ExistsAsync("m1@contoso.com", "blocks-tenant")).ReturnsAsync(true);
 
             await Poller().PollAsync(Config(), "blocks-tenant");
 

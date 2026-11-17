@@ -21,7 +21,7 @@ namespace Mail.DomainService.MailboxSync
     /// </para>
     /// <para>
     /// The lock keeps replicas apart; the partial unique index (<see cref="InboundMailIndex"/>) is what still keeps
-    /// one mailbox from storing a mail twice when the lock is lost part way through a message, or when the old
+    /// a tenant from storing a mail twice when the lock is lost part way through a message, or when the old
     /// MailBoxSyncService runs alongside during the switch-over.
     /// </para>
     /// </remarks>

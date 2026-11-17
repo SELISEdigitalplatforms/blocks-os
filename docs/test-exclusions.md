@@ -59,22 +59,31 @@ New in stage A, not part of the cut-off: `BlocksDataAccessKeepHiddenTests` (8), 
 
 ## MailBoxSync (Task 23)
 
-The stage B row "MailBoxSyncService | 87" splits as 78 moved + 9 left = 87; nothing is dropped.
+The stage B row "MailBoxSyncService | 87" splits into 78 moved + 9 left = 87. Nothing is dropped.
 
-- Moved to `server/tests/Workers.Tests/MailBoxSync/` (namespace `Workers.Tests.MailBoxSyncHost`), 78 cases:
-  `ImapConnectionKeyTests` (4), `MailBoxSyncServiceTests` (41), `MailRepositoryTests` (4, now
-  `MailBoxSyncRepositoryTests`), `Office365GraphInboxPollerTests` (25), `WorkerTests` (4, now `MailBoxSyncPollerTests`).
-  Changes beyond namespaces: `ExistsAsync` takes the configuration id (dedup is per mailbox, design §9.2), so 4
-  setups name it; `SyncInboxAsync` takes a cancellation token, so 5 Moq setups/verifies add
-  `It.IsAny<CancellationToken>()`; the poller tests pass an always-granted lock and a no-op index (the lock and the
-  index are proven on real Redis and Mongo by the new tests).
-- Left in `import/blocks-logic/server/XUnitTest/MailBoxSyncService/SnsEventProcessorTests.cs` for the Api's logic area
-  (Phase 5 B2), 9 cases: `SnsEventProcessorTests` (8) and `SesEventsControllerTests` (1). Their code stays in
-  `import/blocks-logic/server/MailBoxSyncService/` (`SesEventsController`, `SnsEventProcessor`, `ISnsEventProcessor`);
-  the SES event types they use moved to `Mail.DomainService/Ses` (namespace `Mail.DomainService.Ses`) and
-  `IMailBoxSyncService.SyncOutgoingAsync` to `Mail.DomainService.MailboxSync`.
-- `Routing/NotificationPlacementTests` (5) stays in stage B as before. Its mailbox case
-  (`ManagedServiceAndMailboxOperations_KeepTheirSelectedTenant`) must use `MailBoxSyncRepository` and the 3-argument
-  `ExistsAsync` when it moves.
-- New in Task 23 (not part of the cut-off), 27 cases: `MailBoxSyncLockTests` (6), `MailBoxSyncRedisOutageTests` (3),
-  `InboundMailIndexTests` (10), `MailBoxSyncHostTests` (7) and the `HostSecretTests` row `MailBoxSync.Worker` (1).
+- **Moved, 78 cases,** to `server/tests/Workers.Tests/MailBoxSync/` (namespace `Workers.Tests.MailBoxSyncHost`):
+  - `ImapConnectionKeyTests` (4)
+  - `MailBoxSyncServiceTests` (41)
+  - `MailRepositoryTests` (4), now `MailBoxSyncRepositoryTests`
+  - `Office365GraphInboxPollerTests` (25)
+  - `WorkerTests` (4), now `MailBoxSyncPollerTests`
+
+  Changes beyond namespaces:
+  - `SyncInboxAsync` takes a cancellation token, so 5 Moq setups and verifies add `It.IsAny<CancellationToken>()`.
+  - The poller tests pass an always-granted lock and a no-op index. The lock and the index are proven on real Redis
+    and Mongo by the new tests.
+- **Left for the Api's logic area (Phase 5 B2), 9 cases,** in
+  `import/blocks-logic/server/XUnitTest/MailBoxSyncService/SnsEventProcessorTests.cs`:
+  - `SnsEventProcessorTests` (8) and `SesEventsControllerTests` (1).
+  - Their code also stays in `import/blocks-logic/server/MailBoxSyncService/`: `SesEventsController`,
+    `SnsEventProcessor`, `ISnsEventProcessor`.
+  - The SES event types they use moved to `Mail.DomainService/Ses` (namespace `Mail.DomainService.Ses`).
+    `IMailBoxSyncService.SyncOutgoingAsync` moved to `Mail.DomainService.MailboxSync`.
+- **`Routing/NotificationPlacementTests` (5)** stays in stage B, as before. When its mailbox case
+  (`ManagedServiceAndMailboxOperations_KeepTheirSelectedTenant`) moves, it must use `MailBoxSyncRepository`.
+- **New in Task 23 (not in the cut-off), 28 cases:**
+  - `MailBoxSyncLockTests` (6)
+  - `MailBoxSyncRedisOutageTests` (3)
+  - `InboundMailIndexTests` (11)
+  - `MailBoxSyncHostTests` (7)
+  - the `HostSecretTests` row `MailBoxSync.Worker` (1)

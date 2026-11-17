@@ -12,7 +12,7 @@ public enum InboundMailIndexState
     /// <summary>The index exists (created now, or already there).</summary>
     Present,
 
-    /// <summary>The tenant already has two inbound rows of one mail for one mailbox: synced without the index.</summary>
+    /// <summary>The tenant already has two inbound rows of one mail: synced without the index.</summary>
     SkippedDuplicates,
 
     /// <summary>An index of another name or other options is in the way: synced without this one.</summary>
@@ -31,13 +31,14 @@ public interface IInboundMailIndex
 }
 
 /// <summary>
-/// <c>{MessageId: 1, MailServerConfigurationId: 1}</c>, unique, <c>partialFilterExpression {IsInbound: true}</c>, on
-/// each tenant's <c>MailBoxEntitys</c>.
+/// <c>{MessageId: 1}</c>, unique, <c>partialFilterExpression {IsInbound: true}</c>, on each tenant's
+/// <c>MailBoxEntitys</c>: one inbound row per mail per tenant, the old service's own rule (its "already stored?"
+/// check looks at the whole tenant, whichever mailbox the mail came to).
 /// </summary>
 /// <remarks>
 /// <para>
 /// The collection is production data the old MailBoxSyncService and the Api also use, so this is additive only. The
-/// index build reads every inbound row and changes none: when two of them already hold one mail for one mailbox,
+/// index build reads every inbound row and changes none: when two of them already hold one mail,
 /// MongoDB refuses the build (duplicate key) and leaves no index behind. That tenant then logs one Warning and is
 /// synced without the index; nothing is deleted or rewritten to make room for it.
 /// </para>
@@ -48,7 +49,7 @@ public interface IInboundMailIndex
 /// </remarks>
 public sealed partial class InboundMailIndex(IDbContextProvider dbContextProvider, ILogger<InboundMailIndex> logger) : IInboundMailIndex
 {
-    public const string Name = "MessageId_1_MailServerConfigurationId_1_inbound_unique";
+    public const string Name = "MessageId_1_inbound_unique";
 
     private const string CollectionName = nameof(MailBoxEntity) + "s";
     private const int DuplicateKey = 11000;
@@ -56,7 +57,7 @@ public sealed partial class InboundMailIndex(IDbContextProvider dbContextProvide
     private const int IndexKeySpecsConflict = 86;
 
     private static readonly CreateIndexModel<MailBoxEntity> Model = new(
-        Builders<MailBoxEntity>.IndexKeys.Ascending(m => m.MessageId).Ascending(m => m.MailServerConfigurationId),
+        Builders<MailBoxEntity>.IndexKeys.Ascending(m => m.MessageId),
         new CreateIndexOptions<MailBoxEntity>
         {
             Name = Name,
@@ -102,7 +103,7 @@ public sealed partial class InboundMailIndex(IDbContextProvider dbContextProvide
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Tenant '{TenantId}' already has inbound mail stored twice for one mailbox; index {IndexName} is not created there and its mailboxes sync without it. No row was changed.")]
+        Message = "Tenant '{TenantId}' already has inbound mail stored twice; index {IndexName} is not created there and its mailboxes sync without it. No row was changed.")]
     private static partial void LogDuplicates(ILogger logger, string tenantId, string indexName);
 
     [LoggerMessage(Level = LogLevel.Warning,

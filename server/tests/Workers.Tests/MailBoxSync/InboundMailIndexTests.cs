@@ -15,8 +15,8 @@ using Moq;
 namespace Workers.Tests.MailBoxSyncHost;
 
 /// <summary>
-/// Design §9.2: partial unique index <c>{MessageId: 1, MailServerConfigurationId: 1}</c> where <c>IsInbound: true</c>
-/// on each tenant's <c>MailBoxEntitys</c>. It is created on production data the old MailBoxSyncService still writes,
+/// Design §9.2, with the controller's ruling of 2026-11-17 (parity with the old service: dedup per tenant): partial
+/// unique index <c>{MessageId: 1}</c> where <c>IsInbound: true</c> on each tenant's <c>MailBoxEntitys</c>. It is created on production data the old MailBoxSyncService still writes,
 /// so creation is additive: no existing row is ever deleted or changed, a tenant whose rows already break it gets one
 /// Warning and is synced without it, and SES outgoing rows (same MessageId, no configuration, not inbound) still
 /// insert. Real Mongo (EphemeralMongo).
@@ -63,7 +63,7 @@ public sealed class InboundMailIndexTests(MailBoxSyncRedisFixture redis) : IDisp
         var tenant = MailboxSyncMongo.NewTenantId();
         await Raw(tenant).InsertManyAsync(
         [
-            InboundRow("a@x", "c1"), InboundRow("a@x", "c2"), InboundRow("b@x", "c1"),
+            InboundRow("a@x", "c1"), InboundRow("b@x", "c2"), InboundRow("c@x", "c1"),
             // SES status rows for one sent mail: same MessageId, no configuration, not inbound.
             SesRow("a@x", "Sent"), SesRow("a@x", "Delivered"),
             new BsonDocument { { "_id", Guid.NewGuid().ToString() }, { "MessageId", "a@x" }, { "IsInbound", false } },
@@ -75,7 +75,7 @@ public sealed class InboundMailIndexTests(MailBoxSyncRedisFixture redis) : IDisp
         state.Should().Be(InboundMailIndexState.Present);
         var spec = IndexSpec(tenant);
         spec.Should().NotBeNull();
-        spec!["key"].Should().Be(new BsonDocument { { "MessageId", 1 }, { "MailServerConfigurationId", 1 } });
+        spec!["key"].Should().Be(new BsonDocument("MessageId", 1));
         spec["unique"].AsBoolean.Should().BeTrue();
         spec["partialFilterExpression"].Should().Be(new BsonDocument("IsInbound", true));
         Snapshot(tenant).Should().Equal(before, "creating the index changes no row");
@@ -88,7 +88,7 @@ public sealed class InboundMailIndexTests(MailBoxSyncRedisFixture redis) : IDisp
         // is kept as it is and the tenant syncs; the worker never drops or replaces an index.
         var tenant = MailboxSyncMongo.NewTenantId();
         await Raw(tenant).Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(
-            new BsonDocument { { "MessageId", 1 }, { "MailServerConfigurationId", 1 } },
+            new BsonDocument("MessageId", 1),
             new CreateIndexOptions<BsonDocument>
             {
                 Name = "by_hand",
@@ -174,8 +174,10 @@ public sealed class InboundMailIndexTests(MailBoxSyncRedisFixture redis) : IDisp
     }
 
     [Fact]
-    public async Task The_same_message_in_two_mailboxes_is_stored_once_per_mailbox_and_never_twice_for_one()
+    public async Task The_same_message_in_two_mailboxes_of_one_tenant_is_stored_once_and_fires_one_trigger()
     {
+        // As the old MailBoxSyncService: "already stored?" is asked of the whole tenant, whichever mailbox the mail
+        // arrives in.
         var tenant = MailboxSyncMongo.NewTenantId();
         (await _mongo.Index().EnsureAsync(tenant, CancellationToken.None)).Should().Be(InboundMailIndexState.Present);
         var messages = new Mock<IMessageClient>();
@@ -183,17 +185,46 @@ public sealed class InboundMailIndexTests(MailBoxSyncRedisFixture redis) : IDisp
         var mail = MailBoxSyncTestData.Message("shared@x");
 
         (await service.StoreInboundAsync(MailboxSyncMongo.Inbound("c1"), tenant, mail)).Should().BeTrue();
-        (await service.StoreInboundAsync(MailboxSyncMongo.Inbound("c2"), tenant, mail)).Should().BeTrue("the second mailbox gets its own copy");
-        (await service.StoreInboundAsync(MailboxSyncMongo.Inbound("c1"), tenant, mail)).Should().BeFalse();
         (await service.StoreInboundAsync(MailboxSyncMongo.Inbound("c2"), tenant, mail)).Should().BeFalse();
+        (await service.StoreInboundAsync(MailboxSyncMongo.Inbound("c1"), tenant, mail)).Should().BeFalse();
 
         var stored = await _mongo.Mails(tenant).Find(m => m.MessageId == "shared@x").ToListAsync();
-        stored.Select(m => m.MailServerConfigurationId).Should().BeEquivalentTo(["c1", "c2"]);
-        messages.Verify(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<EmailTriggerEvent>>()), Times.Exactly(2));
+        stored.Should().ContainSingle().Which.MailServerConfigurationId.Should().Be("c1");
+        messages.Verify(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<EmailTriggerEvent>>()), Times.Once);
     }
 
     [Fact]
-    public async Task A_duplicate_insert_race_for_one_mailbox_is_caught_and_ignored()
+    public async Task A_message_stored_before_switch_over_is_not_stored_again_by_either_mailbox()
+    {
+        // Written by the old MailBoxSyncService (its shape, its plain insert) before the new worker started.
+        var tenant = MailboxSyncMongo.NewTenantId();
+        await Raw(tenant).InsertOneAsync(new BsonDocument
+        {
+            { "_id", Guid.NewGuid().ToString() },
+            { "MessageId", "old@x" },
+            { "MailServerConfigurationId", "c1" },
+            { "Subject", "old" },
+            { "Status", "Received" },
+            { "Date", DateTime.UtcNow.AddDays(-30) },
+            { "RawMime", "raw" },
+            { "IsInbound", true },
+        });
+        var before = Snapshot(tenant);
+        (await _mongo.Index().EnsureAsync(tenant, CancellationToken.None)).Should().Be(InboundMailIndexState.Present);
+        var messages = new Mock<IMessageClient>();
+        var service = SyncService(_mongo.Repository(), messages);
+        var mail = MailBoxSyncTestData.Message("old@x");
+
+        (await service.StoreInboundAsync(MailboxSyncMongo.Inbound("c1"), tenant, mail)).Should().BeFalse();
+        (await service.StoreInboundAsync(MailboxSyncMongo.Inbound("c2"), tenant, mail)).Should().BeFalse();
+
+        Snapshot(tenant).Should().Equal(before, "nothing is stored again and the old row is unchanged");
+        messages.Verify(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<EmailTriggerEvent>>()), Times.Never,
+            "no workflow starts for old mail");
+    }
+
+    [Fact]
+    public async Task A_duplicate_insert_race_in_one_tenant_is_caught_and_ignored()
     {
         // Both stores pass the "already stored?" check before either inserts (as when a lock is lost mid-message or
         // the old service runs alongside): the index refuses the second insert, which is caught and ignored.
@@ -206,7 +237,7 @@ public sealed class InboundMailIndexTests(MailBoxSyncRedisFixture redis) : IDisp
 
         var results = await Task.WhenAll(
             Task.Run(() => service.StoreInboundAsync(MailboxSyncMongo.Inbound("c1"), tenant, mail)),
-            Task.Run(() => service.StoreInboundAsync(MailboxSyncMongo.Inbound("c1"), tenant, mail)));
+            Task.Run(() => service.StoreInboundAsync(MailboxSyncMongo.Inbound("c2"), tenant, mail)));
 
         results.Should().BeEquivalentTo([true, false]);
         (await _mongo.Mails(tenant).CountDocumentsAsync(m => m.MessageId == "race@x")).Should().Be(1);
@@ -252,7 +283,7 @@ public sealed class InboundMailIndexTests(MailBoxSyncRedisFixture redis) : IDisp
         await repository.InsertAsync(new MailBoxEntity { ItemId = "first", MessageId = "m@x", MailServerConfigurationId = "c1", Subject = "first", IsInbound = true }, tenant);
         var before = Snapshot(tenant);
 
-        var act = () => repository.InsertAsync(new MailBoxEntity { ItemId = "second", MessageId = "m@x", MailServerConfigurationId = "c1", Subject = "second", IsInbound = true }, tenant);
+        var act = () => repository.InsertAsync(new MailBoxEntity { ItemId = "second", MessageId = "m@x", MailServerConfigurationId = "c2", Subject = "second", IsInbound = true }, tenant);
 
         (await act.Should().ThrowAsync<MongoWriteException>()).Which.WriteError.Category.Should().Be(ServerErrorCategory.DuplicateKey);
         Snapshot(tenant).Should().Equal(before);
@@ -278,9 +309,9 @@ public sealed class InboundMailIndexTests(MailBoxSyncRedisFixture redis) : IDisp
     {
         private readonly Barrier _barrier = new(parties);
 
-        public async Task<bool> ExistsAsync(string messageId, string configurationId, string tenantId)
+        public async Task<bool> ExistsAsync(string messageId, string tenantId)
         {
-            var exists = await inner.ExistsAsync(messageId, configurationId, tenantId);
+            var exists = await inner.ExistsAsync(messageId, tenantId);
             _barrier.SignalAndWait(TimeSpan.FromSeconds(10)).Should().BeTrue();
             return exists;
         }
