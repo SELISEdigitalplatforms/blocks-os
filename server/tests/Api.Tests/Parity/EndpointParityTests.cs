@@ -41,6 +41,7 @@ public sealed class EndpointParityTests(ApiFactory api)
 
     [Theory]
     [InlineData(Areas.Os)]
+    [InlineData(Areas.Monitor)]
     public async Task Area_matches_snapshot(string area)
     {
         var snapshot = ReadSnapshot(area);
@@ -96,8 +97,15 @@ public sealed class EndpointParityTests(ApiFactory api)
             .Should().BeEmpty();
     }
 
+    /// <summary>Host-level entries that moved under their area (design §7.1), checked as endpoints.</summary>
+    private static readonly Dictionary<(string Area, string Template), string> MovedHostLevel = new()
+    {
+        [(Areas.Monitor, "health/databases")] = "api/monitor/health/databases",
+    };
+
     private static string ExpectedTemplate(string area, string template) =>
-        template.StartsWith("api/", StringComparison.OrdinalIgnoreCase) ? $"api/{area}/{template[4..]}" : template;
+        MovedHostLevel.TryGetValue((area, template.ToLowerInvariant()), out var moved) ? moved
+        : template.StartsWith("api/", StringComparison.OrdinalIgnoreCase) ? $"api/{area}/{template[4..]}" : template;
 
     private static List<SnapshotEntry> ReadSnapshot(string area)
     {

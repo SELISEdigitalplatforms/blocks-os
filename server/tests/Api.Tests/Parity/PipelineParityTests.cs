@@ -16,6 +16,7 @@ public sealed class PipelineParityTests(ApiFactory api)
 {
     [Theory]
     [InlineData(Areas.Os)]
+    [InlineData(Areas.Monitor)]
     public async Task Area_behaves_as_old_host(string area)
     {
         using var recorded = JsonDocument.Parse(File.ReadAllText(RepoPaths.Output("Parity", $"pipeline-{area}.json")));
@@ -74,7 +75,15 @@ public sealed class PipelineParityTests(ApiFactory api)
         }
 
         // Form limit: one byte over is refused before the action runs; at the limit minus the envelope it binds.
+        // An area without a form-reading endpoint records its limit with no path (nothing to post to).
         var form = root.GetProperty("formLimit");
+        if (!form.TryGetProperty("path", out _))
+        {
+            form.GetProperty("multipartBodyLengthLimit").GetInt64().Should().BePositive();
+            form.GetProperty("note").GetString().Should().NotBeNullOrWhiteSpace();
+            return;
+        }
+
         var limit = form.GetProperty("multipartBodyLengthLimit").GetInt64();
         using (var response = await PostFileAsync(client, form, (int)limit + 1))
         {
