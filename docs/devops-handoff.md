@@ -472,7 +472,7 @@ below). Floors, whatever the old files say:
 |---|---|---|
 | `proxy-body-size` | **105,906,176 bytes** (101 MiB) | data uploads. The Api enforces its own smaller limits per route (REST 10 MiB, the rest of `/api/data` 15 MiB, os 15 MB, logic webhook 51 MiB), so the ingress limit is the largest |
 | `proxy-read-timeout`, `proxy-send-timeout` | the largest of the five old hosts, and at least **3600 s** | the data zip stream and uploads; logic's SSE `Functions/StreamRun` |
-| `proxy-request-buffering` | `off` | data uploads (101 MiB) and the logic webhook (51 MiB) are streamed to the Api, not spooled by nginx |
+| `proxy-request-buffering` | `off` | data uploads (101 MiB) and the logic webhook (51 MiB) are streamed to the Api, not spooled by nginx. The local test proxy (`deploy/replicas/nginx.conf`) buffers request bodies on purpose; production ingress keeps this `off` |
 | `proxy-buffering` | `off` | `GET /api/data/objects/download-zip` streams; SSE and long polling |
 | WebSocket / SSE | upgrade allowed (`Upgrade` and `Connection` headers kept) | `@seliseblocks/genesis-os` connects to `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub` and needs a WebSocket upgrade |
 | `Host` header | kept, not rewritten | tenant by host |
