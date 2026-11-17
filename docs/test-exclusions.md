@@ -112,8 +112,9 @@ Moved: 2438 in `DataGateway.DomainService.Tests` + 738 in `Storage.DomainService
 
 Moved to `server/tests/Api.Tests/Data/` (namespace `Api.Tests.Data`) and `server/tests/Workers.Tests/Data/` (namespace
 `Workers.Tests.DataHost`, so `Data.Worker.*` still resolves): 553 (Api.Tests 466, Workers.Tests 87). Adapted, not excluded:
-`ContentSecurityPolicyTests` and `StyleNonceTests` now run against the one `Blocks.Hosting.Web` copy (two directives data's own
-policy had and os's does not, `default-src 'self' blob:` and `object-src 'none'`, are no longer asserted; see the Task 12 report), and
+`ContentSecurityPolicyTests` and `StyleNonceTests` now run against the one `Blocks.Hosting.Web` copy (data's `default-src 'self' blob:`
+is no longer asserted: the one policy has `default-src 'self'`, and previews use the storage hosts in `Csp:ExtraFrameSrc` /
+`ExtraMediaSrc`; data's `object-src 'none'` is asserted again, the one policy keeps it; see docs/devops-handoff.md), and
 `ShippedIndexHtml_CarriesTheNoncePlaceholderAndTheShim` runs against the merged console's `client/index.html` and passes.
 Paths that the tests parse use `GatewayPaths.Prefix` (`/api/data/gateway`); the REST route and filter tests host the controllers
 under the area convention. The mixed files are split by what they touch: `BuiltInNotificationCallSiteTests` (Api) and

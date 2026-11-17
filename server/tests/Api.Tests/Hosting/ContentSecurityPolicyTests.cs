@@ -18,14 +18,16 @@ public class ContentSecurityPolicyTests
     // ---------- Origins follow configuration, not the code ----------
 
     [Fact]
-    public void Build_AllowsFramesMediaAndWorkersFromBlobUrls_AndNothingElseByDefault()
+    public void Build_AllowsFramesAndMediaFromTheHostOnly_AndNoBlobUrlsByDefault()
     {
         var policy = ContentSecurityPolicy.Build(Config(new()));
 
-        Directive(policy, "frame-src").Should().Be("frame-src 'self' blob:");
-        Directive(policy, "media-src").Should().Be("media-src 'self' blob:");
-        // Monaco (the playground and rule editors) builds its workers from blob: URLs.
-        Directive(policy, "worker-src").Should().Be("worker-src 'self' blob:");
+        // File previews load the pre-signed storage URL itself (Csp:ExtraFrameSrc / ExtraMediaSrc), never a blob: URL.
+        Directive(policy, "frame-src").Should().Be("frame-src 'self'");
+        Directive(policy, "media-src").Should().Be("media-src 'self'");
+        // Vite emits Monaco's `?worker` imports as same-origin files, so workers fall back to script-src 'self';
+        // no worker-src directive, and no blob: workers.
+        policy.Should().NotContain("worker-src");
     }
 
     [Fact]
@@ -37,8 +39,8 @@ public class ContentSecurityPolicyTests
             ["Csp:ExtraMediaSrc"] = "https://cdn.example.com/video.mp4",
         }));
 
-        Directive(policy, "frame-src").Should().Be("frame-src 'self' blob: https://files.example.com https://viewer.example.com");
-        Directive(policy, "media-src").Should().Be("media-src 'self' blob: https://cdn.example.com");
+        Directive(policy, "frame-src").Should().Be("frame-src 'self' https://files.example.com https://viewer.example.com");
+        Directive(policy, "media-src").Should().Be("media-src 'self' https://cdn.example.com");
     }
 
     [Fact]
@@ -46,7 +48,7 @@ public class ContentSecurityPolicyTests
     {
         var policy = ContentSecurityPolicy.Build(Config(new() { ["Csp:ExtraFrameSrc"] = "javascript:alert(1); script-src *" }));
 
-        Directive(policy, "frame-src").Should().Be("frame-src 'self' blob:");
+        Directive(policy, "frame-src").Should().Be("frame-src 'self'");
         Directive(policy, "script-src").Should().Be("script-src 'self'");
     }
 
@@ -303,6 +305,39 @@ public class ContentSecurityPolicyTests
             Directive(policy, "connect-src").Should().Contain(origin!);
         foreach (var origin in ContentSecurityPolicy.Split(configuration["Csp:ExtraImgSrc"]))
             Directive(policy, "img-src").Should().Contain(origin!);
+    }
+
+    /// <summary>
+    /// The data console's file previews (PDF iframe, video and audio players) load the pre-signed storage URL itself,
+    /// and frame-src/media-src carry no blob:, so every deployed environment must name its storage host.
+    /// </summary>
+    [Theory]
+    [InlineData("dev")]
+    [InlineData("stg")]
+    [InlineData("prod")]
+    public void Api_appsettings_name_the_storage_host_for_previews_in_every_environment(string environment)
+    {
+        var api = Path.Combine(RepoPaths.ApiProject);
+        var own = new ConfigurationBuilder().AddJsonFile(Path.Combine(api, $"appsettings.{environment}.json")).Build();
+        var merged = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(api, "appsettings.json"))
+            .AddJsonFile(Path.Combine(api, $"appsettings.{environment}.json"))
+            .Build();
+        var policy = ContentSecurityPolicy.Build(merged);
+
+        foreach (var key in new[] { "Csp:ExtraFrameSrc", "Csp:ExtraMediaSrc" })
+        {
+            var origins = ContentSecurityPolicy.Split(own[key]).Select(ContentSecurityPolicy.ToOrigin).ToList();
+            origins.Should().NotBeEmpty($"appsettings.{environment}.json sets {key}");
+            origins.Should().NotContainNulls($"every {key} value is an http(s) origin");
+            var directive = Directive(policy, key == "Csp:ExtraFrameSrc" ? "frame-src" : "media-src");
+            foreach (var origin in origins)
+            {
+                directive.Should().Contain(origin!);
+            }
+
+            directive.Should().NotContain("blob:");
+        }
     }
 
     private static string Directive(string policy, string name) =>

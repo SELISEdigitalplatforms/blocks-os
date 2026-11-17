@@ -135,15 +135,16 @@ public static class ContentSecurityPolicy
 
             $"img-src 'self' data: blob:{Suffix(img)};",
             "font-src 'self' data:;",
-            // data console: file previews (frames, audio and video from blob: URLs; Csp:ExtraFrameSrc / ExtraMediaSrc for
-            // hosted ones) and Monaco's editor workers, which are built from blob: URLs.
-            $"frame-src 'self' blob:{Suffix(frame)};",
-            $"media-src 'self' blob:{Suffix(media)};",
-            "worker-src 'self' blob:;",
+            // data console file previews: the PDF iframe and the video/audio players load the pre-signed storage URL
+            // itself, so the storage host comes from Csp:ExtraFrameSrc / ExtraMediaSrc (set per environment). No blob:
+            // here. No worker-src either: Vite emits Monaco's `?worker` imports as same-origin files, which the
+            // fallback to script-src 'self' allows.
+            $"frame-src 'self'{Suffix(frame)};",
+            $"media-src 'self'{Suffix(media)};",
             $"connect-src 'self'{Suffix(connect)};",
             "frame-ancestors 'none';",
             "base-uri 'self';",
-            // monitor's console had it (Build_KeepsTheFramingAndObjectRestrictions); the one console keeps it.
+            // monitor's and data's consoles had it (Build_KeepsTheFramingAndObjectRestrictions); the one console keeps it.
             "object-src 'none';",
             $"form-action 'self'{Suffix(form)}");
     }

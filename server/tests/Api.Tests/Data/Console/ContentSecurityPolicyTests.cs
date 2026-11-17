@@ -122,9 +122,12 @@ public class ContentSecurityPolicyTests
     {
         var policy = ContentSecurityPolicy.Build(Config(new()));
 
-        // The merged console has one policy (os's, Blocks.Hosting): data's `default-src 'self' blob:` and
-        // `object-src 'none'` are not carried (the os console never had them); see the Task 12 report.
+        // The merged console has one policy (os's, Blocks.Hosting). data's `default-src 'self' blob:` is not carried:
+        // previews frame the storage host (Csp:ExtraFrameSrc / ExtraMediaSrc), and Monaco's workers are same-origin
+        // files. data's `object-src 'none'` is kept (monitor's console had it too).
         policy.Should().Contain("default-src 'self';");
+        policy.Should().Contain("object-src 'none';");
+        policy.Should().NotContain("worker-src").And.NotContain("frame-src 'self' blob:").And.NotContain("media-src 'self' blob:");
         policy.Should().Contain("script-src 'self';");
         policy.Should().Contain("frame-ancestors 'none';");
     }
