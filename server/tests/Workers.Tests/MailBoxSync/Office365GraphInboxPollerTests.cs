@@ -247,6 +247,24 @@ namespace Workers.Tests.MailBoxSyncHost
         }
 
         [Fact]
+        public async Task CancellationAfterTheFirstMessage_StopsBeforeTheSecond_AndKeepsTheCursor()
+        {
+            Page(null, new Office365InboxPage([Listed("m1"), Listed("m2")], null, DeltaLink));
+            using var cts = new CancellationTokenSource();
+            _sync
+                .Setup(s => s.StoreInboundAsync(It.IsAny<MailServerConfiguration>(), "blocks-tenant", It.IsAny<MimeMessage>()))
+                .Callback(() => cts.Cancel())
+                .ReturnsAsync(true);
+
+            var act = () => Poller().PollAsync(Config(), "blocks-tenant", cts.Token);
+
+            await act.Should().ThrowAsync<OperationCanceledException>();
+            _sync.Verify(s => s.StoreInboundAsync(It.IsAny<MailServerConfiguration>(), "blocks-tenant", It.IsAny<MimeMessage>()), Times.Once);
+            _session.Verify(s => s.GetMimeAsync(Mailbox, "m2", It.IsAny<CancellationToken>()), Times.Never);
+            _savedCursors.Should().BeEmpty("the page is repeated on the next pass");
+        }
+
+        [Fact]
         public async Task OnePoll_ReadsAtMostTheBoundedNumberOfPages()
         {
             _session
