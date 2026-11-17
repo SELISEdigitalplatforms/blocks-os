@@ -15,6 +15,31 @@ public static class OsSchemas
     public const string MigrationTracker = "MigrationTracker";
 }
 
+/// <summary>Schema names of the Genesis system entities that logic owns.</summary>
+public static class LogicSchemas
+{
+    public const string WorkflowEntity = "WorkflowEntity";
+    public const string WorkflowVersionEntity = "WorkflowVersionEntity";
+    public const string WorkflowExecutionEntity = "WorkflowExecutionEntity";
+    public const string WorkflowItemExecutionEntity = "WorkflowItemExecutionEntity";
+    public const string FunctionEntity = "FunctionEntity";
+    public const string FunctionVersionEntity = "FunctionVersionEntity";
+    public const string FunctionRunEntity = "FunctionRunEntity";
+    public const string FunctionRunLogEntity = "FunctionRunLogEntity";
+    public const string FunctionBuildEntity = "FunctionBuildEntity";
+    public const string FunctionAuditEventEntity = "FunctionAuditEventEntity";
+    public const string ProxyDetailEntity = "ProxyDetailEntity";
+    public const string ProxyVersionEntity = "ProxyVersionEntity";
+    public const string ProxyExecutionEntity = "ProxyExecutionEntity";
+    public const string Schedule = "Schedule";
+    public const string ScheduleExecution = "ScheduleExecution";
+    public const string MailBoxEntity = "MailBoxEntity";
+    public const string MailBoxSyncCursor = "MailBoxSyncCursor";
+    public const string NotificationConnection = "NotificationConnection";
+    public const string NotificationSubscription = "NotificationSubscription";
+    public const string OfflineNotification = "OfflineNotification";
+}
+
 /// <summary>
 /// A resolved read. <see cref="Granted"/> false means "treat as not found / empty".
 /// <see cref="Apply"/> builds the Find with the resolver's filter and projection.
@@ -81,6 +106,15 @@ public interface IBlocksDataAccess
     Task<T> PrepareReplaceAsync<T>(string schema, T entity, IMongoCollection<T> collection, FilterDefinition<T> filter, string callSite, string? tenantId = null);
 
     /// <summary>
+    /// For a partial update built from what a client sent back (an edit form): drops each <c>$set</c> of a property
+    /// a View column rule hides from the caller when it carries exactly what their masked read showed, so saving
+    /// what was read never erases the stored value. Null when nothing is left to write. Not for server-decided values.
+    /// The default leaves the update alone (an implementer without column rules); <see cref="BlocksDataAccess"/> applies them.
+    /// </summary>
+    Task<UpdateDefinition<T>?> KeepHiddenAsync<T>(string schema, UpdateDefinition<T> update, IMongoCollection<T> collection, FilterDefinition<T> filter, string callSite, string? tenantId = null) =>
+        Task.FromResult<UpdateDefinition<T>?>(update);
+
+    /// <summary>
     /// Validation rules for a partial update: only the <c>$set</c> fields are checked, the same "only what is
     /// sent" rule as the Data Gateway; defaults never apply. Throws
     /// <see cref="Blocks.Genesis.DataAccess.Rules.DataValidationException"/> when a rule fails.
@@ -112,6 +146,54 @@ internal static class ColumnMask
         var shown = BsonSerializer.Deserialize<T>(view).ToBsonDocument();
         var update = incoming.ToBsonDocument();
         return Restore(update, storedDocument, view, shown) ? BsonSerializer.Deserialize<T>(update) : incoming;
+    }
+
+    /// <summary>
+    /// For a partial update built from what a client sent back: the <c>$set</c> entries that write a property the
+    /// caller cannot view with exactly what their masked read showed (null or the default), which would erase the
+    /// stored value. Null when there are none.
+    /// </summary>
+    public static HashSet<string>? HiddenSetPaths<T>(BsonDocument set, T stored, Func<Dictionary<string, object>, Dictionary<string, object>> mask)
+    {
+        var storedDocument = stored.ToBsonDocument();
+        var view = storedDocument.DeepClone().AsBsonDocument;
+        if (!RemoveHidden(view, mask(storedDocument.ToDictionary())))
+            return null;
+        var shown = BsonSerializer.Deserialize<T>(view).ToBsonDocument();
+        var paths = set.Names
+            .Where(path => IsHidden(path, storedDocument, view)
+                           && (set[path].IsBsonNull || set[path].Equals(ValueAt(shown, path))))
+            .ToHashSet();
+        return paths.Count > 0 ? paths : null;
+    }
+
+    /// <summary>The mask took the property at this dotted path out of <paramref name="view"/> (it held a value).</summary>
+    private static bool IsHidden(string path, BsonDocument stored, BsonDocument view)
+    {
+        var parts = path.Split('.');
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (!stored.TryGetValue(parts[i], out var storedValue) || storedValue.IsBsonNull)
+                return false;
+            if (!view.TryGetValue(parts[i], out var viewValue))
+                return true;
+            if (i == parts.Length - 1 || storedValue is not BsonDocument nextStored || viewValue is not BsonDocument nextView)
+                return false;
+            stored = nextStored;
+            view = nextView;
+        }
+        return false;
+    }
+
+    private static BsonValue ValueAt(BsonDocument document, string path)
+    {
+        BsonValue current = document;
+        foreach (var part in path.Split('.'))
+        {
+            if (current is not BsonDocument nested || !nested.TryGetValue(part, out current))
+                return BsonNull.Value;
+        }
+        return current;
     }
 
     /// <summary>Puts back, property by property, what the mask took out of <paramref name="view"/>. True when anything was.</summary>

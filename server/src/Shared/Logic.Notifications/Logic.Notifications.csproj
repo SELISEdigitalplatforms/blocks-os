@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>DataAccess.InternalService.Notifications</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- TEMPORARY HOME (phase 5 stage A). Logic's built-in notification sender, with its original namespace
+       (DataAccess.InternalService.Notifications) because logic's call sites and tests use it. Stage B merges it into
+       Blocks.DataAccess.Notifications.IBuiltInNotificationSender (the union surface) and deletes this project. -->
+  <ItemGroup>
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+  </ItemGroup>
+
+  <ItemGroup>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Workflow.DomainService.Tests" />
+    <InternalsVisibleTo Include="Functions.DomainService.Tests" />
+    <InternalsVisibleTo Include="Mail.DomainService.Tests" />
+    <InternalsVisibleTo Include="Notification.DomainService.Tests" />
+    <InternalsVisibleTo Include="Proxy.DomainService.Tests" />
+    <InternalsVisibleTo Include="Scheduler.DomainService.Tests" />
+    <InternalsVisibleTo Include="Logic.TestSupport" />
+  </ItemGroup>
+
+</Project>

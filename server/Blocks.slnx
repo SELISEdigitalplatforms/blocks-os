@@ -13,6 +13,13 @@
     <Project Path="src/Drivers/Eurolm.Driver/Eurolm.Driver.csproj" />
     <Project Path="src/Drivers/Observability.Driver/Observability.Driver.csproj" />
     <Project Path="src/Drivers/Storage.Driver/Storage.Driver.csproj" />
+
+    <Project Path="src/DomainServices/Functions.DomainService/Functions.DomainService.csproj" />
+    <Project Path="src/DomainServices/Mail.DomainService/Mail.DomainService.csproj" />
+    <Project Path="src/DomainServices/Notification.DomainService/Notification.DomainService.csproj" />
+    <Project Path="src/DomainServices/Proxy.DomainService/Proxy.DomainService.csproj" />
+    <Project Path="src/DomainServices/Scheduler.DomainService/Scheduler.DomainService.csproj" />
+    <Project Path="src/DomainServices/Workflow.DomainService/Workflow.DomainService.csproj" />
   </Folder>
   <Folder Name="/src/Hosts/">
     <Project Path="src/Hosts/Api/Api.csproj" />
@@ -34,6 +41,11 @@
     <Project Path="src/Shared/Blocks.Secrets/Blocks.Secrets.csproj" />
     <Project Path="src/Shared/DataGateway.GraphQL/DataGateway.GraphQL.csproj" />
     <Project Path="src/Shared/DataGateway.Rest/DataGateway.Rest.csproj" />
+
+    <Project Path="src/Shared/Logic.CloudConfiguration/Logic.CloudConfiguration.csproj" />
+    <Project Path="src/Shared/Logic.Common/Logic.Common.csproj" />
+    <Project Path="src/Shared/Logic.Identifier/Logic.Identifier.csproj" />
+    <Project Path="src/Shared/Logic.Notifications/Logic.Notifications.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Api.Tests/Api.Tests.csproj" />
@@ -46,6 +58,14 @@
     <Project Path="tests/Localization.DomainService.Tests/Localization.DomainService.Tests.csproj" />
     <Project Path="tests/Monitor.DomainService.Tests/Monitor.DomainService.Tests.csproj" />
     <Project Path="tests/Storage.DomainService.Tests/Storage.DomainService.Tests.csproj" />
+
+    <Project Path="tests/Workflow.DomainService.Tests/Workflow.DomainService.Tests.csproj" />
+    <Project Path="tests/Functions.DomainService.Tests/Functions.DomainService.Tests.csproj" />
+    <Project Path="tests/Mail.DomainService.Tests/Mail.DomainService.Tests.csproj" />
+    <Project Path="tests/Notification.DomainService.Tests/Notification.DomainService.Tests.csproj" />
+    <Project Path="tests/Proxy.DomainService.Tests/Proxy.DomainService.Tests.csproj" />
+    <Project Path="tests/Scheduler.DomainService.Tests/Scheduler.DomainService.Tests.csproj" />
+    <Project Path="tests/Logic.TestSupport/Logic.TestSupport.csproj" />
     <Project Path="tests/Shared.Tests/Shared.Tests.csproj" />
     <Project Path="tests/Workers.Tests/Workers.Tests.csproj" />
   </Folder>

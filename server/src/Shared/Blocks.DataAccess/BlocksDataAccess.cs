@@ -122,6 +122,28 @@ public sealed class BlocksDataAccess : IBlocksDataAccess
         return await PrepareWriteAsync(schema, entity, isInsert: false, callSite, tenantId);
     }
 
+    public async Task<UpdateDefinition<T>?> KeepHiddenAsync<T>(string schema, UpdateDefinition<T> update, IMongoCollection<T> collection, FilterDefinition<T> filter, string callSite, string? tenantId = null)
+    {
+        if (ShouldSkipResolver(callSite, tenantId))
+            return update;
+        var rendered = update.Render(new RenderArgs<T>(BsonSerializer.LookupSerializer<T>(), BsonSerializer.SerializerRegistry));
+        if (rendered is not BsonDocument operators || !operators.TryGetValue("$set", out var set) || set is not BsonDocument fields)
+            return update;
+
+        var scope = await ReadAsync(schema, FilterDefinition<T>.Empty, callSite, tenantId);
+        if (scope.RowMask is null)
+            return update;
+        var stored = await collection.Find(filter).Limit(1).FirstOrDefaultAsync();
+        if (stored is null || ColumnMask.HiddenSetPaths(fields, stored, scope.RowMask) is not { } hidden)
+            return update;
+
+        var kept = new BsonDocument(fields.Where(e => !hidden.Contains(e.Name)));
+        var result = new BsonDocument(operators.Where(e => e.Name != "$set"));
+        if (kept.ElementCount > 0)
+            result["$set"] = kept;
+        return result.ElementCount > 0 ? new BsonDocumentUpdateDefinition<T>(result) : null;
+    }
+
     /// <summary>
     /// Puts back into <paramref name="entity"/> the stored values of properties the caller cannot view, where the
     /// update carries exactly what the masked read showed them (ColumnMask.KeepHidden), so saving what was read
