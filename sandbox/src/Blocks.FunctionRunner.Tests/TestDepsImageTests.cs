@@ -159,11 +159,25 @@ namespace Blocks.FunctionRunner.Tests
         private string TestImage => $"blocks-fn-deps-test/test-{_suffix}:local";
         private string BrokenImage => $"blocks-fn-deps-test/broken-{_suffix}:local";
 
+        /// <summary>The engine the Docker CLI would use: <c>DOCKER_HOST</c> when set (a rootless engine), else the default socket.</summary>
+        internal static Uri DockerEndpoint(string? dockerHost) =>
+            new(string.IsNullOrWhiteSpace(dockerHost) ? "unix:///var/run/docker.sock" : dockerHost);
+
+        [Theory]
+        [InlineData("unix:///run/user/1000/docker.sock", "unix:///run/user/1000/docker.sock")]
+        [InlineData("tcp://127.0.0.1:2375", "tcp://127.0.0.1:2375")]
+        [InlineData(null, "unix:///var/run/docker.sock")]
+        [InlineData("", "unix:///var/run/docker.sock")]
+        public void The_engine_address_follows_DOCKER_HOST(string? dockerHost, string expected)
+        {
+            DockerEndpoint(dockerHost).Should().Be(new Uri(expected));
+        }
+
         public async Task InitializeAsync()
         {
             try
             {
-                _docker = new DockerClientConfiguration(new Uri("unix:///var/run/docker.sock")).CreateClient();
+                _docker = new DockerClientConfiguration(DockerEndpoint(Environment.GetEnvironmentVariable("DOCKER_HOST"))).CreateClient();
                 var images = await _docker.Images.ListImagesAsync(new ImagesListParameters());
                 if (!images.SelectMany(i => i.RepoTags ?? []).Contains(Base)) _skip = $"no {Base} image";
             }
