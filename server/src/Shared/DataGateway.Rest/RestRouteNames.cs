@@ -15,7 +15,7 @@ public static class RestRouteNames
     /// <summary>What a request that matches no route is named after: <c>unknown{Entity}</c>, or this alone when no entity can be told.</summary>
     public const string Unknown = "unknown";
 
-    private const string RoutePrefix = "/api/gateway";
+    private const string RoutePrefix = GatewayPaths.Prefix;
 
     /// <summary>The request-log name of <paramref name="operation"/> on <paramref name="entity"/>.</summary>
     public static string OperationName(RestOperation operation, string entity) => operation switch
@@ -36,7 +36,7 @@ public static class RestRouteNames
     public static string UnknownOperationName(string entity) => Unknown + entity;
 
     /// <summary>
-    /// The request-log name of the operation <paramref name="method"/> and <paramref name="path"/> (<c>/api/gateway/…</c>)
+    /// The request-log name of the operation <paramref name="method"/> and <paramref name="path"/> (<c>/api/data/gateway/…</c>)
     /// would have run, from the route table of spec 2026-11-04 §2 with the verb matched exactly. A request that matches
     /// no route (an unknown verb, a method the route does not take) is <c>unknown{Entity}</c>, and <c>unknown</c> alone
     /// when the path has no entity that passes the schema-name rule. For a request refused before the router picks an
@@ -74,7 +74,7 @@ public static class RestRouteNames
 
     /// <summary>
     /// The entity a REST path addresses (the part of its first segment before a <c>:verb</c>, percent-decoded), or
-    /// <c>null</c> when the path is not under <c>/api/gateway/</c> or the name breaks the schema-name rule. Only a name
+    /// <c>null</c> when the path is not under <c>/api/data/gateway/</c> or the name breaks the schema-name rule. Only a name
     /// that passes the rule is ever recorded in a log.
     /// </summary>
     public static string? EntityFor(string path) => EntityOf(Segments(path));
@@ -87,7 +87,7 @@ public static class RestRouteNames
         return SchemaNameRules.IsValid(name) ? name : null;
     }
 
-    /// <summary>The path's segments after <c>/api/gateway</c>, or none when it is not under it.</summary>
+    /// <summary>The path's segments after <c>/api/data/gateway</c>, or none when it is not under it.</summary>
     private static string[] Segments(string path)
     {
         if (path is null || !path.StartsWith(RoutePrefix, StringComparison.OrdinalIgnoreCase))
