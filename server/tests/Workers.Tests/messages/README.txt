@@ -9,3 +9,7 @@ Genesis version: the old os service used SeliseBlocks.Genesis.OS 4.6.3; the mess
 *.legacy.json: bodies from before optional properties existed (CreateUserByEmailPostEvent without Success,
 FailureReason, KeyExpiresAtUtc; EmailTemplateCopyCommand without Existing). *.withsnapshot.json: the
 BuiltInNotificationConfigurationChangedEvent with a populated Snapshot.
+
+MonitorConfigurationUpdateQueue.json: the one message blocks-monitor-worker consumes, written by hand from the cut-off
+type (import/blocks-monitor a01fd4f6, DomainService.Shared.Entity.MonitorConfigurationUpdateQueue: MonitorId only);
+Monitor/MonitorMessageCompatTests picks it up.

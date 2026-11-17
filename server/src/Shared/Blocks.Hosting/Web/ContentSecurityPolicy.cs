@@ -129,6 +129,8 @@ public static class ContentSecurityPolicy
             $"connect-src 'self'{Suffix(connect)};",
             "frame-ancestors 'none';",
             "base-uri 'self';",
+            // monitor's console had it (Build_KeepsTheFramingAndObjectRestrictions); the one console keeps it.
+            "object-src 'none';",
             $"form-action 'self'{Suffix(form)}");
     }
 

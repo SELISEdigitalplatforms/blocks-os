@@ -10,14 +10,37 @@ Moved in Task 7 to `server/tests/Workers.Tests/`: every worker-side os test (`Wo
 `Blocks.Hosting` copy of the service; the worker halves of `WebhookWiringTests`, `BuiltInNotificationActionTests`
 (`MigrationFailedNotificationTests`) and `OsRepositoryDenialTests` (`UpdateResourceUsageConsumer`)).
 
-## Monitor (Task 16 stage A)
+## Monitor (Tasks 16 and 17)
 
-Moved to `server/tests/Monitor.DomainService.Tests`: 622 of the 825 tests in `import/blocks-monitor/server/XUnitTest/` at the
-cut-off (824 passed, 1 timing-sensitive `DatabasePlacementDiagnosticsTests` case failed there on this machine).
-Not yet moved (not excluded), 203 tests that need the Api or Worker host, for stage B (`Api.Tests` / `Workers.Tests`):
-- `Api/` (controllers, middleware, security) and `Worker/` folders: 197 tests;
-- `MonitorControllerExportTests` (3, in `Monitor/UptimeReportTests.cs`), `HostProgram_RegistersBlocksSecretsAfterApplicationServices`
-  (2, in `Shared/SecretsRegistrationTests.cs`) and `VerioSystemSettings_StoresApiKeyAndBaseUri` (1, in `Shared/EntityModelsTests.cs`).
+Cut-off count for blocks-monitor `XUnitTest`: 825 (824 passed, 1 timing-sensitive `DatabasePlacementDiagnosticsTests` case
+failed there on this machine). 825 = 766 moved + 59 excluded.
+
+Moved (766):
+- `server/tests/Monitor.DomainService.Tests` (stage A): 615 of the 622 moved there, after the 7 exclusions below.
+  `HealthCheckServiceTests.StartAsync_WithDueTask_DequeuesAndProcessesIt` now expects the monitor to stay queued one
+  deadline ahead (the checker runs in Monitor.Worker; the ping that ends an outage reaches the Api and cannot requeue it).
+- `server/tests/Api.Tests/Monitor/Controllers` (stage B): `HealthControllerTests` 11, `MonitorControllerTests` 85,
+  `MonitorControllerExportTests` 3 (from `Monitor/UptimeReportTests.cs`). Three `MonitorControllerTests` read the old
+  host's files and now read the merged ones: `ProgramRegistersTheReleaseDriverBeforeBuildingTheApp` (SharedRegistrations),
+  `ProgramLoadsOnlyMonitorSecretConfigurationOnce` (the one service document), `ReleaseDriverPackageIsPinnedTo403`
+  (one version per package: ReleaseDriver.OS 4.0.5, Genesis.OS 4.6.4).
+- `server/tests/Api.Tests/Hosting/Monitor` (stage B), monitor's copies of code that is Blocks.Hosting's now:
+  `ContentSecurityPolicyTests` 25 (the one console's policy keeps monitor's `object-src 'none'`), `SpaShellTests` 14
+  (10 unit; the 4 of `WriteAsync`/`InvokeAsync`, now `MapSpaFallback`, through the Api), `SecurityHeadersMiddlewareTests`
+  4 (through the Api: the class has no public `Apply`/`InvokeAsync`).
+- `server/tests/Workers.Tests/Monitor` (stage B): `MonitorConfigurationUpdateConsumerTests` 4 (the reconcile-then-reload
+  they test is the leader's `MonitorLeaderService.ReloadAsync` now), `MonitorSchedulerBackgroundWorkerTests` 2 (against
+  `MonitorLeaderService`), `HostProgram_RegistersBlocksSecretsAfterApplicationServices` 2 (merged Api and Monitor.Worker)
+  and `VerioSystemSettings_StoresApiKeyAndBaseUri` 1 (the Blocks.Hosting class).
+
+Excluded (59):
+- `Monitor/MonitorPingRepoServiceTests` (6) and `MonitorPingServiceTests.GetPingLogsByDateRangeAsync_WhenLogsExist_ReturnsThem`
+  (1): `MonitorPingRepoService` is removed (design 9.2, dead `MonitorPingLogs` read). Nothing has written
+  `MonitorPingLogs` since ping logs were cut, so `GetMonitorResponseTime` answers its empty-range response without the read.
+- `Api/Security/StyleNonceTests` (32): `StyleNonce` is one class in Blocks.Hosting, the same code as monitor's, and the same
+  32 tests (identical apart from the namespace) already run in `Api.Tests/Hosting/StyleNonceTests`.
+- `Worker/PeriodicPingBackgroundServiceTests` (20): as for os, `Shared.Tests/Hosting` covers the one Blocks.Hosting copy of the
+  service (monitor's copy had the same body).
 
 ## Data (Task 10)
 
