@@ -6,11 +6,15 @@
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="SeliseBlocks.Genesis.OS" />
-    <PackageReference Include="SeliseBlocks.StorageDriver.OS" />
   </ItemGroup>
   <ItemGroup>
     <!-- The shared Blocks.Secrets replaces localization's SeliseBlocks.Secrets.OS package reference (same namespace and API). -->
     <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+    <!-- IStorageDriverService (namespace StorageDriver) now comes from the in-solution driver, as in Identifier. The driver
+         cannot reference this project back (cycle), so Eurolm.Driver is the bundled assembly that references both. -->
+    <ProjectReference Include="..\..\Drivers\Blocks.Driver\Blocks.Driver.csproj" />
+    <!-- Blocks.Driver bundles Storage.DomainService privately, so the project is referenced directly for its types. -->
+    <ProjectReference Include="..\Storage.DomainService\Storage.DomainService.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Localization.DomainService.Tests" />
