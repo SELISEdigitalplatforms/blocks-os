@@ -16,7 +16,10 @@ namespace Mail.DomainService.Ses
     /// </summary>
     public interface ISnsMessageValidator
     {
-        /// <summary>True when the message is genuine; false (never an exception) for anything else.</summary>
+        /// <summary>
+        /// True when the message is genuine; false for anything refused. Throws <see cref="SnsCertificateUnavailableException"/>
+        /// when the signing certificate could not be fetched, so that is not mistaken for a refusal.
+        /// </summary>
         Task<bool> ValidateAsync(SnsEnvelope message, CancellationToken cancellationToken = default);
     }
 
@@ -24,6 +27,15 @@ namespace Mail.DomainService.Ses
     public interface ISnsCertificateSource
     {
         Task<X509Certificate2?> GetAsync(Uri certificateUrl, CancellationToken cancellationToken);
+    }
+
+    /// <summary>
+    /// The signing certificate could not be fetched (non-2xx, DNS, connection, TLS, timeout). Not a refusal: the message
+    /// may be genuine, so the receiver answers 503 and SNS retries.
+    /// </summary>
+    public sealed class SnsCertificateUnavailableException : Exception
+    {
+        public SnsCertificateUnavailableException(string message, Exception? inner = null) : base(message, inner) { }
     }
 
     /// <inheritdoc />
@@ -96,6 +108,20 @@ namespace Mail.DomainService.Ses
                 }
 
                 return valid;
+            }
+            catch (SnsCertificateUnavailableException)
+            {
+                // Not a refusal: the message may be genuine. The processor answers 503 so SNS retries.
+                throw;
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new SnsCertificateUnavailableException("The SNS signing certificate could not be fetched.", ex);
+            }
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The certificate client's own timeout (the caller did not cancel).
+                throw new SnsCertificateUnavailableException("Fetching the SNS signing certificate timed out.", ex);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -181,13 +207,16 @@ namespace Mail.DomainService.Ses
     /// Downloads SNS signing certificates over https and keeps them per URL (SNS rotates them rarely; a handful of
     /// regions at most). The download is bounded in time and size.
     /// </summary>
-    public sealed class HttpSnsCertificateSource(IHttpClientFactory httpClientFactory) : ISnsCertificateSource
+    public sealed class HttpSnsCertificateSource(IHttpClientFactory httpClientFactory, TimeProvider? timeProvider = null) : ISnsCertificateSource
     {
         public const string HttpClientName = "sns-signing-certificates";
+        private static readonly TimeSpan FailureMemory = TimeSpan.FromMinutes(1);
         private const int MaxCertificateBytes = 64 * 1024;
         private const int MaxCached = 32;
 
         private readonly ConcurrentDictionary<string, X509Certificate2> _cache = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, DateTimeOffset> _failedUntil = new(StringComparer.Ordinal);
+        private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
         public async Task<X509Certificate2?> GetAsync(Uri certificateUrl, CancellationToken cancellationToken)
         {
@@ -198,14 +227,47 @@ namespace Mail.DomainService.Ses
                 return cached;
             }
 
-            var client = httpClientFactory.CreateClient(HttpClientName);
-            using var response = await client.GetAsync(certificateUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxCertificateBytes)
+            var now = _time.GetUtcNow();
+            if (_failedUntil.TryGetValue(key, out var until))
             {
-                return null;
+                if (now < until)
+                {
+                    throw new SnsCertificateUnavailableException("The SNS signing certificate fetch failed a moment ago; not retried yet.");
+                }
+
+                _failedUntil.TryRemove(key, out _);
             }
 
-            var pem = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            string pem;
+            try
+            {
+                var client = httpClientFactory.CreateClient(HttpClientName);
+                using var response = await client.GetAsync(certificateUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw new SnsCertificateUnavailableException($"The SNS signing certificate endpoint answered {(int)response.StatusCode}.");
+                }
+
+                if (response.Content.Headers.ContentLength > MaxCertificateBytes)
+                {
+                    return null;
+                }
+
+                pem = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is SnsCertificateUnavailableException or HttpRequestException
+                || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+            {
+                // Remember the failure for a minute so repeated anonymous posts do not each cause an outbound GET.
+                if (_failedUntil.Count < MaxCached)
+                {
+                    _failedUntil[key] = now + FailureMemory;
+                }
+
+                throw ex as SnsCertificateUnavailableException
+                    ?? new SnsCertificateUnavailableException("The SNS signing certificate could not be fetched.", ex);
+            }
+
             if (pem.Length > MaxCertificateBytes)
             {
                 return null;

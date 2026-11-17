@@ -11,6 +11,9 @@ namespace Mail.DomainService.Ses
 
         /// <summary>Not a genuine SNS message (signature or URLs refused): answered 400, nothing fetched or written.</summary>
         Rejected,
+
+        /// <summary>A refusal could not be decided (the signing certificate could not be fetched): answered 503 so SNS retries; nothing written.</summary>
+        Unavailable,
     }
 
     /// <summary>Handles one Amazon SNS post carrying SES mail events (old MailBoxSyncService, now in the Api's logic area).</summary>

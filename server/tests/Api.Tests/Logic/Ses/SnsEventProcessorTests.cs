@@ -166,6 +166,119 @@ namespace Api.Tests.Logic.Ses
         }
     }
 
+    /// <summary>
+    /// A certificate that cannot be fetched is "could not check", not "refused": the real validator and certificate
+    /// source run over a faulty handler, and the processor answers Unavailable (503) and writes nothing.
+    /// </summary>
+    public class SesCertificateUnavailableTests
+    {
+        private const string CertUrl = "https://sns.eu-west-1.amazonaws.com/SimpleNotificationService-0000000000000000000000.pem";
+
+        private sealed class FaultyHandler(Func<HttpResponseMessage> respond) : HttpMessageHandler
+        {
+            public int Calls { get; private set; }
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                Calls++;
+                return Task.FromResult(respond());
+            }
+        }
+
+        private sealed class ManualTime : TimeProvider
+        {
+            private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+            public override DateTimeOffset GetUtcNow() => _now;
+
+            public void Advance(TimeSpan by) => _now += by;
+        }
+
+        private sealed class ThrowingHandler(Exception exception) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+                Task.FromException<HttpResponseMessage>(exception);
+        }
+
+        private static (SnsEventProcessor Processor, Mock<ISesOutgoingMailRecorder> Recorder) Build(HttpMessageHandler handler)
+        {
+            var factory = new Mock<IHttpClientFactory>();
+            factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler, disposeHandler: false));
+            var validator = new SnsMessageValidator(new HttpSnsCertificateSource(factory.Object), Mock.Of<ILogger<SnsMessageValidator>>());
+            var recorder = new Mock<ISesOutgoingMailRecorder>();
+            return (new SnsEventProcessor(factory.Object, validator, recorder.Object, Mock.Of<ILogger<SnsEventProcessor>>()), recorder);
+        }
+
+        private static string SignedLookingNotification() => System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Type = "Notification",
+            MessageId = "m",
+            TopicArn = "arn",
+            Timestamp = "ts",
+            Message = "{}",
+            SignatureVersion = "2",
+            Signature = Convert.ToBase64String(new byte[256]),
+            SigningCertURL = CertUrl,
+        });
+
+        [Fact]
+        public async Task A_certificate_endpoint_answering_500_is_unavailable_and_nothing_is_written()
+        {
+            var (processor, recorder) = Build(new FaultyHandler(() => new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError)));
+
+            (await processor.ProcessAsync(SignedLookingNotification())).Should().Be(SnsProcessResult.Unavailable);
+
+            recorder.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task A_certificate_fetch_throwing_HttpRequestException_is_unavailable_and_nothing_is_written()
+        {
+            var (processor, recorder) = Build(new ThrowingHandler(new HttpRequestException("dns")));
+
+            (await processor.ProcessAsync(SignedLookingNotification())).Should().Be(SnsProcessResult.Unavailable);
+
+            recorder.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task A_certificate_fetch_timing_out_is_unavailable_and_nothing_is_written()
+        {
+            var (processor, recorder) = Build(new ThrowingHandler(new TaskCanceledException("timeout", new TimeoutException())));
+
+            (await processor.ProcessAsync(SignedLookingNotification())).Should().Be(SnsProcessResult.Unavailable);
+
+            recorder.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task A_bad_signature_is_still_rejected_not_unavailable()
+        {
+            var (processor, _) = Build(new FaultyHandler(() => new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("not a certificate") }));
+            var body = SignedLookingNotification().Replace(CertUrl, "https://attacker.test/x.pem", StringComparison.Ordinal);
+
+            (await processor.ProcessAsync(body)).Should().Be(SnsProcessResult.Rejected);
+        }
+
+        [Fact]
+        public async Task A_failed_fetch_is_remembered_for_a_minute_so_repeated_posts_make_one_outbound_call()
+        {
+            var handler = new FaultyHandler(() => new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError));
+            var factory = new Mock<IHttpClientFactory>();
+            factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler, disposeHandler: false));
+            var time = new ManualTime();
+            var source = new HttpSnsCertificateSource(factory.Object, time);
+
+            await source.Invoking(s => s.GetAsync(new Uri(CertUrl), default)).Should().ThrowAsync<SnsCertificateUnavailableException>();
+            await source.Invoking(s => s.GetAsync(new Uri(CertUrl), default)).Should().ThrowAsync<SnsCertificateUnavailableException>();
+            handler.Calls.Should().Be(1, "the second post is answered from the negative cache");
+
+            time.Advance(TimeSpan.FromSeconds(61));
+            await source.Invoking(s => s.GetAsync(new Uri(CertUrl), default)).Should().ThrowAsync<SnsCertificateUnavailableException>();
+            handler.Calls.Should().Be(2, "after a minute it tries again");
+        }
+    }
+
     public class SesEventsControllerTests
     {
         private static SesEventsController Controller(Mock<ISnsEventProcessor> processor, string body)
@@ -196,6 +309,17 @@ namespace Api.Tests.Logic.Ses
             var result = await Controller(processor, "forged").Receive();
 
             result.Should().BeOfType<BadRequestResult>();
+        }
+
+        [Fact]
+        public async Task Receive_ShouldReturn503_WhenTheCertificateCouldNotBeFetched_SoSnsRetries()
+        {
+            var processor = new Mock<ISnsEventProcessor>();
+            processor.Setup(p => p.ProcessAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(SnsProcessResult.Unavailable);
+
+            var result = await Controller(processor, "genuine").Receive();
+
+            result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
         }
     }
 }

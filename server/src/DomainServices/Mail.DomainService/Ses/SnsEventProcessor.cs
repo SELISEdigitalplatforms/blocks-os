@@ -37,6 +37,20 @@ namespace Mail.DomainService.Ses
                 return SnsProcessResult.Ignored;
             }
 
+            try
+            {
+                return await ProcessEnvelopeAsync(snsMessage, cancellationToken).ConfigureAwait(false);
+            }
+            catch (SnsCertificateUnavailableException ex)
+            {
+                // Could not check, not refused: 503 so SNS retries. Nothing has been written.
+                logger.LogWarning(ex, "SNS message could not be checked: the signing certificate is unavailable");
+                return SnsProcessResult.Unavailable;
+            }
+        }
+
+        private async Task<SnsProcessResult> ProcessEnvelopeAsync(SnsEnvelope snsMessage, CancellationToken cancellationToken)
+        {
             switch (snsMessage.Type)
             {
                 case SnsMessageTypes.SubscriptionConfirmation:
