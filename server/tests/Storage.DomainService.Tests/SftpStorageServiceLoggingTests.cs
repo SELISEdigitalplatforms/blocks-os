@@ -3,6 +3,8 @@ using DomainService.Storage.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using DomainService.Storage;
 using Microsoft.Extensions.Logging;
 using Moq;
 
@@ -81,5 +83,25 @@ public class SftpStorageServiceLoggingTests
         (await service.DownloadFileAsync("a.txt")).Should().BeNull();
 
         entries.Should().ContainSingle(e => e.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task The_factory_builds_the_service_with_the_logger_constructor()
+    {
+        var logger = new Mock<ILogger<SftpStorageService>>();
+        logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddSingleton(logger.Object)
+            .BuildServiceProvider();
+        var storage = new StorageConfiguration
+        {
+            StorageStrategy = "sftpstorage", Host = "127.0.0.1", Port = "1", UserName = "sftp-user", Password = Password,
+        };
+
+        var service = new StorageServiceFactory(services).GetStorageService(storage);
+        (await service.DeleteFileAsync("p/i")).Should().BeFalse();
+
+        logger.Invocations.Should().Contain(i => i.Method.Name == "Log", "the factory picked the logger constructor");
     }
 }

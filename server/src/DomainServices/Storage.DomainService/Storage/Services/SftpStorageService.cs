@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Driver.Linq;
@@ -36,6 +37,7 @@ namespace DomainService.Storage.Services
         /// Failures go to <paramref name="logger"/> with the exception type only: an SSH.NET message can carry the host,
         /// the user or the server's reply. Used by <c>StorageServiceFactory</c> (ActivatorUtilities picks the longest).
         /// </summary>
+        [ActivatorUtilitiesConstructor]
         public SftpStorageService(IConfiguration configuration, StorageConfiguration storageConfiguration, ILogger<SftpStorageService> logger)
         {
             _logger = logger ?? NullLogger<SftpStorageService>.Instance;
