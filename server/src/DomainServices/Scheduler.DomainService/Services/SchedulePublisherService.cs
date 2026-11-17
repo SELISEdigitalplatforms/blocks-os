@@ -127,6 +127,7 @@ namespace Scheduler.DomainService.Services
 
                 firedUtc = UtcNow();
                 using var response = await _httpClient.SendAsync(request);
+                OccurrenceSent.Mark();
                 status = (int)response.StatusCode;
                 body = await ReadBodyAsync(response);
                 LogWebhookResponse(schedule, webhook, response);
@@ -258,6 +259,7 @@ namespace Scheduler.DomainService.Services
                     ConsumerName = queueName,
                     Payload = publishScheduleCommand
                 });
+                OccurrenceSent.Mark();
             }
             catch (Exception ex)
             {

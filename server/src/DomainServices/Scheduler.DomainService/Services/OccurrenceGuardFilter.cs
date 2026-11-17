@@ -63,10 +63,38 @@ namespace Scheduler.DomainService.Services
     }
 
     /// <summary>
+    /// The "sent" marker of the run in progress. <see cref="OccurrenceGuardFilter"/> starts one per guarded run (it also
+    /// keeps it in the job's context items); the publisher calls <see cref="Mark"/> right after a successful send.
+    /// <see cref="OccurrenceGuardFilter.OnPerformed"/> keeps the claim of a run that sent, whatever threw afterwards.
+    /// Outside a guarded run (a direct call) <see cref="Mark"/> does nothing.
+    /// </summary>
+    public sealed class OccurrenceSent
+    {
+        private static readonly AsyncLocal<OccurrenceSent?> _current = new();
+
+        private volatile bool _sent;
+
+        public bool IsSent => _sent;
+
+        internal static OccurrenceSent Begin() => _current.Value = new OccurrenceSent();
+
+        internal static void End() => _current.Value = null;
+
+        /// <summary>Records that the run's message or webhook call went out.</summary>
+        public static void Mark()
+        {
+            if (_current.Value is { } current)
+            {
+                current._sent = true;
+            }
+        }
+    }
+
+    /// <summary>
     /// Runs before every recurring-job fire. A run whose occurrence (<c>RecurringJobId</c> + <c>Time</c>) is already
     /// claimed is skipped, so a job Hangfire requeues (invisibility timeout, an aborted deploy) never sends twice. A
-    /// first run that starts more than <see cref="SchedulerHangfireStorage.MaxStartDelay"/> after its occurrence is
-    /// skipped too, as a misfire. A run that fails gives its claim back, so Hangfire's automatic retry still sends.
+    /// first run that starts more than <see cref="SchedulerOptions.MaxStartDelay"/> after its occurrence is
+    /// skipped too, as a misfire. A run that fails before sending gives its claim back, so Hangfire's automatic retry still sends; one that fails after the send (<see cref="OccurrenceSent"/>) keeps it.
     /// Skipped runs end in Deleted. Jobs without those parameters (not from a recurring job) are left alone.
     /// </summary>
     public sealed partial class OccurrenceGuardFilter(
@@ -75,7 +103,9 @@ namespace Scheduler.DomainService.Services
     {
         private const string _claimItem = "Scheduler.OccurrenceClaim";
 
-        private readonly TimeSpan _maxStartDelay = maxStartDelay ?? SchedulerHangfireStorage.MaxStartDelay;
+        private const string _sentItem = "Scheduler.OccurrenceSent";
+
+        private readonly TimeSpan _maxStartDelay = maxStartDelay ?? new SchedulerOptions().MaxStartDelay;
 
         public void OnPerforming(PerformingContext context)
         {
@@ -107,19 +137,25 @@ namespace Scheduler.DomainService.Services
             }
 
             context.Items[_claimItem] = (key, owner);
+            context.Items[_sentItem] = OccurrenceSent.Begin();
         }
 
         public void OnPerformed(PerformedContext context)
         {
             ArgumentNullException.ThrowIfNull(context);
-            if (context.Exception is not null && !context.ExceptionHandled
+            var sent = context.Items.TryGetValue(_sentItem, out var marker) && marker is OccurrenceSent { IsSent: true };
+            OccurrenceSent.End();
+
+            // Give the claim back only when nothing was sent: a retry after a send would send the occurrence twice.
+            if (!sent && context.Exception is not null && !context.ExceptionHandled
                 && context.Items.TryGetValue(_claimItem, out var item) && item is (string key, string owner))
             {
                 claims.Release(key, owner);
             }
         }
 
-        [LoggerMessage(Level = LogLevel.Warning, Message = "Recurring job {RecurringJobId}: occurrence {Occurrence:o} skipped, the run started {DelaySeconds} s late.")]
+        [LoggerMessage(EventId = 2201, EventName = "SchedulerOccurrenceSkippedLate", Level = LogLevel.Warning,
+            Message = "Scheduler occurrence skipped, started late: {RecurringJobId} occurrence {Occurrence:o}, started {DelaySeconds} s late.")]
         private static partial void LogLate(ILogger logger, string recurringJobId, DateTime occurrence, double delaySeconds);
 
         [LoggerMessage(Level = LogLevel.Warning, Message = "Recurring job {RecurringJobId}: occurrence {Occurrence:o} was already fired; run of job {JobId} skipped.")]
