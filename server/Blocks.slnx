@@ -82,5 +82,7 @@
     <Project Path="../tools/EndpointSnapshot.Tests/EndpointSnapshot.Tests.csproj" />
     <Project Path="../tools/SecretsMerge/SecretsMerge.csproj" />
     <Project Path="../tools/SecretsMerge.Tests/SecretsMerge.Tests.csproj" />
+    <Project Path="../tools/CompatReplay/CompatReplay.csproj" />
+    <Project Path="../tools/CompatReplay.Tests/CompatReplay.Tests.csproj" />
   </Folder>
 </Solution>

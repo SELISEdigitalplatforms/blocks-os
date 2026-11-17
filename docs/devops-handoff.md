@@ -528,3 +528,13 @@ upgrade, `perm` = permanent.
 **Open item for Phase 5 (logic fold-in):** logic's `/csp-report` (a non-`/api` snapshot path) maps, for now, to
 `/api/logic/csp-report`; Phase 5 must confirm the logic area serves that route there (or change the tool's mapping).
 Until then, do not apply a `/csp-report` alias.
+
+## Compatibility replay inputs (stg gate)
+
+`tools/CompatReplay` replays a request corpus against an old service and the new one and compares the answers
+(`docs/compatibility.md`, `tools/CompatReplay/README.md`). To build the corpus from real usage, devops supplies stg and
+prod gateway and ingress access logs, one file per client project where possible: nginx or ingress-nginx combined
+lines, plain `METHOD /path` lines, or JSON lines with a method and a path field. Only method and path are read (query
+strings, headers, bodies and addresses are dropped), so logs may be pre-filtered to those two fields. For the run itself
+the team needs a dedicated compatibility tenant on stg and its tenant key in an environment variable on the machine that
+runs the tool.

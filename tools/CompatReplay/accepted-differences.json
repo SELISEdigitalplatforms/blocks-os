@@ -1,0 +1,54 @@
+{
+  "accepted": [
+    {
+      "id": "sec-fetch-site-cross-site-cookie",
+      "description": "The host cookie is no longer promoted to a bearer when the browser marks the request cross-site or same-site (Sec-Fetch-Site), even without an Origin. The old os host looked at Origin only (design 7.4; HostAccessCookieBearerMiddleware). The cookie now authenticates every area.",
+      "requestHeaders": { "Cookie": ".+", "Sec-Fetch-Site": "^(cross-site|same-site)$" },
+      "oldStatus": "^2\\d\\d$",
+      "newStatus": "^(401|403)$"
+    },
+    {
+      "id": "wrong-verb-405",
+      "description": "A known /api path with a verb it does not serve answers 405; os, localization and monitor answered the console HTML with 200 (design 7.4). Only for rows tagged wrong-verb whose old answer was HTML.",
+      "areas": ["os", "localization", "monitor"],
+      "requestTags": ["wrong-verb"],
+      "oldHeaders": { "Content-Type": "^text/html" },
+      "oldStatus": "^200$",
+      "newStatus": "^405$"
+    },
+    {
+      "id": "unknown-api-path-404",
+      "description": "An unknown /api path answers 404; os, localization and monitor answered the console HTML with 200 (design 7.4, 11.1). Only for rows tagged unknown-path whose old answer was HTML.",
+      "areas": ["os", "localization", "monitor"],
+      "requestTags": ["unknown-path"],
+      "oldHeaders": { "Content-Type": "^text/html" },
+      "oldStatus": "^200$",
+      "newStatus": "^404$"
+    },
+    {
+      "id": "merged-console-csp",
+      "description": "The one console's Content-Security-Policy is os's plus the sources the other consoles need (monitor's included) and object-src 'none'. The old policy must be contained in the new one: no directive or source may be lost. Console rows only (design 7.3, 7.5).",
+      "requestTags": ["console"],
+      "kinds": ["header"],
+      "nameRegex": "^Content-Security-Policy$",
+      "newPolicySupersetOfOld": true,
+      "newValueRegex": "object-src 'none'"
+    },
+    {
+      "id": "graph-log-request-line",
+      "description": "Graph Log stores PathBase+Path, so the request-line text in history items shows /api/data/gateway instead of /api/gateway (design 7.1). Pinned to OperationQuery of graph-log history items (ServiceResponse.Data.Items); confirm on the first stg run.",
+      "areas": ["data"],
+      "requestTags": ["graph-log-history"],
+      "kinds": ["body"],
+      "nameRegex": "^\\$\\.data\\.items\\[\\d+\\]\\.operationQuery$"
+    },
+    {
+      "id": "log-categories",
+      "description": "The Log and Trace service lists show the new Api and worker service names (design 11.1). Pinned to apiServiceName and workerServiceNames of GetBlocksServices. Names inside log and trace items are not covered yet: add their exact JSON paths after the first stg run.",
+      "areas": ["os"],
+      "requestTags": ["log-services"],
+      "kinds": ["body"],
+      "nameRegex": "^\\$\\[\\d+\\]\\.(apiServiceName|workerServiceNames\\[\\d+\\])$"
+    }
+  ]
+}
