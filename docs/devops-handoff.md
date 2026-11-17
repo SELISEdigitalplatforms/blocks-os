@@ -231,6 +231,8 @@ only when a logic page that uses them opens.
 
 `sandbox/` is `import/blocks-logic/sandbox` as it was: it deploys to its own VM with `sandbox/deploy.sh`, is in `.dockerignore`
 and in no image. Its four projects are in `server/Blocks.slnx` (folder `/sandbox/`), so CI builds and tests them with the rest.
-`sandbox/src/Directory.Build.props` and `Directory.Packages.props` stay its own (stricter analyzers, its own package pins). The
+`sandbox/src/Directory.Build.props` and `Directory.Packages.props` stay its own (stricter analyzers, its own package pins). One
+change: IDE1006 (naming rule violations) is a warning there, not an error (`WarningsNotAsErrors`): the repository's merged root
+`.editorconfig` sets it explicitly, which flags the runner's private-field names (392 warnings; blocks-logic's did not). The
 logic domain tests (Functions) still reference `import/blocks-logic/sandbox/src/Blocks.FunctionRunner.Contracts`; repoint that to
 `sandbox/src/Blocks.FunctionRunner.Contracts` when `import/` goes.

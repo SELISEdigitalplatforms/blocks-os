@@ -207,5 +207,6 @@ no live run. `features.mjs` and `support/features.ts` were stale and are rewritt
 steps stay, and a new step fails on any request to `/monaco/vs` or a CDN. Not carried: `playwright.config.ts`, `global-setup.ts`,
 `run-e2e.mjs`, `package.json` and lock, `tsconfig.json`, `.eslintrc.cjs`.
 
-`sandbox/`: `import/blocks-logic/sandbox/**` copied as it is (201 files, byte for byte). No test is excluded; its .NET tests were not
-run in this task (machine-load limit), only a build.
+`sandbox/`: `import/blocks-logic/sandbox/**` copied as it is (201 files), except one line of `src/Directory.Build.props` (IDE1006, below). No test
+is excluded; its .NET tests were not run in this task (machine-load limit), only `dotnet build sandbox/src/Blocks.FunctionRunner.slnx`
+(0 errors).
