@@ -1,0 +1,1164 @@
+[
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Actions/Gets",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ActionsController.cs (ActionsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Actions/Update",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ActionsController.cs (ActionsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/ApiEndpointConfig/BulkUpdate",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ApiEndpointConfigController.cs (ApiEndpointConfigController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/ApiEndpointConfig/GetList",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ApiEndpointConfigController.cs (ApiEndpointConfigController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/ApiEndpointConfig/Update",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ApiEndpointConfigController.cs (ApiEndpointConfigController)"
+  },
+  {
+    "area": "os",
+    "method": "DELETE",
+    "template": "api/captcha/delete/{id}",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/CaptchaConfigController.cs (CaptchaConfigController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/captcha/get/{id}",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/CaptchaConfigController.cs (CaptchaConfigController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/captcha/list",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/CaptchaConfigController.cs (CaptchaConfigController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/captcha/save",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/CaptchaConfigController.cs (CaptchaConfigController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Certificate/UploadCertificate",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/CertificateController.cs (CertificateController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/DataGateway/GetConfig",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/DataGatewayController.cs (DataGatewayController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/DataGateway/SaveConfig",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/DataGatewayController.cs (DataGatewayController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Domain/Configure",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/DomainController.cs (DomainController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Domain/ConfigureStream",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/DomainController.cs (DomainController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Domain/SetupGuide",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/DomainController.cs (DomainController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Integration/Approve",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/IntegrationController.cs (IntegrationController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Integration/Cancel",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/IntegrationController.cs (IntegrationController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Integration/CheckReadiness",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/IntegrationController.cs (IntegrationController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Integration/CreateRequest",
+    "anonymous": true,
+    "source": "blocks-os/server/Api/Controllers/IntegrationController.cs (IntegrationController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Integration/Disconnect",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/IntegrationController.cs (IntegrationController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Integration/Exchange",
+    "anonymous": true,
+    "source": "blocks-os/server/Api/Controllers/IntegrationController.cs (IntegrationController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Integration/GetConnections",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/IntegrationController.cs (IntegrationController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Integration/GetRequest",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/IntegrationController.cs (IntegrationController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Integration/GetTemplate",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/IntegrationController.cs (IntegrationController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Integration/GetTemplates",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/IntegrationController.cs (IntegrationController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Integration/RegenerateSecret",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/IntegrationController.cs (IntegrationController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Integration/RunSetup",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/IntegrationController.cs (IntegrationController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Log/GetBlocksServices",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogController.cs (LogController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Log/GetLogs",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogController.cs (LogController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Log/GetLogsByDate",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogController.cs (LogController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Log/Live",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogController.cs (LogController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/LogAndTraceRestore/CancelRestoreProcess",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogAndTraceRestoreController.cs (LogAndTraceRestoreController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/LogAndTraceRestore/DownloadJson",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogAndTraceRestoreController.cs (LogAndTraceRestoreController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/LogAndTraceRestore/DownloadParquet",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogAndTraceRestoreController.cs (LogAndTraceRestoreController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/LogAndTraceRestore/GetHotDataBlobUploadInDays",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogAndTraceRestoreController.cs (LogAndTraceRestoreController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/LogAndTraceRestore/GetRequestId",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogAndTraceRestoreController.cs (LogAndTraceRestoreController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/LogAndTraceRestore/GetRestoredLogs",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogAndTraceRestoreController.cs (LogAndTraceRestoreController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/LogAndTraceRestore/GetRestoredLogsByTrace",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogAndTraceRestoreController.cs (LogAndTraceRestoreController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/LogAndTraceRestore/GetRestoredTrace",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogAndTraceRestoreController.cs (LogAndTraceRestoreController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/LogAndTraceRestore/GetRestoredTraces",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogAndTraceRestoreController.cs (LogAndTraceRestoreController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/LogAndTraceRestore/StartArchiveRestoreProcess",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogAndTraceRestoreController.cs (LogAndTraceRestoreController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/LogAndTraceRestore/StartColdRestoreProcess",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogAndTraceRestoreController.cs (LogAndTraceRestoreController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/LogAndTraceRestore/Status",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/LogAndTraceRestoreController.cs (LogAndTraceRestoreController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Mail/AssignTemplates",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Mail/CloneTemplate",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Mail/CopyTemplateToOrganizations",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "DELETE",
+    "template": "api/Mail/Delete",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "DELETE",
+    "template": "api/Mail/DeleteTemplate",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Mail/DeleteTemplateAcrossOrganizations",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Mail/Duplicate",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Mail/Get",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Mail/GetConfigurationUsage",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailConfigurationUsageController.cs (MailConfigurationUsageController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Mail/GetMailBoxMail",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Mail/GetMailBoxMailAttachment",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Mail/GetMailBoxMailAttachmentFile",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Mail/GetMailBoxMails",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Mail/GetMailBoxMailSource",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Mail/Gets",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Mail/GetTemplate",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Mail/GetTemplateOrganizationCopies",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Mail/GetTemplates",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Mail/Save",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Mail/SaveTemplate",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MailController.cs (MailController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Migration/DataCleanup",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MigrationController.cs (MigrationController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Migration/GetMigrationStatus",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MigrationController.cs (MigrationController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Migration/Migrate",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MigrationController.cs (MigrationController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Migration/Verify",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/MigrationController.cs (MigrationController)"
+  },
+  {
+    "area": "os",
+    "method": "DELETE",
+    "template": "api/Notification/Delete",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/NotificationController.cs (NotificationController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Notification/Get",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/NotificationController.cs (NotificationController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Notification/Gets",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/NotificationController.cs (NotificationController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Notification/Save",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/NotificationController.cs (NotificationController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/People/ConfirmInvitation",
+    "anonymous": true,
+    "source": "blocks-os/server/Api/Controllers/PeopleController.cs (PeopleController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/People/GetMyAccess",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PeopleController.cs (PeopleController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/People/Gets",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PeopleController.cs (PeopleController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/People/Invite",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PeopleController.cs (PeopleController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/People/RemoveAccess",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PeopleController.cs (PeopleController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/People/ResendInvitation",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PeopleController.cs (PeopleController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/People/SaveAccessPolicy",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PeopleController.cs (PeopleController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/People/TransferOwnerShip",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PeopleController.cs (PeopleController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformDataAccess/BulkFieldDefault",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PlatformDataAccessController.cs (PlatformDataAccessController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformDataAccess/BulkValidation",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PlatformDataAccessController.cs (PlatformDataAccessController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformDataAccess/Configure",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PlatformDataAccessController.cs (PlatformDataAccessController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformDataAccess/Create",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PlatformDataAccessController.cs (PlatformDataAccessController)"
+  },
+  {
+    "area": "os",
+    "method": "DELETE",
+    "template": "api/PlatformDataAccess/Delete",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PlatformDataAccessController.cs (PlatformDataAccessController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformDataAccess/FieldDefault",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PlatformDataAccessController.cs (PlatformDataAccessController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/PlatformDataAccess/Policies",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PlatformDataAccessController.cs (PlatformDataAccessController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformDataAccess/SaveValidation",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PlatformDataAccessController.cs (PlatformDataAccessController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/PlatformDataAccess/Schemas",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PlatformDataAccessController.cs (PlatformDataAccessController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformDataAccess/Update",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PlatformDataAccessController.cs (PlatformDataAccessController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/PlatformDataAccess/Validation",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PlatformDataAccessController.cs (PlatformDataAccessController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Project/AddAsset",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Project/Create",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Project/DeleteAsset",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Project/DeleteThirdPartyJwtProvider",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Project/Disable",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Project/Get",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Project/GetAsset",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Project/GetProjectStatus",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Project/Gets",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Project/GetThirdPartyJWTClaims",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Project/GetThirdPartyJwtProviders",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Project/GetTokenValidationParameters",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Project/Restore",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Project/SaveThirdPartyJWTClaims",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Project/SaveThirdPartyJwtProvider",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Project/UpdateProject",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Project/UpdateProjectGroup",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Project/UpdateTenantGroup",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Project/UpdateThirdPartyJwtEnabled",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Project/UpdateTokenValidationParameters",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ProjectController.cs (ProjectController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/PushSettings/Get",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PushSettingsController.cs (PushSettingsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PushSettings/Save",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/PushSettingsController.cs (PushSettingsController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Release/AccessToken",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ReleaseController.cs (ReleaseController)"
+  },
+  {
+    "area": "os",
+    "method": "DELETE",
+    "template": "api/Release/DeleteAuthorization",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ReleaseController.cs (ReleaseController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Release/GetBranches",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ReleaseController.cs (ReleaseController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Release/GetRepos",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ReleaseController.cs (ReleaseController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Release/GetReposList",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ReleaseController.cs (ReleaseController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Release/GetUser",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ReleaseController.cs (ReleaseController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Release/GithubBranchExists",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ReleaseController.cs (ReleaseController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Release/IsAuthorized",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ReleaseController.cs (ReleaseController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Release/RemoveAuthorization",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ReleaseController.cs (ReleaseController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Release/UpdateRepoDomain",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ReleaseController.cs (ReleaseController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Secrets/access",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Secrets/audit",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "DELETE",
+    "template": "api/Secrets/delete",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Secrets/dependents",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Secrets/get",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Secrets/gets",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Secrets/lock",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "DELETE",
+    "template": "api/Secrets/purge",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Secrets/restore",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Secrets/rotate",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Secrets/set",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Secrets/set-many",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Secrets/tags",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Secrets/unlock",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Secrets/update",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Secrets/value",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Secrets/values",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/SecretsController.cs (SecretsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Service/GetAll",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ServiceController.cs (ServiceController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Service/Register",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/ServiceController.cs (ServiceController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Storage/Delete",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/StorageController.cs (StorageController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Storage/Get",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/StorageController.cs (StorageController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Storage/Gets",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/StorageController.cs (StorageController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Storage/Save",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/StorageController.cs (StorageController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Trace/GetBlocksServices",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/TraceController.cs (TraceController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Trace/GetOperationalAnalytics",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/TraceController.cs (TraceController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Trace/GetServiceAnalytics",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/TraceController.cs (TraceController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Trace/GetTrace",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/TraceController.cs (TraceController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Trace/GetTraces",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/TraceController.cs (TraceController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/UserPreference/Get",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/UserPreferenceController.cs (UserPreferenceController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/UserPreference/Save",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/UserPreferenceController.cs (UserPreferenceController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Version",
+    "anonymous": true,
+    "source": "blocks-os/server/Api/Controllers/VersionController.cs (VersionController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Webhooks/Delete",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/WebhooksController.cs (WebhooksController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Webhooks/Deliveries",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/WebhookHistoryController.cs (WebhookHistoryController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Webhooks/Get",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/WebhooksController.cs (WebhooksController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Webhooks/Gets",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/WebhooksController.cs (WebhooksController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Webhooks/Resend",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/WebhookHistoryController.cs (WebhookHistoryController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Webhooks/Save",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/WebhooksController.cs (WebhooksController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Webhooks/Test",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/WebhookTestController.cs (WebhookTestController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "health/live",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-os/server/Api/Program.cs"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "health/ready",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-os/server/Api/Program.cs"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "ping",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-os/server/Api/Program.cs"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "swagger",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-os/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "swagger/index.html",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-os/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "swagger/v1/swagger.json",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-os/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  }
+]

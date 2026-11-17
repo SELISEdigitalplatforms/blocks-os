@@ -1,0 +1,153 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { normalizeArchiveErrors } from "../constants/archive-error-messages";
+import {
+  IGetPermissionByIdPayload,
+  IGetPermissionsSeverityRequestPayload,
+  IGetResourceGroupPayload,
+  IPermissionFilter,
+} from "@blocks-idp/iam/models/permission";
+import { iamService } from "@blocks-idp/iam/services/iam.service";
+import { useGrantScope } from "@blocks-idp/iam/hooks/use-grant-scope";
+import { tStatic } from "@seliseblocks/genesis-os";
+
+export const useGetPermissions = (
+  options: IPermissionFilter,
+  { enabled = true }: { enabled?: boolean } = {},
+) => {
+  return useQuery({
+    queryKey: ["permissions", options],
+    queryFn: () =>
+      iamService.permission.getPermissions({
+        page: options.page,
+        pageSize: options.pageSize,
+        projectKey: options.projectKey,
+        organizationId: options.organizationId,
+        roles: options.roles,
+        ...(options.sort && {
+          sort: { property: options.sort.property, isDescending: options.sort.isDescending },
+        }),
+        filter: {
+          search: options.search || "",
+          isBuiltIn: options.isBuiltIn,
+          resourceGroup: options.resourceGroup || "",
+          ...(options.type && { type: options.type }),
+          ...(options.permissionSeverity && {
+            permissionSeverity: Number(options.permissionSeverity),
+          }),
+          ...(options.tags && { tags: options.tags }),
+          ...(options.resources && { resources: options.resources }),
+          ...(options.isArchived !== undefined && { isArchived: options.isArchived }),
+        },
+      }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+};
+
+const NO_PERMISSIONS = { data: [], errors: null, totalCount: 0 };
+
+/**
+ * The permissions the caller may give directly (to a user, a client credential or SSO defaults).
+ * Same query as `useGetPermissions`. The system user and a top user may give any; a descendant
+ * none -- it gives power through roles below it.
+ */
+export const useGetGrantablePermissions = (
+  options: IPermissionFilter,
+  { enabled = true }: { enabled?: boolean } = {},
+) => {
+  const { isLoading: isScopeLoading, isDescendant } = useGrantScope();
+  const query = useGetPermissions(options, {
+    enabled: enabled && !isScopeLoading && !isDescendant,
+  });
+
+  if (isDescendant) {
+    return { ...query, data: NO_PERMISSIONS, isLoading: false };
+  }
+  return { ...query, isLoading: query.isLoading || (enabled && isScopeLoading) };
+};
+
+export const useGetPermissionById = (options: IGetPermissionByIdPayload) => {
+  return useQuery({
+    queryKey: ["permission", options],
+    queryFn: () => iamService.permission.getPermissionById(options),
+  });
+};
+
+export const useAddPermission = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: ["permission", "add"],
+    mutationFn: iamService.permission.addPermission,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["permissions"] });
+    },
+  });
+};
+
+/**
+ * Archives a permission. Same reasoning as useDeleteRole for why the resolved-failure guard lives
+ * in mutationFn rather than in the component.
+ */
+export const useDeletePermission = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: ["permission", "delete"],
+    mutationFn: async ({
+      id,
+      confirmRevokeFromUsers = false,
+    }: {
+      id: string;
+      confirmRevokeFromUsers?: boolean;
+    }) => {
+      const response = await iamService.permission.deletePermission(id, confirmRevokeFromUsers);
+      if (response?.isSuccess === false) {
+        throw Object.assign(new Error(tStatic("os.idp.iam", "USE_PERMISSION.ARCHIVE_FAILED")), {
+          errors: normalizeArchiveErrors(response) ?? {
+            general: tStatic("os.idp.iam", "USE_PERMISSION.ARCHIVE_FAILED"),
+          },
+        });
+      }
+      return response;
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["permissions"] });
+      queryClient.invalidateQueries({ queryKey: ["permission-archive-impact", variables.id] });
+    },
+  });
+};
+
+export const useUpdatePermission = (option: IGetPermissionByIdPayload) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: ["permission", "update"],
+    mutationFn: iamService.permission.updatePermission,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["permission", option] });
+      queryClient.invalidateQueries({ queryKey: ["permissions"] });
+    },
+  });
+};
+
+export const useGetResourceGroup = (options: IGetResourceGroupPayload) => {
+  return useQuery({
+    queryKey: ["permissions-resource-group", options],
+    queryFn: () => iamService.permission.getResourceGroup(options),
+  });
+};
+
+export const useGetPermissionsGroupBySeverity = (
+  options: IGetPermissionsSeverityRequestPayload,
+) => {
+  return useQuery({
+    queryKey: ["permissions-group-by-severity", options],
+    queryFn: () => iamService.permission.getPermissionsSeverity(),
+    enabled: !!options.projectKey,
+  });
+};
+
+// DEADCODE 2026-07-29: hook with no callers in client, e2e or tests; commented pending review
+// export const usePermissionSeverityOptions = (options: IGetPermissionsSeverityRequestPayload) => {
+//   const { data, isLoading } = useGetPermissionsGroupBySeverity(options);
+//   const severityOptions = useMemo(() => getSeverityOptionsFromResponse(data), [data]);
+//   return { severityOptions, isLoading };
+// };

@@ -1,0 +1,5 @@
+{
+  "ChatGptTemperature": ["data", "localization"],
+  "AiCompletionUrl": ["data", "localization"],
+  "DownloadFilesControllerUrl": ["data", "logic"]
+}

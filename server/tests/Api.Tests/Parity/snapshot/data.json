@@ -1,0 +1,744 @@
+[
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/data-access/policy/create",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataAccessController.cs (DataAccessController)"
+  },
+  {
+    "area": "data",
+    "method": "DELETE",
+    "template": "api/data-access/policy/delete",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataAccessController.cs (DataAccessController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/data-access/policy/get",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataAccessController.cs (DataAccessController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/data-access/policy/update",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataAccessController.cs (DataAccessController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/data-access/security/change",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataAccessController.cs (DataAccessController)"
+  },
+  {
+    "area": "data",
+    "method": "DELETE",
+    "template": "api/data-validations",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataValidationController.cs (DataValidationController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/data-validations",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataValidationController.cs (DataValidationController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/data-validations",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataValidationController.cs (DataValidationController)"
+  },
+  {
+    "area": "data",
+    "method": "PUT",
+    "template": "api/data-validations",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataValidationController.cs (DataValidationController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/data-validations/by-schema-and-field",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataValidationController.cs (DataValidationController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/data-validations/by-schema-id",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataValidationController.cs (DataValidationController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/data-validations/get-by-id",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataValidationController.cs (DataValidationController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/directory/create-directory",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/DirectoryController.cs (DirectoryController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/directory/create-root-directory",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/DirectoryController.cs (DirectoryController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/directory/delete-directory",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/DirectoryController.cs (DirectoryController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/directory/get-directory",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/DirectoryController.cs (DirectoryController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/directory/move-directory",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/DirectoryController.cs (DirectoryController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/directory/update-directory",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/DirectoryController.cs (DirectoryController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/complete-upload",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/copy-file",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/CopyFile",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/create-file-version",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/CreateFileVersion",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/delete-file",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/DeleteFile",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/files/download-file",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/files/DownloadFile",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/files/get-file",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/files/get-file-versions",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/get-files",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/get-files-info",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/get-pre-signed-url-for-upload",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/files/GetFile",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/GetFiles",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/GetFilesInfo",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/files/GetFileVersions",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/GetPreSignedUrlForUpload",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/move-file",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/MoveFile",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/rename-file",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/RenameFile",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/update-file-additional-info",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/UpdateFileAdditionalInfo",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/upload-file-to-local-storage",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/files/UploadFileToLocalStorage",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/gateway",
+    "anonymous": true,
+    "source": "blocks-data/server/Api/Program.cs: app.MapDataGatewayGraphQL(\u0022/api/gateway\u0022) (DataGateway.GraphQL, HotChocolate MapGraphQL, so GET and POST)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/gateway",
+    "anonymous": true,
+    "source": "blocks-data/server/Api/Program.cs: app.MapDataGatewayGraphQL(\u0022/api/gateway\u0022) (DataGateway.GraphQL, HotChocolate MapGraphQL, so GET and POST)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/gateway-options",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/GatewayOptionsController.cs (GatewayOptionsController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/gateway/{entity:schemaName}",
+    "anonymous": true,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataGatewayController.cs (DataGatewayController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/gateway/{entity:schemaName}",
+    "anonymous": true,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataGatewayController.cs (DataGatewayController)"
+  },
+  {
+    "area": "data",
+    "method": "DELETE",
+    "template": "api/gateway/{entity:schemaName}/{itemId}",
+    "anonymous": true,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataGatewayController.cs (DataGatewayController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/gateway/{entity:schemaName}/{itemId}",
+    "anonymous": true,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataGatewayController.cs (DataGatewayController)"
+  },
+  {
+    "area": "data",
+    "method": "PATCH",
+    "template": "api/gateway/{entity:schemaName}/{itemId}",
+    "anonymous": true,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataGatewayController.cs (DataGatewayController)"
+  },
+  {
+    "area": "data",
+    "method": "PUT",
+    "template": "api/gateway/{entity:schemaName}/{itemId}",
+    "anonymous": true,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataGatewayController.cs (DataGatewayController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/gateway/{entity:schemaName}:{verb}",
+    "anonymous": true,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/DataGatewayController.cs (DataGatewayController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/graph-log/analytics",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/GraphLogController.cs (GraphLogController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/graph-log/history",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/GraphLogController.cs (GraphLogController)"
+  },
+  {
+    "area": "data",
+    "method": "DELETE",
+    "template": "api/mock-data",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/MockDataController.cs (MockDataController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/mock-data",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/MockDataController.cs (MockDataController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/mock-data/delete",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/MockDataController.cs (MockDataController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/objects/delete-from-trash",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/objects/download-zip",
+    "anonymous": true,
+    "source": "blocks-data/server/Api/Controllers/Storage/ZipDownloadController.cs (ZipDownloadController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/objects/download-zip/prepare",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ZipDownloadController.cs (ZipDownloadController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/objects/get-access-policies",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/objects/get-objects",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/objects/get-shared-objects",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/objects/get-trash",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/objects/grant-access",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/objects/resolve-access",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/objects/restore-from-trash",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/objects/revoke-access-policy",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/objects/search-objects",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/objects/share-object",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/objects/share-objects",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/objects/toggle-inheritance",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/objects/update-access-policy",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/Storage/ObjectController.cs (ObjectController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/regex/generate-regex",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/RegexAssistantController.cs (RegexAssistantController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/regex/generateregex",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/RegexAssistantController.cs (RegexAssistantController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/schema-configurations/history",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaConfigurationController.cs (SchemaConfigurationController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/schema-configurations/reload",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaConfigurationController.cs (SchemaConfigurationController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/schema-configurations/rollback",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaConfigurationController.cs (SchemaConfigurationController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/schema-exchange/export",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaExchangeController.cs (SchemaExchangeController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/schema-exchange/import",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaExchangeController.cs (SchemaExchangeController)"
+  },
+  {
+    "area": "data",
+    "method": "DELETE",
+    "template": "api/schemas",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaController.cs (SchemaController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/schemas",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaController.cs (SchemaController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/schemas/aggregation",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaController.cs (SchemaController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/schemas/define",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaController.cs (SchemaController)"
+  },
+  {
+    "area": "data",
+    "method": "PUT",
+    "template": "api/schemas/define",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaController.cs (SchemaController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/schemas/field-default",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaFieldDefaultController.cs (SchemaFieldDefaultController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/schemas/fields",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaController.cs (SchemaController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/schemas/get-by-id",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaController.cs (SchemaController)"
+  },
+  {
+    "area": "data",
+    "method": "DELETE",
+    "template": "api/schemas/indexes",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaIndexController.cs (SchemaIndexController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/schemas/indexes",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaIndexController.cs (SchemaIndexController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/schemas/indexes",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaIndexController.cs (SchemaIndexController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/schemas/info",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaController.cs (SchemaController)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/schemas/info",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaController.cs (SchemaController)"
+  },
+  {
+    "area": "data",
+    "method": "PUT",
+    "template": "api/schemas/info",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaController.cs (SchemaController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/schemas/info-by-name",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaController.cs (SchemaController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/schemas/reference-targets",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaController.cs (SchemaController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/schemas/unadapted-change-logs",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaController.cs (SchemaController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "health/live",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-data/server/Api/Program.cs"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "health/ready",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-data/server/Api/Program.cs"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "ping",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-data/server/Api/Program.cs"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "swagger",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-data/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "swagger/index.html",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-data/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "swagger/v1/swagger.json",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-data/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  }
+]

@@ -1,0 +1,27 @@
+import { GuideContent } from "./node-guide-content";
+import { useT } from "@seliseblocks/genesis-os";
+
+export const NodeGuideActionHttpRequestV1 = () => {
+  const { t } = useT("logic.workflow.nodes.guides");
+  return (
+    <GuideContent
+      title={t("NODE_GUIDE_ACTION_HTTP_REQUEST_V1.HTTP_REQUEST_ACTION")}
+      description={t("NODE_GUIDE_ACTION_HTTP_REQUEST_V1.USE_THIS_NODE_TO")}
+      steps={[
+        t("NODE_GUIDE_ACTION_HTTP_REQUEST_V1.CHOOSE_THE_REQUEST_METHOD"),
+        t("NODE_GUIDE_ACTION_HTTP_REQUEST_V1.TURN_ON_SEND_QUERY"),
+        t("NODE_GUIDE_ACTION_HTTP_REQUEST_V1.TURN_ON_SEND_HEADERS"),
+        t("NODE_GUIDE_ACTION_HTTP_REQUEST_V1.OPTIONALLY_PICK_AUTHENTICATION_BLOCKS"),
+        t("NODE_GUIDE_ACTION_HTTP_REQUEST_V1.TURN_ON_SEND_BODY"),
+        t("NODE_GUIDE_ACTION_HTTP_REQUEST_V1.TEST_THE_REQUEST_AND"),
+      ]}
+      notes={[
+        t("NODE_GUIDE_ACTION_HTTP_REQUEST_V1.THE_NODE_SENDS_ONE"),
+        t("NODE_GUIDE_ACTION_HTTP_REQUEST_V1.THE_RESPONSE_BODY_MUST"),
+        t("NODE_GUIDE_ACTION_HTTP_REQUEST_V1.BODY_EDITING_IS_ONLY"),
+        t("NODE_GUIDE_ACTION_HTTP_REQUEST_V1.IN_THE_JSON_BODY"),
+        t("NODE_GUIDE_ACTION_HTTP_REQUEST_V1.HEADERS_AND_QUERY_PARAMETERS"),
+      ]}
+    />
+  );
+};

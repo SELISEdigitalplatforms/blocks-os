@@ -1,0 +1,119 @@
+
+import { Button } from "@/components/ui-kits/button/button";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormMessage,
+} from "@/components/ui-kits/form/form";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui-kits/input-otp/input-otp";
+import { showErrorToast } from "@/hooks/use-toast";
+import { isErrorWithErrors } from "@/lib/error";
+import { useAuthStore } from "@/store/use-auth-store";
+import { useVerifyMfa } from "@blocks-idp/authentication/hooks/use-auth";
+import { useResendOtp } from "@blocks-idp/mfa/hooks/use-resend-otp";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useNavigate } from "react-router";
+import { parseAsInteger, parseAsString, useQueryStates } from "nuqs";
+
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { useT } from "@seliseblocks/genesis-os/i18n";
+
+const CustomInputOTPSlot = ({ index }: { index: number }) => {
+  return (
+    <InputOTPSlot
+      index={index}
+      className="h-12 w-[46px] rounded-sm border px-4 py-3.5 first:rounded-l-sm first:border-l last:rounded-r-sm"
+    />
+  );
+};
+const getFormSchema = (type: number) =>
+  z.object({
+    code: z.string().min(type === 2 ? 5 : 6),
+  });
+export const MfaCheckFrom = () => {
+  const { t } = useT("data.idp.authentication");
+  const navigate = useNavigate();
+  const [{ mfa_id: mfaId, mfa_type: mfaType }] = useQueryStates({
+    mfa_id: parseAsString.withDefault(""),
+    mfa_type: parseAsInteger.withDefault(0),
+  });
+  const { isPending } = useVerifyMfa();
+  const { setAuthenticated } = useAuthStore();
+  const { remainingTime, resend } = useResendOtp({ mfaId });
+
+  const form = useForm<{ code: string }>({
+    resolver: zodResolver(getFormSchema(mfaType)),
+    defaultValues: {
+      code: "",
+    },
+  });
+
+  const submitHandler = async (_values: { code: string }) => {
+    try {
+      setAuthenticated();
+      navigate("/console");
+    } catch (error) {
+      if (isErrorWithErrors(error)) {
+        showErrorToast({ errors: error.errors.error_description || t("MFA_CHECK_FORM.SOMETHING_WENT_WRONG") });
+      } else {
+        showErrorToast({ errors: t("MFA_CHECK_FORM.SOMETHING_WENT_WRONG") });
+      }
+    }
+  };
+
+  const { isValid } = form.formState;
+
+  return (
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(submitHandler)}>
+        <FormField
+          control={form.control}
+          name="code"
+          render={({ field }) => (
+            <FormItem>
+              <FormControl>
+                <InputOTP maxLength={mfaType === 1 ? 6 : 5} {...field}>
+                  <InputOTPGroup className="w-full justify-between gap-6">
+                    <CustomInputOTPSlot index={0} />
+                    <CustomInputOTPSlot index={1} />
+                    <CustomInputOTPSlot index={2} />
+                    <CustomInputOTPSlot index={3} />
+                    <CustomInputOTPSlot index={4} />
+                    {mfaType === 1 && <CustomInputOTPSlot index={5} />}
+                  </InputOTPGroup>
+                </InputOTP>
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        {mfaType === 2 && (
+          <div className="mt-4 text-right">
+            <Button
+              type="button"
+              variant="link"
+              className="p-0 text-sm font-medium no-underline!"
+              onClick={resend}
+              disabled={!!remainingTime}
+            >
+              {remainingTime > 0
+                ? t("MFA_CHECK_FORM.RESEND_OTP_IN", {
+                    time: `${Math.floor(remainingTime / 60)}:${String(remainingTime % 60).padStart(2, "0")}`,
+                  })
+                : t("MFA_CHECK_FORM.RESEND_OTP")}
+            </Button>
+          </div>
+        )}
+
+        <div className="mt-4">
+          <Button className="w-full" disabled={!isValid || isPending}>
+            {t("MFA_CHECK_FORM.VERIFY")}
+          </Button>
+        </div>
+      </form>
+    </Form>
+  );
+};

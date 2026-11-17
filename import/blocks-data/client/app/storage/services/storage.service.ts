@@ -1,0 +1,61 @@
+import { http } from "@/lib/http-client";
+import { StorageConfiguration } from "./storage-configuration.service";
+import { StorageFile } from "./storage-file.service";
+import { STORAGE_FILE_ENDPOINTS } from "../constants/endpoint.constant";
+import {
+  IPublicCertificatePayload,
+  IUploadFileToLocalStorage,
+  IUploadImagePayload,
+} from "../models/storage.model";
+
+export class StorageService {
+  constructor(
+    public configuration: StorageConfiguration,
+    public file: StorageFile,
+  ) { }
+
+  uploadFile(payload: IUploadImagePayload): Promise<unknown> {
+    // Provider-required headers (e.g. Azure's blob-type header) now come from the pre-signed-URL
+    // response instead of being hard-coded here, so this call works unchanged for any provider.
+    return http.put(
+      payload.url,
+      payload.file,
+      {
+        "Content-Type": payload.file.type,
+        ...payload.headers,
+      },
+      { skipBlocksKey: true, absoluteUrl: true, withCredentials: false },
+    );
+  }
+
+  uploadFileToLocalStorage(payload: IUploadFileToLocalStorage): Promise<unknown> {
+    const formData = (Object.keys(payload) as (keyof IUploadFileToLocalStorage)[]).reduce(
+      (acc, key) => {
+        const value = payload[key];
+        acc.append(key, value instanceof Blob ? value : value.toString());
+        return acc;
+      },
+      new FormData(),
+    );
+    return http.post(STORAGE_FILE_ENDPOINTS.UPLOAD_TO_LOCAL_STORAGE, formData);
+  }
+
+  uploadPublicCertificateFile(
+    payload: IPublicCertificatePayload,
+  ): Promise<{ downloadUrl: string }> {
+    const formData = new FormData();
+
+    formData.append(
+      "Certificate",
+      payload.file,
+      (payload.file as File)?.name ?? "public-certificate.pfx",
+    );
+    return http.post(
+      `${STORAGE_FILE_ENDPOINTS.UPLOAD_PUBLIC_CERTIFICATE}?TenantId=${payload.TenantId}&IsThirdParty=true`,
+      formData,
+      { Accept: "*/*" },
+    );
+  }
+}
+
+export const storageService = new StorageService(new StorageConfiguration(), new StorageFile());
