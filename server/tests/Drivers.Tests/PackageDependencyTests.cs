@@ -66,16 +66,28 @@ public class PackageDependencyTests
         var root = ServerRoot();
         var output = Path.Combine(Path.GetTempPath(), "blocks-pack-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(output);
-        var start = new ProcessStartInfo("dotnet", $"pack \"{Path.Combine(root, project)}\" -c Release -o \"{output}\" --nologo")
+        // No build servers or reused MSBuild nodes: they would outlive the pack and keep the output pipes open.
+        var start = new ProcessStartInfo("dotnet",
+            $"pack \"{Path.Combine(root, project)}\" -c Release -o \"{output}\" --nologo -nodeReuse:false -p:UseSharedCompilation=false")
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+        start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        start.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
         using var process = Process.Start(start)!;
-        var stderr = process.StandardError.ReadToEndAsync();
-        var text = process.StandardOutput.ReadToEnd() + stderr.Result;
-        process.WaitForExit();
-        process.ExitCode.Should().Be(0, text);
+        var text = new System.Text.StringBuilder();
+        process.OutputDataReceived += (_, e) => { lock (text) text.AppendLine(e.Data); };
+        process.ErrorDataReceived += (_, e) => { lock (text) text.AppendLine(e.Data); };
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        if (!process.WaitForExit(TimeSpan.FromMinutes(8)))
+        {
+            process.Kill(entireProcessTree: true);
+            throw new TimeoutException("dotnet pack did not finish for " + package);
+        }
+        process.WaitForExit(); // flush the async readers
+        process.ExitCode.Should().Be(0, text.ToString());
         return Directory.GetFiles(output, package + ".*.nupkg").Single(f => !f.EndsWith(".symbols.nupkg", StringComparison.Ordinal));
     }
 
