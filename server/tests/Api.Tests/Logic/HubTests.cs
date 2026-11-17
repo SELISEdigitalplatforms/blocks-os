@@ -26,12 +26,12 @@ public sealed class HubTests(ApiFactory api)
     /// Connects as <c>@seliseblocks/genesis-os</c> does: WebSockets only, no negotiation, the blocks key in the query
     /// (<c>?x-blocks-key=</c>), and the IAM token in the host cookie, which a same-origin browser upgrade carries.
     /// </summary>
-    private async Task<WebSocket> ConnectAsync(string host, string path, string? token, string? blocksKey = "")
+    private async Task<WebSocket> ConnectAsync(string host, string path, string? token, string? blocksKey = "", string? origin = null)
     {
         var client = api.Server.CreateWebSocketClient();
         client.ConfigureRequest = request =>
         {
-            request.Headers.Origin = "https://" + host; // the console is served over https; Genesis checks the Origin against the tenant's https domain
+            request.Headers.Origin = origin ?? "https://" + host; // the console is served over https; Genesis checks the Origin against the tenant's https domain
             if (token is not null) request.Headers.Cookie = $"{host}={token}";
         };
         var key = blocksKey == "" ? api.TenantId : blocksKey;
@@ -75,12 +75,21 @@ public sealed class HubTests(ApiFactory api)
             .Which.Message.Should().MatchRegex("status code: 4\\d\\d", "the upgrade is refused before the hub runs");
     }
 
-    [Fact]
-    public async Task A_blocks_key_of_no_tenant_is_refused_by_tenant_validation()
+    /// <summary>
+    /// What tenant validation adds for a WebSocket is the Origin check: a valid blocks key and a valid cookie from a
+    /// foreign Origin must be refused (cross-site WebSocket hijacking). The upper-case path checks that the prefix
+    /// match for the rewritten old path does not depend on the path's case.
+    /// </summary>
+    [Theory]
+    [InlineData(LogicArea.NotificationHubPath)]
+    [InlineData("/api/NotificationHub")]
+    [InlineData("/api/NOTIFICATIONHUB")]
+    public async Task A_valid_key_and_cookie_from_a_foreign_Origin_is_refused(string path)
     {
-        var connect = () => ConnectAsync(ApiFactory.TenantHost, LogicArea.NotificationHubPath, api.IssueJwt(), blocksKey: "no-such-tenant");
+        var connect = () => ConnectAsync(ApiFactory.TenantHost, path, api.IssueJwt(), origin: "https://evil.test");
 
-        await connect.Should().ThrowAsync<InvalidOperationException>();
+        (await connect.Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should().MatchRegex("status code: 4\\d\\d", "the upgrade is refused before the hub runs");
     }
 
     [Fact]
