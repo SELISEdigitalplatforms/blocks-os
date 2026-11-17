@@ -24,7 +24,7 @@ public class HostSecretTests
         keyValueStores.InsertOne(new BsonDocument
         {
             { "Key", ServiceSecretDocument.Key },
-            { "Value", new BsonDocument { { "Marker", "service" }, { "Areas", new BsonDocument { { "Os", new BsonDocument { { "OsOnly", "os-value" } } } } } } },
+            { "Value", new BsonDocument { { "Marker", "service" }, { "Areas", new BsonDocument { { "Os", new BsonDocument { { "OsOnly", "os-value" } } }, { "Data", new BsonDocument { { "DataOnly", "data-value" } } } } } } },
         });
 
         foreach (var name in OldDocuments)
@@ -43,6 +43,7 @@ public class HostSecretTests
         "Os.Worker" => WorkerHostFactory.BuildFor<Os.Worker.Program>(SeedAllDocuments),
         "Lmt.ManagedService.Worker" => WorkerHostFactory.BuildFor<Lmt.ManagedService.Worker.Program>(SeedAllDocuments),
         "Lmt.ArchiveRestore.Worker" => WorkerHostFactory.BuildFor<Lmt.ArchiveRestore.Worker.Program>(SeedAllDocuments),
+        "Data.Worker" => WorkerHostFactory.BuildFor<Data.Worker.Program>(SeedAllDocuments),
         _ => throw new ArgumentOutOfRangeException(nameof(host), host, "Add the host's Program here."),
     };
 
@@ -51,13 +52,23 @@ public class HostSecretTests
     [InlineData("Os.Worker")]
     [InlineData("Lmt.ManagedService.Worker")]
     [InlineData("Lmt.ArchiveRestore.Worker")]
+    [InlineData("Data.Worker")]
     public void Loads_only_service_document(string host)
     {
         using var built = Build(host);
         var configuration = built.Configuration;
 
         configuration["Marker"].Should().Be("service");
-        configuration["OsOnly"].Should().Be("os-value", "a worker lifts its own area's values to the top level");
+        if (host == "Data.Worker")
+        {
+            configuration["DataOnly"].Should().Be("data-value", "a worker lifts its own area's values to the top level");
+            configuration["OsOnly"].Should().BeNull("another area's values stay under Areas:Os");
+        }
+        else
+        {
+            configuration["OsOnly"].Should().Be("os-value", "a worker lifts its own area's values to the top level");
+        }
+
         foreach (var name in OldDocuments)
         {
             configuration["Old:" + name].Should().BeNull($"{host} must not read {name}");

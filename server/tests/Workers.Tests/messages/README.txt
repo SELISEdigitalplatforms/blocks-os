@@ -9,3 +9,8 @@ Genesis version: the old os service used SeliseBlocks.Genesis.OS 4.6.3; the mess
 *.legacy.json: bodies from before optional properties existed (CreateUserByEmailPostEvent without Success,
 FailureReason, KeyExpiresAtUtc; EmailTemplateCopyCommand without Existing). *.withsnapshot.json: the
 BuiltInNotificationConfigurationChangedEvent with a populated Snapshot.
+
+blocks-data-worker (Task 13): SchemaExportEvent, SchemaImportEvent, CreateDefaultDirectoryEvent (DataMessageCompatTests),
+written by hand from the type definitions at the cut-off (blocks-data cc09fab2; Stage A moved the types without
+changing their members), every public property present. SchemaExportEvent.minimal.json: only the two required
+properties; the rest take their defaults.
