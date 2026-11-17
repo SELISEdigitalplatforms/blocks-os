@@ -9,6 +9,7 @@ using DataGateway.DomainService.Entities;
 using DataGateway.DomainService.GraphQL;
 using DataGateway.DomainService.Middlewares;
 using DataGateway.DomainService.Services;
+using DataGateway.DomainService.Services.RegexAssistant;
 using DataGateway.Rest;
 using Microsoft.AspNetCore.Routing;
 using Storage.DomainService.Utilities;
@@ -45,10 +46,27 @@ public static class DataArea
             options.ConstraintMap[SchemaNameRouteConstraint.Name] = typeof(SchemaNameRouteConstraint));
 
         services.AddDataGatewayDomainServices();
+        UseDataViewForRegexAssistant(services, dataConfiguration);
         services.AddDataGatewayGraphQL();
         services.AddDataGatewayRest(dataConfiguration);
         services.AddStorageDomainServices();
         return services;
+    }
+
+    /// <summary>
+    /// The regex assistant reads <c>AiCompletionUrl</c> and <c>ChatGptTemperature</c>, which may be kept per area
+    /// (<c>tools/SecretsMerge/per-area-readers.json</c>): its typed client is registered again so it is built with data's
+    /// view (<c>Areas:Data:*</c> over the top-level keys), as localization's assistant gets localization's (design §7.6).
+    /// </summary>
+    internal static void UseDataViewForRegexAssistant(IServiceCollection services, IConfiguration dataConfiguration)
+    {
+        foreach (var descriptor in services.Where(d => d.ServiceType == typeof(IRegexAssistantService)).ToList())
+        {
+            services.Remove(descriptor);
+        }
+
+        services.AddHttpClient<IRegexAssistantService, RegexAssistantService>((httpClient, provider) =>
+            ActivatorUtilities.CreateInstance<RegexAssistantService>(provider, httpClient, dataConfiguration));
     }
 
     internal static void ApplyChatGptValues(ICloudBuildSecret secret, IConfiguration configuration)
