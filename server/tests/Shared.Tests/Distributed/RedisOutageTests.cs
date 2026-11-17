@@ -24,6 +24,9 @@ public sealed class RedisOutageTests(OutageRedisFixture redis) : IClassFixture<O
 {
     private static readonly TimeSpan Ttl = LeaderLeaseTests.Ttl;
 
+    /// <summary>Ttl for the plain lock tests: their bound is "gives up within the ttl", not a renewal.</summary>
+    private static readonly TimeSpan LockTtl = TimeSpan.FromSeconds(2);
+
     [Fact]
     public async Task TryAcquire_returns_null_without_throwing_when_nothing_listens()
     {
@@ -51,9 +54,9 @@ public sealed class RedisOutageTests(OutageRedisFixture redis) : IClassFixture<O
     {
         await using var node = await RedisNode.ConnectToClosedPortAsync(LeaderLeaseTests.Options());
         var work = new LeaderWork();
-        using var cts = new CancellationTokenSource(Ttl * 2);
+        using var cts = new CancellationTokenSource(Ttl); // three attempts
 
-        await node.Lease.RunWhileLeaderAsync(Wait.Key(), work.RunAsync, cts.Token).WaitAsync(Ttl * 4);
+        await node.Lease.RunWhileLeaderAsync(Wait.Key(), work.RunAsync, cts.Token).WaitAsync(Ttl * 3);
 
         work.Starts.Should().Be(0);
     }
@@ -62,16 +65,16 @@ public sealed class RedisOutageTests(OutageRedisFixture redis) : IClassFixture<O
     public async Task TryAcquire_returns_null_within_ttl_when_redis_is_paused()
     {
         await using var node = await RedisNode.ConnectAsync(redis.Container.GetConnectionString());
-        (await node.Lock.TryAcquireAsync(Wait.Key(), Ttl, default)).Should().NotBeNull("Redis is up");
+        (await node.Lock.TryAcquireAsync(Wait.Key(), LockTtl, default)).Should().NotBeNull("Redis is up");
 
         await redis.Container.PauseAsync();
         try
         {
             var clock = Stopwatch.StartNew();
-            var handle = await node.Lock.TryAcquireAsync(Wait.Key(), Ttl, default);
+            var handle = await node.Lock.TryAcquireAsync(Wait.Key(), LockTtl, default);
 
             handle.Should().BeNull();
-            clock.Elapsed.Should().BeLessThan(Ttl + TimeSpan.FromSeconds(1));
+            clock.Elapsed.Should().BeLessThan(LockTtl + TimeSpan.FromSeconds(1));
         }
         finally
         {
@@ -83,7 +86,7 @@ public sealed class RedisOutageTests(OutageRedisFixture redis) : IClassFixture<O
     public async Task Extend_returns_false_and_the_handle_is_lost_when_redis_is_paused()
     {
         await using var node = await RedisNode.ConnectAsync(redis.Container.GetConnectionString());
-        var handle = await node.Lock.TryAcquireAsync(Wait.Key(), Ttl, default);
+        var handle = await node.Lock.TryAcquireAsync(Wait.Key(), LockTtl, default);
         handle.Should().NotBeNull();
 
         await redis.Container.PauseAsync();
@@ -91,8 +94,8 @@ public sealed class RedisOutageTests(OutageRedisFixture redis) : IClassFixture<O
         {
             var clock = Stopwatch.StartNew();
 
-            (await handle!.ExtendAsync(Ttl)).Should().BeFalse();
-            clock.Elapsed.Should().BeLessThan(Ttl + TimeSpan.FromSeconds(1));
+            (await handle!.ExtendAsync(LockTtl)).Should().BeFalse();
+            clock.Elapsed.Should().BeLessThan(LockTtl + TimeSpan.FromSeconds(1));
             handle.IsHeld.Should().BeFalse();
         }
         finally
@@ -119,8 +122,8 @@ public sealed class RedisOutageTests(OutageRedisFixture redis) : IClassFixture<O
             await work.Cancelled.Task.WaitAsync(Ttl * 2);
             clock.Elapsed.Should().BeLessThan(Ttl);
 
-            // While Redis is down the work is skipped, never run unlocked.
-            await Task.Delay(Ttl * 1.5);
+            // While Redis is down the work is skipped, never run unlocked (three retries).
+            await Task.Delay(Ttl);
             work.Started.Task.IsCompleted.Should().BeFalse();
             run.IsCompleted.Should().BeFalse();
         }
