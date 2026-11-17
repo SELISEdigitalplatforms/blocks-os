@@ -1,0 +1,19 @@
+M StorageDriver.StorageDriverService..ctor(Storage.DomainService.Services.IFileManagementService fileManagementService) -> ctor
+M StorageDriver.StorageDriverService.CompleteUploadAsync(DomainService.Storage.CompleteUploadRequest request) -> System.Threading.Tasks.Task<DomainService.Storage.CompleteUploadResponse>
+M StorageDriver.StorageDriverService.DeleteFileAsync(DomainService.Storage.DeleteFileRequest deleteFileRequest) -> System.Threading.Tasks.Task<Blocks.Genesis.BaseResponse>
+M StorageDriver.StorageDriverService.GetBlobClientAsync(System.String tenantId) -> System.Threading.Tasks.Task<Azure.Storage.Blobs.BlobClient>
+M StorageDriver.StorageDriverService.GetMultipleUrlsForDownloadFileAsync(DomainService.Storage.GetFilesRequest request) -> System.Threading.Tasks.Task<System.Collections.Generic.List<DomainService.Storage.FileResponse>>
+M StorageDriver.StorageDriverService.GetPerSignedUrlForUploadAsync(DomainService.Storage.GetPreSignedUrlForUploadRequest request) -> System.Threading.Tasks.Task<DomainService.Storage.GetPreSignedUrlForUploadResponse>
+M StorageDriver.StorageDriverService.GetUrlForDownloadFileAsync(DomainService.Storage.GetFileRequest request) -> System.Threading.Tasks.Task<DomainService.Storage.FileResponse>
+M StorageDriver.StorageDriverService.UploadFileToLocalStorageAsync(DomainService.Storage.LocalStorageUploadRequest request) -> System.Threading.Tasks.Task<DomainService.Storage.LocalStorageUploadResponse>
+M abstract StorageDriver.IStorageDriverService.CompleteUploadAsync(DomainService.Storage.CompleteUploadRequest request) -> System.Threading.Tasks.Task<DomainService.Storage.CompleteUploadResponse>
+M abstract StorageDriver.IStorageDriverService.DeleteFileAsync(DomainService.Storage.DeleteFileRequest deleteFileRequest) -> System.Threading.Tasks.Task<Blocks.Genesis.BaseResponse>
+M abstract StorageDriver.IStorageDriverService.GetBlobClientAsync(System.String tenantId) -> System.Threading.Tasks.Task<Azure.Storage.Blobs.BlobClient>
+M abstract StorageDriver.IStorageDriverService.GetMultipleUrlsForDownloadFileAsync(DomainService.Storage.GetFilesRequest request) -> System.Threading.Tasks.Task<System.Collections.Generic.List<DomainService.Storage.FileResponse>>
+M abstract StorageDriver.IStorageDriverService.GetPerSignedUrlForUploadAsync(DomainService.Storage.GetPreSignedUrlForUploadRequest request) -> System.Threading.Tasks.Task<DomainService.Storage.GetPreSignedUrlForUploadResponse>
+M abstract StorageDriver.IStorageDriverService.GetUrlForDownloadFileAsync(DomainService.Storage.GetFileRequest request) -> System.Threading.Tasks.Task<DomainService.Storage.FileResponse>
+M abstract StorageDriver.IStorageDriverService.UploadFileToLocalStorageAsync(DomainService.Storage.LocalStorageUploadRequest request) -> System.Threading.Tasks.Task<DomainService.Storage.LocalStorageUploadResponse>
+M static Blocks.Extension.DependencyInjection.StorageDriverServiceExtension.RegisterBlocksStorageServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services) -> System.Void
+T class StorageDriver.StorageDriverService <- StorageDriver.IStorageDriverService
+T interface StorageDriver.IStorageDriverService
+T static class Blocks.Extension.DependencyInjection.StorageDriverServiceExtension
