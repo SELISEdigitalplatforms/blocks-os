@@ -1,0 +1,482 @@
+#nullable enable
+Blocks.Secrets.FrontendRuntimeUrl
+Blocks.Secrets.GetSecretValuesApiRequest
+Blocks.Secrets.GetSecretValuesApiRequest.GetSecretValuesApiRequest() -> void
+Blocks.Secrets.GetSecretValuesApiRequest.SecretIds.get -> System.Collections.Generic.IReadOnlyCollection<string!>!
+Blocks.Secrets.GetSecretValuesApiRequest.SecretIds.set -> void
+Blocks.Secrets.ISecretAuditRepository
+Blocks.Secrets.ISecretAuditRepository.FindAsync(string! tenantId, Blocks.Secrets.SecretAuditFilter! filter, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(System.Collections.Generic.IReadOnlyList<Blocks.Secrets.SecretAuditLog!>! Items, long TotalCount)>!
+Blocks.Secrets.ISecretAuditRepository.InsertAsync(Blocks.Secrets.SecretAuditLog! log, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretAuditService
+Blocks.Secrets.ISecretAuditService.RecordAsync(Blocks.Secrets.SecretCallerContext! caller, string! action, Blocks.Secrets.Secret? secret = null, string! outcome = "Success", string? reason = null, int? affectedCount = null, string? secretId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretAuthorizationService
+Blocks.Secrets.ISecretAuthorizationService.CheckValueRead(Blocks.Secrets.SecretCallerContext! caller, Blocks.Secrets.Secret! secret) -> string?
+Blocks.Secrets.ISecretAuthorizationService.EnsureValueRead(Blocks.Secrets.SecretCallerContext! caller, Blocks.Secrets.Secret! secret) -> void
+Blocks.Secrets.ISecretAuthorizationService.ResolveContext() -> Blocks.Secrets.SecretCallerContext!
+Blocks.Secrets.ISecretRepository
+Blocks.Secrets.ISecretRepository.FindAsync(string! tenantId, Blocks.Secrets.SecretFilter! filter, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(System.Collections.Generic.IReadOnlyList<Blocks.Secrets.Secret!>! Items, long TotalCount)>!
+Blocks.Secrets.ISecretRepository.GetAsync(string! tenantId, string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Secrets.Secret?>!
+Blocks.Secrets.ISecretRepository.HardDeleteAsync(string! tenantId, string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretRepository.InsertAsync(Blocks.Secrets.Secret! secret, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretRepository.ReplaceAsync(Blocks.Secrets.Secret! secret, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretService
+Blocks.Secrets.ISecretService.DeleteAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretService.FindAsync(Blocks.Secrets.SecretFilter! filter, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Secrets.SecretListResult!>!
+Blocks.Secrets.ISecretService.GetAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Secrets.SecretResult?>!
+Blocks.Secrets.ISecretService.GetAuditLogsAsync(Blocks.Secrets.SecretAuditFilter! filter, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Secrets.SecretAuditListResult!>!
+Blocks.Secrets.ISecretService.GetTagsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Blocks.Secrets.SecretTagEntry!>!>!
+Blocks.Secrets.ISecretService.GetValueAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+Blocks.Secrets.ISecretService.GetValuesAsync(System.Collections.Generic.IReadOnlyCollection<string!>! secretIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, string!>!>!
+Blocks.Secrets.ISecretService.LockAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretService.PurgeAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretService.RestoreAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretService.RotateAsync(string! secretId, Blocks.Secrets.RotateSecretRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretService.SetAsync(Blocks.Secrets.SetSecretRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+Blocks.Secrets.ISecretService.SetManyAsync(System.Collections.Generic.IReadOnlyCollection<Blocks.Secrets.SetSecretRequest!>! requests, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, string!>!>!
+Blocks.Secrets.ISecretService.UnlockAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretService.UpdateAccessAsync(string! secretId, Blocks.Secrets.SecretAccess! access, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretService.UpdateAsync(string! secretId, Blocks.Secrets.UpdateSecretRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretTagCatalogService
+Blocks.Secrets.ISecretTagCatalogService.GetAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Blocks.Secrets.SecretTagEntry!>!>!
+Blocks.Secrets.ISecretTagCatalogService.RegisterAsync(System.Collections.Generic.IEnumerable<string!>! tagKeys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretValueStore
+Blocks.Secrets.ISecretValueStore.DeleteAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretValueStore.GetAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string?>!
+Blocks.Secrets.ISecretValueStore.PurgeAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.ISecretValueStore.SetAsync(string! secretId, string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.KeyVaultConnection
+Blocks.Secrets.KeyVaultConnection.Credential.get -> Azure.Core.TokenCredential!
+Blocks.Secrets.KeyVaultConnection.Credential.init -> void
+Blocks.Secrets.KeyVaultConnection.KeyVaultConnection(System.Uri! VaultUri, Azure.Core.TokenCredential! Credential, bool UsesClientSecretFallback) -> void
+Blocks.Secrets.KeyVaultConnection.UsesClientSecretFallback.get -> bool
+Blocks.Secrets.KeyVaultConnection.UsesClientSecretFallback.init -> void
+Blocks.Secrets.KeyVaultConnection.VaultUri.get -> System.Uri!
+Blocks.Secrets.KeyVaultConnection.VaultUri.init -> void
+Blocks.Secrets.KeyVaultCredentialFactory
+Blocks.Secrets.KeyVaultSecretValueStore
+Blocks.Secrets.KeyVaultSecretValueStore.DeleteAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.KeyVaultSecretValueStore.GetAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string?>!
+Blocks.Secrets.KeyVaultSecretValueStore.KeyVaultSecretValueStore(Microsoft.Extensions.Logging.ILogger<Blocks.Secrets.KeyVaultSecretValueStore!>! logger) -> void
+Blocks.Secrets.KeyVaultSecretValueStore.PurgeAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.KeyVaultSecretValueStore.SetAsync(string! secretId, string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.RotateSecretApiRequest
+Blocks.Secrets.RotateSecretApiRequest.RotateSecretApiRequest() -> void
+Blocks.Secrets.RotateSecretApiRequest.SecretId.get -> string!
+Blocks.Secrets.RotateSecretApiRequest.SecretId.set -> void
+Blocks.Secrets.RotateSecretApiRequest.Value.get -> string!
+Blocks.Secrets.RotateSecretApiRequest.Value.set -> void
+Blocks.Secrets.RotateSecretRequest
+Blocks.Secrets.RotateSecretRequest.RotateSecretRequest() -> void
+Blocks.Secrets.RotateSecretRequest.Value.get -> string!
+Blocks.Secrets.RotateSecretRequest.Value.set -> void
+Blocks.Secrets.Secret
+Blocks.Secrets.Secret.Access.get -> Blocks.Secrets.SecretAccess?
+Blocks.Secrets.Secret.Access.set -> void
+Blocks.Secrets.Secret.DeletedBy.get -> string?
+Blocks.Secrets.Secret.DeletedBy.set -> void
+Blocks.Secrets.Secret.DeletedDate.get -> System.DateTime?
+Blocks.Secrets.Secret.DeletedDate.set -> void
+Blocks.Secrets.Secret.Description.get -> string?
+Blocks.Secrets.Secret.Description.set -> void
+Blocks.Secrets.Secret.LastRotatedBy.get -> string?
+Blocks.Secrets.Secret.LastRotatedBy.set -> void
+Blocks.Secrets.Secret.LastRotatedDate.get -> System.DateTime?
+Blocks.Secrets.Secret.LastRotatedDate.set -> void
+Blocks.Secrets.Secret.Name.get -> string!
+Blocks.Secrets.Secret.Name.set -> void
+Blocks.Secrets.Secret.NameLower.get -> string!
+Blocks.Secrets.Secret.NameLower.set -> void
+Blocks.Secrets.Secret.RotationCount.get -> int
+Blocks.Secrets.Secret.RotationCount.set -> void
+Blocks.Secrets.Secret.Secret() -> void
+Blocks.Secrets.Secret.Status.get -> string!
+Blocks.Secrets.Secret.Status.set -> void
+Blocks.Secrets.Secret.TenantId.get -> string!
+Blocks.Secrets.Secret.TenantId.set -> void
+Blocks.Secrets.Secret.Type.get -> string!
+Blocks.Secrets.Secret.Type.set -> void
+Blocks.Secrets.SecretAccess
+Blocks.Secrets.SecretAccess.IsEmpty.get -> bool
+Blocks.Secrets.SecretAccess.Roles.get -> System.Collections.Generic.List<string!>!
+Blocks.Secrets.SecretAccess.Roles.set -> void
+Blocks.Secrets.SecretAccess.SecretAccess() -> void
+Blocks.Secrets.SecretAccess.UserIds.get -> System.Collections.Generic.List<string!>!
+Blocks.Secrets.SecretAccess.UserIds.set -> void
+Blocks.Secrets.SecretAccessDeniedException
+Blocks.Secrets.SecretAccessDeniedException.SecretAccessDeniedException(string! reasonCode, string? message = null) -> void
+Blocks.Secrets.SecretAuditActions
+Blocks.Secrets.SecretAuditFilter
+Blocks.Secrets.SecretAuditFilter.Action.get -> string?
+Blocks.Secrets.SecretAuditFilter.Action.set -> void
+Blocks.Secrets.SecretAuditFilter.ActorUserId.get -> string?
+Blocks.Secrets.SecretAuditFilter.ActorUserId.set -> void
+Blocks.Secrets.SecretAuditFilter.FromDate.get -> System.DateTime?
+Blocks.Secrets.SecretAuditFilter.FromDate.set -> void
+Blocks.Secrets.SecretAuditFilter.PageNumber.get -> int
+Blocks.Secrets.SecretAuditFilter.PageNumber.set -> void
+Blocks.Secrets.SecretAuditFilter.PageSize.get -> int
+Blocks.Secrets.SecretAuditFilter.PageSize.set -> void
+Blocks.Secrets.SecretAuditFilter.SecretAuditFilter() -> void
+Blocks.Secrets.SecretAuditFilter.SecretId.get -> string?
+Blocks.Secrets.SecretAuditFilter.SecretId.set -> void
+Blocks.Secrets.SecretAuditFilter.ToDate.get -> System.DateTime?
+Blocks.Secrets.SecretAuditFilter.ToDate.set -> void
+Blocks.Secrets.SecretAuditListResult
+Blocks.Secrets.SecretAuditListResult.Data.get -> System.Collections.Generic.IReadOnlyList<Blocks.Secrets.SecretAuditLogResult!>!
+Blocks.Secrets.SecretAuditListResult.Data.set -> void
+Blocks.Secrets.SecretAuditListResult.SecretAuditListResult() -> void
+Blocks.Secrets.SecretAuditListResult.TotalCount.get -> long
+Blocks.Secrets.SecretAuditListResult.TotalCount.set -> void
+Blocks.Secrets.SecretAuditLog
+Blocks.Secrets.SecretAuditLog.Action.get -> string!
+Blocks.Secrets.SecretAuditLog.Action.set -> void
+Blocks.Secrets.SecretAuditLog.ActorRoles.get -> System.Collections.Generic.List<string!>!
+Blocks.Secrets.SecretAuditLog.ActorRoles.set -> void
+Blocks.Secrets.SecretAuditLog.ActorUserId.get -> string!
+Blocks.Secrets.SecretAuditLog.ActorUserId.set -> void
+Blocks.Secrets.SecretAuditLog.AffectedCount.get -> int?
+Blocks.Secrets.SecretAuditLog.AffectedCount.set -> void
+Blocks.Secrets.SecretAuditLog.Impersonated.get -> bool
+Blocks.Secrets.SecretAuditLog.Impersonated.set -> void
+Blocks.Secrets.SecretAuditLog.ImpersonationSessionId.get -> string?
+Blocks.Secrets.SecretAuditLog.ImpersonationSessionId.set -> void
+Blocks.Secrets.SecretAuditLog.IsRootOverride.get -> bool
+Blocks.Secrets.SecretAuditLog.IsRootOverride.set -> void
+Blocks.Secrets.SecretAuditLog.OriginalTenantId.get -> string?
+Blocks.Secrets.SecretAuditLog.OriginalTenantId.set -> void
+Blocks.Secrets.SecretAuditLog.Outcome.get -> string!
+Blocks.Secrets.SecretAuditLog.Outcome.set -> void
+Blocks.Secrets.SecretAuditLog.Reason.get -> string?
+Blocks.Secrets.SecretAuditLog.Reason.set -> void
+Blocks.Secrets.SecretAuditLog.RequestUri.get -> string?
+Blocks.Secrets.SecretAuditLog.RequestUri.set -> void
+Blocks.Secrets.SecretAuditLog.SecretAuditLog() -> void
+Blocks.Secrets.SecretAuditLog.SecretId.get -> string?
+Blocks.Secrets.SecretAuditLog.SecretId.set -> void
+Blocks.Secrets.SecretAuditLog.SecretName.get -> string?
+Blocks.Secrets.SecretAuditLog.SecretName.set -> void
+Blocks.Secrets.SecretAuditLog.TenantId.get -> string!
+Blocks.Secrets.SecretAuditLog.TenantId.set -> void
+Blocks.Secrets.SecretAuditLog.TraceId.get -> string?
+Blocks.Secrets.SecretAuditLog.TraceId.set -> void
+Blocks.Secrets.SecretAuditLogResult
+Blocks.Secrets.SecretAuditLogResult.Action.get -> string!
+Blocks.Secrets.SecretAuditLogResult.Action.set -> void
+Blocks.Secrets.SecretAuditLogResult.ActorRoles.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Blocks.Secrets.SecretAuditLogResult.ActorRoles.set -> void
+Blocks.Secrets.SecretAuditLogResult.ActorUserId.get -> string!
+Blocks.Secrets.SecretAuditLogResult.ActorUserId.set -> void
+Blocks.Secrets.SecretAuditLogResult.AffectedCount.get -> int?
+Blocks.Secrets.SecretAuditLogResult.AffectedCount.set -> void
+Blocks.Secrets.SecretAuditLogResult.AuditId.get -> string!
+Blocks.Secrets.SecretAuditLogResult.AuditId.set -> void
+Blocks.Secrets.SecretAuditLogResult.CreatedDate.get -> System.DateTime
+Blocks.Secrets.SecretAuditLogResult.CreatedDate.set -> void
+Blocks.Secrets.SecretAuditLogResult.Impersonated.get -> bool
+Blocks.Secrets.SecretAuditLogResult.Impersonated.set -> void
+Blocks.Secrets.SecretAuditLogResult.IsRootOverride.get -> bool
+Blocks.Secrets.SecretAuditLogResult.IsRootOverride.set -> void
+Blocks.Secrets.SecretAuditLogResult.Outcome.get -> string!
+Blocks.Secrets.SecretAuditLogResult.Outcome.set -> void
+Blocks.Secrets.SecretAuditLogResult.Reason.get -> string?
+Blocks.Secrets.SecretAuditLogResult.Reason.set -> void
+Blocks.Secrets.SecretAuditLogResult.RequestUri.get -> string?
+Blocks.Secrets.SecretAuditLogResult.RequestUri.set -> void
+Blocks.Secrets.SecretAuditLogResult.SecretAuditLogResult() -> void
+Blocks.Secrets.SecretAuditLogResult.SecretId.get -> string?
+Blocks.Secrets.SecretAuditLogResult.SecretId.set -> void
+Blocks.Secrets.SecretAuditLogResult.SecretName.get -> string?
+Blocks.Secrets.SecretAuditLogResult.SecretName.set -> void
+Blocks.Secrets.SecretAuditLogResult.TraceId.get -> string?
+Blocks.Secrets.SecretAuditLogResult.TraceId.set -> void
+Blocks.Secrets.SecretAuditOutcomes
+Blocks.Secrets.SecretAuditReasons
+Blocks.Secrets.SecretAuditRepository
+Blocks.Secrets.SecretAuditRepository.FindAsync(string! tenantId, Blocks.Secrets.SecretAuditFilter! filter, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(System.Collections.Generic.IReadOnlyList<Blocks.Secrets.SecretAuditLog!>! Items, long TotalCount)>!
+Blocks.Secrets.SecretAuditRepository.InsertAsync(Blocks.Secrets.SecretAuditLog! log, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretAuditRepository.SecretAuditRepository(Blocks.Secrets.SecretStoreContext! store, Microsoft.Extensions.Logging.ILogger<Blocks.Secrets.SecretAuditRepository!>! logger) -> void
+Blocks.Secrets.SecretAuditService
+Blocks.Secrets.SecretAuditService.RecordAsync(Blocks.Secrets.SecretCallerContext! caller, string! action, Blocks.Secrets.Secret? secret = null, string! outcome = "Success", string? reason = null, int? affectedCount = null, string? secretId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretAuditService.SecretAuditService(Blocks.Secrets.ISecretAuditRepository! repository, Microsoft.Extensions.Logging.ILogger<Blocks.Secrets.SecretAuditService!>! logger) -> void
+Blocks.Secrets.SecretAuthorizationService
+Blocks.Secrets.SecretAuthorizationService.CheckValueRead(Blocks.Secrets.SecretCallerContext! caller, Blocks.Secrets.Secret! secret) -> string?
+Blocks.Secrets.SecretAuthorizationService.EnsureValueRead(Blocks.Secrets.SecretCallerContext! caller, Blocks.Secrets.Secret! secret) -> void
+Blocks.Secrets.SecretAuthorizationService.ResolveContext() -> Blocks.Secrets.SecretCallerContext!
+Blocks.Secrets.SecretAuthorizationService.SecretAuthorizationService(Blocks.Genesis.ITenants! tenants) -> void
+Blocks.Secrets.SecretCallerContext
+Blocks.Secrets.SecretCallerContext.Impersonated.get -> bool
+Blocks.Secrets.SecretCallerContext.Impersonated.init -> void
+Blocks.Secrets.SecretCallerContext.ImpersonationSessionId.get -> string?
+Blocks.Secrets.SecretCallerContext.ImpersonationSessionId.init -> void
+Blocks.Secrets.SecretCallerContext.IsRoot.get -> bool
+Blocks.Secrets.SecretCallerContext.IsRoot.init -> void
+Blocks.Secrets.SecretCallerContext.OrganizationId.get -> string!
+Blocks.Secrets.SecretCallerContext.OrganizationId.init -> void
+Blocks.Secrets.SecretCallerContext.OriginalTenantId.get -> string?
+Blocks.Secrets.SecretCallerContext.OriginalTenantId.init -> void
+Blocks.Secrets.SecretCallerContext.RequestUri.get -> string?
+Blocks.Secrets.SecretCallerContext.RequestUri.init -> void
+Blocks.Secrets.SecretCallerContext.Roles.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Blocks.Secrets.SecretCallerContext.Roles.init -> void
+Blocks.Secrets.SecretCallerContext.TenantId.get -> string!
+Blocks.Secrets.SecretCallerContext.TenantId.init -> void
+Blocks.Secrets.SecretCallerContext.UserId.get -> string!
+Blocks.Secrets.SecretCallerContext.UserId.init -> void
+Blocks.Secrets.SecretCollections
+Blocks.Secrets.SecretDefaults
+Blocks.Secrets.SecretException
+Blocks.Secrets.SecretException.ReasonCode.get -> string?
+Blocks.Secrets.SecretException.ReasonCode.set -> void
+Blocks.Secrets.SecretException.SecretException(string! message) -> void
+Blocks.Secrets.SecretException.SecretException(string! message, System.Exception! innerException) -> void
+Blocks.Secrets.SecretExceptionFilter
+Blocks.Secrets.SecretExceptionFilter.OnException(Microsoft.AspNetCore.Mvc.Filters.ExceptionContext! context) -> void
+Blocks.Secrets.SecretExceptionFilter.SecretExceptionFilter() -> void
+Blocks.Secrets.SecretFilter
+Blocks.Secrets.SecretFilter.IncludeDeleted.get -> bool
+Blocks.Secrets.SecretFilter.IncludeDeleted.set -> void
+Blocks.Secrets.SecretFilter.OrganizationId.get -> string?
+Blocks.Secrets.SecretFilter.OrganizationId.set -> void
+Blocks.Secrets.SecretFilter.PageNumber.get -> int
+Blocks.Secrets.SecretFilter.PageNumber.set -> void
+Blocks.Secrets.SecretFilter.PageSize.get -> int
+Blocks.Secrets.SecretFilter.PageSize.set -> void
+Blocks.Secrets.SecretFilter.Search.get -> string?
+Blocks.Secrets.SecretFilter.Search.set -> void
+Blocks.Secrets.SecretFilter.SecretFilter() -> void
+Blocks.Secrets.SecretFilter.Status.get -> string?
+Blocks.Secrets.SecretFilter.Status.set -> void
+Blocks.Secrets.SecretFilter.Tags.get -> System.Collections.Generic.IReadOnlyCollection<string!>?
+Blocks.Secrets.SecretFilter.Tags.set -> void
+Blocks.Secrets.SecretFilter.Type.get -> string?
+Blocks.Secrets.SecretFilter.Type.set -> void
+Blocks.Secrets.SecretIdRequest
+Blocks.Secrets.SecretIdRequest.SecretId.get -> string!
+Blocks.Secrets.SecretIdRequest.SecretId.set -> void
+Blocks.Secrets.SecretIdRequest.SecretIdRequest() -> void
+Blocks.Secrets.SecretListResult
+Blocks.Secrets.SecretListResult.Data.get -> System.Collections.Generic.IReadOnlyList<Blocks.Secrets.SecretResult!>!
+Blocks.Secrets.SecretListResult.Data.set -> void
+Blocks.Secrets.SecretListResult.SecretListResult() -> void
+Blocks.Secrets.SecretListResult.TotalCount.get -> long
+Blocks.Secrets.SecretListResult.TotalCount.set -> void
+Blocks.Secrets.SecretName
+Blocks.Secrets.SecretNotFoundException
+Blocks.Secrets.SecretNotFoundException.SecretId.get -> string!
+Blocks.Secrets.SecretNotFoundException.SecretNotFoundException(string! secretId, string? reasonCode = null) -> void
+Blocks.Secrets.SecretRepository
+Blocks.Secrets.SecretRepository.FindAsync(string! tenantId, Blocks.Secrets.SecretFilter! filter, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(System.Collections.Generic.IReadOnlyList<Blocks.Secrets.Secret!>! Items, long TotalCount)>!
+Blocks.Secrets.SecretRepository.GetAsync(string! tenantId, string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Secrets.Secret?>!
+Blocks.Secrets.SecretRepository.HardDeleteAsync(string! tenantId, string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretRepository.InsertAsync(Blocks.Secrets.Secret! secret, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretRepository.ReplaceAsync(Blocks.Secrets.Secret! secret, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretRepository.SecretRepository(Blocks.Secrets.SecretStoreContext! store, Microsoft.Extensions.Logging.ILogger<Blocks.Secrets.SecretRepository!>! logger) -> void
+Blocks.Secrets.SecretResult
+Blocks.Secrets.SecretResult.Access.get -> Blocks.Secrets.SecretAccess?
+Blocks.Secrets.SecretResult.Access.set -> void
+Blocks.Secrets.SecretResult.CanReadValue.get -> bool
+Blocks.Secrets.SecretResult.CanReadValue.set -> void
+Blocks.Secrets.SecretResult.CreatedBy.get -> string?
+Blocks.Secrets.SecretResult.CreatedBy.set -> void
+Blocks.Secrets.SecretResult.CreatedDate.get -> System.DateTime
+Blocks.Secrets.SecretResult.CreatedDate.set -> void
+Blocks.Secrets.SecretResult.DeletedBy.get -> string?
+Blocks.Secrets.SecretResult.DeletedBy.set -> void
+Blocks.Secrets.SecretResult.DeletedDate.get -> System.DateTime?
+Blocks.Secrets.SecretResult.DeletedDate.set -> void
+Blocks.Secrets.SecretResult.Description.get -> string?
+Blocks.Secrets.SecretResult.Description.set -> void
+Blocks.Secrets.SecretResult.LastRotatedBy.get -> string?
+Blocks.Secrets.SecretResult.LastRotatedBy.set -> void
+Blocks.Secrets.SecretResult.LastRotatedDate.get -> System.DateTime?
+Blocks.Secrets.SecretResult.LastRotatedDate.set -> void
+Blocks.Secrets.SecretResult.LastUpdatedBy.get -> string?
+Blocks.Secrets.SecretResult.LastUpdatedBy.set -> void
+Blocks.Secrets.SecretResult.LastUpdatedDate.get -> System.DateTime
+Blocks.Secrets.SecretResult.LastUpdatedDate.set -> void
+Blocks.Secrets.SecretResult.Name.get -> string!
+Blocks.Secrets.SecretResult.Name.set -> void
+Blocks.Secrets.SecretResult.OrganizationId.get -> string!
+Blocks.Secrets.SecretResult.OrganizationId.set -> void
+Blocks.Secrets.SecretResult.RotationCount.get -> int
+Blocks.Secrets.SecretResult.RotationCount.set -> void
+Blocks.Secrets.SecretResult.SecretId.get -> string!
+Blocks.Secrets.SecretResult.SecretId.set -> void
+Blocks.Secrets.SecretResult.SecretResult() -> void
+Blocks.Secrets.SecretResult.Status.get -> string!
+Blocks.Secrets.SecretResult.Status.set -> void
+Blocks.Secrets.SecretResult.Tags.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Blocks.Secrets.SecretResult.Tags.set -> void
+Blocks.Secrets.SecretResult.Type.get -> string!
+Blocks.Secrets.SecretResult.Type.set -> void
+Blocks.Secrets.SecretService
+Blocks.Secrets.SecretService.DeleteAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretService.FindAsync(Blocks.Secrets.SecretFilter! filter, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Secrets.SecretListResult!>!
+Blocks.Secrets.SecretService.GetAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Secrets.SecretResult?>!
+Blocks.Secrets.SecretService.GetAuditLogsAsync(Blocks.Secrets.SecretAuditFilter! filter, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Secrets.SecretAuditListResult!>!
+Blocks.Secrets.SecretService.GetTagsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Blocks.Secrets.SecretTagEntry!>!>!
+Blocks.Secrets.SecretService.GetValueAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+Blocks.Secrets.SecretService.GetValuesAsync(System.Collections.Generic.IReadOnlyCollection<string!>! secretIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, string!>!>!
+Blocks.Secrets.SecretService.LockAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretService.PurgeAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretService.RestoreAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretService.RotateAsync(string! secretId, Blocks.Secrets.RotateSecretRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretService.SecretService(Blocks.Secrets.ISecretRepository! repository, Blocks.Secrets.ISecretAuditRepository! auditRepository, Blocks.Secrets.ISecretValueStore! valueStore, Blocks.Secrets.ISecretAuthorizationService! authorization, Blocks.Secrets.ISecretAuditService! audit, Blocks.Secrets.ISecretTagCatalogService! tagCatalog, Microsoft.Extensions.Logging.ILogger<Blocks.Secrets.SecretService!>! logger) -> void
+Blocks.Secrets.SecretService.SetAsync(Blocks.Secrets.SetSecretRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+Blocks.Secrets.SecretService.SetManyAsync(System.Collections.Generic.IReadOnlyCollection<Blocks.Secrets.SetSecretRequest!>! requests, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, string!>!>!
+Blocks.Secrets.SecretService.UnlockAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretService.UpdateAccessAsync(string! secretId, Blocks.Secrets.SecretAccess! access, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretService.UpdateAsync(string! secretId, Blocks.Secrets.UpdateSecretRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretsServiceCollectionExtensions
+Blocks.Secrets.SecretStateException
+Blocks.Secrets.SecretStateException.AttemptedAction.get -> string!
+Blocks.Secrets.SecretStateException.CurrentStatus.get -> string!
+Blocks.Secrets.SecretStateException.SecretStateException(string! currentStatus, string! attemptedAction, string? reasonCode = null) -> void
+Blocks.Secrets.SecretStatuses
+Blocks.Secrets.SecretStoreContext
+Blocks.Secrets.SecretStoreContext.AuditLogs.get -> MongoDB.Driver.IMongoCollection<Blocks.Secrets.SecretAuditLog!>!
+Blocks.Secrets.SecretStoreContext.Database.get -> MongoDB.Driver.IMongoDatabase!
+Blocks.Secrets.SecretStoreContext.GetDatabase(string! tenantId) -> MongoDB.Driver.IMongoDatabase!
+Blocks.Secrets.SecretStoreContext.Secrets.get -> MongoDB.Driver.IMongoCollection<Blocks.Secrets.Secret!>!
+Blocks.Secrets.SecretStoreContext.SecretStoreContext(Blocks.Genesis.IDbContextProvider! dbContextProvider, Blocks.Genesis.ITenants! tenants) -> void
+Blocks.Secrets.SecretTag
+Blocks.Secrets.SecretTagCatalogService
+Blocks.Secrets.SecretTagCatalogService.GetAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Blocks.Secrets.SecretTagEntry!>!>!
+Blocks.Secrets.SecretTagCatalogService.RegisterAsync(System.Collections.Generic.IEnumerable<string!>! tagKeys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Blocks.Secrets.SecretTagCatalogService.SecretTagCatalogService(Blocks.Genesis.IKeyValueStore! store, Microsoft.Extensions.Logging.ILogger<Blocks.Secrets.SecretTagCatalogService!>! logger) -> void
+Blocks.Secrets.SecretTagEntry
+Blocks.Secrets.SecretTagEntry.Key.get -> string!
+Blocks.Secrets.SecretTagEntry.Key.set -> void
+Blocks.Secrets.SecretTagEntry.Label.get -> string!
+Blocks.Secrets.SecretTagEntry.Label.set -> void
+Blocks.Secrets.SecretTagEntry.SecretTagEntry() -> void
+Blocks.Secrets.SecretTypes
+Blocks.Secrets.SecretValidationException
+Blocks.Secrets.SecretValidationException.SecretValidationException(string! message, string? reasonCode = null) -> void
+Blocks.Secrets.SecretValueApiResponse
+Blocks.Secrets.SecretValueApiResponse.SecretId.get -> string!
+Blocks.Secrets.SecretValueApiResponse.SecretId.set -> void
+Blocks.Secrets.SecretValueApiResponse.SecretValueApiResponse() -> void
+Blocks.Secrets.SecretValueApiResponse.Value.get -> string!
+Blocks.Secrets.SecretValueApiResponse.Value.set -> void
+Blocks.Secrets.SecretValuesApiResponse
+Blocks.Secrets.SecretValuesApiResponse.SecretValuesApiResponse() -> void
+Blocks.Secrets.SecretValuesApiResponse.Values.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Blocks.Secrets.SecretValuesApiResponse.Values.set -> void
+Blocks.Secrets.SecretVaultException
+Blocks.Secrets.SecretVaultException.Operation.get -> string!
+Blocks.Secrets.SecretVaultException.SecretId.get -> string!
+Blocks.Secrets.SecretVaultException.SecretVaultException(string! message, string! operation, string! secretId, System.Exception? innerException = null) -> void
+Blocks.Secrets.SecretVaultOperations
+Blocks.Secrets.SetManySecretsApiResponse
+Blocks.Secrets.SetManySecretsApiResponse.SecretIds.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Blocks.Secrets.SetManySecretsApiResponse.SecretIds.set -> void
+Blocks.Secrets.SetManySecretsApiResponse.SetManySecretsApiResponse() -> void
+Blocks.Secrets.SetSecretApiResponse
+Blocks.Secrets.SetSecretApiResponse.SecretId.get -> string!
+Blocks.Secrets.SetSecretApiResponse.SecretId.set -> void
+Blocks.Secrets.SetSecretApiResponse.SetSecretApiResponse() -> void
+Blocks.Secrets.SetSecretRequest
+Blocks.Secrets.SetSecretRequest.Access.get -> Blocks.Secrets.SecretAccess?
+Blocks.Secrets.SetSecretRequest.Access.set -> void
+Blocks.Secrets.SetSecretRequest.Description.get -> string?
+Blocks.Secrets.SetSecretRequest.Description.set -> void
+Blocks.Secrets.SetSecretRequest.Name.get -> string!
+Blocks.Secrets.SetSecretRequest.Name.set -> void
+Blocks.Secrets.SetSecretRequest.OrganizationId.get -> string?
+Blocks.Secrets.SetSecretRequest.OrganizationId.set -> void
+Blocks.Secrets.SetSecretRequest.SetSecretRequest() -> void
+Blocks.Secrets.SetSecretRequest.Tags.get -> System.Collections.Generic.IReadOnlyCollection<string!>?
+Blocks.Secrets.SetSecretRequest.Tags.set -> void
+Blocks.Secrets.SetSecretRequest.Type.get -> string!
+Blocks.Secrets.SetSecretRequest.Type.set -> void
+Blocks.Secrets.SetSecretRequest.Value.get -> string!
+Blocks.Secrets.SetSecretRequest.Value.set -> void
+Blocks.Secrets.UpdateSecretAccessApiRequest
+Blocks.Secrets.UpdateSecretAccessApiRequest.Access.get -> Blocks.Secrets.SecretAccess!
+Blocks.Secrets.UpdateSecretAccessApiRequest.Access.set -> void
+Blocks.Secrets.UpdateSecretAccessApiRequest.SecretId.get -> string!
+Blocks.Secrets.UpdateSecretAccessApiRequest.SecretId.set -> void
+Blocks.Secrets.UpdateSecretAccessApiRequest.UpdateSecretAccessApiRequest() -> void
+Blocks.Secrets.UpdateSecretApiRequest
+Blocks.Secrets.UpdateSecretApiRequest.Description.get -> string?
+Blocks.Secrets.UpdateSecretApiRequest.Description.set -> void
+Blocks.Secrets.UpdateSecretApiRequest.Name.get -> string?
+Blocks.Secrets.UpdateSecretApiRequest.Name.set -> void
+Blocks.Secrets.UpdateSecretApiRequest.SecretId.get -> string!
+Blocks.Secrets.UpdateSecretApiRequest.SecretId.set -> void
+Blocks.Secrets.UpdateSecretApiRequest.Tags.get -> System.Collections.Generic.IReadOnlyCollection<string!>?
+Blocks.Secrets.UpdateSecretApiRequest.Tags.set -> void
+Blocks.Secrets.UpdateSecretApiRequest.UpdateSecretApiRequest() -> void
+Blocks.Secrets.UpdateSecretRequest
+Blocks.Secrets.UpdateSecretRequest.Description.get -> string?
+Blocks.Secrets.UpdateSecretRequest.Description.set -> void
+Blocks.Secrets.UpdateSecretRequest.Name.get -> string?
+Blocks.Secrets.UpdateSecretRequest.Name.set -> void
+Blocks.Secrets.UpdateSecretRequest.Tags.get -> System.Collections.Generic.IReadOnlyCollection<string!>?
+Blocks.Secrets.UpdateSecretRequest.Tags.set -> void
+Blocks.Secrets.UpdateSecretRequest.UpdateSecretRequest() -> void
+const Blocks.Secrets.ISecretTagCatalogService.StoreKey = "my-secret-tags" -> string!
+const Blocks.Secrets.KeyVaultCredentialFactory.ConfigSection = "KeyVault" -> string!
+const Blocks.Secrets.SecretAuditActions.AccessDenied = "AccessDenied" -> string!
+const Blocks.Secrets.SecretAuditActions.ConfigDelete = "ConfigDelete" -> string!
+const Blocks.Secrets.SecretAuditActions.ConfigSet = "ConfigSet" -> string!
+const Blocks.Secrets.SecretAuditActions.ConfigUpdate = "ConfigUpdate" -> string!
+const Blocks.Secrets.SecretAuditActions.Delete = "Delete" -> string!
+const Blocks.Secrets.SecretAuditActions.GetValue = "GetValue" -> string!
+const Blocks.Secrets.SecretAuditActions.GetValues = "GetValues" -> string!
+const Blocks.Secrets.SecretAuditActions.Lock = "Lock" -> string!
+const Blocks.Secrets.SecretAuditActions.Purge = "Purge" -> string!
+const Blocks.Secrets.SecretAuditActions.Restore = "Restore" -> string!
+const Blocks.Secrets.SecretAuditActions.Rotate = "Rotate" -> string!
+const Blocks.Secrets.SecretAuditActions.Set = "Set" -> string!
+const Blocks.Secrets.SecretAuditActions.SetMany = "SetMany" -> string!
+const Blocks.Secrets.SecretAuditActions.Unlock = "Unlock" -> string!
+const Blocks.Secrets.SecretAuditActions.Update = "Update" -> string!
+const Blocks.Secrets.SecretAuditActions.UpdateAccess = "UpdateAccess" -> string!
+const Blocks.Secrets.SecretAuditActions.VaultOrphan = "VaultOrphan" -> string!
+const Blocks.Secrets.SecretAuditOutcomes.Denied = "Denied" -> string!
+const Blocks.Secrets.SecretAuditOutcomes.Failed = "Failed" -> string!
+const Blocks.Secrets.SecretAuditOutcomes.PartialFailure = "PartialFailure" -> string!
+const Blocks.Secrets.SecretAuditOutcomes.Success = "Success" -> string!
+const Blocks.Secrets.SecretAuditReasons.AccessNotApplicable = "ACCESS_NOT_APPLICABLE" -> string!
+const Blocks.Secrets.SecretAuditReasons.CleanupFailed = "CLEANUP_FAILED" -> string!
+const Blocks.Secrets.SecretAuditReasons.InvalidContext = "INVALID_CONTEXT" -> string!
+const Blocks.Secrets.SecretAuditReasons.MetadataWriteFailed = "METADATA_WRITE_FAILED" -> string!
+const Blocks.Secrets.SecretAuditReasons.NoContext = "NO_CONTEXT" -> string!
+const Blocks.Secrets.SecretAuditReasons.NotInAccessList = "NOT_IN_ACCESS_LIST" -> string!
+const Blocks.Secrets.SecretAuditReasons.StatusDeleted = "STATUS_DELETED" -> string!
+const Blocks.Secrets.SecretAuditReasons.StatusLocked = "STATUS_LOCKED" -> string!
+const Blocks.Secrets.SecretAuditReasons.ValueMissing = "VALUE_MISSING" -> string!
+const Blocks.Secrets.SecretAuditReasons.VaultFailure = "VAULT_FAILURE" -> string!
+const Blocks.Secrets.SecretAuditReasons.VaultPurgeFailed = "VAULT_PURGE_FAILED" -> string!
+const Blocks.Secrets.SecretCollections.AuditLogs = "SecretAuditLogs" -> string!
+const Blocks.Secrets.SecretCollections.DatabaseName = "SecretStore" -> string!
+const Blocks.Secrets.SecretCollections.Secrets = "Secrets" -> string!
+const Blocks.Secrets.SecretDefaults.AuditRetentionDays = 365 -> int
+const Blocks.Secrets.SecretDefaults.MaxBatchSize = 50 -> int
+const Blocks.Secrets.SecretDefaults.MaxPageSize = 100 -> int
+const Blocks.Secrets.SecretDefaults.MaxValueLengthBytes = 25600 -> int
+const Blocks.Secrets.SecretDefaults.VaultKeyPrefix = "blocks-secret" -> string!
+const Blocks.Secrets.SecretStatuses.Active = "active" -> string!
+const Blocks.Secrets.SecretStatuses.Deleted = "deleted" -> string!
+const Blocks.Secrets.SecretStatuses.Locked = "locked" -> string!
+const Blocks.Secrets.SecretTag.MaxLength = 50 -> int
+const Blocks.Secrets.SecretTag.MaxPerFilter = 10 -> int
+const Blocks.Secrets.SecretTag.MaxPerSecret = 20 -> int
+const Blocks.Secrets.SecretTypes.Api = "api" -> string!
+const Blocks.Secrets.SecretTypes.Both = "both" -> string!
+const Blocks.Secrets.SecretTypes.Service = "service" -> string!
+const Blocks.Secrets.SecretVaultOperations.Delete = "Delete" -> string!
+const Blocks.Secrets.SecretVaultOperations.Purge = "Purge" -> string!
+static Blocks.Secrets.FrontendRuntimeUrl.ResolveIamBaseUrl(Microsoft.Extensions.Configuration.IConfiguration! configuration, string! missingConfigurationMessage) -> string!
+static Blocks.Secrets.KeyVaultCredentialFactory.Create(Microsoft.Extensions.Configuration.IConfiguration! configuration, Microsoft.Extensions.Logging.ILogger? logger = null) -> Blocks.Secrets.KeyVaultConnection!
+static Blocks.Secrets.KeyVaultCredentialFactory.Create(Microsoft.Extensions.Logging.ILogger? logger = null) -> Blocks.Secrets.KeyVaultConnection!
+static Blocks.Secrets.SecretName.Normalize(string? name) -> string!
+static Blocks.Secrets.SecretsServiceCollectionExtensions.AddBlocksSecrets(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Blocks.Secrets.SecretStatuses.IsValid(string? status) -> bool
+static Blocks.Secrets.SecretTag.IsWellFormed(string? tag) -> bool
+static Blocks.Secrets.SecretTag.Normalize(string? tag) -> string!
+static Blocks.Secrets.SecretTag.NormalizeAll(System.Collections.Generic.IEnumerable<string!>? tags) -> System.Collections.Generic.List<string!>!
+static Blocks.Secrets.SecretTypes.HasAccessList(string? type) -> bool
+static Blocks.Secrets.SecretTypes.IsValid(string? type) -> bool

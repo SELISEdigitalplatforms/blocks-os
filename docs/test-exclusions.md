@@ -18,3 +18,18 @@ Not yet moved (not excluded), 203 tests that need the Api or Worker host, for st
 - `Api/` (controllers, middleware, security) and `Worker/` folders: 197 tests;
 - `MonitorControllerExportTests` (3, in `Monitor/UptimeReportTests.cs`), `HostProgram_RegistersBlocksSecretsAfterApplicationServices`
   (2, in `Shared/SecretsRegistrationTests.cs`) and `VerioSystemSettings_StoresApiKeyAndBaseUri` (1, in `Shared/EntityModelsTests.cs`).
+
+## Data (Task 10)
+
+Cut-off count for blocks-data `XUnitTest`: 3779 (3778 pass; `ContentSecurityPolicyTests.ShippedIndexHtml_CarriesTheNoncePlaceholderAndTheShim`
+fails at the cut-off because it needs the client build, and is an Api test).
+Moved: 2438 in `DataGateway.DomainService.Tests` + 738 in `Storage.DomainService.Tests` = 3176.
+
+- Excluded: none. `ObjectListingService` and its 20 tests are kept (the package surface must equal `StorageDriver.OS` 4.2.0).
+- Not yet moved (not excluded), 603 tests, still in `import/blocks-data/server/XUnitTest/`: `Api/` (429) and `Worker/` (103),
+  plus five files that use Api or Worker types (`Architecture/RestArchitectureTests.cs`,
+  `DataGateway/DataSources/DataSourceErrorAndStartupTests.cs`, `DataGateway/GraphLogTransportTests.cs`,
+  `DataGateway/Services/AccessGrantGuardTests.cs`, `Notifications/BuiltInNotificationCallSiteTests.cs`) and
+  `Storage/ZipDownloadRegistrationTests.cs` (together 70). They move with the Api and workers in Tasks 12 to 14, with the same
+  namespace renames as the moved tests (`XUnitTest.DataGateway` -> `DataGateway.DomainService.Tests`, `XUnitTest.Storage` ->
+  `Storage.DomainService.Tests`, `XUnitTest.Infrastructure` -> `DataGateway.DomainService.Tests.Infrastructure`).
