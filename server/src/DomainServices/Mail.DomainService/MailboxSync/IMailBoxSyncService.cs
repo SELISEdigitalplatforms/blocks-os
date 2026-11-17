@@ -20,7 +20,7 @@ namespace Mail.DomainService.MailboxSync
         /// Stores one inbound message and publishes its email trigger, whichever transport read it.
         /// </summary>
         /// <returns>
-        /// False when the message has no <c>Message-ID</c> or is already stored for the tenant, and
+        /// False when the message has no <c>Message-ID</c> or is already stored for this mailbox, and
         /// nothing was written.
         /// </returns>
         Task<bool> StoreInboundAsync(MailServerConfiguration config, string tenantId, MimeMessage message);
