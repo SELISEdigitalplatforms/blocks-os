@@ -5,7 +5,14 @@
     <Project Path="src/DomainServices/Configuration.DomainService/Configuration.DomainService.csproj" />
     <Project Path="src/DomainServices/Identifier.DomainService/Identifier.DomainService.csproj" />
     <Project Path="src/DomainServices/Localization.DomainService/Localization.DomainService.csproj" />
+    <Project Path="src/DomainServices/Monitor.DomainService/Monitor.DomainService.csproj" />
     <Project Path="src/DomainServices/Storage.DomainService/Storage.DomainService.csproj" />
+  </Folder>
+  <Folder Name="/src/Drivers/">
+    <Project Path="src/Drivers/Blocks.Driver/Blocks.Driver.csproj" />
+    <Project Path="src/Drivers/Eurolm.Driver/Eurolm.Driver.csproj" />
+    <Project Path="src/Drivers/Observability.Driver/Observability.Driver.csproj" />
+    <Project Path="src/Drivers/Storage.Driver/Storage.Driver.csproj" />
   </Folder>
   <Folder Name="/src/Hosts/">
     <Project Path="src/Hosts/Api/Api.csproj" />
@@ -14,6 +21,7 @@
     <Project Path="src/Hosts/Workers/Lmt.ArchiveRestore.Worker/Lmt.ArchiveRestore.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Lmt.ManagedService.Worker/Lmt.ManagedService.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Localization.Worker/Localization.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Monitor.Worker/Monitor.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Os.Worker/Os.Worker.csproj" />
   </Folder>
   <Folder Name="/src/Shared/">
@@ -35,6 +43,7 @@
     <Project Path="tests/Drivers.Tests/Drivers.Tests.csproj" />
     <Project Path="tests/Identifier.DomainService.Tests/Identifier.DomainService.Tests.csproj" />
     <Project Path="tests/Localization.DomainService.Tests/Localization.DomainService.Tests.csproj" />
+    <Project Path="tests/Monitor.DomainService.Tests/Monitor.DomainService.Tests.csproj" />
     <Project Path="tests/Storage.DomainService.Tests/Storage.DomainService.Tests.csproj" />
     <Project Path="tests/Shared.Tests/Shared.Tests.csproj" />
     <Project Path="tests/Workers.Tests/Workers.Tests.csproj" />

@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\DomainServices\Configuration.DomainService\Configuration.DomainService.csproj" />
     <ProjectReference Include="..\..\DomainServices\Identifier.DomainService\Identifier.DomainService.csproj" />
     <ProjectReference Include="..\..\DomainServices\Localization.DomainService\Localization.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Monitor.DomainService\Monitor.DomainService.csproj" />
     <ProjectReference Include="..\..\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />
     <ProjectReference Include="..\..\Shared\Blocks.Distributed\Blocks.Distributed.csproj" />
     <ProjectReference Include="..\..\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />

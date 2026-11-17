@@ -14,7 +14,7 @@
 	  <PackageReference Include="MongoDB.Driver" />
 	  <PackageReference Include="SeliseBlocks.Genesis.OS" />
 	  <ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" />
-	  <!-- Storage.Driver references Storage.DomainService, so the project is referenced directly for its types. -->
+	  <!-- Storage.Driver keeps Storage.DomainService privately, so the project is referenced directly for its types. -->
 	  <ProjectReference Include="..\Storage.DomainService\Storage.DomainService.csproj" />
    <PackageReference Include="MimeKit" />
    <PackageReference Include="MailKit" />

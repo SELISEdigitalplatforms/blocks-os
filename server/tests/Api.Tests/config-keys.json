@@ -91,6 +91,10 @@
       "FrontendRuntime": "Design §7.5: one console on the os host; FrontendRuntime comes from os's files and the merged document, not localization's old document values.",
       "AiCompletionUrl": "The merged base appsettings.json carries data's value (data and localization share the key); localization's old base file had none, only its dev/stg/prod files. Read only when neither AzureAIEndpoint source is set, where the old host failed with 'not configured'. dev, stg, prod and Development are equal.",
       "ChatGptTemperature": "As AiCompletionUrl: the merged base file has data's value where localization's old base file had none; the environment files are equal."
+    },
+    "monitor": {
+      "FrontendRuntime": "Design §7.5: one console on the os host now; the runtime values are os's console's (monitor's appsettings had none; its console got them from its secret document).",
+      "RootTenantId": "os's appsettings carry the environment's root tenant id; the old monitor host had it only from its secret document, which Genesis loads after the files, so a deployed value still comes from the document. Only a value missing from the document differs."
     }
   }
 }

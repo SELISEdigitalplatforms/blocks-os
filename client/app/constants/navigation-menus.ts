@@ -1,8 +1,8 @@
 import { navText } from "@/constants/nav-text";
 import { localizationMenuGroup } from "@/modules/localization/nav";
+import { monitorMenuGroup } from "@/modules/monitor/nav";
 import { Menu } from "@/models/menu-models";
 import {
-  // Activity,  // restore with the signup-link-activity entry below
   BarChart3,
   Bell,
   BookMinus,
@@ -482,6 +482,8 @@ export const navigationMenus: Menu[] = [
       // },
     ],
   },
+  { type: "separator", id: "separator-monitor" },
+  monitorMenuGroup,
   { type: "separator", id: "separator-lmt" },
   {
     id: "service-identity__lmt",

@@ -1,3 +1,4 @@
+import { monitorMenuGroup } from "@/modules/monitor/nav";
 import { navigationMenus } from "./navigation-menus";
 
 describe("navigationMenus Identity & Access section", () => {
@@ -74,5 +75,13 @@ describe("navigationMenus Identity & Access section", () => {
       );
     const offenders = collectPaths(navigationMenus).filter((path) => path.startsWith("/app/idp"));
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("navigationMenus Monitor section", () => {
+  it("shows the monitor module's own group behind its separator", () => {
+    const index = navigationMenus.indexOf(monitorMenuGroup);
+    expect(index).toBeGreaterThan(0);
+    expect(navigationMenus[index - 1]).toEqual({ type: "separator", id: "separator-monitor" });
   });
 });

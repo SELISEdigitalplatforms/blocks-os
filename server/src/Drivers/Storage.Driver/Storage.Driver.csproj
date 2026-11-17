@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- The Storage part of SeliseBlocks.Driver.OS: the surface of SeliseBlocks.StorageDriver.OS 4.2.0. Bundled in
+       Driver.OS's lib/ by the umbrella project Blocks.Driver; not packed on its own. -->
   <PropertyGroup>
     <Version>5.0.0</Version>
-    <RootNamespace>Blocks.Driver.Storage</RootNamespace>
-    <!-- The assembly keeps the identity of StorageDriver.OS 4.2.0 (Storage.Driver), at a higher version. It is not a package of
-         its own: SeliseBlocks.Driver.OS (Blocks.Driver) packs this dll into its lib/. -->
+    <RootNamespace>StorageDriver</RootNamespace>
+    <!-- The assembly keeps the identity of StorageDriver.OS 4.2.0 (Storage.Driver), at a higher version, so one name
+         resolves to 5.0.0. -->
     <AssemblyName>Storage.Driver</AssemblyName>
     <IsPackable>false</IsPackable>
     <!-- A removed or renamed public member is a build error (PublicAPI.Shipped.txt). -->
@@ -23,7 +25,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
-    <ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" />
+    <!-- Private: users of this project reference Storage.DomainService themselves for its types. -->
+    <ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" PrivateAssets="All" />
   </ItemGroup>
 
 </Project>

@@ -50,3 +50,38 @@ describe("organization disabled gate placement", () => {
     }
   }, 60_000);
 });
+
+describe("monitor module mount", () => {
+  const matchedPaths = async (url: string) => {
+    const { router } = await import("@/router");
+    return (matchRoutes(router.routes, url) ?? [])
+      .map(({ route }) => route.path ?? (route.index ? "(index)" : ""))
+      .filter(Boolean);
+  };
+
+  it("mounts the monitor routes under the environment route at monitor/*", async () => {
+    expect(await matchedPaths("/app/env-1/monitor/monitor/m-1")).toEqual([
+      "/app",
+      ":itemId",
+      "monitor",
+      "monitor/:id",
+    ]);
+    expect((await matchedPaths("/app/env-1/monitor/monitor/incidents/m-1")).at(-1)).toBe(
+      "monitor/incidents/:id",
+    );
+    expect((await matchedPaths("/app/env-1/monitor/alert-recipients")).at(-1)).toBe(
+      "alert-recipients",
+    );
+    expect((await matchedPaths("/app/env-1/monitor/repos/r-1")).at(-1)).toBe("repos/:repoId");
+    expect((await matchedPaths("/app/env-1/monitor/dashboard")).at(-1)).toBe("dashboard");
+  }, 60_000);
+
+  it("sends the bare monitor area to its index route", async () => {
+    expect(await matchedPaths("/app/env-1/monitor")).toEqual([
+      "/app",
+      ":itemId",
+      "monitor",
+      "(index)",
+    ]);
+  }, 60_000);
+});

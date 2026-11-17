@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- The package SeliseBlocks.Driver.OS: an umbrella over the driver parts. Each part is its own project with its old
+       package's assembly name (Storage.Driver, Observability.Driver, ...); this assembly holds only
+       RegisterBlocksDriverServices. Every part and domain service dll is bundled in lib/ (one target below). -->
   <PropertyGroup>
     <Version>5.0.0</Version>
     <PackageId>SeliseBlocks.Driver.OS</PackageId>
@@ -7,27 +10,31 @@
     <AssemblyName>Blocks.Driver</AssemblyName>
     <Authors>SeliseBlocks</Authors>
     <Company>SeliseBlocks</Company>
-    <Description>Blocks drivers in one package: Storage (the surface of SeliseBlocks.StorageDriver.OS 4.2.0), Localization (the surface of SeliseBlocks.Localization.OS 4.0.2) and Monitor. They run in the caller's process.</Description>
+    <Description>Blocks drivers in one package: Storage (the surface of SeliseBlocks.StorageDriver.OS 4.2.0), Localization (the surface of SeliseBlocks.Localization.OS 4.0.2) and Monitor (the surface of SeliseBlocks.MonitorDriver.OS 5.0.0). They run in the caller's process.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>First release of the combined driver package: the Storage surface of SeliseBlocks.StorageDriver.OS 4.2.0 and the Localization surface of SeliseBlocks.Localization.OS 4.0.2 (same types, members and namespaces for the driver types, guarded by public API snapshots), plus RegisterBlocksDriverServices. FluentValidation and SSH.NET are now declared dependencies; Storage.DomainService already needed both at runtime and 4.2.0 only got them transitively.</PackageReleaseNotes>
-    <PackageTags>Genesis, BlocksGenesis, SeliseBlocksGenesis, Storage, Localization, Driver</PackageTags>
+    <PackageReleaseNotes>First release of the combined driver package: the Storage surface of SeliseBlocks.StorageDriver.OS 4.2.0, the Localization surface of SeliseBlocks.Localization.OS 4.0.2 and the Monitor surface of SeliseBlocks.MonitorDriver.OS 5.0.0 (same assemblies, types and members for the driver types, guarded by public API snapshots; monitor's domain types moved to Monitor.DomainService.*), plus RegisterBlocksDriverServices. FluentValidation and SSH.NET are now declared dependencies; Storage.DomainService already needed both at runtime and 4.2.0 only got them transitively.</PackageReleaseNotes>
+    <PackageTags>Genesis, BlocksGenesis, SeliseBlocksGenesis, Storage, Localization, Monitor, Driver</PackageTags>
     <RepositoryUrl>https://github.com/SELISEdigitalplatforms/l1-net-generic-storage</RepositoryUrl>
     <WarningsAsErrors>$(WarningsAsErrors);RS0016;RS0017;RS0022;RS0036;RS0037</WarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- What the bundled dlls need at run time: declared, not bundled. Genesis.OS is deliberately not referenced: in the
+         package its only route is SeliseBlocks.Secrets.OS (floor 4.5.7), so a consumer pinned to 4.5.7 still restores. -->
     <PackageReference Include="AWSSDK.S3" />
     <PackageReference Include="Azure.Storage.Blobs" />
     <PackageReference Include="ClosedXML" />
     <PackageReference Include="CsvHelper" />
     <PackageReference Include="FluentValidation" />
+    <!-- Localization part (Localization.DomainService.dll). -->
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="Newtonsoft.Json" />
-    <!-- Genesis.OS is deliberately not referenced here. At compile time it reaches this project through the domain-service
-         project references (PrivateAssets="All" only keeps it out of the nuspec). In the package, the only route to
-         Genesis.OS is SeliseBlocks.Secrets.OS, whose floor is 4.5.7, so a consumer pinned to 4.5.7 still restores. -->
     <PackageReference Include="SSH.NET" />
+    <!-- Monitor part (Monitor.DomainService.dll; ClosedXML above). -->
+    <PackageReference Include="MailKit" />
+    <PackageReference Include="PdfSharp" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="All" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />
     <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
@@ -36,23 +43,29 @@
   <ItemGroup>
     <!-- Secrets stays its own package (the same types must not load twice): a normal dependency, not bundled. -->
     <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
-    <!-- The parts and the domain services are bundled in lib/ (dlls copied below), not dependencies. One line per part. -->
+    <!-- The parts and their domain services: bundled in lib/ (target below), not dependencies. One line per part. -->
     <ProjectReference Include="..\Storage.Driver\Storage.Driver.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\Eurolm.Driver\Eurolm.Driver.csproj" PrivateAssets="All" />
     <ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\Eurolm.Driver\Eurolm.Driver.csproj" PrivateAssets="All" />
     <ProjectReference Include="..\..\DomainServices\Localization.DomainService\Localization.DomainService.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\Observability.Driver\Observability.Driver.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\..\DomainServices\Monitor.DomainService\Monitor.DomainService.csproj" PrivateAssets="All" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
-  <!-- Every part dll and every domain-service dll goes into lib/ next to Blocks.Driver.dll (this assembly). Storage.Driver.dll,
-       Eurolm.Driver.dll, Storage.DomainService.dll and Localization.DomainService.dll keep the names the old packages used. -->
-  <Target Name="BundleParts" AfterTargets="Build" BeforeTargets="_GetPackageFiles">
+  <!-- Every part's dll and every domain service dll next to Blocks.Driver.dll in lib/, under the names the old packages
+       used (Storage.Driver.dll, Eurolm.Driver.dll, Observability.Driver.dll). The one bundling target. -->
+  <Target Name="BundleDriverParts" AfterTargets="Build" BeforeTargets="_GetPackageFiles">
     <ItemGroup>
-      <None Include="$(OutDir)Storage.Driver.dll;$(OutDir)Eurolm.Driver.dll;$(OutDir)Storage.DomainService.dll;$(OutDir)Localization.DomainService.dll"
-            Pack="true" PackagePath="lib/$(TargetFramework)/" />
+      <None Include="$(OutDir)Storage.Driver.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
+      <None Include="$(OutDir)Storage.DomainService.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
+      <None Include="$(OutDir)Eurolm.Driver.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
+      <None Include="$(OutDir)Localization.DomainService.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
+      <None Include="$(OutDir)Observability.Driver.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
+      <None Include="$(OutDir)Monitor.DomainService.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
     </ItemGroup>
   </Target>
 

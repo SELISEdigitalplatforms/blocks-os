@@ -13,12 +13,18 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Moq" />
     <PackageReference Include="Testcontainers.RabbitMq" />
+    <PackageReference Include="Testcontainers.Redis" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="Blocks.TestSupport" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Monitor worker tests build the real health checker on these fakes (shared with Monitor.DomainService.Tests). -->
+    <Compile Include="..\Monitor.DomainService.Tests\Utilities\MongoMocks.cs" Link="Monitor\Utilities\MongoMocks.cs" />
+    <Compile Include="..\Monitor.DomainService.Tests\Utilities\PassThroughMonitorDataAccess.cs" Link="Monitor\Utilities\PassThroughMonitorDataAccess.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- JSON bodies serialized with the old (cut-off) message types; see messages/README.txt. -->
@@ -30,6 +36,7 @@
     <ProjectReference Include="..\..\src\Hosts\Workers\Localization.Worker\Localization.Worker.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Workers\Lmt.ManagedService.Worker\Lmt.ManagedService.Worker.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Workers\Lmt.ArchiveRestore.Worker\Lmt.ArchiveRestore.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Monitor.Worker\Monitor.Worker.csproj" />
     <ProjectReference Include="..\..\src\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />
     <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
     <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />

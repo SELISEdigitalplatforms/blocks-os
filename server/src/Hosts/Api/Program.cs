@@ -37,6 +37,7 @@ services.AddOsArea(builder.Configuration, areas);
 // localization's AI credentials come from the vault, read once here and passed in (no lazy load at first use).
 var localizationSecret = await LocalizationArea.LoadSecretAsync(vaultType);
 services.AddLocalizationArea(builder.Configuration, areas, localizationSecret);
+services.AddMonitorArea(builder.Configuration, areas);
 SharedRegistrations.AddShared(services, builder.Configuration, vaultType);
 
 // The console's web root (the published client; tests point it at a temp folder). None created here: without one the
@@ -59,6 +60,7 @@ app.UseBlocksForwardedHeaders();
 // Per-area response headers (design §7.4), and os's console headers outside /api.
 app.UseOsArea();
 app.UseLocalizationArea();
+app.UseMonitorArea();
 app.UseConsoleSecurityHeaders();
 
 // IAM's host-named access cookie becomes a bearer token for same-origin calls to every area (the console sends no
@@ -82,6 +84,7 @@ app.UseStaticFiles();
 app.UseRouting();
 app.UseAreaFormLimits(Areas.Os, OsArea.FormLimitBytes, null);
 app.UseAreaFormLimits(Areas.Localization, LocalizationArea.FormLimitBytes, null);
+app.UseAreaFormLimits(Areas.Monitor, MonitorArea.FormLimitBytes, null);
 
 ApplicationConfigurations.ConfigureMiddleware(app);
 

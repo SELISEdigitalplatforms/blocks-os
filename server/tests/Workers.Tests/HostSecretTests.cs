@@ -24,7 +24,12 @@ public class HostSecretTests
         keyValueStores.InsertOne(new BsonDocument
         {
             { "Key", ServiceSecretDocument.Key },
-            { "Value", new BsonDocument { { "Marker", "service" }, { "Areas", new BsonDocument { { "Os", new BsonDocument { { "OsOnly", "os-value" } } }, { "Localization", new BsonDocument { { "LocalizationOnly", "localization-value" } } } } } } },
+            { "Value", new BsonDocument { { "Marker", "service" }, { "Areas", new BsonDocument
+            {
+                { "Os", new BsonDocument { { "OsOnly", "os-value" } } },
+                { "Localization", new BsonDocument { { "LocalizationOnly", "localization-value" } } },
+                { "Monitor", new BsonDocument { { "MonitorOnly", "monitor-value" } } },
+            } } } },
         });
 
         foreach (var name in OldDocuments)
@@ -44,6 +49,7 @@ public class HostSecretTests
         "Lmt.ManagedService.Worker" => WorkerHostFactory.BuildFor<Lmt.ManagedService.Worker.Program>(SeedAllDocuments),
         "Lmt.ArchiveRestore.Worker" => WorkerHostFactory.BuildFor<Lmt.ArchiveRestore.Worker.Program>(SeedAllDocuments),
         "Localization.Worker" => WorkerHostFactory.BuildFor<Localization.Worker.Program>(SeedAllDocuments),
+        "Monitor.Worker" => WorkerHostFactory.BuildFor<Monitor.Worker.Program>(SeedAllDocuments),
         _ => throw new ArgumentOutOfRangeException(nameof(host), host, "Add the host's Program here."),
     };
 
@@ -53,21 +59,25 @@ public class HostSecretTests
     [InlineData("Lmt.ManagedService.Worker")]
     [InlineData("Lmt.ArchiveRestore.Worker")]
     [InlineData("Localization.Worker")]
+    [InlineData("Monitor.Worker")]
     public void Loads_only_service_document(string host)
     {
         using var built = Build(host);
         var configuration = built.Configuration;
 
         configuration["Marker"].Should().Be("service");
-        if (host == "Localization.Worker")
+        // A worker lifts its own area's values to the top level, and only its own.
+        string[] areaKeys = ["OsOnly", "LocalizationOnly", "MonitorOnly"];
+        var (own, value) = host switch
         {
-            configuration["LocalizationOnly"].Should().Be("localization-value", "a worker lifts its own area's values to the top level");
-            configuration["OsOnly"].Should().BeNull("another area's values stay under Areas:Os");
-        }
-        else
+            "Localization.Worker" => ("LocalizationOnly", "localization-value"),
+            "Monitor.Worker" => ("MonitorOnly", "monitor-value"),
+            _ => ("OsOnly", "os-value"),
+        };
+        configuration[own].Should().Be(value, "a worker lifts its own area's values to the top level");
+        foreach (var other in areaKeys.Where(k => k != own))
         {
-            configuration["OsOnly"].Should().Be("os-value", "a worker lifts its own area's values to the top level");
-            configuration["LocalizationOnly"].Should().BeNull("another area's values stay under Areas:Localization");
+            configuration[other].Should().BeNull("another area's values stay under Areas");
         }
 
         foreach (var name in OldDocuments)

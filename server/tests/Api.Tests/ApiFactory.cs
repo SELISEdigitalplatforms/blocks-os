@@ -205,7 +205,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>An RS256 token signed with the tenant's certificate, as IAM would issue it.</summary>
-    public string IssueJwt(string userId = "jwt-user-1")
+    public string IssueJwt(string userId = "jwt-user-1", IEnumerable<string>? permissions = null)
     {
         var credentials = new X509SigningCredentials(_signingCertificate!, SecurityAlgorithms.RsaSha256);
         var descriptor = new SecurityTokenDescriptor
@@ -219,6 +219,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 new Claim(BlocksContext.SUBJECT_CLAIM, userId),
                 new Claim(BlocksContext.USER_ID_CLAIM, userId),
                 new Claim(BlocksContext.TENANT_ID_CLAIM, TenantId),
+                .. (permissions ?? []).Select(p => new Claim(BlocksContext.PERMISSION_CLAIM, p)),
             ]),
         };
 
