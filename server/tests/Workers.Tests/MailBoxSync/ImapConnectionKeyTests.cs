@@ -2,7 +2,7 @@ using FluentAssertions;
 using Mail.DomainService.Entities;
 using Mail.DomainService.Shared.Enums;
 
-namespace XUnitTest.MailBoxSyncService
+namespace Workers.Tests.MailBoxSyncHost
 {
     /// <summary>
     /// C6: cached IMAP sessions are isolated per tenant and per configuration.
@@ -23,8 +23,8 @@ namespace XUnitTest.MailBoxSyncService
         {
             var config = Config("cfg-1", "shared@example.com");
 
-            var a = global::MailBoxSyncService.Services.MailBoxSyncService.ConnectionKey(config, "tenant-a");
-            var b = global::MailBoxSyncService.Services.MailBoxSyncService.ConnectionKey(config, "tenant-b");
+            var a = global::Mail.DomainService.MailboxSync.MailBoxSyncService.ConnectionKey(config, "tenant-a");
+            var b = global::Mail.DomainService.MailboxSync.MailBoxSyncService.ConnectionKey(config, "tenant-b");
 
             a.Should().NotBe(b);
         }
@@ -34,8 +34,8 @@ namespace XUnitTest.MailBoxSyncService
         {
             var tenant = "tenant-a";
 
-            var a = global::MailBoxSyncService.Services.MailBoxSyncService.ConnectionKey(Config("cfg-1", "shared@example.com"), tenant);
-            var b = global::MailBoxSyncService.Services.MailBoxSyncService.ConnectionKey(Config("cfg-2", "shared@example.com"), tenant);
+            var a = global::Mail.DomainService.MailboxSync.MailBoxSyncService.ConnectionKey(Config("cfg-1", "shared@example.com"), tenant);
+            var b = global::Mail.DomainService.MailboxSync.MailBoxSyncService.ConnectionKey(Config("cfg-2", "shared@example.com"), tenant);
 
             a.Should().NotBe(b);
         }
@@ -43,8 +43,8 @@ namespace XUnitTest.MailBoxSyncService
         [Fact]
         public void TheSameConfigurationInTheSameTenant_ReusesItsKey()
         {
-            var a = global::MailBoxSyncService.Services.MailBoxSyncService.ConnectionKey(Config("cfg-1", "a@example.com"), "tenant-a");
-            var b = global::MailBoxSyncService.Services.MailBoxSyncService.ConnectionKey(Config("cfg-1", "a@example.com"), "tenant-a");
+            var a = global::Mail.DomainService.MailboxSync.MailBoxSyncService.ConnectionKey(Config("cfg-1", "a@example.com"), "tenant-a");
+            var b = global::Mail.DomainService.MailboxSync.MailBoxSyncService.ConnectionKey(Config("cfg-1", "a@example.com"), "tenant-a");
 
             a.Should().Be(b, "connection reuse is the point; only the sharing across identities was wrong");
         }
@@ -53,8 +53,8 @@ namespace XUnitTest.MailBoxSyncService
         public void KeyPartsCannotBeConfusedWithOneAnother()
         {
             // A plain concatenation would make ("a", "bc") and ("ab", "c") the same key.
-            var a = global::MailBoxSyncService.Services.MailBoxSyncService.ConnectionKey(Config("bc", "u"), "a");
-            var b = global::MailBoxSyncService.Services.MailBoxSyncService.ConnectionKey(Config("c", "u"), "ab");
+            var a = global::Mail.DomainService.MailboxSync.MailBoxSyncService.ConnectionKey(Config("bc", "u"), "a");
+            var b = global::Mail.DomainService.MailboxSync.MailBoxSyncService.ConnectionKey(Config("c", "u"), "ab");
 
             a.Should().NotBe(b);
         }

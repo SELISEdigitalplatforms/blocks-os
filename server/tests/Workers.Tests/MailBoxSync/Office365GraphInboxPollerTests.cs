@@ -3,15 +3,15 @@ using FluentAssertions;
 using Mail.DomainService.Entities;
 using Mail.DomainService.Mails.Office365;
 using Mail.DomainService.Shared.Enums;
-using MailBoxSyncService.Entities;
-using MailBoxSyncService.Services;
+using Mail.DomainService.Ses;
+using Mail.DomainService.MailboxSync;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Graph.Models.ODataErrors;
 using MimeKit;
 using Moq;
 using Blocks.Genesis.Entities.Logic;
 
-namespace XUnitTest.MailBoxSyncService
+namespace Workers.Tests.MailBoxSyncHost
 {
     public class Office365GraphInboxPollerTests
     {
@@ -20,7 +20,7 @@ namespace XUnitTest.MailBoxSyncService
         private const string DeltaLink = "https://graph.microsoft.com/v1.0/users/support%40contoso.com/mailFolders/inbox/messages/delta?%24deltatoken=round-1";
 
         private readonly Mock<IMailBoxSyncService> _sync = new();
-        private readonly Mock<IMailRepository> _repository = new();
+        private readonly Mock<IMailBoxSyncRepository> _repository = new();
         private readonly Mock<IOffice365TokenProvider> _tokens = new();
         private readonly Mock<IOffice365GraphInboxSessionFactory> _sessions = new();
         private readonly Mock<IOffice365GraphInboxSession> _session = new();

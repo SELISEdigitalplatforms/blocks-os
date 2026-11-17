@@ -1,20 +1,21 @@
-﻿using Blocks.Genesis;
+using Microsoft.Extensions.Logging;
+using Blocks.Genesis;
 using Mail.DomainService.Entities;
 using Mail.DomainService.Mails;
 using Mail.DomainService.Shared.Enums;
 using Mail.DomainService.Utilities;
-using MailBoxSyncService.Entities;
+using Mail.DomainService.Ses;
 using MailKit.Security;
 using Microsoft.Extensions.Logging.Abstractions;
 using MimeKit;
 using System.Collections.Concurrent;
 using Blocks.Genesis.Entities.Logic;
 
-namespace MailBoxSyncService.Services
+namespace Mail.DomainService.MailboxSync
 {
     public class MailBoxSyncService : IMailBoxSyncService
     {
-        private readonly IMailRepository _repository;
+        private readonly IMailBoxSyncRepository _repository;
         private readonly IMessageClient _messageClient;
         private readonly IImapClientFactory _imapClientFactory;
         private readonly IMailPasswordResolver _passwordResolver;
@@ -34,7 +35,7 @@ namespace MailBoxSyncService.Services
         private readonly ILogger<MailBoxSyncService> _logger;
 
         public MailBoxSyncService(
-            IMailRepository repository,
+            IMailBoxSyncRepository repository,
             IMessageClient messageClient,
             IImapClientFactory imapClientFactory,
             IMailPasswordResolver passwordResolver,

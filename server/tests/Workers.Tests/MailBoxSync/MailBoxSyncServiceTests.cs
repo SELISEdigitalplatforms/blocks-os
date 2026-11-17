@@ -3,15 +3,15 @@ using FluentAssertions;
 using Mail.DomainService.Entities;
 using Mail.DomainService.Mails;
 using Mail.DomainService.Shared.Enums;
-using MailBoxSyncService.Entities;
-using MailBoxSyncService.Services;
+using Mail.DomainService.Ses;
+using Mail.DomainService.MailboxSync;
 using MailKit.Security;
 using MimeKit;
 using Moq;
-using XUnitTest.TestHelpers;
+using Logic.TestSupport;
 using Blocks.Genesis.Entities.Logic;
 
-namespace XUnitTest.MailBoxSyncService
+namespace Workers.Tests.MailBoxSyncHost
 {
     public class MailBoxSyncServiceTests
     {
@@ -109,20 +109,20 @@ namespace XUnitTest.MailBoxSyncService
             }
         }
 
-        private readonly Mock<IMailRepository> _mockRepository;
+        private readonly Mock<IMailBoxSyncRepository> _mockRepository;
         private readonly Mock<IMessageClient> _mockMessageClient;
         private readonly FakeImapClientFactory _imapClientFactory;
-        private readonly global::MailBoxSyncService.Services.MailBoxSyncService _service;
+        private readonly global::Mail.DomainService.MailboxSync.MailBoxSyncService _service;
 
         public MailBoxSyncServiceTests()
         {
-            _mockRepository = new Mock<IMailRepository>();
+            _mockRepository = new Mock<IMailBoxSyncRepository>();
             _mockMessageClient = new Mock<IMessageClient>();
             _imapClientFactory = new FakeImapClientFactory(new[]
             {
                 new FakeImapClient(new List<MimeMessage>())
             });
-            _service = new global::MailBoxSyncService.Services.MailBoxSyncService(
+            _service = new global::Mail.DomainService.MailboxSync.MailBoxSyncService(
                 _mockRepository.Object,
                 _mockMessageClient.Object,
                 _imapClientFactory,
@@ -283,7 +283,7 @@ namespace XUnitTest.MailBoxSyncService
 
             var fakeClient = new FakeImapClient(new List<MimeMessage> { message1, message2 });
             var factory = new FakeImapClientFactory(new[] { fakeClient });
-            var service = new global::MailBoxSyncService.Services.MailBoxSyncService(_mockRepository.Object, _mockMessageClient.Object, factory, MailSecretsTestDoubles.PasswordResolver());
+            var service = new global::Mail.DomainService.MailboxSync.MailBoxSyncService(_mockRepository.Object, _mockMessageClient.Object, factory, MailSecretsTestDoubles.PasswordResolver());
 
             _mockRepository.Setup(r => r.ExistsAsync("msg-1", tenantId)).ReturnsAsync(false);
             _mockRepository.Setup(r => r.ExistsAsync("msg-2", tenantId)).ReturnsAsync(true);
@@ -314,7 +314,7 @@ namespace XUnitTest.MailBoxSyncService
 
             var fakeClient = new FakeImapClient(new List<MimeMessage> { message });
             var factory = new FakeImapClientFactory(new[] { fakeClient });
-            var service = new global::MailBoxSyncService.Services.MailBoxSyncService(_mockRepository.Object, _mockMessageClient.Object, factory, MailSecretsTestDoubles.PasswordResolver());
+            var service = new global::Mail.DomainService.MailboxSync.MailBoxSyncService(_mockRepository.Object, _mockMessageClient.Object, factory, MailSecretsTestDoubles.PasswordResolver());
 
             await service.SyncInboxAsync(config, "tenant-123");
 
@@ -339,7 +339,7 @@ namespace XUnitTest.MailBoxSyncService
             first.SetDisconnected();
             var second = new FakeImapClient(new List<MimeMessage>());
             var factory = new FakeImapClientFactory(new[] { first, second });
-            var service = new global::MailBoxSyncService.Services.MailBoxSyncService(_mockRepository.Object, _mockMessageClient.Object, factory, MailSecretsTestDoubles.PasswordResolver());
+            var service = new global::Mail.DomainService.MailboxSync.MailBoxSyncService(_mockRepository.Object, _mockMessageClient.Object, factory, MailSecretsTestDoubles.PasswordResolver());
 
             await service.SyncInboxAsync(config, "tenant-123");
             first.SetDisconnected();
@@ -418,7 +418,7 @@ namespace XUnitTest.MailBoxSyncService
         {
             var message = MessageWithId("measure@example.com", new string('y', 5000));
 
-            global::MailBoxSyncService.Services.MailBoxSyncService.MeasureMime(message)
+            global::Mail.DomainService.MailboxSync.MailBoxSyncService.MeasureMime(message)
                 .Should().Be(System.Text.Encoding.UTF8.GetByteCount(message.ToString()));
         }
 
@@ -446,9 +446,9 @@ namespace XUnitTest.MailBoxSyncService
         [Fact]
         public async Task SyncInboxAsync_TriggerEvent_CarriesNoRawMimeAndACappedBody()
         {
-            var longBody = new string('x', global::MailBoxSyncService.Services.MailBoxSyncService.MaxTriggerBodyLength + 500);
+            var longBody = new string('x', global::Mail.DomainService.MailboxSync.MailBoxSyncService.MaxTriggerBodyLength + 500);
             var fakeClient = new FakeImapClient(new List<MimeMessage> { MessageWithId("msg-big", longBody) });
-            var service = new global::MailBoxSyncService.Services.MailBoxSyncService(
+            var service = new global::Mail.DomainService.MailboxSync.MailBoxSyncService(
                 _mockRepository.Object, _mockMessageClient.Object, new FakeImapClientFactory(new[] { fakeClient }), MailSecretsTestDoubles.PasswordResolver());
 
             ConsumerMessage<EmailTriggerEvent>? sent = null;
@@ -463,7 +463,7 @@ namespace XUnitTest.MailBoxSyncService
             _mockRepository.Verify(r => r.InsertAsync(
                 It.Is<MailBoxEntity>(m => !string.IsNullOrEmpty(m.RawMime)), "tenant-123"), Times.Once);
             sent!.Payload.Mail.RawMime.Should().BeNull();
-            sent.Payload.Mail.Body!.Length.Should().Be(global::MailBoxSyncService.Services.MailBoxSyncService.MaxTriggerBodyLength);
+            sent.Payload.Mail.Body!.Length.Should().Be(global::Mail.DomainService.MailboxSync.MailBoxSyncService.MaxTriggerBodyLength);
             sent.Payload.Mail.MessageId.Should().Be("msg-big");
             sent.Payload.Mail.MailServerConfigurationId.Should().Be("config-1");
         }
@@ -472,7 +472,7 @@ namespace XUnitTest.MailBoxSyncService
         public async Task SyncInboxAsync_WhenATriggerCannotBePublished_KeepsSyncingTheRestOfTheInbox()
         {
             var fakeClient = new FakeImapClient(new List<MimeMessage> { MessageWithId("msg-a"), MessageWithId("msg-b") });
-            var service = new global::MailBoxSyncService.Services.MailBoxSyncService(
+            var service = new global::Mail.DomainService.MailboxSync.MailBoxSyncService(
                 _mockRepository.Object, _mockMessageClient.Object, new FakeImapClientFactory(new[] { fakeClient }), MailSecretsTestDoubles.PasswordResolver());
 
             _mockMessageClient
@@ -502,7 +502,7 @@ namespace XUnitTest.MailBoxSyncService
 
             var fakeClient = new FakeImapClient(new List<MimeMessage>());
             var factory = new FakeImapClientFactory(new[] { fakeClient });
-            var service = new global::MailBoxSyncService.Services.MailBoxSyncService(_mockRepository.Object, _mockMessageClient.Object, factory, MailSecretsTestDoubles.PasswordResolver());
+            var service = new global::Mail.DomainService.MailboxSync.MailBoxSyncService(_mockRepository.Object, _mockMessageClient.Object, factory, MailSecretsTestDoubles.PasswordResolver());
 
             await service.SyncInboxAsync(config, "tenant-123", new SaslMechanismOAuth2("support@contoso.com", "token"));
 
@@ -529,10 +529,10 @@ namespace XUnitTest.MailBoxSyncService
             EnableSSL = true
         };
 
-        private global::MailBoxSyncService.Services.MailBoxSyncService SyncService(
+        private global::Mail.DomainService.MailboxSync.MailBoxSyncService SyncService(
             FakeImapClientFactory factory,
             Mock<Blocks.Secrets.ISecretService> secrets,
-            CapturingLogger<global::MailBoxSyncService.Services.MailBoxSyncService>? logger = null) =>
+            CapturingLogger<global::Mail.DomainService.MailboxSync.MailBoxSyncService>? logger = null) =>
             new(_mockRepository.Object, _mockMessageClient.Object, factory, MailSecretsTestDoubles.PasswordResolver(secrets), logger);
 
         [Fact]
@@ -651,7 +651,7 @@ namespace XUnitTest.MailBoxSyncService
         {
             // C7, C4, Q3: no connection opened, no client cached, and what reaches the worker carries
             // only the failure class and the type — never the reference id or a password.
-            var logger = new CapturingLogger<global::MailBoxSyncService.Services.MailBoxSyncService>();
+            var logger = new CapturingLogger<global::Mail.DomainService.MailboxSync.MailBoxSyncService>();
             var secrets = MailSecretsTestDoubles.Throwing(Reference, MailSecretsTestDoubles.SecretFailure(failure, Reference));
             var factory = new FakeImapClientFactory(Array.Empty<FakeImapClient>());
             var service = SyncService(factory, secrets, logger);
@@ -700,12 +700,12 @@ namespace XUnitTest.MailBoxSyncService
         {
             // C4, C7, Q3: the safety net around the resolver. Whatever escapes it reaches the worker
             // only as a MailCredentialException carrying the type name: no message, no inner exception.
-            var logger = new CapturingLogger<global::MailBoxSyncService.Services.MailBoxSyncService>();
+            var logger = new CapturingLogger<global::Mail.DomainService.MailboxSync.MailBoxSyncService>();
             var resolver = new Mock<IMailPasswordResolver>(MockBehavior.Strict);
             resolver.Setup(r => r.ResolveAsync(It.IsAny<MailServerConfiguration>(), "tenant-123", It.IsAny<CancellationToken>()))
                     .ThrowsAsync(new InvalidOperationException($"resolver bug near '{Reference}'"));
             var factory = new FakeImapClientFactory(Array.Empty<FakeImapClient>());
-            var service = new global::MailBoxSyncService.Services.MailBoxSyncService(
+            var service = new global::Mail.DomainService.MailboxSync.MailBoxSyncService(
                 _mockRepository.Object, _mockMessageClient.Object, factory, resolver.Object, logger);
 
             var act = () => service.SyncInboxAsync(ReferencedConfig(accountPassword: "old-pass"), "tenant-123");
@@ -730,7 +730,7 @@ namespace XUnitTest.MailBoxSyncService
         {
             // C5 inbound: no tenant may stand in for the record's own. The resolver fails before any
             // read, so there is no exception type and the log says "(none)".
-            var logger = new CapturingLogger<global::MailBoxSyncService.Services.MailBoxSyncService>();
+            var logger = new CapturingLogger<global::Mail.DomainService.MailboxSync.MailBoxSyncService>();
             var secrets = new Mock<Blocks.Secrets.ISecretService>(MockBehavior.Strict);
             var factory = new FakeImapClientFactory(Array.Empty<FakeImapClient>());
             var service = SyncService(factory, secrets, logger);
@@ -782,7 +782,7 @@ namespace XUnitTest.MailBoxSyncService
         {
             var config = new MailServerConfiguration { SecurityMode = mode, EnableSSL = enableSsl };
 
-            global::MailBoxSyncService.Services.MailBoxSyncService.SocketOptionsFor(config).Should().Be(expected);
+            global::Mail.DomainService.MailboxSync.MailBoxSyncService.SocketOptionsFor(config).Should().Be(expected);
         }
 
         private static SesEventNotification CreateSesEvent(string eventType)

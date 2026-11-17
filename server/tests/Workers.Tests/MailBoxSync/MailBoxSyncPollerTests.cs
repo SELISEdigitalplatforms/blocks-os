@@ -1,24 +1,24 @@
-﻿using Blocks.Genesis;
+using Blocks.Genesis;
 using Mail.DomainService.Entities;
 using Mail.DomainService.Mails.Strategies;
-using MailBoxSyncService.Services;
+using Mail.DomainService.MailboxSync;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using FluentAssertions;
 using Mail.DomainService.Shared.Enums;
 using Moq;
-using XUnitTest.TestHelpers;
+using Logic.TestSupport;
 
-namespace XUnitTest.MailBoxSyncService
+namespace Workers.Tests.MailBoxSyncHost
 {
-    public class WorkerTests
+    public class MailBoxSyncPollerTests
     {
-        private sealed class TestWorker : global::MailBoxSyncService.Worker
+        private sealed class TestWorker : MailBoxSyncPoller
         {
             public TestWorker(
-                IMailRepository mailRepository,
+                IMailBoxSyncRepository mailRepository,
                 IMailBoxSyncService mailBoxSyncService,
-                ILogger<global::MailBoxSyncService.Worker> logger,
+                ILogger<MailBoxSyncPoller> logger,
                 IConfiguration configuration)
                 : base(mailRepository, mailBoxSyncService, LegacyRegistry(mailBoxSyncService), logger, configuration)
             {
@@ -38,9 +38,9 @@ namespace XUnitTest.MailBoxSyncService
         [Fact]
         public async Task ExecuteAsync_Should_Sync_Inbox_For_Tenants()
         {
-            var mailRepository = new Mock<IMailRepository>();
+            var mailRepository = new Mock<IMailBoxSyncRepository>();
             var syncService = new Mock<IMailBoxSyncService>();
-            var logger = new Mock<ILogger<global::MailBoxSyncService.Worker>>();
+            var logger = new Mock<ILogger<MailBoxSyncPoller>>();
             var tenant = CreateTenant();
             var config = new MailServerConfiguration { ItemId = "config-1", IsInbound = true };
 
@@ -64,9 +64,9 @@ namespace XUnitTest.MailBoxSyncService
         [Fact]
         public async Task ExecuteAsync_Should_Log_Error_When_Sync_Fails()
         {
-            var mailRepository = new Mock<IMailRepository>();
+            var mailRepository = new Mock<IMailBoxSyncRepository>();
             var syncService = new Mock<IMailBoxSyncService>();
-            var logger = new Mock<ILogger<global::MailBoxSyncService.Worker>>();
+            var logger = new Mock<ILogger<MailBoxSyncPoller>>();
             var tenant = CreateTenant();
             var config = new MailServerConfiguration { ItemId = "config-1", IsInbound = true };
 
@@ -94,9 +94,9 @@ namespace XUnitTest.MailBoxSyncService
         [Fact]
         public async Task ExecuteAsync_ContinuesWithHealthyTenant_WhenAnotherPlacementCannotLoadConfigurations()
         {
-            var mailRepository = new Mock<IMailRepository>();
+            var mailRepository = new Mock<IMailBoxSyncRepository>();
             var syncService = new Mock<IMailBoxSyncService>();
-            var logger = new Mock<ILogger<global::MailBoxSyncService.Worker>>();
+            var logger = new Mock<ILogger<MailBoxSyncPoller>>();
             var unavailable = CreateTenant();
             unavailable.TenantId = "dev";
             var healthy = CreateTenant();
@@ -130,8 +130,8 @@ namespace XUnitTest.MailBoxSyncService
             // sync service throws must not carry the reference id (a SecretNotFoundException's
             // message does).
             const string reference = "s-ref-worker-42";
-            var mailRepository = new Mock<IMailRepository>();
-            var logger = new CapturingLogger<global::MailBoxSyncService.Worker>();
+            var mailRepository = new Mock<IMailBoxSyncRepository>();
+            var logger = new CapturingLogger<MailBoxSyncPoller>();
             var tenant = CreateTenant();
             var referenced = new MailServerConfiguration
             {
@@ -154,7 +154,7 @@ namespace XUnitTest.MailBoxSyncService
             client.Setup(c => c.AuthenticateAsync("u", "legacy-pass")).Callback(() => cts.Cancel()).Returns(Task.CompletedTask);
             var factory = new Mock<IImapClientFactory>();
             factory.Setup(f => f.Create()).Returns(client.Object);
-            var syncService = new global::MailBoxSyncService.Services.MailBoxSyncService(
+            var syncService = new global::Mail.DomainService.MailboxSync.MailBoxSyncService(
                 mailRepository.Object, Mock.Of<IMessageClient>(), factory.Object,
                 MailSecretsTestDoubles.PasswordResolver(
                     MailSecretsTestDoubles.Throwing(reference, new Blocks.Secrets.SecretNotFoundException(reference))));

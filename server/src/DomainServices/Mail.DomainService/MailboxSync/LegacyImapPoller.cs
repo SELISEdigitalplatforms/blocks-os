@@ -2,7 +2,7 @@ using Mail.DomainService.Entities;
 using Mail.DomainService.Mails.Strategies;
 using Mail.DomainService.Shared.Enums;
 
-namespace MailBoxSyncService.Services
+namespace Mail.DomainService.MailboxSync
 {
     /// <summary>
     /// The existing IMAP path, behind the inbound strategy contract.

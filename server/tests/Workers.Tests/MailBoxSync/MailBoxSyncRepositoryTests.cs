@@ -1,15 +1,15 @@
 using Blocks.Genesis;
 using FluentAssertions;
 using Mail.DomainService.Entities;
-using MailBoxSyncService.Entities;
-using MailBoxSyncService.Services;
+using Mail.DomainService.Ses;
+using Mail.DomainService.MailboxSync;
 using MongoDB.Driver;
 using Moq;
 using Blocks.Genesis.Entities.Logic;
 
-namespace XUnitTest.MailBoxSyncService
+namespace Workers.Tests.MailBoxSyncHost
 {
-    public class MailRepositoryTests
+    public class MailBoxSyncRepositoryTests
     {
         private readonly Mock<IDbContextProvider> _mockDbContextProvider = new();
         private readonly Mock<IBlocksSecret> _mockBlocksSecret = new();
@@ -17,11 +17,11 @@ namespace XUnitTest.MailBoxSyncService
         private readonly Mock<IMongoCollection<MailBoxEntity>> _mockMailCollection = new();
         private readonly Mock<IMongoCollection<Tenant>> _mockTenantCollection = new();
         private readonly Mock<IMongoCollection<MailServerConfiguration>> _mockConfigCollection = new();
-        private readonly MailRepository _repository;
+        private readonly MailBoxSyncRepository _repository;
 
-        public MailRepositoryTests()
+        public MailBoxSyncRepositoryTests()
         {
-            _repository = new MailRepository(_mockDbContextProvider.Object, _mockBlocksSecret.Object, new XUnitTest.TestDoubles.PassThroughLogicDataAccess());
+            _repository = new MailBoxSyncRepository(_mockDbContextProvider.Object, _mockBlocksSecret.Object, new PassThroughBlocksDataAccess());
         }
 
         [Fact]

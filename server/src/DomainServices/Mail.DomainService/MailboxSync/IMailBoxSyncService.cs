@@ -1,9 +1,9 @@
 using Mail.DomainService.Entities;
-using MailBoxSyncService.Entities;
+using Mail.DomainService.Ses;
 using MailKit.Security;
 using MimeKit;
 
-namespace MailBoxSyncService.Services
+namespace Mail.DomainService.MailboxSync
 {
     public interface IMailBoxSyncService
     {

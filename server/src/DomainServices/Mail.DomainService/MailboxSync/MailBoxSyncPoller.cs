@@ -1,24 +1,26 @@
-﻿using Mail.DomainService.Entities;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Mail.DomainService.Entities;
 using Mail.DomainService.Mails.Strategies;
-using MailBoxSyncService.Services;
 
-namespace MailBoxSyncService
+namespace Mail.DomainService.MailboxSync
 {
-    public class Worker : BackgroundService
+    public class MailBoxSyncPoller : BackgroundService
     {
         private const int DefaultPollIntervalSeconds = 30;
 
-        private readonly IMailRepository _mailRepository;
+        private readonly IMailBoxSyncRepository _mailRepository;
         private readonly IMailBoxSyncService _mailBoxSyncService;
         private readonly IInboundMailPollerRegistry _pollerRegistry;
-        private readonly ILogger<Worker> _logger;
+        private readonly ILogger<MailBoxSyncPoller> _logger;
         private readonly TimeSpan _pollInterval;
 
-        public Worker(
-            IMailRepository mailRepository,
+        public MailBoxSyncPoller(
+            IMailBoxSyncRepository mailRepository,
             IMailBoxSyncService mailBoxSyncService,
             IInboundMailPollerRegistry pollerRegistry,
-            ILogger<Worker> logger,
+            ILogger<MailBoxSyncPoller> logger,
             IConfiguration configuration)
         {
             _mailRepository = mailRepository;
