@@ -55,7 +55,7 @@ public static class AliasTableWriter
             ["osHostRulesToOtherServices"] = osHostRulesToOtherServices ?? [],
         };
         return "# Ingress settings the os host needs: the largest of each limit over the old hosts, with the floor the merged Api needs\n"
-            + "# (data upload 105,906,176 bytes, buffering off for the zip download stream, WebSocket for the notification hub).\n"
+            + "# (data upload 105,906,176 bytes, read/send timeouts of at least an hour, buffering off for the zip stream and for uploads, WebSocket for the notification hub).\n"
             + _serializer.Serialize(document);
     }
 
