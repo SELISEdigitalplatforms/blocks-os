@@ -3,7 +3,7 @@
  * calls, and RS256 tokens minted with the per-run key global-setup.ts made (Genesis's real JwtBearer checks them
  * against the certificate it reads from Redis). Test values only; no IAM and no credentials.
  */
-import { execFileSync } from "child_process";
+import { execFile, execFileSync } from "child_process";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -37,24 +37,88 @@ export function compose(args: string[], input?: string | Buffer): string {
   });
 }
 
-/** Evaluates a mongosh expression in the root database and returns its printed JSON. */
-export function mongoEval<T>(script: string): T {
+/** Evaluates a mongosh function body in a database (the root one by default) and returns its result as JSON. */
+export function mongoEval<T>(script: string, database: string = rootDb): T {
   const out = compose([
     "exec",
     "-T",
     "mongo",
     "mongosh",
     "--quiet",
-    `mongodb://localhost:27017/${rootDb}`,
+    `mongodb://localhost:27017/${database}`,
     "--eval",
     `print(EJSON.stringify((() => { ${script} })(), { relaxed: true }))`,
   ]);
   return JSON.parse(out.trim().split("\n").pop() ?? "null") as T;
 }
 
-/** The logs of the given compose services since the stack started (or since `since`, an RFC 3339 time). */
-export function logs(services: string[], since?: string): string {
-  return compose(["logs", "--no-color", ...(since ? ["--since", since] : []), ...services]);
+/** The webhook sink (deploy/replicas/sink.js): from the host, and from inside the compose network. */
+export const sink = {
+  host: `http://127.0.0.1:${process.env.REPLICAS_SINK_PORT ?? "18083"}`,
+  network: "http://sink:8080",
+} as const;
+
+/** A call the sink recorded. */
+export type SinkHit = { method: string; path: string; at: string; size: number };
+
+/** The calls the sink recorded under a path prefix, oldest first. */
+export async function sinkHits(prefix: string): Promise<SinkHit[]> {
+  const response = await fetch(`${sink.host}/hits?prefix=${encodeURIComponent(prefix)}`);
+  return (await response.json()) as SinkHit[];
+}
+
+/** One reading of a Redis key: Redis's clock (seconds), the value ("" when absent) and its PTTL in ms (-2: absent). */
+export type LeaseSample = { at: number; holder: string; pttlMs: number };
+
+/**
+ * Reads a Redis key every 500 ms for `seconds`, inside the redis container (one `docker compose exec` for the whole
+ * run, so the interval holds). Resolves when the run ends.
+ */
+export function sampleRedisKey(key: string, seconds: number): Promise<LeaseSample[]> {
+  const count = Math.ceil(seconds * 2);
+  const lua =
+    "local t = redis.call('TIME') " +
+    "return t[1] .. '.' .. string.format('%06d', tonumber(t[2])) .. '|' .. (redis.call('GET', KEYS[1]) or '') .. '|' .. redis.call('PTTL', KEYS[1])";
+  const loop = `i=0; while [ $i -lt ${count} ]; do redis-cli --raw EVAL "${lua}" 1 '${key}'; sleep 0.5; i=$((i+1)); done`;
+  return new Promise((resolve, reject) => {
+    execFile(
+      "docker",
+      [
+        "compose",
+        "-f",
+        composeFile,
+        "--env-file",
+        envFile,
+        "exec",
+        "-T",
+        "redis",
+        "sh",
+        "-c",
+        loop,
+      ],
+      { maxBuffer: 64 * 1024 * 1024, timeout: (seconds + 60) * 1000 },
+      (error, stdout) => {
+        if (error) return reject(error);
+        resolve(
+          stdout
+            .split("\n")
+            .filter((line) => line.includes("|"))
+            .map((line) => {
+              const [at, holder, pttl] = line.split("|");
+              return { at: Number(at), holder, pttlMs: Number(pttl) };
+            }),
+        );
+      },
+    );
+  });
+}
+
+/** The hostname (short container id) of each running container of a compose service. */
+export function hostnames(service: string): string[] {
+  return compose(["ps", "-q", service])
+    .split("\n")
+    .filter(Boolean)
+    .map((id) => id.slice(0, 12));
 }
 
 /** Grants the permission resource in the tenant's database (a Permissions row, as Api.Tests' HostCookieTests does). */

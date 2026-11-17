@@ -1,7 +1,8 @@
 /**
  * Each of the five areas over HTTP with two Api replicas: the proxy spreads calls over both, every read gives the same
- * answer from api-1, api-2 and the proxy, and a write through one replica is read back through the other (shared
- * Mongo and Redis, no per-replica state). Tokens are RS256, checked by Genesis's real JwtBearer.
+ * whole JSON body from api-1, api-2 and the proxy, and in every area a write through one replica is read back, the same,
+ * through the other and the proxy (shared Mongo and Redis, no per-replica state). Tokens are RS256, checked by
+ * Genesis's real JwtBearer.
  */
 import {
   expect,
@@ -13,25 +14,70 @@ import { authHeaders, bases, grant, mintToken, normalise } from "./support";
 
 const permissions = [
   "blocks-data::schema::get-schema-definitions",
+  "blocks-data::schema::get-schema-definitions-summary",
+  "blocks-data::graph-log::history",
+  "blocks-data::object::get-objects",
+  "blocks-data::object::get-trash",
+  "blocks-data::directory::create-root-directory",
   "blocks-logic::template::read",
+  "blocks-logic::scheduler::read",
+  "blocks-logic::scheduler::manage",
   "blocks-monitor::monitor::read",
+  "blocks-monitor::monitor::manage",
   "blocks-localization::language::save",
 ];
 
-type Read = { area: string; path: string; status: number };
+type Read = { area: string; path: string; status: number; method?: "GET" | "POST"; data?: unknown };
 
-// One read per area: [Authorize]-only actions (os, localization) and [ProtectedEndPoint] ones with a stored grant.
+// Reads per area: [Authorize]-only actions (os, localization) and [ProtectedEndPoint] ones with a stored grant.
+// Data, logic and monitor have several each; every one is compared as a whole JSON body (volatile ids such as
+// traceId removed) across api-1, api-2 and the proxy.
 const reads: Read[] = [
   { area: "os", path: "/api/os/UserPreference/Get?Key=sidebar-layout", status: 200 },
   { area: "data", path: "/api/data/gateway-options", status: 404 },
+  { area: "data", path: "/api/data/graph-log/history", status: 200 },
+  { area: "data", path: "/api/data/objects/get-objects", status: 200 },
+  { area: "data", path: "/api/data/objects/get-trash", status: 200 },
+  { area: "data", path: "/api/data/schemas/aggregation", status: 200 },
   {
     area: "localization",
     path: "/api/localization/Language/GetLanguagesForCurrentTenant",
     status: 200,
   },
   { area: "logic", path: "/api/logic/Template/Gets", status: 200 },
+  {
+    area: "logic",
+    path: "/api/logic/Scheduler/GetSchedules",
+    method: "POST",
+    data: { SearchKey: "replicas", PageNumber: 0, PageSize: 50 },
+    status: 200,
+  },
   { area: "monitor", path: "/api/monitor/Monitor/GetMonitorList?projectKey=replicas", status: 200 },
+  {
+    area: "monitor",
+    path: "/api/monitor/Monitor/GetAlertRecipients?projectKey=replicas",
+    status: 200,
+  },
 ];
+
+/** The same call on api-1, api-2 and the proxy (twice, so both replicas answer through it): one whole body. */
+async function sameEverywhere(read: Read): Promise<unknown> {
+  const answers = [];
+  for (const name of ["api1", "api2", "proxy", "proxy"] as const) {
+    const response =
+      read.method === "POST"
+        ? await contexts[name].post(read.path, { data: read.data })
+        : await contexts[name].get(read.path);
+    const body = await response.text();
+    expect(response.status(), `${name} ${read.path}: ${body.slice(0, 300)}`).toBe(read.status);
+    answers.push({ name, contentType: response.headers()["content-type"], body: normalise(body) });
+  }
+  for (const answer of answers.slice(1)) {
+    expect(answer.contentType, answer.name).toBe(answers[0].contentType);
+    expect(answer.body, `${answer.name} ${read.path}`).toEqual(answers[0].body);
+  }
+  return answers[0].body;
+}
 
 let token: string;
 const contexts: Record<keyof typeof bases, APIRequestContext> = {} as never;
@@ -61,23 +107,9 @@ test("the proxy sends calls to both replicas", async () => {
   expect([...upstreams].filter(Boolean)).toHaveLength(2);
 });
 
-for (const read of reads) {
-  test(`${read.area}: api-1, api-2 and the proxy give the same answer`, async () => {
-    const answers = [];
-    for (const name of ["api1", "api2", "proxy", "proxy"] as const) {
-      const response = await contexts[name].get(read.path);
-      const body = await response.text();
-      expect(response.status(), `${name} ${read.path}: ${body.slice(0, 300)}`).toBe(read.status);
-      answers.push({
-        name,
-        contentType: response.headers()["content-type"],
-        body: normalise(body),
-      });
-    }
-    for (const answer of answers.slice(1)) {
-      expect(answer.contentType, answer.name).toBe(answers[0].contentType);
-      expect(answer.body, answer.name).toEqual(answers[0].body);
-    }
+for (const [index, read] of reads.entries()) {
+  test(`${read.area} read ${index + 1}: ${read.path} is the same on api-1, api-2 and the proxy`, async () => {
+    await sameEverywhere(read);
   });
 }
 
@@ -107,6 +139,75 @@ test("localization: a language saved on api-2 is listed by api-1", async () => {
   const list = await contexts.api1.get("/api/localization/Language/GetLanguagesForCurrentTenant");
   expect(list.status()).toBe(200);
   expect(JSON.stringify(await list.json())).toContain(code);
+});
+
+test("data: a root directory created on api-1 is listed the same by api-2 and the proxy", async () => {
+  const name = `replicas-${Date.now().toString(36)}`;
+  const create = await contexts.api1.post("/api/data/directory/create-root-directory", {
+    data: { Name: name },
+  });
+  expect(create.status(), await create.text()).toBe(201);
+
+  const listed = await sameEverywhere({
+    area: "data",
+    path: "/api/data/objects/get-objects",
+    status: 200,
+  });
+  expect(JSON.stringify(listed)).toContain(name);
+});
+
+test("logic: a schedule created on api-2 is listed the same by api-1 and the proxy", async () => {
+  const name = `replicas-${Date.now().toString(36)}`;
+  const create = await contexts.api2.post("/api/logic/Scheduler/CreateSchedule", {
+    data: {
+      Name: name,
+      Payload: "{}",
+      // Once a year: the schedule is registered but does not fire during the run.
+      CronExpression: "0 0 1 1 *",
+      TimeZone: "UTC",
+      Webhook: { Url: "http://sink:8080/api-spec", Method: "GET" },
+    },
+  });
+  const created = await create.text();
+  expect(create.status(), created).toBe(200);
+  const itemId = JSON.parse(created).itemId;
+
+  try {
+    const listed = await sameEverywhere({
+      area: "logic",
+      path: "/api/logic/Scheduler/GetSchedules",
+      method: "POST",
+      data: { SearchKey: name, PageNumber: 0, PageSize: 10 },
+      status: 200,
+    });
+    expect(JSON.stringify(listed)).toContain(itemId);
+  } finally {
+    await contexts.api2.post("/api/logic/Scheduler/DeleteSchedule", { data: { ItemId: itemId } });
+  }
+});
+
+test("monitor: a monitor saved on api-1 is listed the same by api-2 and the proxy", async () => {
+  const name = `replicas-${Date.now().toString(36)}`;
+  // Inactive, so no check updates it between the calls being compared.
+  const save = await contexts.api1.post("/api/monitor/Monitor/SaveMonitor", {
+    data: {
+      ProjectKey: "replicas",
+      Name: name,
+      Url: `http://sink:8080/monitor/${name}`,
+      IsActive: false,
+      IntervalInSeconds: 60,
+      TimeoutInSeconds: 10,
+      SuccessHttpResponseCodes: ["200"],
+    },
+  });
+  expect(save.status(), await save.text()).toBe(200);
+
+  const listed = await sameEverywhere({
+    area: "monitor",
+    path: "/api/monitor/Monitor/GetMonitorList?projectKey=replicas&pageSize=50",
+    status: 200,
+  });
+  expect(JSON.stringify(listed)).toContain(name);
 });
 
 test("a call without a token is refused the same way by both replicas", async () => {

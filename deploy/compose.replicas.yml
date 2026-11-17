@@ -2,13 +2,19 @@
 # Mongo, Redis and RabbitMQ. Local test values only; nothing here is a deploy setting (devops-handoff.md has those).
 #
 #   docker build -f deploy/Dockerfile.api -t blocks-os-net-react-api:replicas .
+#   docker build -f deploy/Dockerfile.os-worker -t blocks-os-net-react-os-worker:replicas .
 #   docker build -f deploy/compose.replicas.workers.Dockerfile -t blocks-os-net-react-workers:replicas .
 #   docker compose -f deploy/compose.replicas.yml --env-file deploy/compose.replicas.env.example up -d
 #   cd e2e && npx playwright test -c playwright.replicas.config.ts
 #   docker compose -f deploy/compose.replicas.yml down -v
 #
+# Images: the Api and Os.Worker from their real deploy Dockerfiles; the other eight workers from one compose-only image
+# (compose.replicas.workers.Dockerfile), because each real worker build costs about 1.2 GB of disk (measured in Task 26)
+# and this machine could not hold eight more. compose.replicas.real-images.yml swaps in all nine real worker images;
+# .github/workflows/replicas-e2e.yml (manual) builds them and runs the suite that way.
+#
 # Ports (127.0.0.1 only): the proxy on REPLICAS_PROXY_PORT (default 18080), api-1 and api-2 on the next two, so a test
-# can call each replica directly as well as through the proxy.
+# can call each replica directly as well as through the proxy, and the webhook sink on REPLICAS_SINK_PORT (18083).
 #
 # Authentication: the hosts run Genesis's real JwtBearer. The `seed` job writes the service secret document and one
 # tenant whose token-signing certificate is read from Redis (`tetocertpublic::<tenant>`, where Genesis looks first);
@@ -35,6 +41,8 @@ x-blocks-env: &blocks-env
 
 x-host: &host
   restart: unless-stopped
+  # About 400 MB per .NET container: 20 of them fit on a 16 GB machine beside the stores.
+  mem_limit: 400m
   environment:
     <<: *blocks-env
   depends_on:
@@ -94,6 +102,15 @@ services:
     hostname: api-2
     ports: ["127.0.0.1:${REPLICAS_API2_PORT:-18082}:5000"]
 
+  # A webhook target that counts calls (deploy/replicas/sink.js, run by mongosh, which is Node): POST/GET anything to
+  # record it, GET /hits?prefix=/x to read what was recorded. The concurrency checks point a schedule here.
+  sink:
+    image: mongo:8
+    volumes:
+      - ./replicas/sink.js:/sink.js:ro
+    entrypoint: ["mongosh", "--nodb", "--quiet", "/sink.js"]
+    ports: ["127.0.0.1:${REPLICAS_SINK_PORT:-18083}:8080"]
+
   proxy:
     image: nginx:1.27-alpine
     depends_on: [api-1, api-2]
@@ -101,10 +118,11 @@ services:
       - ./replicas/nginx.conf:/etc/nginx/nginx.conf:ro
     ports: ["127.0.0.1:${REPLICAS_PROXY_PORT:-18080}:8080"]
 
+  # Os.Worker runs its real deploy image (deploy/Dockerfile.os-worker); the other eight come from the compose-only
+  # image (see compose.replicas.workers.Dockerfile for why).
   os-worker-1: &os-worker
-    <<: *worker
-    working_dir: /app/Os.Worker
-    entrypoint: ["dotnet", "Os.Worker.dll"]
+    <<: *host
+    image: blocks-os-net-react-os-worker:replicas
   os-worker-2: *os-worker
 
   data-worker-1: &data-worker

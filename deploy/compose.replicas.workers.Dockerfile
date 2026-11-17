@@ -2,7 +2,9 @@
 # =============================================================================
 # The nine workers in ONE image, for deploy/compose.replicas.yml only (local two-replica runs). Not a deploy image:
 # each worker ships from its own deploy/Dockerfile.<name>-worker. This file publishes the nine hosts from one restore
-# and one build of the shared projects, so a local run needs one SDK layer instead of nine (about 2 GB each).
+# and one build of the shared projects, so a local run needs one SDK build instead of nine (each real worker build costs
+# about 1.2 GB of disk). Os.Worker runs from its real image in the compose file; compose.replicas.real-images.yml and
+# .github/workflows/replicas-e2e.yml run all nine from their real images.
 # The runtime stage matches the deploy Dockerfiles (aspnet 10 Alpine, icu-libs, tzdata for Logic and Scheduler,
 # user app); compose picks the worker with working_dir and entrypoint.
 # Build: docker build -f deploy/compose.replicas.workers.Dockerfile -t blocks-os-net-react-workers:replicas .

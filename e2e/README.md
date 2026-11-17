@@ -101,6 +101,7 @@ tokens with it, as `Api.Tests`' `ApiFactory` does. Genesis's real JwtBearer and 
 ```bash
 export DOCKER_HOST=unix:///run/user/1000/docker.sock   # rootless Docker, if that is yours
 docker build -f deploy/Dockerfile.api -t blocks-os-net-react-api:replicas .
+docker build -f deploy/Dockerfile.os-worker -t blocks-os-net-react-os-worker:replicas .
 docker build -f deploy/compose.replicas.workers.Dockerfile -t blocks-os-net-react-workers:replicas .
 docker compose -f deploy/compose.replicas.yml --env-file deploy/compose.replicas.env.example up -d
 cd e2e && npm ci
@@ -108,14 +109,30 @@ npx playwright test -c playwright.replicas.config.ts
 docker compose -f ../deploy/compose.replicas.yml down -v
 ```
 
-Projects: `api` (each area's read gives the same answer from api-1, api-2 and the proxy; a write through one replica
-is read through the other), `concurrency` (one schedule fire per minute with two scheduler replicas; one "No ping"
-incident and one monitor leader with two monitor replicas; about 4 minutes), `limits` (Kestrel's body limits on the
-real Api: 100 MiB upload passes, 102 MiB is 413, an action without its own limit keeps the 30,000,000-byte default) and
-`console` (the launcher and one page per area load through the proxy with a minted token; IAM's session calls are
-stubbed). Set `REPLICAS_CHROMIUM_PATH` to use a Chromium already on the machine instead of the pinned build.
-Not covered: MailBoxSync needs a mailbox configuration and Microsoft Graph access through IAM (its lock is covered by
-`Workers.Tests` `MailBoxSyncLockTests`).
+The Api and Os.Worker run from their real deploy images; the other eight workers from one compose-only image, to save
+disk (about 1.2 GB per real worker build). `deploy/compose.replicas.real-images.yml` swaps in all nine real worker
+images, and the manual workflow `.github/workflows/replicas-e2e.yml` builds the ten images and runs the suite that way.
+Each .NET container is limited to 400 MB.
+
+Projects:
+- `api`: every read gives the same whole JSON body from api-1, api-2 and the proxy (several each for data, logic and
+  monitor); in each area a write through one replica is read back, the same, through the other and the proxy.
+- `concurrency` (about 4 minutes, read from state, not logs): a schedule every minute calls the webhook sink once per
+  occurrence, claims each occurrence once in `scheduler.occurrences`, writes one `ScheduleExecutions` row per occurrence
+  and misses none; the monitor leader lease, sampled every 500 ms for over 2 minutes, has one holder, and a silent
+  heartbeat raises one incident under it; killing the holder hands the lease over within 2 x ttl. These check the
+  wiring on shared stores; `HangfireOccurrenceTests`, `HangfireScaleOutTests` and `MonitorLeaderServiceTests` in
+  `Workers.Tests` pin the guards themselves.
+- `limits`: Kestrel's body limits on the real Api: 100 MiB upload passes and 102 MiB is 413; a 40 MiB logic webhook is
+  accepted on the area path and the old path; a data REST body of 10 MiB passes and 10 MiB + 1 byte is 413; an action
+  without its own limit keeps the 30,000,000-byte default. Refusals before the body is read are asked with
+  `Expect: 100-continue` of each replica directly: without it the client may see EPIPE, and nginx in front sometimes
+  answers 502 instead of the 413.
+- `console`: the launcher and one page per area load through the proxy with a minted token; IAM's session calls are
+  stubbed. Set `REPLICAS_CHROMIUM_PATH` to use a Chromium already on the machine instead of the pinned build.
+
+Not covered: MailBoxSync needs a mailbox configuration and Microsoft Graph access through IAM (its lock and index are
+covered by `Workers.Tests` `MailBoxSyncLockTests` and `InboundMailIndexTests`).
 
 ### Target: a running Api
 
