@@ -252,8 +252,8 @@ export const router = createBrowserRouter([
                       </>
                     ),
                   },
-                  // ── data area module (modules/data): /app/:itemId/data/* ──
-                  { path: "data", children: dataRoutes },
+                  // ── data area module (modules/data): /app/:itemId/data-gateway/*, /app/:itemId/storage/* (the old console URLs) ──
+                  ...dataRoutes,
                   {
                     path: "secret-management",
                     element: <SecretManagementLayout />,

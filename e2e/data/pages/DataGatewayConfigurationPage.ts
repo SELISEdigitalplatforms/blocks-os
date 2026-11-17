@@ -10,7 +10,7 @@ export class DataGatewayConfigurationPage extends BasePage {
     const url = new URL(this.page.url());
     const id = projectId ?? url.pathname.split("/")[2];
     if (id) {
-      await this.page.goto(`${url.origin}/app/${id}/data/data-gateway/configuration`, {
+      await this.page.goto(`${url.origin}/app/${id}/data-gateway/configuration`, {
         waitUntil: "domcontentloaded",
       });
     } else {

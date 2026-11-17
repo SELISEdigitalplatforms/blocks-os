@@ -290,7 +290,7 @@ test.describe("feature: Storage advanced flows", () => {
         const currentUrl = new URL(page.url());
         const projectId = currentUrl.pathname.split("/")[2];
         await page.goto(
-          `${currentUrl.origin}/app/${projectId}/data/storage/trash`,
+          `${currentUrl.origin}/app/${projectId}/storage/trash`,
           { waitUntil: "domcontentloaded" },
         );
       }

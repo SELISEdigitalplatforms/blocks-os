@@ -990,7 +990,7 @@ test.describe("feature: Data Gateway advanced flows", () => {
     });
 
     const notFoundUrl = () =>
-      `${e2eBaseUrl()}/app/${resolveDataProjectId(page)}/data/data-gateway?type=all&schemaId=${schemaId}`;
+      `${e2eBaseUrl()}/app/${resolveDataProjectId(page)}/data-gateway?type=all&schemaId=${schemaId}`;
     const panel = page.locator("output:visible").filter({ has: page.getByRole("heading", { name: "Schema not found" }) });
     const backToSchemas = page.getByRole("button", { name: "Back to schemas" });
 

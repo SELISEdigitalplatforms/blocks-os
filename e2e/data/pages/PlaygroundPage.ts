@@ -10,7 +10,7 @@ export class PlaygroundPage extends BasePage {
     const url = new URL(this.page.url());
     const id = projectId ?? url.pathname.split("/")[2];
     if (id) {
-      await this.page.goto(`${url.origin}/app/${id}/data/data-gateway/playground`, {
+      await this.page.goto(`${url.origin}/app/${id}/data-gateway/playground`, {
         waitUntil: "domcontentloaded",
       });
     } else {

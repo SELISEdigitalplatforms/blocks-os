@@ -44,7 +44,7 @@ export function dataGatewaySettledLocator(page: Page) {
 export async function openDataGateway(page: Page) {
   const projectId = resolveDataProjectId(page)
   const target = projectId
-    ? `${e2eBaseUrl()}/app/${projectId}/data/data-gateway`
+    ? `${e2eBaseUrl()}/app/${projectId}/data-gateway`
     : null
 
   const ready = () => dataGatewayReadyLocator(page)

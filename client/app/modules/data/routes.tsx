@@ -1,4 +1,4 @@
-import { Navigate, type RouteObject } from "react-router";
+import type { RouteObject } from "react-router";
 import "./i18n";
 import DataGatewayAnalyticsPage from "./pages/data-gateway-analytics";
 import DataGatewayConfigurationPage from "./pages/data-gateway-configuration";
@@ -12,11 +12,10 @@ import StorageTrashPage from "./pages/storage-trash-page";
 
 /**
  * The data area's console routes (the old data console's routed pages: data-gateway and storage). Relative paths: the
- * router mounts them under the environment route at `data/*`, so `/app/:itemId/data/data-gateway`,
- * `/app/:itemId/data/storage/trash`, and so on.
+ * router spreads them under the environment route, so `/app/:itemId/data-gateway`,
+ * `/app/:itemId/storage/trash`, and so on.
  */
 export const routes: RouteObject[] = [
-  { index: true, element: <Navigate to="data-gateway" replace /> },
   { path: "data-gateway", element: <DataGatewaySchemasPage /> },
   { path: "data-gateway/security", element: <DataGatewaySecurityPage /> },
   { path: "data-gateway/playground", element: <DataGatewayPlaygroundPage /> },

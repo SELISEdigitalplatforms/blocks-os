@@ -10,7 +10,7 @@ export class DataGatewayPage extends BasePage {
   async goto(projectId?: string): Promise<void> {
     if (projectId) {
       await this.page.goto(
-        `${this.page.url().split("/").slice(0, 3).join("/")}/app/${projectId}/data/data-gateway`,
+        `${this.page.url().split("/").slice(0, 3).join("/")}/app/${projectId}/data-gateway`,
         { waitUntil: "domcontentloaded" },
       );
     } else {
@@ -23,14 +23,14 @@ export class DataGatewayPage extends BasePage {
   async openFresh(projectId?: string): Promise<void> {
     if (projectId) {
       await this.page.goto(
-        `${this.page.url().split("/").slice(0, 3).join("/")}/app/${projectId}/data/data-gateway`,
+        `${this.page.url().split("/").slice(0, 3).join("/")}/app/${projectId}/data-gateway`,
         { waitUntil: "domcontentloaded" },
       );
     } else {
       const url = new URL(this.page.url());
       const id = url.pathname.split("/")[2];
       if (id) {
-        await this.page.goto(`${url.origin}/app/${id}/data/data-gateway`, {
+        await this.page.goto(`${url.origin}/app/${id}/data-gateway`, {
           waitUntil: "domcontentloaded",
         });
       } else {

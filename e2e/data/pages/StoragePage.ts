@@ -10,7 +10,7 @@ export class StoragePage extends BasePage {
     const url = new URL(this.page.url());
     const id = projectId ?? url.pathname.split("/")[2];
     if (id) {
-      await this.page.goto(`${url.origin}/app/${id}/data/storage`, {
+      await this.page.goto(`${url.origin}/app/${id}/storage`, {
         waitUntil: "domcontentloaded",
       });
     } else {
