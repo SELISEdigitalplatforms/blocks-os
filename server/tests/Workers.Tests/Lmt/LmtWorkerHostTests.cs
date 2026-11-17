@@ -64,4 +64,14 @@ public class LmtWorkerHostTests
             ["PublishScheduleCommand", "RunBackupCommand", "RunCleanupCommand", "RunHydrationCheckCommand", "ArchiveRestoreMessage", "ColdRestoreMessage"]);
         managed.Services.Any(d => d.ImplementationType == typeof(global::Lmt.ManagedService.Worker.LmtWorker)).Should().BeTrue();
     }
+
+    [Fact]
+    public void Hosted_services_are_pinned()
+    {
+        using var managed = WorkerHostFactory.BuildFor<global::Lmt.ManagedService.Worker.Program>();
+        using var archive = WorkerHostFactory.BuildFor<global::Lmt.ArchiveRestore.Worker.Program>();
+
+        managed.HostedServiceTypes.Should().Equal([typeof(global::Lmt.ManagedService.Worker.LmtWorker)]);
+        archive.HostedServiceTypes.Should().BeEmpty("the archive/restore worker registers consumers only");
+    }
 }

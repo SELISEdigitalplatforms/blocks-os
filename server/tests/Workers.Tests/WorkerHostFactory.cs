@@ -18,6 +18,13 @@ public sealed class BuiltWorkerHost(IHost host, IServiceCollection services, Blo
 
     /// <summary>What the host handed to Genesis <c>ConfigureWorker</c>.</summary>
     public MessageConfiguration MessageConfiguration { get; } = messageConfiguration;
+    /// <summary>
+    /// Implementation types registered as <see cref="IHostedService"/> by the host's own code. Genesis's
+    /// <c>ConfigureWorker</c> (its message consumers) is replaced by the test seam and not listed.
+    /// </summary>
+    public IReadOnlyList<Type?> HostedServiceTypes =>
+        [.. Services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType)];
+
     public IConfiguration Configuration => Host.Services.GetRequiredService<IConfiguration>();
 
     public void Dispose() => Host.Dispose();

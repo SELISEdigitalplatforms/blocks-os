@@ -1,6 +1,10 @@
 using Blocks.Genesis;
 using FluentAssertions;
+using System.Reflection;
+using Blocks.Hosting.Background;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Moq;
 
 namespace Workers.Tests.OsHost;
 
@@ -69,5 +73,91 @@ public class ConsumerTableTests
         config.RabbitMqConfiguration.Should().BeNull();
         config.AzureServiceBusConfiguration!.Queues.Should().BeEquivalentTo(Queues);
         config.AzureServiceBusConfiguration.Topics.Should().BeEquivalentTo([Topic]);
+    }
+
+    [Fact]
+    public void Hosted_services_are_exactly_the_periodic_ping_and_the_notification_worker()
+    {
+        using var built = WorkerHostFactory.BuildFor<Os.Worker.Program>();
+
+        // NotificationWorker comes from AddBlocksNotifications (Genesis), as in the old host.
+        built.HostedServiceTypes.Select(t => t!.FullName).Should()
+            .Equal(typeof(PeriodicPingBackgroundService).FullName, "Blocks.Genesis.Notifications.NotificationWorker");
+        built.HostedServiceTypes.Should().NotContain(typeof(Os.Worker.RestoreUnfinishedProjectBackgroundService));
+    }
+
+    [Fact]
+    public void Every_consumer_resolves_from_the_hosts_registrations()
+    {
+        using var built = WorkerHostFactory.BuildFor<Os.Worker.Program>();
+
+        // What Genesis ConfigureWorker and the rest of the host provide is faked on demand (interfaces only): the
+        // host's own registrations must be enough for everything else, as in EmailTemplateCopyWiringTests.
+        var services = new ServiceCollection();
+        foreach (var descriptor in built.Services.Where(d => d.ServiceType != typeof(IHostedService)))
+        {
+            ((ICollection<ServiceDescriptor>)services).Add(descriptor);
+        }
+
+        services.AddSingleton<IBlocksSecret>(built.Secret);
+        services.AddSingleton(new System.Diagnostics.ActivitySource("Workers.Tests")); // registered by Genesis
+
+        var consumerTypes = built.Services
+            .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
+            .Select(d => d.ServiceType)
+            .ToList();
+        consumerTypes.Should().HaveCount(13);
+
+        foreach (var consumerType in consumerTypes)
+        {
+            ResolveFakingMissing(services, consumerType).Should().NotBeNull(consumerType.ToString());
+        }
+    }
+
+    private static object ResolveFakingMissing(IServiceCollection services, Type serviceType)
+    {
+        const string prefix = "Unable to resolve service for type '";
+        var faked = new List<Type>();
+        for (var attempt = 0; attempt < 80; attempt++)
+        {
+            using var provider = services.BuildServiceProvider();
+            try
+            {
+                return provider.GetRequiredService(serviceType);
+            }
+            catch (InvalidOperationException ex) when (ex.Message.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                var name = ex.Message[prefix.Length..];
+                name = name[..name.IndexOf('\'', StringComparison.Ordinal)];
+                var missing = AppDomain.CurrentDomain.GetAssemblies()
+                    .SelectMany(Types)
+                    .FirstOrDefault(t => t.ToString() == name);
+                if (missing is null || !missing.IsInterface || faked.Contains(missing))
+                {
+                    throw;
+                }
+
+                faked.Add(missing);
+                // Recursive mocks: a fake database provider hands out fake databases and collections.
+                var mock = (Mock)Activator.CreateInstance(typeof(Mock<>).MakeGenericType(missing))!;
+                mock.DefaultValue = DefaultValue.Mock;
+                var fake = mock.Object;
+                services.AddSingleton(missing, fake);
+            }
+        }
+
+        throw new InvalidOperationException("Too many missing services faked: " + string.Join(", ", faked));
+    }
+
+    private static IEnumerable<Type> Types(Assembly assembly)
+    {
+        try
+        {
+            return assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException e)
+        {
+            return e.Types.OfType<Type>();
+        }
     }
 }

@@ -30,10 +30,14 @@ public class MessageCompatTests
         typeof(BlocksAction), typeof(WebhookFanOutRetry), typeof(WebhookDeliveryJob),
     }.ToDictionary(t => t.Name);
 
-    public static TheoryData<string> Os => new(OsMessages.Keys);
+    /// <summary>Fixture keys: the type name, or <c>Type.variant</c> for a legacy or richer body of the same type.</summary>
+    public static TheoryData<string> Os => new([.. OsMessages.Keys,
+        "CreateUserByEmailPostEvent.legacy", "EmailTemplateCopyCommand.legacy", "BuiltInNotificationConfigurationChangedEvent.withsnapshot"]);
 
-    private static string Fixture(string name) =>
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "messages", name + ".json"));
+    private static string TypeName(string key) => key.Split('.')[0];
+
+    private static string Fixture(string key) =>
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "messages", key + ".json"));
 
     private sealed class RecordingConsumer<T> : IConsumer<T>
     {
@@ -46,8 +50,9 @@ public class MessageCompatTests
         }
     }
 
-    private static async Task<object> DeliverAsync(string name)
+    private static async Task<object> DeliverAsync(string key)
     {
+        var name = TypeName(key);
         var type = OsMessages[name];
         var recording = typeof(RecordingConsumer<>).MakeGenericType(type);
         var services = new ServiceCollection();
@@ -57,7 +62,7 @@ public class MessageCompatTests
 
         var log = new RecordingLogger<Consumer>();
         var dispatcher = new Consumer(log, provider, new RoutingTable(services));
-        await dispatcher.ProcessMessageAsync(name, Fixture(name));
+        await dispatcher.ProcessMessageAsync(name, Fixture(key));
 
         var received = (System.Collections.IList)consumer.GetType().GetProperty("Received")!.GetValue(consumer)!;
         received.Count.Should().Be(1, $"{name} must reach its consumer once; log: {string.Join(" | ", log.Entries.Select(e => e.Message + e.Exception))}");
@@ -72,31 +77,50 @@ public class MessageCompatTests
 
         fixtures.Should().Contain(OsHost.ConsumerTableTests.ConsumedMessages);
         OsMessages.Keys.Should().BeEquivalentTo(OsHost.ConsumerTableTests.ConsumedMessages);
+        fixtures.Should().Contain(["CreateUserByEmailPostEvent.legacy", "EmailTemplateCopyCommand.legacy",
+            "BuiltInNotificationConfigurationChangedEvent.withsnapshot"]);
+    }
+
+    [Fact]
+    public async Task Legacy_bodies_get_the_defaults_of_the_missing_properties()
+    {
+        var user = (CreateUserByEmailPostEvent)await DeliverAsync("CreateUserByEmailPostEvent.legacy");
+        user.Success.Should().BeNull();
+        user.FailureReason.Should().BeNull();
+        user.KeyExpiresAtUtc.Should().BeNull();
+
+        var copy = (EmailTemplateCopyCommand)await DeliverAsync("EmailTemplateCopyCommand.legacy");
+        copy.Existing.Should().Be(EmailTemplateCopyExisting.Keep);
+
+        var changed = (BuiltInNotificationConfigurationChangedEvent)await DeliverAsync("BuiltInNotificationConfigurationChangedEvent.withsnapshot");
+        changed.Snapshot.Should().NotBeNull();
+        changed.Snapshot!.Name.Should().Be("os-project-created");
     }
 
     [Theory]
     [MemberData(nameof(Os))]
-    public async Task Old_json_reaches_the_consumer_as_the_new_type(string name)
+    public async Task Old_json_reaches_the_consumer_as_the_new_type(string key)
     {
-        var payload = await DeliverAsync(name);
+        var payload = await DeliverAsync(key);
 
-        payload.Should().BeOfType(OsMessages[name]);
+        payload.Should().BeOfType(OsMessages[TypeName(key)]);
     }
 
     [Theory]
     [MemberData(nameof(Os))]
-    public async Task Old_json_keeps_every_value(string name)
+    public async Task Old_json_keeps_every_value(string key)
     {
-        var payload = await DeliverAsync(name);
+        var name = TypeName(key);
+        var payload = await DeliverAsync(key);
 
-        using var original = JsonDocument.Parse(Fixture(name));
+        using var original = JsonDocument.Parse(Fixture(key));
         using var roundTripped = JsonDocument.Parse(JsonSerializer.Serialize(payload, OsMessages[name]));
 
         // The new type has neither dropped nor gained a property.
         var typeProperties = OsMessages[name].GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name);
         var fixtureProperties = original.RootElement.EnumerateObject().Select(p => p.Name).ToList();
         typeProperties.Should().Contain(fixtureProperties);
-        if (!OsMessages[name].Namespace!.StartsWith("Blocks.Genesis", StringComparison.Ordinal))
+        if (key == name && !OsMessages[name].Namespace!.StartsWith("Blocks.Genesis", StringComparison.Ordinal))
         {
             // Our own types: the fixture covers every property (Genesis types have computed extras).
             fixtureProperties.Should().BeEquivalentTo(typeProperties);
