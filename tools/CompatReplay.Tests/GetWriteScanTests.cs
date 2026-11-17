@@ -105,6 +105,18 @@ public sealed class GetWriteScanTests
     }
 
     [Fact]
+    public void The_docs_describe_source_root_skip_scan_the_receiver_rule_and_the_two_framework_changes()
+    {
+        foreach (var file in new[] { Path.Combine("tools", "CompatReplay", "README.md"), Path.Combine("docs", "compatibility.md") })
+        {
+            var text = File.ReadAllText(Path.Combine(CorpusBuilderTests.RepoRoot(), file));
+            text.Should().Contain("--source-root", file).And.Contain("--skip-scan", file)
+                .And.Contain("repo|store|collection|db|database|context|cache|ledger|publisher", file)
+                .And.Contain("notificationHub", file).And.Contain("api/gateway", file);
+        }
+    }
+
+    [Fact]
     public void The_scan_sees_the_two_known_writing_gets()
     {
         string Evidence(string area, string template) =>

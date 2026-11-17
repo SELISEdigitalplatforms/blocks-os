@@ -59,7 +59,7 @@ Also accepted by design 11.1 but not seeded because the replay cannot see them: 
 
 - [ ] **Step 5a, client list.** The team fills the Client projects table (tenant, owner, own test suite).
 - [ ] **Step 5b, access logs.** Devops or the team supplies stg and prod gateway and ingress access logs per client
-  (paths only is enough; the importer drops everything else). Run `import-logs`, then `build-corpus --usage`. Review
+  (paths only is enough; the importer drops everything else). Run `import-logs`, then `build-corpus --source-root <repo root> --usage` (it runs the GET write scan and refuses to write a corpus while a flagged or unresolved GET is on neither the deny nor the reviewed-safe list; `--skip-scan` builds without the scan, warns, and marks every GET that is not reviewed safe as mutating). Review
   the unmatched paths in `usage.json`.
 - [ ] **Step 5c, fixtures.** Write `fixtures.json` with bodies from the moved tests and the compatibility tenant's ids.
 - [ ] **Step 5d, rows.** Add one corpus row per entry point and auth mode above; tick the Covered columns.
@@ -85,7 +85,11 @@ request is visible to the next. Order and clean-up:
 
 1. Run the reads first, without `--include-mutating`. Be aware that first-pass "reads" may write audit rows (append-only) and
    lazily create indexes: a text scan cannot prove that GETs do not write. Run the replay against a compat tenant where
-   possible, not a tenant with live customer data.
+   possible, not a tenant with live customer data. The scan ignores in-memory names (`Add`, `Append*`, `AddDays`, ...) only on
+   a receiver that does not match `/repo|store|collection|db|database|context|cache|ledger|publisher/i`; a bare call counts as a
+   write. A GET that reaches `EnsureIndexes*` (indexes are created lazily on first use) is denied if the index is unique,
+   otherwise reviewed safe. The SignalR `notificationHub` is denied and checked by hand (design 11.1); the GraphQL
+   `api/gateway` is replayed as a read (queries only over GET).
 2. Run the writes on the compatibility tenant. Deletes and updates act on ids that creates made earlier in the same corpus,
    so put creates before the updates and deletes that need them (`fixtures.json` supplies the ids).
 3. Tear down: delete what the run created on the compatibility tenant (or reset the tenant) before the next run, on both

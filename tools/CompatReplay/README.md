@@ -10,7 +10,8 @@ All commands: `dotnet run --disable-build-servers --project tools/CompatReplay -
 
 ## 1. Corpus
 
-    build-corpus --snapshot server/tests/Api.Tests/Parity/snapshot --out corpus.json [--fixtures fixtures.json] [--usage usage.json]
+    build-corpus --snapshot server/tests/Api.Tests/Parity/snapshot --source-root <repo root> --out corpus.json [--fixtures fixtures.json] [--usage usage.json]
+    build-corpus --snapshot server/tests/Api.Tests/Parity/snapshot --skip-scan --out corpus.json     # no scan: every GET not reviewed safe is mutating
 
 One request per (method, route) of the snapshots: `oldUrl` as served today, `newUrl` under `api/<area>/` (SES at
 `logic/SesEvents/Receive`, monitor `health/databases` at `api/monitor/health/databases`), route parameters filled with
@@ -23,12 +24,22 @@ fixtures. Extra rows, tagged so the replay and the accepted differences can tell
 - Probes per area: `unknown-path`, `wrong-verb`, `console`; tags `graph-log-history` and `log-services` on the rows the
   Graph Log and log-service accepted differences need. SES is tagged `manual` and never sent.
 
+**Deny by default.** `build-corpus` runs the GET write scan itself. `--source-root <repo root>` is the folder that holds `import/` and `server/src`.
+The scan runs over every snapshot GET; the command exits 2 and writes no corpus, listing the GETs, while a flagged or unresolved
+GET that is not framework (health, swagger, ping) is on neither the deny list (`deniedGets` and the name rules) nor the
+reviewed-safe list (`getReviewedSafe`). A GET that reaches a unique index (`EnsureIndexes*` that creates one) or the Uilm
+`MarkLiveAsync` must be denied; review is not enough. Unresolved GETs are handed to the builder as mutating. Without
+`--source-root` the command refuses, unless `--skip-scan` is given: it then prints a warning, does not scan, and marks every
+GET that is not on the reviewed-safe or read list as mutating (framework GETs too).
+
 **What mutates.** Reads are an allow-list. A GET/HEAD/OPTIONS is a read unless it is on the deny-list: any name with
 `Ping` or `Token`, `download-zip`, catch-all routes (they run functions and proxies), the git hosting calls that use stored
 OAuth tokens, migration status, pending deploy. A POST is a read only if it is in `read-allowlist.json`, each entry
 reviewed against the controller and the service code; the file also lists the read-sounding POSTs found to write
 (`GetPreSignedUrlForUpload`, `Functions/Test`, `Migration/Verify`, ...) with the reason. PUT, PATCH, DELETE always mutate.
-Add an entry only after reading the service method; each has a `review` note naming it. GETs the write scan flags (`GetWriteScanTests`: it follows every snapshot GET's controller action two service levels deep and flags claim, insert, update, delete, save, write, record, audit and similar calls) must be in `deniedGets` (not sent as reads) or `getReviewedSafe` with a reason ("audit only: writes an append-only audit row" for audit rows). A GET whose action the scan cannot find is on a list or is a framework endpoint (health, swagger, ping, the SignalR hub, the GraphQL gateway); `CorpusBuilder` treats any other unresolved GET as mutating. `fixtures.json` can override either way.
+Add an entry only after reading the service method; each has a `review` note naming it. GETs the write scan flags (`GetWriteScanTests`: it follows every snapshot GET's controller action two service levels deep and flags claim, insert, update, delete, save, write, record, audit and similar calls; `GetWriteScanner` lives in the tool, `build-corpus` uses it) must be in `deniedGets` (not sent as reads) or `getReviewedSafe` with a reason ("audit only: writes an append-only audit row" for audit rows). A GET whose action the scan cannot find is on a list or is a framework endpoint (health, swagger, ping, `CorpusBuilder` treats any other unresolved GET as mutating. The SignalR `notificationHub` is always denied (a GET there is negotiate or a long-poll; SignalR is checked manually per design 11.1). The GraphQL `api/gateway` is a read, reviewed safe: GraphQL over GET executes queries only and the server refuses mutations over GET. `fixtures.json` can override either way.
+
+**Receiver rule.** In-memory names (`Add`, `AddRange`, `Append*`, `AddDays` and the other date adders, `Remove*`, `Set`, `Create`, `Consume` and similar) are ignored only when the call has a receiver whose name does not match `/repo|store|collection|db|database|context|cache|ledger|publisher/i` (`names.Add(x)` is ignored, `_repository.Add(x)` and `_dbContext.Set.Add(x)` are flagged). A bare call with no receiver (or `this.`/`base.`) is a write. A receiver that is a call is judged by that call's name (`db.GetCollection<T>("x").Add(y)` is flagged). Helper names that exist only as response or key builders (`SetSuccess`, `SetErrorMessage`, `StoreKey` ...) may be called bare but are flagged on a store-like receiver. `MarkLiveAsync` and `EnsureIndexes*` are never ignored: `EnsureIndexes*` creates indexes lazily on first use (schema change on shared data), so every GET that reaches one (followed at any depth, calls resolved by the declared type of the receiver) is denied if it creates a unique index, and otherwise reviewed safe with that reason. A test fails if an ignored name is ever ignored on a store-like receiver anywhere in `import/` or `server/src`.
 
 **First-pass "reads" are not guaranteed read-only.** A GET or reviewed POST read may still write append-only audit rows and may lazily create indexes the first time it runs. A text scan cannot prove that GETs do not write: it follows names two levels deep and can miss a write behind an interface, a dynamic call or a deeper layer. Run the replay against a compat tenant where possible, not against a tenant with live customer data. GETs that create a unique index on first use (localization `Key/GetTimeline` and friends) are denied because that is a schema change on shared data. `POST Service/GetAll` (os and logic) is not a read: it writes a secret-read audit row for each referenced connection string.
 
