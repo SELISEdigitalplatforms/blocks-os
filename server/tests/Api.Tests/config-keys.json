@@ -41,7 +41,15 @@
       "DatagatewayClusterRevision",
       "FrontendRuntime",
       "PeriodicPingConfiguration",
-      "Salt"
+      "Salt",
+      "DataGateway:GraphQL",
+      "DataGateway:Rest",
+      "DataGateway:Rest:EntityViewCache",
+      "DataGateway:MaxPageSize",
+      "DataGateway:SchemaVersionPollSeconds",
+      "VerioSystemSettings",
+      "Csp:ExtraFrameSrc",
+      "Csp:ExtraMediaSrc"
     ],
     "logic": [
       "ApiBaseUrl",

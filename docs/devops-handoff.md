@@ -40,7 +40,7 @@ rewrite and only its upstream changes.
 |---|---|
 | `api.domain.com/data/v4/gateway...` (GraphQL and REST), `.../files/...`, `.../objects/...`, every other data route | retarget to `os.seliseblocks.com` with the rewrite `/data/v4/<rest>` to `/api/data/<rest>`. `Host` header kept (Genesis matches the tenant by domain) |
 | Old data console host / service-to-service URLs on the data host | per-path alias on the old data host: `/api/<route>` to `/api/data/<route>` for every route of `server/tests/Api.Tests/Parity/snapshot/data.json`; WebSocket upgrade allowed. `/api/gateway` to `/api/data/gateway` |
-| Data console calls that belong to os (`/api/Log/*`, `/api/Notification/Save`, captcha, MFA) | `/api/<route>` to `/api/os/<route>` (they are os controllers) |
+| Calls the data console makes to os (`/api/Log/*`, `/api/Notification/Save`, `/api/Storage/Gets`) | the merged console calls `/api/os/...` itself (`api.os`), so it needs no alias. The OLD data console, still on the old data host, keeps calling `/api/Log/*`: alias `/api/Log/*` and the other os paths of that console to `/api/os/<path>` (or send them to the os host, where the legacy os rewrite resolves them) |
 | Data console SignalR | `/api/logic/notificationHub` once logic folds in; until then the old logic host. `@seliseblocks/genesis-os` 4.5 builds the hub URL itself as `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub` (WebSocket, no negotiation), and the data module only listens to its window events. So with `BLOCKS_LOGIC_BASE_URL` on the new host the ingress must map `/api/NotificationHub` to `/api/logic/notificationHub` (WebSocket upgrade allowed); without that map the legacy os rewrite would send it to `/api/os/NotificationHub` |
 | `/ping`, `/health/live`, `/health/ready`, `/swagger*` | served once by the Api at the same paths; no alias needed |
 
@@ -55,3 +55,31 @@ Text returned to callers keeps the old public path: the `Location` header of a c
 
 Not covered by an alias, to be inventoried and repointed before switch-over: in-cluster callers that use the data service's
 k8s service name.
+
+### data: request sizes, buffering, hosts, keys (fix round 1)
+
+**Body sizes on the os-host ingress** (the Api enforces them too; the ingress must not cut a request short first):
+
+| Path | Limit |
+|---|---|
+| `POST /api/data/files/UploadFileToLocalStorage` and `POST /api/data/files/upload-file-to-local-storage` (one action, two routes) | at least 101 MiB (the action's limit is 105,906,176 bytes) |
+| `/api/data/gateway/**` (REST) | 10 MiB |
+| every other path | 15 MiB (os, data and the rest keep the old 15 MB form limit) |
+
+**Streaming.** `GET /api/data/objects/download-zip` streams a zip built on the fly (anonymous; the ticket is the credential). Response buffering must be off for that path (nginx `proxy_buffering off`, `proxy_request_buffering off` for the uploads) and read/send timeouts long (minutes), or large zips are cut or held in the ingress.
+
+**Hosts per environment.** The console and the Api are on each environment's os host (dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`, prod `os.seliseblocks.com`); the old data hosts (`dev-data.blocksdevelopers.com`, `stg-data.blocksdevelopers.com`, `data.seliseblocks.com`) get the per-path alias above. `FrontendRuntime:BLOCKS_DATA_BASE_URL` is the os host of the environment: the console opens `${BLOCKS_DATA_BASE_URL}/swagger/index.html` from its API-docs buttons, and the Api serves Swagger at `/swagger`, so a `BLOCKS_DATA_BASE_URL` still on the old data host sends users to the old Swagger.
+
+**Carried to Phase 5.** `DownloadFilesControllerUrl` and `NotificationServiceUrl` (`Areas:Data:*` in the Api appsettings, and the Data.Worker's own appsettings) still point at the old logic hosts (`https://<env>-logic.../api/Files/DownloadFile`, `/api/Notifier/SendSecretNotification`). Repoint them to `/api/logic/...` when logic folds in.
+
+**Keys the merged secret document must carry, or the appsettings must default** (all read by data code; a missing one is the code's default):
+
+| Key | Where | Note |
+|---|---|---|
+| `DataGateway:GraphQL:DeprecatedSince`, `:SunsetDate`, `:MigrationGuideUrl` | secret document or appsettings | when unset, no `Deprecation`/`Sunset`/`Link` headers and an empty `__BLOCKS_GRAPHQL_DEPRECATED_SINCE__` |
+| `DataGateway:Rest`, `DataGateway:Rest:EntityViewCache` | secret document or appsettings | REST limits and the entity view cache |
+| `DataGateway:MaxPageSize`, `DataGateway:SchemaVersionPollSeconds` | secret document or appsettings | |
+| `VerioSystemSettings:ApiKey`, `:BaseUri` | secret document | Data.Worker and the Api |
+| `ChatGptEncryptedSecret`, `ChatGptEncryptionKey`, `AiCompletionUrl`, `ChatGptTemperature` | Key Vault / secret document | the regex assistant |
+| `FrontendRuntime:BLOCKS_GRAPHQL_PUBLIC_URL`, `:BLOCKS_DATA_IMPORT_SAMPLE_FILE` | secret document | filled into `runtime-config.js` |
+| `Csp:ExtraFrameSrc`, `Csp:ExtraMediaSrc` | secret document or appsettings | new; empty by default (frames and media from `blob:` and the host only) |

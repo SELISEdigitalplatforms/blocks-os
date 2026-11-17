@@ -94,7 +94,9 @@ public static class ContentSecurityPolicy
                 .Concat(Origins(runtime, WebSocketOriginKeys).Select(ToWebSocketOrigin))
                 .Concat(Split(csp["ExtraConnectSrc"])),
             imgSrc: Split(csp["ExtraImgSrc"]),
-            formAction: Origins(runtime, FormActionOriginKeys).Concat(Split(csp["ExtraFormAction"])));
+            formAction: Origins(runtime, FormActionOriginKeys).Concat(Split(csp["ExtraFormAction"])),
+            frameSrc: Split(csp["ExtraFrameSrc"]),
+            mediaSrc: Split(csp["ExtraMediaSrc"]));
     }
 
     /// <summary>
@@ -104,8 +106,12 @@ public static class ContentSecurityPolicy
     public static string BuildPolicy(
         IEnumerable<string?> connectSrc,
         IEnumerable<string?> imgSrc,
-        IEnumerable<string?> formAction)
+        IEnumerable<string?> formAction,
+        IEnumerable<string?>? frameSrc = null,
+        IEnumerable<string?>? mediaSrc = null)
     {
+        var frame = Normalize(frameSrc ?? []);
+        var media = Normalize(mediaSrc ?? []);
         var connect = Normalize(connectSrc);
         var img = Normalize(imgSrc);
         var form = Normalize(formAction);
@@ -129,6 +135,11 @@ public static class ContentSecurityPolicy
 
             $"img-src 'self' data: blob:{Suffix(img)};",
             "font-src 'self' data:;",
+            // data console: file previews (frames, audio and video from blob: URLs; Csp:ExtraFrameSrc / ExtraMediaSrc for
+            // hosted ones) and Monaco's editor workers, which are built from blob: URLs.
+            $"frame-src 'self' blob:{Suffix(frame)};",
+            $"media-src 'self' blob:{Suffix(media)};",
+            "worker-src 'self' blob:;",
             $"connect-src 'self'{Suffix(connect)};",
             "frame-ancestors 'none';",
             "base-uri 'self';",

@@ -18,6 +18,39 @@ public class ContentSecurityPolicyTests
     // ---------- Origins follow configuration, not the code ----------
 
     [Fact]
+    public void Build_AllowsFramesMediaAndWorkersFromBlobUrls_AndNothingElseByDefault()
+    {
+        var policy = ContentSecurityPolicy.Build(Config(new()));
+
+        Directive(policy, "frame-src").Should().Be("frame-src 'self' blob:");
+        Directive(policy, "media-src").Should().Be("media-src 'self' blob:");
+        // Monaco (the playground and rule editors) builds its workers from blob: URLs.
+        Directive(policy, "worker-src").Should().Be("worker-src 'self' blob:");
+    }
+
+    [Fact]
+    public void Build_AddsTheConfiguredExtraFrameAndMediaOrigins()
+    {
+        var policy = ContentSecurityPolicy.Build(Config(new()
+        {
+            ["Csp:ExtraFrameSrc"] = "https://files.example.com/preview https://viewer.example.com",
+            ["Csp:ExtraMediaSrc"] = "https://cdn.example.com/video.mp4",
+        }));
+
+        Directive(policy, "frame-src").Should().Be("frame-src 'self' blob: https://files.example.com https://viewer.example.com");
+        Directive(policy, "media-src").Should().Be("media-src 'self' blob: https://cdn.example.com");
+    }
+
+    [Fact]
+    public void Build_IgnoresAMalformedExtraFrameSource()
+    {
+        var policy = ContentSecurityPolicy.Build(Config(new() { ["Csp:ExtraFrameSrc"] = "javascript:alert(1); script-src *" }));
+
+        Directive(policy, "frame-src").Should().Be("frame-src 'self' blob:");
+        Directive(policy, "script-src").Should().Be("script-src 'self'");
+    }
+
+    [Fact]
     public void Build_UsesTheConfiguredEnvironmentsHosts()
     {
         var policy = ContentSecurityPolicy.Build(Config(new()
