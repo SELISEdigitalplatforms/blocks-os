@@ -33,11 +33,12 @@ public sealed class DistributedLockTests(RedisFixture redis)
         await using var b = await RedisNode.ConnectAsync(redis.ConnectionString);
         var key = Wait.Key();
 
-        await using var handle = await a.Lock.TryAcquireAsync(key, TimeSpan.FromSeconds(1), default);
+        // 2 s leaves the extend 1.5 s of validity to answer in, even on a busy runner.
+        await using var handle = await a.Lock.TryAcquireAsync(key, TimeSpan.FromSeconds(2), default);
         handle.Should().NotBeNull();
         await Task.Delay(500);
-        (await handle!.ExtendAsync(TimeSpan.FromSeconds(5))).Should().BeTrue();
-        await Task.Delay(1000); // past the original 1 s
+        (await handle!.ExtendAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
+        await Task.Delay(2000); // past the original 2 s
 
         handle.IsHeld.Should().BeTrue();
         (await b.Lock.TryAcquireAsync(key, TimeSpan.FromSeconds(5), default)).Should().BeNull();

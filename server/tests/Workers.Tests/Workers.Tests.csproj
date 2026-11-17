@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="EphemeralMongo" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Moq" />
+    <PackageReference Include="Testcontainers.RabbitMq" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Blocks.TestSupport" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- JSON bodies serialized with the old (cut-off) message types; see messages/README.txt. -->
+    <None Update="messages\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Blocks.TestSupport\Blocks.TestSupport.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Os.Worker\Os.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Lmt.ManagedService.Worker\Lmt.ManagedService.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Lmt.ArchiveRestore.Worker\Lmt.ArchiveRestore.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />
+    <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
+    <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+  </ItemGroup>
+</Project>

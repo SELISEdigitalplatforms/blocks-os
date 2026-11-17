@@ -1,0 +1,10 @@
+{
+  "JobId": "job-2",
+  "TenantId": "tenant-1",
+  "OriginalTenantId": null,
+  "RequestedByUserId": "user-3",
+  "Name": "Welcome",
+  "Language": "en",
+  "AllOrganizations": true,
+  "OrganizationIds": []
+}

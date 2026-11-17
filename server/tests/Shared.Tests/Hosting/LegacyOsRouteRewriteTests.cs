@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Shared.Tests.Hosting;
 
@@ -16,6 +17,7 @@ public sealed class LegacyOsRouteRewriteTests : IAsyncLifetime
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
+        builder.Services.AddLegacyOsRouteRewrite();
         _app = builder.Build();
         _app.UseLegacyOsRouteRewrite();
         _app.Run(context => context.Response.WriteAsync(context.Request.Path + context.Request.QueryString));

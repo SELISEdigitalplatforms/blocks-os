@@ -1,0 +1,15 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<ItemGroup>
+    <ProjectReference Include="..\Blocks.DataAccess\Blocks.DataAccess.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+		<!--<PackageReference Include="MongoDB.Driver" />-->
+		<PackageReference Include="SeliseBlocks.Genesis.OS" />
+		<PackageReference Include="Azure.Storage.Blobs" />
+		<PackageReference Include="Parquet.Net" />
+  <PackageReference Include="FluentValidation" />
+	</ItemGroup>
+
+</Project>

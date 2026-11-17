@@ -1,0 +1,10 @@
+{
+  "Key": "key-1",
+  "UserId": "user-2",
+  "EventType": "project_invitation",
+  "TenantId": "tenant-1",
+  "ForceInvitation": true,
+  "KeyExpiresAtUtc": "2026-12-01T00:00:00Z",
+  "Success": false,
+  "FailureReason": "mailbox full"
+}
