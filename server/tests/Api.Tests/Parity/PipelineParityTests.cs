@@ -17,6 +17,7 @@ public sealed class PipelineParityTests(ApiFactory api)
     [Theory]
     [InlineData(Areas.Os)]
     [InlineData(Areas.Localization)]
+    [InlineData(Areas.Data)]
     [InlineData(Areas.Monitor)]
     public async Task Area_behaves_as_old_host(string area)
     {

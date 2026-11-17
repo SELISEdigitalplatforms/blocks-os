@@ -7,6 +7,7 @@ using DataGateway.DomainService.Models.Constants;
 using HotChocolate.Resolvers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Blocks.Genesis.Entities.Data;
 
 namespace DataGateway.DomainService.Middlewares;
@@ -29,14 +30,15 @@ internal static class SchemaAccessMiddlewareHelper
         gatewayOperation.SchemaName = context.Selection.Field.Name;
         gatewayOperation.EntityName = entityName;
 
-        Console.WriteLine($"Invoking {middlewareName}");
-        Console.WriteLine($"{middlewareName}: accessLevel: {accessLevel}");
+        // Debug only: nothing about the caller (no key, no token) is written, and not on the default level.
+        var logger = context.Services.GetService<ILoggerFactory>()?.CreateLogger("DataGateway.SchemaAccess");
+        logger?.LogDebug("{Middleware}: accessLevel {AccessLevel}", middlewareName, accessLevel);
         var httpContextAccessor = context.Services.GetService<IHttpContextAccessor>();
         var httpContext = httpContextAccessor?.HttpContext;
         var decision = SchemaAccessGate.Check(httpContext, accessLevel);
         if (decision == SchemaAccessDecision.InvalidTenant)
         {
-            Console.WriteLine($"{middlewareName}: tenant is not valid");
+            logger?.LogDebug("{Middleware}: tenant is not valid", middlewareName);
             throw Rejected(GatewayFailureKind.Authentication, "Tenant is not valid.");
         }
 
@@ -46,13 +48,12 @@ internal static class SchemaAccessMiddlewareHelper
             return;
         }
 
-        Console.WriteLine($"{middlewareName}: accessLevel is not public");
         var isAuthenticated = decision == SchemaAccessDecision.Allowed;
-        Console.WriteLine($"{middlewareName}: isAuthenticated: {isAuthenticated}");
+        logger?.LogDebug("{Middleware}: isAuthenticated {IsAuthenticated}", middlewareName, isAuthenticated);
 
         if (decision == SchemaAccessDecision.NotAuthenticated)
         {
-            Console.WriteLine($"{middlewareName}: user is not authenticated");
+            logger?.LogDebug("{Middleware}: user is not authenticated", middlewareName);
             throw Rejected(GatewayFailureKind.Authentication, "User is not authenticated.");
         }
 

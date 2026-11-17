@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Blocks.Genesis;
@@ -27,13 +28,16 @@ public class DataGatewayTokenAuthenticator
     private readonly ICacheClient _cacheClient;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IDbRepository _repository;
+    private readonly Microsoft.Extensions.Logging.ILogger<DataGatewayTokenAuthenticator>? _logger;
 
     public DataGatewayTokenAuthenticator(
         ITenants tenants,
         ICacheClient cacheClient,
         IHttpClientFactory httpClientFactory,
-        IDbRepository repository)
+        IDbRepository repository,
+        Microsoft.Extensions.Logging.ILogger<DataGatewayTokenAuthenticator>? logger = null)
     {
+        _logger = logger;
         _tenants = tenants;
         _cacheClient = cacheClient;
         _httpClientFactory = httpClientFactory;
@@ -80,12 +84,12 @@ public class DataGatewayTokenAuthenticator
                 }
                 return validatedToken;
             }
-            Console.WriteLine("No token found");
+            _logger?.LogDebug("No token found");
             return null;
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error validating token: {ex.Message}");
+            _logger?.LogDebug(ex, "Error validating token");
             return null;
         }
     }

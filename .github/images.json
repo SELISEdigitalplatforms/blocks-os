@@ -4,5 +4,6 @@
   { "type": "lmt-managedservice-worker", "dockerfile": "deploy/Dockerfile.lmt-managedservice-worker" },
   { "type": "lmt-archiverestore-worker", "dockerfile": "deploy/Dockerfile.lmt-archiverestore-worker" },
   { "type": "localization-worker", "dockerfile": "deploy/Dockerfile.localization-worker" },
-  { "type": "monitor-worker", "dockerfile": "deploy/Dockerfile.monitor-worker" }
+  { "type": "monitor-worker", "dockerfile": "deploy/Dockerfile.monitor-worker" },
+  { "type": "data-worker", "dockerfile": "deploy/Dockerfile.data-worker" }
 ]

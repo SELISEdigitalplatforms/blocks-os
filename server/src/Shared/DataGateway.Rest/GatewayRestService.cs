@@ -44,7 +44,7 @@ public sealed partial class GatewayRestService : IGatewayRestService
 {
     private const string ItemIdField = "ItemId";
     private const string NotAuthenticatedMessage = "User is not authenticated.";
-    private const string LocationFormat = "/api/gateway/{0}/{1}";
+    private const string LocationFormat = GatewayPaths.PublicPrefix + "/{0}/{1}";
     private const string BodyItemIdMessage = "Field 'ItemId' must be 1-64 characters of letters, digits, '_' or '-'.";
 
     private readonly IGatewayDataEngine _engine;

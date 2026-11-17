@@ -88,6 +88,7 @@ import { EmailManagementLayout } from "@/layouts/email-management/email-manageme
 import { DataAccessPage } from "@blocks-idp/data-access/data-access-page";
 import { routes as localizationRoutes } from "@/modules/localization/routes";
 import { routes as monitorRoutes } from "@/modules/monitor/routes";
+import { routes as dataRoutes } from "@/modules/data/routes";
 
 const redirectPaths: Record<string, string> = {
   "/app/iam/user-detail/*": "/app/iam/users",
@@ -254,6 +255,9 @@ export const router = createBrowserRouter([
                     ),
                   },
                   // Area modules (modules/<area>/routes.tsx), same paths as the old consoles.
+                  // ── data area module (modules/data): /app/:itemId/data-gateway/*, /app/:itemId/storage/* (the old console URLs) ──
+                  ...dataRoutes,
+                  // ── localization area module (modules/localization) ──
                   ...localizationRoutes,
                   {
                     path: "secret-management",

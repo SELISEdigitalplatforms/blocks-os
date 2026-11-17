@@ -20,6 +20,10 @@ public sealed class HostCookieTests(ApiFactory api)
 {
     private const string AuthorizeOnlyAction = "UserPreference/Get?Key=sidebar-layout";
 
+    // data (Task 12): every data endpoint is [ProtectedEndPoint] (a stored grant is needed), so a real IAM token
+    // without grants gets 403, which still proves Genesis's JwtBearer authenticated the host cookie (401 otherwise).
+    private const string DataAuthorizeOnlyAction = "/api/data/gateway-options";
+
     [Theory]
     [InlineData("/api/os/" + AuthorizeOnlyAction)]
     [InlineData("/api/" + AuthorizeOnlyAction)]
@@ -39,11 +43,13 @@ public sealed class HostCookieTests(ApiFactory api)
             .WhoseValue.Should().Be("Bearer", "Genesis's JwtBearer, not the test scheme, authenticated the request");
     }
 
-    [Fact]
-    public async Task Cross_origin_call_with_the_IAM_token_in_the_host_cookie_is_not_promoted()
+    [Theory]
+    [InlineData("/api/os/" + AuthorizeOnlyAction)]
+    [InlineData(DataAuthorizeOnlyAction)]
+    public async Task Cross_origin_call_with_the_IAM_token_in_the_host_cookie_is_not_promoted(string path)
     {
         using var client = api.CreateTenantClient();
-        using var request = HostCookieRequest("/api/os/" + AuthorizeOnlyAction, api.IssueJwt());
+        using var request = HostCookieRequest(path, api.IssueJwt());
         request.Headers.Add("Origin", ApiFactory.OtherOrigin);
 
         using var response = await client.SendAsync(request);
@@ -52,13 +58,14 @@ public sealed class HostCookieTests(ApiFactory api)
     }
 
     [Theory]
-    [InlineData("cross-site")]
-    [InlineData("same-site")]
-    public async Task Call_the_browser_marks_as_from_another_site_is_not_promoted(string secFetchSite)
+    [InlineData("cross-site", "/api/os/" + AuthorizeOnlyAction)]
+    [InlineData("same-site", "/api/os/" + AuthorizeOnlyAction)]
+    [InlineData("cross-site", DataAuthorizeOnlyAction)]
+    public async Task Call_the_browser_marks_as_from_another_site_is_not_promoted(string secFetchSite, string path)
     {
         // A no-cors GET from another site (an <img>, a link) has no Origin; Sec-Fetch-Site still says where it came from.
         using var client = api.CreateTenantClient();
-        using var request = HostCookieRequest("/api/os/" + AuthorizeOnlyAction, api.IssueJwt());
+        using var request = HostCookieRequest(path, api.IssueJwt());
         request.Headers.Add("Sec-Fetch-Site", secFetchSite);
 
         using var response = await client.SendAsync(request);
@@ -124,6 +131,7 @@ public sealed class HostCookieTests(ApiFactory api)
     [Theory]
     [InlineData("/api/os/Project/Gets")]
     [InlineData("/api/os/" + AuthorizeOnlyAction)]
+    [InlineData(DataAuthorizeOnlyAction)]
     public async Task Same_origin_call_without_the_cookie_is_refused(string path)
     {
         using var client = api.CreateTenantClient();
@@ -144,6 +152,33 @@ public sealed class HostCookieTests(ApiFactory api)
         using var response = await client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Data_same_origin_call_with_only_the_host_cookie_reaches_a_protected_endpoint()
+    {
+        using var client = api.CreateTenantClient();
+        using var request = HostCookieRequest(DataAuthorizeOnlyAction, ApiFactory.TestToken());
+
+        using var response = await client.SendAsync(request);
+
+        // The action ran (the tenant has no gateway configuration, so its own answer is a 404), which means neither 401 nor 403.
+        response.StatusCode.Should().NotBe(HttpStatusCode.Unauthorized).And.NotBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Data_same_origin_call_with_only_the_IAM_token_in_the_host_cookie_is_authenticated_by_Genesis()
+    {
+        using var client = api.CreateTenantClient();
+        var probe = Guid.NewGuid().ToString("N");
+        using var request = HostCookieRequest(DataAuthorizeOnlyAction, api.IssueJwt());
+        request.Headers.Add(ApiFactory.ProbeHeader, probe);
+
+        using var response = await client.SendAsync(request);
+
+        request.Headers.Referrer.Should().BeNull();
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden, "authenticated, but the user has no stored grant");
+        ApiFactory.AuthenticatedBy.Should().ContainKey(probe).WhoseValue.Should().Be("Bearer");
     }
 
     /// <summary>

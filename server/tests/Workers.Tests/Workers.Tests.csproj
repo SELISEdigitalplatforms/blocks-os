@@ -32,6 +32,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Blocks.TestSupport\Blocks.TestSupport.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Data.Worker\Data.Worker.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Workers\Os.Worker\Os.Worker.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Workers\Localization.Worker\Localization.Worker.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Workers\Lmt.ManagedService.Worker\Lmt.ManagedService.Worker.csproj" />

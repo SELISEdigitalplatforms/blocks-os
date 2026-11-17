@@ -6,7 +6,7 @@ using Blocks.Hosting.Routing;
 using Blocks.Hosting.Web;
 using Localization.DomainService.Shared.Utilities;
 
-// blocks-os-net-react Api: the five old Api hosts in one (design §7.3). Areas fold in one at a time; today: os.
+// blocks-os-net-react Api: the five old Api hosts in one (design §7.3). Areas fold in one at a time; today: os, localization, data and monitor.
 const string serviceName = "blocks-os-net-react";
 
 var builder = WebApplication.CreateBuilder(args);
@@ -37,6 +37,7 @@ services.AddOsArea(builder.Configuration, areas);
 // localization's AI credentials come from the vault, read once here and passed in (no lazy load at first use).
 var localizationSecret = await LocalizationArea.LoadSecretAsync(vaultType);
 services.AddLocalizationArea(builder.Configuration, areas, localizationSecret);
+await services.AddDataAreaAsync(areas, vaultType);
 services.AddMonitorArea(builder.Configuration, areas);
 SharedRegistrations.AddShared(services, builder.Configuration, vaultType);
 
@@ -60,6 +61,7 @@ app.UseBlocksForwardedHeaders();
 // Per-area response headers (design §7.4), and os's console headers outside /api.
 app.UseOsArea();
 app.UseLocalizationArea();
+app.UseDataArea();
 app.UseMonitorArea();
 app.UseConsoleSecurityHeaders();
 
@@ -84,9 +86,13 @@ app.UseStaticFiles();
 app.UseRouting();
 app.UseAreaFormLimits(Areas.Os, OsArea.FormLimitBytes, null);
 app.UseAreaFormLimits(Areas.Localization, LocalizationArea.FormLimitBytes, null);
+app.UseAreaFormLimits(Areas.Data, DataArea.FormLimitBytes, null);
 app.UseAreaFormLimits(Areas.Monitor, MonitorArea.FormLimitBytes, null);
 
 ApplicationConfigurations.ConfigureMiddleware(app);
+
+// GraphQL after ConfigureMiddleware, so authentication has run and the token is available (tenant from the token, else x-blocks-key).
+app.MapDataGraphQL();
 
 await app.RunAsync();
 

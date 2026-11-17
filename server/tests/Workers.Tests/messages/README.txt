@@ -20,3 +20,8 @@ existed; deserializes as false).
 MonitorConfigurationUpdateQueue.json: the one message blocks-monitor-worker consumes, written by hand from the cut-off
 type (import/blocks-monitor a01fd4f6, DomainService.Shared.Entity.MonitorConfigurationUpdateQueue: MonitorId only);
 Monitor/MonitorMessageCompatTests picks it up.
+
+blocks-data-worker (Task 13): SchemaExportEvent, SchemaImportEvent, CreateDefaultDirectoryEvent (DataMessageCompatTests),
+written by hand from the type definitions at the cut-off (blocks-data cc09fab2; Stage A moved the types without
+changing their members), every public property present. SchemaExportEvent.minimal.json: only the two required
+properties; the rest take their defaults.

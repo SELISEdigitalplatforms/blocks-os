@@ -37,11 +37,12 @@ public sealed class EndpointParityTests(ApiFactory api)
 
     public sealed record SnapshotEntry(string Area, string Method, string Template, bool Anonymous, string Source);
 
-    private sealed record LiveEndpoint(string Area, string Method, string Template, bool Anonymous);
+    private sealed record LiveEndpoint(string Area, string Method, string Template, bool Anonymous, bool IsGraphQl);
 
     [Theory]
     [InlineData(Areas.Os)]
     [InlineData(Areas.Localization)]
+    [InlineData(Areas.Data)]
     [InlineData(Areas.Monitor)]
     public async Task Area_matches_snapshot(string area)
     {
@@ -55,7 +56,7 @@ public sealed class EndpointParityTests(ApiFactory api)
         {
             var expected = ExpectedTemplate(area, entry.Template);
             var match = live.FirstOrDefault(l =>
-                l.Method.Equals(entry.Method, StringComparison.OrdinalIgnoreCase)
+                (l.Method.Equals(entry.Method, StringComparison.OrdinalIgnoreCase) || (l.IsGraphQl && l.Method == "*"))
                 && l.Template.Equals(expected, StringComparison.OrdinalIgnoreCase));
             if (match is null)
             {
@@ -127,7 +128,7 @@ public sealed class EndpointParityTests(ApiFactory api)
             var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["*"];
             foreach (var method in methods)
             {
-                result.Add(new LiveEndpoint(area ?? string.Empty, method, endpoint.RoutePattern.RawText!.Trim('/'), anonymous));
+                result.Add(new LiveEndpoint(area ?? string.Empty, method, endpoint.RoutePattern.RawText!.Trim('/'), anonymous, endpoint.DisplayName == "GraphQL"));
             }
         }
 

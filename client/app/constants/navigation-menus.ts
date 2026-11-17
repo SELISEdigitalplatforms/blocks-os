@@ -532,6 +532,45 @@ export const navigationMenus: Menu[] = [
       },
     ],
   },
+  { type: "separator", id: "separator-data" },
+  {
+    id: "service-data",
+    type: "menu",
+    get name() {
+      return navText("NAVIGATION_MENUS.DATA");
+    },
+    path: "/app/data-gateway",
+    icon: Database,
+    get desc() {
+      return navText("NAVIGATION_MENUS.DATA_GATEWAY_AND_STORAGE_CONSOLE");
+    },
+    children: [
+      {
+        id: "data-console__data-gateway",
+        type: "menu",
+        get name() {
+          return navText("NAVIGATION_MENUS.DATA_GATEWAY");
+        },
+        path: "/app/data-gateway",
+        icon: Network,
+        get desc() {
+          return navText("NAVIGATION_MENUS.PER_PROJECT_DATA_SOURCE_CONFIGURATION");
+        },
+      },
+      {
+        id: "data-console__storage",
+        type: "menu",
+        get name() {
+          return navText("NAVIGATION_MENUS.STORAGE");
+        },
+        path: "/app/storage",
+        icon: Layers,
+        get desc() {
+          return navText("NAVIGATION_MENUS.FILE_AND_OBJECT_STORAGE");
+        },
+      },
+    ],
+  },
   { type: "separator", id: "separator-ai-credits" },
   {
     id: "ai-credits",

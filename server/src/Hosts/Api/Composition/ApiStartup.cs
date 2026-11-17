@@ -8,7 +8,11 @@ public static class ApiStartup
     /// that has one folds in (data: <c>__BLOCKS_GRAPHQL_DEPRECATED_SINCE__</c>).
     /// </summary>
     public static IReadOnlyDictionary<string, Func<IConfiguration, string?>> ComputedRuntimeTokens { get; } =
-        new Dictionary<string, Func<IConfiguration, string?>>(StringComparer.Ordinal);
+        new Dictionary<string, Func<IConfiguration, string?>>(StringComparer.Ordinal)
+        {
+            // data: the date GraphQL is deprecated since (DataGateway:GraphQL:DeprecatedSince), trimmed; null when unset.
+            ["__BLOCKS_GRAPHQL_DEPRECATED_SINCE__"] = Api.Composition.Data.FrontendRuntimeValues.GraphQLDeprecatedSince,
+        };
 
     /// <summary>
     /// Fails startup when <c>SwaggerOptions:PathBase</c> is set. The area form limits run after an early

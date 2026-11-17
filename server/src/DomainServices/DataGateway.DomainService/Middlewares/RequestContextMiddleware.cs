@@ -21,12 +21,9 @@ public class RequestContextMiddleware
     {
         var request = httpContext.Request;
         var requestUri = request.GetDisplayUrl();
-        Console.WriteLine($"Request Path: {request.Path.Value}");
-        Console.WriteLine($"Full Request URI: {requestUri}");
         var xBlocksKey = request.Headers[GraphQlConstant.BlocksKeyHeaderKey];
         var tenantId = xBlocksKey.ToString();
         var tenant = _tenants.GetTenantByID(tenantId);
-        Console.WriteLine($"Blocks Key: {xBlocksKey}");
         var requestPath = request.Path.Value ?? string.Empty;
         var ctx = new RequestContext
         {

@@ -266,8 +266,8 @@ const ArchiveActionConfirm = ({ entity, name, archive, isPending, itemId }: Arch
           : t("ARCHIVE_ACTION.ARCHIVE_FAILED");
 
       // The dictionary and the map go in raw; showErrorToast runs the lookup itself. Mapping here
-      // first yielded a string[], and handleErrorMessages collapses any array to "An unexpected
-      // error occurred." -- so the mapped copy was computed and then discarded.
+      // first yielded a string[]; handleErrorMessages returns the strings of an array as they are, so the
+      // lookup by key or value (customMessages) would never have run on it.
       showErrorToast({ errors, customMessages: ARCHIVE_ERROR_MESSAGES });
     }
   };

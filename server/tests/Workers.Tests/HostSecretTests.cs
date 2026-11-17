@@ -29,6 +29,7 @@ public class HostSecretTests
                 { "Os", new BsonDocument { { "OsOnly", "os-value" } } },
                 { "Localization", new BsonDocument { { "LocalizationOnly", "localization-value" } } },
                 { "Monitor", new BsonDocument { { "MonitorOnly", "monitor-value" } } },
+                { "Data", new BsonDocument { { "DataOnly", "data-value" } } },
             } } } },
         });
 
@@ -50,6 +51,7 @@ public class HostSecretTests
         "Lmt.ArchiveRestore.Worker" => WorkerHostFactory.BuildFor<Lmt.ArchiveRestore.Worker.Program>(SeedAllDocuments),
         "Localization.Worker" => WorkerHostFactory.BuildFor<Localization.Worker.Program>(SeedAllDocuments),
         "Monitor.Worker" => WorkerHostFactory.BuildFor<Monitor.Worker.Program>(SeedAllDocuments),
+        "Data.Worker" => WorkerHostFactory.BuildFor<Data.Worker.Program>(SeedAllDocuments),
         _ => throw new ArgumentOutOfRangeException(nameof(host), host, "Add the host's Program here."),
     };
 
@@ -60,6 +62,7 @@ public class HostSecretTests
     [InlineData("Lmt.ArchiveRestore.Worker")]
     [InlineData("Localization.Worker")]
     [InlineData("Monitor.Worker")]
+    [InlineData("Data.Worker")]
     public void Loads_only_service_document(string host)
     {
         using var built = Build(host);
@@ -67,11 +70,12 @@ public class HostSecretTests
 
         configuration["Marker"].Should().Be("service");
         // A worker lifts its own area's values to the top level, and only its own.
-        string[] areaKeys = ["OsOnly", "LocalizationOnly", "MonitorOnly"];
+        string[] areaKeys = ["OsOnly", "LocalizationOnly", "MonitorOnly", "DataOnly"];
         var (own, value) = host switch
         {
             "Localization.Worker" => ("LocalizationOnly", "localization-value"),
             "Monitor.Worker" => ("MonitorOnly", "monitor-value"),
+            "Data.Worker" => ("DataOnly", "data-value"),
             _ => ("OsOnly", "os-value"),
         };
         configuration[own].Should().Be(value, "a worker lifts its own area's values to the top level");

@@ -13,18 +13,21 @@ until switch-over.
 |---|---|---|
 | aks-blocks-dev | blocks-os-net-react-api.values.yaml | 2 |
 | aks-blocks-dev | blocks-os-net-react-os-worker.values.yaml | 0 |
+| aks-blocks-dev | blocks-os-net-react-data-worker.values.yaml | 0 |
 | aks-blocks-dev | blocks-os-net-react-lmt-managedservice-worker.values.yaml | 0 |
 | aks-blocks-dev | blocks-os-net-react-lmt-archiverestore-worker.values.yaml | 0 |
 | aks-blocks-dev | blocks-os-net-react-localization-worker.values.yaml | 0 |
 | aks-blocks-dev | blocks-os-net-react-monitor-worker.values.yaml | 0 |
 | aks-blocks-stg | blocks-os-net-react-api.values.yaml | 2 |
 | aks-blocks-stg | blocks-os-net-react-os-worker.values.yaml | 0 |
+| aks-blocks-stg | blocks-os-net-react-data-worker.values.yaml | 0 |
 | aks-blocks-stg | blocks-os-net-react-lmt-managedservice-worker.values.yaml | 0 |
 | aks-blocks-stg | blocks-os-net-react-lmt-archiverestore-worker.values.yaml | 0 |
 | aks-blocks-stg | blocks-os-net-react-localization-worker.values.yaml | 0 |
 | aks-blocks-stg | blocks-os-net-react-monitor-worker.values.yaml | 0 |
 | aks-blocks-prod | blocks-os-net-react-api.values.yaml | 0 (until switch-over) |
 | aks-blocks-prod | blocks-os-net-react-os-worker.values.yaml | 0 |
+| aks-blocks-prod | blocks-os-net-react-data-worker.values.yaml | 0 |
 | aks-blocks-prod | blocks-os-net-react-lmt-managedservice-worker.values.yaml | 0 |
 | aks-blocks-prod | blocks-os-net-react-lmt-archiverestore-worker.values.yaml | 0 |
 | aks-blocks-prod | blocks-os-net-react-localization-worker.values.yaml | 0 |
