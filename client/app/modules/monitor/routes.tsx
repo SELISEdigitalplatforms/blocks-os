@@ -14,6 +14,10 @@ import RepoDetailsPage from "./pages/repos/details";
  * router mounts them under the environment route at `monitor/*`, so `/app/:itemId/monitor/dashboard`,
  * `/app/:itemId/monitor/monitor/:id`, and so on; the sub-paths are the old console's.
  *
+ * Why not spread them straight under `/app/:itemId/` like other modules: `dashboard` collides with
+ * os's `/app/:itemId/dashboard`, so monitor keeps its `monitor/` segment; its links use useMonitorPath.
+ * (Its index route would also duplicate os's; no other path collides. routes.test.tsx checks both.)
+ *
  * The old console had two index routes for `/app/:itemId`: one to `dashboard` and, unreachable behind
  * it, one inside the layout to `monitor`. Only the one that matched is kept.
  */

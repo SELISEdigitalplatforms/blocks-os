@@ -1,3 +1,4 @@
+import { monitorMenuGroup } from "@/modules/monitor/nav";
 import { navigationMenus } from "./navigation-menus";
 
 describe("navigationMenus Identity & Access section", () => {
@@ -78,23 +79,9 @@ describe("navigationMenus Identity & Access section", () => {
 });
 
 describe("navigationMenus Monitor section", () => {
-  const section = navigationMenus.find((menu) => menu.type === "menu" && menu.id === "monitor");
-
-  it("anchors the section at the monitor area", () => {
-    if (section?.type !== "menu") throw new Error("section is not a menu");
-    expect(section.name).toBe("Monitor");
-    expect(section.path).toBe("/app/monitor");
-  });
-
-  it("lists the old monitor console's entries under /app/monitor", () => {
-    if (section?.type !== "menu") throw new Error("section is not a menu");
-    const entries = (section.children ?? []).map((child) =>
-      child.type === "menu" ? [child.name, child.path] : ["", ""],
-    );
-    expect(entries).toEqual([
-      ["Monitor", "/app/monitor/monitor"],
-      ["Alert recipients", "/app/monitor/alert-recipients"],
-      ["Repos", "/app/monitor/repos"],
-    ]);
+  it("shows the monitor module's own group behind its separator", () => {
+    const index = navigationMenus.indexOf(monitorMenuGroup);
+    expect(index).toBeGreaterThan(0);
+    expect(navigationMenus[index - 1]).toEqual({ type: "separator", id: "separator-monitor" });
   });
 });

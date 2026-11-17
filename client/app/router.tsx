@@ -517,6 +517,8 @@ export const router = createBrowserRouter([
                     element: <AiCreditsPage />,
                   },
                   // ── Area modules (modules/<area>/routes.tsx), mounted at /app/:itemId/<area>/* ──
+                  // Kept under its own `monitor/` segment, not spread here: monitor's `dashboard` collides with
+                  // os's `/app/:itemId/dashboard` above. Its links use useMonitorPath.
                   { path: "monitor", children: monitorRoutes },
                   {
                     path: "lmt",
