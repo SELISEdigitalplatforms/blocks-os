@@ -74,6 +74,18 @@ public class DriverRegistrationTests
     }
 
     [Fact]
+    public void The_umbrella_holds_only_RegisterBlocksDriverServices_and_each_part_keeps_its_old_assembly()
+    {
+        var umbrella = typeof(DriverServiceExtension).Assembly;
+        umbrella.GetName().Name.Should().Be("Blocks.Driver");
+        umbrella.GetExportedTypes().Should().Equal(typeof(DriverServiceExtension));
+        umbrella.GetReferencedAssemblies().Select(a => a.Name).Should().Contain(["Storage.Driver", "Observability.Driver"],
+            "the parts are called directly, not found by reflection");
+        typeof(IStorageDriverService).Assembly.GetName().Name.Should().Be("Storage.Driver");
+        typeof(IObservabilityDriverService).Assembly.GetName().Name.Should().Be("Observability.Driver");
+    }
+
+    [Fact]
     public void RegisterBlocksDriverServices_registers_every_part()
     {
         var services = HostServices();

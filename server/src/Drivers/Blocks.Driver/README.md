@@ -4,8 +4,9 @@
 
 One package for the Blocks drivers. They run in the caller's process, so no Blocks service has to be called.
 Version 5.0.0 holds the Storage driver, whose surface is exactly that of `SeliseBlocks.StorageDriver.OS` 4.2.0 (same types,
-members and namespaces: `StorageDriver`, `DomainService.Storage`, `Storage.DomainService.*`). Localization and Monitor
-parts follow in the same package.
+members and namespaces: `StorageDriver`, `DomainService.Storage`, `Storage.DomainService.*`), and the Monitor driver
+(`SeliseBlocks.MonitorDriver.OS` 5.0.0, see below). Each part keeps its old assembly (`Storage.Driver.dll`,
+`Observability.Driver.dll`); `Blocks.Driver.dll` holds only `RegisterBlocksDriverServices`.
 
 To move from `SeliseBlocks.StorageDriver.OS`, replace the package reference with `SeliseBlocks.Driver.OS`; no source change
 is needed. Do not reference both packages in one project (the same types would exist twice). The package depends on

@@ -13,8 +13,8 @@
 	  <PackageReference Include="FluentValidation" />
 	  <PackageReference Include="MongoDB.Driver" />
 	  <PackageReference Include="SeliseBlocks.Genesis.OS" />
-	  <ProjectReference Include="..\..\Drivers\Blocks.Driver\Blocks.Driver.csproj" />
-	  <!-- Blocks.Driver bundles Storage.DomainService privately, so the project is referenced directly for its types. -->
+	  <ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" />
+	  <!-- Storage.Driver keeps Storage.DomainService privately, so the project is referenced directly for its types. -->
 	  <ProjectReference Include="..\Storage.DomainService\Storage.DomainService.csproj" />
    <PackageReference Include="MimeKit" />
    <PackageReference Include="MailKit" />

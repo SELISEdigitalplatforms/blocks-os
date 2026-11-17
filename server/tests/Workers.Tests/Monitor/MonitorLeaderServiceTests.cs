@@ -17,7 +17,9 @@ namespace Workers.Tests.MonitorHost;
 [Collection(MonitorRedisCollection.Name)]
 public sealed class MonitorLeaderServiceTests(MonitorRedisFixture redis)
 {
-    private static readonly TimeSpan Ttl = TimeSpan.FromSeconds(2);
+    // 5 s or more (controller ruling for CI on 2 vCPU): "never two leaders" is asserted strictly, liveness with the
+    // design bounds (2x ttl for failover), which leave seconds of slack at this ttl.
+    private static readonly TimeSpan Ttl = TimeSpan.FromSeconds(5);
 
     /// <summary>A fresh key prefix per test, so the lease and channel of one test never meet another's.</summary>
     private static DistributedOptions Options() => new() { LeaderLeaseTtl = Ttl, KeyPrefix = "t" + Guid.NewGuid().ToString("N")[..8] + ":" };

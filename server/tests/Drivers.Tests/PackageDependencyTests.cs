@@ -40,7 +40,8 @@ public class PackageDependencyTests(PackFixture packs)
 
         libs.Should().Contain("lib/net10.0/Storage.DomainService.dll");
         libs.Should().Contain("lib/net10.0/Storage.Driver.dll");
-        libs.Should().NotContain(n => n.EndsWith("/Blocks.Driver.dll", StringComparison.Ordinal));
+        // The umbrella (RegisterBlocksDriverServices) next to its parts.
+        libs.Should().Contain("lib/net10.0/Blocks.Driver.dll");
         libs.Should().NotContain(n => n.EndsWith("/Blocks.Secrets.dll", StringComparison.Ordinal),
             "Secrets stays its own package so its types load once");
         Dependencies(path).Should().Contain("SeliseBlocks.Secrets.OS");
