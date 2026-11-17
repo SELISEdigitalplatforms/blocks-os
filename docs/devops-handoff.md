@@ -26,3 +26,13 @@ automatically. Paths that already start with an area (`/api/data/...`, `/api/OS/
 localization, monitor) are no longer needed for the merged host. Send all of `/api/*` on the os host to the
 blocks-os-net-react Api. This covers only the os host; the per-path aliases on the old data, logic, localization and
 monitor hosts (design §7.2) are still needed.
+
+## Compatibility replay inputs (stg gate)
+
+`tools/CompatReplay` replays a request corpus against an old service and the new one and compares the answers
+(`docs/compatibility.md`, `tools/CompatReplay/README.md`). To build the corpus from real usage, devops supplies stg and
+prod gateway and ingress access logs, one file per client project where possible: nginx or ingress-nginx combined
+lines, plain `METHOD /path` lines, or JSON lines with a method and a path field. Only method and path are read (query
+strings, headers, bodies and addresses are dropped), so logs may be pre-filtered to those two fields. For the run itself
+the team needs a dedicated compatibility tenant on stg and its tenant key in an environment variable on the machine that
+runs the tool.
