@@ -1,4 +1,5 @@
 import { navText } from "@/constants/nav-text";
+import { localizationMenuGroup } from "@/modules/localization/nav";
 import { Menu } from "@/models/menu-models";
 import {
   // Activity,  // restore with the signup-link-activity entry below
@@ -542,4 +543,6 @@ export const navigationMenus: Menu[] = [
       return navText("NAVIGATION_MENUS.AGENT_CREDIT_BALANCE_FOR_THIS");
     },
   },
+  { type: "separator", id: "separator-localization" },
+  localizationMenuGroup,
 ];
