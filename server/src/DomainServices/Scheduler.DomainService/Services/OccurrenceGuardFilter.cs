@@ -73,7 +73,7 @@ namespace Scheduler.DomainService.Services
         OccurrenceClaims claims, TimeProvider timeProvider, ILogger<OccurrenceGuardFilter> logger, TimeSpan? maxStartDelay = null)
         : IServerFilter
     {
-        private const string ClaimItem = "Scheduler.OccurrenceClaim";
+        private const string _claimItem = "Scheduler.OccurrenceClaim";
 
         private readonly TimeSpan _maxStartDelay = maxStartDelay ?? SchedulerHangfireStorage.MaxStartDelay;
 
@@ -106,14 +106,14 @@ namespace Scheduler.DomainService.Services
                 return;
             }
 
-            context.Items[ClaimItem] = (key, owner);
+            context.Items[_claimItem] = (key, owner);
         }
 
         public void OnPerformed(PerformedContext context)
         {
             ArgumentNullException.ThrowIfNull(context);
             if (context.Exception is not null && !context.ExceptionHandled
-                && context.Items.TryGetValue(ClaimItem, out var item) && item is (string key, string owner))
+                && context.Items.TryGetValue(_claimItem, out var item) && item is (string key, string owner))
             {
                 claims.Release(key, owner);
             }

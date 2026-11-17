@@ -56,7 +56,7 @@ namespace Scheduler.DomainService.Services
         public async Task Publish(string scheduleTaskId, string tenantId)
         {
             // As the registry: a disabled or removed tenant's schedules do not fire.
-            if (!await _scheduleDataContext.IsTenantActiveAsync(tenantId))
+            if (!await _scheduleDataContext.IsTenantActiveAsync(tenantId).ConfigureAwait(false))
             {
                 _logger.LogInformation("Schedule {ScheduleTaskId} skipped: tenant {TenantId} is disabled or removed.", scheduleTaskId, tenantId);
                 return;

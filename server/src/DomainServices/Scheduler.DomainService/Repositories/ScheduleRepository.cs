@@ -115,7 +115,7 @@ namespace Scheduler.DomainService.Repositories
             var tenant = await _dbContextProvider.GetDatabase(_blocksSecret.DatabaseConnectionString, _blocksSecret.RootDatabaseName)
                 .GetCollection<Tenant>("Tenants")
                 .Find(Builders<Tenant>.Filter.Eq(t => t.TenantId, tenantId))
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync().ConfigureAwait(false);
             return tenant is not null && !tenant.IsDisabled;
         }
 

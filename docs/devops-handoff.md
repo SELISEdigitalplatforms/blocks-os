@@ -46,4 +46,12 @@ Image `blocks-os-net-react-scheduler-worker` (`deploy/Dockerfile.scheduler-worke
 - **Replicas:** safe at more than one replica. At switch-over (design §10.2 step 4) stop the old
   `blocks-logic-scheduler-worker` **before** scaling this one up: the old one fires from its own in-memory copy, so
   running both would fire every schedule twice. Rollback: scale this one to 0 first, then start the old one.
-- **Misfires:** an occurrence missed while no replica ran is skipped, not fired late (`MisfireHandlingMode.Ignorable`).
+- **Misfires:** an occurrence missed while no replica ran is skipped, not fired late (`MisfireHandlingMode.Ignorable`),
+  and a run that starts more than 1 min after its occurrence is skipped too.
+- **Time zones:** the image must have `tzdata` (it does: `apk add icu-libs tzdata`). If `Asia/Dhaka` does not resolve
+  at startup, the worker logs an Error and refuses to reseed, add or remove any job, so a bad image cannot wipe the
+  non-UTC schedules. The Api image has `tzdata` too (schedule zones are validated there).
+- **Reconcile:** one replica (Redis lease `scheduler:reconcile`, key `blocks:lock:leader:scheduler:reconcile`) reapplies every schedule every 5 min
+  (`Scheduler:Reconcile:Interval`), because Genesis acks a registry message even when its consumer failed. A consumer
+  retries for about 1 min first.
+- **Tenants:** a disabled or removed tenant's jobs are removed and never fire.
