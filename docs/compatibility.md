@@ -68,6 +68,14 @@ Also accepted, not seeded (no client can see it): the SES receiver (`POST logic/
   its setup are identical to the new ones (seen in Task 26's replicas run: a 52 MiB webhook got 400). Any old guide
   that promises 413 for this route is wrong; a replay that sees 400 here is not a regression.
 
+## Not a client-visible difference, but note it
+
+- **Swagger documents.** `/swagger/v1/swagger.json` still answers, with every area. Since the per-area Swagger documents
+  were added, its operations are tagged `<area> / <Controller>` (was `<Controller>`) and every operation has an
+  `operationId` (`<area>_<Controller>_<Action>`, made unique). Anyone who generates a client from v1 gets different
+  class and method names; the paths had already changed with the merge (`/api/<area>/...`). Generate from the area's own
+  document (`/swagger/<area>/swagger.json`) instead.
+
 ## Known pre-existing behaviour (not caused by the switch-over)
 
 - **False "No ping received" incidents from the old logic Api pods.** `SeliseBlocks.MonitorDriver.OS` 4.1.0, which the old
