@@ -135,6 +135,18 @@ jobs:
     if: github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
     needs: [initialization]
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # The sandbox runner's Redis-backed tests skip without a Redis; this one lets them run.
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -145,7 +157,18 @@ jobs:
           dotnet-version: ${{ needs.initialization.outputs.dotnet_version }}
 
       - name: Run backend tests
+        env:
+          TEST_REDIS: localhost:6379
         run: dotnet test server/Blocks.slnx -c Release
+
+      # The sandbox runtime (the code that runs inside the function container) has plain node:test tests.
+      - name: Setup Node 24 (sandbox runtime tests)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+
+      - name: Run sandbox runtime tests
+        run: node --test sandbox/runtime-image/runtime/*.test.mjs
 
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
