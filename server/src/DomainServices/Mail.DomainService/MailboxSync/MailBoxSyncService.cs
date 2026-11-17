@@ -1,20 +1,22 @@
-﻿using Blocks.Genesis;
+using Microsoft.Extensions.Logging;
+using Blocks.Genesis;
 using Mail.DomainService.Entities;
 using Mail.DomainService.Mails;
 using Mail.DomainService.Shared.Enums;
 using Mail.DomainService.Utilities;
-using MailBoxSyncService.Entities;
+using Mail.DomainService.Ses;
 using MailKit.Security;
 using Microsoft.Extensions.Logging.Abstractions;
 using MimeKit;
+using MongoDB.Driver;
 using System.Collections.Concurrent;
 using Blocks.Genesis.Entities.Logic;
 
-namespace MailBoxSyncService.Services
+namespace Mail.DomainService.MailboxSync
 {
     public class MailBoxSyncService : IMailBoxSyncService
     {
-        private readonly IMailRepository _repository;
+        private readonly IMailBoxSyncRepository _repository;
         private readonly IMessageClient _messageClient;
         private readonly IImapClientFactory _imapClientFactory;
         private readonly IMailPasswordResolver _passwordResolver;
@@ -34,7 +36,7 @@ namespace MailBoxSyncService.Services
         private readonly ILogger<MailBoxSyncService> _logger;
 
         public MailBoxSyncService(
-            IMailRepository repository,
+            IMailBoxSyncRepository repository,
             IMessageClient messageClient,
             IImapClientFactory imapClientFactory,
             IMailPasswordResolver passwordResolver,
@@ -48,16 +50,16 @@ namespace MailBoxSyncService.Services
             _mapClientMapper = new ConcurrentDictionary<string, IImapClientWrapper>();
         }
 
-        public Task SyncInboxAsync(MailServerConfiguration config, string tenantId) =>
-            SyncInboxCoreAsync(config, tenantId, saslMechanism: null);
+        public Task SyncInboxAsync(MailServerConfiguration config, string tenantId, CancellationToken cancellationToken = default) =>
+            SyncInboxCoreAsync(config, tenantId, saslMechanism: null, cancellationToken);
 
-        public Task SyncInboxAsync(MailServerConfiguration config, string tenantId, SaslMechanism saslMechanism)
+        public Task SyncInboxAsync(MailServerConfiguration config, string tenantId, SaslMechanism saslMechanism, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(saslMechanism);
-            return SyncInboxCoreAsync(config, tenantId, saslMechanism);
+            return SyncInboxCoreAsync(config, tenantId, saslMechanism, cancellationToken);
         }
 
-        private async Task SyncInboxCoreAsync(MailServerConfiguration config, string tenantId, SaslMechanism? saslMechanism)
+        private async Task SyncInboxCoreAsync(MailServerConfiguration config, string tenantId, SaslMechanism? saslMechanism, CancellationToken cancellationToken)
         {
             var client = await GetOrReconnectImapClientAsync(config, tenantId, saslMechanism);
 
@@ -66,7 +68,10 @@ namespace MailBoxSyncService.Services
 
             for (int i = 0; i < inbox.Count; i++)
             {
+                // The poller cancels the pass when its mailbox lock is lost: stop before the next message.
+                cancellationToken.ThrowIfCancellationRequested();
                 var message = await inbox.GetMessageAsync(i);
+                cancellationToken.ThrowIfCancellationRequested();
                 await StoreInboundAsync(config, tenantId, message);
             }
         }
@@ -117,7 +122,22 @@ namespace MailBoxSyncService.Services
                 Error = fits ? null! : $"Raw MIME not stored: the message is {mimeBytes} bytes, over the {MaxStoredMailBytes}-byte storage limit."
             };
 
-            await _repository.InsertAsync(entity, tenantId);
+            try
+            {
+                await _repository.InsertAsync(entity, tenantId);
+            }
+            catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+            {
+                // Stored for the tenant between the check above and this insert (a pass whose lock was lost, or
+                // the old MailBoxSyncService during the switch-over): the partial unique index refused the second
+                // copy. The mail and its trigger belong to the insert that won.
+                _logger.LogInformation(
+                    "Mail {MessageId} for tenant '{TenantId}' using config '{ConfigId}' was already stored; skipped.",
+                    message.MessageId,
+                    tenantId,
+                    config.ItemId);
+                return false;
+            }
 
             try
             {

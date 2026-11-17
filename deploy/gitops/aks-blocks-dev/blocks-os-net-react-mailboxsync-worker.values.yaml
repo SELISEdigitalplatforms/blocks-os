@@ -1,0 +1,13 @@
+# blocks-os-net-react-mailboxsync-worker (dev). CI (update-gitops-central.yml) overwrites image.repository and image.tag.
+# Chart keys other than image.* follow the usual Selise service chart; devops to confirm on copy.
+replicaCount: 0  # 0 until switch-over (Task 27); safe with several replicas (one Redis lock per mailbox)
+
+image:
+  repository: dev-blocks-os-net-react-mailboxsync-worker  # replaced by CI with <registry>/dev-blocks-os-net-react-mailboxsync-worker
+  tag: "latest"  # replaced by CI with the commit SHA
+
+# Mailbox poller only, no HTTP host: no service, no ingress (SES events go to the Api's logic area).
+service:
+  enabled: false
+ingress:
+  enabled: false

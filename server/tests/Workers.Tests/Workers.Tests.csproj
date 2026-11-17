@@ -43,9 +43,10 @@
     <ProjectReference Include="..\..\src\Hosts\Workers\Lmt.ArchiveRestore.Worker\Lmt.ArchiveRestore.Worker.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Workers\Monitor.Worker\Monitor.Worker.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Workers\Logic.Worker\Logic.Worker.csproj" />
-    <!-- FakeRedisDatabase for the moved ActionStartGuardTests. -->
+    <!-- FakeRedisDatabase for the moved ActionStartGuardTests; CapturingLogger and the mail secret doubles for the MailBoxSync tests. -->
     <ProjectReference Include="..\Logic.TestSupport\Logic.TestSupport.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Workers\Scheduler.Worker\Scheduler.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\MailBoxSync.Worker\MailBoxSync.Worker.csproj" />
     <ProjectReference Include="..\..\src\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />
     <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
     <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />

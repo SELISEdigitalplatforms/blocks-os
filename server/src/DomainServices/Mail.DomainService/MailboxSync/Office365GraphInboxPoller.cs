@@ -1,14 +1,15 @@
+using Microsoft.Extensions.Logging;
 using Blocks.Secrets;
 using Mail.DomainService.Entities;
 using Mail.DomainService.Mails.Office365;
 using Mail.DomainService.Mails.Strategies;
 using Mail.DomainService.Shared.Enums;
-using MailBoxSyncService.Entities;
+using Mail.DomainService.Ses;
 using Microsoft.Graph.Models.ODataErrors;
 using MimeKit;
 using Blocks.Genesis.Entities.Logic;
 
-namespace MailBoxSyncService.Services
+namespace Mail.DomainService.MailboxSync
 {
     /// <summary>
     /// Exchange Online inbound through Microsoft Graph, reading the inbox as a delta.
@@ -48,14 +49,14 @@ namespace MailBoxSyncService.Services
         private const string CursorPrefix = "https://" + Office365GraphMailSender.GraphHost + "/";
 
         private readonly IMailBoxSyncService _syncService;
-        private readonly IMailRepository _repository;
+        private readonly IMailBoxSyncRepository _repository;
         private readonly IOffice365TokenProvider _tokenProvider;
         private readonly IOffice365GraphInboxSessionFactory _sessionFactory;
         private readonly ILogger<Office365GraphInboxPoller> _logger;
 
         public Office365GraphInboxPoller(
             IMailBoxSyncService syncService,
-            IMailRepository repository,
+            IMailBoxSyncRepository repository,
             IOffice365TokenProvider tokenProvider,
             IOffice365GraphInboxSessionFactory sessionFactory,
             ILogger<Office365GraphInboxPoller> logger)
@@ -171,6 +172,9 @@ namespace MailBoxSyncService.Services
 
                 foreach (var message in page.Messages)
                 {
+                    // The poller cancels the pass when its mailbox lock is lost: stop before the next message (the
+                    // cursor stays where it was, so the next pass repeats this page).
+                    cancellationToken.ThrowIfCancellationRequested();
                     await ImportAsync(session, mailbox, message, configuration, tenantId, cancellationToken).ConfigureAwait(false);
                 }
 

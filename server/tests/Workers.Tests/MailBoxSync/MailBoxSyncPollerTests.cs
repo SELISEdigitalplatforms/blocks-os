@@ -1,26 +1,26 @@
-﻿using Blocks.Genesis;
+using Blocks.Genesis;
 using Mail.DomainService.Entities;
 using Mail.DomainService.Mails.Strategies;
-using MailBoxSyncService.Services;
+using Mail.DomainService.MailboxSync;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using FluentAssertions;
 using Mail.DomainService.Shared.Enums;
 using Moq;
-using XUnitTest.TestHelpers;
+using Logic.TestSupport;
 
-namespace XUnitTest.MailBoxSyncService
+namespace Workers.Tests.MailBoxSyncHost
 {
-    public class WorkerTests
+    public class MailBoxSyncPollerTests
     {
-        private sealed class TestWorker : global::MailBoxSyncService.Worker
+        private sealed class TestWorker : MailBoxSyncPoller
         {
             public TestWorker(
-                IMailRepository mailRepository,
+                IMailBoxSyncRepository mailRepository,
                 IMailBoxSyncService mailBoxSyncService,
-                ILogger<global::MailBoxSyncService.Worker> logger,
+                ILogger<MailBoxSyncPoller> logger,
                 IConfiguration configuration)
-                : base(mailRepository, mailBoxSyncService, LegacyRegistry(mailBoxSyncService), logger, configuration)
+                : base(mailRepository, LegacyRegistry(mailBoxSyncService), new AlwaysGrantedLock(), new NoInboundMailIndex(), logger, configuration)
             {
             }
 
@@ -35,12 +35,38 @@ namespace XUnitTest.MailBoxSyncService
             public Task RunAsync(CancellationToken token) => ExecuteAsync(token);
         }
 
+        /// <summary>
+        /// These tests are about the tenant and configuration loop, not the lock (MailBoxSyncLockTests prove that on
+        /// a real Redis): every mailbox lock is granted at once.
+        /// </summary>
+        private sealed class AlwaysGrantedLock : Blocks.Distributed.IDistributedLock
+        {
+            public Task<Blocks.Distributed.ILockHandle?> TryAcquireAsync(string key, TimeSpan ttl, CancellationToken ct) =>
+                Task.FromResult<Blocks.Distributed.ILockHandle?>(new Handle());
+
+            private sealed class Handle : Blocks.Distributed.ILockHandle
+            {
+                public bool IsHeld => true;
+
+                public Task<bool> ExtendAsync(TimeSpan ttl) => Task.FromResult(true);
+
+                public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            }
+        }
+
+        /// <summary>The index is proven on a real Mongo in InboundMailIndexTests; these tests have no database.</summary>
+        private sealed class NoInboundMailIndex : IInboundMailIndex
+        {
+            public Task<InboundMailIndexState> EnsureAsync(string tenantId, CancellationToken cancellationToken) =>
+                Task.FromResult(InboundMailIndexState.Present);
+        }
+
         [Fact]
         public async Task ExecuteAsync_Should_Sync_Inbox_For_Tenants()
         {
-            var mailRepository = new Mock<IMailRepository>();
+            var mailRepository = new Mock<IMailBoxSyncRepository>();
             var syncService = new Mock<IMailBoxSyncService>();
-            var logger = new Mock<ILogger<global::MailBoxSyncService.Worker>>();
+            var logger = new Mock<ILogger<MailBoxSyncPoller>>();
             var tenant = CreateTenant();
             var config = new MailServerConfiguration { ItemId = "config-1", IsInbound = true };
 
@@ -48,7 +74,7 @@ namespace XUnitTest.MailBoxSyncService
             mailRepository.Setup(r => r.GetImapConfigurationsAsync(tenant)).ReturnsAsync(new List<MailServerConfiguration> { config });
 
             using var cts = new CancellationTokenSource();
-            syncService.Setup(s => s.SyncInboxAsync(config, tenant.TenantId))
+            syncService.Setup(s => s.SyncInboxAsync(config, tenant.TenantId, It.IsAny<CancellationToken>()))
                 .Returns(() =>
                 {
                     cts.Cancel();
@@ -58,15 +84,15 @@ namespace XUnitTest.MailBoxSyncService
             var worker = new TestWorker(mailRepository.Object, syncService.Object, logger.Object, CreateConfig());
             await worker.RunAsync(cts.Token);
 
-            syncService.Verify(s => s.SyncInboxAsync(config, tenant.TenantId), Times.Once);
+            syncService.Verify(s => s.SyncInboxAsync(config, tenant.TenantId, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
         public async Task ExecuteAsync_Should_Log_Error_When_Sync_Fails()
         {
-            var mailRepository = new Mock<IMailRepository>();
+            var mailRepository = new Mock<IMailBoxSyncRepository>();
             var syncService = new Mock<IMailBoxSyncService>();
-            var logger = new Mock<ILogger<global::MailBoxSyncService.Worker>>();
+            var logger = new Mock<ILogger<MailBoxSyncPoller>>();
             var tenant = CreateTenant();
             var config = new MailServerConfiguration { ItemId = "config-1", IsInbound = true };
 
@@ -74,7 +100,7 @@ namespace XUnitTest.MailBoxSyncService
             mailRepository.Setup(r => r.GetImapConfigurationsAsync(tenant)).ReturnsAsync(new List<MailServerConfiguration> { config });
 
             using var cts = new CancellationTokenSource();
-            syncService.Setup(s => s.SyncInboxAsync(config, tenant.TenantId))
+            syncService.Setup(s => s.SyncInboxAsync(config, tenant.TenantId, It.IsAny<CancellationToken>()))
                 .Callback(() => cts.Cancel())
                 .ThrowsAsync(new Exception("boom"));
 
@@ -94,9 +120,9 @@ namespace XUnitTest.MailBoxSyncService
         [Fact]
         public async Task ExecuteAsync_ContinuesWithHealthyTenant_WhenAnotherPlacementCannotLoadConfigurations()
         {
-            var mailRepository = new Mock<IMailRepository>();
+            var mailRepository = new Mock<IMailBoxSyncRepository>();
             var syncService = new Mock<IMailBoxSyncService>();
-            var logger = new Mock<ILogger<global::MailBoxSyncService.Worker>>();
+            var logger = new Mock<ILogger<MailBoxSyncPoller>>();
             var unavailable = CreateTenant();
             unavailable.TenantId = "dev";
             var healthy = CreateTenant();
@@ -107,7 +133,7 @@ namespace XUnitTest.MailBoxSyncService
             mailRepository.Setup(r => r.GetImapConfigurationsAsync(healthy)).ReturnsAsync(new List<MailServerConfiguration> { config });
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            syncService.Setup(s => s.SyncInboxAsync(config, healthy.TenantId))
+            syncService.Setup(s => s.SyncInboxAsync(config, healthy.TenantId, It.IsAny<CancellationToken>()))
                 .Returns(() =>
                 {
                     cts.Cancel();
@@ -117,7 +143,7 @@ namespace XUnitTest.MailBoxSyncService
             var worker = new TestWorker(mailRepository.Object, syncService.Object, logger.Object, CreateConfig());
             await worker.RunAsync(cts.Token);
 
-            syncService.Verify(s => s.SyncInboxAsync(config, healthy.TenantId), Times.Once);
+            syncService.Verify(s => s.SyncInboxAsync(config, healthy.TenantId, It.IsAny<CancellationToken>()), Times.Once);
             logger.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("dev")),
                 It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
@@ -130,8 +156,8 @@ namespace XUnitTest.MailBoxSyncService
             // sync service throws must not carry the reference id (a SecretNotFoundException's
             // message does).
             const string reference = "s-ref-worker-42";
-            var mailRepository = new Mock<IMailRepository>();
-            var logger = new CapturingLogger<global::MailBoxSyncService.Worker>();
+            var mailRepository = new Mock<IMailBoxSyncRepository>();
+            var logger = new CapturingLogger<MailBoxSyncPoller>();
             var tenant = CreateTenant();
             var referenced = new MailServerConfiguration
             {
@@ -154,7 +180,7 @@ namespace XUnitTest.MailBoxSyncService
             client.Setup(c => c.AuthenticateAsync("u", "legacy-pass")).Callback(() => cts.Cancel()).Returns(Task.CompletedTask);
             var factory = new Mock<IImapClientFactory>();
             factory.Setup(f => f.Create()).Returns(client.Object);
-            var syncService = new global::MailBoxSyncService.Services.MailBoxSyncService(
+            var syncService = new global::Mail.DomainService.MailboxSync.MailBoxSyncService(
                 mailRepository.Object, Mock.Of<IMessageClient>(), factory.Object,
                 MailSecretsTestDoubles.PasswordResolver(
                     MailSecretsTestDoubles.Throwing(reference, new Blocks.Secrets.SecretNotFoundException(reference))));

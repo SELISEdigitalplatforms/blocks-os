@@ -1,20 +1,20 @@
 using Blocks.Genesis;
-using DataAccess.InternalService;
+using Blocks.DataAccess;
 using Mail.DomainService.Entities;
-using MailBoxSyncService.Entities;
+using Mail.DomainService.Ses;
 using MongoDB.Driver;
 using Blocks.Genesis.Entities.Logic;
 
-namespace MailBoxSyncService.Services
+namespace Mail.DomainService.MailboxSync
 {
-    public class MailRepository : IMailRepository
+    public class MailBoxSyncRepository : IMailBoxSyncRepository
     {
         private readonly IDbContextProvider _dbContextProvider;
         private readonly IBlocksSecret _blocksSecret;
 
-        private readonly ILogicDataAccess _dataAccess;
+        private readonly IBlocksDataAccess _dataAccess;
 
-        public MailRepository(IDbContextProvider dbContextProvider, IBlocksSecret blocksSecret, ILogicDataAccess dataAccess)
+        public MailBoxSyncRepository(IDbContextProvider dbContextProvider, IBlocksSecret blocksSecret, IBlocksDataAccess dataAccess)
         {
             _dbContextProvider = dbContextProvider;
             _blocksSecret = blocksSecret;
@@ -25,6 +25,8 @@ namespace MailBoxSyncService.Services
         {
             var dbContext = _dbContextProvider.GetDatabase(tenantId);
             var mailCollection = dbContext.GetCollection<MailBoxEntity>($"{nameof(MailBoxEntity)}s");
+            // The old service's check, unchanged: across the whole tenant, whichever mailbox stored it. The partial
+            // unique index (InboundMailIndex, {MessageId} where IsInbound) backs it up against insert races.
             var filter = Builders<MailBoxEntity>.Filter.Eq(x => x.MessageId, messageId);
             // Sync worker: no user context, so the helper takes its no-user-context skip path.
             var scope = await _dataAccess.ReadAsync(LogicSchemas.MailBoxEntity, filter, "MailBoxSync.MailRepository.Exists", tenantId, useProjection: false);
@@ -79,7 +81,7 @@ namespace MailBoxSyncService.Services
             _dbContextProvider.GetDatabase(tenantId).GetCollection<MailBoxSyncCursor>($"{nameof(MailBoxSyncCursor)}s");
     }
 
-    public interface IMailRepository
+    public interface IMailBoxSyncRepository
     {
         Task<bool> ExistsAsync(string messageId, string tenantId);
         Task InsertAsync(MailBoxEntity mail, string tenantId);

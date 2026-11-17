@@ -1,4 +1,4 @@
-namespace MailBoxSyncService.Entities
+namespace Mail.DomainService.Ses
 {
     public class SesMail
     {

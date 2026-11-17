@@ -3,15 +3,15 @@ using FluentAssertions;
 using Mail.DomainService.Entities;
 using Mail.DomainService.Mails.Office365;
 using Mail.DomainService.Shared.Enums;
-using MailBoxSyncService.Entities;
-using MailBoxSyncService.Services;
+using Mail.DomainService.Ses;
+using Mail.DomainService.MailboxSync;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Graph.Models.ODataErrors;
 using MimeKit;
 using Moq;
 using Blocks.Genesis.Entities.Logic;
 
-namespace XUnitTest.MailBoxSyncService
+namespace Workers.Tests.MailBoxSyncHost
 {
     public class Office365GraphInboxPollerTests
     {
@@ -20,7 +20,7 @@ namespace XUnitTest.MailBoxSyncService
         private const string DeltaLink = "https://graph.microsoft.com/v1.0/users/support%40contoso.com/mailFolders/inbox/messages/delta?%24deltatoken=round-1";
 
         private readonly Mock<IMailBoxSyncService> _sync = new();
-        private readonly Mock<IMailRepository> _repository = new();
+        private readonly Mock<IMailBoxSyncRepository> _repository = new();
         private readonly Mock<IOffice365TokenProvider> _tokens = new();
         private readonly Mock<IOffice365GraphInboxSessionFactory> _sessions = new();
         private readonly Mock<IOffice365GraphInboxSession> _session = new();
@@ -244,6 +244,24 @@ namespace XUnitTest.MailBoxSyncService
                 "blocks-tenant",
                 It.Is<MimeMessage>(m => m.MessageId == "m2@contoso.com")), Times.Once);
             _savedCursors.Should().ContainSingle().Which.Cursor.Should().Be(DeltaLink);
+        }
+
+        [Fact]
+        public async Task CancellationAfterTheFirstMessage_StopsBeforeTheSecond_AndKeepsTheCursor()
+        {
+            Page(null, new Office365InboxPage([Listed("m1"), Listed("m2")], null, DeltaLink));
+            using var cts = new CancellationTokenSource();
+            _sync
+                .Setup(s => s.StoreInboundAsync(It.IsAny<MailServerConfiguration>(), "blocks-tenant", It.IsAny<MimeMessage>()))
+                .Callback(() => cts.Cancel())
+                .ReturnsAsync(true);
+
+            var act = () => Poller().PollAsync(Config(), "blocks-tenant", cts.Token);
+
+            await act.Should().ThrowAsync<OperationCanceledException>();
+            _sync.Verify(s => s.StoreInboundAsync(It.IsAny<MailServerConfiguration>(), "blocks-tenant", It.IsAny<MimeMessage>()), Times.Once);
+            _session.Verify(s => s.GetMimeAsync(Mailbox, "m2", It.IsAny<CancellationToken>()), Times.Never);
+            _savedCursors.Should().BeEmpty("the page is repeated on the next pass");
         }
 
         [Fact]

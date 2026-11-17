@@ -30,6 +30,7 @@
     <Project Path="src/Hosts/Workers/Lmt.ManagedService.Worker/Lmt.ManagedService.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Localization.Worker/Localization.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Logic.Worker/Logic.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/MailBoxSync.Worker/MailBoxSync.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Monitor.Worker/Monitor.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Os.Worker/Os.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Scheduler.Worker/Scheduler.Worker.csproj" />

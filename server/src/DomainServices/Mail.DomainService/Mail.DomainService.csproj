@@ -8,6 +8,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />
     <ProjectReference Include="..\..\Shared\Blocks.Notifications\Blocks.Notifications.csproj" />
+    <!-- MailboxSync: one Redis lock per mailbox, so MailBoxSync.Worker replicas never sync one mailbox at once. -->
+    <ProjectReference Include="..\..\Shared\Blocks.Distributed\Blocks.Distributed.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -33,6 +35,8 @@
     <InternalsVisibleTo Include="Proxy.DomainService.Tests" />
     <InternalsVisibleTo Include="Scheduler.DomainService.Tests" />
     <InternalsVisibleTo Include="Logic.TestSupport" />
+    <!-- MailboxSync (the inbound poller) is tested with its host, in Workers.Tests/MailBoxSync. -->
+    <InternalsVisibleTo Include="Workers.Tests" />
   </ItemGroup>
 
 </Project>

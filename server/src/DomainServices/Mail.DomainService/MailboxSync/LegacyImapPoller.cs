@@ -2,7 +2,7 @@ using Mail.DomainService.Entities;
 using Mail.DomainService.Mails.Strategies;
 using Mail.DomainService.Shared.Enums;
 
-namespace MailBoxSyncService.Services
+namespace Mail.DomainService.MailboxSync
 {
     /// <summary>
     /// The existing IMAP path, behind the inbound strategy contract.
@@ -26,7 +26,7 @@ namespace MailBoxSyncService.Services
         public InboundMailMode Mode => InboundMailMode.Poll;
 
         public Task PollAsync(MailServerConfiguration configuration, string tenantId, CancellationToken cancellationToken = default) =>
-            _syncService.SyncInboxAsync(configuration, tenantId);
+            _syncService.SyncInboxAsync(configuration, tenantId, cancellationToken);
     }
 
     public sealed class AmazonSesImapPoller : LegacyImapPoller
