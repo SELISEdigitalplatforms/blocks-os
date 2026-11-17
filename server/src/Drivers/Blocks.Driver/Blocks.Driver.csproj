@@ -21,7 +21,11 @@
   <ItemGroup>
     <PackageReference Include="AWSSDK.S3" />
     <PackageReference Include="Azure.Storage.Blobs" />
+    <PackageReference Include="ClosedXML" />
+    <PackageReference Include="CsvHelper" />
     <PackageReference Include="FluentValidation" />
+    <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="Newtonsoft.Json" />
     <!-- Genesis.OS is deliberately not referenced here. At compile time it reaches this project through the
          Storage.DomainService project reference (PrivateAssets="All" only keeps it out of the nuspec), compiled against
          the repo's Genesis.OS. In the package, the only route to Genesis.OS is SeliseBlocks.Secrets.OS, whose floor is
@@ -48,6 +52,26 @@
   <Target Name="BundleDomainServices" AfterTargets="Build" BeforeTargets="_GetPackageFiles">
     <ItemGroup>
       <None Include="$(OutDir)Storage.DomainService.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Localization part: Eurolm.Driver.dll (the assembly of Localization.OS 4.0.2) and Localization.DomainService.dll. This
+       project cannot reference Eurolm.Driver (Localization.DomainService references this project, for IStorageDriverService),
+       so the pack builds it by path first; the project reference back to this project is already built, so it is not rebuilt. -->
+  <Target Name="BundleLocalization" AfterTargets="Build" BeforeTargets="_GetPackageFiles" Condition="'$(_IsPacking)' == 'true'">
+    <MSBuild Projects="..\Eurolm.Driver\Eurolm.Driver.csproj" Targets="Restore" Properties="Configuration=$(Configuration);MSBuildRestoreSessionId=$([System.Guid]::NewGuid())" />
+    <MSBuild Projects="..\Eurolm.Driver\Eurolm.Driver.csproj" Targets="Build" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_EurolmDriverOutput" />
+    </MSBuild>
+    <ItemGroup>
+      <_EurolmDriverDir Include="@(_EurolmDriverOutput->'%(RootDir)%(Directory)')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_EurolmDir>@(_EurolmDriverDir->Distinct())</_EurolmDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <None Include="$(_EurolmDir)Eurolm.Driver.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
+      <None Include="$(_EurolmDir)Localization.DomainService.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
     </ItemGroup>
   </Target>
 

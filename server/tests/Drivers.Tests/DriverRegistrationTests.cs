@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using StorageDriver;
+using Blocks.EurolmDriver;
 
 namespace Drivers.Tests;
 
@@ -15,6 +16,7 @@ public class DriverRegistrationTests
 {
     [Theory]
     [InlineData("storage")]
+    [InlineData("localization")]
     public void Part_registers(string part)
     {
         var services = HostServices();
@@ -23,6 +25,9 @@ public class DriverRegistrationTests
         {
             case "storage":
                 services.RegisterBlocksStorageServices();
+                break;
+            case "localization":
+                services.RegisterBlocksEurolmServices();
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(part), part, null);
@@ -34,6 +39,9 @@ public class DriverRegistrationTests
         {
             case "storage":
                 provider.GetRequiredService<IStorageDriverService>().Should().NotBeNull();
+                break;
+            case "localization":
+                provider.GetRequiredService<IEurolmDriverService>().Should().NotBeNull();
                 break;
         }
     }
@@ -47,6 +55,7 @@ public class DriverRegistrationTests
 
         using var provider = Build(services);
         provider.GetRequiredService<IStorageDriverService>().Should().NotBeNull();
+        provider.GetRequiredService<IEurolmDriverService>().Should().NotBeNull("the Localization part registers through RegisterBlocksDriverServices");
     }
 
     [Fact]
@@ -93,6 +102,7 @@ public class DriverRegistrationTests
         services.AddSingleton(Mock.Of<IBlocksSecret>());
         services.AddSingleton(Mock.Of<ITenants>());
         services.AddSingleton(Mock.Of<IMessageClient>());
+        services.AddSingleton(Mock.Of<IActionPublisher>());
         services.AddSingleton(new System.Diagnostics.ActivitySource("driver-registration-test"));
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddKeyValueStore();
