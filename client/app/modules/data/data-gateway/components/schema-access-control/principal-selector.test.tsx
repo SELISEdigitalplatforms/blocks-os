@@ -24,7 +24,8 @@ vi.mock("@blocks-idp/iam/services/user.service", () => ({
   },
 }));
 
-vi.mock("@seliseblocks/genesis-os", () => ({
+vi.mock("@seliseblocks/genesis-os", async () => ({
+  ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),
   useProjectStore: () => ({ selectedProject: { tenantId: "tenant-1" } }),
 }));
 

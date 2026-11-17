@@ -1,6 +1,6 @@
 import { api, externalClient } from "@/lib/http-client";
 
-export { HttpError } from "@seliseblocks/genesis-os/lib";
+export { HttpError } from "@seliseblocks/genesis-os";
 
 /** Data endpoints: base `/api/data`, so a path is what the old data host served after `/api`. */
 export const http = api.data;

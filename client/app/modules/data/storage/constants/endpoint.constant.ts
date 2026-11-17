@@ -1,24 +1,15 @@
 import { API_BASES } from "@/modules/data/constants/endpoint.constant";
-import { deriveOsBaseUrl } from "@/modules/data/lib/blocks-url.util";
-import { getRuntimeEnv } from "@/lib/runtime-env";
 
 const STORAGE_SUBPATH = "/Storage";
 const FILES_SUBPATH = "/files";
 const FOLDERS_SUBPATH = "/directory";
 const OBJECT_SUBPATH = "/objects";
 
-/** Blocks OS API base (`<os origin>/api`): `BLOCKS_OS_BASE_URL`, else derived from this host's environment. */
-const resolveOsApiBase = (): string => {
-  const origin = getRuntimeEnv("BLOCKS_OS_BASE_URL").trim() || deriveOsBaseUrl();
-  return `${origin.endsWith("/") ? origin.slice(0, -1) : origin}/api`;
-};
-
 // Storage Configuration read endpoint. Blocks OS owns the storage configuration API (list, save, delete);
 // the list returns settings and a status per secret, never a secret value.
 export const STORAGE_CONFIG_ENDPOINTS = {
-  get GET_CONFIGS(): string {
-    return `${resolveOsApiBase()}${STORAGE_SUBPATH}/Gets`;
-  },
+  // Relative to the os client (`api.os`, base /api/os): the old data console called os's /api/Storage/Gets.
+  GET_CONFIGS: `${STORAGE_SUBPATH}/Gets`,
 };
 
 // Storage File endpoints (see FileController).

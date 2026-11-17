@@ -26,7 +26,8 @@ vi.mock("@/modules/data/storage/hooks/use-dms", () => ({
   },
 }));
 
-vi.mock("@seliseblocks/genesis-os", () => ({
+vi.mock("@seliseblocks/genesis-os", async () => ({
+  ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),
   useProjectStore: () => ({
     selectedProject: { itemId: "p1", tenantId: "t1", tenantSlug: "slug1", name: "Proj" },
   }),

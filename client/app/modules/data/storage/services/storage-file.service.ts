@@ -1,5 +1,4 @@
 import { http } from "@/modules/data/lib/http";
-import { getRuntimeEnv } from "@/lib/runtime-env";
 import {
   ICompleteUploadPayload,
   ICompleteUploadResponse,
@@ -22,7 +21,7 @@ import { STORAGE_FILE_ENDPOINTS, ZIP_DOWNLOAD_ENDPOINTS } from "@/modules/data/s
 
 /** URL the browser's download manager hits to stream a prepared zip (anonymous; the ticket is the credential). */
 export const buildZipDownloadUrl = (ticket: string, tenantId: string): string =>
-  `${getRuntimeEnv("BLOCKS_DATA_BASE_URL")}${ZIP_DOWNLOAD_ENDPOINTS.DOWNLOAD}` +
+  `${window.location.origin}/api/data${ZIP_DOWNLOAD_ENDPOINTS.DOWNLOAD}` +
   `?ticket=${encodeURIComponent(ticket)}&x-blocks-key=${encodeURIComponent(tenantId)}`;
 
 export class StorageFile {

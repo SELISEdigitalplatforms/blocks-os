@@ -13,7 +13,8 @@ import {
 const mockGetState = vi.fn(() => ({
   selectedProject: { tenantId: TEST_TENANT_ID },
 }));
-vi.mock("@seliseblocks/genesis-os", () => ({
+vi.mock("@seliseblocks/genesis-os", async () => ({
+  ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),
   useProjectStore: { getState: () => mockGetState() },
 }));
 

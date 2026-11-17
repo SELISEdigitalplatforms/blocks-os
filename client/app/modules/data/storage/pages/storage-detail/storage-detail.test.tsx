@@ -52,7 +52,8 @@ vi.mock("@/hooks/use-toast", () => ({
   showErrorToast: mocks.showErrorToast,
 }));
 
-vi.mock("@seliseblocks/genesis-os", () => ({
+vi.mock("@seliseblocks/genesis-os", async () => ({
+  ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),
   useProjectStore: () => ({
     selectedProject: {
       itemId: "p1",

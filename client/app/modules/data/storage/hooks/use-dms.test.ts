@@ -4,7 +4,8 @@ import { createWrapper } from "@/test-utils/test-providers/query-client";
 import { QueryClient } from "@tanstack/react-query";
 import { DmsChildrenResponse } from "@/modules/data/storage/models/dms.model";
 
-vi.mock("@seliseblocks/genesis-os", () => ({
+vi.mock("@seliseblocks/genesis-os", async () => ({
+  ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),
   useProjectStore: Object.assign(() => ({ selectedProject: { tenantId: "tenant-1" } }), {
     getState: () => ({ selectedProject: { tenantId: "tenant-1" } }),
   }),

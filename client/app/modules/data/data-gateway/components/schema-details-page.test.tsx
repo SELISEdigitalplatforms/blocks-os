@@ -34,7 +34,8 @@ vi.mock("@/modules/data/data-gateway/hooks/use-configuration", () => ({
   isSchemaNotFound: () => false,
 }));
 
-vi.mock("@seliseblocks/genesis-os", () => ({
+vi.mock("@seliseblocks/genesis-os", async () => ({
+  ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),
   useProjectStore: () => ({ selectedProject: { tenantId: "t1" } }),
 }));
 vi.mock("@/modules/data/hooks/use-scoped-path", () => ({ useDataGatewayPath: () => "/dg" }));

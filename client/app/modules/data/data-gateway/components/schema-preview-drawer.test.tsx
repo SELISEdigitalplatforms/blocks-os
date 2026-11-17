@@ -16,7 +16,8 @@ vi.mock("react-syntax-highlighter/dist/esm/styles/prism/prism", () => ({
   default: {},
 }));
 
-vi.mock("@seliseblocks/genesis-os", () => ({
+vi.mock("@seliseblocks/genesis-os", async () => ({
+  ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),
   useProjectStore: () => ({
     selectedProject: { itemId: "p1", tenantId: "t1", tenantSlug: "slug1", name: "Proj" },
     setSelectedProject: vi.fn(),

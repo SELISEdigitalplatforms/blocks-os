@@ -1,4 +1,4 @@
-import { http } from "@/modules/data/lib/http";
+import { http } from "@/modules/data/lib/os-http";
 import {
   IStorageConfiguration,
 } from "@/modules/data/storage/models/storage.model";
@@ -10,8 +10,6 @@ export class StorageConfiguration {
   async gets(projectKey: string): Promise<IStorageConfiguration[]> {
     const raw = await http.get<unknown>(
       `${STORAGE_CONFIG_ENDPOINTS.GET_CONFIGS}?ProjectKey=${projectKey}`,
-      undefined,
-      { absoluteUrl: true },
     );
     return normalizeStorageConfigurationsList(raw);
   }

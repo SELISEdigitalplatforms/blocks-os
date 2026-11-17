@@ -19,7 +19,8 @@ const project = {
   tenantSlug: "slug-1",
 };
 
-vi.mock("@seliseblocks/genesis-os", () => ({
+vi.mock("@seliseblocks/genesis-os", async () => ({
+  ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),
   useProjectStore: () => ({ selectedProject: project, setSelectedProject }),
 }));
 vi.mock("@/hooks/use-project", () => ({

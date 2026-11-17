@@ -57,13 +57,8 @@ data-gateway/components/data-service-instructions.test.tsx
 data-gateway/components/schema-access-list.test.tsx
 data-gateway/components/schema-access-toolbar.test.tsx
 data-gateway/components/schema-basic-info-description.test.tsx
-data-gateway/components/schema-data/toolbar/filter-popover.branches.test.tsx
-data-gateway/components/schema-details-page.branches.test.tsx
 data-gateway/components/schema-fields-validation/schema-field-validation-new-rules.test.tsx
 data-gateway/components/schema-fields-validation/schema-field-validation-rules.test.tsx
-data-gateway/services/configuration.service.reference-targets.test.ts
-data-gateway/utils/introspection-utils.branches.test.ts
-data-gateway/utils/introspection-utils.query-branches.test.ts
 data-gateway/utils/validation-rules-new.util.test.ts
 guards/last-app-path.storage.test.ts
 guards/project-guard.test.tsx

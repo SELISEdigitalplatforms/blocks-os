@@ -29,7 +29,8 @@ vi.mock("@/modules/data/data-gateway/hooks/use-configuration", async (importOrig
   useCreateSchema: () => ({ mutateAsync: vi.fn() }),
 }));
 
-vi.mock("@seliseblocks/genesis-os", () => ({
+vi.mock("@seliseblocks/genesis-os", async () => ({
+  ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),
   useProjectStore: () => ({ selectedProject: { tenantId: "t1" } }),
 }));
 

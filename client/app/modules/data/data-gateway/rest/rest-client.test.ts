@@ -27,7 +27,7 @@ vi.mock("@/modules/data/lib/http", () => ({ http, HttpClient: vi.fn() }));
 
 import { RestPathError, gatewayBaseUrl, sendRestRequest } from "@/modules/data/data-gateway/rest/rest-client";
 
-const BASE = "https://api.example.com/api/gateway";
+const BASE = `${window.location.origin}/api/data/gateway`;
 
 const reply = (
   status: number,
@@ -53,13 +53,13 @@ afterEach(() => {
 });
 
 describe("gatewayBaseUrl", () => {
-  it("strips trailing slashes and appends the gateway endpoint", () => {
+  it("is the console's own origin plus the data area's gateway path", () => {
     expect(gatewayBaseUrl()).toBe(BASE);
   });
 
-  it("uses the relative-base fallback when BLOCKS_DATA_BASE_URL is empty", () => {
+  it("does not depend on BLOCKS_DATA_BASE_URL (the merged console is same-origin)", () => {
     runtimeEnv.values.BLOCKS_DATA_BASE_URL = "";
-    expect(gatewayBaseUrl()).toBe(`${window.location.origin}/api/gateway`);
+    expect(gatewayBaseUrl()).toBe(BASE);
   });
 });
 
@@ -187,13 +187,13 @@ describe("sendRestRequest", () => {
     expect(getMockData).not.toHaveBeenCalled();
   });
 
-  it("uses the relative-base fallback when BLOCKS_DATA_BASE_URL is empty", async () => {
+  it("does not depend on BLOCKS_DATA_BASE_URL (same origin, data area path)", async () => {
     runtimeEnv.values.BLOCKS_DATA_BASE_URL = "";
     fetchMock.mockResolvedValue(reply(200));
 
     await sendRestRequest({ method: "GET", path: "/RT", query: [] });
 
-    expect(fetchMock.mock.calls[0][0]).toBe(`${window.location.origin}/api/gateway/RT`);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${window.location.origin}/api/data/gateway/RT`);
   });
 
   describe("401 handling", () => {

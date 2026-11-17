@@ -21,7 +21,7 @@ const OPTIONS: { value: GraphLogGranularity; label: string }[] = [
 
 interface BucketSizeControlProps {
   value: GraphLogGranularity;
-  // eslint-disable-next-line no-unused-vars
+   
   onChange: (value: GraphLogGranularity) => void;
   isHourlyAllowed: boolean;
 }

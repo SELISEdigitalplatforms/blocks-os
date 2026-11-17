@@ -19,6 +19,7 @@ const { mutateAsync, saveState, showSuccessToast, showErrorToast } = vi.hoisted(
 // ---- Service / store mocks ------------------------------------------------
 // http-client.ts constructs `new HttpClient(...)` at import time and re-exports HttpError.
 vi.mock("@seliseblocks/genesis-os", async () => ({
+  ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),
   HttpError: (await import("@/modules/data/test-utils/__mocks__/mock-http-client")).mockHttpClientFactory().HttpError,
   useProjectStore: () => ({
     selectedProject: {

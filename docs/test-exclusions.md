@@ -41,3 +41,21 @@ Excluded, 50, each with its reason:
 
 Arithmetic: 603 = 429 (Api/) + 103 (Worker/) + 71 (mixed). Api/: 410 moved + 19 excluded. Worker/: 75 moved + 28 excluded.
 Mixed: 68 moved + 3 excluded. Moved 553 + excluded 50 = 603; with Task 10's 3176: 3176 + 553 + 50 = 3779, the cut-off count.
+
+### Data console (Task 14): client tests
+
+`import/blocks-data/client` has 545 test files. The module `client/app/modules/data` carries the import closure of the nine
+routed pages (data-gateway x6, storage x3): 482 source and test files, of which 189 are old test files, plus one new
+unmocked URL test (`lib/data-urls.test.ts`), 190 in all; `npx vitest run app/modules/data` passes (2619 tests).
+Not carried: 356 old test files, all listed in `docs/data-client-not-carried-tests.txt`, in three groups:
+
+| Group | Test files | Reason |
+|---|---|---|
+| IDP template and other unrouted code: `idp/iam` 116, `idp/authentication` 80, `idp/captcha` 6, `idp/api-settings` 5, `idp/mfa` 5, `identifier` 12, `routes` 28 (unrouted `routes/dashboard/iam-*`, `oidc`, `auth`, ... pages), `layouts`, `guards`, `pages`, `notifications`, `contexts`, `providers` | about 290 | dead code: never routed in the data console (plan Task 14); the merged console has os's own copies |
+| Shared components, hooks and libs that already exist in the os console (`components/ui-kits/*`, `components/*`, `hooks`, `lib`, `store`, `services`, `i18n`): the module uses os's copy | about 56 (39 with a same-path os copy) | "shared components already in ui-kits are deleted from the module"; os's copy has its own tests |
+| data-gateway and storage files nothing routed imports (8 `data-gateway/components`, 1 `data-gateway/utils`, 1 `storage/pages`) | 10 | unreachable from the nine routed pages |
+
+Edits to os's shared files, all additive: `components/ui-kits/drawer` (`overlayClassName`), `components/ui-kits/scroll-area`
+(`horizontalScrollbar`), `constants/breadcrumb-custom-title` (`setBreadcrumbTitle`), `lib/runtime-env` (three data keys, `isPlaceholder`
+exported), `lib/error` (`handleErrorMessages` answers a list of messages), `test-utils/vitest.setup.ts` (jest-dom matchers, and each
+`modules/*/i18n` registered).

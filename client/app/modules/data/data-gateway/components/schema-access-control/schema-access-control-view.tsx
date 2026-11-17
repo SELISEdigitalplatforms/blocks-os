@@ -329,7 +329,7 @@ export const SchemaAccessControlView = forwardRef<
     // only ever read at click-time (before a close/switch), not during
     // render, so a fresh closure every render costs nothing but guarantees
     // `save`/`discard` never act on stale tier state.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   );
 
   // The view is handed a numeric operation; the phrasing is keyed by tab id.

@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 
 // blocks-kit's useScopedPath returns a builder: useScopedPath()(segment) -> path
 const builder = vi.fn((segment: string) => `/scoped/${segment}`);
-vi.mock("@seliseblocks/genesis-os", () => ({
+vi.mock("@seliseblocks/genesis-os", async () => ({
+  ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),
   useScopedPath: () => builder,
 }));
 

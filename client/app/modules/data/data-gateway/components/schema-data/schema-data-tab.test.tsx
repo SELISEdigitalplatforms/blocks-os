@@ -11,7 +11,8 @@ vi.mock("@/modules/data/data-gateway/hooks/use-configuration", () => ({
   useExecuteGraphQL: () => ({ mutateAsync: executeGraphQL }),
 }));
 
-vi.mock("@seliseblocks/genesis-os", () => ({
+vi.mock("@seliseblocks/genesis-os", async () => ({
+  ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),
   useProjectStore: () => ({ selectedProject: { tenantSlug: "slug1" } }),
   // http-client.ts constructs HttpClient instances at import time and re-exports HttpError.
   HttpClient: class {

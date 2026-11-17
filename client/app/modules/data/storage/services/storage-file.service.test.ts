@@ -228,7 +228,7 @@ describe("StorageFile", () => {
   describe("buildZipDownloadUrl", () => {
     it("encodes ticket and tenant", () => {
       expect(buildZipDownloadUrl("a+b", "t/1")).toMatch(
-        /\/api\/objects\/download-zip\?ticket=a%2Bb&x-blocks-key=t%2F1$/,
+        /\/api\/data\/objects\/download-zip\?ticket=a%2Bb&x-blocks-key=t%2F1$/,
       );
     });
   });

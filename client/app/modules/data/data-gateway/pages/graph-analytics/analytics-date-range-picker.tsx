@@ -67,7 +67,7 @@ export const formatRangeLabel = ({ from, to }: AnalyticsDateRange) =>
 
 interface AnalyticsDateRangePickerProps {
   value: AnalyticsDateRange;
-  // eslint-disable-next-line no-unused-vars
+   
   onChange: (range: AnalyticsDateRange) => void;
 }
 
