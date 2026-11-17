@@ -184,7 +184,7 @@ public sealed class BuiltInNotificationSender : IBuiltInNotificationSender
             ? context?.OrganizationId
             : notification.OrganizationId;
 
-        _publisher.Publish(new NotificationRequest
+        return Task.FromResult(TryPublish(notification.ConfigurationName, new NotificationRequest
         {
             Name = notification.ConfigurationName,
             TenantId = string.IsNullOrWhiteSpace(notification.TenantId) ? null : notification.TenantId,
@@ -193,8 +193,25 @@ public sealed class BuiltInNotificationSender : IBuiltInNotificationSender
             Payload = notification.Payload,
             ResponseKey = notification.ResponseKey,
             ResponseValue = notification.ResponseValue
-        });
-        return Task.FromResult(true);
+        }));
+    }
+
+    /// <summary>
+    /// Hands the request to the Genesis publisher. A built-in notification is best effort: a publisher that throws is
+    /// logged as a Warning and the caller gets <c>false</c>, never the exception (as os's sender always did).
+    /// </summary>
+    private bool TryPublish(string configurationName, NotificationRequest request)
+    {
+        try
+        {
+            _publisher.Publish(request);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Built-in notification {ConfigurationName} not sent: {Status}", configurationName, ex.GetType().Name);
+            return false;
+        }
     }
 
     // ---- os form ----
@@ -351,7 +368,7 @@ public sealed class BuiltInNotificationSender : IBuiltInNotificationSender
             return false;
         }
 
-        _publisher.Publish(new NotificationRequest
+        return TryPublish(configurationName, new NotificationRequest
         {
             Name = configurationName,
             TenantId = tenantId,
@@ -361,7 +378,6 @@ public sealed class BuiltInNotificationSender : IBuiltInNotificationSender
             ResponseKey = configurationName,
             ResponseValue = payload.IsSuccess?.ToString() ?? "Sent",
         });
-        return true;
     }
 
     private static string? LogicContextOrganization(string tenantId)
