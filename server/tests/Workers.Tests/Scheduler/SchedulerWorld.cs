@@ -174,6 +174,9 @@ internal sealed class ReplicaSetup
     public Func<IRecurringJobManager, IRecurringJobManager>? WrapJobs { get; set; }
 
     public RecordingLogger<ScheduleJobRegistry> Log { get; } = new();
+
+    /// <summary>The publisher's history recorder; null for none.</summary>
+    public IScheduleExecutionRecorder? Recorder { get; set; }
 }
 
 /// <summary>A fire seen by a Hangfire server: which recurring job, and the occurrence it was created for.</summary>
@@ -202,7 +205,7 @@ internal sealed class SchedulerReplica : IAsyncDisposable
         Registry = new ScheduleJobRegistry(
             Repository, setup.WrapJobs?.Invoke(Jobs) ?? Jobs, Storage, Lock, setup.Log, Options.Create(setup.Apply), zoneDataAvailable: setup.ZoneDataAvailable);
         Publisher = new SchedulePublisherService(
-            NullLogger<SchedulePublisherService>.Instance, world.NewRepository(), world.NewMessageClient(), world.NewTenants());
+            NullLogger<SchedulePublisherService>.Instance, world.NewRepository(), world.NewMessageClient(), world.NewTenants(), setup.Recorder);
     }
 
     public string Name { get; }
@@ -242,15 +245,17 @@ internal sealed class SchedulerReplica : IAsyncDisposable
     }
 
     /// <summary>Starts a Hangfire server on this replica's storage. Every successful perform is added to <paramref name="fires"/>.</summary>
-    public void StartServer(ConcurrentQueue<Fire> fires, TimeSpan schedulePollingInterval)
+    public void StartServer(
+        ConcurrentQueue<Fire> fires, TimeSpan schedulePollingInterval, Microsoft.Extensions.Logging.ILogger<OccurrenceGuardFilter>? guardLogger = null,
+        TimeSpan? maxStartDelay = null)
     {
         // The production guard (one send per occurrence), on this world's Hangfire database.
         var guard = new OccurrenceGuardFilter(
             new OccurrenceClaims(World.Mongo.Client.GetDatabase(World.HangfireDatabase)), TimeProvider.System,
-            NullLogger<OccurrenceGuardFilter>.Instance);
+            guardLogger ?? NullLogger<OccurrenceGuardFilter>.Instance, maxStartDelay);
         var filters = new JobFilterCollection { new FireRecorder(Name, fires), guard };
         var options = new BackgroundJobServerOptions();
-        SchedulerHangfireStorage.ConfigureServer(options); // production settings, then test timing
+        SchedulerHangfireStorage.ConfigureServer(options, new SchedulerOptions().WorkerCount); // production settings, then test timing
         options.ServerName = Name + "-" + Guid.NewGuid().ToString("N")[..6];
         options.SchedulePollingInterval = schedulePollingInterval;
         options.Activator = new PublisherActivator(Publisher);
