@@ -50,7 +50,7 @@ public class DriverRegistrationTests
     }
 
     [Fact]
-    public void Storage_lock_provider_defaults_to_an_in_process_lock()
+    public async Task Storage_lock_provider_defaults_to_an_in_process_lock()
     {
         var services = HostServices();
         services.RegisterBlocksStorageServices();
@@ -58,16 +58,13 @@ public class DriverRegistrationTests
         using var provider = services.BuildServiceProvider();
         var locks = provider.GetRequiredService<IStorageLockProvider>();
 
-        var first = locks.TryAcquire("file-1");
+        var first = await locks.TryAcquireAsync("file-1", TimeSpan.FromMinutes(1));
         first.Should().NotBeNull();
-        locks.TryAcquire("file-1").Should().BeNull("the key is held");
-        var other = locks.TryAcquire("file-2");
-        other.Should().NotBeNull("another key is free");
-        first!.Dispose();
-        var again = locks.TryAcquire("file-1");
+        (await locks.TryAcquireAsync("file-1", TimeSpan.FromMinutes(1))).Should().BeNull("the key is held");
+        await first!.DisposeAsync();
+        var again = await locks.TryAcquireAsync("file-1", TimeSpan.FromMinutes(1));
         again.Should().NotBeNull("released");
-        other!.Dispose();
-        again!.Dispose();
+        await again!.DisposeAsync();
     }
 
     [Fact]

@@ -57,7 +57,6 @@
     <PackageVersion Include="SeliseBlocks.MonitorDriver.OS" Version="4.1.0" />
     <PackageVersion Include="SeliseBlocks.ReleaseDriver.OS" Version="4.0.5" />
     <PackageVersion Include="SeliseBlocks.Secrets.OS" Version="4.1.0" />
-    <PackageVersion Include="SeliseBlocks.StorageDriver.OS" Version="4.2.0" />
     <PackageVersion Include="SixLabors.Fonts" Version="2.1.2" />
     <PackageVersion Include="SSH.NET" Version="2026.0.0" />
     <PackageVersion Include="Swashbuckle.AspNetCore" Version="10.2.3" />
