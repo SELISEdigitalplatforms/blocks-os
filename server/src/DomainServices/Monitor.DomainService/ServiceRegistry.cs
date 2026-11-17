@@ -7,7 +7,6 @@ using Monitor.DomainService.Health.HealthWorkerService;
 using Monitor.DomainService.Health.Services;
 using Monitor.DomainService.Monitor.Models;
 using Monitor.DomainService.Monitor.MonitorIncidentService;
-using Monitor.DomainService.Monitor.MonitorSchedulingService;
 using Monitor.DomainService.Monitor.Reports;
 using Monitor.DomainService.Monitor.Services;
 using Monitor.DomainService.Validators;
@@ -20,7 +19,10 @@ namespace Monitor.DomainService
 {
     public static class ServiceRegistry
     {
-        /// <summary>Everything the Api, the workers and the bundled driver share. Registers no hosted service.</summary>
+        /// <summary>
+        /// Everything the Api, the workers and the bundled driver share. Registers no hosted service: the scheduler and
+        /// the health-check loop run only in Monitor.Worker, under its leader lease (<c>MonitorLeaderService</c>).
+        /// </summary>
         public static void AddMonitorServices(this IServiceCollection services)
         {
             services.AddMonitorDataAccess();
@@ -46,7 +48,6 @@ namespace Monitor.DomainService
             services.AddSingleton<HealthCheckService>();
             // In-memory unless a host registered a shared store first (the Api and Monitor.Worker use Redis).
             services.TryAddSingleton<IHeartbeatStore, InMemoryHeartbeatStore>();
-            services.AddSingleton<IMonitorPingRepoService, MonitorPingRepoService>();
             services.AddTransient<IValidator<SaveMonitorConfigurationRequest>, SaveMonitorConfigurationRequestValidator>();
             services.AddTransient<IValidator<UpdateMonitorConfigurationRequest>, UpdateMonitorConfigurationRequestValidator>();
             services.AddSingleton<IAlertRecipientStore, AlertRecipientStore>();
@@ -54,12 +55,6 @@ namespace Monitor.DomainService
             services.AddSingleton<IAlertRecipientReconciler, AlertRecipientReconciler>();
             services.AddTransient<IValidator<SaveAlertRecipientRequest>, SaveAlertRecipientRequestValidator>();
 
-        }
-
-        /// <summary>The health-check loop. Only Monitor.Worker calls this, under its leader lease.</summary>
-        public static void AddMonitorBackgroundWork(this IServiceCollection services)
-        {
-            services.AddHostedService<HealthCheckBackgroundWorker>();
         }
     }
 }

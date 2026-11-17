@@ -3,6 +3,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Monitor.DomainService.Health.Services
 {
+    /// <summary>
+    /// The old hosts' unleased health-check loop. Registered nowhere: two replicas would both check and both raise
+    /// "No ping" incidents. Monitor.Worker runs <see cref="HealthCheckService.StartAsync"/> under its leader lease.
+    /// </summary>
     public class HealthCheckBackgroundWorker : BackgroundService
     {
         private readonly HealthCheckService _healthCheckService;

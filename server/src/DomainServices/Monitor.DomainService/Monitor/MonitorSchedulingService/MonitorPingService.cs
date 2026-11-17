@@ -4,7 +4,6 @@ using Monitor.DomainService.Shared.Services;
 using Microsoft.Extensions.Logging;
 using Monitor.DomainService.Monitor.MonitorIncidentService;
 using System.Text.Json;
-using Monitor.DomainService.Monitor.MonitorSchedulingService;
 using Monitor.DomainService.Monitor.Models;
 using Monitor.DomainService.Shared.Models;
 using System.Globalization;
@@ -18,13 +17,11 @@ namespace Monitor.DomainService.Monitor.Services
         private readonly IHttpHelperServices _httpHelperServices;
         private readonly IMonitorQueueManager _monitorQueueManager;
         private readonly ILogger<MonitorPingService> _logger;
-        private readonly IMonitorPingRepoService _monitorPingRepoService;
         public MonitorPingService(
             IMonitorConfigurationRepoService monitorConfigurationRepoService,
             IHttpHelperServices httpHelperServices,
             IMonitorQueueManager monitorQueueManager,
             IMonitorIncidentService monitorIncidentService,
-            IMonitorPingRepoService monitorPingRepoService,
             ILogger<MonitorPingService> logger)
         {
             _monitorConfigurationRepoService = monitorConfigurationRepoService;
@@ -32,7 +29,6 @@ namespace Monitor.DomainService.Monitor.Services
             _logger = logger;
             _monitorQueueManager = monitorQueueManager;
             _monitorIncidentService = monitorIncidentService;
-            _monitorPingRepoService = monitorPingRepoService;
         }
 
         private static BaseApiResponse FailResponse(string message) =>
@@ -149,21 +145,11 @@ namespace Monitor.DomainService.Monitor.Services
                     return FailResponse($"Monitor configuration not found for MonitorId: {monitorId}");
                 }
 
-                var logs = await _monitorPingRepoService.GetPingLogsByDateRangeAsync(
-                    monitorId,
-                    startDateUtc.ToString("O"),
-                    endDateUtc.ToString("O")
-                );
-
-                if (logs == null || logs.Count == 0)
-                {
-                    _logger.LogInformation("No ping logs found for MonitorId {MonitorId} in range {Start} - {End}", monitorId, startDateUtc, endDateUtc);
-                    return OkResponse("No ping logs found for the given date range.", new List<MonitorPingLogSummary>());
-                }
-
-                _logger.LogInformation("Fetched {Count} ping logs for MonitorId {MonitorId} between {Start} and {End}", logs.Count, monitorId, startDateUtc, endDateUtc);
-
-                return OkResponse("Ping logs retrieved successfully.", logs);
+                // MonitorPingLogs has had no writer since ping logs were cut (MonitorPingAsync saves none), so the old
+                // range read could only find nothing: the answer is the one it gave for an empty range, without
+                // the read (design 9.2, Monitor.Worker: dead MonitorPingLogs read removed).
+                _logger.LogInformation("No ping logs found for MonitorId {MonitorId} in range {Start} - {End}", monitorId, startDateUtc, endDateUtc);
+                return OkResponse("No ping logs found for the given date range.", new List<MonitorPingLogSummary>());
             }
             catch (Exception ex)
             {

@@ -7,7 +7,6 @@ using Monitor.DomainService.Shared.Services;
 using Blocks.Genesis.Entities.Monitor;
 using Monitor.DomainService.Monitor.Models;
 using Monitor.DomainService.Monitor.MonitorIncidentService;
-using Monitor.DomainService.Monitor.MonitorSchedulingService;
 using Monitor.DomainService.Monitor.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -21,11 +20,10 @@ namespace Monitor.DomainService.Tests.Monitor
         private readonly Mock<IHttpHelperServices> _http = new();
         private readonly Mock<IMonitorQueueManager> _queue = new();
         private readonly Mock<IMonitorIncidentService> _incident = new();
-        private readonly Mock<IMonitorPingRepoService> _pingRepo = new();
         private readonly Mock<ILogger<MonitorPingService>> _logger = new();
 
         private MonitorPingService CreateSut() =>
-            new(_configRepo.Object, _http.Object, _queue.Object, _incident.Object, _pingRepo.Object, _logger.Object);
+            new(_configRepo.Object, _http.Object, _queue.Object, _incident.Object, _logger.Object);
 
         private void SetupHttp(object? response, HttpResponseMessage httpResponse, Action<HttpMethod>? captureMethod = null)
         {
@@ -50,8 +48,7 @@ namespace Monitor.DomainService.Tests.Monitor
             log.IsSuccess.Should().BeTrue();
             log.MonitorId.Should().Be("m1");
             log.Url.Should().Be("http://svc");
-            // H1: no ping log is written. H2: the probe result still reaches HandleIncidentAsync.
-            _pingRepo.Verify(r => r.SavePingLogAsync(It.IsAny<MonitorPingLog>()), Times.Never);
+            // H1: no ping log is written (no writer exists). H2: the probe result still reaches HandleIncidentAsync.
             _incident.Verify(i => i.HandleIncidentAsync(config,
                 It.Is<MonitorPingLog>(l => l.StatusCode == 200 && l.IsSuccess && l.ResponseTimeMs >= 0)), Times.Once);
         }
@@ -143,8 +140,7 @@ namespace Monitor.DomainService.Tests.Monitor
             log.StatusCode.Should().Be(-1);
             log.IsSuccess.Should().BeFalse();
             log.ResponseMessage.Should().Contain("boom");
-            // Even on failure nothing is persisted and the incident pipeline gets the failed result.
-            _pingRepo.Verify(r => r.SavePingLogAsync(It.IsAny<MonitorPingLog>()), Times.Never);
+            // Even on failure the incident pipeline gets the failed result.
             _incident.Verify(i => i.HandleIncidentAsync(config,
                 It.Is<MonitorPingLog>(l => l.StatusCode == -1 && !l.IsSuccess)), Times.Once);
         }
@@ -199,30 +195,24 @@ namespace Monitor.DomainService.Tests.Monitor
         [Fact]
         public async Task GetPingLogsByDateRangeAsync_WhenNoLogs_ReturnsSuccessWithEmptyList()
         {
+            // Ping logs are no longer written (MonitorPingLogs is not read either): the answer is the old
+            // "no logs in range" response.
             _configRepo.Setup(r => r.GetConfigurationAsync("m1")).ReturnsAsync(new MonitorConfiguration { ItemId = "m1" });
-            _pingRepo.Setup(r => r.GetPingLogsByDateRangeAsync("m1", It.IsAny<string>(), It.IsAny<string>()))
-                .ReturnsAsync(new List<MonitorPingLogSummary>());
             var sut = CreateSut();
 
             var result = await sut.GetPingLogsByDateRangeAsync("m1", null, null);
 
             result.IsSuccess.Should().BeTrue();
+            result.Message.Should().Be("No ping logs found for the given date range.");
             result.Data.Should().BeAssignableTo<List<MonitorPingLogSummary>>().Which.Should().BeEmpty();
         }
 
         [Fact]
-        public async Task GetPingLogsByDateRangeAsync_WhenLogsExist_ReturnsThem()
+        public void The_dead_MonitorPingLogs_reader_is_gone()
         {
-            var logs = new List<MonitorPingLogSummary> { new() { MonitorId = "m1", StatusCode = 200 } };
-            _configRepo.Setup(r => r.GetConfigurationAsync("m1")).ReturnsAsync(new MonitorConfiguration { ItemId = "m1" });
-            _pingRepo.Setup(r => r.GetPingLogsByDateRangeAsync("m1", It.IsAny<string>(), It.IsAny<string>()))
-                .ReturnsAsync(logs);
-            var sut = CreateSut();
-
-            var result = await sut.GetPingLogsByDateRangeAsync("m1", "2024-01-01T00:00:00Z", "2024-01-02T00:00:00Z");
-
-            result.IsSuccess.Should().BeTrue();
-            result.Data.Should().BeSameAs(logs);
+            // Nothing writes MonitorPingLogs since the collection cut; reading it could only ever return nothing.
+            var types = typeof(MonitorPingService).Assembly.GetTypes().Select(t => t.Name);
+            types.Should().NotContain(["MonitorPingRepoService", "IMonitorPingRepoService"]);
         }
 
         [Fact]

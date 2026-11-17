@@ -33,7 +33,7 @@ namespace Monitor.DomainService.Tests.Shared
             services.AddMonitorServices();
 
             // The request validators (monitor save, monitor update, alert recipient save) are registered as transients.
-            // The health-check loop is background work: see AddMonitorBackgroundWork.
+            // The health-check loop is background work: Monitor.Worker runs it under its leader lease.
             services.Count(d => d.ServiceType.Name.StartsWith("IValidator")).Should().Be(3);
         }
 
@@ -71,14 +71,11 @@ namespace Monitor.DomainService.Tests.Shared
         }
 
         [Fact]
-        public void AddMonitorBackgroundWork_RegistersTheHealthCheckWorker()
+        public void No_registration_starts_the_health_check_loop_on_its_own()
         {
-            var services = new ServiceCollection();
-
-            services.AddMonitorBackgroundWork();
-
-            services.Should().ContainSingle(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
-                && d.ImplementationType == typeof(global::Monitor.DomainService.Health.Services.HealthCheckBackgroundWorker));
+            // The loop runs only in Monitor.Worker, under its leader lease (MonitorLeaderService); there is no
+            // registration helper that would start it unleased.
+            typeof(ServiceRegistry).GetMethods().Select(m => m.Name).Should().NotContain("AddMonitorBackgroundWork");
         }
 
         [Fact]
