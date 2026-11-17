@@ -90,7 +90,28 @@ public static class Replayer
 
     private static async Task<ItemOutcome> RunOneAsync(ReplayRequest request, HttpClient client, ReplayOptions options, CancellationToken cancellationToken)
     {
-        using var oldResult = await SendAsync(request, options.BaseFor(options.OldBases, request)!, request.OldUrl, client, options, cancellationToken).ConfigureAwait(false);
+        var oldBase = options.BaseFor(options.OldBases, request)!;
+        var newBase = options.BaseFor(options.NewBases, request)!;
+        var oldOk = StaysOnHost(oldBase, request.OldUrl);
+        var newOk = StaysOnHost(newBase, request.NewUrl);
+        if (!oldOk || !newOk)
+        {
+            // If either URL is refused, send neither: half a pair would still reach a service.
+            var refused = new List<Difference>();
+            if (!oldOk)
+            {
+                refused.Add(new Difference(DifferenceKind.Transport, "old", "RefusedHost"));
+            }
+
+            if (!newOk)
+            {
+                refused.Add(new Difference(DifferenceKind.Transport, "new", "RefusedHost"));
+            }
+
+            return new ItemOutcome(request, refused, []);
+        }
+
+        using var oldResult = await SendAsync(request, oldBase, request.OldUrl, client, options, cancellationToken).ConfigureAwait(false);
         using var newResult = await SendAsync(request, options.BaseFor(options.NewBases, request)!, request.NewUrl, client, options, cancellationToken).ConfigureAwait(false);
 
         var transport = new List<Difference>();
@@ -127,6 +148,24 @@ public static class Replayer
         return new ItemOutcome(request, unexpected, accepted);
     }
 
+    /// <summary>The text is checked before it is parsed against the base: Uri drops tabs and newlines, so "/\t/evil.test/x" would become "//evil.test/x".</summary>
+    private static bool StaysOnHost(Uri baseUri, string url)
+    {
+        if (!Corpus.IsRelativePath(url))
+        {
+            return false;
+        }
+
+        try
+        {
+            return SameOrigin(new Uri(baseUri, url), baseUri);
+        }
+        catch (UriFormatException)
+        {
+            return false;
+        }
+    }
+
     private static bool SameOrigin(Uri target, Uri baseUri) =>
         target.Scheme == baseUri.Scheme && target.Host.Equals(baseUri.Host, StringComparison.OrdinalIgnoreCase) && target.Port == baseUri.Port;
 
@@ -137,12 +176,13 @@ public static class Replayer
 
     private static async Task<Sent> SendAsync(ReplayRequest request, Uri baseUri, string url, HttpClient client, ReplayOptions options, CancellationToken cancellationToken)
     {
-        var target = new Uri(baseUri, url);
-        if (!Corpus.IsRelativePath(url) || !SameOrigin(target, baseUri))
+        // A corpus URL must stay on the configured base host: never send anything elsewhere.
+        if (!StaysOnHost(baseUri, url))
         {
-            // A corpus URL must stay on the configured base host: never send anything elsewhere.
             return new Sent(null, "RefusedHost");
         }
+
+        var target = new Uri(baseUri, url);
 
         if (request.Mutates && request.Tags?.Contains("no-tenant-key", StringComparer.OrdinalIgnoreCase) == true)
         {

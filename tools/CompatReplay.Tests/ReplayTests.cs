@@ -172,6 +172,7 @@ public sealed class ReplayTests : IDisposable
     [InlineData("*.stg.*")]
     [InlineData("*")]
     [InlineData("*.test")]
+    [InlineData("*.example.com")]
     [InlineData("*.*.example.com")]
     public async Task A_too_broad_allow_host_pattern_is_refused(string pattern)
     {
@@ -312,6 +313,64 @@ public sealed class ReplayTests : IDisposable
         handler.Seen.Select(r => r.RequestUri!.Host).Should().NotContain("evil.test");
         run.Outcomes.Should().OnlyContain(o => o.Unexpected.Any(d => d.Kind == DifferenceKind.Transport));
         run.UnexpectedCount.Should().BeGreaterThan(0);
+    }
+
+    [Theory]
+    [InlineData("*.stg.example.com", true)]
+    [InlineData("data.stg.example.com", true)]
+    [InlineData("old.test", true)]
+    [InlineData("*.example.com", false)]
+    [InlineData("*.com", false)]
+    [InlineData("*", false)]
+    [InlineData("*.stg.*", false)]
+    [InlineData("*.*.stg.example.com", true)]
+    public void An_allow_host_pattern_needs_three_literal_labels_after_the_last_star_or_no_star(string pattern, bool safe)
+    {
+        Cli.IsSafeHostPattern(pattern).Should().Be(safe);
+    }
+
+    [Theory]
+    [InlineData("/api/x\ty")]
+    [InlineData("/ api/x")]
+    [InlineData("/api/x\u007f")]
+    [InlineData("/\t/evil.test/x")]
+    [InlineData("/api/x\n")]
+    public void A_path_with_control_characters_or_whitespace_is_not_relative(string url)
+    {
+        Corpus.IsRelativePath(url).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("/\t/evil.test/x")]
+    [InlineData("/%2F%2Fevil.test")]
+    [InlineData("/..//evil.test")]
+    [InlineData("/\r\n/evil.test/x")]
+    public async Task Tricky_paths_never_leave_the_base_host(string url)
+    {
+        var handler = new FakeServices(_ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK));
+        using var client = new HttpClient(handler);
+        var options = new ReplayOptions(
+            new Dictionary<string, Uri> { ["*"] = new("https://old.test/") }, new Dictionary<string, Uri> { ["*"] = new("https://new.test/") },
+            null, null, null, null, false, null, null, NormaliseRules.None, AcceptedDifferences.None);
+
+        await Replayer.RunAsync([Request(oldUrl: url, newUrl: url)], client, options);
+
+        handler.Seen.Select(r => r.RequestUri!.Host).Should().OnlyContain(h => h == "old.test" || h == "new.test");
+    }
+
+    [Fact]
+    public async Task When_either_url_is_refused_neither_is_sent()
+    {
+        var handler = new FakeServices(_ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK));
+        using var client = new HttpClient(handler);
+        var options = new ReplayOptions(
+            new Dictionary<string, Uri> { ["*"] = new("https://old.test/") }, new Dictionary<string, Uri> { ["*"] = new("https://new.test/") },
+            null, null, null, null, false, null, null, NormaliseRules.None, AcceptedDifferences.None);
+
+        var run = await Replayer.RunAsync([Request(oldUrl: "/api/Things", newUrl: "//evil.test/x"), Request(oldUrl: "https://evil.test/x", newUrl: "/api/os/Things")], client, options);
+
+        handler.Seen.Should().BeEmpty();
+        run.Outcomes.Should().OnlyContain(o => o.Unexpected.Any(d => d.Kind == DifferenceKind.Transport));
     }
 
     [Fact]

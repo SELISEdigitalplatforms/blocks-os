@@ -78,7 +78,7 @@ public static class Cli
 
             foreach (var pattern in allowed.Where(p => !IsSafeHostPattern(p)))
             {
-                throw new UsageException($"--allow-host {pattern} is too broad: * matches one DNS label and the pattern must end with at least two literal labels, for example *.stg.example.com.");
+                throw new UsageException($"--allow-host {pattern} is too broad: * matches one DNS label and the pattern must end with at least three literal labels after the last *, for example *.stg.example.com.");
             }
 
             foreach (var host in oldBases.Values.Concat(newBases.Values).Select(u => u.Host).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -158,11 +158,25 @@ public static class Cli
         return bases;
     }
 
-    /// <summary>A pattern must end with two literal labels (so "*.stg.*" and "*.com" are refused).</summary>
+    /// <summary>
+    /// An exact host (no <c>*</c>) is fine. A pattern with a <c>*</c> must end with at least three literal labels after the
+    /// last <c>*</c> (<c>*.stg.example.com</c>), so "*.example.com", "*.stg.*" and "*.com" are refused.
+    /// </summary>
     internal static bool IsSafeHostPattern(string pattern)
     {
         var labels = pattern.Trim().Split('.');
-        return labels.Length >= 2 && labels[^2..].All(l => l.Length > 0 && !l.Contains('*', StringComparison.Ordinal));
+        if (labels.Any(l => l.Length == 0))
+        {
+            return false;
+        }
+
+        var lastStar = Array.FindLastIndex(labels, l => l.Contains('*', StringComparison.Ordinal));
+        if (lastStar < 0)
+        {
+            return labels.Length >= 2;
+        }
+
+        return labels[lastStar] == "*" && labels.Length - lastStar - 1 >= 3;
     }
 
     /// <summary><c>*</c> stands for exactly one DNS label; the rest is literal and the whole host must match.</summary>

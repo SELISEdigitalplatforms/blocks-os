@@ -56,7 +56,7 @@ public static class Corpus
         return requests;
     }
 
-    /// <summary>A path starting with a single slash: no scheme, no host, no backslash tricks. A query may hold anything.</summary>
+    /// <summary>A path starting with a single slash: no scheme, no host, no backslash tricks, no control characters or whitespace. A query may hold anything.</summary>
     public static bool IsRelativePath(string url)
     {
         if (string.IsNullOrEmpty(url) || url[0] != '/' || (url.Length > 1 && (url[1] == '/' || url[1] == '\\')))
@@ -66,7 +66,8 @@ public static class Corpus
 
         var cut = url.IndexOfAny(['?', '#']);
         var path = cut < 0 ? url : url[..cut];
-        return !path.Contains("://", StringComparison.Ordinal) && !path.Contains('\\') && !path.Contains('@', StringComparison.Ordinal);
+        return !path.Contains("://", StringComparison.Ordinal) && !path.Contains('\\') && !path.Contains('@', StringComparison.Ordinal)
+            && !path.Any(ch => char.IsWhiteSpace(ch) || char.IsControl(ch) || ch == '\u007f');
     }
 
     public static bool IsPlaceholder(string value) => PlaceholderPattern.IsMatch(value);
