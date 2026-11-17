@@ -345,6 +345,21 @@ Task 20 accounts for 667 of the 824, Task 21 for 67 (47 moved, 20 excluded), Tas
 - `Routing/NotificationPlacementTests` (5), as before.
 No test case runs twice: no test method name of `Api.Tests/Logic` appears in `Mail.DomainService.Tests` or `Workers.Tests`.
 
+#### Stage B2, Task 26: the last 12
+
+- `Mail/MailTemplateTextSendPathTests`, the 7 `MailController` cases: moved to `Api.Tests/Logic/Controllers/MailTemplateTextSendPathTests`
+  (namespaces only; the 3 `QueueConsumer` cases are not copied again, they run in `Workers.Tests/Logic/MailTemplateQueueSendTests`).
+  The 7 pass (`--filter FullyQualifiedName~Logic.Controllers.MailTemplateTextSendPathTests`).
+- `Routing/NotificationPlacementTests` (5): moved to `Notification.DomainService.Tests/Routing/NotificationPlacementTests`. Four are
+  unchanged but for namespaces (`PassThroughBlocksDataAccess` for `PassThroughLogicDataAccess`). The fifth,
+  `ManagedServiceAndMailboxOperations_KeepTheirSelectedTenant`, is now `MailboxOperations_KeepTheirSelectedTenant`: its mailbox half runs on
+  `MailBoxSyncRepository` (the old `MailRepository`), same assertions; its managed-service half read logic's own
+  `ServiceManagementRepository`, which is deleted (Identifier dedupe, stage B1); logic's tenant-placed service read is pinned by
+  `Api.Tests/Logic/IdentifierParityTests` (`GetAllServicesAsync_*`). The 5 pass.
+
+Stage B2 is empty: nothing of logic's cut-off test list is left under `import/`. Logic: moved 4,614 + 47 (Task 21) + 78 (Task 23)
++ 12 (Task 26) = 4,751; excluded 197 + 20 (Task 21) = 217; 4,751 + 217 = 4,968, the cut-off count.
+
 ## Logic console (Task 24, Vitest, `client/app/modules/logic`)
 
 `import/blocks-logic/client` has 242 test files (about 2140 `it`/`test` call sites, counted statically). The module carries the
