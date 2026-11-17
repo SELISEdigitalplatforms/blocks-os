@@ -54,8 +54,8 @@ export const GraphAnalytics = () => {
   const tab = isAnalyticsTab(requestedTab) ? requestedTab : "traffic";
 
   useEffect(() => {
-    setBreadcrumbTitle("/services/data-gateway", t("GRAPH_ANALYTICS_PAGE.DATA_GATEWAY"));
-    setBreadcrumbTitle("/services/data-gateway/analytics", t("GRAPH_ANALYTICS_PAGE.ANALYTICS"));
+    setBreadcrumbTitle("/app/data-gateway", t("GRAPH_ANALYTICS_PAGE.DATA_GATEWAY"));
+    setBreadcrumbTitle("/app/data-gateway/analytics", t("GRAPH_ANALYTICS_PAGE.ANALYTICS"));
   }, [t]);
 
   // Keep even the default tab explicit in the URL, and repair stale/invalid tab links without

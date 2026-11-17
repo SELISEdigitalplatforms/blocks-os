@@ -46,7 +46,7 @@ const LocationSearch = () => {
   return <output data-testid="location-search">{location.search}</output>;
 };
 
-const renderAnalytics = (initialEntry = "/services/data-gateway/analytics") =>
+const renderAnalytics = (initialEntry = "/app/data-gateway/analytics") =>
   render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <GraphAnalytics />
@@ -437,7 +437,7 @@ describe("GraphAnalytics", () => {
 
   it("restores the active tab from the URL and persists tab changes", async () => {
     const user = userEvent.setup();
-    renderAnalytics("/services/data-gateway/analytics?source=alert&tab=performance");
+    renderAnalytics("/app/data-gateway/analytics?source=alert&tab=performance");
 
     expect(await screen.findByRole("heading", { name: "Response time" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Performance" })).toHaveAttribute(
@@ -452,7 +452,7 @@ describe("GraphAnalytics", () => {
   });
 
   it("replaces a missing or invalid tab with the traffic URL", async () => {
-    renderAnalytics("/services/data-gateway/analytics?tab=removed-view");
+    renderAnalytics("/app/data-gateway/analytics?tab=removed-view");
 
     expect(await screen.findByTestId("location-search")).toHaveTextContent("?tab=traffic");
     expect(screen.getByRole("tab", { name: "Traffic" })).toHaveAttribute("data-state", "active");

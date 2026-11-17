@@ -82,7 +82,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public string RootDatabaseName { get; } = "api_it_" + Guid.NewGuid().ToString("N")[..12];
 
-    public string TenantId { get; } = Guid.NewGuid().ToString("N").ToUpperInvariant();
+    // Starts with a letter: the data gateway names a tenant's GraphQL schema after the id, and a GraphQL name cannot start with a digit.
+    public string TenantId { get; } = "A" + Guid.NewGuid().ToString("N")[1..].ToUpperInvariant();
 
     public IMongoClient Mongo { get; } = new MongoClient(MongoIntegrationFixture.ConnectionString);
 

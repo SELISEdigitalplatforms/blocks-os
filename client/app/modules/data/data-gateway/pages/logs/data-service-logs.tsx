@@ -7,8 +7,8 @@ import { useT } from "@seliseblocks/genesis-os/i18n";
 
 export const DataServiceLogs = () => {
   const { t } = useT("data.gateway.analytics");
-  setBreadcrumbTitle("/services/data-gateway", t("DATA_SERVICE_LOGS.DATA_GATEWAY"));
-  setBreadcrumbTitle("/services/data-gateway/logs", t("DATA_SERVICE_LOGS.LOGS"));
+  setBreadcrumbTitle("/app/data-gateway", t("DATA_SERVICE_LOGS.DATA_GATEWAY"));
+  setBreadcrumbTitle("/app/data-gateway/logs", t("DATA_SERVICE_LOGS.LOGS"));
 
   return (
     <div>

@@ -46,8 +46,8 @@ rewrite and only its upstream changes.
 
 What the Api accepts (so the alias table can be checked against it): every data route at `/api/data/...`; the GraphQL
 endpoint at `POST|GET /api/data/gateway`; REST at `/api/data/gateway/{entity}`, `/api/data/gateway/{entity}/{id}`,
-`POST /api/data/gateway/{entity}:{verb}`. The path `/api/gateway/...` is **not** served by the Api (the legacy os rewrite
-would send it to the os area and answer 404), so the alias must rewrite it.
+`POST /api/data/gateway/{entity}:{verb}`. The old path `/api/gateway/...` is also accepted: the Api's legacy rewrite (see above) sends it to the data area, so an alias on
+the old data host may simply forward `/api/*` unchanged to the os host; rewriting to `/api/data/*` is equally valid.
 
 Text returned to callers keeps the old public path: the `Location` header of a created record and the 404 problem detail say
 `/api/gateway/...`, so response bodies do not change. Graph Log stores `PathBase + Path`: history shows

@@ -47,9 +47,12 @@ public sealed class DataAreaTests(ApiFactory api)
 
         using var response = await client.SendAsync(request);
 
-        response.StatusCode.Should().NotBe(HttpStatusCode.NotFound).And.NotBe(HttpStatusCode.MethodNotAllowed);
-        // The gateway endpoint (not the SPA, not the router) answered: the deprecation headers are its marker.
-        response.Headers.Contains("Deprecation").Should().BeTrue(await response.Content.ReadAsStringAsync());
+        var body = await response.Content.ReadAsStringAsync();
+        // `{ __typename }` is not introspection, so an anonymous caller gets the tenant executor's answer. The
+        // deprecation headers mark the gateway endpoint (neither the SPA nor the router answered).
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        response.Headers.Contains("Deprecation").Should().BeTrue(body);
+        body.Should().Contain("__typename", "the GraphQL pipeline's own answer, not an error page");
     }
 
     [Fact]
@@ -99,13 +102,18 @@ public sealed class DataAreaTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task Rest_paths_under_the_old_public_prefix_do_not_exist_in_the_api()
+    public async Task Rest_paths_under_the_old_public_prefix_reach_the_same_service_through_the_legacy_rewrite()
     {
-        // /api/gateway is not an Api path: the legacy os rewrite maps it to os, which has no such route.
+        // Phase 1's legacy rewrite sends /api/<path> to the one area that owns it: /api/gateway/... is data's.
         using var client = api.CreateTenantClient();
-        using var response = await client.PostAsync("/api/gateway/Item:query", new StringContent("{}", Encoding.UTF8, "application/json"));
+        using var viaOld = await client.PostAsync("/api/gateway/Item:query", new StringContent("{}", Encoding.UTF8, "application/json"));
+        using var viaArea = await client.PostAsync("/api/data/gateway/Item:query", new StringContent("{}", Encoding.UTF8, "application/json"));
 
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        viaOld.StatusCode.Should().Be(viaArea.StatusCode);
+        viaOld.StatusCode.Should().NotBe(HttpStatusCode.NotFound);
+        // Same problem (the trace id differs per request).
+        string Code(string json) => JsonDocument.Parse(json).RootElement.GetProperty("code").GetString()!;
+        Code(await viaOld.Content.ReadAsStringAsync()).Should().Be(Code(await viaArea.Content.ReadAsStringAsync()));
     }
 
     [Fact]
@@ -182,11 +190,13 @@ public sealed class DataAreaTests(ApiFactory api)
         }
     }
 
-    [Fact]
-    public void Debug_console_output_is_gone_from_the_request_context_middleware()
+    [Theory]
+    [InlineData("DomainServices/DataGateway.DomainService/Middlewares/RequestContextMiddleware.cs")]
+    [InlineData("DomainServices/DataGateway.DomainService/Authentication/DataGatewayTokenAuthenticator.cs")]
+    [InlineData("Shared/DataGateway.GraphQL/Middlewares/SchemaAccessMiddlewareHelper.cs")]
+    public void Request_path_code_writes_no_console_output(string file)
     {
-        var source = File.ReadAllText(Path.Combine(
-            RepoPaths.Server, "src", "DomainServices", "DataGateway.DomainService", "Middlewares", "RequestContextMiddleware.cs"));
+        var source = File.ReadAllText(Path.Combine(RepoPaths.Server, "src", file));
 
         source.Should().NotContain("Console.WriteLine");
     }
