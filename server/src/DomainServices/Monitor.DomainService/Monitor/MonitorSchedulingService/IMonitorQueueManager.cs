@@ -9,5 +9,6 @@ namespace Monitor.DomainService.Monitor.Services
         bool HasTasks();
         void RemoveByItemId(string itemId);
         IEnumerable<MonitorQueueTask> GetAll();
+        void Clear();
     }
 }

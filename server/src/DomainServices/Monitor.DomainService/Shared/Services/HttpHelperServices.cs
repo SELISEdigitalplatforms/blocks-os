@@ -38,9 +38,14 @@ namespace Monitor.DomainService.Shared.Services
         }
 
 
-        public async Task<(T?, HttpResponseMessage Response)> MakeHttpRequest<T>(string clientName, string url,
+        public Task<(T?, HttpResponseMessage Response)> MakeHttpRequest<T>(string clientName, string url,
                             HttpMethod method, object? payload = null, Dictionary<string, string>? headers = null,
-                            string? token = null) where T : class
+                            string? token = null) where T : class =>
+            MakeHttpRequest<T>(clientName, url, method, payload, headers, token, CancellationToken.None);
+
+        public async Task<(T?, HttpResponseMessage Response)> MakeHttpRequest<T>(string clientName, string url,
+                            HttpMethod method, object? payload, Dictionary<string, string>? headers,
+                            string? token, CancellationToken cancellationToken) where T : class
         {
             try
             {
@@ -54,7 +59,11 @@ namespace Monitor.DomainService.Shared.Services
 
                 try
                 {
-                    response = await client.SendAsync(request);
+                    response = await client.SendAsync(request, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw; // the caller stopped (the scheduler's term ended): not a timeout of the monitored service
                 }
                 catch (HttpRequestException ex)
                 {

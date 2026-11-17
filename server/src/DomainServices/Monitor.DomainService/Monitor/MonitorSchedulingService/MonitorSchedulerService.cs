@@ -19,6 +19,15 @@ namespace Monitor.DomainService.Monitor.Services
 
         private readonly TimeSpan _pollingInterval = TimeSpan.FromSeconds(600);
 
+        /// <summary>One reload at a time: two would both see a monitor as new and queue it twice.</summary>
+        private readonly SemaphoreSlim _loadGate = new(1, 1);
+
+        /// <summary>Pings started in the current term; awaited (bounded) before the term ends.</summary>
+        private readonly ConcurrentDictionary<Task, byte> _inFlight = new();
+
+        /// <summary>How long a stopping term waits for its pings, which honour the term's token.</summary>
+        internal static readonly TimeSpan InFlightStopWait = TimeSpan.FromSeconds(2);
+
         public MonitorSchedulerService(
             IMonitorQueueManager queueManager,
             IMonitorPingService pingService,
@@ -39,18 +48,54 @@ namespace Monitor.DomainService.Monitor.Services
 
         public async Task StartAsync(CancellationToken cancellationToken = default)
         {
-            await LoadMonitorsFromDatabaseAsync();
+            // A new term (Monitor.Worker leader lease) starts from the database, not from what this replica queued in
+            // an earlier term: no burst of pings from a stale schedule.
+            _activeMonitors.Clear();
+            WithQueueLock(() => _queueManager.Clear());
 
-            var workerTasks = new Task[_workerCount + 1];
-
-            for (int i = 0; i < _workerCount; i++)
+            try
             {
-                workerTasks[i] = Task.Run(() => WorkerLoopAsync(cancellationToken), cancellationToken);
+                await LoadMonitorsFromDatabaseAsync();
+
+                var workerTasks = new Task[_workerCount + 1];
+
+                for (int i = 0; i < _workerCount; i++)
+                {
+                    workerTasks[i] = Task.Run(() => WorkerLoopAsync(cancellationToken), cancellationToken);
+                }
+
+                workerTasks[_workerCount] = Task.Run(() => PollDatabaseAsync(cancellationToken), cancellationToken);
+
+                await Task.WhenAll(workerTasks);
             }
+            finally
+            {
+                // Pings of this term honour its token; wait (bounded) so none outlives the term into the next leader's.
+                var pending = _inFlight.Keys.ToArray();
+                if (pending.Length > 0)
+                {
+                    try
+                    {
+                        await Task.WhenAll(pending).WaitAsync(InFlightStopWait);
+                    }
+                    catch (Exception)
+                    {
+                        // Cancelled or failed pings, or the bound reached: the term is over either way.
+                    }
+                }
+            }
+        }
 
-            workerTasks[_workerCount] = Task.Run(() => PollDatabaseAsync(cancellationToken), cancellationToken);
-
-            await Task.WhenAll(workerTasks);
+        private void StartPing(MonitorConfiguration config, CancellationToken cancellationToken)
+        {
+            var ping = Task.Run(() => _pingService.MonitorPingAsync(config, cancellationToken), CancellationToken.None);
+            _inFlight.TryAdd(ping, 0);
+            _ = ping.ContinueWith(t =>
+            {
+                _inFlight.TryRemove(t, out _);
+                if (t.IsFaulted && !cancellationToken.IsCancellationRequested)
+                    _logger.LogError(t.Exception!.GetBaseException(), "[MonitorScheduler] Ping failed for {Url}", config.Url);
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
 
         private async Task WorkerLoopAsync(CancellationToken cancellationToken)
@@ -72,7 +117,7 @@ namespace Monitor.DomainService.Monitor.Services
                     {
                         try
                         {
-                            _ = Task.Run(() => _pingService.MonitorPingAsync(nextTask.Config));
+                            StartPing(nextTask.Config, cancellationToken);
                         }
                         catch (Exception ex)
                         {
@@ -139,6 +184,19 @@ namespace Monitor.DomainService.Monitor.Services
 
         public async Task LoadMonitorsFromDatabaseAsync()
         {
+            await _loadGate.WaitAsync();
+            try
+            {
+                await LoadMonitorsCoreAsync();
+            }
+            finally
+            {
+                _loadGate.Release();
+            }
+        }
+
+        private async Task LoadMonitorsCoreAsync()
+        {
             var configs = await _monitorConfigurationRepoService.GetAllConfigurationListAsync();
 
             var activeIds = configs.Select(c => c.ItemId).ToHashSet();
@@ -158,8 +216,9 @@ namespace Monitor.DomainService.Monitor.Services
                 if (config == null || string.IsNullOrEmpty(config.ItemId))
                     continue;
 
-                var isNew = !_activeMonitors.ContainsKey(config.ItemId);
-                _activeMonitors[config.ItemId] = config;
+                var isNew = _activeMonitors.TryAdd(config.ItemId, config);
+                if (!isNew)
+                    _activeMonitors[config.ItemId] = config;
 
                 if (isNew)
                 {

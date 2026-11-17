@@ -42,5 +42,7 @@
 
         public IEnumerable<MonitorQueueTask> GetAll() => _taskQueue.ToList();
 
+        public void Clear() => WithLock(() => _taskQueue.Clear());
+
     }
 }

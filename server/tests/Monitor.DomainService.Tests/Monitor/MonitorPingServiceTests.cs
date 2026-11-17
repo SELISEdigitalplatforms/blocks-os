@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using Monitor.DomainService.Shared.Services;
 using Blocks.Genesis.Entities.Monitor;
@@ -29,9 +30,9 @@ namespace Monitor.DomainService.Tests.Monitor
         {
             _http.Setup(h => h.MakeHttpRequest<object>(
                     It.IsAny<string>(), It.IsAny<string>(), It.IsAny<HttpMethod>(),
-                    It.IsAny<object>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string>()))
-                .Callback<string, string, HttpMethod, object, Dictionary<string, string>, string>(
-                    (_, _, method, _, _, _) => captureMethod?.Invoke(method))
+                    It.IsAny<object>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Callback<string, string, HttpMethod, object, Dictionary<string, string>, string, CancellationToken>(
+                    (_, _, method, _, _, _, _) => captureMethod?.Invoke(method))
                 .ReturnsAsync((response, httpResponse));
         }
 
@@ -113,9 +114,9 @@ namespace Monitor.DomainService.Tests.Monitor
             Dictionary<string, string>? capturedHeaders = null;
             _http.Setup(h => h.MakeHttpRequest<object>(
                     It.IsAny<string>(), It.IsAny<string>(), It.IsAny<HttpMethod>(),
-                    It.IsAny<object>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string>()))
-                .Callback<string, string, HttpMethod, object, Dictionary<string, string>, string>(
-                    (_, _, _, payload, headers, _) => { capturedPayload = payload; capturedHeaders = headers; })
+                    It.IsAny<object>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Callback<string, string, HttpMethod, object, Dictionary<string, string>, string, CancellationToken>(
+                    (_, _, _, payload, headers, _, _) => { capturedPayload = payload; capturedHeaders = headers; })
                 .ReturnsAsync((null, new HttpResponseMessage(HttpStatusCode.OK)));
             var sut = CreateSut();
 
@@ -131,7 +132,7 @@ namespace Monitor.DomainService.Tests.Monitor
             var config = new MonitorConfiguration { ItemId = "m1", Url = "http://svc" };
             _http.Setup(h => h.MakeHttpRequest<object>(
                     It.IsAny<string>(), It.IsAny<string>(), It.IsAny<HttpMethod>(),
-                    It.IsAny<object>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string>()))
+                    It.IsAny<object>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException("boom"));
             var sut = CreateSut();
 
@@ -143,6 +144,29 @@ namespace Monitor.DomainService.Tests.Monitor
             // Even on failure the incident pipeline gets the failed result.
             _incident.Verify(i => i.HandleIncidentAsync(config,
                 It.Is<MonitorPingLog>(l => l.StatusCode == -1 && !l.IsSuccess)), Times.Once);
+        }
+
+        [Fact]
+        public async Task MonitorPingAsync_CancelledByTheTerm_RaisesNothing()
+        {
+            // The scheduler's term ended (lease lost) mid-request: the next leader checks this monitor; this one must
+            // not report it down.
+            var config = new MonitorConfiguration { ItemId = "m1", Url = "http://svc", HttpMethodType = HttpMethodTypes.GET };
+            using var cts = new CancellationTokenSource();
+            _http.Setup(h => h.MakeHttpRequest<object>(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<HttpMethod>(),
+                    It.IsAny<object>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Returns<string, string, HttpMethod, object, Dictionary<string, string>, string, CancellationToken>(async (_, _, _, _, _, _, token) =>
+                {
+                    await Task.Delay(Timeout.Infinite, token);
+                    return (null, new HttpResponseMessage(HttpStatusCode.OK));
+                });
+            var sut = CreateSut();
+
+            var ping = sut.MonitorPingAsync(config, cts.Token);
+            await cts.CancelAsync();
+
+            await FluentActions.Invoking(() => ping).Should().ThrowAsync<OperationCanceledException>();
+            _incident.Verify(i => i.HandleIncidentAsync(It.IsAny<MonitorConfiguration>(), It.IsAny<MonitorPingLog>()), Times.Never);
         }
 
         [Fact]

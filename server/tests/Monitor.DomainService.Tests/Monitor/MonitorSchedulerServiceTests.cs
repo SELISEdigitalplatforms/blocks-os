@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Blocks.Genesis.Entities.Monitor;
@@ -110,7 +111,7 @@ namespace Monitor.DomainService.Tests.Monitor
                 return dueTask;
             });
             var pinged = new TaskCompletionSource();
-            _ping.Setup(p => p.MonitorPingAsync(It.IsAny<MonitorConfiguration>()))
+            _ping.Setup(p => p.MonitorPingAsync(It.IsAny<MonitorConfiguration>(), It.IsAny<CancellationToken>()))
                 .Callback(() => pinged.TrySetResult())
                 .ReturnsAsync(new MonitorPingLog());
 
@@ -120,7 +121,7 @@ namespace Monitor.DomainService.Tests.Monitor
             cts.Cancel();
 
             pinged.Task.IsCompletedSuccessfully.Should().BeTrue();
-            _ping.Verify(p => p.MonitorPingAsync(It.IsAny<MonitorConfiguration>()), Times.AtLeastOnce);
+            _ping.Verify(p => p.MonitorPingAsync(It.IsAny<MonitorConfiguration>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
         }
 
         [Fact]
@@ -135,6 +136,69 @@ namespace Monitor.DomainService.Tests.Monitor
 
             // The polling loop's delay is not guarded, so cancellation surfaces to the caller.
             await act.Should().ThrowAsync<OperationCanceledException>();
+        }
+
+        [Fact]
+        public async Task Concurrent_reloads_queue_each_monitor_once()
+        {
+            var configs = Enumerable.Range(0, 300).Select(i => new MonitorConfiguration { ItemId = "m" + i, Url = "http://m" + i }).ToList();
+            _repo.Setup(r => r.GetAllConfigurationListAsync()).Returns(async () => { await Task.Delay(50); return configs; });
+            var enqueued = 0;
+            _queue.Setup(q => q.Enqueue(It.IsAny<MonitorQueueTask>())).Callback(() => Interlocked.Increment(ref enqueued));
+            var sut = CreateSut();
+
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => sut.LoadMonitorsFromDatabaseAsync())));
+
+            enqueued.Should().Be(300);
+        }
+
+        [Fact]
+        public async Task A_new_term_starts_from_an_empty_queue()
+        {
+            _repo.Setup(r => r.GetAllConfigurationListAsync()).ReturnsAsync(new List<MonitorConfiguration>());
+            using var cts = new CancellationTokenSource();
+            cts.CancelAfter(150);
+
+            await FluentActions.Invoking(() => CreateSut().StartAsync(cts.Token)).Should().ThrowAsync<OperationCanceledException>();
+
+            _queue.Verify(q => q.Clear(), Times.Once);
+        }
+
+        [Fact]
+        public async Task Pings_get_the_terms_token_and_finish_before_the_term_ends()
+        {
+            var dueConfig = new MonitorConfiguration { ItemId = "a", Url = "http://a" };
+            var dueTask = new MonitorQueueTask(dueConfig) { NextExecutionTime = DateTime.UtcNow.AddSeconds(-1) };
+            _repo.Setup(r => r.GetAllConfigurationListAsync()).ReturnsAsync(new List<MonitorConfiguration> { dueConfig });
+            var dequeued = 0;
+            _queue.Setup(q => q.Peek()).Returns(() => Volatile.Read(ref dequeued) == 0 ? dueTask : null);
+            _queue.Setup(q => q.Dequeue()).Returns(() => { Interlocked.Exchange(ref dequeued, 1); return dueTask; });
+            var started = new TaskCompletionSource();
+            var finished = false;
+            _ping.Setup(p => p.MonitorPingAsync(It.IsAny<MonitorConfiguration>(), It.IsAny<CancellationToken>()))
+                .Returns<MonitorConfiguration, CancellationToken>(async (_, token) =>
+                {
+                    started.TrySetResult();
+                    try
+                    {
+                        await Task.Delay(Timeout.Infinite, token);
+                    }
+                    finally
+                    {
+                        await Task.Delay(100, CancellationToken.None); // a little cleanup after the cancel
+                        finished = true;
+                    }
+
+                    return new MonitorPingLog();
+                });
+            using var cts = new CancellationTokenSource();
+
+            var run = CreateSut().StartAsync(cts.Token);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await cts.CancelAsync();
+            await FluentActions.Invoking(() => run).Should().ThrowAsync<OperationCanceledException>();
+
+            finished.Should().BeTrue("the ping honoured the term's token and was awaited before the term ended");
         }
 
         // ---------- Alert recipient reconciliation on the 600-second poll (H19, C24) ----------

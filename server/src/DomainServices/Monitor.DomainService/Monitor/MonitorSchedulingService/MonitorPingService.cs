@@ -49,7 +49,7 @@ namespace Monitor.DomainService.Monitor.Services
             _logger.LogInformation("Initialized {Count} monitors into the queue.", activeConfigs.Count);
         }
 
-        public async Task<MonitorPingLog> MonitorPingAsync(MonitorConfiguration config)
+        public async Task<MonitorPingLog> MonitorPingAsync(MonitorConfiguration config, CancellationToken cancellationToken = default)
         {
             var stopwatch = Stopwatch.StartNew();
             var log = new MonitorPingLog
@@ -79,7 +79,8 @@ namespace Monitor.DomainService.Monitor.Services
                         method: method,
                         payload: payload,
                         headers: headers,
-                        token: null
+                        token: null,
+                        cancellationToken: cancellationToken
                     );
 
                 stopwatch.Stop();
@@ -95,6 +96,10 @@ namespace Monitor.DomainService.Monitor.Services
                 }
                 _logger.LogInformation("[{Url}] => {StatusCode} in {ResponseTimeMs}ms", config.Url, log.StatusCode, log.ResponseTimeMs);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 stopwatch.Stop();
@@ -107,6 +112,8 @@ namespace Monitor.DomainService.Monitor.Services
             }
 
             // Collection cut: ping logs are no longer saved; MonitorPingLogs is dropped by the migration.
+            // A term that ended while the request ran leaves the verdict to the next leader.
+            cancellationToken.ThrowIfCancellationRequested();
             await _monitorIncidentService.HandleIncidentAsync(config, log);
 
             return log;
