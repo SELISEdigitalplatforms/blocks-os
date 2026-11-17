@@ -19,7 +19,7 @@ until switch-over.
 | aks-blocks-stg | blocks-os-net-react-os-worker.values.yaml | 0 |
 | aks-blocks-stg | blocks-os-net-react-lmt-managedservice-worker.values.yaml | 0 |
 | aks-blocks-stg | blocks-os-net-react-lmt-archiverestore-worker.values.yaml | 0 |
-| aks-blocks-prod | blocks-os-net-react-api.values.yaml | 2 |
+| aks-blocks-prod | blocks-os-net-react-api.values.yaml | 0 (until switch-over) |
 | aks-blocks-prod | blocks-os-net-react-os-worker.values.yaml | 0 |
 | aks-blocks-prod | blocks-os-net-react-lmt-managedservice-worker.values.yaml | 0 |
 | aks-blocks-prod | blocks-os-net-react-lmt-archiverestore-worker.values.yaml | 0 |
