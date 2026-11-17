@@ -56,7 +56,8 @@ full rules are in "Switch-over: what devops applies" below; where the two differ
 | localization | `GET /api/Key/GetUilmFile`, `GET /api/Key/GetUilmManifest`, `GET /api/Language/Gets`, `GET /api/Module/Gets` (anonymous) | `/api/localization/<same path>` | **permanent** (external sites, apps and plugins call them) |
 | monitor | `/api/<route>` for every route of `monitor.json` | `/api/monitor/<route>` | until every caller uses the os host |
 | monitor | `GET /api/Health/Ping/{id}` (anonymous heartbeat ping) | `/api/monitor/Health/Ping/{id}` | **permanent** (customers' cron jobs and agents call it) |
-| logic | added in Phase 5 | | |
+| logic | `/api/<route>` for every route of `logic.json`, including `/api/fn/**`, `/api/proxy/gateway/**` and the WebSocket hub `/api/NotificationHub` (any casing) | `/api/logic/<route>` (hub: `/api/logic/notificationHub`, WebSocket upgrade allowed) | until every caller uses the os host; `/api/fn/**`, `/api/proxy/gateway/**` and webhooks `/api/Workflow/Webhook/**` are **permanent** (tenants' clients and third parties call them) |
+| logic mailbox (MailBoxSyncService host) | `POST /SesEvents/Receive` (Amazon SNS) | `/logic/SesEvents/Receive` (outside `/api`, no tenant) | **permanent** while the SNS subscription points at it |
 | every old host | `/ping`, `/health/live`, `/health/ready`, `/swagger*` | served by the Api at the same paths | no alias needed |
 
 The same request sizes, buffering and timeouts as the os host (next section) apply to these aliases.
@@ -145,7 +146,7 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 
 **Hosts per environment.** The console and the Api are on each environment's os host (dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`, prod `os.seliseblocks.com`); the old data hosts (`dev-data.blocksdevelopers.com`, `stg-data.blocksdevelopers.com`, `data.seliseblocks.com`) get the per-path alias above. `FrontendRuntime:BLOCKS_DATA_BASE_URL` is the os host of the environment: the console opens `${BLOCKS_DATA_BASE_URL}/swagger/index.html` from its API-docs buttons, and the Api serves Swagger at `/swagger`, so a `BLOCKS_DATA_BASE_URL` still on the old data host sends users to the old Swagger.
 
-**Carried to Phase 5.** `DownloadFilesControllerUrl` and `NotificationServiceUrl` (`Areas:Data:*` in the Api appsettings, and the Data.Worker's own appsettings) still point at the old logic hosts (`https://<env>-logic.../api/Files/DownloadFile`, `/api/Notifier/SendSecretNotification`). Repoint them to `/api/logic/...` when logic folds in.
+**Carried to Phase 5 (still open after logic folded in).** `DownloadFilesControllerUrl` is read from the root configuration by `SftpStorageService` (not per area, and `tools/SecretsMerge` forces one root value). It is at the root of `appsettings.dev.json` and `appsettings.stg.json` (and in the Data.Worker's own appsettings), where it points at the old logic host's `https://<env>-logic.../api/Files/DownloadFile`. That is a data route, so the logic-host alias does not carry it. Repoint it to the new public path of that data route on the os host: `https://<env>-os.../api/data/files/DownloadFile` (prod: `https://os.seliseblocks.com/api/data/files/DownloadFile`). `NotificationServiceUrl` (`Areas:Data:*`, and the Data.Worker's appsettings) still points at the old logic host's `/api/Notifier/SendSecretNotification`; repoint it to `/api/logic/Notifier/SendSecretNotification`.
 
 **Keys the merged secret document must carry, or the appsettings must default** (all read by data code; a missing one is the code's default):
 
@@ -224,6 +225,21 @@ process keeps its own window (so two replicas can each send once per window).
 Logic's `GetMonitorResponseTime` returns an empty answer for every range, as monitor's does: `MonitorPingRepoService` and its `MonitorPingLogs` read are removed (design 9.2) and nothing has written
 `MonitorPingLogs` since ping logs were cut. Logic's eight `api/Monitor/*` routes (GetIncidentList, GetMonitorById, GetMonitorDetails, GetMonitorDownTime, GetMonitorList, GetMonitorListByRepoId,
 GetMonitorResponseTime, IsExternalServiceConfigured) are served by monitor's controller at the same paths; logic's `IMonitorObservabilityService` facade was not moved (it only forwarded to those services).
+
+### Logic area in the Api (Phase 5, stage B2)
+
+- **Old os-host paths several areas serve** (`LegacyOsRouteResolver`): the area named by the path wins (`/api/Monitor/*` stays
+  monitor's), and logic yields to the one other area whose services its copy wraps (`/api/Health/*` to monitor, `/api/Language/Gets`
+  to localization), as these paths resolved before logic folded in. The monitor console called these on `BLOCKS_MONITOR_BASE_URL`;
+  no console calls logic's copies. Old logic-host callers reach logic's copies through the logic alias (`/api/logic/...`).
+  Logic routes os also serves (Project, People, Service, Notification, Mail and Certificate reads) stay on os on the os host.
+- **Request sizes on the logic alias and the os host:** `/api/logic/Workflow/Webhook/**` and `/api/logic/Workflow/webhook-test/**` at least
+  51 MiB with request buffering off; other logic paths 50 MiB (form values 5 MiB); `POST /csp-report` small.
+- **SES:** SNS posts are now signature-checked; a post that fails is answered 400 and nothing is fetched. The SNS subscription itself does
+  not change. The Api fetches SNS signing certificates from `sns.<region>.amazonaws.com` (egress to it must be allowed) and confirms
+  subscriptions only to `*.amazonaws.com`.
+- **Hub:** genesis-os opens `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub?x-blocks-key=...` over WebSocket without negotiation and with the
+  host cookie; on the os host that is same-origin, so no Authorization header is needed.
 
 ### Logic Identifier reads keep logic's behaviour
 

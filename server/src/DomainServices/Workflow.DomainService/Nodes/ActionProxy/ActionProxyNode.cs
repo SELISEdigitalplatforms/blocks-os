@@ -309,9 +309,7 @@ namespace Workflow.DomainService.Nodes.ActionProxy
         /// data-plane route so proxy logs read the same whether the caller was a workflow or a client.
         /// </summary>
         private static string BuildRequestPath(string slug, string pathSuffix) =>
-            string.IsNullOrEmpty(pathSuffix)
-                ? $"/api/proxy/gateway/{slug}"
-                : $"/api/proxy/gateway/{slug}/{pathSuffix}";
+            Proxy.DomainService.ProxyGatewayPaths.RequestPath(slug, pathSuffix);
 
         /// <summary>
         /// Turns a non-success forward into a message that says what the proxy decided, rather than

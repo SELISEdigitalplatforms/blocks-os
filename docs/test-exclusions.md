@@ -224,6 +224,45 @@ Host-level tests (they need the logic Api, Worker or MailBoxSyncService host). 8
 
 117 + 190 + 254 + 57 + 11 + 32 + 10 + 5 + 24 + 32 + 87 + 5 = 824.
 
+#### Stage B2, Task 20 (the logic area in the Api): 667 of the 824
+
+Moved to `server/tests/Api.Tests/Logic` (567, cut-off counts):
+- `Controllers/` (190): every class above. `CertificateControllerTests` (4) mock `ILogicCertificateUpload` (logic's certificate
+  storage is internal to Storage.DomainService since the split); `ProjectControllerTests` (5) and `PeopleControllerTests` (1) run
+  over HTTP against the Api and compare with `LogicProjectReader` / `LogicPeopleReader` (B1 fix round: concrete readers, not
+  mockable services); `ProtectedTwinAuthorizationTests` (97) name the controllers in `Api.Controllers.Logic`.
+- `Functions/` (254), `Proxy/` (57, namespace `Api.Tests.Logic.Proxies`), `Scheduler/` (11), `Notification/` (5, with
+  `Notification.DomainService.Tests/Push/PushTestKit.cs` linked), `Security/` (24; `SecretLogTests` builds its own secret scope
+  factory instead of calling `Workflow.DomainService.Tests`).
+- `Api/CspReportEndpointTests` (14, namespace `Api.Tests.Logic.Hosting`): the endpoint is the Api's `POST /csp-report`.
+- `Ses/` (9): `SnsEventProcessorTests` (8) and `SesEventsControllerTests` (1), on the moved processor (it takes the body and answers a
+  `SnsProcessResult`; the subscription case confirms an amazonaws.com URL through the processor's named client). Each class gains one
+  case for the rejection path (not counted here).
+- `SecurityHeadersTests` (3 of 42): the three `/api` rows of `Apply_ApiAndSwaggerGetNoSpaPolicyOrFrameBan`, now
+  `LogicAreaTests.Logic_api_paths_get_no_console_policy_or_frame_ban` through the Api (plus a legacy-path and an unknown-path row).
+
+Excluded (100):
+- `SecurityHeadersTests` (39 of 42), **obsolete: os's console replaces logic's console** (not covered 1:1; the policy no longer exists): logic's own console policy (`ContentSecurityPolicy.Build` from logic's settings, `CspMode`, the
+  SPA page headers, the asset cache rules, `InvokeAsync`). The merged Api serves one console, os's, under Blocks.Hosting's policy and
+  headers (design §7.5; their tests are `Api.Tests/Hosting` and `Shared.Tests/Hosting`). The swagger row: one Swagger UI for the Api,
+  outside /api with the console's headers. What the excluded "never replace a header the response set" cases protected on /api is
+  pinned through the Api by `LogicAreaTests` (a function's `CSP: sandbox`, `Cache-Control` and `ETag`; the proxy gateway's sandbox).
+- `SpaShellTests` (29), **obsolete: os's console replaces logic's console** (logic-only helpers such as `LooksLikeAFile` have no counterpart): logic's console shell. The Api serves os's console through Blocks.Hosting's `SpaShell` (its tests in
+  `Api.Tests/Hosting`, `Routing/ConsoleShellTests`); logic's console becomes a module of it (Task 24).
+- `StyleNonceTests` (32): covered by `Api.Tests/Hosting/StyleNonceTests`. `StyleNonce` is one class in Blocks.Hosting, the same code as logic's; the same 32 tests (renamed) run there (as for monitor).
+
+Run counts differ from the cut-off list for three moved classes, whose theories are expanded at run time: `FunctionTransferTests` runs
+48, `PushWebConfigServiceTests` 8, `ScheduleExecutionRequestValidationTests` 19. The arithmetic uses the cut-off counts.
+
+Still stage B2 (157, Tasks 21 and 23): Workflow (32), Mail (10), Worker (32), MailBoxSyncService without the SES classes (78), Routing (5).
+157 = 824 - 667.
+
+Arithmetic (logic, after Task 20): moved 4,047 + 567 = 4,614; excluded 97 + 100 = 197; still stage B2 157. 4,614 + 197 + 157 = 4,968.
+
+New in Task 20, not part of the cut-off: `Api.Tests/Logic/SesTests`, `HubTests`, `PackagedParityTests` (with fixtures recorded from
+ReleaseDriver.OS 4.0.0), `LogicAreaTests`, `LogicReadRoutesTests`, the logic rows of the parity, pipeline, config, legacy-route and
+host-cookie tests, `Shared.Tests/Hosting` tie-break and form-limit cases.
+
 New in stage A, not part of the cut-off: `BlocksDataAccessKeepHiddenTests` (8), `LogicSchemasTests` (22) and the renamed
 `BuiltInNotificationSenderTests.The_sender_is_registered_by_AddBuiltInNotificationSender_so_every_host_gets_it`
 (was `..._AddLogicDataAccess_...`, then `..._AddLogicBuiltInNotificationSender_...`).
@@ -295,6 +334,16 @@ The stage B row "MailBoxSyncService | 87" splits into 78 moved + 9 left = 87. No
   - `InboundMailIndexTests` (11)
   - `MailBoxSyncHostTests` (7)
   - the `HostSecretTests` row `MailBoxSync.Worker` (1)
+
+### Stage B2 after Tasks 20, 21 and 23 together (integration of phases 5 and 6)
+
+Task 20 accounts for 667 of the 824, Task 21 for 67 (47 moved, 20 excluded), Task 23 for 78: 812. Still under
+`import/blocks-logic/server/XUnitTest`, 12 cases:
+- `Mail/MailTemplateTextSendPathTests`, the 7 `MailController` cases (`H9_H10` 1, `C6_C8` 3 rows, `C7_C9` 1, `C10` 1, `H11` 1).
+  Task 21 left them for Task 20, and Task 20 counted that file under the Worker-side Mail group, so neither moved them. They
+  belong in `Api.Tests/Logic/Controllers` (without the 3 `QueueConsumer` cases, which run in `Workers.Tests/Logic/MailTemplateQueueSendTests`).
+- `Routing/NotificationPlacementTests` (5), as before.
+No test case runs twice: no test method name of `Api.Tests/Logic` appears in `Mail.DomainService.Tests` or `Workers.Tests`.
 
 ## Logic console (Task 24, Vitest, `client/app/modules/logic`)
 

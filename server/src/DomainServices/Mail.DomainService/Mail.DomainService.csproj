@@ -37,6 +37,8 @@
     <InternalsVisibleTo Include="Logic.TestSupport" />
     <!-- MailboxSync (the inbound poller) is tested with its host, in Workers.Tests/MailBoxSync. -->
     <InternalsVisibleTo Include="Workers.Tests" />
+    <!-- The logic area tests moved from the old logic XUnitTest (it had the same access). -->
+    <InternalsVisibleTo Include="Api.Tests" />
   </ItemGroup>
 
 </Project>

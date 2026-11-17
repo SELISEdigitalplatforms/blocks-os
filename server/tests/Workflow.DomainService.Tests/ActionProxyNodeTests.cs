@@ -362,7 +362,8 @@ namespace Workflow.DomainService.Tests
             sent.WorkflowRunId.Should().Be("exec-1");
             sent.WorkflowNodeId.Should().Be("proxy-node");
             sent.Slug.Should().Be("billing");
-            sent.RequestPath.Should().Be("/api/proxy/gateway/billing");
+            // The served path in the merged Api, as a client call through the gateway records it (ProxyGatewayPaths).
+            sent.RequestPath.Should().Be("/api/logic/proxy/gateway/billing");
         }
 
         // ----- Iteration ------------------------------------------------------------

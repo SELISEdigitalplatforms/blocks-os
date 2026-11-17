@@ -226,6 +226,61 @@ public sealed class HostCookieTests(ApiFactory api)
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    /// <summary>
+    /// The logic area, as the monitor rows: a <c>[ProtectedEndPoint]</c> read, reached with only the host cookie (the
+    /// console sends no Referer), authenticated by Genesis's JwtBearer and its access check.
+    /// </summary>
+    [Fact]
+    public async Task Logic_same_origin_call_with_only_the_host_cookie_is_authenticated_by_Genesis()
+    {
+        await SeedPermissionAsync(LogicRead);
+        using var client = api.CreateTenantClient();
+        var probe = Guid.NewGuid().ToString("N");
+        using var request = HostCookieRequest(LogicReadPath, api.IssueJwt(permissions: [LogicRead]));
+        request.Headers.Add(ApiFactory.ProbeHeader, probe);
+
+        using var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        ApiFactory.AuthenticatedBy.Should().ContainKey(probe).WhoseValue.Should().Be("Bearer");
+    }
+
+    [Fact]
+    public async Task Logic_cross_origin_call_with_the_host_cookie_is_not_promoted()
+    {
+        await SeedPermissionAsync(LogicRead);
+        using var client = api.CreateTenantClient();
+        using var request = HostCookieRequest(LogicReadPath, api.IssueJwt(permissions: [LogicRead]));
+        request.Headers.Add("Origin", ApiFactory.OtherOrigin);
+
+        using var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Logic_call_the_browser_marks_as_cross_site_is_not_promoted()
+    {
+        await SeedPermissionAsync(LogicRead);
+        using var client = api.CreateTenantClient();
+        using var request = HostCookieRequest(LogicReadPath, api.IssueJwt(permissions: [LogicRead]));
+        request.Headers.Add("Sec-Fetch-Site", "cross-site");
+
+        using var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    private const string LogicRead = "blocks-logic::template::read";
+    private const string LogicReadPath = "/api/logic/Template/Gets";
+
+    private async Task SeedPermissionAsync(string resource)
+    {
+        var permissions = api.RootDatabase.GetCollection<MongoDB.Bson.BsonDocument>("Permissions");
+        var row = new MongoDB.Bson.BsonDocument { { "Resource", resource }, { "OrganizationId", "default" } };
+        await permissions.ReplaceOneAsync(row, row, new MongoDB.Driver.ReplaceOptions { IsUpsert = true });
+    }
+
     private const string MonitorRead = "blocks-monitor::monitor::read";
     private const string MonitorReadPath = "/api/monitor/Monitor/GetMonitorList?projectKey=host-cookie-tests";
 

@@ -47,7 +47,8 @@ public class RequestValidationCoverageTests
 
     private static IEnumerable<MethodInfo> Actions() =>
         typeof(ObjectController).Assembly.GetTypes()
-            .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract)
+            // data's controllers only: ValidateRequest is data's filter; logic's Storage controller never had it (old logic host).
+            .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract && t.Namespace?.StartsWith("Api.Controllers.Data", StringComparison.Ordinal) == true)
             .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             .Where(m => m.GetCustomAttribute<NonActionAttribute>() is null);
 

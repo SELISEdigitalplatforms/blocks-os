@@ -12,12 +12,15 @@ namespace Blocks.Hosting.Routing;
 /// <item>os, when an os endpoint matches <c>/api/os/&lt;path&gt;</c> for the method;</item>
 /// <item>else the one other area (data, logic, localization, monitor) with an endpoint matching
 /// <c>/api/&lt;area&gt;/&lt;path&gt;</c> for the method;</item>
+/// <item>else, when logic and exactly one other non-os area serve it, that other area (<see cref="LogicYields"/>);</item>
 /// <item>else os (no area, or more than one non-os area): unknown paths 404 under os, as before.</item>
 /// </list>
 /// A path whose first segment is an area name is an area path and is left alone, unless that area serves nothing there
 /// for the method and the whole path is an old route of an area whose controller has the area's name (monitor's
 /// <c>MonitorController</c>: <c>/api/Monitor/GetMonitorList</c> is <c>/api/monitor/Monitor/GetMonitorList</c>). Then it
-/// goes to the one area that serves it, and stays put (404 as before) when none or several do.
+/// goes to the one area that serves it; when several do, to the area the path names if it is one of them (logic's own
+/// <c>MonitorController</c> has monitor's eight read routes at the same path), else by <see cref="LogicYields"/>; and it
+/// stays put (404 as before) when none does or the tie stays.
 /// Matching runs against the app's <see cref="EndpointDataSource"/> with routing's own pieces: each
 /// <see cref="RouteEndpoint"/>'s <see cref="RoutePattern"/> through a <see cref="TemplateMatcher"/> (literals
 /// case-insensitive, parameters, optional parameters, defaults, catch-alls), its constraints through
@@ -52,21 +55,32 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
             return Areas.Os;
         }
 
-        string? only = null;
-        foreach (var area in _otherAreas)
+        var serving = _otherAreas.Where(area => table.Matches(area, method, first, rest, httpContext)).ToList();
+        return serving.Count switch
         {
-            if (table.Matches(area, method, first, rest, httpContext))
-            {
-                if (only is not null)
-                {
-                    return Areas.Os; // ambiguous
-                }
+            0 => Areas.Os,
+            1 => serving[0],
+            _ => LogicYields(serving) ?? Areas.Os, // ambiguous
+        };
+    }
 
-                only = area;
-            }
+    /// <summary>
+    /// The tie-break between logic and one other non-os area that serve the same legacy path: the other area. logic's
+    /// copies of other areas' routes (<c>Health/*</c>, <c>Language/Gets</c>, <c>Monitor/*</c>) are facades over that
+    /// area's services through the in-process drivers; the old consoles called the owning area for them (monitor's
+    /// console through <c>BLOCKS_MONITOR_BASE_URL</c>), and these legacy paths resolved to the owning area before logic
+    /// folded in. Old logic-host callers keep reaching logic's copy through the logic host's alias
+    /// (<c>/api/logic/...</c>). <c>null</c> when logic is not one of them or more than one other area remains.
+    /// </summary>
+    private static string? LogicYields(IReadOnlyList<string> serving)
+    {
+        if (!serving.Contains(Areas.Logic))
+        {
+            return null;
         }
 
-        return only ?? Areas.Os;
+        var others = serving.Where(area => area != Areas.Logic).ToList();
+        return others.Count == 1 ? others[0] : null;
     }
 
     /// <summary>
@@ -80,26 +94,44 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
         var table = CurrentTable();
         if (!TrySplit(path, out var first, out var rest))
         {
-            return AreaNamedLegacyArea(table, method, path, httpContext) is { } area ? [area] : [];
+            return AreaNamedServing(table, method, path, httpContext, out _) ?? [];
         }
 
         return [.. _allAreas.Where(area => table.Matches(area, method, first, rest, httpContext))];
     }
 
     /// <summary>
-    /// For <c>/api/&lt;area name&gt;/...</c>: the one area whose endpoint matches the whole path read as an old route
-    /// (<c>/api/&lt;area&gt;/&lt;area name&gt;/...</c>), when the named area itself serves nothing at the area path for
-    /// <paramref name="method"/>; otherwise <c>null</c> (an ordinary area path, left alone).
+    /// For <c>/api/&lt;area name&gt;/...</c>: the area the whole path goes to when it is read as an old route
+    /// (<c>/api/&lt;area&gt;/&lt;area name&gt;/...</c>), because the named area itself serves nothing at the area path for
+    /// <paramref name="method"/>: the one area serving it, or among several the area the path names (monitor's
+    /// <c>/api/Monitor/GetMonitorList</c> over logic's copy), else <see cref="LogicYields"/>. <c>null</c> otherwise (an
+    /// ordinary area path, or a tie: the path is left as it is).
     /// </summary>
     private static string? AreaNamedLegacyArea(Table table, string method, PathString path, HttpContext? httpContext)
     {
+        var serving = AreaNamedServing(table, method, path, httpContext, out var named);
+        return serving?.Count switch
+        {
+            null or 0 => null,
+            1 => serving[0],
+            _ => serving.Contains(named!) ? named : LogicYields(serving),
+        };
+    }
+
+    /// <summary>
+    /// For <c>/api/&lt;area name&gt;/...</c> that the named area does not serve at the area path: every area serving the
+    /// whole path as an old route. <c>null</c> when the path is not of that form or the named area serves it.
+    /// </summary>
+    private static List<string>? AreaNamedServing(Table table, string method, PathString path, HttpContext? httpContext, out string? named)
+    {
+        named = null;
         if (!TrySplitAll(path, out var first, out var rest) || !Areas.All.Contains(first))
         {
             return null;
         }
 
         // The area path itself: /api/<area>/<second>/...
-        var named = Areas.Normalize(first);
+        named = Areas.Normalize(first);
         var areaRest = new PathString(rest.Value![(first.Length + 1)..]);
         if (areaRest.HasValue && areaRest.Value!.Length > 1)
         {
@@ -112,23 +144,9 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
             }
         }
 
-        string? only = null;
-        foreach (var area in _allAreas)
-        {
-            // Only a literal segment equal to the area name counts: a parameter route such as
-            // api/<area>/{tenant}/Reports would otherwise read the area name as its parameter and claim the path.
-            if (table.MatchesLiteral(area, method, first, rest, httpContext))
-            {
-                if (only is not null)
-                {
-                    return null; // ambiguous: leave the path as it is
-                }
-
-                only = area;
-            }
-        }
-
-        return only;
+        // Only a literal segment equal to the area name counts: a parameter route such as
+        // api/<area>/{tenant}/Reports would otherwise read the area name as its parameter and claim the path.
+        return [.. _allAreas.Where(area => table.MatchesLiteral(area, method, first, rest, httpContext))];
     }
 
     /// <summary>

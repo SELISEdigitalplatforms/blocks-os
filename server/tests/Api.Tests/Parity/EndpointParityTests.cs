@@ -37,13 +37,15 @@ public sealed class EndpointParityTests(ApiFactory api)
 
     public sealed record SnapshotEntry(string Area, string Method, string Template, bool Anonymous, string Source);
 
-    private sealed record LiveEndpoint(string Area, string Method, string Template, bool Anonymous, bool IsGraphQl);
+    /// <param name="AnyMethodByDesign">GraphQL and the SignalR hub: endpoints with no method metadata that take every method the snapshot lists.</param>
+    private sealed record LiveEndpoint(string Area, string Method, string Template, bool Anonymous, bool AnyMethodByDesign);
 
     [Theory]
     [InlineData(Areas.Os)]
     [InlineData(Areas.Localization)]
     [InlineData(Areas.Data)]
     [InlineData(Areas.Monitor)]
+    [InlineData(Areas.Logic)]
     public async Task Area_matches_snapshot(string area)
     {
         var snapshot = ReadSnapshot(area);
@@ -56,7 +58,7 @@ public sealed class EndpointParityTests(ApiFactory api)
         {
             var expected = ExpectedTemplate(area, entry.Template);
             var match = live.FirstOrDefault(l =>
-                (l.Method.Equals(entry.Method, StringComparison.OrdinalIgnoreCase) || (l.IsGraphQl && l.Method == "*"))
+                (l.Method.Equals(entry.Method, StringComparison.OrdinalIgnoreCase) || (l.AnyMethodByDesign && l.Method == "*"))
                 && l.Template.Equals(expected, StringComparison.OrdinalIgnoreCase));
             if (match is null)
             {
@@ -103,7 +105,16 @@ public sealed class EndpointParityTests(ApiFactory api)
     private static readonly Dictionary<(string Area, string Template), string> MovedHostLevel = new()
     {
         [(Areas.Monitor, "health/databases")] = "api/monitor/health/databases",
+        // MailBoxSyncService's SES receiver: outside /api, under the area name (SNS sends no tenant).
+        [(Areas.Logic, "sesevents/receive")] = "logic/SesEvents/Receive",
     };
+
+    /// <summary>
+    /// Authorization data that lets every caller through: logic's <c>[NotifierOptionalToken]</c> (a policy that always
+    /// succeeds; <c>Notifier/Notify</c> checks the sender itself), which the snapshot recorded as anonymous.
+    /// </summary>
+    private static bool IsAdmittingEveryone(IAuthorizeData data) =>
+        data.Policy == Api.Composition.Logic.NotifierOptionalTokenAttribute.PolicyName && data.Roles is null && data.AuthenticationSchemes is null;
 
     private static string ExpectedTemplate(string area, string template) =>
         MovedHostLevel.TryGetValue((area, template.ToLowerInvariant()), out var moved) ? moved
@@ -124,11 +135,12 @@ public sealed class EndpointParityTests(ApiFactory api)
             var action = endpoint.Metadata.GetMetadata<ControllerActionDescriptor>();
             var area = action is null ? null : AreaRouteConvention.AreaFromNamespace(action.ControllerTypeInfo.Namespace);
             var anonymous = endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null
-                || endpoint.Metadata.GetMetadata<IAuthorizeData>() is null;
+                || endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().All(IsAdmittingEveryone);
             var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["*"];
             foreach (var method in methods)
             {
-                result.Add(new LiveEndpoint(area ?? string.Empty, method, endpoint.RoutePattern.RawText!.Trim('/'), anonymous, endpoint.DisplayName == "GraphQL"));
+                result.Add(new LiveEndpoint(area ?? string.Empty, method, endpoint.RoutePattern.RawText!.Trim('/'), anonymous,
+                    endpoint.DisplayName is "GraphQL" or "Controller/notificationHub"));
             }
         }
 
