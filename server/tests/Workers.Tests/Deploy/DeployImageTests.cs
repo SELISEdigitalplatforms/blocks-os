@@ -51,14 +51,6 @@ public sealed partial class DeployImageTests
     }
 
     [Fact]
-    public void The_Api_image_build_has_the_old_ingress_table_the_Api_embeds()
-    {
-        // Api.csproj embeds tools/alias-table/examples/*.yaml (OldHostIngressTable); the build context must carry it.
-        Read("deploy/Dockerfile.api").Should().Contain("COPY tools/alias-table/examples ./tools/alias-table/examples");
-        Read(".dockerignore").Should().NotContain("tools");
-    }
-
-    [Fact]
     public void The_replicas_workflow_checks_the_font_inside_the_built_Api_image()
     {
         var workflow = Read(".github/workflows/replicas-e2e.yml");

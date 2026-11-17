@@ -84,7 +84,14 @@ internal sealed partial class GetWriteScanner
     /// <summary>Every call of a source text with its receiver, comments removed.</summary>
     internal static IEnumerable<CallSite> CallsOf(string text) => CallSites(text);
 
-    /// <summary>Generic names that collide with unrelated definitions; their bodies are not followed.</summary>
+    /// <summary>
+    /// Generic names that collide with unrelated definitions; their bodies are not followed. The list is by name for all
+    /// of server/src, so a name goes here only when no definition of it can lead a GET to a write. <c>Resolve</c> is not
+    /// here on purpose: <c>ProxyRouteResolver</c>, <c>NodeExecutorRegistry</c>, <c>ActionNotificationNode</c>,
+    /// <c>AlertRecipientMonitorWriter</c> and others define one that a GET may reach. Code that no GET can reach (the
+    /// routing middleware's <c>LegacyOsRouteResolver.ResolveWithTail</c>) takes a distinct name instead of hiding every
+    /// <c>Resolve</c>.
+    /// </summary>
     private static readonly HashSet<string> NotFollowed = new(StringComparer.Ordinal)
     {
         "Select", "Where", "Apply", "From", "Normalize", "Project", "ServiceContext", "ToHashSet", "Validate",

@@ -180,21 +180,28 @@ need. Differences from the old consoles, accepted:
 to `/api/monitor/Health/Ping/{id}` (see the alias table). Pings land in the shared Redis heartbeat store, so any Api replica
 can take them.
 
-### Monitor checks run on one side only at ping switch-over
+### Monitor checks run where the pings land, in one step
 
 Monitor.Worker runs the outbound monitor scheduler and the heartbeat checker ("No ping received" incidents) under one
 Redis leader lease. The old side runs them in two deployments: the old monitor Api (heartbeat checker) and the old
-monitor worker `blocks-monitor-worker` (outbound scheduler, a heartbeat checker, the config-update consumer). At the
-moment the ping URL moves to the new Api (alias or DNS), scale **both** the old monitor Api and the old monitor worker to
-0, then start Monitor.Worker at once (`docs/rollout.md` step 3c). Otherwise every outbound monitor is pinged twice, and
-each side checks against the pings only it sees: each raises false "No ping" incidents, the other side's pings resolve
-them, and they come back on the next check. There is no unique index on open incidents (changes to the shared
-collection are additive only), so the two services can also both insert an open incident for one outage.
+monitor worker `blocks-monitor-worker` (outbound scheduler, a heartbeat checker, the config-update consumer). The checker
+must run on the side that receives the pings, and only there. So the monitor ping route moves in its own step,
+`docs/rollout.md` 3c, not with the other areas in 3b: retarget `monitor/v4/*` and add the monitor host's alias table and
+console redirect, then at once scale both old monitor deployments to 0 and start Monitor.Worker. Rollback step 2 does
+the reverse in one step (stop Monitor.Worker, start the old monitor Api and worker, switch the monitor route and alias
+back). The time bound is the **shortest grace period** of the active heartbeat monitors (not interval plus grace):
+when the pings leave a running checker, its deadline for a monitor is at most that monitor's grace away, so a checker
+that runs longer than that without pings raises false "No ping" incidents with alert mails. `tools/env-setup/preflight.js`
+prints the shortest grace (`INFO heartbeat-grace`). When the switch cannot finish inside it, the rollout gives a
+checkers-first order (stop the running checkers, move the routes, start the other side): no false incident, but pings
+fail for those minutes. Two running sides would also ping every outbound monitor twice. There is no unique index on open incidents (changes to the shared collection are additive only), so two
+services can also both insert an open incident for one outage. If the gateway cannot retarget monitor on its own, do 3b
+and 3c in one change window with the checkers-first order.
 
 The old **logic** Api pods run a third heartbeat checker, from `SeliseBlocks.MonitorDriver.OS` 4.1.0
 (`RegisterBlocksObservabilityServices()` adds `HealthCheckBackgroundWorker`; no setting turns it off). It never receives a
-ping, so it raises false "No ping" incidents today already. Rollout step 3c gives a one-line hotfix for the old logic
-repo that removes it; without the hotfix it runs until the old logic Api pods stop (rollout step 7.2).
+ping, so it raises false "No ping" incidents today already. The rollout preconditions give a one-line hotfix for the
+old logic repo, deployed before step 1; without it, it runs until the old logic Api pods stop (rollout step 7.2).
 
 ### Operational notes
 
@@ -253,7 +260,8 @@ GetMonitorResponseTime, IsExternalServiceConfigured) are served by monitor's con
   or one value with ARNs separated by commas; `Areas:Logic:Ses:AllowedTopicArns` also works) to the topic(s) of today's SNS
   subscription: a confirmation or notification from any other topic is answered 400 and nothing is fetched, confirmed or
   recorded. Empty or unset allows every topic, as the old receiver did. Set it before rollout step 2, then send the test
-  SES event.
+  SES event. The receiver reads the list once, at startup (the processor is a singleton): after changing it, restart
+  the Api pods (rolling restart) and send a test SES event again.
 - **Hub:** genesis-os opens `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub?x-blocks-key=...` over WebSocket without negotiation and with the
   host cookie; on the os host that is same-origin, so no Authorization header is needed.
 
@@ -521,30 +529,33 @@ and the old os service has no `/api/<area>/` routes, so:
    `/api/monitor/` pointing at `blocks-os-net-react-api` (everything else on the os host stays on the old os service).
    Call one route per area on the os host and confirm each is answered by the new Api.
 2. **Only then** retarget the gateway: `api.domain.com/<area>/v4/*` to the os host's `/api/<area>/*`, for `<area>` in
-   `os`, `data`, `logic`, `localization`, `monitor`; add the old hosts' alias tables; redirect the monitor console host,
-   scale the old monitor Api **and** the old monitor worker to 0, and start the new Monitor.Worker (monitor checks on one
-   side only, `docs/rollout.md` step 3c).
+   `os`, `data`, `logic`, `localization`, **except** `<area>/v4/Health/Ping*`, which keeps going to the old host until
+   step 3; add the old data, logic and localization hosts' alias tables, with their `step: 3c` rules (`/api/Health/Ping`)
+   pointing at the host's old backend for now.
+3. **Monitor and every heartbeat ping path in one step** (`docs/rollout.md` 3c, with its table of ping path forms):
+   retarget `monitor/v4/*` and the four `<area>/v4/Health/Ping*` exceptions, apply the monitor host's alias table and
+   the other hosts' `step: 3c` rules, add `/api/Health/Ping` on the os host to the Api, redirect the monitor console
+   host; then the old monitor Api **and** worker to 0 and the new Monitor.Worker started (or the checkers-first order),
+   so the heartbeat checker always runs where the pings land. Rollback step 2 moves all of them back.
 
 **Does the gateway reach each old service through its host's ingress, or its k8s service directly? Either works.**
 Devops, please still record which one it is, per environment. When the gateway goes through the old host's ingress,
-that ingress sent some `/api/<x>` paths to another service (os host `/api/Key/*` to localization, data host `/api/Log/*`
-and `/api/Notification/Save` to os). After the retarget these become `/api/<area>/<x>` (`/api/os/Key/Gets`,
-`/api/data/Log/GetLogs`), and the Api routes them as that ingress did (`LegacyOsRouteResolver`, gateway paths):
+that ingress sent some `/api/<x>` paths to another service: the os host `/api/Key/*` to localization, and the old data
+console called os paths on its own host (`/api/Log/*`, `/api/Notification/*`, `/api/Storage/Gets`, `/api/captcha/*`,
+`/api/ApiEndpointConfig/*`). After the retarget these become `/api/<area>/<x>` (`/api/os/Key/Gets`,
+`/api/data/Log/GetLogs`). The Api's fallback mirrors the old hosts' default rule, the one the alias tool applies to a
+path with no named backend (`LegacyOsRouteResolver`, gateway paths), the same for every host and every environment:
 
-- only a path the area itself does not serve, for any method, is moved. Area routes always win;
-- os host: the legacy os-host rule above (the path goes to the one area that serves `/api/<x>`);
-- data, logic, localization, monitor hosts: only a path under one of that host's old ingress path rules, from the same
-  old-ingress reference table the alias tool reads (`tools/alias-table/examples/<area>.yaml`, embedded in the Api).
-  The path goes to os when os serves it, else to the one other area that does. Prefixes match whole segments and are
-  case-sensitive, as nginx's were;
-- nothing changes when no area serves it (404 as before).
+- a path the area itself serves, for any method, is never moved: area routes always win;
+- otherwise `/api/<x>` goes to os when os serves it for the method, else to the one other area that does (logic yields
+  to one other area, as for an old os-host path); an `<x>` that names an area resolves like the old os-host path;
+- nothing changes when no area, or more than one, serves it (404 as before).
 
-When the gateway reached the k8s service directly, these paths answered 404 before and now answer from their area. If
-today's ingress files show another `/api/<x>` rule on an old data, logic, localization or monitor host that points at
-another service (the generated alias table has a rule whose target area is not the host's), add that path to the
-host's file in `tools/alias-table/examples/` and redeploy the Api. `server/tests/Api.Tests/Routing/GatewayCrossServiceCoverageTests`
-checks every such route of the snapshots, and that no route an area serves is changed. The compatibility corpus has an
-`entry:gateway` row, tagged `gateway-via:<host>`, for each.
+So nothing in this repository has to list the old ingress rules, and there is nothing to add for devops. When the
+gateway reached the k8s service directly, such paths answered 404 before and now answer from their owning area, under
+that area's own authentication and tenant checks. `server/tests/Api.Tests/Routing/GatewayCrossServiceCoverageTests` runs
+every snapshot route through every other area's gateway path and checks that no route an area serves is changed. The
+compatibility corpus has an `entry:gateway` row, tagged `gateway-via:<host>`, for each route reached that way.
 
 Public URLs and request and response bodies are unchanged for clients. Prod: only after the compatibility gate of design
 §11.1 passed in stg. The os host per environment: dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`,
@@ -553,9 +564,9 @@ prod `os.seliseblocks.com` (confirm with the ingress files).
 ### Order (summary; the full runbook with rollback is `docs/rollout.md`)
 
 1. SES alias on the mailbox host, then confirm an SES event reaches the new Api.
-2. Prefix rules `/api/<area>/` on the os host and one request per area; then the gateway retarget and the four old
-   hosts' alias tables; old monitor console host redirected, the old monitor Api and old monitor worker scaled to 0 and
-   the new Monitor.Worker started (same moment).
+2. Prefix rules `/api/<area>/` on the os host and one request per area; then the gateway retarget and the alias tables
+   for os, data, logic and localization; then monitor in one step: its gateway route, alias table and console redirect,
+   the old monitor Api and worker scaled to 0, the new Monitor.Worker started (back to back).
 3. Os host ingress to blocks-os-net-react with the settings above (the old os Api pod stops).
 4. Old data, logic, localization Api pods keep running behind their aliases until the team decides.
 5. Later, when the team decides: old console hosts redirect `/app/*` to `<os host>/app/go/<area>/*`.
@@ -571,7 +582,10 @@ Switch-over waits for `preflight clean`, run again just before the gateway step.
 ### Reference tables (generated from `tools/alias-table/examples/`, not from real ingress files)
 
 These show the shape and the rules at work. Real tables come from today's ingress files, per environment. `ws` = WebSocket
-upgrade, `perm` = permanent.
+upgrade, `perm` = permanent. Each generated rule also has a `step`: every monitor row and every `/api/Health/Ping` row is
+`3c` (they move with the heartbeat checker, `docs/rollout.md` 3c), the rest `3b`. Under a blanket `/api` rule the tool
+adds `/api/Health/Ping` as its own `3c` rule: on the data host to `/api/data/Health/Ping`, on the localization host to
+`/api/localization/Health/Ping`, on the logic host to `/api/logic/Health/Ping` (not listed below).
 
 | Old host | Path prefix | Target | ws | perm |
 |---|---|---|---|---|

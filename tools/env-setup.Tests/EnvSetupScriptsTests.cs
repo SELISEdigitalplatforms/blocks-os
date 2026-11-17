@@ -391,6 +391,41 @@ public class PreflightTests(MongoshFixture mongo)
         result.Output.Should().Contain("MISSING allowlist-twins");
     }
 
+    /// <summary>
+    /// Rollout 3c and rollback step 2 must finish within the shortest grace period of the active heartbeat monitors
+    /// (MonitorConfigurationType 1, InboundPing); the preflight reports it, read-only, without failing.
+    /// </summary>
+    [Fact]
+    public void The_shortest_grace_of_the_active_heartbeat_monitors_is_reported()
+    {
+        var root = MongoshFixture.NewDatabaseName();
+        Seed.EverythingForPreflight(mongo.Client, root, MongoshFixture.NewDatabaseName());
+        mongo.Client.GetDatabase(root).GetCollection<BsonDocument>("MonitorConfigurations").InsertMany(
+        [
+            new BsonDocument { { "_id", "hb-slow" }, { "IsActive", true }, { "MonitorConfigurationType", 1 }, { "IntervalInSeconds", 300 }, { "GracePeriodInSeconds", 120 } },
+            new BsonDocument { { "_id", "hb-fast" }, { "IsActive", true }, { "MonitorConfigurationType", 1 }, { "IntervalInSeconds", 60 }, { "GracePeriodInSeconds", 45 } },
+            new BsonDocument { { "_id", "hb-off" }, { "IsActive", false }, { "MonitorConfigurationType", 1 }, { "IntervalInSeconds", 60 }, { "GracePeriodInSeconds", 5 } },
+            new BsonDocument { { "_id", "outbound" }, { "IsActive", true }, { "MonitorConfigurationType", 0 }, { "IntervalInSeconds", 60 }, { "GracePeriodInSeconds", 1 } },
+        ]);
+
+        var result = Preflight(root);
+
+        result.ExitCode.Should().Be(0, result.Output);
+        result.Output.Should().Contain("INFO heartbeat-grace: 2 active heartbeat monitors; the shortest grace period is 45 s");
+        result.Output.Should().Contain("preflight clean");
+    }
+
+    [Fact]
+    public void Without_heartbeat_monitors_the_preflight_says_so()
+    {
+        var root = MongoshFixture.NewDatabaseName();
+        Seed.EverythingForPreflight(mongo.Client, root, MongoshFixture.NewDatabaseName());
+
+        var result = Preflight(root);
+
+        result.Output.Should().Contain("INFO heartbeat-grace: no active heartbeat monitor");
+    }
+
     [Fact]
     public void A_seeded_root_database_reports_nothing()
     {

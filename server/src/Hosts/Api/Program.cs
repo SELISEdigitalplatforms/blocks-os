@@ -34,8 +34,6 @@ services.AddAreaSwaggerDocuments(builder.Configuration);
 services.AddAreaRouteConvention();
 // Old os-host paths (/api/Key/Gets) go to the area whose endpoint serves them; see UseLegacyOsRouteRewrite below.
 services.AddLegacyOsRouteRewrite();
-// Gateway paths /api/<area>/<rest> the area does not serve go where the old <area> host's ingress sent /api/<rest>.
-services.AddOldHostIngressRules(OldHostIngressTable.Load());
 
 services.AddOsArea(builder.Configuration, areas);
 // localization's AI credentials come from the vault, read once here and passed in (no lazy load at first use).

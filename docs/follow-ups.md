@@ -102,6 +102,15 @@ Open items found in review that are not blocking the merge.
   (`e2e/playwright.replicas.config.ts`) mints its own tokens instead and stubs IAM's session calls. To decide: give
   the feature suites the same minted-token login for local runs, or a dedicated test account in a secret store for CI.
 
+## Monitor uptime report PDF in the real Api image
+
+The Api image's build fails without Liberation Sans and `Asia/Dhaka` (`deploy/Dockerfile.api`), and the replicas
+workflow checks the font in the built image. No test calls `GET /api/monitor/Monitor/ExportUptimeReport` inside the real
+image, so a missing glyph or another PdfSharp runtime dependency would still show only at run time. Follow-up: in the
+two-replica e2e (`e2e/replicas`, real images), seed one monitor through the Api, call `ExportUptimeReport` and expect
+`application/pdf` with a `%PDF` body. Not done in the final review rounds: it needs a seeded monitor and the full
+ten-image run (about 15 minutes, manual workflow).
+
 ## Upstream proposal: genesis `AppSwitcher` with in-app items and a hide list
 
 Proposal only. The change belongs in the `@seliseblocks/genesis-os` repository; nothing is committed there.

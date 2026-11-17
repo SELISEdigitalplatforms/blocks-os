@@ -47,17 +47,6 @@ public static class LegacyOsRouteRewriteExtensions
         return services;
     }
 
-    /// <summary>
-    /// The old hosts' ingress path rules to other services (<see cref="OldHostIngressRules"/>), for gateway paths
-    /// <c>/api/&lt;area&gt;/&lt;rest&gt;</c> the area does not serve. Without them only the os host's rule applies.
-    /// </summary>
-    public static IServiceCollection AddOldHostIngressRules(this IServiceCollection services, IEnumerable<OldHostIngressRule> rules)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        services.Replace(ServiceDescriptor.Singleton(new OldHostIngressRules(rules)));
-        return services;
-    }
-
     /// <summary>Adds <see cref="LegacyOsRouteRewriteMiddleware"/>. Call it first.</summary>
     public static IApplicationBuilder UseLegacyOsRouteRewrite(this IApplicationBuilder app)
     {

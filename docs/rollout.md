@@ -80,8 +80,34 @@ on the command line: that puts the credentials in the shell history and in the p
 - [ ] `preflight.js` prints `preflight clean` (exit 0). **Run it again just before step 3.**
 - [ ] Alias tables generated from today's ingress files and reviewed; devops has the handoff.
 - [ ] The compatibility gate (Task 28, design §11.1) passed in stg: required before prod step 3.
-- [ ] Old logic Api heartbeat checker: the step-3c hotfix is deployed to the old logic repo (logged in
-      `docs/hotfix-log.md`), or the team has decided to keep it until step 7.2.
+- [ ] Old logic Api heartbeat checker: the hotfix below is deployed to the old logic repo (logged in
+      `docs/hotfix-log.md`), or the team has decided to keep the checker until step 7.2.
+
+    **Old logic Api heartbeat checker.** The old logic Api pods run a heartbeat checker too: their package
+    `SeliseBlocks.MonitorDriver.OS` 4.1.0 registers it (`RegisterBlocksObservabilityServices()` in the old logic
+    `Api/Program.cs` calls `Alert.DomainService.ServiceRegistry.AddApplicationServices`, which adds the hosted service
+    `HealthCheckBackgroundWorker`; checked in the 4.1.0 binaries). It loads every active monitor from Mongo, has no setting
+    that turns it off, and never receives a ping (pings go to the monitor host), so it raises false "No ping" incidents
+    today already (design §3.5), and keeps doing so while step 5 keeps those pods running. Deploy this hotfix to the old
+    logic repo **before step 1** and log it in `docs/hotfix-log.md` (logic's monitor read routes do not use the hosted
+    service):
+
+        services.RegisterBlocksObservabilityServices();
+        // Heartbeat checks run only in the monitor service (blocks-os-net-react rollout).
+        var checker = services.FirstOrDefault(d => d.ServiceType == typeof(IHostedService)
+            && d.ImplementationType == typeof(DomainService.Health.Services.HealthCheckBackgroundWorker));
+        if (checker is not null) services.Remove(checker);
+
+    If the team decides not to deploy it, the old logic pods stay a pre-existing source of false "No ping" incidents until
+    step 7.2 stops them (`docs/compatibility.md`, "Known pre-existing behaviour").
+
+- [ ] **Sandbox runner smoke test in dev:** the function runner's Genesis went from 4.5.7 to 4.6.4 (a runtime change for a
+      deployed component). Deploy it to the dev VM (`sandbox/deploy.sh`) and run one function end to end from the dev
+      console (build, run, read its logs) before relying on it.
+- [ ] **Heartbeat ping URLs known:** devops reads the monitor's `AlertServiceUrl` per environment (the host the
+      handed-out ping URLs `{AlertServiceUrl}/{id}` use) and today's os ingress for an `/api/Health` rule, and notes
+      them for 3c. Every ping path form in the 3b table is moved in 3c and back in rollback step 2 whatever the answer;
+      the note says which ones carry traffic.
 - [ ] Rollback steps below read by the people on call.
 
 ## Switch-over
@@ -105,42 +131,65 @@ on the command line: that puts the credentials in the shell history and in the p
      | localization | `GET /api/localization/Module/Gets` (anonymous) |
      | monitor | `GET /api/monitor/Health/Ping/<any id>` (anonymous) |
 
-   - **3b. Only then. (devops)** Retarget the gateway: `api.domain.com/<area>/v4/*` to the os host's `/api/<area>/*`.
-     Add the `/api/*` alias tables to the old data, logic, localization and monitor hosts (Host header kept, WebSocket
-     allowed). A per-host table wins over any "forward `/api/*` unchanged" rule for that host. Alias ingresses keep at
-     least the old host's annotations (body size, timeouts, buffering).
-   - **3c. Monitor checks on one side only. (devops)** Every monitor check must run in exactly one place. Today the old
-     monitor **Api** runs a heartbeat checker, and the old monitor **worker** (`blocks-monitor-worker`) runs the outbound
-     monitor scheduler (`MonitorSchedulerBackgroundWorker`, it pings every outbound monitor), a heartbeat checker
-     (`HealthCheckBackgroundWorker`) and the monitor config-update consumer. The new Monitor.Worker runs the scheduler and
-     the heartbeat checker under one Redis lease. The old checkers learn of pings in-process, the new one only through
-     Redis: if both sides run, every outbound monitor is pinged twice, and each side raises false "No ping" incidents
-     (with alert mails) that the other side's pings resolve and then raise again. So, at the same moment the monitor ping
-     URL moves to the new service (the monitor host's alias and the console redirect):
-     1. scale the **old monitor Api to 0** and the **old monitor worker to 0** (both; the worker is not left for step 4),
-        and check that neither has a pod (`kubectl -n <ns> get pods -l app=<old-monitor-api>` and
-        `-l app=<old-monitor-worker>` print nothing);
-     2. redirect the monitor console host to the new console;
-     3. **start the new Monitor.Worker at once** (it is the first new worker; the others wait for step 4). Between 1 and 3
-        no monitor is checked at all, so do them back to back.
+   - **3b. Only then. (devops)** Retarget the gateway for **os, data, logic and localization**: `api.domain.com/<area>/v4/*`
+     to the os host's `/api/<area>/*`. Add the `/api/*` alias tables to the old data, logic and localization hosts
+     (Host header kept, WebSocket allowed). A per-host table wins over any "forward `/api/*` unchanged" rule for that
+     host. Alias ingresses keep at least the old host's annotations (body size, timeouts, buffering). **Leave monitor
+     out**: `monitor/v4/*` and the monitor host keep pointing at the old monitor until 3c, because the heartbeat pings
+     arrive there. **Hold every other heartbeat ping path on the old side too:** the gateway retarget of `os/v4/*`,
+     `data/v4/*`, `logic/v4/*` and `localization/v4/*` gets the exception `<area>/v4/Health/Ping*` (still to the old
+     host, as today), and the alias tables' `step: 3c` rules (`/api/Health/Ping` on the data, logic and localization
+     hosts) are added pointing at the host's old backend. Otherwise the Api's gateway fallback would already send those
+     pings to monitor's heartbeat store, where no checker runs yet. All ping path forms and when each moves:
 
-     Never leave both sides running. **Old logic Api pods:** they also run a heartbeat checker. Their package
-     `SeliseBlocks.MonitorDriver.OS` 4.1.0 registers it: `RegisterBlocksObservabilityServices()` (old logic
-     `Api/Program.cs`) calls `Alert.DomainService.ServiceRegistry.AddApplicationServices`, which adds the hosted service
-     `HealthCheckBackgroundWorker` (checked in the 4.1.0 binaries). It loads every active monitor from Mongo, has no
-     setting that turns it off, and never receives a ping (pings go to the monitor host), so it raises false "No ping"
-     incidents today already (design §3.5). It keeps doing so while step 5 keeps those pods running. To stop it, deploy
-     this hotfix to the old logic repo **before step 3** and log it in `docs/hotfix-log.md`; logic's monitor read routes
-     do not use the hosted service:
+     | Ping path form | Where it goes until 3c | 3c.1 (forward) | Rollback 2.3 |
+     |---|---|---|---|
+     | gateway `monitor/v4/Health/Ping*` | old monitor host (as today) | os host `/api/monitor/Health/Ping*` | old monitor host |
+     | gateway `os/v4/`, `data/v4/`, `logic/v4/`, `localization/v4/Health/Ping*` | **held** on the old host, as today (an exception to 3b's retarget of that prefix) | os host `/api/<area>/Health/Ping*` (the Api's fallback sends it to monitor; logic serves its own copy, which writes to the same heartbeat store) | the old host again |
+     | `/api/Health/Ping*` on the monitor host | old monitor (as today) | monitor host alias table (step `3c`) | old monitor |
+     | `/api/Health/Ping*` on the data, logic and localization hosts | **held** on the host's old backend: their alias tables list it as a `step: 3c` rule, added in 3b pointing at the old backend (it is longer than `/api`, so the blanket rule cannot take it) | the rule's target from the table | the old backend again |
+     | `/api/Health/Ping*` on the os host (the monitor hands out `{AlertServiceUrl}/{id}`, which may be the os host, `docs/in-cluster-callers.md`) | whatever the os ingress does today (3a adds only `/api/<area>/` prefixes) | a rule `/api/Health/Ping` on the os host to `blocks-os-net-react-api`, same path (the legacy rewrite sends it to monitor) | that rule removed |
 
-         services.RegisterBlocksObservabilityServices();
-         // Heartbeat checks run only in the monitor service (blocks-os-net-react rollout step 3c).
-         var checker = services.FirstOrDefault(d => d.ServiceType == typeof(IHostedService)
-             && d.ImplementationType == typeof(DomainService.Health.Services.HealthCheckBackgroundWorker));
-         if (checker is not null) services.Remove(checker);
+   - **3c. Monitor in one step: pings and checker move together. (devops)** The heartbeat checker must always run on the
+     side that receives the pings, and only there. Today the old monitor **Api** runs a heartbeat checker, and the old
+     monitor **worker** (`blocks-monitor-worker`) runs the outbound monitor scheduler (`MonitorSchedulerBackgroundWorker`,
+     it pings every outbound monitor), a heartbeat checker (`HealthCheckBackgroundWorker`) and the monitor config-update
+     consumer. The new Monitor.Worker runs the scheduler and the heartbeat checker under one Redis lease. The old checkers
+     learn of pings in-process, the new one only through Redis. A checker that runs where the pings do not arrive raises a
+     false "No ping" incident (with alert mails) for every heartbeat monitor, and two running sides also ping every
+     outbound monitor twice.
 
-     If the team does not deploy it, the old logic pods stay a pre-existing source of false "No ping" incidents until
-     step 7.2 stops them (`docs/compatibility.md`, "Known pre-existing behaviour").
+     **The time bound is the shortest grace period G of the active heartbeat monitors**, not interval plus grace. A
+     client pings every interval I; a checker's deadline for a monitor is its last ping (or its own start) plus I plus
+     the monitor's grace. When the pings move away from a running checker, its last ping was at most I ago, so its
+     deadline is at most G away: if it still runs G later, it raises a false "No ping" (with alert mails). Read G just
+     before 3c: `preflight.js` prints it (`INFO heartbeat-grace`), or, read-only, in the root database:
+
+         db.MonitorConfigurations.aggregate([{ $match: { IsActive: true, MonitorConfigurationType: 1 } },
+           { $group: { _id: null, monitors: { $sum: 1 }, shortestGrace: { $min: "$GracePeriodInSeconds" } } }])
+
+     Grace has no lower bound, and a gateway change plus `kubectl scale` takes minutes. Choose the order by G:
+
+     **Route first (no ping is lost), only when 3c.1 to 3c.2 surely takes less than G:**
+     1. move **every** ping path of the table in 3b to the new Api at once: retarget the gateway for monitor
+        (`monitor/v4/*` to the os host's `/api/monitor/*`) and drop the `<area>/v4/Health/Ping*` exceptions (to
+        `/api/<area>/Health/Ping*` on the os host), apply the monitor host's alias table and point the other hosts'
+        `step: 3c` rules at their targets, add the os host's `/api/Health/Ping` rule, and redirect the monitor console
+        host to the new console: pings now land in the new Api (Redis), and the old checkers still run;
+     2. scale the **old monitor Api to 0** and the **old monitor worker to 0** (both), and check that neither has a pod
+        (`kubectl -n <ns> get pods -l app=<old-monitor-api>` and `-l app=<old-monitor-worker>` print nothing);
+     3. **start the new Monitor.Worker** (the first new worker; the others wait for step 4). It reads the pings that
+        arrived since 3c.1 from Redis and counts from its start.
+
+     **Checkers first (no false incident), whenever G is shorter than the switch takes:** do 3c.2 (stop both old monitor
+     deployments, check no pod), then 3c.1 (move the routes), then 3c.3 (start Monitor.Worker). No checker runs while
+     the pings move, and the new checker counts from its start, so no "No ping" is raised. The cost: heartbeat pings
+     sent between 3c.2 and 3c.1 fail (the old monitor has no pod), so announce to the monitor users that pings may fail
+     for those minutes; the clients' next pings succeed.
+
+     Either way, at no time do two checkers or two schedulers run. If devops cannot retarget monitor separately from the
+     other areas, do 3b and 3c in one change window with the checkers-first order (3c.2 right before the 3b change, which
+     then includes 3c.1, and 3c.3 right after).
    Between 3b and step 4 the new Api publishes and the old workers consume. The message names and bodies are unchanged
    (`Workers.Tests/ReverseMessageCompatTests` checks that every member of each cut-off message type is still sent, with
    the same JSON kind), but keep this window short: go on to step 4 the same day.
@@ -186,19 +235,32 @@ no path is ever left without an owner. Do these in order.
    - Start the old workers except the old monitor worker (step 2), the old scheduler last (after checking nothing else consumes its queue).
    - **Start MailBoxSyncService (old).** The SES alias on the mailbox host stays until step 4.
    - Start the old os Api pod; restart the old data, logic and localization Api pods.
-2. **Monitor, in this order:** stop the new Monitor.Worker and check it has no pod, **then** scale the old monitor Api and
-   the old monitor worker back up (both were stopped in step 3c; one scheduler and one set of heartbeat checkers only, as
-   before switch-over). Do not remove the monitor console redirect yet. The old logic Api pods keep the 3c hotfix, if it
-   was deployed: the old monitor services check heartbeats, as they did before.
+2. **Monitor in one step: pings and checker move back together.** Do these back to back, in this order:
+   1. stop the new Monitor.Worker and check it has no pod (no checker runs now; pings still land in the new Api);
+   2. scale the old monitor Api and the old monitor worker back up (both were stopped in 3c) and check them by their own
+      pod or service address (`/ping`, `GET /api/Health/Ping/<any id>`); they load the monitors and start their checkers;
+   3. **(devops)** move **every** ping path back (the table in 3b, last column): `monitor/v4/*` back to the old monitor,
+      the `<area>/v4/Health/Ping*` exceptions back to the old hosts, the monitor host's alias table removed, the other
+      hosts' `step: 3c` rules pointed at their old backends again, the os host's `/api/Health/Ping` rule removed, and
+      the monitor console redirect removed: pings land in the old monitor again.
+
+   The bound is the shortest grace G again (read it as in 3c): the old checkers start at 2.2 and count from then, but
+   pings reach them only after 2.3 (the next one at most an interval later), so 2.2 to 2.3 must take less than G. If it
+   cannot, use the checkers-first order: 2.1, then 2.3 (route back; pings to the old monitor fail until it runs), then
+   2.2 (start the old monitor Api and worker, which count from their start and get the pings), and check them by their
+   pod address right after; announce the minutes of failing pings. If something fails at 2.2, start the new
+   Monitor.Worker again and stop (in the checkers-first order, move the routes forward again first). Monitor is done
+   here and is left out of steps 3 and 4. The old logic Api pods keep the hotfix, if it was deployed: the old monitor
+   services check heartbeats, as they did before.
 3. **Verify the old services answer** before any switch: call one real route on each old service **by its own pod or
-   service address** (not through the ingress that still points at the new one): the old os Api, and the old data, logic,
-   localization and monitor Apis (for example `/ping`, plus `GET /api/Version` on os), and confirm MailBoxSyncService is
-   running. Stop here if any does not answer.
-4. **Switch back. (devops)** Point the public gateway back to the five old hosts first and **verify** one gateway route per
-   area. Only after that, point the os host ingress back to the old os service and remove the step-3a per-area prefix
+   service address** (not through the ingress that still points at the new one): the old os Api, and the old data, logic
+   and localization Apis (for example `/ping`, plus `GET /api/Version` on os; monitor was checked in step 2), and
+   confirm MailBoxSyncService is running. Stop here if any does not answer.
+4. **Switch back. (devops)** Point the public gateway for os, data, logic and localization back to their old hosts first
+   (monitor is back since step 2) and **verify** one gateway route per area. Only after that, point the os host ingress back to the old os service and remove the step-3a per-area prefix
    rules (otherwise the gateway still sends `<area>/v4/*` to the os host, which no longer serves `/api/<area>/*`), and
-   **verify** that the os host answers from the old os (`GET /api/Version`). Then remove the alias tables from the old
-   hosts and remove the monitor console redirect. **Remove the SES alias last** (after MailBoxSyncService is running, step 1), and send a test
+   **verify** that the os host answers from the old os (`GET /api/Version`). Then remove the alias tables from the old data,
+   logic and localization hosts. **Remove the SES alias last** (after MailBoxSyncService is running, step 1), and send a test
    SES event to confirm it still arrives.
 5. **Secrets:** any secret changed only in `blocks-secret-os-net-react` since switch-over (the list kept above) is copied
    back into the old document(s) by hand; the old documents were never written to by the new service.

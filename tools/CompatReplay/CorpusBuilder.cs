@@ -17,10 +17,10 @@ public static class CorpusBuilder
             .SelectMany(f => JsonSerializer.Deserialize<List<SnapshotEntry>>(File.ReadAllText(f), Corpus.Options) ?? [])
             .ToList();
 
-    /// <param name="oldHostRules">The old hosts' ingress rules (<see cref="OldHostRules"/>). When given, every route an old
-    /// host's ingress sent to another service also gets an <c>entry:gateway</c> row through that host's gateway prefix,
-    /// tagged <c>gateway-via:&lt;host&gt;</c> (see <see cref="CrossServiceHosts"/>).</param>
-    public static BuildResult Build(IReadOnlyList<SnapshotEntry> snapshot, CorpusFixtures? fixtures, IReadOnlyList<UsageEntry>? usage, ReadAllowlist? readAllowlist = null, IReadOnlySet<string>? unresolvedGets = null, bool denyUnreviewedGets = false, IReadOnlyList<OldHostRule>? oldHostRules = null)
+    /// <param name="gatewayCrossServiceRows">Also give every api route an <c>entry:gateway</c> row through each other area's
+    /// gateway prefix that the Api's gateway fallback sends to it, tagged <c>gateway-via:&lt;host&gt;</c>
+    /// (see <see cref="CrossServiceHosts"/>).</param>
+    public static BuildResult Build(IReadOnlyList<SnapshotEntry> snapshot, CorpusFixtures? fixtures, IReadOnlyList<UsageEntry>? usage, ReadAllowlist? readAllowlist = null, IReadOnlySet<string>? unresolvedGets = null, bool denyUnreviewedGets = false, bool gatewayCrossServiceRows = false)
     {
         fixtures ??= CorpusFixtures.None;
         readAllowlist ??= ReadAllowlist.Default;
@@ -88,10 +88,12 @@ public static class CorpusBuilder
                 var gatewayUrl = $"/{entry.Area}/v4/{filled}";
                 requests.Add(new ReplayRequest(entry.Area, entry.Method, gatewayUrl, gatewayUrl, headers, body, mutates, entryTags));
 
-                foreach (var host in oldHostRules is null ? [] : CrossServiceHosts(snapshot, entry, "api/" + filled, oldHostRules))
+                foreach (var host in gatewayCrossServiceRows ? CrossServiceHosts(snapshot, entry, "api/" + filled) : [])
                 {
+                    // Old side: the owner's own gateway path, which is what the old gateway served for this request;
+                    // new side: the same route through the other area's prefix, which the Api's fallback sends to the owner.
                     var viaUrl = $"/{host}/v4/{filled}";
-                    requests.Add(new ReplayRequest(entry.Area, entry.Method, viaUrl, viaUrl, headers, body, mutates,
+                    requests.Add(new ReplayRequest(entry.Area, entry.Method, gatewayUrl, viaUrl, headers, body, mutates,
                         [.. entryTags, "gateway-via:" + host]));
                 }
 
@@ -143,13 +145,12 @@ public static class CorpusBuilder
     }
 
     /// <summary>
-    /// The old hosts whose ingress sent this entry's <paramref name="route"/> to the entry's area: the gateway retarget
-    /// sends <c>&lt;host&gt;/v4/&lt;route&gt;</c> to <c>/api/&lt;host&gt;/&lt;route&gt;</c>, and the Api routes it on as that
-    /// ingress did (<c>LegacyOsRouteResolver</c>). A host that serves the route itself (any method) keeps it. The os
-    /// host: every route the legacy os-host rule sends to this area. Another host: a route under one of its old ingress
-    /// rules whose owner is this area (os when os serves it, else the one other area).
+    /// The other areas whose gateway path reaches this entry: the gateway retarget sends <c>&lt;host&gt;/v4/&lt;route&gt;</c>
+    /// to <c>/api/&lt;host&gt;/&lt;route&gt;</c>, and the Api's fallback (<c>LegacyOsRouteResolver</c>, the old hosts'
+    /// default rule) sends a path the host does not serve (any method) to os when os serves it, else to the one other area
+    /// (logic yields to one other). A route whose first segment names an area is left to the area-named rows.
     /// </summary>
-    private static IEnumerable<string> CrossServiceHosts(IReadOnlyList<SnapshotEntry> snapshot, SnapshotEntry entry, string route, IReadOnlyList<OldHostRule> rules)
+    private static IEnumerable<string> CrossServiceHosts(IReadOnlyList<SnapshotEntry> snapshot, SnapshotEntry entry, string route)
     {
         var first = route.Split('/', StringSplitOptions.RemoveEmptyEntries).Skip(1).FirstOrDefault();
         if (first is null || RouteTemplates.Areas.Contains(first, StringComparer.OrdinalIgnoreCase))
@@ -166,22 +167,12 @@ public static class CorpusBuilder
                 continue; // area routes win
             }
 
-            if (host == "os")
-            {
-                if (ServedByLegacyOsPath(snapshot, entry, route))
-                {
-                    yield return host;
-                }
-
-                continue;
-            }
-
             var forMethod = matching.Where(e => e.Method == entry.Method && e.Area != host).Select(e => e.Area).Distinct().ToList();
             var owner = forMethod.Contains("os") ? "os"
                 : forMethod.Count == 1 ? forMethod[0]
                 : forMethod.Count == 2 && forMethod.Contains("logic") ? forMethod.Single(a => a != "logic")
                 : null;
-            if (owner == entry.Area && OldHostRules.Covers(rules, host, route))
+            if (owner == entry.Area)
             {
                 yield return host;
             }

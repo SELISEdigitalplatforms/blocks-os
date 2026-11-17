@@ -29,33 +29,67 @@ public sealed class EphemeralMongoServerTests
     }
 
     [Fact]
-    public void A_folder_left_by_a_test_process_that_is_gone_is_removed_at_the_next_start()
+    public void A_running_server_holds_the_lock_of_its_folder()
     {
-        // A test host is often killed without running ProcessExit, so the shared server's folder stays behind.
-        var root = Path.Combine(Path.GetTempPath(), "ephemeral-mongo", "data");
-        var stale = Path.Combine(root, "blocks-stale-" + Guid.NewGuid().ToString("N"));
-        var live = Path.Combine(root, "blocks-live-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(stale);
-        Directory.CreateDirectory(live);
-        File.WriteAllText(Path.Combine(stale, EphemeralMongoServer.OwnerFile), DeadProcessId().ToString(CultureInfo.InvariantCulture));
-        File.WriteAllText(Path.Combine(live, EphemeralMongoServer.OwnerFile), Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+        using var server = EphemeralMongoServer.Start();
+        File.Exists(Path.Combine(server.DataDirectory, "owner.lock")).Should().BeTrue();
+
+        var open = () => new FileStream(Path.Combine(server.DataDirectory, "owner.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        open.Should().Throw<IOException>("the owning test process holds the lock for the server's lifetime");
+    }
+
+    [Fact]
+    public void A_folder_whose_lock_is_held_is_never_removed_whatever_its_pid_says()
+    {
+        // Another PID namespace (a container sharing TMPDIR): its pid means nothing here, but its lock is still held.
+        var held = NewFolder("blocks-held-");
+        File.WriteAllText(Path.Combine(held, "owner.pid"), DeadProcessId().ToString(CultureInfo.InvariantCulture));
+        try
+        {
+            using (new FileStream(Path.Combine(held, "owner.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            {
+                using (EphemeralMongoServer.Start())
+                {
+                }
+
+                Directory.Exists(held).Should().BeTrue("its owner still holds the lock");
+            }
+        }
+        finally
+        {
+            Directory.Delete(held, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_folder_whose_lock_is_free_is_removed_at_the_next_start()
+    {
+        // A test host is often killed without running ProcessExit; the kernel then releases its lock.
+        var released = NewFolder("blocks-released-");
+        File.WriteAllText(Path.Combine(released, "owner.lock"), string.Empty);
         try
         {
             using (EphemeralMongoServer.Start())
             {
             }
 
-            Directory.Exists(stale).Should().BeFalse("its owner process has exited");
-            Directory.Exists(live).Should().BeTrue("a running test process (another project's) still owns it");
+            Directory.Exists(released).Should().BeFalse("nobody holds its lock");
         }
         finally
         {
-            Directory.Delete(live, recursive: true);
-            if (Directory.Exists(stale))
+            if (Directory.Exists(released))
             {
-                Directory.Delete(stale, recursive: true);
+                Directory.Delete(released, recursive: true);
             }
         }
+    }
+
+    private static string NewFolder(string prefix)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "ephemeral-mongo", "data", prefix + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        return folder;
     }
 
     [Fact]

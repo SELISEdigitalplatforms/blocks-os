@@ -24,13 +24,13 @@ namespace Blocks.Hosting.Routing;
 /// <para>
 /// Gateway paths. The public gateway sends <c>&lt;area&gt;/v4/&lt;rest&gt;</c> to <c>/api/&lt;area&gt;/&lt;rest&gt;</c>.
 /// When it reached the old service through its host's ingress, that ingress sent some <c>/api/&lt;rest&gt;</c> to another
-/// service. So an area path the area does not serve for any method (area routes always win) goes where the old
-/// <c>&lt;area&gt;</c> host's ingress sent it: on the os host every <c>/api/&lt;rest&gt;</c> by the legacy os-host rule
-/// above (it stands for the os ingress's path rules to other services), on the other hosts only a <c>&lt;rest&gt;</c>
-/// under one of that host's old ingress rules (<see cref="OldHostIngressRules"/>), to os when os serves it, else to the
-/// one other area that does (<see cref="LogicYields"/> settles logic and one other). <c>&lt;rest&gt;</c> must not start
-/// with an area name. The path then loses the old host's area segment: <c>/api/data/Log/GetLogs</c> becomes
-/// <c>/api/os/Log/GetLogs</c>. Nothing changes when no area serves it.
+/// service (os host <c>/api/Key/*</c> to localization; the old data console's own-host os calls). The Api applies the old
+/// hosts' default rule, the alias tool's rule for a path with no named backend, whichever host it was: an area path the
+/// area serves for no method (area routes always win) goes to os when os serves <c>/api/&lt;rest&gt;</c> for the method,
+/// else to the one other area that does (<see cref="LogicYields"/> settles logic and one other); a <c>&lt;rest&gt;</c>
+/// that names an area resolves as the legacy os-host path would (monitor's old controller). The path loses the old
+/// host's area segment: <c>/api/data/Log/GetLogs</c> becomes <c>/api/os/Log/GetLogs</c>. Nothing changes when no area,
+/// or more than one, serves it (404 as before).
 /// </para>
 /// Matching runs against the app's <see cref="EndpointDataSource"/> with routing's own pieces: each
 /// <see cref="RouteEndpoint"/>'s <see cref="RoutePattern"/> through a <see cref="TemplateMatcher"/> (literals
@@ -39,11 +39,8 @@ namespace Blocks.Hosting.Routing;
 /// whose template starts with the literals <c>api/&lt;area&gt;/</c> count. The table is built on first use and rebuilt
 /// after the data source's change token fires (for example when MVC's actions change).
 /// </summary>
-public sealed class LegacyOsRouteResolver(
-    EndpointDataSource endpoints, ParameterPolicyFactory policies, OldHostIngressRules? oldHostRules = null)
+public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, ParameterPolicyFactory policies)
 {
-    private readonly OldHostIngressRules _oldHostRules = oldHostRules ?? OldHostIngressRules.None;
-
     private static readonly PathString _api = new("/api");
     private static readonly string[] _otherAreas = [Areas.Data, Areas.Logic, Areas.Localization, Areas.Monitor];
     private static readonly string[] _allAreas = [Areas.Os, .. _otherAreas];
@@ -60,7 +57,10 @@ public sealed class LegacyOsRouteResolver(
 
     /// <summary>
     /// <see cref="ResolveArea"/>, with the path to put after <c>/api/&lt;area&gt;</c>: the path after <c>/api</c> for a
-    /// legacy path, the path after <c>/api/&lt;old host area&gt;</c> for a gateway path.
+    /// legacy path, the path after <c>/api/&lt;old host area&gt;</c> for a gateway path. Not named <c>Resolve</c>: the
+    /// compatibility tool's GET write scan follows a call it cannot type to every method of that name in server/src, and a
+    /// <c>Resolve</c> here became a false edge from localization's <c>Glossary/Get</c> into routing code
+    /// (tools/CompatReplay/GetWriteScanner.cs, <c>NotFollowed</c>).
     /// </summary>
     private string? ResolveWithTail(string method, PathString path, HttpContext? httpContext, out PathString tail)
     {
@@ -110,17 +110,16 @@ public sealed class LegacyOsRouteResolver(
         var host = Areas.Normalize(first);
         var hostRest = new PathString(rest.Value![(first.Length + 1)..]);
         if (!TrySplitAll(_api.Add(hostRest), out var second, out _)
-            || table.MatchesAnyMethod(host, second, hostRest, httpContext)
-            || (host != Areas.Os && !_oldHostRules.Covers(host, hostRest)))
+            || table.MatchesAnyMethod(host, second, hostRest, httpContext))
         {
             return null;
         }
 
         if (Areas.All.Contains(second))
         {
-            // An old os-host path that names an area (monitor's /api/Monitor/GetMonitorList) resolves as on the os host;
-            // on another host, or when the area serves it (/api/os/data/gateway), it stays put.
-            var named = host == Areas.Os ? AreaNamedLegacyArea(table, method, _api.Add(hostRest), httpContext) : null;
+            // An old path that names an area (monitor's /api/Monitor/GetMonitorList) resolves as the legacy os-host path;
+            // when the named area serves it (/api/os/data/gateway) it stays put.
+            var named = AreaNamedLegacyArea(table, method, _api.Add(hostRest), httpContext);
             tail = named is null || named == host ? PathString.Empty : hostRest;
             return named == host ? null : named;
         }

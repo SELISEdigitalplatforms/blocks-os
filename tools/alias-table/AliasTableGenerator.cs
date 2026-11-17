@@ -35,6 +35,9 @@ public static class AliasTableGenerator
         ("*", ["ping"]),
     ];
 
+    /// <summary>The heartbeat ping path (monitor's, and logic's copy): it moves in rollout 3c with the checker, on every host.</summary>
+    private static readonly string[] _heartbeatPing = ["api", "Health", "Ping"];
+
     /// <summary>Old paths outside <c>/api</c> that are not snapshot templates themselves: SignalR's hub path in the data console.</summary>
     private static readonly (string[] From, string[] To)[] _legacyPaths =
     [
@@ -67,7 +70,9 @@ public static class AliasTableGenerator
                 continue; // "/" on a console host is the console, not an API alias
             }
 
-            rules.Add(RuleFor(host.Host, own, path with { Path = prefix }, all));
+            rules.Add(StartsWith(Segments(prefix), _heartbeatPing) && own is not ("monitor" or "logic")
+                ? HeartbeatRule(host.Host, own, prefix)
+                : RuleFor(host.Host, own, path with { Path = prefix }, all));
         }
 
         if (host.Mailbox && !rules.Any(r => r.Target == "/logic/SesEvents/Receive"))
@@ -90,6 +95,18 @@ public static class AliasTableGenerator
             }
         }
 
+        // The heartbeat ping path moves in 3c with the checker: under a blanket /api rule it gets its own rule, which is
+        // longer, so in 3b it keeps the host's old backend and the blanket rule cannot take it.
+        var heartbeatPath = "/" + string.Join('/', _heartbeatPing);
+        if (own != "monitor"
+            && rules.Any(r => Segments(r.PathPrefix).Count == 1 && Segments(r.PathPrefix)[0].Equals("api", StringComparison.OrdinalIgnoreCase))
+            && seen.Add(heartbeatPath))
+        {
+            rules.Add(own == "logic"
+                ? RuleFor(host.Host, own, new IngressPath(heartbeatPath), all)
+                : HeartbeatRule(host.Host, own, heartbeatPath));
+        }
+
         // The console's SignalR client connects to /api/NotificationHub (capital N); nginx matches case-sensitively, so
         // the logic console host gets both spellings with WebSocket whether or not the ingress listed them.
         if (own == "logic" && !host.Mailbox)
@@ -103,8 +120,17 @@ public static class AliasTableGenerator
             }
         }
 
-        return rules;
+        // The step: everything on the monitor host, and the heartbeat ping paths elsewhere, move with the checker (3c).
+        return [.. rules.Select(r => own == "monitor" || StartsWith(Segments(r.PathPrefix), _heartbeatPing) ? r with { Step = "3c" } : r)];
     }
+
+    /// <summary>
+    /// <c>/api/Health/Ping...</c> on a host whose area does not serve it (data, localization): the host's own area prefix,
+    /// as the blanket <c>/api</c> rule would give, which the Api's gateway fallback sends to monitor. No snapshot owner
+    /// check: logic and monitor both serve it, and the fallback settles that (logic yields).
+    /// </summary>
+    private static AliasRule HeartbeatRule(string host, string own, string prefix)
+        => new(host, prefix, "/api/" + own + prefix["/api".Length..], WebSocket: false);
 
     /// <summary>
     /// The host's path rules, with "/" on a mailbox host replaced by the routes of logic's MailBoxSyncService (from the

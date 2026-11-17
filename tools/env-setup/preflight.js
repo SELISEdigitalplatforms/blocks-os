@@ -14,6 +14,10 @@
 //                                    AllowedApis has the twin for each owning area (compared without '/' and case, as Genesis)
 //   localization-permissions         every enabled tenant has the 30 seed rows; a tenant on another cluster, or with no
 //                                    connection string, is missing unless listed in SKIP_TENANTS
+// Reported, not checked (INFO line):
+//   heartbeat-grace                  the number of active heartbeat monitors (MonitorConfigurations, IsActive true,
+//                                    MonitorConfigurationType 1 = InboundPing) and their shortest GracePeriodInSeconds:
+//                                    rollout 3c and rollback step 2 must finish within it (docs/rollout.md)
 // Not checked here: that the secret document equals a fresh merge (`SecretsMerge check`), the OIDC redirect URI, the
 // in-cluster callers, UserRateLimitPerSecond, LMT registration: see docs/rollout.md.
 'use strict';
@@ -77,6 +81,17 @@ try {
     if (unresolved.length > 0) {
       report('allowlist-twins', 'no snapshot endpoint has: ' + listed(unresolved.map((u) => u.path)) + ' (decide by hand)');
     }
+  }
+
+  const heartbeats = db.getCollection('MonitorConfigurations').aggregate([
+    { $match: { IsActive: true, MonitorConfigurationType: { $in: [1, 'InboundPing'] } } },
+    { $group: { _id: null, count: { $sum: 1 }, shortestGrace: { $min: '$GracePeriodInSeconds' } } },
+  ]).toArray();
+  if (heartbeats.length === 0) {
+    print('INFO heartbeat-grace: no active heartbeat monitor; the monitor switch (rollout 3c, rollback step 2) has no time bound');
+  } else {
+    print('INFO heartbeat-grace: ' + heartbeats[0].count + ' active heartbeat monitors; the shortest grace period is '
+      + heartbeats[0].shortestGrace + ' s: finish rollout 3c (and rollback step 2) within it, or use the checkers-first order');
   }
 
   const seed = lib.loadPermissionRows();

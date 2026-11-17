@@ -1,4 +1,3 @@
-using EphemeralMongo;
 using FluentAssertions;
 using Hangfire.Mongo;
 using MongoDB.Bson;
@@ -44,7 +43,7 @@ public sealed class SchedulerStorageTests
     [Fact]
     public void A_single_node_replica_set_is_watched()
     {
-        using var runner = MongoRunner.Run(new MongoRunnerOptions { UseSingleNodeReplicaSet = true });
+        using var runner = EphemeralMongoServer.Start(singleNodeReplicaSet: true);
         var client = new MongoClient(runner.ConnectionString);
 
         SchedulerHangfireStorage.DetectQueuedJobsStrategy(client).Should().Be(CheckQueuedJobsStrategy.Watch);
