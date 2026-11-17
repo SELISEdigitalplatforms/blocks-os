@@ -1,0 +1,36 @@
+import { IEmailConfig, IEmailTemplate } from "@/modules/logic/workflow/models/email";
+import { api } from "@/lib/http-client";
+import {
+  EMAIL_TEMPLATE_ENDPOINTS,
+  MAIL_CONFIG_ENDPOINTS,
+} from "@/modules/logic/workflow/constants/email.endpoint.constant";
+
+class EmailService {
+  private readonly LogicHttpClient = api.logic;
+  fetchEmailConfigs = async (
+    pageNumber: number,
+    pageSize: number,
+  ): Promise<IEmailConfig[]> => {
+    const res = await this.LogicHttpClient.get<IEmailConfig[] | null>(
+      `${MAIL_CONFIG_ENDPOINTS.GET_CONFIGS}?pageNumber=${pageNumber + 1}&pageSize=${pageSize}`
+    );
+    return Array.isArray(res) ? res : [];
+  };
+
+  fetchEmailTemplates = (
+    pageNumber: number,
+    pageSize: number,
+    searchKey: string,
+    sortProperty: string = "Name",
+    isDescending: boolean = false,
+    language: string,
+    mailConfigurationId: string,
+  ): Promise<{ templates: IEmailTemplate[]; totalCount: number }> => {
+    const url = `${EMAIL_TEMPLATE_ENDPOINTS.GET_TEMPLATES}?pageNumber=${pageNumber}&pageSize=${pageSize}&searchKey=${searchKey}&sortProperty=${sortProperty}&isDescending=${isDescending}&language=${language}&mailConfigurationId=${mailConfigurationId}`;
+    return this.LogicHttpClient.get(url);
+  };
+}
+
+export const emailService = new EmailService();
+// DEADCODE 2026-07-29: default export has no importers (consumers use the emailService instance); commented pending review
+// export default EmailService;

@@ -9,3 +9,6 @@ e2e/
 **/TestResults
 **/Secret.json
 **/*.user
+
+# The function runner. It deploys to its own VM via sandbox/deploy.sh and is never built into an image.
+sandbox

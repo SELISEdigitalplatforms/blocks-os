@@ -1,5 +1,6 @@
 import { navText } from "@/constants/nav-text";
 import { localizationMenuGroup } from "@/modules/localization/nav";
+import { logicMenuGroup } from "@/modules/logic/nav";
 import { monitorMenuGroup } from "@/modules/monitor/nav";
 import { Menu } from "@/models/menu-models";
 import {
@@ -586,4 +587,6 @@ export const navigationMenus: Menu[] = [
   },
   { type: "separator", id: "separator-localization" },
   localizationMenuGroup,
+  { type: "separator", id: "separator-logic" },
+  logicMenuGroup,
 ];

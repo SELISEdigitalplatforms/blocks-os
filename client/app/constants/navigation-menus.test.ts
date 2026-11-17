@@ -1,3 +1,4 @@
+import { logicMenuGroup } from "@/modules/logic/nav";
 import { localizationMenuGroup } from "@/modules/localization/nav";
 import { monitorMenuGroup } from "@/modules/monitor/nav";
 import { navigationMenus } from "./navigation-menus";
@@ -106,5 +107,13 @@ describe("navigationMenus Localization section", () => {
     const index = navigationMenus.indexOf(localizationMenuGroup);
     expect(index).toBeGreaterThan(0);
     expect(navigationMenus[index - 1]).toEqual({ type: "separator", id: "separator-localization" });
+  });
+});
+
+describe("navigationMenus Logic section", () => {
+  it("shows the logic module's own group behind its separator", () => {
+    const index = navigationMenus.indexOf(logicMenuGroup);
+    expect(index).toBeGreaterThan(0);
+    expect(navigationMenus[index - 1]).toEqual({ type: "separator", id: "separator-logic" });
   });
 });

@@ -295,3 +295,63 @@ The stage B row "MailBoxSyncService | 87" splits into 78 moved + 9 left = 87. No
   - `InboundMailIndexTests` (11)
   - `MailBoxSyncHostTests` (7)
   - the `HostSecretTests` row `MailBoxSync.Worker` (1)
+
+## Logic console (Task 24, Vitest, `client/app/modules/logic`)
+
+`import/blocks-logic/client` has 242 test files (about 2140 `it`/`test` call sites, counted statically). The module carries the
+import closure of the 13 routed pages (workflow x2, schedule x4, functions x2, proxy x4, open-in-os, which is now only a redirect): 563 of its 641 source
+files. 215 old test files moved next to their code unchanged but for imports, the HTTP mocks (`api.logic` and the others instead
+of `serviceInstances`) and the paths they assert; `hooks/hooks-extra.test.tsx` and `workflow/final-batch.test.tsx` carry the parts
+of three grab-bag files (`hooks/hooks-extra`, `misc`, `final-batch`) that test carried code. Four new test files:
+`services/logic-urls.test.ts` (unmocked URL test, one case per service group), `routes.test.tsx` (routed test on the real router
+and the no-collision check), `nav.test.ts`, `lib/url.test.ts`; `router.test.tsx` and `constants/navigation-menus.test.ts` gained
+the mount and sidebar cases.
+
+Not carried, 26 old test files (215 call sites), each with its reason:
+
+| Old test file | Cases | Reason |
+|---|---|---|
+| `components/components-filter-menus`, `components-filter2`, `components-misc2`, `components-simple` | 45 | test shared components no routed page imports (captcha, stepper, password input, masked text, color swatch, menus, faceted filter, date-range filter, loader spinner): dead code, not carried |
+| `components/copyable-snippet`, `logo`, `mode-toggle`, `variable-insert-menu` | 11 | dead code (no importer outside tests) |
+| `components/file-uploader`, `infinite-scroller`, `stepper/stepper-provider` | 22 | dead code (only imported by each other) |
+| `components/chip-input/chips-input`, `copy-to-clipboard-button/copy-to-clipboard-button` | 9 | the module uses os's copy of the component, which has its own test |
+| `hooks/use-toast` | 12 | the module uses os's `hooks/use-toast`, which has its own test |
+| `lib/error` (9), `lib/utils` (28) | 37 | the module uses os's `lib/error` and `lib/utils` (same code lineage, same exports bar `isParseableUrl`, which moved to `modules/logic/lib/url.ts` with its own test); os's tests cover them |
+| `lib/logic-base-url` | 2 | tests the old console's own base-URL helper and `serviceInstances`, both replaced by `api.logic` and the other area clients (pinned by `services/logic-urls.test.ts`) |
+| `lib/public-scripts` | 6 | tests the old console's `public/csp-nonce.js` and `public/runtime-config.js`, which are not carried (the merged console has its own, with their own tests) |
+| `i18n/i18n-remote-language` | 4 | tests the old console's `constants/navigation-menus` (`useNavigationMenus`), replaced by `modules/logic/nav.ts` (`nav.test.ts`) |
+| `modules/proxy/components/proxy-count-badge` (1), `proxy-response-card` (13) | 14 | dead code: no routed page imports them (the response-field tree and skeleton editor behind the card are dead too) |
+| `modules/workflow/utils/expression-parser` (24), `generate-graphql-preview` (7), `generate-graphql-preview.body` (7) | 38 | dead code: nothing imports these utilities |
+| `final-batch` (7), `misc` (8) | 15 | whole old files; their cases for carried code (`useDebounce`, `formatCellValue`, `ExpressionHighlighter`, `useRoutePathSegments`) moved into `workflow/final-batch.test.tsx` and `hooks/hooks-extra.test.tsx`, the rest tests dead code (`getApiPath`/`getApiUrl`, `AddNodeMenu`, `useCursorTracker`, `useCountDown`, the language-view store) or os's own (`ModuleName`, `QueryProvider`); the old `hooks/hooks-extra` kept its `useCopyToClipboard` cases and dropped `useFilteredMenus` and `useActiveFiltersCount` (dead) |
+
+Not-carried source (dead code, 77 files): the unrouted shared components and hooks above, `modules/*/index.ts` barrels no one
+imports, the proxy response card family, `add-node-menu`, `use-cursor-tracker`, `use-language-view-store`, `expression-parser`,
+`generate-graphql-preview`, the old shell (`main.tsx`, `router.tsx`, `lib/get-api-path.ts`, `hooks/use-theme.ts`), the old stub of
+`@seliseblocks/genesis-os` (`test-utils/stubs`: the tests run on the real package, like the other modules') and `test-setup.ts`.
+
+Shared components the module keeps its own copy of, because the behaviour differs from os's and the old tests pin it:
+`components/ui-kits/pagination` (hides itself on one page and steps back when the open page is past the end; with its test),
+`components/filter-toolbar/search-input` (`aria-label`, cancels a pending debounce on clear; with its test) and
+`components/ui-kits/alert`. Every other shared component is os's.
+
+Changed assertions in carried tests (the code changed, not the intent):
+- the URL a service asks for loses its `/api` (the area client's base is `/api/<area>`): `proxy.service.test` (`/Proxies...`),
+  `notification-config.service.test` (`/Notification/Gets...`), `iam.service.test` and `services.test` (no `absoluteUrl`);
+- `monaco-loader.test`: the AMD `loader.config({ paths })` case became "does not configure the loader", plus two cases for
+  `typescriptApi` (the bundled monaco-editor 0.52 has `monaco.languages.typescript`, 0.55 on `monaco.typescript`);
+- five navigation tests take genesis' `useScopedPath` as the identity (outside an `/app/:itemId` route it prefixes `/app/` and an
+  empty id); the old stub did the same;
+- a workflow, schedule or function without a name no longer passes `null` as its breadcrumb title (os's breadcrumb reads `null`
+  as "hide this crumb", the old one as "show the path label"); the page leaves the entry out.
+
+### Logic e2e (`e2e/logic`) and sandbox
+
+`e2e/logic`: the old suite (12 spec files, their `support/` helpers and `po/` page objects) moved as it was; lint and type-check only,
+no live run. `features.mjs` and `support/features.ts` were stale and are rewritten. `tests/04-functions/monaco-loader.spec.ts`
+(the steps that hold and block the AMD loader at `/monaco/vs`) became `monaco-editors.spec.ts`: the editor, completion and theme
+steps stay, and a new step fails on any request to `/monaco/vs` or a CDN. Not carried: `playwright.config.ts`, `global-setup.ts`,
+`run-e2e.mjs`, `package.json` and lock, `tsconfig.json`, `.eslintrc.cjs`.
+
+`sandbox/`: `import/blocks-logic/sandbox/**` copied as it is (201 files), except one line of `src/Directory.Build.props` (IDE1006, below). No test
+is excluded; its .NET tests were not run in this task (machine-load limit), only `dotnet build sandbox/src/Blocks.FunctionRunner.slnx`
+(0 errors).

@@ -54,6 +54,7 @@
     "@tanstack/react-virtual": "3.14.13",
     "@testing-library/dom": "^10.4.1",
     "@types/react-syntax-highlighter": "^15.5.13",
+    "@xyflow/react": "^12.10.2",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
     "cmdk": "1.0.4",

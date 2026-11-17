@@ -333,3 +333,44 @@ this worker. Replicas: 0 until switch-over, any number afterwards.
     another refusal) keep the old race risk: a true race there can store a mail twice.
   - Keep the overlap at zero. If overlap happens, list the Warning tenants (those without the index) and check them
     for duplicates.
+
+## Logic console and sandbox (Task 24)
+
+The logic pages live in the one console now, at the old logic console's paths under the environment route:
+`/app/:itemId/workflow`, `/schedule`, `/functions`, `/proxy` (a side-nav group "Logic"; the old `/open-in-os/actions` URL redirects to os's Actions page). No path
+collides with os, data, localization or monitor (a test pins it), so no area segment is added.
+
+### Calls the console makes
+
+| Call | Goes to |
+|---|---|
+| workflow, schedule, functions, proxy, actions, mail, language, secret lists | `/api/logic/<old path after /api>` (area client `api.logic`) |
+| notification configurations of the workflow node | `/api/os/Notification/Gets` |
+| schema list of the data nodes | `/api/data/schemas` |
+| organizations, roles, permissions, client credentials | `BLOCKS_IAM_BASE_URL` + the old `/api/...` path (unchanged) |
+| agents list | `BLOCKS_AGENTS_BASE_URL` + `/api/agents/queries` (unchanged) |
+
+The logic area is served at `/api/logic/...` once the Api has it (Phase 5); until then these calls answer 404 on the merged
+host. `BLOCKS_IAM_BASE_URL` and `BLOCKS_AGENTS_BASE_URL` must be set in `runtime-config.js` (they were the old logic console's
+keys too). The notification hub (`/api/NotificationHub`) is genesis-os' and unchanged here; the Api routes it to logic.
+
+The webhook trigger node shows `<console origin>/api/logic/Workflow/webhook/...` (the old console showed `<origin>/api/...`).
+The public gateway paths a tenant's client calls (`/logic/v4/proxy/gateway/...`, `/logic/v4/fn/...`) are unchanged.
+
+### Monaco
+
+Monaco is bundled (one setup for data and logic: `client/app/lib/monaco-bundled.ts`) and loaded with the pages that have a code
+editor. The old console served Monaco's AMD build from `/monaco/vs`; that path is gone, and so is the `monaco-editor` 0.55.1 pin
+(the console has one version, 0.52). Its workers (`editor`, `json`, `ts`) are same-origin files under `/assets`; no CDN and no
+`blob:` worker is used, so the Content-Security-Policy needs nothing new. `@xyflow/react` (the workflow canvas) and Monaco load
+only when a logic page that uses them opens.
+
+### Sandbox (function runner)
+
+`sandbox/` is `import/blocks-logic/sandbox` as it was: it deploys to its own VM with `sandbox/deploy.sh`, is in `.dockerignore`
+and in no image. Its four projects are in `server/Blocks.slnx` (folder `/sandbox/`), so CI builds and tests them with the rest.
+`sandbox/src/Directory.Build.props` and `Directory.Packages.props` stay its own (stricter analyzers, its own package pins). One
+change: IDE1006 (naming rule violations) is a warning there, not an error (`WarningsNotAsErrors`): the repository's merged root
+`.editorconfig` sets it explicitly, which flags the runner's private-field names (392 warnings; blocks-logic's did not). The
+logic domain tests (Functions) still reference `import/blocks-logic/sandbox/src/Blocks.FunctionRunner.Contracts`; repoint that to
+`sandbox/src/Blocks.FunctionRunner.Contracts` when `import/` goes.
