@@ -1,0 +1,32 @@
+{
+  "data": {
+    "tenantSlug": "sENC1",
+    "name": "Name t-own2",
+    "applications": [
+      {
+        "domain": "iam.platform.example",
+        "cookieDomain": ".platform.example",
+        "isDomainVerified": true,
+        "domainType": 1
+      }
+    ],
+    "isProduction": false,
+    "tenantId": "t-own2",
+    "tenantGroupId": "g-1",
+    "isDomainVerified": true,
+    "cookieDomain": null,
+    "isCookieEnable": false,
+    "environment": "stg",
+    "isDisabled": false,
+    "customDomain": null,
+    "itemId": "p-t-own2",
+    "createdDate": "2026-01-01T00:00:00Z",
+    "lastUpdatedDate": "0001-01-01T00:00:00",
+    "createdBy": "u-1",
+    "language": null,
+    "lastUpdatedBy": "2026-02",
+    "organizationId": "default",
+    "tags": []
+  },
+  "errors": null
+}
