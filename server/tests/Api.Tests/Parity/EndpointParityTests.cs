@@ -23,7 +23,7 @@ namespace Api.Tests.Parity;
 /// <b>Host-level entries</b> (<c>ping</c>, <c>health/*</c>, <c>csp-report</c>, Swagger, SES) are not under
 /// <c>api/&lt;area&gt;/</c>. Rule: they are served once, by the host, at their old path (Genesis maps <c>/ping</c>,
 /// <c>/health/live</c>, <c>/health/ready</c> and Swagger as middleware, not endpoints); the test requests each and
-/// expects anything but 404. Exceptions, when their areas fold in: SES at <c>logic/SesEvents/Receive</c> and
+/// expects neither 404 nor a server error. Exceptions, when their areas fold in: SES at <c>logic/SesEvents/Receive</c> and
 /// monitor's <c>health/databases</c> at <c>api/monitor/health/databases</c> (design §7.1), checked as endpoints.
 /// </para>
 /// </summary>
@@ -82,6 +82,7 @@ public sealed class EndpointParityTests(ApiFactory api)
             using var request = new HttpRequestMessage(new HttpMethod(entry.Method), "/" + entry.Template);
             using var response = await client.SendAsync(request);
             response.StatusCode.Should().NotBe(HttpStatusCode.NotFound, "{0} /{1} is served at host level", entry.Method, entry.Template);
+            ((int)response.StatusCode).Should().BeLessThan(500, "{0} /{1} works", entry.Method, entry.Template);
         }
     }
 
