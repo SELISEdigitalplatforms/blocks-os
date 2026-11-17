@@ -71,6 +71,18 @@ public class AliasTableGeneratorTests
             .Target.Should().Be("/api/monitor/health/databases");
     }
 
+    /// <summary>
+    /// logic's CSP report endpoint is served at the root, <c>POST /csp-report</c> (Task 20,
+    /// <c>Api/Composition/Logic/CspReportEndpoint.cs</c>), not under the logic area.
+    /// </summary>
+    [Fact]
+    public void Logic_csp_report_stays_at_the_root()
+    {
+        var rule = Single(Run("logic.example.com", "logic", "/csp-report"), "/csp-report");
+        rule.Target.Should().Be("/csp-report");
+        AliasTableGenerator.TargetIsServed(rule.Target, SnapshotFixture.All).Should().BeTrue();
+    }
+
     [Fact]
     public void A_path_the_host_serves_itself_wins_over_the_same_path_in_os()
     {

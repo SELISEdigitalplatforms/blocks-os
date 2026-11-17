@@ -11,10 +11,13 @@ public sealed class AliasTableException(string message) : Exception(message)
 /// </summary>
 public static class AliasTableGenerator
 {
-    /// <summary>Where each snapshot template lives on the merged Api: an old prefix is replaced by a new one.</summary>
+    /// <summary>
+    /// Host-level routes the merged Api serves at their old path: <c>/ping</c>, health, Swagger, and logic's
+    /// <c>POST /csp-report</c> (Task 20 serves it at the root, <c>Api/Composition/Logic/CspReportEndpoint.cs</c>).
+    /// </summary>
     private static readonly string[][] _sharedRoutes =
     [
-        ["ping"], ["health", "live"], ["health", "ready"], ["swagger"],
+        ["ping"], ["health", "live"], ["health", "ready"], ["swagger"], ["csp-report"],
     ];
 
     /// <summary>Paths outside systems store, so their aliases stay after the old services are shut down (§10.2 step 7).</summary>

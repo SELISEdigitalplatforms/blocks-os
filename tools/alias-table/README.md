@@ -49,11 +49,11 @@ and writes nothing. Targets:
 
 - `/api/<x>` goes to `/api/<area>/<x>`; the rule keeps the old path's casing.
 - `/NotificationHub` (SignalR outside `/api`) goes to `/api/logic/notificationHub`, WebSocket on.
-- `/ping`, `/health/live`, `/health/ready`, `/swagger*` stay where they are (the Api serves them for the whole service).
+- `/ping`, `/health/live`, `/health/ready`, `/swagger*` stay where they are (the Api serves them for the whole service), and so
+  does logic's `/csp-report`: the Api serves `POST /csp-report` at the root (Task 20, `Composition/Logic/CspReportEndpoint.cs`).
 - `/SesEvents/Receive` goes to `/logic/SesEvents/Receive`.
 - `/health/databases` (monitor) goes to `/api/monitor/health/databases`; any other non-`/api` snapshot path goes to
-  `/api/<area>/<path>`. logic's `/csp-report` is an **open item for Phase 5**: it maps to `/api/logic/csp-report` only
-  until Phase 5 confirms where the logic area serves it.
+  `/api/<area>/<path>`.
 - `webSocket` is on for the notification hub or when the input says so.
 - `permanent` is on for paths outside systems store (by the owning area): logic webhooks (`/api/Workflow/Webhook*`),
   the data zip download, localization UILM files and `/api/Language/Gets`, `/api/Module/Gets`, monitor
