@@ -12,6 +12,13 @@
     <PackageReference Include="SeliseBlocks.Genesis.OS" />
     <PackageReference Include="SeliseBlocks.ConfigurationDriver" />
     <PackageReference Include="SeliseBlocks.ReleaseDriver.OS" />
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The old hosts' ingress reference table, the one tools/alias-table reads (Composition/OldHostIngressTable.cs).
+         Embedded from its one place, never copied; deploy/Dockerfile.api copies the folder into the build. -->
+    <EmbeddedResource Include="..\..\..\..\tools\alias-table\examples\*.yaml" LogicalName="OldHostIngress/%(Filename)%(Extension)" Link="OldHostIngress\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

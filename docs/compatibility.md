@@ -21,6 +21,7 @@ environment variables.
 | Entry point | Example | Corpus source | Covered |
 |---|---|---|---|
 | Gateway | `api.<domain>/<area>/v4/...` | builder rows tagged `entry:gateway` (every api route); sent to the `gateway` bases | rows built; needs the gateway bases |
+| Gateway, path an old host's ingress sent to another service | `api.<domain>/os/v4/Key/Gets`, `api.<domain>/data/v4/Log/GetLogs` | `entry:gateway` rows also tagged `gateway-via:<host>`, from the old-ingress table (`--old-ingress`, default `tools/alias-table/examples`) | rows built; needs the gateway bases |
 | Old area host through the alias, tenant by host, no `x-blocks-key` | `data.<old-host>/api/...` | builder rows tagged `entry:host-tenant` (one read per area, no tenant key) with `--old-base <area>=<old host>` | rows built; needs the old hosts |
 | os host legacy path | `os.seliseblocks.com/api/<x>` | builder rows tagged `entry:os-legacy` (non-os routes the Api's legacy rule reaches) | rows built |
 | New path | `/api/<area>/...` | snapshot rows (`newUrl`) | yes |
@@ -52,6 +53,7 @@ Seeded in `tools/CompatReplay/accepted-differences.json`; the report lists each 
 | `merged-console-csp` | One console CSP: monitor's sources added, `object-src 'none'` |
 | `graph-log-request-line` | Graph Log history text shows `/api/data/gateway` |
 | `log-categories` | Log and metric collections and service names under `blocks-os-net-react` |
+| `people-search-regex-escape` | Logic's `People/Gets` escapes the search term (`Regex.Escape`): a term with regex metacharacters is matched as text (`.*` no longer matches everyone, `(a+)+$` no longer reaches the database). Normal terms answer the same. Rows tagged `regex-metachar-search` only (add such a row by hand); `docs/decisions-phase5-b1.md` |
 
 Also accepted by design 11.1 but not seeded because the replay cannot see them: one shared rate-limit budget.
 
@@ -65,6 +67,14 @@ Also accepted, not seeded (no client can see it): the SES receiver (`POST logic/
   `"Failed to read the request form"`: ASP.NET Core reads the form before the action runs, and the old controller and
   its setup are identical to the new ones (seen in Task 26's replicas run: a 52 MiB webhook got 400). Any old guide
   that promises 413 for this route is wrong; a replay that sees 400 here is not a regression.
+
+## Known pre-existing behaviour (not caused by the switch-over)
+
+- **False "No ping received" incidents from the old logic Api pods.** `SeliseBlocks.MonitorDriver.OS` 4.1.0, which the old
+  logic Api uses, registers the heartbeat checker `HealthCheckBackgroundWorker` in every host that calls
+  `RegisterBlocksObservabilityServices()`. The old logic Api pods never receive heartbeat pings, so their checker raises
+  "No ping" incidents (and alerts) that the monitor side's pings then resolve. This happens today. It ends when the
+  hotfix of `docs/rollout.md` step 3c is deployed to the old logic repo, or when the old logic Api pods stop (step 7.2).
 
 ## Checklist (needs the team and stg)
 

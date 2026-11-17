@@ -75,9 +75,13 @@ on the command line: that puts the credentials in the shell history and in the p
 - [ ] `BLOCKS_VAULT_TYPE` on the Api and workers is set as it is today.
 - [ ] In-cluster callers inventoried and every k8s-name caller repointed (`docs/in-cluster-callers.md`, section 2 filled).
 - [ ] `UserRateLimitPerSecond` on the Api set to the sum of today's five services' values.
+- [ ] The database user of the secret's `DatabaseConnectionString` may create and write `blocks_logic_scheduler`
+      (Hangfire's database, created on the scheduler worker's first start; `docs/devops-handoff.md`, Scheduler.Worker).
 - [ ] `preflight.js` prints `preflight clean` (exit 0). **Run it again just before step 3.**
 - [ ] Alias tables generated from today's ingress files and reviewed; devops has the handoff.
 - [ ] The compatibility gate (Task 28, design §11.1) passed in stg: required before prod step 3.
+- [ ] Old logic Api heartbeat checker: the step-3c hotfix is deployed to the old logic repo (logged in
+      `docs/hotfix-log.md`), or the team has decided to keep it until step 7.2.
 - [ ] Rollback steps below read by the people on call.
 
 ## Switch-over
@@ -105,22 +109,51 @@ on the command line: that puts the credentials in the shell history and in the p
      Add the `/api/*` alias tables to the old data, logic, localization and monitor hosts (Host header kept, WebSocket
      allowed). A per-host table wins over any "forward `/api/*` unchanged" rule for that host. Alias ingresses keep at
      least the old host's annotations (body size, timeouts, buffering).
-   - **3c. Monitor heartbeat on one side only. (devops)** The old monitor learns of pings in-process, the new one only
-     through Redis; if both run their heartbeat checker, each raises false "No ping" incidents that the other side's pings
-     resolve and then raise again. At the same moment the monitor ping URL moves to the new service (the monitor host's
-     alias and the console redirect), scale the **old monitor Api to 0 (or switch its health loop off)**, and redirect
-     the monitor console host to the new console. Between this step and the start of the new Monitor.Worker there is no
-     heartbeat checker at all, so **start the new Monitor.Worker immediately after 3c**, then do the rest of step 4.
-     Never leave both checkers running.
-4. **Workers.** Stop all nine old workers and MailBoxSyncService. Stop the old scheduler fully first and **check it**
+   - **3c. Monitor checks on one side only. (devops)** Every monitor check must run in exactly one place. Today the old
+     monitor **Api** runs a heartbeat checker, and the old monitor **worker** (`blocks-monitor-worker`) runs the outbound
+     monitor scheduler (`MonitorSchedulerBackgroundWorker`, it pings every outbound monitor), a heartbeat checker
+     (`HealthCheckBackgroundWorker`) and the monitor config-update consumer. The new Monitor.Worker runs the scheduler and
+     the heartbeat checker under one Redis lease. The old checkers learn of pings in-process, the new one only through
+     Redis: if both sides run, every outbound monitor is pinged twice, and each side raises false "No ping" incidents
+     (with alert mails) that the other side's pings resolve and then raise again. So, at the same moment the monitor ping
+     URL moves to the new service (the monitor host's alias and the console redirect):
+     1. scale the **old monitor Api to 0** and the **old monitor worker to 0** (both; the worker is not left for step 4),
+        and check that neither has a pod (`kubectl -n <ns> get pods -l app=<old-monitor-api>` and
+        `-l app=<old-monitor-worker>` print nothing);
+     2. redirect the monitor console host to the new console;
+     3. **start the new Monitor.Worker at once** (it is the first new worker; the others wait for step 4). Between 1 and 3
+        no monitor is checked at all, so do them back to back.
+
+     Never leave both sides running. **Old logic Api pods:** they also run a heartbeat checker. Their package
+     `SeliseBlocks.MonitorDriver.OS` 4.1.0 registers it: `RegisterBlocksObservabilityServices()` (old logic
+     `Api/Program.cs`) calls `Alert.DomainService.ServiceRegistry.AddApplicationServices`, which adds the hosted service
+     `HealthCheckBackgroundWorker` (checked in the 4.1.0 binaries). It loads every active monitor from Mongo, has no
+     setting that turns it off, and never receives a ping (pings go to the monitor host), so it raises false "No ping"
+     incidents today already (design §3.5). It keeps doing so while step 5 keeps those pods running. To stop it, deploy
+     this hotfix to the old logic repo **before step 3** and log it in `docs/hotfix-log.md`; logic's monitor read routes
+     do not use the hosted service:
+
+         services.RegisterBlocksObservabilityServices();
+         // Heartbeat checks run only in the monitor service (blocks-os-net-react rollout step 3c).
+         var checker = services.FirstOrDefault(d => d.ServiceType == typeof(IHostedService)
+             && d.ImplementationType == typeof(DomainService.Health.Services.HealthCheckBackgroundWorker));
+         if (checker is not null) services.Remove(checker);
+
+     If the team does not deploy it, the old logic pods stay a pre-existing source of false "No ping" incidents until
+     step 7.2 stops them (`docs/compatibility.md`, "Known pre-existing behaviour").
+   Between 3b and step 4 the new Api publishes and the old workers consume. The message names and bodies are unchanged
+   (`Workers.Tests/ReverseMessageCompatTests` checks that every member of each cut-off message type is still sent, with
+   the same JSON kind), but keep this window short: go on to step 4 the same day.
+4. **Workers.** Stop the old workers that still run (all but the old monitor worker, which stopped in 3c) and
+   MailBoxSyncService. Stop the old scheduler fully first and **check it**
    before starting any new worker: (1) the old scheduler deployment has 0 replicas and no pod, for example
    `kubectl -n <ns> get pods -l app=<old-scheduler>` prints nothing and `kubectl get deploy <old-scheduler>` shows
    0/0; (2) its queue `blcoks_logic_scheduler_job_registry_listener` has 0 consumers in the broker (Service Bus: the
-   subscription's active-consumer view or the portal; RabbitMQ: `rabbitmqctl list_consumers`). Only then start the new
-   workers (the new scheduler included). **(devops)** Point the os host's ingress at blocks-os-net-react (apply the
+   subscription's active-consumer view or the portal; RabbitMQ: `rabbitmqctl list_consumers`). Only then start the other new
+   workers (the new scheduler included; Monitor.Worker already runs, 3c). **(devops)** Point the os host's ingress at blocks-os-net-react (apply the
    os-host ingress settings from the handoff); the old os Api pod stops here (no parallel run for os).
 5. **Old Api pods stay.** The old data, logic, localization Api pods keep serving their old consoles (their `/api` is
-   aliased) until the team decides to shut them down. Do not stop them now. (The old monitor Api is already at 0, step 3c.)
+   aliased) until the team decides to shut them down. Do not stop them now. (The old monitor Api and worker are already at 0, step 3c.)
 6. **Old deploys off.** Disable the old repos' automatic deploys (manual, per the team).
 7. **When the team decides** to shut the old services down, in this order:
    1. run `SecretsMerge check` **before** the old pods stop (secret changes made to the old documents while they ran must
@@ -150,11 +183,13 @@ no path is ever left without an owner. Do these in order.
 
 1. **Start the old services, with the aliases still in place.**
    - Stop the new workers except the new Monitor.Worker (step 2 stops it); stop the new scheduler first.
-   - Start the old workers except the old monitor ones (step 2), the old scheduler last (after checking nothing else consumes its queue).
+   - Start the old workers except the old monitor worker (step 2), the old scheduler last (after checking nothing else consumes its queue).
    - **Start MailBoxSyncService (old).** The SES alias on the mailbox host stays until step 4.
    - Start the old os Api pod; restart the old data, logic and localization Api pods.
-2. **Monitor, in this order:** stop the new Monitor.Worker, **then** scale the old monitor Api back up and restart the old
-   monitor worker(s), if any exist (one heartbeat checker only, see step 3c). Do not remove the monitor console redirect yet.
+2. **Monitor, in this order:** stop the new Monitor.Worker and check it has no pod, **then** scale the old monitor Api and
+   the old monitor worker back up (both were stopped in step 3c; one scheduler and one set of heartbeat checkers only, as
+   before switch-over). Do not remove the monitor console redirect yet. The old logic Api pods keep the 3c hotfix, if it
+   was deployed: the old monitor services check heartbeats, as they did before.
 3. **Verify the old services answer** before any switch: call one real route on each old service **by its own pod or
    service address** (not through the ingress that still points at the new one): the old os Api, and the old data, logic,
    localization and monitor Apis (for example `/ping`, plus `GET /api/Version` on os), and confirm MailBoxSyncService is

@@ -6,6 +6,19 @@ image:
   repository: dev-blocks-os-net-react-scheduler-worker  # replaced by CI with <registry>/dev-blocks-os-net-react-scheduler-worker
   tag: "latest"  # replaced by CI with the commit SHA
 
+# The environment the host reads appsettings.<env>.json by (appsettings.dev.json where the host has one). The image
+# defaults to Production, and there is no appsettings.Production.json. Both names: the Api and Genesis read
+# ASPNETCORE_ENVIRONMENT, the workers' generic host DOTNET_ENVIRONMENT. Keep any other env entries of the old service.
+env:
+  - name: ASPNETCORE_ENVIRONMENT
+    value: "dev"
+  - name: DOTNET_ENVIRONMENT
+    value: "dev"
+
+# Hangfire waits up to 45 s for a running fire (webhook calls time out at 30 s) and the host up to 60 s; the pod must
+# not be killed before (Kubernetes' default is 30 s). docs/devops-handoff.md, Scheduler.Worker.
+terminationGracePeriodSeconds: 90
+
 # Hangfire server and registry consumers, no HTTP host: no service, no ingress. Safe with several replicas
 # (shared Hangfire storage, per-schedule Redis lock); the old scheduler is stopped first (rollout step 4).
 service:

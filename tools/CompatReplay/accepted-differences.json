@@ -49,6 +49,15 @@
       "requestTags": ["log-services"],
       "kinds": ["body"],
       "nameRegex": "^\\$\\[\\d+\\]\\.(apiServiceName|workerServiceNames\\[\\d+\\])$"
+    },
+    {
+      "id": "people-search-regex-escape",
+      "description": "Logic's People/Gets escapes the search term (Regex.Escape) before it becomes the pattern, so a term with regex metacharacters is matched as text: '.*' no longer matches everyone, and a catastrophic pattern such as '(a+)+$' no longer reaches the database (ReDoS). Normal terms give the same answer. The one allowed change of logic's readers (docs/decisions-phase5-b1.md). Only rows tagged regex-metachar-search.",
+      "areas": ["logic"],
+      "methods": ["POST"],
+      "pathRegex": "^/api/(logic/)?People/Gets$",
+      "requestTags": ["regex-metachar-search"],
+      "kinds": ["body", "status", "header"]
     }
   ]
 }

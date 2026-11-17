@@ -6,6 +6,15 @@ image:
   repository: prod-blocks-os-net-react-api  # replaced by CI with <registry>/prod-blocks-os-net-react-api
   tag: "latest"  # replaced by CI with the commit SHA
 
+# The environment the host reads appsettings.<env>.json by (appsettings.prod.json where the host has one). The image
+# defaults to Production, and there is no appsettings.Production.json. Both names: the Api and Genesis read
+# ASPNETCORE_ENVIRONMENT, the workers' generic host DOTNET_ENVIRONMENT. Keep any other env entries of the old service.
+env:
+  - name: ASPNETCORE_ENVIRONMENT
+    value: "prod"
+  - name: DOTNET_ENVIRONMENT
+    value: "prod"
+
 service:
   port: 5000
 

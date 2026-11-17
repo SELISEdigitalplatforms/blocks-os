@@ -39,7 +39,8 @@ ENV DOTNET_ENVIRONMENT=Production \
     DOTNET_RUNNING_IN_CONTAINER=true \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
 
-RUN apk add --no-cache icu-libs
+# procps: the old monitor worker image installed it for the pgrep health check below.
+RUN apk add --no-cache icu-libs procps
 
 COPY --from=publish /app/publish .
 RUN chown -R app:app /app

@@ -37,6 +37,12 @@ env:
   # ========================================
   LOAD_CUSTOM_VARS: "true" # Load shared config from .github/variables/vars.env
 
+# Least privilege for the GITHUB_TOKEN: the jobs only read the repository. Image pushes, the values-repo update and
+# Azure use their own secrets (AZURE_*, SELISE_GITHUB_PAT), not this token. A called workflow that needs more gets it
+# per job.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.ref_name }}
   cancel-in-progress: true

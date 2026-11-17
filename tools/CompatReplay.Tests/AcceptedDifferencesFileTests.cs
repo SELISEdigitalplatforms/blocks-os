@@ -24,11 +24,11 @@ public sealed class AcceptedDifferencesFileTests
     private static readonly Difference StatusDiff = new(DifferenceKind.Status, "status");
 
     [Fact]
-    public void Lists_the_six_seeded_ids_each_with_a_description()
+    public void Lists_the_seven_seeded_ids_each_with_a_description()
     {
         Seed.Entries.Select(e => e.Id).Should().BeEquivalentTo(
             "sec-fetch-site-cross-site-cookie", "wrong-verb-405", "unknown-api-path-404",
-            "merged-console-csp", "graph-log-request-line", "log-categories");
+            "merged-console-csp", "graph-log-request-line", "log-categories", "people-search-regex-escape");
         Seed.Entries.Should().OnlyContain(e => !string.IsNullOrWhiteSpace(e.Description));
     }
 
@@ -103,6 +103,21 @@ public sealed class AcceptedDifferencesFileTests
         Find(Console, 200, 200, Csp("default-src 'self'", "default-src 'self' https://x")).Should().BeNull("no object-src 'none'");
         Find(Console, 200, 200, Csp("default-src 'self'; frame-src 'self'", "default-src 'self'; object-src 'none'")).Should().BeNull("a directive was dropped");
         Find(Request("monitor", "GET", "/api/x", "/api/monitor/x"), 200, 200, Csp("a", "a object-src 'none'")).Should().BeNull("not a console row");
+    }
+
+    [Fact]
+    public void Logic_people_search_with_regex_metacharacters_may_answer_differently_on_tagged_rows_only()
+    {
+        // docs/decisions-phase5-b1.md: logic's People/Gets escapes the search term (Regex.Escape), so a term with regex
+        // metacharacters is matched as text. Normal terms must still give the same answer: untagged rows stay unexpected.
+        var tagged = Request("logic", "POST", "/api/People/Gets", "/api/logic/People/Gets", null, "regex-metachar-search");
+        var body = new Difference(DifferenceKind.Body, "$.data[0].email");
+
+        Find(tagged, 200, 200, body).Should().Be("people-search-regex-escape");
+        Find(tagged, 500, 200, StatusDiff).Should().Be("people-search-regex-escape", "a catastrophic pattern no longer times out");
+        Find(Request("logic", "POST", "/api/People/Gets", "/api/logic/People/Gets"), 200, 200, body).Should().BeNull("only tagged rows");
+        Find(Request("os", "POST", "/api/People/Gets", "/api/os/People/Gets", null, "regex-metachar-search"), 200, 200, body)
+            .Should().BeNull("os's People/Gets did not change");
     }
 
     [Fact]

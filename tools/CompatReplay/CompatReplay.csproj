@@ -10,4 +10,8 @@
     <None Include="rules.json;accepted-differences.json;read-allowlist.json;auth-templates.json" CopyToOutputDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="CompatReplay.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The old-ingress reference table is read with the alias-table tool's own reader. -->
+    <ProjectReference Include="..\alias-table\AliasTable.csproj" />
+  </ItemGroup>
 </Project>

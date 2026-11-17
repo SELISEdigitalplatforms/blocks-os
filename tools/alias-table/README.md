@@ -69,3 +69,14 @@ and writes nothing. Targets:
   request buffering off, WebSocket), and `osHostRulesToOtherServices` (os-host rules outside `/api` that point at another service).
 
 Exit code 0 on success, 1 when input is wrong (message on stderr), 2 for bad arguments.
+
+## The reference table is also read by the Api
+
+`examples/*.yaml` is the documented old-ingress table. Besides this tool, two others read it, so it stays in one place:
+
+- the Api embeds it (`server/src/Hosts/Api/Composition/OldHostIngressTable.cs`; `deploy/Dockerfile.api` copies the
+  folder): a gateway path `/api/<area>/<x>` that the area does not serve goes where the old `<area>` host's rule under
+  `/api/` sent `<x>` (`docs/devops-handoff.md`, "Gateway retarget");
+- `tools/CompatReplay build-corpus` builds `entry:gateway` rows for those paths (`--old-ingress`).
+
+A cross-service `/api/<x>` rule found in the real ingress files and missing here is added here, so the Api learns it.

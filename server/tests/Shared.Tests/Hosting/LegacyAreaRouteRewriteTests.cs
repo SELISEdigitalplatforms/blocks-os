@@ -149,8 +149,8 @@ public sealed class LegacyAreaRouteRewriteTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("/api/os/Key/Gets")]
-    [InlineData("/api/data/Key/Gets")]
+    // (/api/os/Key/Gets goes to localization: the gateway's os host path, see GatewayCrossServiceRewriteTests)
+    [InlineData("/api/data/Key/Gets")] // no old data-host ingress rule for /api/Key here
     [InlineData("/api/Monitor/NoSuchAction")]
     [InlineData("/api/monitor/Reports")] // api/monitor/{tenant}/Reports must not claim it (tenant = "monitor")
     public async Task An_area_path_the_area_does_not_serve_stays_put_and_404s(string path)

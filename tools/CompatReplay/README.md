@@ -17,7 +17,12 @@ One request per (method, route) of the snapshots: `oldUrl` as served today, `new
 `logic/SesEvents/Receive`, monitor `health/databases` at `api/monitor/health/databases`), route parameters filled with
 fixtures. Extra rows, tagged so the replay and the accepted differences can tell them apart:
 
-- `entry:gateway`: `/<area>/v4/<route>` for every api route (sent to the `gateway` bases, see below).
+- `entry:gateway`: `/<area>/v4/<route>` for every api route (sent to the `gateway` bases, see below). Also, tagged
+  `gateway-via:<host>`, `/<host>/v4/<route>` for every route an old host's ingress sent to another service, compared as
+  the owning area: on the os host every route the legacy os-host rule sends to another area (`/os/v4/Key/Gets`), on the
+  other hosts the routes under that host's old ingress rules (`/data/v4/Log/GetLogs`), never a route the host serves.
+  The rules come from `--old-ingress <dir>` (the alias tool's input format), by default `tools/alias-table/examples`
+  under `--source-root` (or the current folder).
 - `entry:os-legacy`: for a non-os route that the Api's legacy rule would reach from `/api/<route>` (os has no such route and no other area
   serves it): old URL on the old area host, new URL the plain `/api/<route>` on the new service.
 - `entry:host-tenant` (also `no-tenant-key`): one read per area sent without `x-blocks-key`, the tenant found by host.
