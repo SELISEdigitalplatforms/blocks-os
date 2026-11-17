@@ -23,7 +23,7 @@ public sealed class CorpusBuilderTests
         new(area, method, template, anonymous, "test");
 
     private static IReadOnlyList<ReplayRequest> Build(params SnapshotEntry[] entries) =>
-        CorpusBuilder.Build(entries, null, null).Requests;
+        CorpusBuilder.Build(entries, null, null, Reviewed).Requests;
 
     [Fact]
     public void An_api_endpoint_maps_to_its_area_prefix_and_a_read_does_not_mutate()
@@ -66,41 +66,82 @@ public sealed class CorpusBuilderTests
         requests.Single(r => r.OldUrl.StartsWith("/api/fn/")).OldUrl.Should().Contain("/api/fn/compat-fixture/");
     }
 
+    private static readonly ReadAllowlist Reviewed = ReadAllowlist.Parse("""
+        { "reads": [ { "area": "os", "method": "POST", "template": "api/X/GetList" }, { "area": "os", "method": "POST", "template": "api/X/Gets" } ],
+          "excluded": [] }
+        """);
+
     [Theory]
     [InlineData("DELETE", "api/X/Remove", true)]
     [InlineData("PUT", "api/X/Put", true)]
     [InlineData("PATCH", "api/X/Patch", true)]
     [InlineData("POST", "api/X/Update", true)]
-    [InlineData("POST", "api/X/Create", true)]
     [InlineData("POST", "api/X/GetOrCreate", true)]
-    [InlineData("POST", "api/X/Unknownish", true)]
+    [InlineData("POST", "api/X/GetListUnreviewed", true)]
+    [InlineData("POST", "files/GetPreSignedUrlForUpload", true)]
+    [InlineData("POST", "api/files/get-pre-signed-url-for-upload", true)]
     [InlineData("POST", "api/X/GetList", false)]
     [InlineData("POST", "api/X/Gets", false)]
-    [InlineData("POST", "api/X/GetLogsByDate", false)]
-    [InlineData("POST", "api/X/Search", false)]
     [InlineData("GET", "api/X/Delete", false)]
     [InlineData("HEAD", "api/X/Anything", false)]
-    public void Mutation_is_judged_by_verb_and_action_name_and_errs_towards_mutating(string method, string template, bool mutates)
+    [InlineData("GET", "api/Health/Ping/{itemId}", true)]
+    [InlineData("GET", "api/Deployment/AccessToken", true)]
+    [InlineData("GET", "api/Release/AccessToken", true)]
+    [InlineData("GET", "api/Project/GetTokenValidationParameters", true)]
+    [InlineData("GET", "api/objects/download-zip", true)]
+    [InlineData("GET", "api/fn/{functionId}/{**path}", true)]
+    [InlineData("GET", "api/Migration/GetMigrationStatus", true)]
+    [InlineData("GET", "api/Release/GetRepos", true)]
+    public void Reads_are_an_allow_list_for_posts_and_a_deny_list_for_gets(string method, string template, bool mutates)
     {
-        var request = Build(Entry("os", method, template)).Single(r => r.Tags?.Contains("snapshot") == true);
+        CorpusBuilder.Mutates(method, "os", template, Reviewed).Should().Be(mutates);
+    }
 
-        request.Mutates.Should().Be(mutates);
+    [Fact]
+    public void Every_post_the_real_snapshot_classes_as_a_read_is_in_the_reviewed_list()
+    {
+        var allow = ReadAllowlist.Load(Path.Combine(RepoRoot(), "tools", "CompatReplay", "read-allowlist.json"));
+        var snapshot = CorpusBuilder.LoadSnapshot(SnapshotDir);
+
+        var postReads = snapshot.Where(e => e.Method == "POST" && !CorpusBuilder.Mutates(e.Method, e.Area, e.Template, allow)).ToList();
+
+        postReads.Should().NotBeEmpty().And.OnlyContain(e => allow.Contains(e.Area, e.Method, e.Template));
+        allow.Reads.Should().OnlyContain(r => snapshot.Any(e => e.Area == r.Area && e.Method == r.Method && e.Template == r.Template),
+            "a reviewed entry that is not in the snapshot is a typo");
+        allow.Excluded.Should().NotBeEmpty().And.OnlyContain(x => !allow.Contains(x.Area, x.Method, x.Template) && !string.IsNullOrWhiteSpace(x.Reason));
+    }
+
+    [Fact]
+    public void Known_writers_and_side_effect_gets_in_the_real_snapshot_are_mutating()
+    {
+        var allow = ReadAllowlist.Load(Path.Combine(RepoRoot(), "tools", "CompatReplay", "read-allowlist.json"));
+        var snapshot = CorpusBuilder.LoadSnapshot(SnapshotDir);
+
+        var mustMutate = snapshot.Where(e =>
+            e.Template.Contains("PreSignedUrlForUpload", StringComparison.OrdinalIgnoreCase)
+            || e.Template.Contains("pre-signed-url-for-upload", StringComparison.OrdinalIgnoreCase)
+            || e.Template.Contains("Ping", StringComparison.OrdinalIgnoreCase) && e.Template.Contains("Health/Ping", StringComparison.OrdinalIgnoreCase)
+            || e.Template.EndsWith("AccessToken", StringComparison.OrdinalIgnoreCase)
+            || e.Template.Contains("download-zip", StringComparison.OrdinalIgnoreCase)).ToList();
+
+        mustMutate.Should().HaveCountGreaterThan(6);
+        mustMutate.Should().OnlyContain(e => CorpusBuilder.Mutates(e.Method, e.Area, e.Template, allow));
     }
 
     [Fact]
     public void Writes_get_a_json_body_from_the_fixtures_or_an_empty_object()
     {
         var fixtures = CorpusFixtures.Parse("""
-            { "bodies": { "POST os api/Project/Create": { "name": "compat" } }, "mutates": { "POST os api/Project/Search": true } }
+            { "bodies": { "POST os api/Project/Create": { "name": "compat" } }, "mutates": { "POST os api/Project/Search": false } }
             """);
         var result = CorpusBuilder.Build(
-            [Entry("os", "POST", "api/Project/Create"), Entry("os", "POST", "api/Other/Update"), Entry("os", "POST", "api/Project/Search")], fixtures, null);
+            [Entry("os", "POST", "api/Project/Create"), Entry("os", "POST", "api/Other/Update"), Entry("os", "POST", "api/Project/Search")], fixtures, null, Reviewed);
 
         var create = result.Requests.Single(r => r.OldUrl == "/api/Project/Create");
         Encoding.UTF8.GetString(create.Body!).Should().Be("""{"name":"compat"}""");
         create.Headers["Content-Type"].Should().Be("application/json");
         Encoding.UTF8.GetString(result.Requests.Single(r => r.OldUrl == "/api/Other/Update").Body!).Should().Be("{}");
-        result.Requests.Single(r => r.OldUrl == "/api/Project/Search").Mutates.Should().BeTrue("a fixtures override wins over the name rule");
+        result.Requests.Single(r => r.OldUrl == "/api/Project/Search").Mutates.Should().BeFalse("a fixtures override wins over the allow-list");
     }
 
     [Fact]
@@ -126,7 +167,7 @@ public sealed class CorpusBuilderTests
             new UsageEntry("acme", "os", "GET", "api/Gone", 3),
         };
 
-        var result = CorpusBuilder.Build([Entry("os", "GET", "api/Actions/Gets")], null, usage);
+        var result = CorpusBuilder.Build([Entry("os", "GET", "api/Actions/Gets")], null, usage, Reviewed);
 
         result.Requests.Single(r => r.OldUrl == "/api/Actions/Gets" && r.Tags!.Contains("snapshot")).Tags.Should().Contain("client:acme");
         result.UnmatchedUsage.Should().ContainSingle().Which.Template.Should().Be("api/Gone");
@@ -137,7 +178,7 @@ public sealed class CorpusBuilderTests
     {
         var snapshot = CorpusBuilder.LoadSnapshot(SnapshotDir);
 
-        var requests = CorpusBuilder.Build(snapshot, null, null).Requests;
+        var requests = CorpusBuilder.Build(snapshot, null, null, ReadAllowlist.Load(Path.Combine(RepoRoot(), "tools", "CompatReplay", "read-allowlist.json"))).Requests;
 
         snapshot.Count.Should().BeGreaterThan(500);
         requests.Count(r => r.Tags?.Contains("snapshot") == true).Should().Be(snapshot.Count);

@@ -12,22 +12,15 @@ public sealed record BuildResult(IReadOnlyList<ReplayRequest> Requests, IReadOnl
 /// </summary>
 public static class CorpusBuilder
 {
-    private static readonly string[] ReadWords = ["Get", "Gets", "List", "Query", "Search", "Count", "Find", "Exists"];
-
-    private static readonly string[] WriteWords =
-    [
-        "Create", "Update", "Delete", "Remove", "Set", "Add", "Save", "Insert", "Upsert", "Or", "Reset", "Send", "Run",
-        "Start", "Cancel", "Execute", "Invoke", "Publish", "Restore", "Clear", "Import", "Sync", "Trigger", "Write",
-    ];
-
     public static IReadOnlyList<SnapshotEntry> LoadSnapshot(string directory) =>
         Directory.GetFiles(directory, "*.json").Order(StringComparer.Ordinal)
             .SelectMany(f => JsonSerializer.Deserialize<List<SnapshotEntry>>(File.ReadAllText(f), Corpus.Options) ?? [])
             .ToList();
 
-    public static BuildResult Build(IReadOnlyList<SnapshotEntry> snapshot, CorpusFixtures? fixtures, IReadOnlyList<UsageEntry>? usage)
+    public static BuildResult Build(IReadOnlyList<SnapshotEntry> snapshot, CorpusFixtures? fixtures, IReadOnlyList<UsageEntry>? usage, ReadAllowlist? readAllowlist = null)
     {
         fixtures ??= CorpusFixtures.None;
+        readAllowlist ??= ReadAllowlist.Default;
         var requests = new List<ReplayRequest>();
         var usedRows = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -53,7 +46,7 @@ public static class CorpusBuilder
                 tags.Add("manual");
             }
 
-            var mutates = fixtures.Mutates.TryGetValue(key, out var overridden) ? overridden : Mutates(entry.Method, entry.Template);
+            var mutates = fixtures.Mutates.TryGetValue(key, out var overridden) ? overridden : Mutates(entry.Method, entry.Area, entry.Template, readAllowlist);
             var headers = new Dictionary<string, string>();
             byte[]? body = null;
             if (entry.Method is "POST" or "PUT" or "PATCH")
@@ -108,59 +101,31 @@ public static class CorpusBuilder
     }
 
     /// <summary>
-    /// A request mutates unless it is a GET, HEAD or OPTIONS, or a POST whose action name starts with a read word
-    /// (Get, List, Query, Search, Count, Find, Exists) and holds no write word. Unknown names count as mutating, so a
-    /// mistake only skips a read; fixtures can override either way.
+    /// Reads by allow-list. A GET, HEAD or OPTIONS is a read unless it is on the deny-list (anything with Ping or a Token
+    /// in its name, download-zip, a catch-all route that runs a function or proxy, the git hosting calls that use stored
+    /// OAuth tokens, migration status). A POST is a read only if it is in the reviewed read-allowlist.json. PUT, PATCH,
+    /// DELETE and everything else mutate. Fixtures can override either way.
     /// </summary>
-    public static bool Mutates(string method, string template)
+    public static bool Mutates(string method, string area, string template, ReadAllowlist allowlist)
     {
         if (method is "GET" or "HEAD" or "OPTIONS")
         {
-            return false;
+            return IsDeniedRead(template);
         }
 
-        if (method != "POST")
-        {
-            return true;
-        }
-
-        var last = template.Split('/').LastOrDefault(s => s.Length > 0 && !s.StartsWith('{')) ?? string.Empty;
-        var words = Words(last);
-        return words.Count == 0 || !ReadWords.Contains(words[0], StringComparer.OrdinalIgnoreCase)
-            || words.Skip(1).Any(w => WriteWords.Contains(w, StringComparer.OrdinalIgnoreCase));
+        return !(method == "POST" && allowlist.Contains(area, method, template));
     }
 
-    private static List<string> Words(string segment)
-    {
-        var words = new List<string>();
-        var current = new StringBuilder();
-        foreach (var c in segment)
-        {
-            if (c is '-' or '_' or '.')
-            {
-                Flush();
-            }
-            else
-            {
-                if (char.IsUpper(c))
-                {
-                    Flush();
-                }
+    private static readonly string[] DeniedSegments =
+    [
+        "AccessToken", "download-zip", "GetMigrationStatus", "GetPendingDeploy", "GetVersionSource", "IsAuthorized", "GetUser",
+        "GetRepos", "GetReposList", "GetBranches", "GithubBranchExists",
+    ];
 
-                current.Append(c);
-            }
-        }
-
-        Flush();
-        return words;
-
-        void Flush()
-        {
-            if (current.Length > 0)
-            {
-                words.Add(current.ToString());
-                current.Clear();
-            }
-        }
-    }
+    private static bool IsDeniedRead(string template) =>
+        template.Contains("{**", StringComparison.Ordinal)
+        || template.Split('/').Any(segment =>
+            segment.Contains("Ping", StringComparison.OrdinalIgnoreCase)
+            || segment.Contains("Token", StringComparison.OrdinalIgnoreCase)
+            || DeniedSegments.Contains(segment, StringComparer.OrdinalIgnoreCase));
 }

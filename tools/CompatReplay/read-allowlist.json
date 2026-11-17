@@ -1,0 +1,262 @@
+{
+  "reviewed": "2026-11-17",
+  "how": "Each read: the controller action and the service method it calls were read in server/src or import/ and no write, publish or send was found. Everything else, including names that sound like reads, is treated as a write.",
+  "reads": [
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/files/GetFiles"
+    },
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/files/get-files"
+    },
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/files/GetFilesInfo"
+    },
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/files/get-files-info"
+    },
+    {
+      "area": "localization",
+      "method": "POST",
+      "template": "api/Key/Gets"
+    },
+    {
+      "area": "localization",
+      "method": "POST",
+      "template": "api/Key/GetsByKeyNames"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Functions/GetAll"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/People/Gets"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Scheduler/GetScheduleExecution"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Scheduler/GetScheduleExecutions"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Scheduler/GetSchedules"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Scheduler/PreviewScheduleRuns"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Service/GetAll"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Storage/GetFiles"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Workflow/GetAll"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Workflow/GetVersions"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Workflow/GetWorkflowByVersion"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/ApiEndpointConfig/GetList"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Log/GetLogs"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Log/GetLogsByDate"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/LogAndTraceRestore/GetRestoredLogs"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/LogAndTraceRestore/GetRestoredLogsByTrace"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/LogAndTraceRestore/GetRestoredTraces"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/People/Gets"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Service/GetAll"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Trace/GetTraces"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Trace/GetOperationalAnalytics"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Trace/GetServiceAnalytics"
+    }
+  ],
+  "excluded": [
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/files/GetPreSignedUrlForUpload",
+      "reason": "creates file-version records"
+    },
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/files/get-pre-signed-url-for-upload",
+      "reason": "creates file-version records"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Storage/GetPreSignedUrlForUpload",
+      "reason": "creates file-version records"
+    },
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/data-validations",
+      "reason": "CreateDataValidation"
+    },
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/schema-exchange/export",
+      "reason": "starts an export that writes a file and sends a notification"
+    },
+    {
+      "area": "localization",
+      "method": "POST",
+      "template": "api/Key/UilmExport",
+      "reason": "SendUilmExportEvent publishes an event"
+    },
+    {
+      "area": "localization",
+      "method": "POST",
+      "template": "api/Assistant/GetTranslationSuggestion",
+      "reason": "calls the AI service (cost) and applies module context; not reviewed as a pure read"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Functions/ImportPreview",
+      "reason": "needs a real import file; not reviewed"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Functions/Test",
+      "reason": "executes the function"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Notifier/push-test",
+      "reason": "sends a push"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Proxies/import/preview",
+      "reason": "needs a real import file; not reviewed"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Proxies/openapi/preview",
+      "reason": "fetches an external URL; not reviewed"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Proxies/test",
+      "reason": "calls the target service"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Workflow/TriggerListener",
+      "reason": "triggers a workflow"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/LogAndTraceRestore/DownloadJson",
+      "reason": "builds a large download from the restore store; not reviewed to the end"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/LogAndTraceRestore/DownloadParquet",
+      "reason": "builds a large download from the restore store; not reviewed to the end"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Migration/Verify",
+      "reason": "verifies and consumes a migration OTP"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/PlatformDataAccess/BulkValidation",
+      "reason": "writes validations (WriteValidationAsync)"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Webhooks/Test",
+      "reason": "sends a webhook"
+    }
+  ]
+}
