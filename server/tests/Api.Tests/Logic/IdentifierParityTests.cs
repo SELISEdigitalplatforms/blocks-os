@@ -262,4 +262,128 @@ public class IdentifierParityTests : IClassFixture<MongoIntegrationFixture>
             provider.Drop();
         }
     }
+
+    // ---- I2: logic Identifier tests that have no os counterpart, as parity tests on the readers ----
+
+    private (LogicServiceReader Reader, FakeSecrets Secrets, string Reference, SplitDatabaseContextProvider Provider, IMongoDatabase Root) ReaderWithSecrets()
+    {
+        var root = _mongo.Client.GetDatabase("zz_root_" + Guid.NewGuid().ToString("N")[..8]);
+        var provider = new SplitDatabaseContextProvider(_mongo.Client, root, "zz_tenant_" + Guid.NewGuid().ToString("N")[..8]);
+        var secrets = new FakeSecrets([]);
+        var reference = secrets.Add("secret-value");
+        var scopes = new ServiceCollection().AddScoped<ISecretService>(_ => secrets).BuildServiceProvider();
+        var reader = new LogicServiceReader(provider, Secret().Object, Tenants().Object, new ConfigurationBuilder().Build(),
+            NullLogger<LogicServiceReader>.Instance, scopes.GetRequiredService<IServiceScopeFactory>());
+        return (reader, secrets, reference, provider, root);
+    }
+
+    [Fact]
+    public async Task GetAllServicesAsync_TenantCollectionPresent_ReadsTheTenantDb()
+    {
+        var rows = (await ServicesAsync("present")) as dynamic;
+        ((IEnumerable<object>)rows.Data).Select(r => (string)r.GetType().GetProperty("Name")!.GetValue(r)!).Should().OnlyContain(n => n.StartsWith("tenant-"));
+    }
+
+    [Fact]
+    public async Task GetAllServicesAsync_TenantCollectionGone_ReadsRoot()
+    {
+        var rows = (await ServicesAsync("gone")) as dynamic;
+        ((IEnumerable<object>)rows.Data).Select(r => (string)r.GetType().GetProperty("Name")!.GetValue(r)!).Should().OnlyContain(n => n.StartsWith("root-"));
+    }
+
+    [Fact]
+    public async Task GetAllServicesAsync_Impersonated_ReadsRoot_WithoutTheTenantCheck()
+    {
+        // The tenant database has the collection too, with other rows: an impersonating caller still reads root.
+        var rows = (await ServicesAsync("impersonated")) as dynamic;
+        ((IEnumerable<object>)rows.Data).Select(r => (string)r.GetType().GetProperty("Name")!.GetValue(r)!).Should().OnlyContain(n => n.StartsWith("root-"));
+    }
+
+    [Fact]
+    public async Task GetAllServicesAsync_RowTenantDiffersFromTheContextTenant_ReadsInTheRowsTenant()
+    {
+        var (reader, secrets, reference, provider, root) = ReaderWithSecrets();
+        try
+        {
+            using var ctx = new BlocksTestContext(tenantId: "ctx-t");
+
+            var value = await reader.ReadReferencedAsync(new Identifier.DomainService.Shared.Entities.BlocksManagedService { ServiceId = "R1", TenantId = "row-t", ServiceBusConnectionStringReference = reference }, "ctx-t");
+
+            value.Should().Be("secret-value");
+            secrets.GetValueTenants.Should().Equal("row-t");
+            BlocksContext.GetContext()!.TenantId.Should().Be("ctx-t");
+        }
+        finally
+        {
+            await _mongo.Client.DropDatabaseAsync(root.DatabaseNamespace.DatabaseName);
+            provider.Drop();
+        }
+    }
+
+    [Fact]
+    public async Task ServiceBusResolver_WhitespaceReference_IsReadAsAReference_AndItsFailureBlanksTheRow()
+    {
+        var (reader, secrets, _, provider, root) = ReaderWithSecrets();
+        try
+        {
+            secrets.GetValueThrows = new SecretNotFoundException("   ");
+            using var ctx = new BlocksTestContext(tenantId: "ctx-t");
+
+            var value = await reader.ReadReferencedAsync(new Identifier.DomainService.Shared.Entities.BlocksManagedService { ServiceId = "R1", TenantId = "ctx-t", ServiceBusConnectionStringReference = "   " }, "ctx-t");
+
+            value.Should().BeEmpty();
+            secrets.GetValueTenants.Should().HaveCount(1);
+        }
+        finally
+        {
+            await _mongo.Client.DropDatabaseAsync(root.DatabaseNamespace.DatabaseName);
+            provider.Drop();
+        }
+    }
+
+    [Fact]
+    public async Task ServiceBusResolver_NoTenantAnywhere_IsBlankedWithoutARead()
+    {
+        var (reader, secrets, reference, provider, root) = ReaderWithSecrets();
+        try
+        {
+            var value = await reader.ReadReferencedAsync(new Identifier.DomainService.Shared.Entities.BlocksManagedService { ServiceId = "R1", TenantId = "", ServiceBusConnectionStringReference = reference }, null);
+
+            value.Should().BeEmpty();
+            secrets.GetValueTenants.Should().BeEmpty();
+        }
+        finally
+        {
+            await _mongo.Client.DropDatabaseAsync(root.DatabaseNamespace.DatabaseName);
+            provider.Drop();
+        }
+    }
+
+    [Fact]
+    public async Task PeopleRepositoryTests_GetPeoplesAsync_WithSearchFilter_NarrowsByMatchingUserIds()
+    {
+        var (_, people, db) = await SeededAsync();
+        using var _ = db;
+        using var ctx = new IntegrationContext("t-own", userId: "u-1");
+
+        var response = await people.GetsAsync(new GetPeoplesRequest { ProjectGroupId = "g-1", Page = 0, PageSize = 10, Filter = "alvarez" });
+
+        response.Peoples.Select(p => p.peopleDetails.UserId).Should().Equal("u-4");
+        response.TotalCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ProjectRepositoryTests_GetAllByLastModifiedDateAsync_GroupsOwnedAndSharedProjects()
+    {
+        var (projects, _, db) = await SeededAsync();
+        using var _ = db;
+        using var ctx = new IntegrationContext("t-own", userId: "u-1");
+
+        var groups = await projects.GetsAsync(new GetProjectsRequest { Page = 0, PageSize = 10 });
+
+        groups.Where(g => !g.IsShared).Select(g => g.TenantGroupId).Should().Equal("g-1");
+        groups.Where(g => g.IsShared).Select(g => g.TenantGroupId).Should().BeEquivalentTo("g-2", "g-3");
+        groups.Single(g => g.TenantGroupId == "g-2").NonSharedProject.Select(p => p.TenantId).Should().Equal("t-shared-b");
+        groups.Single(g => g.TenantGroupId == "g-2").AccessPolicies.Should().Equal("read", "write");
+    }
 }

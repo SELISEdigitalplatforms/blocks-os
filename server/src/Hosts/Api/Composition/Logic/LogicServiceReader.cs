@@ -143,7 +143,7 @@ public sealed class LogicServiceReader
     }
 
     /// <summary>The row's tenant (the context tenant when the row has none) is the context of the read.</summary>
-    private async Task<string> ReadReferencedAsync(BlocksManagedService item, string? contextTenantId)
+    internal async Task<string> ReadReferencedAsync(BlocksManagedService item, string? contextTenantId)
     {
         var secretTenantId = string.IsNullOrEmpty(item.TenantId) ? contextTenantId : item.TenantId;
         string failureType;
