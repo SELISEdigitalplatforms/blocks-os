@@ -104,6 +104,30 @@ public class HostSecretTests
             .Should().BeEmpty();
     }
 
+    /// <summary>Every worker host of the solution (each project under src/Hosts/Workers) has a row above.</summary>
+    [Fact]
+    public void Every_worker_host_has_a_row()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "server", "Blocks.slnx")))
+        {
+            root = root.Parent;
+        }
+
+        root.Should().NotBeNull("the test runs from inside the repository");
+        var hosts = Directory.GetDirectories(Path.Combine(root!.FullName, "server", "src", "Hosts", "Workers"))
+            .Where(d => Directory.GetFiles(d, "*.csproj").Length > 0)
+            .Select(Path.GetFileName)
+            .ToList();
+        var rows = typeof(HostSecretTests).GetMethod(nameof(Loads_only_service_document))!
+            .GetCustomAttributes(typeof(InlineDataAttribute), false).Cast<InlineDataAttribute>()
+            .Select(a => (string)a.GetData(null!).Single()[0])
+            .ToList();
+
+        hosts.Should().HaveCount(9, "os, the two Lmt hosts, data, localization, monitor, logic, scheduler and mailboxsync");
+        rows.Should().BeEquivalentTo(hosts);
+    }
+
     [Fact]
     public void Host_fails_to_build_when_the_service_document_is_missing()
     {
