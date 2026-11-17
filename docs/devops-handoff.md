@@ -189,11 +189,14 @@ must run on the side that receives the pings, and only there. So the monitor pin
 `docs/rollout.md` 3c, not with the other areas in 3b: retarget `monitor/v4/*` and add the monitor host's alias table and
 console redirect, then at once scale both old monitor deployments to 0 and start Monitor.Worker. Rollback step 2 does
 the reverse in one step (stop Monitor.Worker, start the old monitor Api and worker, switch the monitor route and alias
-back). Each sequence must finish well within the shortest heartbeat interval plus grace. Otherwise a checker runs where
-no pings arrive and raises false "No ping" incidents with alert mails, and two running sides ping every outbound
-monitor twice. There is no unique index on open incidents (changes to the shared collection are additive only), so two
+back). The time bound is the **shortest grace period** of the active heartbeat monitors (not interval plus grace):
+when the pings leave a running checker, its deadline for a monitor is at most that monitor's grace away, so a checker
+that runs longer than that without pings raises false "No ping" incidents with alert mails. `tools/env-setup/preflight.js`
+prints the shortest grace (`INFO heartbeat-grace`). When the switch cannot finish inside it, the rollout gives a
+checkers-first order (stop the running checkers, move the routes, start the other side): no false incident, but pings
+fail for those minutes. Two running sides would also ping every outbound monitor twice. There is no unique index on open incidents (changes to the shared collection are additive only), so two
 services can also both insert an open incident for one outage. If the gateway cannot retarget monitor on its own, do 3b
-and 3c in one change window and announce a short alert window.
+and 3c in one change window with the checkers-first order.
 
 The old **logic** Api pods run a third heartbeat checker, from `SeliseBlocks.MonitorDriver.OS` 4.1.0
 (`RegisterBlocksObservabilityServices()` adds `HealthCheckBackgroundWorker`; no setting turns it off). It never receives a

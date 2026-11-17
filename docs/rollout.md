@@ -140,21 +140,37 @@ on the command line: that puts the credentials in the shell history and in the p
      consumer. The new Monitor.Worker runs the scheduler and the heartbeat checker under one Redis lease. The old checkers
      learn of pings in-process, the new one only through Redis. A checker that runs where the pings do not arrive raises a
      false "No ping" incident (with alert mails) for every heartbeat monitor, and two running sides also ping every
-     outbound monitor twice. So do these back to back, in this order:
+     outbound monitor twice.
+
+     **The time bound is the shortest grace period G of the active heartbeat monitors**, not interval plus grace. A
+     client pings every interval I; a checker's deadline for a monitor is its last ping (or its own start) plus I plus
+     the monitor's grace. When the pings move away from a running checker, its last ping was at most I ago, so its
+     deadline is at most G away: if it still runs G later, it raises a false "No ping" (with alert mails). Read G just
+     before 3c: `preflight.js` prints it (`INFO heartbeat-grace`), or, read-only, in the root database:
+
+         db.MonitorConfigurations.aggregate([{ $match: { IsActive: true, MonitorConfigurationType: 1 } },
+           { $group: { _id: null, monitors: { $sum: 1 }, shortestGrace: { $min: "$GracePeriodInSeconds" } } }])
+
+     Grace has no lower bound, and a gateway change plus `kubectl scale` takes minutes. Choose the order by G:
+
+     **Route first (no ping is lost), only when 3c.1 to 3c.2 surely takes less than G:**
      1. retarget the gateway for monitor (`monitor/v4/*` to the os host's `/api/monitor/*`), add the monitor host's alias
         table (with the permanent `/api/Health/Ping` and `/ping` rules), and redirect the monitor console host to the new
         console: pings now land in the new Api (Redis), and the old checkers still run;
      2. scale the **old monitor Api to 0** and the **old monitor worker to 0** (both), and check that neither has a pod
         (`kubectl -n <ns> get pods -l app=<old-monitor-api>` and `-l app=<old-monitor-worker>` print nothing);
      3. **start the new Monitor.Worker** (the first new worker; the others wait for step 4). It reads the pings that
-        arrived since 3c.1 from Redis.
+        arrived since 3c.1 from Redis and counts from its start.
 
-     A checker raises "No ping" only when a monitor's interval plus grace passes without a ping, counted from when it
-     loaded the monitor or saw its last ping. So finish 3c.1 to 3c.3 well within the shortest heartbeat interval plus
-     grace (a few minutes): the old checkers stop before any of their deadlines passes, and the new one starts with the
-     pings in Redis. At no time do two checkers or two schedulers run. If devops cannot retarget monitor separately from
-     the other areas, do 3b and 3c in one change window (3c.1 is then part of the 3b change, 3c.2 and 3c.3 right after),
-     and announce a short alert window to the monitor users in case it runs long.
+     **Checkers first (no false incident), whenever G is shorter than the switch takes:** do 3c.2 (stop both old monitor
+     deployments, check no pod), then 3c.1 (move the routes), then 3c.3 (start Monitor.Worker). No checker runs while
+     the pings move, and the new checker counts from its start, so no "No ping" is raised. The cost: heartbeat pings
+     sent between 3c.2 and 3c.1 fail (the old monitor has no pod), so announce to the monitor users that pings may fail
+     for those minutes; the clients' next pings succeed.
+
+     Either way, at no time do two checkers or two schedulers run. If devops cannot retarget monitor separately from the
+     other areas, do 3b and 3c in one change window with the checkers-first order (3c.2 right before the 3b change, which
+     then includes 3c.1, and 3c.3 right after).
    Between 3b and step 4 the new Api publishes and the old workers consume. The message names and bodies are unchanged
    (`Workers.Tests/ReverseMessageCompatTests` checks that every member of each cut-off message type is still sent, with
    the same JSON kind), but keep this window short: go on to step 4 the same day.
@@ -207,8 +223,12 @@ no path is ever left without an owner. Do these in order.
    3. **(devops)** switch `monitor/v4/*` back to the old monitor, remove the monitor host's alias table and the monitor
       console redirect: pings land in the old monitor again.
 
-   Finish 2.1 to 2.3 well within the shortest heartbeat interval plus grace, as in 3c; the old checkers then see pings
-   before any deadline passes. If something fails at 2.2, start the new Monitor.Worker again and stop. Monitor is done
+   The bound is the shortest grace G again (read it as in 3c): the old checkers start at 2.2 and count from then, but
+   pings reach them only after 2.3 (the next one at most an interval later), so 2.2 to 2.3 must take less than G. If it
+   cannot, use the checkers-first order: 2.1, then 2.3 (route back; pings to the old monitor fail until it runs), then
+   2.2 (start the old monitor Api and worker, which count from their start and get the pings), and check them by their
+   pod address right after; announce the minutes of failing pings. If something fails at 2.2, start the new
+   Monitor.Worker again and stop (in the checkers-first order, move the routes forward again first). Monitor is done
    here and is left out of steps 3 and 4. The old logic Api pods keep the hotfix, if it was deployed: the old monitor
    services check heartbeats, as they did before.
 3. **Verify the old services answer** before any switch: call one real route on each old service **by its own pod or
