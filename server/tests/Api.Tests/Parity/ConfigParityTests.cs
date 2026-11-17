@@ -12,9 +12,10 @@ namespace Api.Tests.Parity;
 /// Every key an area reads today (<c>config-keys.json</c>, from a code scan) gives the merged Api the value the
 /// area's old host had (design §7.6), read the way the area's code reads it: through
 /// <c>AreaConfiguration.For(area)</c>. Both sides are built from the same fixtures, per environment file
-/// (none, dev, stg, prod): the old host from its <c>appsettings*.json</c> (copied at the cut-off into
+/// (none, Development, dev, stg, prod): the old host from its <c>appsettings*.json</c> (copied at the cut-off into
 /// <c>Parity/old-config/&lt;area&gt;/</c>) plus its secret document, the Api from its <c>appsettings*.json</c> plus
-/// <c>blocks-secret-os-net-react</c>. With one area folded in, both documents hold
+/// <c>blocks-secret-os-net-react</c>, and once more from the files alone (no document, no environment variables), so a
+/// fixture value cannot hide a difference between the old and the merged appsettings. With one area folded in, both documents hold
 /// <see cref="ApiFactory.SecretDocumentValue"/>, and both see the Api's environment variables
 /// (<see cref="ApiFactory.EnvironmentValues"/>). The live Api's configuration is checked too (no environment file).
 /// Rows are added as areas fold in.
@@ -22,7 +23,9 @@ namespace Api.Tests.Parity;
 [Collection(ApiCollection.Name)]
 public sealed class ConfigParityTests(ApiFactory api)
 {
-    private static readonly string[] Environments = ["", "dev", "stg", "prod"];
+    private static readonly string[] Environments = ["", "Development", "dev", "stg", "prod"];
+
+    private static readonly IReadOnlyDictionary<string, string?> Nothing = new Dictionary<string, string?>();
 
     [Theory]
     [InlineData(Areas.Os)]
@@ -40,13 +43,19 @@ public sealed class ConfigParityTests(ApiFactory api)
             var old = Build(Path.Combine(RepoPaths.Output("Parity", "old-config", area)), environment, environmentVariables, document);
             var merged = new AreaConfiguration(Build(RepoPaths.ApiProject, environment, environmentVariables, document)).For(area);
             differences.AddRange(Compare(keys, accepted, old, merged, $"env '{environment}'"));
+
+            // The files on their own: a value the document or an environment variable also sets would hide a
+            // difference between the old and the merged appsettings.
+            var oldFiles = Build(Path.Combine(RepoPaths.Output("Parity", "old-config", area)), environment, Nothing, Nothing);
+            var mergedFiles = new AreaConfiguration(Build(RepoPaths.ApiProject, environment, Nothing, Nothing)).For(area);
+            differences.AddRange(Compare(keys, accepted, oldFiles, mergedFiles, $"files only, env '{environment}'"));
         }
 
         var live = new AreaConfiguration(api.Services.GetRequiredService<IConfiguration>()).For(area);
         var oldBase = Build(Path.Combine(RepoPaths.Output("Parity", "old-config", area)), "", environmentVariables, document);
         differences.AddRange(Compare(keys, accepted, oldBase, live, "live Api"));
 
-        differences.Should().BeEmpty();
+        string.Join(Environment.NewLine, differences).Should().BeEmpty();
     }
 
     [Fact]
