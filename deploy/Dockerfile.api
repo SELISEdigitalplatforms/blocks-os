@@ -32,8 +32,6 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS publish
 WORKDIR /src
 
 COPY server ./server
-# The old hosts' ingress reference table, embedded in the Api (Api.csproj, OldHostIngressTable).
-COPY tools/alias-table/examples ./tools/alias-table/examples
 COPY --from=client /src/server/src/Hosts/Api/wwwroot ./server/src/Hosts/Api/wwwroot
 
 RUN dotnet publish server/src/Hosts/Api/Api.csproj \

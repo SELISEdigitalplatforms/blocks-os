@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Api.Composition;
 using Api.Tests.Parity;
 using Blocks.Hosting.Routing;
 using FluentAssertions;
@@ -9,11 +8,12 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Api.Tests.Routing;
 
 /// <summary>
-/// The gateway retarget sends <c>&lt;area&gt;/v4/&lt;rest&gt;</c> to <c>/api/&lt;area&gt;/&lt;rest&gt;</c>. When the gateway
-/// reached an old service through its host's ingress, that ingress sent some <c>/api/&lt;rest&gt;</c> to another service.
-/// These tests run the real Api's resolver over the real cut-off snapshots: every such cross-service route goes to its
-/// area, and no route an area serves is ever changed. The old hosts' rules are the old-ingress reference table the
-/// alias-table generator reads (<c>tools/alias-table/examples</c>); the os host's rule is the legacy os-host rule.
+/// The gateway retarget sends <c>&lt;area&gt;/v4/&lt;rest&gt;</c> to <c>/api/&lt;area&gt;/&lt;rest&gt;</c>. Behind the old
+/// hosts' ingresses some <c>/api/&lt;rest&gt;</c> reached another service. The Api applies the old hosts' default rule
+/// (the alias tool's rule for a path with no named backend) to an area path the area does not serve: os first, then the
+/// one other area, with the legacy os-host tie-breaks. These tests run the real Api's resolver over the real cut-off
+/// snapshots: every route of another area reached through any host's gateway path goes to its owner, and no route an
+/// area serves is ever changed.
 /// </summary>
 [Collection(ApiCollection.Name)]
 public sealed class GatewayCrossServiceCoverageTests(ApiFactory api)
@@ -21,91 +21,66 @@ public sealed class GatewayCrossServiceCoverageTests(ApiFactory api)
     private static readonly string[] AllAreas = [Areas.Os, Areas.Data, Areas.Logic, Areas.Localization, Areas.Monitor];
 
     /// <summary>
-    /// Old-host rules under which the host itself and another area both have snapshot routes ("area /api/prefix:
-    /// host route count, other areas"). The host's own routes win there; a new overlap must be looked at and listed.
+    /// os paths the old data console called on its own host (blocks-data client at the cut-off,
+    /// <c>endpoint.constant.ts</c>; <c>docs/devops-handoff.md</c>, data): through the data gateway path they reach os.
     /// </summary>
-    public static readonly string[] MixedRules =
-    [
-    ];
-
-    [Fact]
-    public void The_Api_reads_the_old_ingress_table_of_the_alias_table_tool()
+    [Theory]
+    [InlineData("POST", "/api/data/Log/GetLogs")]
+    [InlineData("GET", "/api/data/Log/Live")]
+    [InlineData("POST", "/api/data/Notification/Save")]
+    [InlineData("DELETE", "/api/data/Notification/Delete")]
+    [InlineData("GET", "/api/data/Storage/Gets")]
+    [InlineData("POST", "/api/data/captcha/save")]
+    [InlineData("GET", "/api/data/captcha/list")]
+    [InlineData("POST", "/api/data/ApiEndpointConfig/GetList")]
+    [InlineData("POST", "/api/data/ApiEndpointConfig/Update")]
+    [InlineData("POST", "/api/data/ApiEndpointConfig/BulkUpdate")]
+    public void The_old_data_consoles_os_paths_reach_os_through_the_data_gateway_path(string method, string path)
     {
-        var examples = Path.Combine(RepoPaths.Server, "..", "tools", "alias-table", "examples");
-        var fromDisk = Directory.GetFiles(examples, "*.yaml").Order(StringComparer.Ordinal)
-            .SelectMany(f => OldHostIngressTable.Parse(File.ReadAllText(f), f))
-            .ToList();
+        var resolver = api.Services.GetRequiredService<LegacyOsRouteResolver>();
 
-        OldHostIngressTable.Load().Should().Equal(fromDisk, "the Api embeds tools/alias-table/examples/*.yaml, not a copy");
-        api.Services.GetRequiredService<OldHostIngressRules>().Rules.Should().Contain(
-        [
-            new OldHostIngressRule(Areas.Data, "/api/Log"),
-            new OldHostIngressRule(Areas.Data, "/api/Notification/Save"),
-        ]);
+        resolver.AreaServes(Areas.Os, method, path["/api/data".Length..]).Should().BeTrue("it is an os route of the snapshot");
+        resolver.ResolveArea(method, path).Should().Be(Areas.Os);
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/os/Key/Gets")]
+    [InlineData("GET", "/api/os/Key/GetUilmFile")]
+    [InlineData("GET", "/api/os/Language/Gets")]
+    public void The_os_hosts_localization_paths_reach_localization_through_the_os_gateway_path(string method, string path)
+    {
+        api.Services.GetRequiredService<LegacyOsRouteResolver>().ResolveArea(method, path).Should().Be(Areas.Localization);
     }
 
     [Fact]
-    public void Every_route_an_old_host_ingress_sent_to_another_service_goes_to_that_area_through_the_gateway_path()
+    public void Every_route_of_another_area_reached_through_a_hosts_gateway_path_goes_to_its_owner()
     {
         var resolver = api.Services.GetRequiredService<LegacyOsRouteResolver>();
-        var rules = api.Services.GetRequiredService<OldHostIngressRules>().Rules;
-        var all = AllAreas.SelectMany(Snapshot).ToList();
         var wrong = new List<string>();
         var checkedRoutes = 0;
 
-        foreach (var rule in rules)
+        foreach (var host in AllAreas)
         {
-            var prefix = Segments(rule.PathPrefix)[1..];
-            foreach (var entry in all.Where(e => e.Area != rule.Area && Under(e.Template, prefix)))
+            foreach (var entry in AllAreas.Where(a => a != host).SelectMany(Snapshot))
             {
                 var rest = SamplePath(resolver, entry)["/api".Length..];
-                var expected = Owner(resolver, entry.Method, rest, rule.Area);
-                if (expected is null || HostServes(resolver, rule.Area, rest))
+                if (HostServes(resolver, host, rest))
                 {
-                    continue; // no single owner, or the host serves it itself (area routes win)
+                    continue; // the host's own route wins
                 }
 
-                checkedRoutes++;
-                var resolved = resolver.ResolveArea(entry.Method, $"/api/{rule.Area}{rest}");
+                var expected = Owner(resolver, entry.Method, rest, host);
+                var resolved = resolver.ResolveArea(entry.Method, $"/api/{host}{rest}");
+                checkedRoutes += expected is null ? 0 : 1;
                 if (resolved != expected)
                 {
-                    wrong.Add($"{entry.Method} /api/{rule.Area}{rest} -> {resolved ?? "(stays)"}, expected {expected}");
+                    wrong.Add($"{entry.Method} /api/{host}{rest} -> {resolved ?? "(stays)"}, expected {expected ?? "(stays)"}");
                 }
             }
         }
 
         string.Join(Environment.NewLine, wrong).Should().BeEmpty();
-        checkedRoutes.Should().BeGreaterThan(0, "data's old ingress sent /api/Log/* to os");
-        resolver.ResolveArea("POST", "/api/data/Log/GetLogs").Should().Be(Areas.Os);
-    }
-
-    [Fact]
-    public void Every_old_os_host_path_to_another_area_goes_there_through_the_os_gateway_path()
-    {
-        var resolver = api.Services.GetRequiredService<LegacyOsRouteResolver>();
-        var wrong = new List<string>();
-        var checkedRoutes = 0;
-
-        foreach (var entry in AllAreas.Where(a => a != Areas.Os).SelectMany(Snapshot))
-        {
-            var rest = SamplePath(resolver, entry)["/api".Length..];
-            var legacy = resolver.ResolveArea(entry.Method, "/api" + rest);
-            if (legacy is null || legacy == Areas.Os || HostServes(resolver, Areas.Os, rest))
-            {
-                continue; // an area-named path the area serves, or os's
-            }
-
-            checkedRoutes++;
-            var resolved = resolver.ResolveArea(entry.Method, "/api/os" + rest);
-            if (resolved != legacy)
-            {
-                wrong.Add($"{entry.Method} /api/os{rest} -> {resolved ?? "(stays)"}, expected {legacy} as /api{rest}");
-            }
-        }
-
-        string.Join(Environment.NewLine, wrong).Should().BeEmpty();
-        checkedRoutes.Should().BeGreaterThan(0, "the os host sent /api/Key/* to localization");
-        resolver.ResolveArea("POST", "/api/os/Key/Gets").Should().Be(Areas.Localization);
+        checkedRoutes.Should().BeGreaterThan(1000, "every host reaches the other areas' routes");
     }
 
     [Fact]
@@ -126,34 +101,22 @@ public sealed class GatewayCrossServiceCoverageTests(ApiFactory api)
             }
         }
 
-        string.Join(Environment.NewLine, changed).Should().BeEmpty("area routes win over every old-host rule");
+        string.Join(Environment.NewLine, changed).Should().BeEmpty("area routes win over the gateway fallback");
         checkedRoutes.Should().Be(AllAreas.SelectMany(Snapshot).Count(), "every snapshot route is an endpoint of its area");
     }
 
-    [Fact]
-    public void Old_host_rules_cover_either_the_host_or_other_areas_not_both_unless_listed()
-    {
-        var rules = api.Services.GetRequiredService<OldHostIngressRules>().Rules;
-        var all = AllAreas.SelectMany(Snapshot).ToList();
-        var mixed = new SortedSet<string>(StringComparer.Ordinal);
-
-        foreach (var rule in rules)
-        {
-            var prefix = Segments(rule.PathPrefix)[1..];
-            var host = all.Count(e => e.Area == rule.Area && Under(e.Template, prefix));
-            var others = all.Where(e => e.Area != rule.Area && Under(e.Template, prefix)).Select(e => e.Area).Distinct().Order().ToList();
-            if (host > 0 && others.Count > 0)
-            {
-                mixed.Add($"{rule.Area} {rule.PathPrefix}: {host}, {string.Join(", ", others)}");
-            }
-        }
-
-        mixed.Should().BeEquivalentTo(MixedRules);
-    }
-
-    /// <summary>The area the old ingress's backend served <c>/api&lt;rest&gt;</c> from: os first, then the one other area.</summary>
+    /// <summary>
+    /// Who answers <c>/api&lt;rest&gt;</c> under the old hosts' default rule: os first, then the one other area (logic
+    /// yields to one other); an area-named path as the legacy os-host rule; <c>null</c> when nobody or several.
+    /// </summary>
     private static string? Owner(LegacyOsRouteResolver resolver, string method, string rest, string host)
     {
+        var first = rest.Split('/', StringSplitOptions.RemoveEmptyEntries)[0];
+        if (Areas.All.Contains(first))
+        {
+            return resolver.ResolveArea(method, "/api" + rest) is { } named && named != host ? named : null;
+        }
+
         var serving = AllAreas.Where(a => a != host && resolver.AreaServes(a, method, rest)).ToList();
         return serving.Contains(Areas.Os) ? Areas.Os
             : serving.Count == 1 ? serving[0]
@@ -164,15 +127,6 @@ public sealed class GatewayCrossServiceCoverageTests(ApiFactory api)
     /// <summary>Whether the area has an endpoint at <c>/api/&lt;area&gt;&lt;rest&gt;</c> for any method.</summary>
     private static bool HostServes(LegacyOsRouteResolver resolver, string area, string rest) =>
         resolver.AreaServes(area, method: null, rest);
-
-    private static bool Under(string template, string[] prefix)
-    {
-        var segments = Segments(template);
-        return segments.Length >= prefix.Length + 1 && segments[0].Equals("api", StringComparison.OrdinalIgnoreCase)
-            && segments.AsSpan(1, prefix.Length).SequenceEqual(prefix);
-    }
-
-    private static string[] Segments(string path) => path.Split('/', StringSplitOptions.RemoveEmptyEntries);
 
     private static List<EndpointParityTests.SnapshotEntry> Snapshot(string area)
     {

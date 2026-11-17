@@ -70,13 +70,10 @@ and writes nothing. Targets:
 
 Exit code 0 on success, 1 when input is wrong (message on stderr), 2 for bad arguments.
 
-## The reference table is also read by the Api
+## The Api mirrors the default rule, not these tables
 
-`examples/*.yaml` is the documented old-ingress table. Besides this tool, two others read it, so it stays in one place:
-
-- the Api embeds it (`server/src/Hosts/Api/Composition/OldHostIngressTable.cs`; `deploy/Dockerfile.api` copies the
-  folder): a gateway path `/api/<area>/<x>` that the area does not serve goes where the old `<area>` host's rule under
-  `/api/` sent `<x>` (`docs/devops-handoff.md`, "Gateway retarget");
-- `tools/CompatReplay build-corpus` builds `entry:gateway` rows for those paths (`--old-ingress`).
-
+The Api does not read `examples/` or any generated table. For a gateway path `/api/<area>/<x>` that `<area>` does not
+serve, it applies the rule above for a path with no recognisable backend (os first, then the one other area that has
+the path), on every host (`docs/devops-handoff.md`, "Gateway retarget"). `examples/` stays what it says: reference
+input for this tool.
 A cross-service `/api/<x>` rule found in the real ingress files and missing here is added here, so the Api learns it.

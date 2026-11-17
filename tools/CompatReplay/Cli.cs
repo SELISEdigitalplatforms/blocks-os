@@ -33,7 +33,7 @@ public static class Cli
         {
             await stderr.WriteLineAsync(e.Message).ConfigureAwait(false);
             await stderr.WriteLineAsync("Usage: CompatReplay --corpus <file> --old-base [area=]<url> --new-base [area=]<url> --tenant-key-env <VAR> [--bearer-env <VAR>] --report <file> [--area <a,b>] [--include-mutating --write-tenant-key-env <VAR> --compat-tenant-id <id> --allow-host <pattern>]").ConfigureAwait(false);
-            await stderr.WriteLineAsync("       CompatReplay build-corpus --snapshot <dir> --out <file> (--source-root <repo root> | --skip-scan) [--fixtures <file>] [--usage <file>] [--old-ingress <dir>]").ConfigureAwait(false);
+            await stderr.WriteLineAsync("       CompatReplay build-corpus --snapshot <dir> --out <file> (--source-root <repo root> | --skip-scan) [--fixtures <file>] [--usage <file>]").ConfigureAwait(false);
             await stderr.WriteLineAsync("       CompatReplay import-logs --snapshot <dir> --out <file> [--top <n>] --log [client=]<path> ...").ConfigureAwait(false);
             return 2;
         }
@@ -221,28 +221,11 @@ public static class Cli
             throw new UsageException("build-corpus needs --source-root <repo root> to scan the GETs for writes (or --skip-scan to build without the scan; every GET that is not reviewed safe is then mutating).");
         }
 
-        // The old hosts' ingress rules, for the gateway rows of cross-service paths: --old-ingress, else the reference
-        // table in the repository (tools/alias-table/examples under --source-root or the current folder).
-        var oldIngress = o.Optional("--old-ingress") ?? Path.Combine(sourceRoot ?? ".", "tools", "alias-table", "examples");
-        IReadOnlyList<OldHostRule> oldHostRules = [];
-        if (Directory.Exists(oldIngress))
-        {
-            oldHostRules = OldHostRules.Load(oldIngress);
-        }
-        else if (o.Optional("--old-ingress") is not null)
-        {
-            throw new UsageException($"--old-ingress {oldIngress} is not a directory.");
-        }
-        else
-        {
-            stderr.WriteLine($"WARNING: no old-ingress table at {oldIngress}: cross-service gateway rows come from the os host's rule only (pass --old-ingress).");
-        }
-
         BuildResult result;
         if (skipScan)
         {
             stderr.WriteLine("WARNING: --skip-scan: the GETs were not scanned for writes. Every GET that is not on the reviewed-safe or read list is marked mutating, framework GETs included.");
-            result = CorpusBuilder.Build(snapshot, fixtures, usage, allow, null, denyUnreviewedGets: true, oldHostRules: oldHostRules);
+            result = CorpusBuilder.Build(snapshot, fixtures, usage, allow, null, denyUnreviewedGets: true, gatewayCrossServiceRows: true);
         }
         else
         {
@@ -263,7 +246,7 @@ public static class Cli
                 return 2;
             }
 
-            result = CorpusBuilder.Build(snapshot, fixtures, usage, allow, gate.Unresolved, oldHostRules: oldHostRules);
+            result = CorpusBuilder.Build(snapshot, fixtures, usage, allow, gate.Unresolved, gatewayCrossServiceRows: true);
         }
 
         var output = o.Required("--out");
