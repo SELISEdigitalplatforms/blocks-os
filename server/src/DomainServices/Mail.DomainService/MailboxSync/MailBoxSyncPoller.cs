@@ -180,7 +180,8 @@ namespace Mail.DomainService.MailboxSync
             }
             catch (Exception ex)
             {
-                // Not settled (the database did not answer, say): tried again next pass. The lock still keeps
+                // Not settled (the database did not answer, no command error): tried again next pass. Command errors are
+                // remembered by the index itself (one Warning per tenant per process). The lock still keeps
                 // replicas apart meanwhile.
                 _logger.LogWarning(ex, "Could not check the inbound mail index for tenant '{TenantId}'; this pass syncs without it.", tenantId);
             }

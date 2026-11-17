@@ -17,6 +17,9 @@ public enum InboundMailIndexState
 
     /// <summary>An index of another name or other options is in the way: synced without this one.</summary>
     SkippedConflict,
+
+    /// <summary>The database refused the build for another reason (a permission error, say): synced without it.</summary>
+    SkippedError,
 }
 
 /// <summary>The partial unique index on a tenant's inbound mail (design §9.2).</summary>
@@ -24,8 +27,9 @@ public interface IInboundMailIndex
 {
     /// <summary>
     /// Creates the index in the tenant's <c>MailBoxEntitys</c> if it is not there. Once settled for a tenant (present
-    /// or skipped) the answer is remembered for the life of the process. Throws only when it could not tell (the
-    /// database did not answer): the caller syncs without it and asks again next pass.
+    /// or skipped, whatever the database's refusal) the answer is remembered for the life of the process, so a skipped
+    /// tenant is retried at the next process start only. Throws only when it could not tell (the
+    /// database did not answer, no command error): the caller syncs without it and asks again next pass.
     /// </summary>
     Task<InboundMailIndexState> EnsureAsync(string tenantId, CancellationToken cancellationToken);
 }
@@ -100,11 +104,25 @@ public sealed partial class InboundMailIndex(IDbContextProvider dbContextProvide
 
             return InboundMailIndexState.SkippedConflict;
         }
+        catch (MongoCommandException ex)
+        {
+            // Any other refusal (code 13 Unauthorized, say): remembered too, so one Warning per tenant per process.
+            if (_settled.TryAdd(tenantId, InboundMailIndexState.SkippedError))
+            {
+                LogRefused(logger, tenantId, Name, ex.CodeName, ex.Code);
+            }
+
+            return InboundMailIndexState.SkippedError;
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Tenant '{TenantId}' already has inbound mail stored twice; index {IndexName} is not created there and its mailboxes sync without it. No row was changed.")]
     private static partial void LogDuplicates(ILogger logger, string tenantId, string indexName);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Tenant '{TenantId}': the database refused to create index {IndexName} ({CodeName}, code {Code}); its mailboxes sync without it and the build is not retried until the process restarts. No row was changed.")]
+    private static partial void LogRefused(ILogger logger, string tenantId, string indexName, string codeName, int code);
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Tenant '{TenantId}' has an index in the way of {IndexName} ({CodeName}); its mailboxes sync without it. No index or row was changed.")]

@@ -159,7 +159,7 @@ public sealed class InboundMailIndexTests(MailBoxSyncRedisFixture redis) : IDisp
     }
 
     [Fact]
-    public async Task Sync_without_the_index_still_stores_a_message_once_per_mailbox()
+    public async Task Sync_without_the_index_still_stores_a_message_once_per_tenant()
     {
         var tenant = MailboxSyncMongo.NewTenantId();
         await Raw(tenant).InsertManyAsync([InboundRow("dup@x", "c1"), InboundRow("dup@x", "c1")]);
@@ -171,6 +171,84 @@ public sealed class InboundMailIndexTests(MailBoxSyncRedisFixture redis) : IDisp
         (await service.StoreInboundAsync(MailboxSyncMongo.Inbound("c1"), tenant, MailBoxSyncTestData.Message("new@x"))).Should().BeFalse();
 
         (await _mongo.Mails(tenant).CountDocumentsAsync(m => m.MessageId == "new@x")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_tenant_with_no_index_at_all_still_stores_a_message_once_across_two_mailboxes()
+    {
+        // EnsureAsync is never called: the dedup comes from the "already stored?" check alone, not from the index.
+        var tenant = MailboxSyncMongo.NewTenantId();
+        var messages = new Mock<IMessageClient>();
+        var service = SyncService(_mongo.Repository(), messages);
+        var mail = MailBoxSyncTestData.Message("noindex@x");
+
+        (await service.StoreInboundAsync(MailboxSyncMongo.Inbound("c1"), tenant, mail)).Should().BeTrue();
+        (await service.StoreInboundAsync(MailboxSyncMongo.Inbound("c2"), tenant, mail)).Should().BeFalse();
+
+        IndexSpec(tenant).Should().BeNull("no index was ever created in this tenant");
+        (await _mongo.Mails(tenant).CountDocumentsAsync(m => m.MessageId == "noindex@x")).Should().Be(1);
+        messages.Verify(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<EmailTriggerEvent>>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task An_outgoing_SES_row_with_the_same_MessageId_counts_as_stored_so_the_inbound_mail_is_not_added()
+    {
+        // The old service's "already stored?" check ignored IsInbound, so an SES status row hides an inbound mail of
+        // the same MessageId. Kept as is: no new row and no trigger.
+        var tenant = MailboxSyncMongo.NewTenantId();
+        await Raw(tenant).InsertOneAsync(SesRow("ses@x", "Sent"));
+        var before = Snapshot(tenant);
+        var messages = new Mock<IMessageClient>();
+        var service = SyncService(_mongo.Repository(), messages);
+
+        (await service.StoreInboundAsync(MailboxSyncMongo.Inbound("c1"), tenant, MailBoxSyncTestData.Message("ses@x"))).Should().BeFalse();
+
+        Snapshot(tenant).Should().Equal(before, "no new row");
+        messages.Verify(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<EmailTriggerEvent>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_failed_index_build_with_a_permission_error_logs_one_warning_across_two_passes()
+    {
+        var tenant = MailboxSyncMongo.NewTenantId();
+        _mongo.AddTenant(tenant, MailboxSyncMongo.Inbound("c1"));
+        var indexes = new Mock<IMongoIndexManager<MailBoxEntity>>();
+        indexes.Setup(i => i.CreateOneAsync(It.IsAny<CreateIndexModel<MailBoxEntity>>(), It.IsAny<CreateOneIndexOptions>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new MongoCommandException(
+                new MongoDB.Driver.Core.Connections.ConnectionId(new MongoDB.Driver.Core.Servers.ServerId(
+                    new MongoDB.Driver.Core.Clusters.ClusterId(1), new System.Net.DnsEndPoint("localhost", 27017))),
+                "not authorized on db to execute command createIndexes",
+                new BsonDocument("createIndexes", "MailBoxEntitys"),
+                new BsonDocument { { "ok", 0 }, { "code", 13 }, { "codeName", "Unauthorized" } }));
+        var collection = new Mock<IMongoCollection<MailBoxEntity>>();
+        collection.SetupGet(c => c.Indexes).Returns(indexes.Object);
+        var database = new Mock<IMongoDatabase>();
+        database.Setup(d => d.GetCollection<MailBoxEntity>("MailBoxEntitys", It.IsAny<MongoCollectionSettings>())).Returns(collection.Object);
+        var provider = new Mock<IDbContextProvider>();
+        provider.Setup(p => p.GetDatabase(tenant)).Returns(database.Object);
+
+        var indexLogger = new RecordingLogger<InboundMailIndex>();
+        var pollerLogger = new RecordingLogger<MailBoxSyncPoller>();
+        var index = new InboundMailIndex(provider.Object, indexLogger);
+        var inbound = new RecordingInboundPoller((_, _, _) => Task.CompletedTask);
+        await using var replica = await RedisReplica.ConnectAsync(redis.ConnectionString);
+        var poller = new MailBoxSyncPoller(_mongo.Repository(), new InboundMailPollerRegistry([inbound]), replica.Lock, index,
+            pollerLogger, MailBoxSyncTestData.Config());
+
+        await poller.SyncAllTenantsAsync(CancellationToken.None);
+        await poller.SyncAllTenantsAsync(CancellationToken.None);
+
+        int Warnings<T>(RecordingLogger<T> l)
+        {
+            lock (l.Entries)
+            {
+                return l.Entries.Count(e => e.Level >= LogLevel.Warning && e.Message.Contains(tenant));
+            }
+        }
+
+        (Warnings(indexLogger) + Warnings(pollerLogger)).Should().Be(1, "one Warning per tenant per process, not one per pass");
+        inbound.Completed(tenant, "c1").Should().Be(2, "the tenant is still synced on both passes");
+        provider.Verify(p => p.GetDatabase(tenant), Times.Once, "a skipped tenant is not retried within the process");
     }
 
     [Fact]
@@ -233,11 +311,10 @@ public sealed class InboundMailIndexTests(MailBoxSyncRedisFixture redis) : IDisp
         var repository = new BarrierAfterExists(_mongo.Repository(), parties: 2);
         var messages = new Mock<IMessageClient>();
         var service = SyncService(repository, messages);
-        var mail = MailBoxSyncTestData.Message("race@x");
 
         var results = await Task.WhenAll(
-            Task.Run(() => service.StoreInboundAsync(MailboxSyncMongo.Inbound("c1"), tenant, mail)),
-            Task.Run(() => service.StoreInboundAsync(MailboxSyncMongo.Inbound("c2"), tenant, mail)));
+            Task.Run(() => service.StoreInboundAsync(MailboxSyncMongo.Inbound("c1"), tenant, MailBoxSyncTestData.Message("race@x"))),
+            Task.Run(() => service.StoreInboundAsync(MailboxSyncMongo.Inbound("c2"), tenant, MailBoxSyncTestData.Message("race@x"))));
 
         results.Should().BeEquivalentTo([true, false]);
         (await _mongo.Mails(tenant).CountDocumentsAsync(m => m.MessageId == "race@x")).Should().Be(1);
