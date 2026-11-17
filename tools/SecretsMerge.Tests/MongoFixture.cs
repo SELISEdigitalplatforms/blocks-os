@@ -1,4 +1,4 @@
-using EphemeralMongo;
+using Blocks.TestSupport;
 using MongoDB.Driver;
 
 namespace SecretsMerge.Tests;
@@ -9,7 +9,7 @@ namespace SecretsMerge.Tests;
 /// </summary>
 public sealed class MongoFixture : IDisposable
 {
-    private readonly IMongoRunner? _runner;
+    private readonly EphemeralMongoServer? _runner;
 
     public MongoFixture()
     {
@@ -20,7 +20,8 @@ public sealed class MongoFixture : IDisposable
         }
         else
         {
-            _runner = MongoRunner.Run(new MongoRunnerOptions { UseSingleNodeReplicaSet = false });
+            // Small cache and journal; its data folder is removed on dispose (or at a later start if the host was killed).
+            _runner = EphemeralMongoServer.Start();
             ConnectionString = _runner.ConnectionString;
         }
 
