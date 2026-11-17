@@ -19,6 +19,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Drivers\Blocks.Driver\Blocks.Driver.csproj" />
+    <ProjectReference Include="..\..\src\Drivers\Storage.Driver\Storage.Driver.csproj" />
     <!-- The driver bundles it privately, so a reference to the driver does not carry it. -->
     <ProjectReference Include="..\..\src\DomainServices\Storage.DomainService\Storage.DomainService.csproj" />
     <ProjectReference Include="..\..\src\Drivers\Eurolm.Driver\Eurolm.Driver.csproj" />

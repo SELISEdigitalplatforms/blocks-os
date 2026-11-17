@@ -21,6 +21,7 @@ public sealed class PackFixture : IDisposable
     private static readonly string[] Sources =
     [
         "src/Drivers/Blocks.Driver",
+        "src/Drivers/Storage.Driver",
         "src/DomainServices/Storage.DomainService",
         "src/DomainServices/Localization.DomainService",
         "src/Drivers/Eurolm.Driver",

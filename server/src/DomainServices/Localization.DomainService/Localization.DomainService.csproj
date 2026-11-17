@@ -10,10 +10,9 @@
   <ItemGroup>
     <!-- The shared Blocks.Secrets replaces localization's SeliseBlocks.Secrets.OS package reference (same namespace and API). -->
     <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
-    <!-- IStorageDriverService (namespace StorageDriver) now comes from the in-solution driver, as in Identifier. The driver
-         cannot reference this project back (cycle), so Eurolm.Driver is the bundled assembly that references both. -->
-    <ProjectReference Include="..\..\Drivers\Blocks.Driver\Blocks.Driver.csproj" />
-    <!-- Blocks.Driver bundles Storage.DomainService privately, so the project is referenced directly for its types. -->
+    <!-- IStorageDriverService (namespace StorageDriver) comes from the in-solution Storage.Driver, as in Identifier. -->
+    <ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" />
+    <!-- Storage.Driver references Storage.DomainService, so the project is referenced directly for its types. -->
     <ProjectReference Include="..\Storage.DomainService\Storage.DomainService.csproj" />
   </ItemGroup>
   <ItemGroup>

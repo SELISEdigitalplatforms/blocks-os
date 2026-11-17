@@ -1,10 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- The assembly of SeliseBlocks.Localization.OS 4.0.2 (Eurolm.Driver.dll), at a higher version. It is not a package of
-         its own: SeliseBlocks.Driver.OS (Blocks.Driver) packs this dll and Localization.DomainService.dll into its lib/.
-         Blocks.Driver cannot reference this project (Localization.DomainService references Blocks.Driver for
-         IStorageDriverService), so Blocks.Driver builds and bundles it by path. -->
+    <!-- The assembly of SeliseBlocks.Localization.OS 4.0.2 (Eurolm.Driver.dll), at a higher version. Not a package of its own:
+         SeliseBlocks.Driver.OS (Blocks.Driver) packs it, with Localization.DomainService.dll, into lib/. -->
     <AssemblyName>Eurolm.Driver</AssemblyName>
     <RootNamespace>Blocks.EurolmDriver</RootNamespace>
     <Version>5.0.0</Version>
@@ -13,7 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\DomainServices\Localization.DomainService\Localization.DomainService.csproj" />
-    <ProjectReference Include="..\Blocks.Driver\Blocks.Driver.csproj" />
+    <ProjectReference Include="..\Storage.Driver\Storage.Driver.csproj" />
   </ItemGroup>
 
 </Project>

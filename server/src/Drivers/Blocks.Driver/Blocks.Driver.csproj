@@ -4,17 +4,15 @@
     <Version>5.0.0</Version>
     <PackageId>SeliseBlocks.Driver.OS</PackageId>
     <RootNamespace>Blocks.Driver</RootNamespace>
-    <!-- The assembly keeps the identity of StorageDriver.OS 4.2.0 (Storage.Driver), so one name resolves to 5.0.0. -->
-    <AssemblyName>Storage.Driver</AssemblyName>
+    <AssemblyName>Blocks.Driver</AssemblyName>
     <Authors>SeliseBlocks</Authors>
     <Company>SeliseBlocks</Company>
-    <Description>Blocks drivers in one package: Storage (the surface of SeliseBlocks.StorageDriver.OS 4.2.0), Localization and Monitor. They run in the caller's process.</Description>
+    <Description>Blocks drivers in one package: Storage (the surface of SeliseBlocks.StorageDriver.OS 4.2.0), Localization (the surface of SeliseBlocks.Localization.OS 4.0.2) and Monitor. They run in the caller's process.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>First release of the combined driver package: the Storage surface of SeliseBlocks.StorageDriver.OS 4.2.0 (same types, members and namespaces, guarded by a public API snapshot), plus RegisterBlocksDriverServices. FluentValidation and SSH.NET are now declared dependencies; Storage.DomainService already needed both at runtime and 4.2.0 only got them transitively.</PackageReleaseNotes>
-    <PackageTags>Genesis, BlocksGenesis, SeliseBlocksGenesis, Storage, Driver</PackageTags>
+    <PackageReleaseNotes>First release of the combined driver package: the Storage surface of SeliseBlocks.StorageDriver.OS 4.2.0 and the Localization surface of SeliseBlocks.Localization.OS 4.0.2 (same types, members and namespaces for the driver types, guarded by public API snapshots), plus RegisterBlocksDriverServices. FluentValidation and SSH.NET are now declared dependencies; Storage.DomainService already needed both at runtime and 4.2.0 only got them transitively.</PackageReleaseNotes>
+    <PackageTags>Genesis, BlocksGenesis, SeliseBlocksGenesis, Storage, Localization, Driver</PackageTags>
     <RepositoryUrl>https://github.com/SELISEdigitalplatforms/l1-net-generic-storage</RepositoryUrl>
-    <!-- A removed or renamed public member is a build error (PublicAPI.Shipped.txt). -->
     <WarningsAsErrors>$(WarningsAsErrors);RS0016;RS0017;RS0022;RS0036;RS0037</WarningsAsErrors>
   </PropertyGroup>
 
@@ -26,11 +24,9 @@
     <PackageReference Include="FluentValidation" />
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="Newtonsoft.Json" />
-    <!-- Genesis.OS is deliberately not referenced here. At compile time it reaches this project through the
-         Storage.DomainService project reference (PrivateAssets="All" only keeps it out of the nuspec), compiled against
-         the repo's Genesis.OS. In the package, the only route to Genesis.OS is SeliseBlocks.Secrets.OS, whose floor is
-         4.5.7, so a consumer pinned to 4.5.7 (blocks-utilities) still restores; blocks-utilities builds against this
-         package in the Task 11 check. -->
+    <!-- Genesis.OS is deliberately not referenced here. At compile time it reaches this project through the domain-service
+         project references (PrivateAssets="All" only keeps it out of the nuspec). In the package, the only route to
+         Genesis.OS is SeliseBlocks.Secrets.OS, whose floor is 4.5.7, so a consumer pinned to 4.5.7 still restores. -->
     <PackageReference Include="SSH.NET" />
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="All" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />
@@ -40,38 +36,23 @@
   <ItemGroup>
     <!-- Secrets stays its own package (the same types must not load twice): a normal dependency, not bundled. -->
     <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
-    <!-- The domain services are bundled in lib/ (dll copied below), not a dependency. -->
+    <!-- The parts and the domain services are bundled in lib/ (dlls copied below), not dependencies. One line per part. -->
+    <ProjectReference Include="..\Storage.Driver\Storage.Driver.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\Eurolm.Driver\Eurolm.Driver.csproj" PrivateAssets="All" />
     <ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\..\DomainServices\Localization.DomainService\Localization.DomainService.csproj" PrivateAssets="All" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
-  <!-- Put Storage.DomainService.dll next to Storage.Driver.dll (this assembly) in lib/, as StorageDriver.OS 4.2.0 did. -->
-  <Target Name="BundleDomainServices" AfterTargets="Build" BeforeTargets="_GetPackageFiles">
+  <!-- Every part dll and every domain-service dll goes into lib/ next to Blocks.Driver.dll (this assembly). Storage.Driver.dll,
+       Eurolm.Driver.dll, Storage.DomainService.dll and Localization.DomainService.dll keep the names the old packages used. -->
+  <Target Name="BundleParts" AfterTargets="Build" BeforeTargets="_GetPackageFiles">
     <ItemGroup>
-      <None Include="$(OutDir)Storage.DomainService.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
-    </ItemGroup>
-  </Target>
-
-  <!-- Localization part: Eurolm.Driver.dll (the assembly of Localization.OS 4.0.2) and Localization.DomainService.dll. This
-       project cannot reference Eurolm.Driver (Localization.DomainService references this project, for IStorageDriverService),
-       so the pack builds it by path first; the project reference back to this project is already built, so it is not rebuilt. -->
-  <Target Name="BundleLocalization" AfterTargets="Build" BeforeTargets="_GetPackageFiles" Condition="'$(_IsPacking)' == 'true'">
-    <MSBuild Projects="..\Eurolm.Driver\Eurolm.Driver.csproj" Targets="Restore" Properties="Configuration=$(Configuration);MSBuildRestoreSessionId=$([System.Guid]::NewGuid())" />
-    <MSBuild Projects="..\Eurolm.Driver\Eurolm.Driver.csproj" Targets="Build" Properties="Configuration=$(Configuration)">
-      <Output TaskParameter="TargetOutputs" ItemName="_EurolmDriverOutput" />
-    </MSBuild>
-    <ItemGroup>
-      <_EurolmDriverDir Include="@(_EurolmDriverOutput->'%(RootDir)%(Directory)')" />
-    </ItemGroup>
-    <PropertyGroup>
-      <_EurolmDir>@(_EurolmDriverDir->Distinct())</_EurolmDir>
-    </PropertyGroup>
-    <ItemGroup>
-      <None Include="$(_EurolmDir)Eurolm.Driver.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
-      <None Include="$(_EurolmDir)Localization.DomainService.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
+      <None Include="$(OutDir)Storage.Driver.dll;$(OutDir)Eurolm.Driver.dll;$(OutDir)Storage.DomainService.dll;$(OutDir)Localization.DomainService.dll"
+            Pack="true" PackagePath="lib/$(TargetFramework)/" />
     </ItemGroup>
   </Target>
 

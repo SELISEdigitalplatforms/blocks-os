@@ -42,7 +42,7 @@ public class PackageDependencyTests(PackFixture packs)
         libs.Should().Contain("lib/net10.0/Storage.Driver.dll");
         libs.Should().Contain("lib/net10.0/Localization.DomainService.dll");
         libs.Should().Contain("lib/net10.0/Eurolm.Driver.dll", "the assembly name of Localization.OS 4.0.2");
-        libs.Should().NotContain(n => n.EndsWith("/Blocks.Driver.dll", StringComparison.Ordinal));
+        libs.Should().Contain("lib/net10.0/Blocks.Driver.dll", "the umbrella assembly");
         libs.Should().NotContain(n => n.EndsWith("/Blocks.Secrets.dll", StringComparison.Ordinal),
             "Secrets stays its own package so its types load once");
         Dependencies(path).Should().Contain("SeliseBlocks.Secrets.OS");
