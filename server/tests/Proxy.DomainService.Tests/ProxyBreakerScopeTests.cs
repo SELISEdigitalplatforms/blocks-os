@@ -1,4 +1,4 @@
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using FluentAssertions;
 using Proxy.DomainService.Entities;
 using Proxy.DomainService.Services;

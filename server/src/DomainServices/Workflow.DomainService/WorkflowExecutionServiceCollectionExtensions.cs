@@ -20,7 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Blocks.Extension.DependencyInjection;
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using Workflow.DomainService.Nodes.TriggerEmailV1;
 using Workflow.DomainService.Nodes.TriggerDataV1;
 using Workflow.DomainService.Nodes.TriggerScheduleV1;

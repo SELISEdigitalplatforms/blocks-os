@@ -1,4 +1,4 @@
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using Microsoft.Extensions.Logging;
 using MongoDB.Driver;
 using Proxy.DomainService.Dtos;

@@ -1,7 +1,7 @@
 using Blocks.Extension.DependencyInjection;
 using Blocks.Secrets;
 using FluentValidation;
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using Functions.DomainService.Consumers;
 using Functions.DomainService.Events;
 using Functions.DomainService.Dtos.Requests;
@@ -64,8 +64,8 @@ namespace Functions.DomainService.Utils
             // it is added here — idempotent where the host already has it. The store resolves these
             // on use, never in its constructor (see FunctionArtifactStore).
             services.AddBlocksStorageConfiguration();
-            services.TryAddSingleton<Common.InternalService.Storage.IStorageServiceFactory,
-                Common.InternalService.Storage.StorageServiceFactory>();
+            services.TryAddSingleton<global::DomainService.Storage.IStorageServiceFactory,
+                global::DomainService.Storage.StorageServiceFactory>();
             services.AddSingleton<Storage.IFunctionArtifactStore, Storage.FunctionArtifactStore>();
             services.AddSingleton<IFunctionAuditRepository, FunctionAuditRepository>();
 

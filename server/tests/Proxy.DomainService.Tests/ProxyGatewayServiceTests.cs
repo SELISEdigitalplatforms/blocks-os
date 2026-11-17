@@ -1,6 +1,6 @@
 ﻿using System.Net;
 using System.Text;
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;

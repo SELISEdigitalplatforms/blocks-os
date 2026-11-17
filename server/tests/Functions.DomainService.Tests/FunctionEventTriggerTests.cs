@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 using Blocks.Genesis;
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using FluentAssertions;
 using Functions.DomainService.Events;
 using Functions.DomainService.Queue;

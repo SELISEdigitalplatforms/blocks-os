@@ -1,4 +1,4 @@
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using Blocks.Genesis.Entities.Logic;
 
 namespace Functions.DomainService.Services

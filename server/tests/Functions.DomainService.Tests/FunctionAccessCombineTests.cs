@@ -1,6 +1,6 @@
 using System.Security.Claims;
 using Blocks.Genesis;
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using FluentAssertions;
 using Functions.DomainService.Services;
 using Blocks.Genesis.Entities.Logic;

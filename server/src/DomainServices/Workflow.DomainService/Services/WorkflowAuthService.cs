@@ -1,6 +1,6 @@
 using System.Security.Claims;
 using Blocks.Genesis;
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Blocks.Genesis.Entities.Logic;

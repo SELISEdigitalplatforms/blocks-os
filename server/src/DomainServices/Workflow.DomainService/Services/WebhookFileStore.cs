@@ -1,7 +1,7 @@
 using System.Net.Http.Headers;
 using Blocks.Genesis;
-using StorageStrategyCategory = Common.InternalService.Storage.StorageStrategyCategory;
-using StorageTypes = Common.InternalService.Storage.StorageTypes;
+using StorageStrategyCategory = Storage.DomainService.Enums.StorageStrategyCategory;
+using StorageTypes = Storage.DomainService.Enums.StorageTypes;
 using DomainService.Configuration;
 using DomainService.Storage;
 using Blocks.Genesis.Entities.Data;

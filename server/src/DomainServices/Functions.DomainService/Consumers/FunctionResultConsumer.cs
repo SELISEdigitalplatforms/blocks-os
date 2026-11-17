@@ -160,7 +160,7 @@ namespace Functions.DomainService.Consumers
             FunctionResultGroupConsumer consumer, ResultStreamEntry entry, SemaphoreSlim gate, CancellationToken stoppingToken)
         {
             // The Worker's part of the call's trace, under the runner's span.
-            using var span = Common.InternalService.Tracing.RunTracing.Start(
+            using var span = Workflow.DomainService.Tracing.RunTracing.Start(
                 _traces, "Function::Result", System.Diagnostics.ActivityKind.Consumer,
                 entry.Get(FunctionQueueKeys.TraceParentField), entry.Get("tenantId"));
             span?.SetTag("blocks.function.run_id", entry.Get("runId"));

@@ -1,7 +1,9 @@
 using FluentAssertions;
 using Functions.DomainService.Storage;
 using Blocks.Genesis;
-using Common.InternalService.Storage;
+using DomainService.Storage;
+using Storage.DomainService.Entities;
+using Blocks.Genesis.Entities.Data;
 using DomainService.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -204,7 +206,7 @@ namespace Functions.DomainService.Tests
             DownloadUrlRequest? asked = null;
             _storage.Setup(s => s.GetDownloadUrlAsync(It.IsAny<DownloadUrlRequest>()))
                 .Callback((DownloadUrlRequest r) => asked = r)
-                .ReturnsAsync("https://signed/download");
+                .ReturnsAsync(new SignedDownloadUrl { Url = "https://signed/download" });
 
             var url = await Store().CreateDownloadUrlAsync(Tenant, "b1", TimeSpan.FromHours(1));
 

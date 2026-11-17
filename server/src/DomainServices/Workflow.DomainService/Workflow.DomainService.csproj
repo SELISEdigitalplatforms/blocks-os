@@ -11,7 +11,6 @@
 	<ProjectReference Include="..\Notification.DomainService\Notification.DomainService.csproj" />
 	<ProjectReference Include="..\Scheduler.DomainService\Scheduler.DomainService.csproj" />
 	<ProjectReference Include="..\Proxy.DomainService\Proxy.DomainService.csproj" />
-	<ProjectReference Include="..\..\Shared\Logic.Common\Logic.Common.csproj" />
 	<ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" /><ProjectReference Include="..\Storage.DomainService\Storage.DomainService.csproj" />
   </ItemGroup>
   <ItemGroup>

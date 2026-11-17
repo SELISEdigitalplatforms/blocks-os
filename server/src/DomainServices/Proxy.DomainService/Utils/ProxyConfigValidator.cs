@@ -1,4 +1,4 @@
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using Proxy.DomainService.Dtos;
 using Proxy.DomainService.Entities;
 using Blocks.Genesis.Entities.Logic;

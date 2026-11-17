@@ -1,5 +1,5 @@
 using Blocks.Genesis;
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using Functions.DomainService.Dtos.Requests;
 using Functions.DomainService.Dtos.Responses;
 using Functions.DomainService.Events;
@@ -1051,7 +1051,7 @@ namespace Functions.DomainService.Services
             }
 
             // This request's span, so the runner's and the Worker's spans join the call's trace.
-            if (Common.InternalService.Tracing.RunTracing.CurrentTraceParent() is { } traceParent)
+            if (Workflow.DomainService.Tracing.RunTracing.CurrentTraceParent() is { } traceParent)
             {
                 entry.Add(new NameValueEntry(FunctionQueueKeys.TraceParentField, traceParent));
             }

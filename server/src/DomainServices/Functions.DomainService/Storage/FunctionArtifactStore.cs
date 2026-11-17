@@ -1,5 +1,8 @@
 using Blocks.Genesis;
-using Common.InternalService.Storage;
+using DomainService.Storage;
+using global::Storage.DomainService.Entities;
+using global::Storage.DomainService.Enums;
+using Blocks.Genesis.Entities.Data;
 using DomainService.Configuration;
 using Functions.DomainService.Utils;
 using Microsoft.Extensions.DependencyInjection;
@@ -145,7 +148,7 @@ namespace Functions.DomainService.Storage
             var key = ObjectKey(tenantId, artifactId);
             return WithTenantStorageAsync(
                 tenantId,
-                storage => storage.GetDownloadUrlAsync(new DownloadUrlRequest
+                async storage => (await storage.GetDownloadUrlAsync(new DownloadUrlRequest
                 {
                     FileName = key,
                     ExpiryDuration = expiry,
@@ -153,7 +156,7 @@ namespace Functions.DomainService.Storage
                     // object URL, which only works because the container is public — not something
                     // to lean on.
                     AccessModifier = AccessModifier.Private,
-                }),
+                }))?.Url,
                 cancellationToken);
         }
 

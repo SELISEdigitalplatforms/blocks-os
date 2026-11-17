@@ -1,5 +1,5 @@
 using System.Net.Http;
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Proxy.DomainService.Repositories;
