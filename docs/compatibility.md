@@ -80,10 +80,12 @@ Also accepted by design 11.1 but not seeded because the replay cannot see them: 
 Writes (`mutates: true`: PUT, PATCH, DELETE and every POST not in `read-allowlist.json`) are sent only with
 `--include-mutating --write-tenant-key-env <VAR> --compat-tenant-id <id> --allow-host <pattern>`. The write key is the
 compatibility tenant's own key (never the shared one); every old and new base host must match an allowed pattern such as
-`*.stg.example.com` (`*` is one DNS label; the pattern must end with two literal labels). The replay runs the corpus in snapshot order, one request at a time, old then new, so state written by one
+`*.stg.example.com` (`*` is one DNS label; after the last `*` the pattern must have at least three literal labels, so `*.example.com` is refused; an exact host with no `*` is also accepted). The replay runs the corpus in snapshot order, one request at a time, old then new, so state written by one
 request is visible to the next. Order and clean-up:
 
-1. Run the reads first, without `--include-mutating`, on shared data.
+1. Run the reads first, without `--include-mutating`. Be aware that first-pass "reads" may write audit rows (append-only) and
+   lazily create indexes: a text scan cannot prove that GETs do not write. Run the replay against a compat tenant where
+   possible, not a tenant with live customer data.
 2. Run the writes on the compatibility tenant. Deletes and updates act on ids that creates made earlier in the same corpus,
    so put creates before the updates and deletes that need them (`fixtures.json` supplies the ids).
 3. Tear down: delete what the run created on the compatibility tenant (or reset the tenant) before the next run, on both

@@ -77,12 +77,6 @@
     {
       "area": "logic",
       "method": "POST",
-      "template": "api/Service/GetAll",
-      "review": "ServiceManagement.GetAllServicesAsync and ResolveConnectionStringAsync: decrypts for the response, no write"
-    },
-    {
-      "area": "logic",
-      "method": "POST",
       "template": "api/Storage/GetFiles",
       "review": "FileManagementService/StorageDriverService.GetMultipleUrlsForDownloadFileAsync: builds download URLs, no write"
     },
@@ -145,12 +139,6 @@
       "method": "POST",
       "template": "api/People/Gets",
       "review": "PeopleService.GetPeoplesAsync / PeopleRepository: reads people"
-    },
-    {
-      "area": "os",
-      "method": "POST",
-      "template": "api/Service/GetAll",
-      "review": "ServiceManagement.GetAllServicesAsync and ResolveConnectionStringAsync: decrypts for the response, no write"
     },
     {
       "area": "os",
@@ -285,6 +273,18 @@
       "method": "POST",
       "template": "api/Webhooks/Test",
       "reason": "sends a webhook"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Service/GetAll",
+      "reason": "writes a secret-read audit row per referenced connection string (ResolveConnectionStringAsync -> ISecretService.GetValueAsync)"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Service/GetAll",
+      "reason": "writes a secret-read audit row per referenced connection string (ResolveConnectionStringAsync -> ISecretService.GetValueAsync)"
     }
   ],
   "deniedGets": [
@@ -311,7 +311,7 @@
     {
       "area": "logic",
       "template": "api/Proxies/{proxyId}/export",
-      "reason": "ExportAsync records an export audit event (RecordAsync -> InsertAsync)"
+      "reason": "conservative: name collision in scan"
     },
     {
       "area": "monitor",
@@ -332,28 +332,93 @@
       "area": "logic",
       "template": "api/Functions/GetPendingDeploy",
       "reason": "GetPendingAsync can create a test build"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/repos-list",
+      "reason": "calls the external release driver with stored OAuth tokens (same calls as os Release/GetReposList)"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/repo-details",
+      "reason": "calls the external release driver with stored OAuth tokens (same calls as os Release/GetReposList)"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/reports",
+      "reason": "calls the external release driver with stored OAuth tokens (same calls as os Release/GetReposList)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notifier/push-web-config",
+      "reason": "TenantSecretReader -> ISecretService.GetValueAsync writes a secret-read audit row and returns the web push config"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetTimeline",
+      "reason": "creates a unique index on first use (schema change on shared data)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetTimelineByOperationId",
+      "reason": "creates a unique index on first use (schema change on shared data)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetUilmExportedFiles",
+      "reason": "creates a unique index on first use (schema change on shared data)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetDuplicateSummary",
+      "reason": "creates a unique index on first use (schema change on shared data)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetLocalizationTimeline",
+      "reason": "creates a unique index on first use (schema change on shared data)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Proxies",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync)"
+    },
+    {
+      "area": "data",
+      "template": "api/gateway/{entity:schemaName}",
+      "reason": "conservative: the scan cannot resolve the action (route built from a constant); data gateway entity read"
+    },
+    {
+      "area": "data",
+      "template": "api/gateway/{entity:schemaName}/{itemId}",
+      "reason": "conservative: the scan cannot resolve the action (route built from a constant); data gateway entity read"
     }
   ],
   "getReviewedSafe": [
     {
       "area": "data",
       "template": "api/directory/get-directory",
-      "reason": "audit only: AuditAsync writes a file-access audit row"
-    },
-    {
-      "area": "data",
-      "template": "api/files/get-file-versions",
-      "reason": "audit only: AuthorizeAsync writes a file-access audit row"
+      "reason": "audit only: writes an append-only audit row (AuditAsync writes a file-access audit row)"
     },
     {
       "area": "data",
       "template": "api/files/GetFileVersions",
-      "reason": "audit only: AuthorizeAsync writes a file-access audit row"
+      "reason": "audit only: writes an append-only audit row (AuthorizeAsync writes a file-access audit row)"
+    },
+    {
+      "area": "data",
+      "template": "api/files/get-file-versions",
+      "reason": "audit only: writes an append-only audit row (AuthorizeAsync writes a file-access audit row)"
     },
     {
       "area": "data",
       "template": "api/graph-log/history",
       "reason": "in-process data source client cache (EnqueueRetire, TryUpdate), no store write"
+    },
+    {
+      "area": "data",
+      "template": "api/objects/get-access-policies",
+      "reason": "index only: EnsurePolicyIndexesAsync creates missing non-unique indexes; no data written"
     },
     {
       "area": "data",
@@ -386,11 +451,6 @@
       "reason": "WriteAsync writes the HTTP response body"
     },
     {
-      "area": "localization",
-      "template": "api/Key/GetLocalizationTimeline",
-      "reason": "MongoIndexEnsurer.EnsureAsync creates missing indexes once; no data written"
-    },
-    {
       "area": "logic",
       "template": "api/Functions/GetRuns",
       "reason": "EnsureIndexesAsync creates missing indexes; no data written"
@@ -402,13 +462,13 @@
     },
     {
       "area": "logic",
-      "template": "api/Secret/GetAll",
-      "reason": "EnsureIndexesAsync creates missing indexes; no data written"
+      "template": "api/Proxies/{proxyId}/executions/{executionId}",
+      "reason": "false positive: RedactUrl calls Uri.TryCreate"
     },
     {
       "area": "logic",
-      "template": "api/Proxies/{proxyId}/executions/{executionId}",
-      "reason": "false positive: RedactUrl calls Uri.TryCreate"
+      "template": "api/Secret/GetAll",
+      "reason": "EnsureIndexesAsync creates missing indexes; no data written"
     },
     {
       "area": "monitor",
