@@ -1,0 +1,25 @@
+{
+  "data": {
+    "tenantSlug": "dENC",
+    "name": "Alpha",
+    "applications": [],
+    "isProduction": false,
+    "tenantId": "tenant-a",
+    "tenantGroupId": "g-1",
+    "isDomainVerified": false,
+    "cookieDomain": null,
+    "isCookieEnable": false,
+    "environment": "dev",
+    "isDisabled": false,
+    "customDomain": null,
+    "itemId": "p-1",
+    "createdDate": "2026-01-01T00:00:00Z",
+    "lastUpdatedDate": "0001-01-01T00:00:00",
+    "createdBy": "owner",
+    "language": null,
+    "lastUpdatedBy": null,
+    "organizationId": "default",
+    "tags": []
+  },
+  "errors": null
+}

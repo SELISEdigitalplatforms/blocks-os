@@ -1,0 +1,6 @@
+{
+  "data": null,
+  "errors": {
+    "project_not_exist": "project_with_id_tenant-missing_not_exist_into_our_system"
+  }
+}
