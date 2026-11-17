@@ -242,15 +242,14 @@ Moved to `server/tests/Api.Tests/Logic` (567, cut-off counts):
   `LogicAreaTests.Logic_api_paths_get_no_console_policy_or_frame_ban` through the Api (plus a legacy-path and an unknown-path row).
 
 Excluded (100):
-- `SecurityHeadersTests` (39 of 42): logic's own console policy (`ContentSecurityPolicy.Build` from logic's settings, `CspMode`, the
+- `SecurityHeadersTests` (39 of 42), **obsolete: os's console replaces logic's console** (not covered 1:1; the policy no longer exists): logic's own console policy (`ContentSecurityPolicy.Build` from logic's settings, `CspMode`, the
   SPA page headers, the asset cache rules, `InvokeAsync`). The merged Api serves one console, os's, under Blocks.Hosting's policy and
   headers (design §7.5; their tests are `Api.Tests/Hosting` and `Shared.Tests/Hosting`). The swagger row: one Swagger UI for the Api,
   outside /api with the console's headers. What the excluded "never replace a header the response set" cases protected on /api is
   pinned through the Api by `LogicAreaTests` (a function's `CSP: sandbox`, `Cache-Control` and `ETag`; the proxy gateway's sandbox).
-- `SpaShellTests` (29): logic's console shell. The Api serves os's console through Blocks.Hosting's `SpaShell` (its tests in
+- `SpaShellTests` (29), **obsolete: os's console replaces logic's console** (logic-only helpers such as `LooksLikeAFile` have no counterpart): logic's console shell. The Api serves os's console through Blocks.Hosting's `SpaShell` (its tests in
   `Api.Tests/Hosting`, `Routing/ConsoleShellTests`); logic's console becomes a module of it (Task 24).
-- `StyleNonceTests` (32): `StyleNonce` is one class in Blocks.Hosting, the same code as logic's; the same 32 tests (renamed) run in
-  `Api.Tests/Hosting/StyleNonceTests` (as for monitor).
+- `StyleNonceTests` (32): covered by `Api.Tests/Hosting/StyleNonceTests`. `StyleNonce` is one class in Blocks.Hosting, the same code as logic's; the same 32 tests (renamed) run there (as for monitor).
 
 Run counts differ from the cut-off list for three moved classes, whose theories are expanded at run time: `FunctionTransferTests` runs
 48, `PushWebConfigServiceTests` 8, `ScheduleExecutionRequestValidationTests` 19. The arithmetic uses the cut-off counts.
