@@ -226,3 +226,26 @@ New in stage A, not part of the cut-off: `BlocksDataAccessKeepHiddenTests` (8), 
 
 New in stage B1, not part of the cut-off: `Shared.Tests/Notifications/SenderParityTests` (the sender merge) and `SenderThrottleTests` (the throttle across two
 processes on Testcontainers Redis), `Storage.DomainService.Tests/ContentAccessParityTests` (4), `Api.Tests/Logic/DedupeParityTests` (9).
+
+### Stage B2, Task 21 (Logic.Worker)
+
+From the stage B2 pool (824) this task takes the Worker group (32), the Workflow (Worker consumers) group (32) and the consumer
+half of the Mail (Worker consumer) group (3 of 10). 74 cases are accounted for; 47 move, 20 are excluded, 7 stay for the Api.
+
+| Where | Cases | Result |
+| --- | ---: | --- |
+| `Worker/SchedulerTriggerConsumerTests` (4), `Worker/Consumers/SendConsumerTests` (1), `Worker/WorkerMessageConfigurationTests` (6), `Worker/WorkflowImportConsumerTests` (1) | 12 | moved to `Workers.Tests/Logic` (namespace `Workers.Tests.LogicHost`; `Worker.Consumers.*` is `Logic.Worker.Consumers.*`) |
+| `Workflow/ActionWorkflowTriggerTests.cs`: `ActionWorkflowTriggerTests` (19) and `ActionStartGuardTests` (3); `Workflow/EmailTriggerStartAsyncTests` (10) | 32 | moved to `Workers.Tests/Logic` (`FakeRedisDatabase` from `Logic.TestSupport`) |
+| `Mail/MailTemplateTextSendPathTests`: the two `QueueConsumer` tests (`C11_...` 2 rows, `H12_...` 1) | 3 | copied to `Workers.Tests/Logic/MailTemplateQueueSendTests` (they call `SendConsumer`); the old file is left in place for the Api task |
+| `Mail/MailTemplateTextSendPathTests`: the `MailController` tests (`H9_H10` 1, `C6_C8` 3 rows, `C7_C9` 1, `C10` 1, `H11` 1) | 7 | not moved here: they test the Api's controller (Task 20). Whoever moves that file drops the 3 consumer cases above |
+| `Worker/PeriodicPingBackgroundServiceTests` | 20 | excluded: as for os, data and monitor, `Shared.Tests/Hosting` covers the one `Blocks.Hosting` copy of the service |
+
+`Worker/Consumers/ResourceMutationConsumerTests.cs` and `ResourceSetToPermissionMutationConsumerTests.cs` are commented out at
+the cut-off (0 cases); they stay in `import/` and go with it.
+
+Counted by running them: the 47 moved cases pass (`--filter FullyQualifiedName~Workers.Tests.LogicHost`, per class: 12 + 22 + 10 + 3).
+Still stage B2 after this task: 824 - 32 - 32 - 3 = 757 (of which the 7 controller cases above and the other Api groups are Task 20's).
+
+New in Task 21, not part of the cut-off: `LogicConsumerTableTests` (6), `LogicMessageCompatTests` (20, fixtures in
+`messages/logic/` written by the cut-off types), `BlocksActionIdempotenceTests` (3, EphemeralMongo, Testcontainers Redis and
+RabbitMQ), `LogicWorkerDeployTests` (6) and the `Logic.Worker` row of `HostSecretTests` (1).

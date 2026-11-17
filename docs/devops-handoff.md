@@ -195,3 +195,19 @@ collection are additive only), so the two services can also both insert an open 
 `IHttpHelperServices` and `IMonitorQueueManager` gained public members (`MakeHttpRequest` with a `CancellationToken`;
 `IMonitorQueueManager.Clear`). This breaks only external code that implements these interfaces; callers are not affected.
 State it in the release notes.
+
+## Logic.Worker (Task 21)
+
+- Image `blocks-os-net-react-logic-worker` (`deploy/Dockerfile.logic-worker`, row `logic-worker` in `.github/images.json`),
+  values files at 0 replicas in `deploy/gitops/<cluster>/blocks-os-net-react-logic-worker.values.yaml`. No HTTP host: no
+  service, no ingress. Genesis service name `blocks-logic-worker`, unchanged, so logs, traces and health-ping rows keep their name.
+- The image carries `tzdata` (and `icu-libs`): workflow schedule triggers and date steps resolve IANA time zones. The build
+  fails if `/usr/share/zoneinfo` is missing.
+- It consumes the old logic worker's 27 queues and the topic `blocks_migration_topic1` (RabbitMQ: 28 subscriptions; the 17
+  `blocks_logic_workflow_node_execute_listener[_00.._15]` queues stay last). The schedule registry queue
+  `blcoks_logic_scheduler_job_registry_listener` is Scheduler.Worker's. While the old `blocks-logic-worker` still runs, the two
+  are competing consumers of the same queues; both must use the same Mongo and Redis, because an action event is started
+  once per workflow and function by a Redis lock and a stored record keyed on the event id (`logic:action-start:*`,
+  the Functions event start lock). Several replicas are safe for the same reason.
+- It needs the shared Redis (Functions streams and locks, the action start locks) and reads only `blocks-secret-os-net-react`;
+  logic keys that differ from other areas go under `Areas:Logic:*`.
