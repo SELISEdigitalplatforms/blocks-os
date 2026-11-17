@@ -30,6 +30,8 @@ services.AddHealthChecks();
 ApplicationConfigurations.ConfigureApi(services, serviceName);
 // /api/<area>/...: runs before Genesis's api/ prefix convention whatever the registration order.
 services.AddAreaRouteConvention();
+// Old os-host paths (/api/Key/Gets) go to the area whose endpoint serves them; see UseLegacyOsRouteRewrite below.
+services.AddLegacyOsRouteRewrite();
 
 services.AddOsArea(builder.Configuration, areas);
 SharedRegistrations.AddShared(services, builder.Configuration, vaultType);
@@ -45,7 +47,8 @@ if (hasConsole)
 
 var app = builder.Build();
 
-// First: old os URLs (/api/Project/Get) become /api/os/... before anything looks at the path.
+// First: old os-host URLs (/api/Project/Get) become /api/<area>/... (os unless another area alone serves the path)
+// before anything looks at the path, including authentication and Genesis's tenant validation.
 app.UseLegacyOsRouteRewrite();
 // os paths and the console only, as on the old os host.
 app.UseBlocksForwardedHeaders();
