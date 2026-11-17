@@ -84,6 +84,35 @@ public sealed class LocalizationAreaTests(ApiFactory api)
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    [Theory]
+    [InlineData("GET", "/api/Module/Gets", "/api/localization/Module/Gets")]
+    [InlineData("GET", "/api/Language/Gets", "/api/localization/Language/Gets")]
+    [InlineData("POST", "/api/Key/Gets", "/api/localization/Key/Gets")]
+    public async Task The_old_os_consoles_urls_reach_localization_with_only_the_host_cookie(string method, string legacy, string area)
+    {
+        using var client = api.CreateTenantClient();
+
+        using var viaArea = await Send(client, method, area);
+        using var viaLegacy = await Send(client, method, legacy);
+
+        viaArea.StatusCode.Should().NotBe(HttpStatusCode.NotFound, "the area route exists");
+        viaLegacy.StatusCode.Should().Be(viaArea.StatusCode, "the legacy path is served by the localization area, not os");
+        (await viaLegacy.Content.ReadAsStringAsync()).Should().Be(await viaArea.Content.ReadAsStringAsync());
+    }
+
+    private static Task<HttpResponseMessage> Send(HttpClient client, string method, string path)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), path);
+        // Only the host cookie (IAM's access cookie named after the host), as the merged console sends it.
+        request.Headers.Add("Cookie", $"{ApiFactory.TenantHost}={ApiFactory.TestToken()}");
+        if (method == "POST")
+        {
+            request.Content = new StringContent("{\"pageNumber\":1,\"pageSize\":1}", System.Text.Encoding.UTF8, "application/json");
+        }
+
+        return client.SendAsync(request);
+    }
+
     [Fact]
     public void The_form_limit_is_the_old_hosts_15_MB()
     {
