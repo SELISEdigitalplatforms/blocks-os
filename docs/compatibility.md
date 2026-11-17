@@ -59,6 +59,13 @@ Also accepted, not seeded (no client can see it): the SES receiver (`POST logic/
 (`[RequestSizeLimit]`), where the old MailBoxSyncService took Kestrel's 30,000,000-byte default; SNS caps a message at
 256 KiB.
 
+## Unchanged behaviour (not a difference)
+
+- **Logic webhook body over 40 MiB answers 400, not 413**, the same as the old logic service. The body is
+  `"Failed to read the request form"`: ASP.NET Core reads the form before the action runs, and the old controller and
+  its setup are identical to the new ones (seen in Task 26's replicas run: a 52 MiB webhook got 400). Any old guide
+  that promises 413 for this route is wrong; a replay that sees 400 here is not a regression.
+
 ## Checklist (needs the team and stg)
 
 - [ ] **Step 5a, client list.** The team fills the Client projects table (tenant, owner, own test suite).
