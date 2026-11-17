@@ -424,22 +424,60 @@ public class PreflightTests(MongoshFixture mongo)
     }
 
     [Fact]
-    public void A_missing_allow_list_twin_is_found_in_the_same_normalised_form_Genesis_uses()
+    public void A_missing_allow_list_twin_is_compared_in_its_exact_form_after_case_folding_only()
     {
         var root = MongoshFixture.NewDatabaseName();
         var tenantDb = MongoshFixture.NewDatabaseName();
         Seed.EverythingForPreflight(mongo.Client, root, tenantDb);
-        // The twin of api/Project/Create is present with a leading slash and other case: Genesis would not match it, but the
-        // preflight compares trimmed and without case, as the script does, so it is not reported; api/Log/GetLogs lacks one.
+        // API/OS/project/create is the twin of api/Project/Create ignoring case. '/api/os/Log/GetLogs' has a leading slash, which Genesis
+        // would not match, so it is not the twin of api/Log/GetLogs.
         Seed.Collection(mongo.Client, root, "IdentityConfigurations").UpdateOne(
             FilterDefinition<BsonDocument>.Empty,
-            Builders<BsonDocument>.Update.Set("AllowedApis", new BsonArray { "api/Project/Create", "/API/os/project/create/", "api/Log/GetLogs" }));
+            Builders<BsonDocument>.Update.Set("AllowedApis", new BsonArray { "api/Project/Create", "API/OS/project/create", "api/Log/GetLogs", "/api/os/Log/GetLogs" }));
 
         var result = Preflight(root);
 
         result.ExitCode.Should().Be(1);
         result.Output.Should().Contain("MISSING allowlist-twins").And.Contain("api/os/Log/GetLogs");
         result.Output.Should().NotContain("api/os/Project/Create");
+    }
+
+    [Fact]
+    public void An_api_Monitor_entry_is_reported_missing_its_twins_until_they_are_added()
+    {
+        var root = MongoshFixture.NewDatabaseName();
+        var tenantDb = MongoshFixture.NewDatabaseName();
+        Seed.EverythingForPreflight(mongo.Client, root, tenantDb);
+        Seed.Collection(mongo.Client, root, "IdentityConfigurations").UpdateOne(
+            FilterDefinition<BsonDocument>.Empty,
+            Builders<BsonDocument>.Update.Set("AllowedApis", new BsonArray { "api/Monitor/GetMonitorList", "api/os/Project/Get" }));
+
+        var missing = Preflight(root);
+
+        missing.ExitCode.Should().Be(1);
+        missing.Output.Should().Contain("api/monitor/Monitor/GetMonitorList").And.Contain("api/logic/Monitor/GetMonitorList");
+        missing.Output.Should().NotContain("api/os/os/Project/Get").And.NotContain("api/os/Project/Get'");
+
+        mongo.Run("allowlist-twins.js", root).ExitCode.Should().Be(0);
+        var clean = Preflight(root);
+
+        clean.ExitCode.Should().Be(0, clean.Output);
+    }
+
+    [Fact]
+    public void A_tenant_with_no_permissions_collection_is_missing_unless_listed_in_SKIP_TENANTS()
+    {
+        var root = MongoshFixture.NewDatabaseName();
+        var tenantDb = MongoshFixture.NewDatabaseName();
+        Seed.EverythingForPreflight(mongo.Client, root, tenantDb);
+        Seed.Tenant(mongo.Client, root, "bare", MongoshFixture.NewDatabaseName(), withPermissions: false);
+
+        var failing = Preflight(root);
+        var skipped = Preflight(root, new Dictionary<string, string> { ["SKIP_TENANTS"] = "bare" });
+
+        failing.ExitCode.Should().Be(1);
+        failing.Output.Should().Contain("MISSING localization-permissions").And.Contain("bare").And.Contain("no Permissions collection");
+        skipped.ExitCode.Should().Be(0, skipped.Output);
     }
 
     [Fact]

@@ -94,7 +94,7 @@ try {
     try {
       const tenantDb = db.getSiblingDB(tenant.DBName);
       if (!tenantDb.getCollectionNames().includes('Permissions')) {
-        print('WARN tenant ' + label + ' has no Permissions collection in ' + tenant.DBName + '; localization permissions cannot be seeded for it');
+        report('localization-permissions', 'tenant ' + label + ' has no Permissions collection in ' + tenant.DBName + ', so nothing can be seeded for it; fix the tenant, or list it in SKIP_TENANTS');
         continue;
       }
       const permissions = tenantDb.getCollection('Permissions');

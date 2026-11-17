@@ -6,6 +6,8 @@
 //   ROOT_DB          name of the root database
 //   APPLY=true       write (default: dry run; the script only prints what it would change)
 //   EXPECTED_DB      must equal ROOT_DB for a write (a guard against the wrong environment); refused otherwise
+//   EXPECTED_HOST    must be one of the hosts of ROOT_MONGO_URI (with or without the port); the same database name on
+//                    another cluster (dev, stg, prod) is told apart by this
 // Nothing here prints a secret value or a connection string.
 
 const fs = require('fs');
@@ -49,6 +51,7 @@ function session(name) {
     apply: process.env.APPLY === 'true',
     rootUri: process.env.ROOT_MONGO_URI,
     expected: process.env.EXPECTED_DB,
+    expectedHost: process.env.EXPECTED_HOST,
   };
 }
 
@@ -64,6 +67,18 @@ function guardWrites(session) {
   if (session.apply && !session.expected) {
     throw new Error("APPLY=true needs EXPECTED_DB=" + name + ' (the root database you mean to change)');
   }
+  const set = session.expectedHost !== undefined && session.expectedHost !== '';
+  if (set && !hostsOf(session.rootUri).includes(normaliseHost(session.expectedHost))) {
+    throw new Error("EXPECTED_HOST '" + session.expectedHost + "' is none of the hosts of ROOT_MONGO_URI; refusing to run (wrong cluster?)");
+  }
+  if (session.apply && !set) {
+    throw new Error('APPLY=true needs EXPECTED_HOST=<a host of ROOT_MONGO_URI> (the cluster you mean to change)');
+  }
+}
+
+function normaliseHost(host) {
+  const h = host.trim().toLowerCase();
+  return h.includes(':') ? h : h + ':27017';
 }
 
 /** One change as a line a reverse script can read: CHANGE {"applied":true,"action":...,...}. */
@@ -117,11 +132,11 @@ function matchesExactly(pathSegments, templateSegments) {
 
 /**
  * Genesis (OnboardingApiAccessMiddleware.IsOsAllowedApi) trims '/' from the request path but not from the stored
- * entries, and compares ignoring case. Stored entries therefore normally look like 'api/Project/Get'. This is the
- * form entries are compared in here: no leading or trailing '/', lower case.
+ * entries, and compares ignoring case: 'api/os/X' matches the request '/api/os/X', '/api/os/X' never does. So an entry
+ * counts as present only in its exact form, case-folded; a hand-added '/api/os/X' is not the twin 'api/os/X'.
  */
 function normalise(entry) {
-  return entry.replace(/^\/+|\/+$/g, '').toLowerCase();
+  return entry.toLowerCase();
 }
 
 /**
@@ -138,7 +153,7 @@ function twinsOf(entry, snapshot) {
   const trail = entry.length > 1 && entry.endsWith('/') ? '/' : '';
   const core = entry.replace(/^\/+|\/+$/g, '');
   const parts = segments(core);
-  if (parts.length < 2 || parts[0].toLowerCase() !== 'api' || AREAS.includes(parts[1].toLowerCase())) {
+  if (parts.length < 2 || parts[0].toLowerCase() !== 'api') {
     return { kind: 'skip' };
   }
 
@@ -150,6 +165,11 @@ function twinsOf(entry, snapshot) {
     }
   }
   if (owners.length === 0) {
+    // Already in the new form (api/<area>/...) only when no OLD template matches: api/Monitor/* is an old path of logic
+    // and monitor although 'Monitor' looks like an area.
+    if (AREAS.includes(parts[1].toLowerCase())) {
+      return { kind: 'skip' };
+    }
     return { kind: 'unresolved', reason: 'no snapshot endpoint has this path' };
   }
   owners.sort((a, b) => AREAS.indexOf(a) - AREAS.indexOf(b));
@@ -291,6 +311,7 @@ module.exports = {
   changeLine,
   loadSnapshot,
   normalise,
+  normaliseHost,
   twinsOf,
   allowListTwins,
   missingSecretKeys,

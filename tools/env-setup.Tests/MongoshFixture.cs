@@ -69,7 +69,7 @@ public sealed class MongoshFixture : IDisposable
     /// <c>APPLY=true</c>; <paramref name="expectedDb"/> is <c>EXPECTED_DB</c> (default the root database; empty: not set).
     /// <paramref name="env"/> is the script's other settings.
     /// </summary>
-    public ScriptResult Run(string script, string rootDb, IDictionary<string, string>? env = null, bool apply = true, string? expectedDb = null)
+    public ScriptResult Run(string script, string rootDb, IDictionary<string, string>? env = null, bool apply = true, string? expectedDb = null, string? expectedHost = null)
     {
         var all = new Dictionary<string, string>(env ?? new Dictionary<string, string>());
         all.TryAdd("SNAPSHOT_DIR", "/work/snapshot");
@@ -85,6 +85,11 @@ public sealed class MongoshFixture : IDisposable
             all["EXPECTED_DB"] = expectedDb ?? rootDb;
         }
 
+        if (expectedHost != string.Empty && (apply || expectedHost is not null))
+        {
+            all["EXPECTED_HOST"] = expectedHost ?? "127.0.0.1";
+        }
+
         var args = new List<string> { "exec" };
         foreach (var (key, value) in all)
         {
@@ -94,6 +99,23 @@ public sealed class MongoshFixture : IDisposable
 
         args.AddRange([_container, "mongosh", "--nodb", "--quiet", "--file", "/work/tools/" + script]);
         return Docker([.. args]);
+    }
+
+    /// <summary>Puts a text file into the container (for a script's input file) and returns its path there.</summary>
+    public string PutFile(string content)
+    {
+        var local = Path.Combine(Path.GetTempPath(), "env-setup-" + Guid.NewGuid().ToString("N") + ".txt");
+        File.WriteAllText(local, content);
+        try
+        {
+            var remote = "/work/" + Path.GetFileName(local);
+            Docker("cp", local, _container + ":" + remote).ThrowIfFailed();
+            return remote;
+        }
+        finally
+        {
+            File.Delete(local);
+        }
     }
 
     public void Dispose()

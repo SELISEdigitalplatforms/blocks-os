@@ -69,16 +69,59 @@ public class AllowedApisTwinsTests(MongoshFixture mongo)
     }
 
     [Fact]
-    public void A_twin_already_present_in_another_form_is_not_added_and_area_paths_are_left_alone()
+    public void A_twin_with_other_slashes_does_not_count_because_Genesis_would_not_match_it()
     {
         var root = MongoshFixture.NewDatabaseName();
-        Seed.AllowList(mongo.Client, root, "api/Project/Create", "/API/os/project/create/", "api/data/gateway");
+        // Genesis looks the trimmed request path up in the stored strings as they are: '/api/os/..' never matches.
+        Seed.AllowList(mongo.Client, root, "api/Project/Create", "/api/os/Project/Create", "/API/os/project/create/");
 
         var result = mongo.Run(Script, root);
 
         result.ExitCode.Should().Be(0, result.Output);
-        Seed.AllowedApis(mongo.Client, root).Should().BeEquivalentTo("api/Project/Create", "/API/os/project/create/", "api/data/gateway");
+        var allowed = Seed.AllowedApis(mongo.Client, root);
+        allowed.Should().Contain("api/os/Project/Create");
+        Seed.GenesisAllows(allowed.Where(e => e.StartsWith("/", StringComparison.Ordinal) == false), "/api/os/Project/Create").Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_twin_present_in_the_same_form_is_found_ignoring_only_case_and_area_paths_are_left_alone()
+    {
+        var root = MongoshFixture.NewDatabaseName();
+        Seed.AllowList(mongo.Client, root, "api/Project/Create", "API/OS/project/create", "api/data/gateway");
+
+        var result = mongo.Run(Script, root);
+
+        result.ExitCode.Should().Be(0, result.Output);
+        Seed.AllowedApis(mongo.Client, root).Should().BeEquivalentTo("api/Project/Create", "API/OS/project/create", "api/data/gateway");
         result.Output.Should().Contain("added 0");
+    }
+
+    [Fact]
+    public void An_api_Monitor_entry_is_an_old_path_served_by_logic_and_monitor_and_gets_both_twins()
+    {
+        var root = MongoshFixture.NewDatabaseName();
+        // 'Monitor' looks like the monitor area, but api/Monitor/GetMonitorList is an old route of the logic and monitor Apis.
+        Seed.AllowList(mongo.Client, root, "api/Monitor/GetMonitorList", "api/os/Project/Get", "api/monitor/Monitor/GetMonitorList");
+
+        var result = mongo.Run(Script, root);
+
+        result.ExitCode.Should().Be(0, result.Output);
+        var allowed = Seed.AllowedApis(mongo.Client, root);
+        allowed.Should().Contain("api/logic/Monitor/GetMonitorList");
+        allowed.Should().HaveCount(4, "the entry already in the new form and api/os/Project/Get (new form) are skipped; only the logic twin is new");
+    }
+
+    [Fact]
+    public void An_api_Monitor_entry_without_its_twins_gets_the_monitor_and_logic_twins()
+    {
+        var root = MongoshFixture.NewDatabaseName();
+        Seed.AllowList(mongo.Client, root, "api/Monitor/GetMonitorList", "api/os/Project/Get");
+
+        var result = mongo.Run(Script, root);
+
+        result.ExitCode.Should().Be(0, result.Output);
+        Seed.AllowedApis(mongo.Client, root).Should().BeEquivalentTo(
+            "api/Monitor/GetMonitorList", "api/monitor/Monitor/GetMonitorList", "api/logic/Monitor/GetMonitorList", "api/os/Project/Get");
     }
 
     [Fact]
@@ -175,6 +218,24 @@ public class AllowedApisTwinsTests(MongoshFixture mongo)
         missing.ExitCode.Should().Be(1);
         missing.Output.Should().Contain("EXPECTED_DB");
         Seed.Dump(mongo.Client, root).Should().Be(before);
+    }
+
+    [Fact]
+    public void EXPECTED_HOST_must_match_a_host_of_the_connection_string_or_the_write_is_refused()
+    {
+        var root = MongoshFixture.NewDatabaseName();
+        Seed.AllowList(mongo.Client, root, "api/Project/Create");
+        var before = Seed.Dump(mongo.Client, root);
+
+        var wrong = mongo.Run(Script, root, expectedHost: "other-cluster.example.net");
+        var missing = mongo.Run(Script, root, expectedHost: string.Empty);
+
+        wrong.ExitCode.Should().Be(1);
+        wrong.Output.Should().Contain("EXPECTED_HOST");
+        missing.ExitCode.Should().Be(1);
+        missing.Output.Should().Contain("EXPECTED_HOST");
+        Seed.Dump(mongo.Client, root).Should().Be(before);
+        mongo.Run(Script, root, expectedHost: "127.0.0.1:27017").ExitCode.Should().Be(0, "host with or without the port");
     }
 
     [Fact]
