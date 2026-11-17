@@ -41,6 +41,7 @@ public sealed class EndpointParityTests(ApiFactory api)
 
     [Theory]
     [InlineData(Areas.Os)]
+    [InlineData(Areas.Localization)]
     public async Task Area_matches_snapshot(string area)
     {
         var snapshot = ReadSnapshot(area);

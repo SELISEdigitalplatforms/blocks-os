@@ -79,6 +79,48 @@ public sealed class HostCookieTests(ApiFactory api)
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
     }
 
+    /// <summary>localization: <c>Config/GetWebHookForCurrentTenant</c> is <c>[Authorize]</c> only, so Genesis's JwtBearer decides.</summary>
+    private const string LocalizationAction = "/api/localization/Config/GetWebHookForCurrentTenant";
+
+    [Fact]
+    public async Task Localization_same_origin_call_with_only_the_host_cookie_is_authenticated_by_Genesis()
+    {
+        using var client = api.CreateTenantClient();
+        var probe = Guid.NewGuid().ToString("N");
+        using var request = HostCookieRequest(LocalizationAction, api.IssueJwt());
+        request.Headers.Add(ApiFactory.ProbeHeader, probe);
+
+        using var response = await client.SendAsync(request);
+
+        // 204: the tenant has no webhook configured; what matters is that the request got through authentication.
+        ((int)response.StatusCode).Should().BeInRange(200, 299, await response.Content.ReadAsStringAsync());
+        ApiFactory.AuthenticatedBy.Should().ContainKey(probe).WhoseValue.Should().Be("Bearer");
+    }
+
+    [Fact]
+    public async Task Localization_cross_origin_call_with_the_host_cookie_is_not_promoted()
+    {
+        using var client = api.CreateTenantClient();
+        using var request = HostCookieRequest(LocalizationAction, api.IssueJwt());
+        request.Headers.Add("Origin", ApiFactory.OtherOrigin);
+
+        using var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Localization_call_the_browser_marks_as_cross_site_is_not_promoted()
+    {
+        using var client = api.CreateTenantClient();
+        using var request = HostCookieRequest(LocalizationAction, api.IssueJwt());
+        request.Headers.Add("Sec-Fetch-Site", "cross-site");
+
+        using var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
     [Theory]
     [InlineData("/api/os/Project/Gets")]
     [InlineData("/api/os/" + AuthorizeOnlyAction)]

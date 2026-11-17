@@ -16,6 +16,7 @@ public sealed class PipelineParityTests(ApiFactory api)
 {
     [Theory]
     [InlineData(Areas.Os)]
+    [InlineData(Areas.Localization)]
     public async Task Area_behaves_as_old_host(string area)
     {
         using var recorded = JsonDocument.Parse(File.ReadAllText(RepoPaths.Output("Parity", $"pipeline-{area}.json")));
@@ -73,25 +74,28 @@ public sealed class PipelineParityTests(ApiFactory api)
             response.Content.Headers.ContentType?.MediaType.Should().NotBe("text/html", "a wrong verb on /api never gets the console");
         }
 
-        // Form limit: one byte over is refused before the action runs; at the limit minus the envelope it binds.
-        var form = root.GetProperty("formLimit");
-        var limit = form.GetProperty("multipartBodyLengthLimit").GetInt64();
-        using (var response = await PostFileAsync(client, form, (int)limit + 1))
+        // Form limit: one byte over is refused before the action runs; at the limit minus the envelope it binds. An area
+        // with no form-binding endpoint (localization) records no formLimit; its limit is asserted in LocalizationAreaTests.
+        if (root.TryGetProperty("formLimit", out var form))
         {
-            ((int)response.StatusCode).Should().Be(form.GetProperty("overLimitStatus").GetInt32());
-            response.Content.Headers.ContentType?.MediaType.Should().Be(form.GetProperty("overLimitContentType").GetString());
-            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            foreach (var key in form.GetProperty("overLimitKeys").EnumerateArray())
+            var limit = form.GetProperty("multipartBodyLengthLimit").GetInt64();
+            using (var response = await PostFileAsync(client, form, (int)limit + 1))
             {
-                body.RootElement.TryGetProperty(key.GetString()!, out _).Should().BeTrue($"the error body has '{key.GetString()}'");
+                ((int)response.StatusCode).Should().Be(form.GetProperty("overLimitStatus").GetInt32());
+                response.Content.Headers.ContentType?.MediaType.Should().Be(form.GetProperty("overLimitContentType").GetString());
+                using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                foreach (var key in form.GetProperty("overLimitKeys").EnumerateArray())
+                {
+                    body.RootElement.TryGetProperty(key.GetString()!, out _).Should().BeTrue($"the error body has '{key.GetString()}'");
+                }
             }
-        }
 
-        using (var response = await PostFileAsync(client, form, (int)limit - 64 * 1024))
-        {
-            var text = await response.Content.ReadAsStringAsync();
-            (response.StatusCode == HttpStatusCode.BadRequest && text.Contains("Multipart body length limit", StringComparison.OrdinalIgnoreCase))
-                .Should().BeFalse("a file under the limit is not refused by the form reader");
+            using (var response = await PostFileAsync(client, form, (int)limit - 64 * 1024))
+            {
+                var text = await response.Content.ReadAsStringAsync();
+                (response.StatusCode == HttpStatusCode.BadRequest && text.Contains("Multipart body length limit", StringComparison.OrdinalIgnoreCase))
+                    .Should().BeFalse("a file under the limit is not refused by the form reader");
+            }
         }
     }
 

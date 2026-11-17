@@ -4,7 +4,7 @@ using Blocks.Genesis;
 using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Web;
-using Identifier.DomainService.Shared;
+using Localization.DomainService.Shared.Utilities;
 
 // blocks-os-net-react Api: the five old Api hosts in one (design §7.3). Areas fold in one at a time; today: os.
 const string serviceName = "blocks-os-net-react";
@@ -16,8 +16,8 @@ ApiStartup.EnsureNoSwaggerPathBase(builder.Configuration);
 var vaultType = ApplicationConfigurations.ResolveVaultType();
 var secret = await ApplicationConfigurations.ConfigureLogAndSecretsAsync(serviceName, vaultType);
 
-// Send side: the Api binds no consumer of its own (the workers do), but declares os's queues as the old os host did.
-ApplicationConfigurations.ConfigureServices(builder.Services, IdentifierConstants.GetMessageConfiguration(secret.MessageConnectionString));
+// Send side: the Api binds no consumer of its own (the workers do), but declares its areas' queues as the old hosts did.
+ApplicationConfigurations.ConfigureServices(builder.Services, ApiMessaging.Configuration(secret.MessageConnectionString));
 
 // The one secret document (design §7.5); a missing document or a Mongo error fails startup.
 builder.Configuration.AddServiceSecretDocument(secret);
@@ -32,6 +32,9 @@ ApplicationConfigurations.ConfigureApi(services, serviceName);
 services.AddAreaRouteConvention();
 
 services.AddOsArea(builder.Configuration, areas);
+// localization's AI credentials come from the vault, read once here and passed in (no lazy load at first use).
+var localizationSecret = await LocalizationArea.LoadSecretAsync(vaultType);
+services.AddLocalizationArea(builder.Configuration, areas, localizationSecret);
 SharedRegistrations.AddShared(services, builder.Configuration, vaultType);
 
 // The console's web root (the published client; tests point it at a temp folder). None created here: without one the
@@ -52,6 +55,7 @@ app.UseBlocksForwardedHeaders();
 
 // Per-area response headers (design §7.4), and os's console headers outside /api.
 app.UseOsArea();
+app.UseLocalizationArea();
 app.UseConsoleSecurityHeaders();
 
 // IAM's host-named access cookie becomes a bearer token for same-origin calls to every area (the console sends no
@@ -74,6 +78,7 @@ app.UseStaticFiles();
 // Routing first, so each area's form limit is on the request before Genesis's tenant validation reads the form.
 app.UseRouting();
 app.UseAreaFormLimits(Areas.Os, OsArea.FormLimitBytes, null);
+app.UseAreaFormLimits(Areas.Localization, LocalizationArea.FormLimitBytes, null);
 
 ApplicationConfigurations.ConfigureMiddleware(app);
 

@@ -85,6 +85,14 @@
   "acceptedDifferences": {
     "os": {
       "Csp": "Design §7.5: one console on the os host now; its CSP is os's plus the sources the other consoles need (monitor's ExtraConnectSrc/ExtraImgSrc, merged from monitor's appsettings.json)."
+    },
+    "localization": {
+      "Csp": "Design §7.5: one console; the CSP is os's plus monitor's extra sources (localization's old host had no Csp section).",
+      "FrontendRuntime": "Design §7.5: one console on the os host; FrontendRuntime comes from os's files and the merged document, not localization's old document values.",
+      "Salt": "Secret-looking value (design §7.6): lives in the merged secret document blocks-secret-os-net-react, not in appsettings. The fixture document carries none.",
+      "AiCompletionUrl": "The merged base appsettings.json carries data's value (data and localization share the key); localization's old base file had none, only its dev/stg/prod files. Read only when neither AzureAIEndpoint source is set, where the old host failed with 'not configured'. dev, stg, prod and Development are equal.",
+      "ChatGptTemperature": "As AiCompletionUrl: the merged base file has data's value where localization's old base file had none; the environment files are equal.",
+      "NotificationServiceUrl": "Kept per area (Areas:Localization, design §7.6) so os still gets none. In the area view that file value wins over a root key of the merged document, where on the old host the document won over the file; the fixture document sets a root value. Same value in files."
     }
   }
 }

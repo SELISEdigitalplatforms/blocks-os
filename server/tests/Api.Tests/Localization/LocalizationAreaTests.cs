@@ -1,0 +1,141 @@
+using System.Net;
+using System.Reflection;
+using Api.Composition;
+using Api.Composition.Localization;
+using Localization.DomainService.Services.HelperService;
+using Localization.DomainService.Shared.Entities;
+using Blocks.Hosting.Configuration;
+using FluentAssertions;
+using Localization.DomainService.Services;
+using Localization.DomainService.Utilities;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Api.Tests.Localization;
+
+/// <summary>What the localization area keeps from its old host (design §7.4) on the merged Api.</summary>
+[Collection(ApiCollection.Name)]
+public sealed class LocalizationAreaTests(ApiFactory api)
+{
+    private const string AreaPath = "/api/localization/Language/Gets";
+
+    [Fact]
+    public async Task Json_responses_of_the_area_are_compressed_with_brotli()
+    {
+        using var client = api.CreateTenantClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, AreaPath);
+        request.Headers.Add("Accept-Encoding", "br");
+
+        using var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentEncoding.Should().ContainSingle().Which.Should().Be("br");
+    }
+
+    [Fact]
+    public async Task Json_responses_of_the_area_are_compressed_with_gzip_when_brotli_is_not_accepted()
+    {
+        using var client = api.CreateTenantClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, AreaPath);
+        request.Headers.Add("Accept-Encoding", "gzip");
+
+        using var response = await client.SendAsync(request);
+
+        response.Content.Headers.ContentEncoding.Should().ContainSingle().Which.Should().Be("gzip");
+    }
+
+    [Fact]
+    public async Task Responses_of_other_areas_are_not_compressed()
+    {
+        using var client = api.CreateTenantClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/os/Version");
+        request.Headers.Add("Accept-Encoding", "br, gzip");
+
+        using var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentEncoding.Should().BeEmpty("compression runs on /api/localization only");
+    }
+
+    [Theory]
+    [InlineData("/api/localization/Key/GetUilmFile?Guid=none&Language=en-US&ModuleName=none")]
+    [InlineData("/api/localization/Key/GetUilmManifest")]
+    [InlineData("/api/localization/Module/Gets")]
+    [InlineData("/api/localization/Language/Gets")]
+    public async Task Public_endpoints_stay_anonymous(string path)
+    {
+        using var client = api.CreateTenantClient();
+
+        using var response = await client.GetAsync(path);
+
+        response.StatusCode.Should().NotBe(HttpStatusCode.Unauthorized).And.NotBe(HttpStatusCode.Forbidden)
+            .And.NotBe(HttpStatusCode.NotFound, "the route exists");
+    }
+
+    [Fact]
+    public async Task Protected_endpoints_still_need_a_token()
+    {
+        using var client = api.CreateTenantClient();
+
+        using var response = await client.GetAsync("/api/localization/Config/GetWebHookForCurrentTenant");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public void The_form_limit_is_the_old_hosts_15_MB()
+    {
+        LocalizationArea.FormLimitBytes.Should().Be(15L * 1024 * 1024);
+    }
+
+    [Fact]
+    public void The_azure_openai_cap_is_the_distributed_one_with_the_same_name_and_size()
+    {
+        var gate = api.Services.GetRequiredService<IAssistantConcurrencyGate>();
+
+        gate.Should().BeOfType<DistributedAssistantConcurrencyGate>();
+        DistributedAssistantConcurrencyGate.Name.Should().Be("localization:azure-openai");
+        DistributedAssistantConcurrencyGate.Capacity.Should().Be(8);
+    }
+
+    [Fact]
+    public void The_secret_is_the_one_loaded_at_startup_not_a_lazy_vault_load()
+    {
+        var descriptor = api.ServiceDescriptors.Single(d => d.ServiceType == typeof(ILocalizationSecret));
+
+        descriptor.ImplementationInstance.Should().NotBeNull("passed in explicitly, so no vault read happens at first use");
+    }
+
+    [Fact]
+    public void Services_that_read_configuration_get_localizations_area_view()
+    {
+        var root = api.Services.GetRequiredService<IConfiguration>();
+        foreach (var service in new object[]
+                 {
+                     api.Services.GetRequiredService<IAssistantService>(),
+                     api.Services.GetRequiredService<INotificationService>(),
+                 })
+        {
+            var field = service.GetType().GetField("_configuration", BindingFlags.Instance | BindingFlags.NonPublic);
+            field.Should().NotBeNull(service.GetType().Name);
+            field!.GetValue(service).Should().NotBeSameAs(root, $"{service.GetType().Name} reads through areas.For(\"localization\")");
+        }
+    }
+
+    [Fact]
+    public void The_api_declares_localizations_queues_next_to_os()
+    {
+        var rabbit = ApiMessaging.Configuration("amqp://guest:guest@localhost:5672");
+        var names = rabbit.RabbitMqConfiguration!.ConsumerSubscriptions.Select(s => s.QueueName).ToList();
+
+        names.Should().Contain([Constants.UilmQueue, Constants.UilmImportExportQueue, Constants.TranslateAllKeysQueue,
+            Constants.TranslateBlocksLanguageKeyQueue, Constants.TranslateBlocksLanguageKeysQueue, Constants.UilmMaintenanceQueue,
+            Constants.EnvironmentDataMigrationQueue]);
+        names.Should().Contain(n => n.StartsWith("os", StringComparison.OrdinalIgnoreCase) || n.Contains("project", StringComparison.OrdinalIgnoreCase),
+            "os's own queues are still declared");
+
+        var azure = ApiMessaging.Configuration("Endpoint=sb://x.servicebus.windows.net/;SharedAccessKeyName=a;SharedAccessKey=b");
+        azure.AzureServiceBusConfiguration!.Queues.Should().Contain(Constants.UilmQueue).And.Contain(Constants.UilmMaintenanceQueue);
+    }
+}
