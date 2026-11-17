@@ -61,22 +61,38 @@ public sealed class MongoshFixture : IDisposable
         return dir?.FullName ?? throw new InvalidOperationException("repo root not found above " + AppContext.BaseDirectory);
     }
 
+    public const string RootUri = "mongodb://127.0.0.1:27017";
+
     /// <summary>
-    /// Runs <c>tools/&lt;script&gt;</c> with mongosh against <paramref name="rootDb"/> (the database in the connection
-    /// string, as in production). <paramref name="env"/> is the script's settings.
+    /// Runs <c>tools/&lt;script&gt;</c> as <c>mongosh --nodb --file</c> (no connection string in the arguments; the script
+    /// opens <c>ROOT_MONGO_URI</c> from its environment, with <c>ROOT_DB</c>). <paramref name="apply"/> sets
+    /// <c>APPLY=true</c>; <paramref name="expectedDb"/> is <c>EXPECTED_DB</c> (default the root database; empty: not set).
+    /// <paramref name="env"/> is the script's other settings.
     /// </summary>
-    public ScriptResult Run(string script, string rootDb, IDictionary<string, string>? env = null)
+    public ScriptResult Run(string script, string rootDb, IDictionary<string, string>? env = null, bool apply = true, string? expectedDb = null)
     {
-        var args = new List<string> { "exec" };
         var all = new Dictionary<string, string>(env ?? new Dictionary<string, string>());
         all.TryAdd("SNAPSHOT_DIR", "/work/snapshot");
+        all["ROOT_MONGO_URI"] = RootUri;
+        all["ROOT_DB"] = rootDb;
+        if (apply)
+        {
+            all["APPLY"] = "true";
+        }
+
+        if (expectedDb != string.Empty && (apply || expectedDb is not null))
+        {
+            all["EXPECTED_DB"] = expectedDb ?? rootDb;
+        }
+
+        var args = new List<string> { "exec" };
         foreach (var (key, value) in all)
         {
             args.Add("-e");
             args.Add($"{key}={value}");
         }
 
-        args.AddRange([_container, "mongosh", "--quiet", $"mongodb://127.0.0.1:27017/{rootDb}", "--file", "/work/tools/" + script]);
+        args.AddRange([_container, "mongosh", "--nodb", "--quiet", "--file", "/work/tools/" + script]);
         return Docker([.. args]);
     }
 

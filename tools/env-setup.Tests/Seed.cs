@@ -49,6 +49,7 @@ public static class Seed
             {
                 { "_id", ObjectId.GenerateNewId() },
                 { "ServiceName", service },
+                { "ItemId", Guid.NewGuid().ToString() },
                 { "Endpoint", service == NewService ? "https://os.example.test/ping" : $"https://{service}.example.test/ping" },
                 { "HealthCheckEnabled", true },
                 { "PingIntervalSeconds", 60 },
@@ -68,9 +69,9 @@ public static class Seed
     public static string[] AllowedApis(IMongoClient client, string root)
         => Collection(client, root, "IdentityConfigurations").Find(FilterDefinition<BsonDocument>.Empty).First()["AllowedApis"].AsBsonArray.Select(v => v.AsString).ToArray();
 
-    public static BsonDocument Tenant(IMongoClient client, string root, string tenantId, string dbName, bool disabled = false, bool withPermissions = true)
+    public static BsonDocument Tenant(IMongoClient client, string root, string tenantId, string dbName, bool disabled = false, bool withPermissions = true, string? connectionString = null)
     {
-        var tenant = new BsonDocument { { "_id", Guid.NewGuid().ToString() }, { "TenantId", tenantId }, { "DBName", dbName }, { "IsDisabled", disabled } };
+        var tenant = new BsonDocument { { "_id", Guid.NewGuid().ToString() }, { "TenantId", tenantId }, { "DBName", dbName }, { "DbConnectionString", connectionString ?? MongoshFixture.RootUri + "/?authSource=admin" }, { "IsDisabled", disabled } };
         Collection(client, root, "Tenants").InsertOne(tenant);
         if (withPermissions)
         {
@@ -87,6 +88,13 @@ public static class Seed
         return BsonDocument.Parse("{ \"rows\": " + File.ReadAllText(file) + " }")["rows"].AsBsonArray.Select(v => v.AsBsonDocument).ToList();
     }
 
+    /// <summary>
+    /// Genesis 4.6.4 <c>OnboardingApiAccessMiddleware.IsOsAllowedApi</c>: the request path trimmed of '/', looked up in the
+    /// stored entries as they are (not trimmed) with OrdinalIgnoreCase.
+    /// </summary>
+    public static bool GenesisAllows(IEnumerable<string> stored, string requestPath)
+        => stored.ToHashSet(StringComparer.OrdinalIgnoreCase).Contains(requestPath.Trim('/'));
+
     /// <summary>A root database in which everything the preflight looks for exists.</summary>
     public static void EverythingForPreflight(IMongoClient client, string root, string tenantDb)
     {
@@ -94,7 +102,7 @@ public static class Seed
         HealthRows(client, root, "blocks-os", NewService);
         Actions(client, root);
         LmtArchiveRestoreConfiguration(client, root);
-        AllowList(client, root, "/api/Project/Create", "/api/os/Project/Create");
+        AllowList(client, root, "api/Project/Create", "api/os/Project/Create");
         Tenant(client, root, "tenant-a", tenantDb);
         Collection(client, tenantDb, "Permissions").InsertMany(LocalizationPermissionRows());
     }

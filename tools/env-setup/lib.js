@@ -1,8 +1,15 @@
 'use strict';
 // Shared by tools/allowlist-twins.js and tools/env-setup/*.js (mongosh scripts, run per environment).
-// Nothing here writes to the database or prints; scripts do that. Nothing here handles secret values.
+// Scripts run as `mongosh --nodb --file <script>` and open the root database from the environment, so no connection
+// string appears in a command line:
+//   ROOT_MONGO_URI   connection string of the root database's server
+//   ROOT_DB          name of the root database
+//   APPLY=true       write (default: dry run; the script only prints what it would change)
+//   EXPECTED_DB      must equal ROOT_DB for a write (a guard against the wrong environment); refused otherwise
+// Nothing here prints a secret value or a connection string.
 
 const fs = require('fs');
+const crypto = require('crypto');
 
 const AREAS = ['os', 'data', 'logic', 'localization', 'monitor'];
 const NEW_SERVICE = 'blocks-os-net-react';
@@ -22,6 +29,47 @@ const REQUIRED_SECRET_KEYS = [
   'DataGateway:GraphQL',
   'DataGateway:Rest',
 ];
+
+// Genesis Blocks.Genesis.Entities.Iam enums, stored as their int values (no string representation attribute).
+const RESOURCE_TYPE = { None: 0, Endpoint: 1, FrontendAction: 2 };
+const PERMISSION_SEVERITY = { None: 0, Critical: 1, High: 2, Medium: 3, Low: 4 };
+
+/**
+ * The run's settings from the environment, as a plain object: { name, apply, rootUri, expected }. `name` is the root
+ * database the script opened (db.getName()). The module cannot open the database itself: database calls made from a
+ * required module return promises in mongosh, so every script opens `new Mongo(process.env.ROOT_MONGO_URI)` and
+ * `getDB(process.env.ROOT_DB)` itself, and only passes the name here.
+ */
+function session(name) {
+  if (!process.env.ROOT_MONGO_URI || !process.env.ROOT_DB) {
+    throw new Error('set ROOT_MONGO_URI and ROOT_DB in the environment (run as: mongosh --nodb --file <script>)');
+  }
+  return {
+    name,
+    apply: process.env.APPLY === 'true',
+    rootUri: process.env.ROOT_MONGO_URI,
+    expected: process.env.EXPECTED_DB,
+  };
+}
+
+/**
+ * Refuses a write aimed at the wrong database: EXPECTED_DB, when set, must equal the root database; with APPLY=true it
+ * must be set. Call before any write, also in a dry run (so a wrong EXPECTED_DB is caught early).
+ */
+function guardWrites(session) {
+  const name = session.name;
+  if (session.expected !== undefined && session.expected !== '' && session.expected !== name) {
+    throw new Error("EXPECTED_DB is '" + session.expected + "' but ROOT_DB is '" + name + "'; refusing to run (wrong environment?)");
+  }
+  if (session.apply && !session.expected) {
+    throw new Error("APPLY=true needs EXPECTED_DB=" + name + ' (the root database you mean to change)');
+  }
+}
+
+/** One change as a line a reverse script can read: CHANGE {"applied":true,"action":...,...}. */
+function changeLine(session, record) {
+  return 'CHANGE ' + JSON.stringify(Object.assign({ applied: session.apply }, record));
+}
 
 function snapshotDir() {
   return process.env.SNAPSHOT_DIR || (__dirname + '/../../server/tests/Api.Tests/Parity/snapshot');
@@ -68,19 +116,29 @@ function matchesExactly(pathSegments, templateSegments) {
 }
 
 /**
- * The twin of one allow-list entry: { kind: 'skip' } (not an old /api path: already an /api/<area>/ path, or outside
- * /api), { kind: 'twin', twin } or { kind: 'unresolved', reason }. The area is the snapshot owner, os first (it is
- * os's allow-list), else the one other area; none or several is unresolved.
+ * Genesis (OnboardingApiAccessMiddleware.IsOsAllowedApi) trims '/' from the request path but not from the stored
+ * entries, and compares ignoring case. Stored entries therefore normally look like 'api/Project/Get'. This is the
+ * form entries are compared in here: no leading or trailing '/', lower case.
  */
-function twinOf(entry, snapshot) {
-  if (typeof entry !== 'string') {
+function normalise(entry) {
+  return entry.replace(/^\/+|\/+$/g, '').toLowerCase();
+}
+
+/**
+ * The twins of one allow-list entry, in the entry's own form (leading and trailing '/' kept: 'api/X' gives
+ * 'api/<area>/X', '/api/X/' gives '/api/<area>/X/'): { kind: 'skip' } (not an old api path: already an
+ * api/<area>/ path, or outside api), { kind: 'twins', twins: [{ area, twin }] } with one twin for every area whose
+ * snapshot has the path, or { kind: 'unresolved', reason } when none does.
+ */
+function twinsOf(entry, snapshot) {
+  if (typeof entry !== 'string' || entry.trim().length === 0) {
     return { kind: 'skip' };
   }
-  const parts = segments(entry);
-  if (!entry.startsWith('/') || parts.length < 2 || parts[0].toLowerCase() !== 'api') {
-    return { kind: 'skip' };
-  }
-  if (AREAS.includes(parts[1].toLowerCase())) {
+  const lead = entry.startsWith('/') ? '/' : '';
+  const trail = entry.length > 1 && entry.endsWith('/') ? '/' : '';
+  const core = entry.replace(/^\/+|\/+$/g, '');
+  const parts = segments(core);
+  if (parts.length < 2 || parts[0].toLowerCase() !== 'api' || AREAS.includes(parts[1].toLowerCase())) {
     return { kind: 'skip' };
   }
 
@@ -91,33 +149,32 @@ function twinOf(entry, snapshot) {
       owners.push(endpoint.area);
     }
   }
-
-  let area = null;
-  if (owners.includes('os')) {
-    area = 'os';
-  } else if (owners.length === 1) {
-    area = owners[0];
+  if (owners.length === 0) {
+    return { kind: 'unresolved', reason: 'no snapshot endpoint has this path' };
   }
-  if (area === null) {
-    return {
-      kind: 'unresolved',
-      reason: owners.length === 0 ? 'no snapshot endpoint has this path' : 'several areas have this path (' + owners.join(', ') + ') and os does not',
-    };
-  }
-  return { kind: 'twin', twin: '/api/' + area + entry.slice(entry.toLowerCase().indexOf('/api') + 4) };
+  owners.sort((a, b) => AREAS.indexOf(a) - AREAS.indexOf(b));
+  return { kind: 'twins', twins: owners.map((area) => ({ area, twin: lead + 'api/' + area + core.slice(3) + trail })) };
 }
 
-/** { add: [twins not yet in the list], unresolved: [{ path, reason }] } for an AllowedApis array. */
+/**
+ * For an AllowedApis array: { add: [{ twin, area, source }] twins not yet present (compared normalised), unresolved:
+ * [{ path, reason }] }.
+ */
 function allowListTwins(allowed, snapshot) {
-  const present = new Set(allowed.filter((e) => typeof e === 'string'));
+  const present = new Set(allowed.filter((e) => typeof e === 'string').map(normalise));
   const add = [];
   const unresolved = [];
   for (const entry of allowed) {
-    const result = twinOf(entry, snapshot);
-    if (result.kind === 'twin' && !present.has(result.twin) && !add.includes(result.twin)) {
-      add.push(result.twin);
-    } else if (result.kind === 'unresolved') {
+    const result = twinsOf(entry, snapshot);
+    if (result.kind === 'unresolved') {
       unresolved.push({ path: entry, reason: result.reason });
+    } else if (result.kind === 'twins') {
+      for (const { area, twin } of result.twins) {
+        if (!present.has(normalise(twin))) {
+          present.add(normalise(twin));
+          add.push({ twin, area, source: entry });
+        }
+      }
     }
   }
   return { add, unresolved };
@@ -164,14 +221,63 @@ function loadPermissionRows() {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-/** Tenant ids to work on: TENANT_IDS (comma separated) or null for all enabled tenants. */
+function toDate(text) {
+  const date = new Date(String(text).replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+  if (Number.isNaN(date.getTime())) {
+    throw new Error("'" + text + "' is not a date");
+  }
+  return date;
+}
+
+/** A seed row as stored: Type and PermissionSeverity as the Genesis enum ints, the dates as BSON dates. */
+function storedPermission(row) {
+  const stored = Object.assign({}, row);
+  if (!(row.Type in RESOURCE_TYPE)) {
+    throw new Error("seed row " + row._id + " has an unknown Type '" + row.Type + "'");
+  }
+  if (!(row.PermissionSeverity in PERMISSION_SEVERITY)) {
+    throw new Error("seed row " + row._id + " has an unknown PermissionSeverity '" + row.PermissionSeverity + "'");
+  }
+  stored.Type = RESOURCE_TYPE[row.Type];
+  stored.PermissionSeverity = PERMISSION_SEVERITY[row.PermissionSeverity];
+  stored.CreatedDate = toDate(row.CreatedDate);
+  stored.LastUpdatedDate = toDate(row.LastUpdatedDate);
+  return stored;
+}
+
+/** Tenants to work on: enabled ones, limited by TENANT_IDS (comma separated) when set. */
 function tenantFilter() {
-  const ids = (process.env.TENANT_IDS || '').split(',').map((s) => s.trim()).filter((s) => s.length > 0);
   const filter = { IsDisabled: { $ne: true } };
+  const ids = list('TENANT_IDS');
   if (ids.length > 0) {
     filter.TenantId = { $in: ids };
   }
   return filter;
+}
+
+function list(name) {
+  return (process.env[name] || '').split(',').map((s) => s.trim()).filter((s) => s.length > 0);
+}
+
+/** Hosts (host:port, lower case) of a MongoDB connection string; never the credentials. */
+function hostsOf(uri) {
+  if (typeof uri !== 'string') {
+    return [];
+  }
+  const srv = uri.startsWith('mongodb+srv://');
+  let rest = uri.replace(/^mongodb(\+srv)?:\/\//, '');
+  rest = rest.split(/[/?]/)[0];
+  rest = rest.slice(rest.lastIndexOf('@') + 1);
+  return rest.split(',').filter((h) => h.length > 0).map((h) => {
+    const host = h.toLowerCase();
+    return srv || host.includes(':') ? host : host + ':27017';
+  });
+}
+
+/** True when the tenant's connection string names a host of the root's server. A missing string counts as another cluster. */
+function onRootCluster(rootUri, tenant) {
+  const root = hostsOf(rootUri);
+  return hostsOf(tenant.DbConnectionString).some((h) => root.includes(h));
 }
 
 module.exports = {
@@ -180,10 +286,19 @@ module.exports = {
   SECRET_KEY,
   OLD_HEALTH_SERVICES,
   REQUIRED_SECRET_KEYS,
+  session,
+  guardWrites,
+  changeLine,
   loadSnapshot,
-  twinOf,
+  normalise,
+  twinsOf,
   allowListTwins,
   missingSecretKeys,
   loadPermissionRows,
+  storedPermission,
   tenantFilter,
+  list,
+  hostsOf,
+  onRootCluster,
+  newItemId: () => crypto.randomUUID(),
 };

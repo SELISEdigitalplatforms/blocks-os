@@ -1,19 +1,21 @@
 // Read-only check of one environment before switch-over (design §10.3): lists every missing item, then exits 1; exits 0
-// with "preflight clean" when nothing is missing. It writes nothing and prints no secret value (key names only).
+// with "preflight clean" when nothing is missing. It writes nothing and prints no secret value or connection string.
+// Run it again just before step 3 of docs/rollout.md.
 //
-//   mongosh "<connection string>/<root database>" --quiet --file tools/env-setup/preflight.js
+//   ROOT_MONGO_URI=... ROOT_DB=... SNAPSHOT_DIR=server/tests/Api.Tests/Parity/snapshot [SKIP_TENANTS=x,y] [TENANT_IDS=a,b] \
+//     mongosh --nodb --quiet --file tools/env-setup/preflight.js
 //
-// Checks, in the root database (the one in the connection string):
-//   secret-document                  KeyValueStores entry blocks-secret-os-net-react (and secret-key: required keys in it)
+// Checks, in the root database:
+//   secret-document                  KeyValueStores entry blocks-secret-os-net-react (and secret-key: required key names in it)
 //   health-ping-row                  BlocksServicesHealthConfigurations row blocks-os-net-react
 //   actions                          KeyValueStores entry 'actions' (must already exist)
 //   lmt-archive-restore-configuration  LmtArchiveRestoreConfigurations has a document (Api startup fails without it)
-//   allowlist-twins                  every old path in IdentityConfigurations.AllowedApis has its /api/<area>/ twin
-//   localization-permissions         every enabled tenant with a Permissions collection has the 30 seed rows
-// Not checked here: that the secret document equals a fresh merge (`SecretsMerge check`), the OIDC callback, the
-// in-cluster callers, UserRateLimitPerSecond: see docs/rollout.md.
-//
-// Settings (environment): SNAPSHOT_DIR, TENANT_IDS, PERMISSIONS_FILE (as for the scripts that fix these).
+//   allowlist-twins                  IdentityConfigurations holds exactly one document and every old api path in its
+//                                    AllowedApis has the twin for each owning area (compared without '/' and case, as Genesis)
+//   localization-permissions         every enabled tenant has the 30 seed rows; a tenant on another cluster, or with no
+//                                    connection string, is missing unless listed in SKIP_TENANTS
+// Not checked here: that the secret document equals a fresh merge (`SecretsMerge check`), the OIDC redirect URI, the
+// in-cluster callers, UserRateLimitPerSecond, LMT registration: see docs/rollout.md.
 'use strict';
 
 const lib = require(__dirname + '/lib.js');
@@ -32,6 +34,11 @@ function listed(items) {
 }
 
 try {
+  if (!process.env.ROOT_MONGO_URI || !process.env.ROOT_DB) {
+    throw new Error('set ROOT_MONGO_URI and ROOT_DB in the environment (run as: mongosh --nodb --file <script>)');
+  }
+  const db = new Mongo(process.env.ROOT_MONGO_URI).getDB(process.env.ROOT_DB);
+  const session = lib.session(db.getName());
   const root = db.getName();
   const keyValues = db.getCollection('KeyValueStores');
 
@@ -57,32 +64,46 @@ try {
     report('lmt-archive-restore-configuration', 'LmtArchiveRestoreConfigurations has no document; Api startup fails without it');
   }
 
-  const identity = db.getCollection('IdentityConfigurations').findOne({});
-  if (!identity) {
-    report('allowlist-twins', 'IdentityConfigurations has no document, so there is no allow-list to add twins to');
+  const identityCount = db.getCollection('IdentityConfigurations').countDocuments({});
+  if (identityCount !== 1) {
+    report('allowlist-twins', 'IdentityConfigurations must hold exactly one document, found ' + identityCount + '; there is no single allow-list to add twins to');
   } else {
+    const identity = db.getCollection('IdentityConfigurations').findOne({});
     const allowed = Array.isArray(identity.AllowedApis) ? identity.AllowedApis : [];
     const { add, unresolved } = lib.allowListTwins(allowed, lib.loadSnapshot());
     if (add.length > 0) {
-      report('allowlist-twins', add.length + ' old paths lack their /api/<area>/ twin: ' + listed(add) + '; run allowlist-twins.js');
+      report('allowlist-twins', add.length + " old paths lack a twin: '" + listed(add.map((a) => a.twin)) + "'; run allowlist-twins.js");
     }
     if (unresolved.length > 0) {
-      report('allowlist-twins', 'no single owner area for: ' + listed(unresolved.map((u) => u.path)) + ' (decide by hand)');
+      report('allowlist-twins', 'no snapshot endpoint has: ' + listed(unresolved.map((u) => u.path)) + ' (decide by hand)');
     }
   }
 
   const seed = lib.loadPermissionRows();
+  const skip = lib.list('SKIP_TENANTS');
   for (const tenant of db.getCollection('Tenants').find(lib.tenantFilter()).toArray()) {
-    const label = tenant.TenantId || tenant._id;
-    const tenantDb = tenant.DBName ? db.getSiblingDB(tenant.DBName) : null;
-    if (tenantDb === null || !tenantDb.getCollectionNames().includes('Permissions')) {
-      print('WARN tenant ' + label + ' has no Permissions collection on this server; localization permissions cannot be seeded for it here');
+    const label = String(tenant.TenantId || tenant._id);
+    if (skip.includes(label)) {
+      print('NOTE tenant ' + label + ' skipped (listed in SKIP_TENANTS)');
       continue;
     }
-    const permissions = tenantDb.getCollection('Permissions');
-    const absent = seed.filter((row) => !permissions.findOne({ $or: [{ _id: row._id }, { Resource: row.Resource, OrganizationId: row.OrganizationId }] }, { _id: 1 }));
-    if (absent.length > 0) {
-      report('localization-permissions', 'tenant ' + label + ' lacks ' + absent.length + ' of ' + seed.length + ' blocks-localization rows; run env-setup/localization-permissions.js');
+    if (!tenant.DBName || !lib.onRootCluster(session.rootUri, tenant)) {
+      report('localization-permissions', 'tenant ' + label + ' is on another cluster (or has no connection string); run localization-permissions.js against that cluster and check there, or list it in SKIP_TENANTS');
+      continue;
+    }
+    try {
+      const tenantDb = db.getSiblingDB(tenant.DBName);
+      if (!tenantDb.getCollectionNames().includes('Permissions')) {
+        print('WARN tenant ' + label + ' has no Permissions collection in ' + tenant.DBName + '; localization permissions cannot be seeded for it');
+        continue;
+      }
+      const permissions = tenantDb.getCollection('Permissions');
+      const absent = seed.filter((row) => !permissions.findOne({ $or: [{ _id: row._id }, { Resource: row.Resource, OrganizationId: row.OrganizationId }] }, { _id: 1 }));
+      if (absent.length > 0) {
+        report('localization-permissions', 'tenant ' + label + ' lacks ' + absent.length + ' of ' + seed.length + ' blocks-localization rows; run env-setup/localization-permissions.js');
+      }
+    } catch (error) {
+      report('localization-permissions', 'tenant ' + label + ' could not be checked: ' + String(error.message).split('\n')[0]);
     }
   }
 } catch (error) {
