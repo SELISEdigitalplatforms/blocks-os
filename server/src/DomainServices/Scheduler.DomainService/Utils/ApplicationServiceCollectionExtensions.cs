@@ -3,6 +3,7 @@ using Blocks.Genesis;
 using Hangfire;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Scheduler.DomainService.Consumers;
 using Scheduler.DomainService.Events;
 using Scheduler.DomainService.Repositories;
@@ -32,9 +33,22 @@ namespace Scheduler.DomainService.Utils
             this IServiceCollection services, string mongoConnectionString, string hangfireDatabase = SchedulerHangfireStorage.DatabaseName)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(mongoConnectionString);
-            services.AddHangfire(configuration =>
-                configuration.UseStorage(SchedulerHangfireStorage.Create(mongoConnectionString, hangfireDatabase)));
-            services.AddHangfireServer();
+            // Every fire first claims its occurrence, so a requeued run never sends twice.
+            services.AddSingleton(_ => SchedulerHangfireStorage.CreateClaims(mongoConnectionString, hangfireDatabase));
+            services.AddSingleton<OccurrenceGuardFilter>();
+            services.AddHangfire((provider, configuration) => configuration
+                .UseStorage(SchedulerHangfireStorage.Create(mongoConnectionString, hangfireDatabase))
+                .UseFilter(provider.GetRequiredService<OccurrenceGuardFilter>()));
+            services.AddHangfireServer(SchedulerHangfireStorage.ConfigureServer);
+            // The host waits for Hangfire's shutdown (a running webhook call) before it gives up.
+            services.Configure<HostOptions>(options =>
+            {
+                var needed = SchedulerHangfireStorage.ShutdownTimeout + TimeSpan.FromSeconds(15);
+                if (options.ShutdownTimeout < needed)
+                {
+                    options.ShutdownTimeout = needed;
+                }
+            });
             services.AddBlocksDistributed();
             services.TryAddSingleton(TimeProvider.System);
             services.AddOptions<ScheduleApplyOptions>();

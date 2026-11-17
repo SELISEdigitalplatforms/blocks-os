@@ -41,7 +41,10 @@ namespace Scheduler.DomainService.Services
             _httpClient = CreateHttpClient();
         }
 
-        protected virtual HttpClient CreateHttpClient() => new() { Timeout = TimeSpan.FromSeconds(30) };
+        /// <summary>The webhook call's timeout; Hangfire's shutdown timeout must be longer.</summary>
+        public static readonly TimeSpan WebhookTimeout = TimeSpan.FromSeconds(30);
+
+        protected virtual HttpClient CreateHttpClient() => new() { Timeout = WebhookTimeout };
 
         protected virtual string BuildSnapshot(Schedule schedule) => ScheduleSnapshot.Build(schedule);
 

@@ -241,19 +241,20 @@ internal sealed class SchedulerReplica : IAsyncDisposable
     /// <summary>Starts a Hangfire server on this replica's storage. Every successful perform is added to <paramref name="fires"/>.</summary>
     public void StartServer(ConcurrentQueue<Fire> fires, TimeSpan schedulePollingInterval)
     {
-        var filters = new JobFilterCollection { new FireRecorder(Name, fires) };
-        _server = new BackgroundJobServer(
-            new BackgroundJobServerOptions
-            {
-                ServerName = Name + "-" + Guid.NewGuid().ToString("N")[..6],
-                WorkerCount = 4,
-                SchedulePollingInterval = schedulePollingInterval,
-                Activator = new PublisherActivator(Publisher),
-                FilterProvider = new JobFilterProviderCollection(JobFilterProviders.Providers, filters),
-                StopTimeout = TimeSpan.FromSeconds(5),
-                ShutdownTimeout = TimeSpan.FromSeconds(10),
-            },
-            Storage);
+        // The production guard (one send per occurrence), on this world's Hangfire database.
+        var guard = new OccurrenceGuardFilter(
+            new OccurrenceClaims(World.Mongo.Client.GetDatabase(World.HangfireDatabase)), TimeProvider.System,
+            NullLogger<OccurrenceGuardFilter>.Instance);
+        var filters = new JobFilterCollection { new FireRecorder(Name, fires), guard };
+        var options = new BackgroundJobServerOptions();
+        SchedulerHangfireStorage.ConfigureServer(options); // production settings, then test timing
+        options.ServerName = Name + "-" + Guid.NewGuid().ToString("N")[..6];
+        options.SchedulePollingInterval = schedulePollingInterval;
+        options.Activator = new PublisherActivator(Publisher);
+        options.FilterProvider = new JobFilterProviderCollection(JobFilterProviders.Providers, filters);
+        options.StopTimeout = TimeSpan.FromSeconds(5);
+        options.ShutdownTimeout = TimeSpan.FromSeconds(10);
+        _server = new BackgroundJobServer(options, Storage);
     }
 
     public void StopServer()

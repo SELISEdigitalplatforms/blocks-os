@@ -35,7 +35,10 @@ Image `blocks-os-net-react-scheduler-worker` (`deploy/Dockerfile.scheduler-worke
 - **Storage:** Hangfire on Mongo (`Hangfire.Mongo` 1.16.1), database `blocks_logic_scheduler` on the cluster of the
   secret's `DatabaseConnectionString` (the root cluster). It is created on first start; nothing to seed. All its
   collections are `hangfire.*`. The old scheduler kept its jobs in memory and wrote nothing to Mongo, so this database
-  is new and the old services never read or write it.
+  is new and the old services never read or write it. One more collection, `scheduler.occurrences`, holds a claim
+  per fired occurrence (TTL index, 6 h) so a job Hangfire requeues never sends twice.
+- **Shutdown:** Hangfire waits up to 45 s for a running fire (webhook calls time out at 30 s) and the host up to
+  60 s. Set the pod's `terminationGracePeriodSeconds` to at least 60.
 - **Queued jobs:** change streams (`Watch`) when the cluster is a replica set or mongos, polling every 2 s otherwise.
 - **Redis:** every schedule apply takes the lock `blocks:lock:scheduler:schedule:{tenantId}:{scheduleId}` through
   Genesis' cache connection. If Redis is down the apply does nothing and the message is retried by the queue; the

@@ -24,6 +24,41 @@ namespace Scheduler.DomainService.Utils
         /// </summary>
         public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
 
+        /// <summary>Hangfire's default; with Ignorable misfires an occurrence fires if seen within twice this.</summary>
+        public static readonly TimeSpan SchedulePollingInterval = TimeSpan.FromSeconds(15);
+
+        /// <summary>
+        /// A first run that starts later than this after its occurrence is a misfire and is skipped
+        /// (<see cref="Services.OccurrenceGuardFilter"/>): twice the polling interval (Hangfire's misfire precision) plus
+        /// slack for the queue.
+        /// </summary>
+        public static readonly TimeSpan MaxStartDelay = TimeSpan.FromMinutes(1);
+
+        /// <summary>
+        /// Above the webhook call's 30 s timeout, so a stopping replica lets a running fire finish instead of aborting
+        /// it (an aborted run is requeued and would otherwise send again).
+        /// </summary>
+        public static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(45);
+
+        /// <summary>The server settings of Scheduler.Worker.</summary>
+        public static void ConfigureServer(Hangfire.BackgroundJobServerOptions options)
+        {
+            ArgumentNullException.ThrowIfNull(options);
+            // A fire is one Mongo read and one send or webhook call; five per replica is plenty.
+            options.WorkerCount = 5;
+            options.SchedulePollingInterval = SchedulePollingInterval;
+            options.ShutdownTimeout = ShutdownTimeout;
+        }
+
+        /// <summary>The occurrence claims, in the same database as the Hangfire storage.</summary>
+        public static Services.OccurrenceClaims CreateClaims(string connectionString, string databaseName = DatabaseName)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+#pragma warning disable CA2000 // The client lives as long as the claims: the process.
+            return new Services.OccurrenceClaims(new MongoClient(connectionString).GetDatabase(databaseName));
+#pragma warning restore CA2000
+        }
+
         /// <summary>
         /// <see cref="CheckQueuedJobsStrategy.Watch"/> (change streams) needs a replica set or a sharded cluster;
         /// a standalone mongod gets <see cref="CheckQueuedJobsStrategy.Poll"/>.

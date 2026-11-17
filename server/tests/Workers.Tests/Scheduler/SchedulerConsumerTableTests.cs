@@ -115,6 +115,8 @@ public class SchedulerConsumerTableTests
             using var provider = BuildFakingMissing(services, typeof(IScheduleJobRegistry));
             provider.GetRequiredService<IDistributedLock>().Should().BeOfType<RedisDistributedLock>();
             provider.GetRequiredService<JobStorage>().Should().BeOfType<MongoStorage>();
+            GlobalJobFilters.Filters.Select(f => f.Instance).OfType<OccurrenceGuardFilter>()
+                .Should().NotBeEmpty("every fire claims its occurrence first (one per provider; this test builds several)");
             client.ListDatabaseNames().ToList().Should().Contain("blocks_logic_scheduler");
             client.GetDatabase("blocks_logic_scheduler").ListCollectionNames().ToList()
                 .Should().OnlyContain(name => name.StartsWith("hangfire.", StringComparison.Ordinal));
@@ -126,6 +128,7 @@ public class SchedulerConsumerTableTests
             // provider, now disposed; the other tests in this process use Hangfire directly.
             Hangfire.Logging.LogProvider.SetCurrentLogProvider(null);
             JobActivator.Current = new JobActivator();
+            GlobalJobFilters.Filters.Remove(typeof(OccurrenceGuardFilter));
         }
     }
 
