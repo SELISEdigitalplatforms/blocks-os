@@ -66,6 +66,8 @@ public sealed partial class DeployImageTests
         workflow.Should().Contain("blocks-os-net-react-api:replicas -c 'find /usr/share/fonts -name LiberationSans-Regular.ttf | grep -q .'");
     }
 
+    internal static string RepoRootPath() => RepoRoot();
+
     private static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

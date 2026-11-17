@@ -286,7 +286,8 @@ Image `blocks-os-net-react-scheduler-worker` (`deploy/Dockerfile.scheduler-worke
   is new and the old services never read or write it. One more collection, `scheduler.occurrences`, holds a claim
   per fired occurrence (TTL index, 6 h) so a job Hangfire requeues never sends twice.
 - **Shutdown:** Hangfire waits up to 45 s for a running fire (webhook calls time out at 30 s) and the host up to
-  60 s. Set the pod's `terminationGracePeriodSeconds` to at least 60.
+  60 s. The values files set the pod's `terminationGracePeriodSeconds` to 90 (the other workers 60: the host's 30 s
+  shutdown timeout); keep it on copy.
 - **Queued jobs:** change streams (`Watch`) when the cluster is a replica set or mongos, polling every 2 s otherwise.
 - **Redis:** every schedule apply takes the lock `blocks:lock:scheduler:schedule:{tenantId}:{scheduleId}` through
   Genesis' cache connection. If Redis is down the apply does nothing and the message is retried by the queue; the

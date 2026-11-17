@@ -6,6 +6,19 @@ image:
   repository: stg-blocks-os-net-react-monitor-worker  # replaced by CI with <registry>/stg-blocks-os-net-react-monitor-worker
   tag: "latest"  # replaced by CI with the commit SHA
 
+# The environment the host reads appsettings.<env>.json by (appsettings.stg.json where the host has one). The image
+# defaults to Production, and there is no appsettings.Production.json. Both names: the Api and Genesis read
+# ASPNETCORE_ENVIRONMENT, the workers' generic host DOTNET_ENVIRONMENT. Keep any other env entries of the old service.
+env:
+  - name: ASPNETCORE_ENVIRONMENT
+    value: "stg"
+  - name: DOTNET_ENVIRONMENT
+    value: "stg"
+
+# The generic host gives in-flight work (a consumer's message, a sync pass, a restore batch) its 30 s shutdown
+# timeout; Kubernetes' default 30 s grace would kill the pod at the same moment.
+terminationGracePeriodSeconds: 60
+
 # Consumer and leader-leased loops only, no HTTP host: no service, no ingress. Several replicas are safe (Redis lease).
 service:
   enabled: false
