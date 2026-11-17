@@ -3,6 +3,12 @@
     <Project Path="src/DomainServices/Cloud.DomainService/Cloud.DomainService.csproj" />
     <Project Path="src/DomainServices/Configuration.DomainService/Configuration.DomainService.csproj" />
     <Project Path="src/DomainServices/Identifier.DomainService/Identifier.DomainService.csproj" />
+    <Project Path="src/DomainServices/Functions.DomainService/Functions.DomainService.csproj" />
+    <Project Path="src/DomainServices/Mail.DomainService/Mail.DomainService.csproj" />
+    <Project Path="src/DomainServices/Notification.DomainService/Notification.DomainService.csproj" />
+    <Project Path="src/DomainServices/Proxy.DomainService/Proxy.DomainService.csproj" />
+    <Project Path="src/DomainServices/Scheduler.DomainService/Scheduler.DomainService.csproj" />
+    <Project Path="src/DomainServices/Workflow.DomainService/Workflow.DomainService.csproj" />
   </Folder>
   <Folder Name="/src/Hosts/">
     <Project Path="src/Hosts/Api/Api.csproj" />
@@ -18,6 +24,9 @@
     <Project Path="src/Shared/Blocks.Hosting/Blocks.Hosting.csproj" />
     <Project Path="src/Shared/Blocks.Lmt/Blocks.Lmt.csproj" />
     <Project Path="src/Shared/Blocks.Secrets/Blocks.Secrets.csproj" />
+    <Project Path="src/Shared/Logic.CloudConfiguration/Logic.CloudConfiguration.csproj" />
+    <Project Path="src/Shared/Logic.Common/Logic.Common.csproj" />
+    <Project Path="src/Shared/Logic.Notifications/Logic.Notifications.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Api.Tests/Api.Tests.csproj" />

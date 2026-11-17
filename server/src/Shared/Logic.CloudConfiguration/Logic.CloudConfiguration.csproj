@@ -1,0 +1,15 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+  </PropertyGroup>
+	<ItemGroup>
+		<PackageReference Include="MongoDB.Driver" />
+		<PackageReference Include="SeliseBlocks.Genesis.OS" />
+		<PackageReference Include="FluentValidation" />
+	</ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blocks.DataAccess\Blocks.DataAccess.csproj" />
+    <ProjectReference Include="..\Logic.Notifications\Logic.Notifications.csproj" />
+  </ItemGroup>
+</Project>
