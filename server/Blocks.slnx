@@ -21,6 +21,7 @@
     <Project Path="tests/Cloud.DomainService.Tests/Cloud.DomainService.Tests.csproj" />
     <Project Path="tests/Configuration.DomainService.Tests/Configuration.DomainService.Tests.csproj" />
     <Project Path="tests/DataGateway.DomainService.Tests/DataGateway.DomainService.Tests.csproj" />
+    <Project Path="tests/Drivers.Tests/Drivers.Tests.csproj" />
     <Project Path="tests/Identifier.DomainService.Tests/Identifier.DomainService.Tests.csproj" />
     <Project Path="tests/Storage.DomainService.Tests/Storage.DomainService.Tests.csproj" />
     <Project Path="tests/Shared.Tests/Shared.Tests.csproj" />

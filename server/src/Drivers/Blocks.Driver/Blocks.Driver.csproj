@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Version>5.0.0</Version>
+    <PackageId>SeliseBlocks.Driver.OS</PackageId>
+    <RootNamespace>Blocks.Driver</RootNamespace>
+    <Authors>SeliseBlocks</Authors>
+    <Company>SeliseBlocks</Company>
+    <Description>Blocks drivers in one package: Storage (the surface of SeliseBlocks.StorageDriver.OS 4.2.0), Localization and Monitor. They run in the caller's process.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>Genesis, BlocksGenesis, SeliseBlocksGenesis, Storage, Driver</PackageTags>
+    <RepositoryUrl>https://github.com/SELISEdigitalplatforms/l1-net-generic-storage</RepositoryUrl>
+    <!-- A removed or renamed public member is a build error (PublicAPI.Shipped.txt). -->
+    <WarningsAsErrors>$(WarningsAsErrors);RS0016;RS0017;RS0022;RS0036;RS0037</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.S3" />
+    <PackageReference Include="Azure.Storage.Blobs" />
+    <PackageReference Include="FluentValidation" />
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+    <PackageReference Include="SSH.NET" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="All" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Secrets stays its own package (the same types must not load twice): a normal dependency, not bundled. -->
+    <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+    <!-- The domain services are bundled in lib/ (dll copied below), not a dependency. -->
+    <ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" PrivateAssets="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <!-- Put Storage.DomainService.dll next to Blocks.Driver.dll in the package, as StorageDriver.OS 4.2.0 did. -->
+  <Target Name="BundleDomainServices" AfterTargets="Build" BeforeTargets="_GetPackageFiles">
+    <ItemGroup>
+      <None Include="$(OutDir)Storage.DomainService.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -4,6 +4,7 @@ using DomainService.Storage.Services;
 using DomainService.Storage.Validators;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Storage.DomainService.Services;
 using Storage.DomainService.Storage;
 using Storage.DomainService.Storage.Validators;
@@ -33,6 +34,9 @@ namespace Blocks.Extension.DependencyInjection
             services.AddSingleton<IObjectAccessResolver, ObjectAccessResolver>();
             services.AddSingleton<IUploadKeyRouter, UploadKeyRouter>();
             services.AddSingleton<IUploadVerificationService, UploadVerificationService>();
+
+            // In-process default; the Api and workers register a shared (Redis) lock before this call.
+            services.TryAddSingleton<IStorageLockProvider, InProcessStorageLockProvider>();
 
         }
     }

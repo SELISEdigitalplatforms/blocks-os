@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Moq" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Drivers\Blocks.Driver\Blocks.Driver.csproj" />
+    <!-- The driver bundles it privately, so a reference to the driver does not carry it. -->
+    <ProjectReference Include="..\..\src\DomainServices\Storage.DomainService\Storage.DomainService.csproj" />
+    <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the driver depends on. -->
+    <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+  </ItemGroup>
+</Project>
