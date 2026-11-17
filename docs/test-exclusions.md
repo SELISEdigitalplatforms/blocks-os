@@ -154,7 +154,7 @@ exported), `lib/error` (`handleErrorMessages` answers a list of messages), `test
 ## Logic console (Task 24, Vitest, `client/app/modules/logic`)
 
 `import/blocks-logic/client` has 242 test files (about 2140 `it`/`test` call sites, counted statically). The module carries the
-import closure of the 13 routed pages (workflow x2, schedule x4, functions x2, proxy x4, open-in-os): 563 of its 641 source
+import closure of the 13 routed pages (workflow x2, schedule x4, functions x2, proxy x4, open-in-os, which is now only a redirect): 563 of its 641 source
 files. 215 old test files moved next to their code unchanged but for imports, the HTTP mocks (`api.logic` and the others instead
 of `serviceInstances`) and the paths they assert; `hooks/hooks-extra.test.tsx` and `workflow/final-batch.test.tsx` carry the parts
 of three grab-bag files (`hooks/hooks-extra`, `misc`, `final-batch`) that test carried code. Four new test files:

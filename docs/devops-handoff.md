@@ -199,7 +199,7 @@ State it in the release notes.
 ## Logic console and sandbox (Task 24)
 
 The logic pages live in the one console now, at the old logic console's paths under the environment route:
-`/app/:itemId/workflow`, `/schedule`, `/functions`, `/proxy`, `/open-in-os/actions` (a side-nav group "Logic"). No path
+`/app/:itemId/workflow`, `/schedule`, `/functions`, `/proxy` (a side-nav group "Logic"; the old `/open-in-os/actions` URL redirects to os's Actions page). No path
 collides with os, data, localization or monitor (a test pins it), so no area segment is added.
 
 ### Calls the console makes

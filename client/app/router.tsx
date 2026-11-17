@@ -260,7 +260,7 @@ export const router = createBrowserRouter([
                   ...dataRoutes,
                   // ── localization area module (modules/localization) ──
                   ...localizationRoutes,
-                  // ── logic area module (modules/logic): /app/:itemId/workflow, schedule, functions, proxy, open-in-os/* (the old console URLs) ──
+                  // ── logic area module (modules/logic): /app/:itemId/workflow, schedule, functions, proxy (the old console URLs; the old open-in-os/actions bookmark redirects to os Actions) ──
                   ...logicRoutes,
                   {
                     path: "secret-management",

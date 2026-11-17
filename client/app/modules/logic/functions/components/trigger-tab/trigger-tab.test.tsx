@@ -2,9 +2,25 @@ import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 import { ITriggerConfig } from "@/modules/logic/functions/types/function.types";
 import { TriggerTab } from "@/modules/logic/functions/components/trigger-tab/trigger-tab";
+
+vi.mock("@seliseblocks/genesis-os", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@seliseblocks/genesis-os")>();
+  const { useParams } = await import("react-router");
+  return {
+    ...actual,
+    // Genesis' real behaviour (the shared test stub returns the path unchanged): prefix with /app/<itemId>/.
+    useScopedPath: () => {
+      const { itemId = "" } = useParams();
+      return (sub: string) => `/app/${itemId}/${sub.replace(/^\/+/, "")}`;
+    },
+  };
+});
+
+const ITEM_ID = "cc4bdef6-9684-48bd-ba9f-f3adc5c99faf";
 
 const getEventSettings = vi.fn();
 const saveEventSettings = vi.fn();
@@ -77,7 +93,13 @@ const Harness = ({
 
 const renderTab = (initial: ITriggerConfig = TRIGGER) => {
   const onTriggerChange = vi.fn();
-  renderWithProviders(<Harness initial={initial} onTriggerChange={onTriggerChange} />);
+  renderWithProviders(
+    <MemoryRouter initialEntries={[`/app/${ITEM_ID}/functions/fn_1`]}>
+      <Routes>
+        <Route path="/app/:itemId/*" element={<Harness initial={initial} onTriggerChange={onTriggerChange} />} />
+      </Routes>
+    </MemoryRouter>,
+  );
   return onTriggerChange;
 };
 
@@ -250,7 +272,7 @@ describe("TriggerTab", () => {
       const note = await screen.findByText(/Nothing to choose yet/);
       const link = within(note).getByRole("link", { name: "Blocks OS → Config → Actions" });
       // Straight to os's Actions page (no IAM round trip page in between).
-      expect(link.getAttribute("href")).toMatch(/\/secret-management\/actions$/);
+      expect(link.getAttribute("href")).toBe(`/app/${ITEM_ID}/secret-management/actions`);
       expect(screen.getByRole("combobox", { name: "Action" }).hasAttribute("disabled")).toBe(true);
     });
 
