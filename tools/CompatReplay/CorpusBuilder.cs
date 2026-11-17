@@ -157,7 +157,7 @@ public static class CorpusBuilder
     {
         if (method is "GET" or "HEAD" or "OPTIONS")
         {
-            return IsDeniedRead(template);
+            return IsDeniedRead(template) || allowlist.IsDeniedGet(area, template);
         }
 
         return !(method == "POST" && allowlist.Contains(area, method, template));
