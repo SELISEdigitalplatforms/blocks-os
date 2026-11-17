@@ -98,6 +98,22 @@ public sealed class CorpusBuilderTests
     }
 
     [Fact]
+    public void A_get_the_scan_could_not_resolve_is_mutating_unless_it_is_a_framework_endpoint_or_reviewed_safe()
+    {
+        var unresolved = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "os api/Mystery/Thing", "os api/Health/Check", "os api/swagger/index", "os api/Mystery/Reviewed" };
+        var allow = ReadAllowlist.Parse("""{ "getReviewedSafe": [ { "area": "os", "template": "api/Mystery/Reviewed", "reason": "read by hand" } ] }""");
+
+        CorpusBuilder.Mutates("GET", "os", "api/Mystery/Thing", allow, unresolved).Should().BeTrue();
+        CorpusBuilder.Mutates("GET", "os", "api/Mystery/Thing", allow).Should().BeFalse("without an unresolved set the builder knows nothing");
+        CorpusBuilder.Mutates("GET", "os", "api/Health/Check", allow, unresolved).Should().BeFalse("framework");
+        CorpusBuilder.Mutates("GET", "os", "api/swagger/index", allow, unresolved).Should().BeFalse("framework");
+        CorpusBuilder.Mutates("GET", "os", "api/Mystery/Reviewed", allow, unresolved).Should().BeFalse("reviewed safe");
+
+        var built = CorpusBuilder.Build([Entry("os", "GET", "api/Mystery/Thing")], null, null, allow, unresolved).Requests;
+        built.Where(r => r.Tags!.Contains("snapshot")).Should().OnlyContain(r => r.Mutates);
+    }
+
+    [Fact]
     public void Every_post_the_real_snapshot_classes_as_a_read_is_in_the_reviewed_list()
     {
         var allow = ReadAllowlist.Load(Path.Combine(RepoRoot(), "tools", "CompatReplay", "read-allowlist.json"));

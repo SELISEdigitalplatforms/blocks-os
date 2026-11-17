@@ -17,7 +17,7 @@ public static class CorpusBuilder
             .SelectMany(f => JsonSerializer.Deserialize<List<SnapshotEntry>>(File.ReadAllText(f), Corpus.Options) ?? [])
             .ToList();
 
-    public static BuildResult Build(IReadOnlyList<SnapshotEntry> snapshot, CorpusFixtures? fixtures, IReadOnlyList<UsageEntry>? usage, ReadAllowlist? readAllowlist = null)
+    public static BuildResult Build(IReadOnlyList<SnapshotEntry> snapshot, CorpusFixtures? fixtures, IReadOnlyList<UsageEntry>? usage, ReadAllowlist? readAllowlist = null, IReadOnlySet<string>? unresolvedGets = null)
     {
         fixtures ??= CorpusFixtures.None;
         readAllowlist ??= ReadAllowlist.Default;
@@ -56,7 +56,7 @@ public static class CorpusBuilder
                 tags.Add("manual");
             }
 
-            var mutates = fixtures.Mutates.TryGetValue(key, out var overridden) ? overridden : Mutates(entry.Method, entry.Area, entry.Template, readAllowlist);
+            var mutates = fixtures.Mutates.TryGetValue(key, out var overridden) ? overridden : Mutates(entry.Method, entry.Area, entry.Template, readAllowlist, unresolvedGets);
             var headers = new Dictionary<string, string>();
             byte[]? body = null;
             if (entry.Method is "POST" or "PUT" or "PATCH")
@@ -161,15 +161,28 @@ public static class CorpusBuilder
     /// OAuth tokens, migration status). A POST is a read only if it is in the reviewed read-allowlist.json. PUT, PATCH,
     /// DELETE and everything else mutate. Fixtures can override either way.
     /// </summary>
-    public static bool Mutates(string method, string area, string template, ReadAllowlist allowlist)
+    public static bool Mutates(string method, string area, string template, ReadAllowlist allowlist, IReadOnlySet<string>? unresolvedGets = null)
     {
         if (method is "GET" or "HEAD" or "OPTIONS")
         {
-            return IsDeniedRead(template) || allowlist.IsDeniedGet(area, template);
+            // A GET whose action the write scan could not find has not been checked: it counts as mutating unless it is
+            // a framework endpoint or a person reviewed it.
+            return IsDeniedRead(template) || allowlist.IsDeniedGet(area, template)
+                || (unresolvedGets?.Contains($"{area} {template}") == true && !IsFrameworkGet(template) && !allowlist.IsSafeGet(area, template));
         }
 
         return !(method == "POST" && allowlist.Contains(area, method, template));
     }
+
+    private static readonly string[] FrameworkSegments = ["health", "swagger", "ping", "notificationHub"];
+
+    /// <summary>
+    /// Endpoints the framework serves (health, swagger, ping, the SignalR hub, the GraphQL gateway) that have no controller
+    /// action for the write scan to find.
+    /// </summary>
+    public static bool IsFrameworkGet(string template) =>
+        template.Equals("api/gateway", StringComparison.OrdinalIgnoreCase)
+        || template.Split('/').Any(segment => FrameworkSegments.Contains(segment, StringComparer.OrdinalIgnoreCase));
 
     private static readonly string[] DeniedSegments =
     [

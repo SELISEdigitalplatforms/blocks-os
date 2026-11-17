@@ -21,6 +21,8 @@ internal sealed partial class GetWriteScanner
     {
         "Claim", "Insert", "Update", "Upsert", "Delete", "Remove", "Save", "Write", "Create", "Set", "Publish", "Send",
         "Enqueue", "Store", "Exchange", "Replace", "Upload", "Persist", "Increment", "Register", "Record", "Audit",
+        "Add", "Mark", "Append", "Put", "Touch", "Ensure", "Seed", "Provision", "Generate", "Rotate", "Refresh", "Consume", "Push",
+        "Cancel", "Trigger",
     };
 
     /// <summary>In-memory or builder calls that only look like writes.</summary>
@@ -34,6 +36,14 @@ internal sealed partial class GetWriteScanner
         // Response builders, string and collection helpers and static factories: in-memory only.
         "ToHashSet", "SetSuccess", "SetErrorMessage", "SetHttpStatusCode", "SetFile", "SetFileCacheHeaders", "SetIfAbsent",
         "RemoveHidden", "StoreKey", "Replace", "Create", "CreateLazy", "CreateSftpClient", "Set",
+        // In-memory builders and collection/date/string helpers that the new words (Add, Append, Ensure, Cancel, Trigger) catch.
+        "Add", "AddRange", "AddDays", "AddHours", "AddMinutes", "AddSeconds", "AddMilliseconds", "AddTicks", "AddMonths", "AddYears",
+        "Append", "AppendLine", "AppendFormat", "AppendStage", "EnsureMayAccess", "EnsureUnconfined", "EnsureDirectory", "CancelAfter",
+        "IsValidSeed", "ActionTriggerRowsAsync", "ActionTriggerDiffers", "AppendEscaped", "SetSuccessMessage",
+        // Parser line consumer (SandboxOutputParser) and an in-memory flag set from a catalog read: no store write.
+        "Consume", "MarkLiveAsync",
+        // Index only: creates missing indexes (no data). A unique index is a schema change and is called out by hand.
+        "EnsureIndexes", "EnsureIndexesAsync",
     };
 
     /// <summary>Generic names that collide with unrelated definitions; their bodies are not followed.</summary>
@@ -157,21 +167,27 @@ internal sealed partial class GetWriteScanner
         var nextClass = Regex.Match(text[(classStart.Index + 5)..], @"\n\s*(?:public|internal)\s+(?:sealed\s+|abstract\s+|partial\s+)*class\s+\w+");
         var region = nextClass.Success ? text.Substring(classStart.Index, nextClass.Index + 5) : text[classStart.Index..];
         var last = template.Split('/').Last(s => !s.StartsWith('{'));
+        var classRoute = ClassRoute(text, classStart.Index, className);
+        var constants = Constants().Matches(region).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value, StringComparer.Ordinal);
         var result = new List<(string, string)>();
         foreach (Match m in MethodWithAttributes().Matches(region))
         {
             var attributes = m.Groups["attrs"].Value;
-            if (!attributes.Contains("[HttpGet", StringComparison.Ordinal))
+            if (!attributes.Contains("[HttpGet", StringComparison.Ordinal) && !AcceptsGet().IsMatch(attributes))
             {
                 continue;
             }
 
             var name = m.Groups["name"].Value;
-            var routes = HttpGetRoute().Matches(attributes).Select(r => r.Groups[1].Value.Trim('/')).ToList();
+            var routes = HttpGetRoute().Matches(attributes)
+                .Select(r => r.Groups[1].Success ? r.Groups[1].Value : constants.GetValueOrDefault(r.Groups[2].Value, string.Empty))
+                .Concat(VerbsRoute().Matches(attributes).Select(r => r.Groups[1].Value))
+                .Select(r => (r.StartsWith("~/", StringComparison.Ordinal) ? r[2..] : r).Trim('/')).ToList();
             var byName = name.Replace("Async", string.Empty, StringComparison.Ordinal).Equals(last.Replace("-", string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
             var byRoute = routes.Any(r => r.Length > 0 && template.EndsWith(r, StringComparison.OrdinalIgnoreCase));
-            var onlyGet = routes.Count == 0 && ActionName(attributes) is { } actionName && actionName.Equals(last, StringComparison.OrdinalIgnoreCase);
-            if (byName || byRoute || onlyGet)
+            // A root [HttpGet] (no template of its own) serves the controller's own route, whatever the method is called.
+            var byRoot = routes.All(r => r.Length == 0) && classRoute is not null && template.Equals("api/" + classRoute, StringComparison.OrdinalIgnoreCase);
+            if (byName || byRoute || byRoot)
             {
                 var body = Body(region, m.Index + m.Length - 1);
                 result.Add((name, body));
@@ -181,10 +197,19 @@ internal sealed partial class GetWriteScanner
         return result;
     }
 
-    private static string? ActionName(string attributes)
+    /// <summary>The controller's <c>[Route("...")]</c> with <c>[controller]</c> filled in; null when it uses <c>[action]</c> or has none.</summary>
+    private static string? ClassRoute(string text, int classIndex, string className)
     {
-        var m = Regex.Match(attributes, "\\[ActionName\\(\"([^\"]+)\"\\)\\]");
-        return m.Success ? m.Groups[1].Value : null;
+        var before = text[..classIndex];
+        var start = before.LastIndexOf("\n}", StringComparison.Ordinal);
+        var m = ClassRouteAttribute().Matches(before[(start < 0 ? 0 : start)..]).LastOrDefault();
+        if (m is null || m.Groups[1].Value.Contains("[action]", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var controller = className.EndsWith("Controller", StringComparison.Ordinal) ? className[..^"Controller".Length] : className;
+        return m.Groups[1].Value.Replace("[controller]", controller, StringComparison.Ordinal).Trim('/');
     }
 
     /// <summary>From the opening "(" of the parameter list: the body after it, brace-matched, or an expression body up to its semicolon.</summary>
@@ -302,8 +327,20 @@ internal sealed partial class GetWriteScanner
     [GeneratedRegex(@"(?<attrs>(?:[ \t]*\[[^\n]*\][ \t]*\n)+)[ \t]*public\s+(?:static\s+|async\s+|virtual\s+|override\s+)*[\w<>\[\],\.\?\s\(\)]+?\s+(?<name>\w+)\s*\(")]
     private static partial Regex MethodWithAttributes();
 
-    [GeneratedRegex("\\[HttpGet(?:\\(\"([^\"]*)\"[^\\)]*\\))?")]
+    [GeneratedRegex("\\[HttpGet(?:\\((?:\"([^\"]*)\"|(\\w+))[^\\)]*\\))?")]
     private static partial Regex HttpGetRoute();
+
+    [GeneratedRegex(@"\[Route\(""([^""]*)""\)\]")]
+    private static partial Regex ClassRouteAttribute();
+
+    [GeneratedRegex(@"\[AcceptVerbs\([^\]]*""GET""")]
+    private static partial Regex AcceptsGet();
+
+    [GeneratedRegex(@"Route\s*=\s*""([^""]*)""")]
+    private static partial Regex VerbsRoute();
+
+    [GeneratedRegex(@"const\s+string\s+(\w+)\s*=\s*""([^""]*)""\s*;")]
+    private static partial Regex Constants();
 
     [GeneratedRegex(@"^[ \t]*(?:public|internal|private|protected)\s+(?:static\s+|async\s+|virtual\s+|override\s+|sealed\s+|new\s+)*[\w<>\[\],\.\?\s\(\)]+?\s+(?<name>[A-Z]\w*)\s*(?:<[^>\n]*>)?\s*\(", RegexOptions.Multiline)]
     private static partial Regex MethodDeclaration();
