@@ -168,9 +168,16 @@ const renderAt = (url: string) => {
   return router;
 };
 
-/** Where the module's own link took the router, once it has moved off `from`. */
+/**
+ * Every page is a lazy route: the first render shows LogicPageFallback until the chunk (and the module's i18n, stylesheet and
+ * Monaco setup) has loaded, and in the first test of a run that cold import takes longer than Testing Library's default 1 s.
+ * Waits for a page's content use this timeout instead.
+ */
+const LAZY_PAGE = { timeout: 10_000 };
+
+/** Where the module's own link took the router, once it has moved off `from` (the target page's chunk loads first). */
 const landedAt = async (router: ReturnType<typeof renderAt>, from: string) => {
-  await waitFor(() => expect(router.state.location.pathname).not.toBe(from));
+  await waitFor(() => expect(router.state.location.pathname).not.toBe(from), LAZY_PAGE);
   return router.state.location.pathname;
 };
 
@@ -179,60 +186,62 @@ const ENV = "/app/env-1";
 describe("logic routes: each section's internal link resolves through the real router", () => {
   it("workflow list row opens the workflow's page", async () => {
     const router = renderAt(`${ENV}/workflow`);
-    await userEvent.click(await screen.findByText("Invoice sync"));
+    await userEvent.click(await screen.findByText("Invoice sync", {}, LAZY_PAGE));
 
     const href = await landedAt(router, `${ENV}/workflow`);
     expect(href).toBe(`${ENV}/workflow/wf-1`);
     expect(branch(href)).toEqual(["/app", ":itemId", "workflow/:id"]);
     // The details page's breadcrumb ends with the workflow's name, and the save button is its toolbar.
-    expect(await screen.findByRole("button", { name: /save/i })).toBeVisible();
+    expect(await screen.findByRole("button", { name: /save/i }, LAZY_PAGE)).toBeVisible();
     expect(screen.queryByTestId("catch-all")).not.toBeInTheDocument();
   }, 30_000);
 
   it("schedule list row opens the schedule's page", async () => {
     const router = renderAt(`${ENV}/schedule`);
-    await userEvent.click(await screen.findByText("Nightly export"));
+    await userEvent.click(await screen.findByText("Nightly export", {}, LAZY_PAGE));
 
     const href = await landedAt(router, `${ENV}/schedule`);
     expect(href).toBe(`${ENV}/schedule/s-1`);
     expect(branch(href)).toEqual(["/app", ":itemId", "schedule/:scheduleId"]);
-    expect(await screen.findByText("0 2 * * *")).toBeInTheDocument();
+    // The router's location moves before React commits the new page (RouterProvider renders in a transition), so the list,
+    // whose cron column shows the same text in a <div>, can still be on screen here. Only the details page shows it in <code>.
+    expect(await screen.findByText("0 2 * * *", { selector: "code" }, LAZY_PAGE)).toBeVisible();
     expect(screen.queryByTestId("catch-all")).not.toBeInTheDocument();
   }, 30_000);
 
   it("functions list row opens the function's page", async () => {
     const router = renderAt(`${ENV}/functions`);
-    await userEvent.click(await screen.findByText("Send invoice"));
+    await userEvent.click(await screen.findByText("Send invoice", {}, LAZY_PAGE));
 
     const href = await landedAt(router, `${ENV}/functions`);
     expect(href).toBe(`${ENV}/functions/fn-1`);
     expect(branch(href)).toEqual(["/app", ":itemId", "functions/:functionId"]);
-    expect(await screen.findByTestId("function-detail-page")).toBeVisible();
+    expect(await screen.findByTestId("function-detail-page", {}, LAZY_PAGE)).toBeVisible();
     expect(screen.queryByTestId("catch-all")).not.toBeInTheDocument();
   }, 30_000);
 
   it("proxy list row opens the proxy's page", async () => {
     const router = renderAt(`${ENV}/proxy`);
-    await userEvent.click(await screen.findByText("Stripe Payments"));
+    await userEvent.click(await screen.findByText("Stripe Payments", {}, LAZY_PAGE));
 
     const href = await landedAt(router, `${ENV}/proxy`);
     expect(href).toBe(`${ENV}/proxy/p1`);
     expect(branch(href)).toEqual(["/app", ":itemId", "proxy/:proxyId"]);
     expect(screen.queryByTestId("catch-all")).not.toBeInTheDocument();
     // The details page shows the name in its breadcrumb and its heading.
-    await waitFor(() => expect(screen.queryAllByText("Stripe Payments").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.queryAllByText("Stripe Payments").length).toBeGreaterThan(0), LAZY_PAGE);
   }, 30_000);
 
   it("the old open-in-os/actions bookmark redirects to os's Actions page", async () => {
     const router = renderAt(`${ENV}/open-in-os/actions`);
 
-    await waitFor(() => expect(router.state.location.pathname).toBe(`${ENV}/secret-management/actions`));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`${ENV}/secret-management/actions`), LAZY_PAGE);
   });
 
   it("the old :itemId/profile bookmark redirects to os's profile page", async () => {
     const router = renderAt(`${ENV}/profile`);
 
-    await waitFor(() => expect(router.state.location.pathname).toBe("/app/profile"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app/profile"), LAZY_PAGE);
   });
 });
 
