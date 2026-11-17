@@ -45,7 +45,7 @@ Mixed: 68 moved + 3 excluded. Moved 553 + excluded 50 = 603; with Task 10's 3176
 ### Data console (Task 14): client tests
 
 `import/blocks-data/client` has 545 test files. The module `client/app/modules/data` carries the import closure of the nine
-routed pages (data-gateway x6, storage x3): 482 source and test files, of which 194 are old test files, plus two new
+routed pages (data-gateway x6, storage x3): 487 source and test files, of which 194 are old test files, plus two new
 tests (`lib/data-urls.test.ts`, `routes.routed.test.tsx`), 196 in all; `npx vitest run app/modules/data` passes.
 Not carried: 351 old test files, all listed in `docs/data-client-not-carried-tests.txt`, in three groups:
 
