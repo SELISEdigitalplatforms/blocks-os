@@ -80,7 +80,7 @@ Also accepted by design 11.1 but not seeded because the replay cannot see them: 
 Writes (`mutates: true`: PUT, PATCH, DELETE and every POST not in `read-allowlist.json`) are sent only with
 `--include-mutating --write-tenant-key-env <VAR> --compat-tenant-id <id> --allow-host <pattern>`. The write key is the
 compatibility tenant's own key (never the shared one); every old and new base host must match an allowed pattern such as
-`*.stg.*`. The replay runs the corpus in snapshot order, one request at a time, old then new, so state written by one
+`*.stg.example.com` (`*` is one DNS label; the pattern must end with two literal labels). The replay runs the corpus in snapshot order, one request at a time, old then new, so state written by one
 request is visible to the next. Order and clean-up:
 
 1. Run the reads first, without `--include-mutating`, on shared data.

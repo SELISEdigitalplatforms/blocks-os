@@ -114,6 +114,11 @@ public static class Comparer
     private static string NormaliseCookie(string cookie)
     {
         var parts = cookie.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 0)
+        {
+            return string.Empty;
+        }
+
         var name = parts[0].Split('=', 2)[0].Trim();
         var attributes = parts.Skip(1).Select(a =>
         {

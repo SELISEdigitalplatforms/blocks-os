@@ -106,6 +106,8 @@ public sealed class CorpusBuilderTests
         var postReads = snapshot.Where(e => e.Method == "POST" && !CorpusBuilder.Mutates(e.Method, e.Area, e.Template, allow)).ToList();
 
         postReads.Should().NotBeEmpty().And.OnlyContain(e => allow.Contains(e.Area, e.Method, e.Template));
+        allow.Reads.Should().OnlyContain(r => !string.IsNullOrWhiteSpace(r.Review) && System.Text.RegularExpressions.Regex.IsMatch(r.Review!, @"\b\w+\.\w+"),
+            "each reviewed read names the service method that was read (Class.Method)");
         allow.Reads.Should().OnlyContain(r => snapshot.Any(e => e.Area == r.Area && e.Method == r.Method && e.Template == r.Template),
             "a reviewed entry that is not in the snapshot is a typo");
         allow.Excluded.Should().NotBeEmpty().And.OnlyContain(x => !allow.Contains(x.Area, x.Method, x.Template) && !string.IsNullOrWhiteSpace(x.Reason));
@@ -149,11 +151,11 @@ public sealed class CorpusBuilderTests
     {
         var requests = Build(Entry("os", "GET", "api/Things/List"), Entry("os", "GET", "api/Things/Other"), Entry("os", "POST", "api/Things/Other"));
 
-        requests.Where(r => r.Tags?.Contains("unknown-path") == true).Should().ContainSingle()
+        requests.Where(r => r.Tags?.Contains("unknown-path") == true && r.Area == "os").Should().ContainSingle()
             .Which.NewUrl.Should().StartWith("/api/os/compat-unknown");
         var wrong = requests.Single(r => r.Tags?.Contains("wrong-verb") == true);
         wrong.Method.Should().Be("PUT");
-        wrong.OldUrl.Should().Be("/api/Things/List", "it picks a read whose path has no other verb");
+        wrong.OldUrl.Should().Be("/api/Things/List", "it picks the first read no area serves with PUT");
         wrong.Mutates.Should().BeFalse();
         requests.Single(r => r.Tags?.Contains("console") == true).Should().Match<ReplayRequest>(r => r.OldUrl == "/" && r.NewUrl == "/");
     }
@@ -192,6 +194,50 @@ public sealed class CorpusBuilderTests
 
         legacy.Should().ContainSingle().Which.Should().Match<ReplayRequest>(r =>
             r.Area == "logic" && r.OldUrl.StartsWith("/api/Proxies/", StringComparison.Ordinal) && r.NewUrl == r.OldUrl);
+    }
+
+    [Fact]
+    public void A_template_whose_first_segment_after_api_is_an_area_name_gets_no_os_legacy_row()
+    {
+        var requests = Build(
+            Entry("monitor", "GET", "api/Monitor/ExportUptimeReport"), Entry("logic", "GET", "api/Data/Thing"),
+            Entry("logic", "GET", "api/OS/Thing"), Entry("logic", "GET", "api/Proxies/List"));
+
+        var legacy = requests.Where(r => r.Tags!.Contains("entry:os-legacy")).ToList();
+
+        legacy.Should().ContainSingle().Which.OldUrl.Should().Be("/api/Proxies/List");
+    }
+
+    [Fact]
+    public void Gateway_and_os_legacy_rows_keep_the_tags_the_accepted_differences_need()
+    {
+        var requests = Build(Entry("data", "GET", "api/graph-log/history"), Entry("logic", "GET", "api/Svc/GetBlocksServices"), Entry("os", "GET", "api/Log/GetBlocksServices"));
+
+        requests.Where(r => r.Tags!.Contains("entry:gateway") && r.Area == "data").Should().OnlyContain(r => r.Tags!.Contains("graph-log-history"));
+        requests.Where(r => r.Tags!.Contains("entry:gateway") && r.Area == "os").Should().OnlyContain(r => r.Tags!.Contains("log-services"));
+        requests.Where(r => r.Tags!.Contains("entry:os-legacy") && r.Area == "data").Should().OnlyContain(r => r.Tags!.Contains("graph-log-history"));
+    }
+
+    [Fact]
+    public void Host_tenant_rows_are_never_mutating_even_when_a_fixture_marks_the_read_as_a_write()
+    {
+        var fixtures = CorpusFixtures.Parse("""{ "mutates": { "GET os api/A/List": true } }""");
+
+        var requests = CorpusBuilder.Build([Entry("os", "GET", "api/A/List"), Entry("os", "GET", "api/B/List")], fixtures, null, Reviewed).Requests;
+
+        var rows = requests.Where(r => r.Tags!.Contains("entry:host-tenant")).ToList();
+        rows.Should().ContainSingle().Which.OldUrl.Should().Be("/api/B/List");
+        rows.Should().OnlyContain(r => !r.Mutates);
+    }
+
+    [Fact]
+    public void The_wrong_verb_probe_skips_a_path_when_any_area_has_that_method_on_it()
+    {
+        var requests = Build(Entry("os", "GET", "api/A/Read"), Entry("data", "PUT", "api/A/Read"), Entry("os", "GET", "api/B/Read"));
+
+        var wrong = requests.Where(r => r.Tags!.Contains("wrong-verb")).ToList();
+
+        wrong.Should().ContainSingle(r => r.Area == "os").Which.OldUrl.Should().Be("/api/B/Read");
     }
 
     [Fact]

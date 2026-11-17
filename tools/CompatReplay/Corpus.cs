@@ -34,6 +34,16 @@ public static class Corpus
             ?? throw new InvalidDataException($"{path} is not a corpus file");
         for (var i = 0; i < requests.Count; i++)
         {
+            if (!IsRelativePath(requests[i].OldUrl) || !IsRelativePath(requests[i].NewUrl))
+            {
+                throw new InvalidDataException($"{path}: row {i} ({requests[i].Method}) has a URL that is not a relative path starting with a single slash; the base URLs come from the command line.");
+            }
+
+            if (requests[i].Mutates && requests[i].Tags?.Contains("no-tenant-key", StringComparer.OrdinalIgnoreCase) == true)
+            {
+                throw new InvalidDataException($"{path}: row {i} ({requests[i].Method} {requests[i].NewUrl}) is tagged no-tenant-key and mutates; writes always carry the compatibility tenant's key.");
+            }
+
             foreach (var (name, value) in requests[i].Headers)
             {
                 if (ReportWriter.IsSensitiveHeader(name) && !IsPlaceholder(value))
@@ -44,6 +54,19 @@ public static class Corpus
         }
 
         return requests;
+    }
+
+    /// <summary>A path starting with a single slash: no scheme, no host, no backslash tricks. A query may hold anything.</summary>
+    public static bool IsRelativePath(string url)
+    {
+        if (string.IsNullOrEmpty(url) || url[0] != '/' || (url.Length > 1 && (url[1] == '/' || url[1] == '\\')))
+        {
+            return false;
+        }
+
+        var cut = url.IndexOfAny(['?', '#']);
+        var path = cut < 0 ? url : url[..cut];
+        return !path.Contains("://", StringComparison.Ordinal) && !path.Contains('\\') && !path.Contains('@', StringComparison.Ordinal);
     }
 
     public static bool IsPlaceholder(string value) => PlaceholderPattern.IsMatch(value);

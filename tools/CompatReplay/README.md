@@ -28,7 +28,7 @@ fixtures. Extra rows, tagged so the replay and the accepted differences can tell
 OAuth tokens, migration status, pending deploy. A POST is a read only if it is in `read-allowlist.json`, each entry
 reviewed against the controller and the service code; the file also lists the read-sounding POSTs found to write
 (`GetPreSignedUrlForUpload`, `Functions/Test`, `Migration/Verify`, ...) with the reason. PUT, PATCH, DELETE always mutate.
-Add an entry only after reading the service method. `fixtures.json` can override either way.
+Add an entry only after reading the service method; each has a `review` note naming it. GETs the write scan flags (`GetWriteScanTests`: it follows every snapshot GET's controller action two service levels deep and flags claim, insert, update, delete, save, write, record, audit and similar calls) must be in `deniedGets` (not sent as reads) or `getReviewedSafe` with a reason ("audit only" for audit rows). `fixtures.json` can override either way.
 
 `fixtures.json` (optional, values for the compatibility tenant only, never secrets):
 
@@ -38,7 +38,7 @@ Add an entry only after reading the service method. `fixtures.json` can override
 
 Keys of `bodies` and `mutates` are `"METHOD area template"`.
 
-**Credentials never live in a corpus file.** Loading a corpus fails if `Authorization`, `Cookie`, `x-blocks-key`, `Secret`
+**A corpus holds relative paths only** (a single leading slash; the base URLs come from the command line, and the replay refuses any request whose host is not the configured base host). **Credentials never live in a corpus file.** Loading a corpus fails if `Authorization`, `Cookie`, `x-blocks-key`, `Secret`
 or the like holds a literal value. A header may be an environment placeholder, `"Cookie": "${COMPAT_HOST_COOKIE}"`, resolved
 at run time. `auth-templates.json` holds such rows for the auth modes that need secrets: host cookie (no bearer, no tenant
 key), `Origin`-domain cookie, CookieKey, `Secret` (HMAC) endpoints and a CORS preflight. Set the variables it names, adapt
@@ -77,7 +77,7 @@ Pass it to `build-corpus --usage` to tag rows `client:<name>`. If the gateway ma
   paths of body differences, never body values.
 - **Writes** (`mutates: true`) are skipped unless `--include-mutating`, which needs all of: `--write-tenant-key-env` (the
   compatibility tenant's own key, different from the shared one), `--compat-tenant-id`, and `--allow-host` patterns
-  (repeatable, `*` wildcard, for example `*.stg.*`) that every old and new base host matches. Otherwise the run is refused
+  (repeatable; `*` matches exactly one DNS label and a pattern must end with two literal labels, for example `*.stg.example.com`; `*.stg.*` is refused) that every old and new base host matches. Otherwise the run is refused
   before anything is sent. Reads use the shared key, writes the compat key (and `--write-bearer-env` if given).
   Each run also needs the writes' order and clean-up planned: see `docs/compatibility.md`.
 - `--rules` and `--accepted` override the `rules.json` and `accepted-differences.json` next to the tool.

@@ -127,6 +127,9 @@ public static class Replayer
         return new ItemOutcome(request, unexpected, accepted);
     }
 
+    private static bool SameOrigin(Uri target, Uri baseUri) =>
+        target.Scheme == baseUri.Scheme && target.Host.Equals(baseUri.Host, StringComparison.OrdinalIgnoreCase) && target.Port == baseUri.Port;
+
     private sealed record Sent(HttpResponseMessage? Response, string? Error) : IDisposable
     {
         public void Dispose() => Response?.Dispose();
@@ -134,7 +137,19 @@ public static class Replayer
 
     private static async Task<Sent> SendAsync(ReplayRequest request, Uri baseUri, string url, HttpClient client, ReplayOptions options, CancellationToken cancellationToken)
     {
-        using var message = new HttpRequestMessage(new HttpMethod(request.Method), new Uri(baseUri, url));
+        var target = new Uri(baseUri, url);
+        if (!Corpus.IsRelativePath(url) || !SameOrigin(target, baseUri))
+        {
+            // A corpus URL must stay on the configured base host: never send anything elsewhere.
+            return new Sent(null, "RefusedHost");
+        }
+
+        if (request.Mutates && request.Tags?.Contains("no-tenant-key", StringComparer.OrdinalIgnoreCase) == true)
+        {
+            return new Sent(null, "RefusedWriteWithoutTenantKey");
+        }
+
+        using var message = new HttpRequestMessage(new HttpMethod(request.Method), target);
         if (request.Body is not null)
         {
             message.Content = new ByteArrayContent(request.Body);

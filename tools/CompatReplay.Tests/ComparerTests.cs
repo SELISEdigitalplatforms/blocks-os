@@ -294,4 +294,15 @@ public sealed class ComparerTests
 
         line.Should().NotContain("OLD-SECRET").And.NotContain("NEW-SECRET").And.Contain("[redacted]").And.Contain("x=1");
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(";")]
+    [InlineData(" ; ;")]
+    public void An_empty_or_semicolon_only_set_cookie_does_not_throw(string value)
+    {
+        var act = () => Comparer.Compare(Json("{}", HttpStatusCode.OK, ("Set-Cookie", value)), Json("{}"), Rules);
+
+        act.Should().NotThrow();
+    }
 }

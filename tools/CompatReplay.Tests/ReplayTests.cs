@@ -123,7 +123,7 @@ public sealed class ReplayTests : IDisposable
 
     private static readonly string[] WriteArgs =
     [
-        "--include-mutating", "--write-tenant-key-env", "COMPAT_WRITE_KEY", "--compat-tenant-id", "compat-tenant-1", "--allow-host", "*.test",
+        "--include-mutating", "--write-tenant-key-env", "COMPAT_WRITE_KEY", "--compat-tenant-id", "compat-tenant-1", "--allow-host", "old.test", "--allow-host", "new.test",
     ];
 
     [Fact]
@@ -147,7 +147,8 @@ public sealed class ReplayTests : IDisposable
     {
         var args = new List<string>(WriteArgs);
         var at = args.IndexOf(dropped);
-        args.RemoveRange(at, dropped == "--allow-host" || dropped == "--compat-tenant-id" || dropped == "--write-tenant-key-env" ? 2 : 1);
+        var removeCount = dropped == "--allow-host" ? 4 : 2;
+        args.RemoveRange(at, removeCount);
 
         var run = await Run([Request(method: "POST", mutates: true)], _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK), extraArgs: args.ToArray());
 
@@ -167,11 +168,39 @@ public sealed class ReplayTests : IDisposable
         run.Handler.Seen.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("*.stg.*")]
+    [InlineData("*")]
+    [InlineData("*.test")]
+    [InlineData("*.*.example.com")]
+    public async Task A_too_broad_allow_host_pattern_is_refused(string pattern)
+    {
+        var run = await Run([Request(method: "POST", mutates: true)], _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK),
+            extraArgs: ["--include-mutating", "--write-tenant-key-env", "COMPAT_WRITE_KEY", "--compat-tenant-id", "t1", "--allow-host", pattern]);
+
+        run.Exit.Should().Be(2);
+        run.Out.Should().Contain("--allow-host");
+        run.Handler.Seen.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("*.stg.example.com", "data.stg.example.com", true)]
+    [InlineData("*.stg.example.com", "DATA.STG.EXAMPLE.COM", true)]
+    [InlineData("*.stg.example.com", "foo.stg.example.com.evil", false)]
+    [InlineData("*.stg.example.com", "a.b.stg.example.com", false)]
+    [InlineData("*.stg.example.com", "stg.example.com", false)]
+    [InlineData("*.stg.example.com", "evilstg.example.com", false)]
+    [InlineData("data.stg.example.com", "data.stg.example.com", true)]
+    public void A_wildcard_matches_exactly_one_dns_label(string pattern, string host, bool matches)
+    {
+        Cli.HostMatches(pattern, host).Should().Be(matches);
+    }
+
     [Fact]
     public async Task Include_mutating_is_refused_when_the_write_key_is_the_shared_key()
     {
         var run = await Run([Request(method: "POST", mutates: true)], _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK),
-            extraArgs: ["--include-mutating", "--write-tenant-key-env", "COMPAT_TENANT_KEY", "--compat-tenant-id", "t1", "--allow-host", "*.test"]);
+            extraArgs: ["--include-mutating", "--write-tenant-key-env", "COMPAT_TENANT_KEY", "--compat-tenant-id", "t1", "--allow-host", "old.test", "--allow-host", "new.test"]);
 
         run.Exit.Should().Be(2);
         run.Handler.Seen.Should().BeEmpty();
@@ -241,6 +270,74 @@ public sealed class ReplayTests : IDisposable
             oldBases: ["os=https://old-os.test", "gateway=https://old-gw.test"], extraArgs: ["--new-base", "gateway=https://new-gw.test"]);
 
         run.Handler.Seen.Select(r => r.RequestUri!.Host).Should().BeEquivalentTo("old-gw.test", "new-gw.test");
+    }
+
+    [Theory]
+    [InlineData("https://evil.test/x")]
+    [InlineData("//evil.test/x")]
+    [InlineData("/\\evil.test/x")]
+    [InlineData("api/relative")]
+    [InlineData("http:/x")]
+    [InlineData("/api/x://evil")]
+    public void Loading_a_corpus_with_a_non_relative_url_fails(string url)
+    {
+        var path = Path.Combine(_dir, "urls.json");
+        Corpus.Save(path, [Request(oldUrl: url)]);
+
+        var act = () => Corpus.Load(path);
+
+        act.Should().Throw<InvalidDataException>().Which.Message.Should().Contain("row 0");
+    }
+
+    [Fact]
+    public void A_query_may_hold_a_url_but_the_path_may_not()
+    {
+        var path = Path.Combine(_dir, "urls2.json");
+        Corpus.Save(path, [Request(oldUrl: "/api/x?redirect=https://ok.test/y", newUrl: "/api/os/x?next=//also/fine")]);
+
+        Corpus.Load(path).Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task The_replayer_refuses_to_send_when_the_final_host_is_not_the_configured_base_host()
+    {
+        var handler = new FakeServices(_ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK));
+        using var client = new HttpClient(handler);
+        var options = new ReplayOptions(
+            new Dictionary<string, Uri> { ["*"] = new("https://old.test/") }, new Dictionary<string, Uri> { ["*"] = new("https://new.test/") },
+            null, null, null, null, false, null, null, NormaliseRules.None, AcceptedDifferences.None);
+
+        var run = await Replayer.RunAsync([Request(oldUrl: "//evil.test/x"), Request(newUrl: "https://evil.test/x")], client, options);
+
+        handler.Seen.Select(r => r.RequestUri!.Host).Should().NotContain("evil.test");
+        run.Outcomes.Should().OnlyContain(o => o.Unexpected.Any(d => d.Kind == DifferenceKind.Transport));
+        run.UnexpectedCount.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public void A_host_tenant_row_that_mutates_is_refused_on_load()
+    {
+        var path = Path.Combine(_dir, "ht.json");
+        Corpus.Save(path, [Request(method: "POST", mutates: true) with { Tags = ["no-tenant-key"] }]);
+
+        var act = () => Corpus.Load(path);
+
+        act.Should().Throw<InvalidDataException>().Which.Message.Should().Contain("no-tenant-key");
+    }
+
+    [Fact]
+    public async Task The_replayer_never_sends_a_mutating_host_tenant_row()
+    {
+        var handler = new FakeServices(_ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK));
+        using var client = new HttpClient(handler);
+        var options = new ReplayOptions(
+            new Dictionary<string, Uri> { ["*"] = new("https://old.test/") }, new Dictionary<string, Uri> { ["*"] = new("https://new.test/") },
+            "shared", "write-key-x", null, null, true, "t1", null, NormaliseRules.None, AcceptedDifferences.None);
+
+        var run = await Replayer.RunAsync([Request(method: "POST", mutates: true) with { Tags = ["no-tenant-key"] }], client, options);
+
+        handler.Seen.Should().BeEmpty();
+        run.UnexpectedCount.Should().BeGreaterThan(0);
     }
 
     [Fact]

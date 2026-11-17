@@ -80,7 +80,8 @@ public static class CorpusBuilder
             if (entry.Template.StartsWith("api/", StringComparison.OrdinalIgnoreCase))
             {
                 var filled = RouteTemplates.Fill(entry.Template[4..], fixtures.Params);
-                var entryTags = tags.Where(t => t == "anonymous").Append("entry:gateway").ToList();
+                var carried = tags.Where(t => t is "anonymous" or "graph-log-history" or "log-services").ToList();
+                var entryTags = carried.Append("entry:gateway").ToList();
                 var gatewayUrl = $"/{entry.Area}/v4/{filled}";
                 requests.Add(new ReplayRequest(entry.Area, entry.Method, gatewayUrl, gatewayUrl, headers, body, mutates, entryTags));
 
@@ -88,14 +89,14 @@ public static class CorpusBuilder
                 {
                     var legacyUrl = "/api/" + filled;
                     requests.Add(new ReplayRequest(entry.Area, entry.Method, legacyUrl, legacyUrl, headers, body, mutates,
-                        tags.Where(t => t == "anonymous").Append("entry:os-legacy").ToList()));
+                        carried.Append("entry:os-legacy").ToList()));
                 }
             }
         }
 
         foreach (var area in snapshot.Select(e => e.Area).Distinct().Order(StringComparer.Ordinal))
         {
-            requests.AddRange(Probes(area, snapshot.Where(e => e.Area == area).ToList()));
+            requests.AddRange(Probes(area, snapshot.Where(e => e.Area == area).ToList(), snapshot));
         }
 
         foreach (var area in snapshot.Select(e => e.Area).Distinct().Order(StringComparer.Ordinal))
@@ -119,6 +120,13 @@ public static class CorpusBuilder
     /// </summary>
     private static bool ServedByLegacyOsPath(IReadOnlyList<SnapshotEntry> snapshot, SnapshotEntry entry, string route)
     {
+        // LegacyOsRouteResolver leaves a path alone when its first segment after api/ already names an area.
+        var first = route.Split('/', StringSplitOptions.RemoveEmptyEntries).Skip(1).FirstOrDefault();
+        if (first is not null && RouteTemplates.Areas.Contains(first, StringComparer.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
         var matching = snapshot.Where(e => e.Method == entry.Method && e.Template.StartsWith("api/", StringComparison.OrdinalIgnoreCase)
             && RouteTemplates.Match(e.Template, route) is not null).ToList();
         return !matching.Any(e => e.Area == "os") && matching.Select(e => e.Area).Distinct().Count() == 1;
@@ -129,18 +137,18 @@ public static class CorpusBuilder
         && usage.Method.Equals(entry.Method, StringComparison.OrdinalIgnoreCase)
         && usage.Template.Equals(entry.Template, StringComparison.OrdinalIgnoreCase);
 
-    private static IEnumerable<ReplayRequest> Probes(string area, IReadOnlyList<SnapshotEntry> entries)
+    private static IEnumerable<ReplayRequest> Probes(string area, IReadOnlyList<SnapshotEntry> entries, IReadOnlyList<SnapshotEntry> all)
     {
         yield return new ReplayRequest(area, "GET", "/api/compat-unknown-path", $"/api/{area}/compat-unknown-path", new Dictionary<string, string>(), null, false, ["probe", "unknown-path"]);
 
         var wrongVerb = entries
             .Where(e => e.Method == "GET" && e.Template.StartsWith("api/", StringComparison.OrdinalIgnoreCase) && !e.Template.Contains('{'))
-            .Where(e => entries.Count(o => o.Template.Equals(e.Template, StringComparison.OrdinalIgnoreCase)) == 1)
+            .Where(e => !all.Any(o => o.Method == "PUT" && RouteTemplates.Match(o.Template, e.Template) is not null))
             .OrderBy(e => e.Template, StringComparer.OrdinalIgnoreCase)
             .FirstOrDefault();
         if (wrongVerb is not null)
         {
-            // No PUT exists on this path, so nothing is written whichever side answers.
+            // No area has PUT on this path (catch-alls included), so nothing is written whichever side answers.
             yield return new ReplayRequest(area, "PUT", "/" + wrongVerb.Template, "/" + RouteTemplates.NewTemplate(area, wrongVerb.Template), new Dictionary<string, string>(), null, false, ["probe", "wrong-verb"]);
         }
 

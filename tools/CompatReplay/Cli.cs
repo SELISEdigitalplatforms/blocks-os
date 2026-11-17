@@ -73,7 +73,12 @@ public static class Cli
             var allowed = o.All("--allow-host");
             if (allowed.Count == 0)
             {
-                throw new UsageException("--include-mutating needs at least one --allow-host pattern, for example *.stg.*.");
+                throw new UsageException("--include-mutating needs at least one --allow-host pattern, for example *.stg.example.com.");
+            }
+
+            foreach (var pattern in allowed.Where(p => !IsSafeHostPattern(p)))
+            {
+                throw new UsageException($"--allow-host {pattern} is too broad: * matches one DNS label and the pattern must end with at least two literal labels, for example *.stg.example.com.");
             }
 
             foreach (var host in oldBases.Values.Concat(newBases.Values).Select(u => u.Host).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -153,9 +158,17 @@ public static class Cli
         return bases;
     }
 
-    private static bool HostMatches(string pattern, string host) =>
+    /// <summary>A pattern must end with two literal labels (so "*.stg.*" and "*.com" are refused).</summary>
+    internal static bool IsSafeHostPattern(string pattern)
+    {
+        var labels = pattern.Trim().Split('.');
+        return labels.Length >= 2 && labels[^2..].All(l => l.Length > 0 && !l.Contains('*', StringComparison.Ordinal));
+    }
+
+    /// <summary><c>*</c> stands for exactly one DNS label; the rest is literal and the whole host must match.</summary>
+    internal static bool HostMatches(string pattern, string host) =>
         System.Text.RegularExpressions.Regex.IsMatch(host,
-            "^" + System.Text.RegularExpressions.Regex.Escape(pattern.Trim()).Replace("\\*", ".*", StringComparison.Ordinal) + "$",
+            "^" + System.Text.RegularExpressions.Regex.Escape(pattern.Trim()).Replace("\\*", "[^.]+", StringComparison.Ordinal) + "$",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     private static string? ReadSecret(string? variable, Func<string, string?> getEnv, List<string> secrets)
