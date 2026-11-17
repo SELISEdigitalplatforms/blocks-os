@@ -10,10 +10,9 @@ and the workers, which move in Tasks 6 and 7, and go to `Api.Tests` / `Workers.T
 
 Cut-off count for blocks-data `XUnitTest`: 3779 (3778 pass; `ContentSecurityPolicyTests.ShippedIndexHtml_CarriesTheNoncePlaceholderAndTheShim`
 fails at the cut-off because it needs the client build, and is an Api test).
-Moved: 2438 in `DataGateway.DomainService.Tests` + 718 in `Storage.DomainService.Tests` = 3156.
+Moved: 2438 in `DataGateway.DomainService.Tests` + 738 in `Storage.DomainService.Tests` = 3176.
 
-- Excluded, 20 tests: `ObjectListingServiceTests`. The class `ObjectListingService` was never registered (design: removed);
-  nothing calls it. Its static `Describe` helper moved into `ZipDownloadService`, which used it.
+- Excluded: none. `ObjectListingService` and its 20 tests are kept (the package surface must equal `StorageDriver.OS` 4.2.0).
 - Not yet moved (not excluded), 603 tests, still in `import/blocks-data/server/XUnitTest/`: `Api/` (429) and `Worker/` (103),
   plus five files that use Api or Worker types (`Architecture/RestArchitectureTests.cs`,
   `DataGateway/DataSources/DataSourceErrorAndStartupTests.cs`, `DataGateway/GraphLogTransportTests.cs`,

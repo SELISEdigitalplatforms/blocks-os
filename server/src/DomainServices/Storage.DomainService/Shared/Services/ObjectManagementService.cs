@@ -30,11 +30,20 @@ namespace Storage.DomainService.Services
         private readonly IObjectItemWriter? _objectItems;
         private readonly IValidator<ShareObjectsRequest> _shareObjectsValidator;
 
+        /// <summary>The constructor of StorageDriver.OS 4.2.0, kept so existing callers compile and bind unchanged.</summary>
         public ObjectManagementService(
             IDbContextProvider dbContextProvider,
             IObjectAccessRepository accessRepository,
-            IObjectAccessResolver resolver, IObjectItemWriter? objectItems = null,
-            IValidator<ShareObjectsRequest>? shareObjectsValidator = null)
+            IObjectAccessResolver resolver, IObjectItemWriter? objectItems = null)
+            : this(dbContextProvider, accessRepository, resolver, objectItems, null)
+        {
+        }
+
+        public ObjectManagementService(
+            IDbContextProvider dbContextProvider,
+            IObjectAccessRepository accessRepository,
+            IObjectAccessResolver resolver, IObjectItemWriter? objectItems,
+            IValidator<ShareObjectsRequest>? shareObjectsValidator)
         {
             _dbContextProvider = dbContextProvider;
             _accessRepository = accessRepository;

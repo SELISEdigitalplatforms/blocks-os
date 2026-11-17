@@ -1,4 +1,4 @@
-﻿using Azure.Storage.Blobs;
+using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Blocks.Genesis;
 using DomainService.Configuration;
@@ -47,6 +47,28 @@ namespace Storage.DomainService.Services
         private readonly IUploadVerificationService _uploadVerificationService;
 
         private const string ConfigurationNotFound = "configuration_not_found";
+
+        public FileManagementService( // NOSONAR S107 — DI-resolved public constructor (Api, StorageDriver consumers); a parameter object would change that public surface
+            IFileRepository fileRepository,
+            IStorageServiceFactory storageServiceFactory,
+            IFileVersionRepository versionRepository,
+            IStorageConfigurationProvider configurationProvider,
+            IFileDirectoryRepository directoryRepository,
+            IValidator<GetPreSignedUrlForUploadRequest> requestValidator,
+            IValidator<LocalStorageUploadRequest> localStorageRequestValidator,
+            IValidator<UpdateFileRequest> fileRequestValidator,
+            IMessageClient messageClient,
+            IObjectAccessResolver accessResolver,
+            IObjectAccessRepository accessRepository,
+            IUploadKeyRouter uploadKeyRouter,
+            IUploadVerificationService uploadVerificationService,
+            IObjectItemWriter? objectItems = null
+            ) : this(fileRepository, storageServiceFactory, versionRepository, configurationProvider, directoryRepository,
+                requestValidator, localStorageRequestValidator, fileRequestValidator, messageClient, accessResolver,
+                accessRepository, uploadKeyRouter, uploadVerificationService,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<FileManagementService>.Instance, objectItems)
+        {
+        }
 
         public FileManagementService( // NOSONAR S107 — DI-resolved public constructor (Api, StorageDriver consumers); a parameter object would change that public surface
             IFileRepository fileRepository,
