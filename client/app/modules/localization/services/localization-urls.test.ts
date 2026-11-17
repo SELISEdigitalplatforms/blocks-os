@@ -46,12 +46,45 @@ describe("localization call urls", () => {
     expect((fetchMock.mock.calls.at(-1)?.[1] as RequestInit | undefined)?.method ?? "POST").toBe("POST");
   });
 
-  it("glossary list posts or gets under /api/localization/Glossary", async () => {
+  it("key list posts to /api/localization/Key/Gets", async () => {
+    const { languageManagerService } = await import("./language-manager.service");
+    await languageManagerService.fetchBlocksLanguageKey({ pageNumber: 1, pageSize: 10, searchKey: "", moduleIds: [] } as never);
+    expect(lastUrl().pathname).toBe("/api/localization/Key/Gets");
+    expect(lastUrl().origin).toBe(window.location.origin);
+  });
+
+  it("key timeline gets /api/localization/Key/GetTimeline with its query", async () => {
+    const { languageManagerService } = await import("./language-manager.service");
+    await languageManagerService.getKeysTimeline({ pageNumber: 1, pageSize: 5, keyId: "k1" });
+    expect(lastUrl().pathname).toBe("/api/localization/Key/GetTimeline");
+    expect(lastUrl().searchParams.get("EntityId")).toBe("k1");
+  });
+
+  it("glossary get gets /api/localization/Glossary/Get?itemId=", async () => {
+    const { languageManagerService } = await import("./language-manager.service");
+    await languageManagerService.getGlossaryById({ itemId: "g1" });
+    expect(lastUrl().pathname).toBe("/api/localization/Glossary/Get");
+    expect(lastUrl().searchParams.get("itemId")).toBe("g1");
+  });
+
+  it("glossary match posts under /api/localization/Glossary", async () => {
     const { languageManagerService } = await import("./language-manager.service");
     await languageManagerService
-      .fetchGlossaries({ page: 1, pageSize: 10 } as never)
+      .matchGlossary({ sourceText: "x", languageCode: "en-US" } as never)
       .catch(() => undefined);
-    expect(lastUrl().pathname.startsWith("/api/localization/Glossary/")).toBe(true);
+    expect(lastUrl().pathname).toBe("/api/localization/Glossary/Match");
+  });
+
+  it("assistant suggestion posts to /api/localization/Assistant/GetTranslationSuggestion", async () => {
+    const { languageManagerService } = await import("./language-manager.service");
+    await languageManagerService.getTranslationSuggestion({
+      sourceText: "Save",
+      destinationLanguage: "German",
+      currentLanguage: "English",
+      temperature: 0.1,
+    });
+    expect(lastUrl().pathname).toBe("/api/localization/Assistant/GetTranslationSuggestion");
+    expect(fetchMock.mock.calls.at(-1)?.[1]).toMatchObject({ method: "POST" });
   });
 
   it("every endpoint constant is a path below /Key, /Module, /Language, /Assistant, /Config or /Glossary, with no /api prefix", async () => {

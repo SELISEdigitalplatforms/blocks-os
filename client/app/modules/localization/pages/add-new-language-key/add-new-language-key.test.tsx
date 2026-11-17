@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "@/modules/localization/test-utils/render";
@@ -59,11 +59,13 @@ describe("language-module/add-new-language-key", () => {
     expect(screen.getByPlaceholderText("Enter key name")).toBeTruthy();
   });
 
-  it("should render Translations and Routes sections", () => {
+  it("should render Translations and Routes sections", async () => {
     renderWithProviders(<AddNewLanguageKey />, {
       route: "/app/abc/services/language/translations/new-key",
     });
-    expect(screen.getAllByText("Translations").length).toBeGreaterThan(0);
+    // "Translations" is also the breadcrumb link; the card title is the heading.
+    const title = await screen.findByRole("heading", { name: "Translations" });
+    expect(within(title.closest("div.rounded-sm") as HTMLElement).getByText("Translations")).toBeTruthy();
     expect(screen.getByText("Routes")).toBeTruthy();
   });
 

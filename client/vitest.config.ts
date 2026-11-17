@@ -88,7 +88,7 @@ const NODE_FILES: string[] = collectNodeFilesUnderApp().filter(() => false);
 
 const shared = {
   globals: true,
-  setupFiles: ["./app/test-utils/vitest.setup.ts", "./app/modules/localization/test-utils/setup.ts"],
+  setupFiles: ["./app/test-utils/vitest.setup.ts"],
   alias,
   // Force this dep through Vite's transform pipeline instead of Node's native ESM loader --
   // externalised, its dist bundle's `import.meta.env` reads never get replaced and throw.
