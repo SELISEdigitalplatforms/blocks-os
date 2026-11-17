@@ -195,4 +195,33 @@ public class SecretsMergerTests
         var act = () => Resolutions.Load(Path.Combine(dir, "resolutions.json"));
         act.Should().Throw<InvalidDataException>().WithMessage("*Bad*");
     }
+
+    /// <summary>
+    /// <c>DownloadFilesControllerUrl</c> is read from the root configuration by <c>SftpStorageService</c>, not through an area
+    /// view, so it must never be split per area. The check runs on the repository's real per-area-readers.json.
+    /// </summary>
+    [Fact]
+    public void Per_area_is_refused_for_DownloadFilesControllerUrl_in_the_repositorys_readers_file()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "tools", "SecretsMerge", "per-area-readers.json")))
+        {
+            dir = dir.Parent;
+        }
+
+        dir.Should().NotBeNull("the test runs inside the repository");
+        var tempDir = Directory.CreateTempSubdirectory().FullName;
+        File.Copy(Path.Combine(dir!.FullName, "tools", "SecretsMerge", "per-area-readers.json"), Path.Combine(tempDir, "per-area-readers.json"));
+        File.WriteAllText(Path.Combine(tempDir, "resolutions.json"), """{ "DownloadFilesControllerUrl": "per-area" }""");
+        var resolutions = Resolutions.Load(Path.Combine(tempDir, "resolutions.json"));
+        var byArea = Areas(
+            ("data", [("DownloadFilesControllerUrl", "https://data/api/Files/DownloadFile")]),
+            ("logic", [("DownloadFilesControllerUrl", "https://logic/api/Files/DownloadFile")]));
+
+        var result = SecretsMerger.Merge(byArea, resolutions);
+
+        result.Ok.Should().BeFalse();
+        ReportFor(result, "DownloadFilesControllerUrl").Status.Should().Be(KeyStatus.Unresolved);
+        result.Document.Should().NotContainKey("Areas:Data:DownloadFilesControllerUrl");
+    }
 }

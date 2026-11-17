@@ -115,7 +115,7 @@
       "Csp": "Design §7.5: one console on the os host now; its CSP is os's plus the sources the other consoles need (monitor's ExtraConnectSrc/ExtraImgSrc, Csp:ExtraFrameSrc/ExtraMediaSrc). logic's old files had no Csp section; its console is the merged one.",
       "FrontendRuntime": "Design §7.5: one console on the os host now; the runtime values are os's console's (logic's old files had none; its console got them from its secret document, which the merged document supersedes).",
       "RootTenantId": "os's appsettings carry the environment's root tenant id; the old logic host had it only from its secret document, which Genesis loads after the files, so a deployed value still comes from the document. Only a value missing from the document differs.",
-      "DownloadFilesControllerUrl": "The merged dev/stg/prod files carry data's value at the root; the old logic host had it only from its secret document, which is loaded after the files, so a deployed value still comes from the document. If data's and logic's documents differ, tools/SecretsMerge keeps it per area (Areas:Logic) for logic's readers."
+      "DownloadFilesControllerUrl": "Read from the root configuration by SftpStorageService (built from the root service provider, so neither data's nor logic's area view). The merged dev/stg files carry data's value at the root; the old logic host had it only from its secret document, which is loaded after the files. It is not a per-area key: if data's and logic's documents differ, tools/SecretsMerge forces one root value or a manual decision."
     }
   }
 }
