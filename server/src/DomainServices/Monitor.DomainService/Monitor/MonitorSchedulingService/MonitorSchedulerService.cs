@@ -46,16 +46,29 @@ namespace Monitor.DomainService.Monitor.Services
 
         private void WithQueueLock(Action action) { lock (_queueManager) action(); }
 
+        /// <summary>Call under the queue lock. Uses only existing interface members (no new member for implementers).</summary>
+        private bool IsQueued(string itemId) => (_queueManager.GetAll() ?? []).Any(t => t.Config.ItemId == itemId);
+
         public async Task StartAsync(CancellationToken cancellationToken = default)
         {
             // A new term (Monitor.Worker leader lease) starts from the database, not from what this replica queued in
             // an earlier term: no burst of pings from a stale schedule.
-            _activeMonitors.Clear();
-            WithQueueLock(() => _queueManager.Clear());
+            // The clear and the first load run under the load gate, so a reload in progress (a config-changed signal)
+            // cannot re-add a monitor to the cache between the clear and its own queue write and leave it unqueued.
+            await _loadGate.WaitAsync(cancellationToken);
+            try
+            {
+                _activeMonitors.Clear();
+                WithQueueLock(() => _queueManager.Clear());
+                await LoadMonitorsCoreAsync();
+            }
+            finally
+            {
+                _loadGate.Release();
+            }
 
             try
             {
-                await LoadMonitorsFromDatabaseAsync();
 
                 var workerTasks = new Task[_workerCount + 1];
 
@@ -124,11 +137,12 @@ namespace Monitor.DomainService.Monitor.Services
                             _logger.LogError("[MonitorScheduler] Error monitoring {Url}: {ErrorMessage}", nextTask.Config.Url, ex.Message);
                         }
 
-                        if (_activeMonitors.TryGetValue(nextTask.Config.ItemId, out var updatedConfig))
+                        // Unless a reload queued it again meanwhile (it was out of the queue while being pinged).
+                        WithQueueLock(() =>
                         {
-                            var newTask = new MonitorQueueTask(updatedConfig);
-                            _queueManager.Enqueue(newTask);
-                        }
+                            if (_activeMonitors.TryGetValue(nextTask.Config.ItemId, out var updatedConfig) && !IsQueued(updatedConfig.ItemId))
+                                _queueManager.Enqueue(new MonitorQueueTask(updatedConfig));
+                        });
                     }
                     else
                     {
@@ -227,6 +241,13 @@ namespace Monitor.DomainService.Monitor.Services
                 }
                 else
                 {
+                    // An active monitor missing from the queue (an interleaved term start, or a lost requeue) is queued
+                    // again, so it is never left unpinged.
+                    WithQueueLock(() =>
+                    {
+                        if (!IsQueued(config.ItemId))
+                            _queueManager.Enqueue(new MonitorQueueTask(config));
+                    });
                     _logger.LogInformation("[MonitorScheduler] Updated monitor: {Url} with new interval {Interval}s", config.Url, config.IntervalInSeconds);
                 }
             }

@@ -34,9 +34,14 @@ public sealed class AtomicIncidentTests : IDisposable
         public Task<FilterDefinition<T>?> DeleteFilterAsync<T>(string schema, FilterDefinition<T> filter, string callSite, string? tenantId = null) =>
             Inner.DeleteFilterAsync(schema, filter, callSite, tenantId);
 
+        /// <summary>Runs inside the delay, after the service has seen no open incident and before its write.</summary>
+        public Func<Task>? DuringDelay { get; init; }
+
         public async Task<bool> InsertAllowedAsync(string schema, string callSite, string? tenantId = null)
         {
-            await Task.Delay(150);
+            await Task.Delay(75);
+            if (DuringDelay is not null) await DuringDelay();
+            await Task.Delay(75);
             return true;
         }
 
@@ -53,7 +58,7 @@ public sealed class AtomicIncidentTests : IDisposable
             Inner.CheckUpdateAsync(schema, update, callSite, tenantId);
     }
 
-    private HealthIncidentService Service()
+    private HealthIncidentService Service(SlowInsertCheck? access = null, Microsoft.Extensions.Logging.ILogger<HealthIncidentService>? logger = null)
     {
         var provider = new Mock<IDbContextProvider>();
         provider.Setup(p => p.GetDatabase(It.IsAny<string>(), It.IsAny<string>())).Returns(_database);
@@ -61,7 +66,7 @@ public sealed class AtomicIncidentTests : IDisposable
         var secret = Mock.Of<IBlocksSecret>(s => s.DatabaseConnectionString == "x" && s.RootDatabaseName == "y");
         var repo = new HealthConfigurationRepoService(NullLogger<HealthConfigurationRepoService>.Instance, provider.Object, secret, PassThroughMonitorDataAccess.Instance);
         // No alert services: the alerts after the insert fail and are logged; the incident row is what counts here.
-        return new HealthIncidentService(NullLogger<HealthIncidentService>.Instance, provider.Object, repo, null!, null!, secret, new SlowInsertCheck());
+        return new HealthIncidentService(logger ?? NullLogger<HealthIncidentService>.Instance, provider.Object, repo, null!, null!, secret, access ?? new SlowInsertCheck());
     }
 
     private static MonitorConfiguration Heartbeat(string id) => new()
@@ -113,6 +118,48 @@ public sealed class AtomicIncidentTests : IDisposable
 
         (await OpenIncidents("again")).Should().Be(1);
         (await incidents.CountDocumentsAsync(new BsonDocument("MonitorId", "again"))).Should().Be(2);
+    }
+
+    /// <summary>
+    /// The old service (still running until it is scaled to 0) inserts its open incident with a plain
+    /// <c>InsertOneAsync</c> after this service has looked and found none. The upsert matches that row: no second open
+    /// incident, and neither the configuration update nor the alerts run. A plain insert here would give two open
+    /// incidents and mark the monitor down a second time.
+    /// </summary>
+    [Fact]
+    public async Task An_open_incident_the_old_service_inserts_meanwhile_is_matched_not_duplicated()
+    {
+        var config = Heartbeat("old-raced");
+        var configurations = _database.GetCollection<MonitorConfiguration>("MonitorConfigurations");
+        var lastIncidentAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        await configurations.InsertOneAsync(new MonitorConfiguration
+        {
+            ItemId = config.ItemId, Name = config.Name, Url = config.Url, IsActive = true, CurrentStatus = true,
+            LastIncidentAt = lastIncidentAt, MonitorConfigurationType = MonitorConfigurationTypes.InboundPing,
+        });
+        var incidents = _database.GetCollection<MonitorIncident>("MonitorIncidents");
+        var access = new SlowInsertCheck
+        {
+            // The old HealthIncidentService.CreateIncidentAsync: a whole MonitorIncident through InsertOneAsync.
+            DuringDelay = () => incidents.InsertOneAsync(new MonitorIncident
+            {
+                ItemId = "old-service-row", MonitorId = config.ItemId, MonitorName = config.Name, MonitorUrl = config.Url,
+                MonitorConfigurationType = config.MonitorConfigurationType, StartTime = DateTime.UtcNow, IsResolved = false,
+                FailureReason = "No ping received",
+            }),
+        };
+        var logger = new Mock<Microsoft.Extensions.Logging.ILogger<HealthIncidentService>>();
+
+        await Service(access, logger.Object).CreateIncidentAsync(config);
+
+        (await OpenIncidents("old-raced")).Should().Be(1);
+        (await incidents.Find(i => i.MonitorId == "old-raced").SingleAsync()).ItemId.Should().Be("old-service-row");
+        var stored = await configurations.Find(c => c.ItemId == config.ItemId).SingleAsync();
+        stored.CurrentStatus.Should().BeTrue("the matched path does not mark the monitor down again");
+        stored.LastIncidentAt.Should().Be(lastIncidentAt);
+        // The alert services are null here: had the alerts run, their failure would be logged as an error.
+        logger.Verify(l => l.Log(Microsoft.Extensions.Logging.LogLevel.Error, It.IsAny<Microsoft.Extensions.Logging.EventId>(),
+            It.IsAny<It.IsAnyType>(), It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
     }
 
     public void Dispose() => _database.Client.DropDatabase(_database.DatabaseNamespace.DatabaseName);

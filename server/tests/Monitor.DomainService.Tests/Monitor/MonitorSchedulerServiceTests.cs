@@ -23,6 +23,17 @@ namespace Monitor.DomainService.Tests.Monitor
         private MonitorSchedulerService CreateSut() =>
             new(_queue.Object, _ping.Object, _repo.Object, _reconciler.Object, _logger.Object, workerCount: 1);
 
+        /// <summary>Makes the queue mock hold what is enqueued (GetAll, RemoveByItemId, Clear), like the real queue.</summary>
+        private List<MonitorQueueTask> BackTheQueue()
+        {
+            var held = new List<MonitorQueueTask>();
+            _queue.Setup(q => q.Enqueue(It.IsAny<MonitorQueueTask>())).Callback<MonitorQueueTask>(t => { lock (held) held.Add(t); });
+            _queue.Setup(q => q.GetAll()).Returns(() => { lock (held) return held.ToList(); });
+            _queue.Setup(q => q.RemoveByItemId(It.IsAny<string>())).Callback<string>(id => { lock (held) held.RemoveAll(t => t.Config.ItemId == id); });
+            _queue.Setup(q => q.Clear()).Callback(() => { lock (held) held.Clear(); });
+            return held;
+        }
+
         [Fact]
         public async Task LoadMonitorsFromDatabaseAsync_EnqueuesNewMonitors()
         {
@@ -54,6 +65,7 @@ namespace Monitor.DomainService.Tests.Monitor
         [Fact]
         public async Task LoadMonitorsFromDatabaseAsync_OnSecondLoad_RemovesMonitorsNoLongerActive()
         {
+            BackTheQueue();
             var sut = CreateSut();
             _repo.SetupSequence(r => r.GetAllConfigurationListAsync())
                 .ReturnsAsync(new List<MonitorConfiguration>
@@ -143,13 +155,13 @@ namespace Monitor.DomainService.Tests.Monitor
         {
             var configs = Enumerable.Range(0, 300).Select(i => new MonitorConfiguration { ItemId = "m" + i, Url = "http://m" + i }).ToList();
             _repo.Setup(r => r.GetAllConfigurationListAsync()).Returns(async () => { await Task.Delay(50); return configs; });
-            var enqueued = 0;
-            _queue.Setup(q => q.Enqueue(It.IsAny<MonitorQueueTask>())).Callback(() => Interlocked.Increment(ref enqueued));
+            var held = BackTheQueue();
             var sut = CreateSut();
 
             await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => sut.LoadMonitorsFromDatabaseAsync())));
 
-            enqueued.Should().Be(300);
+            held.Should().HaveCount(300);
+            _queue.Verify(q => q.Enqueue(It.IsAny<MonitorQueueTask>()), Times.Exactly(300));
         }
 
         [Fact]
@@ -235,6 +247,74 @@ namespace Monitor.DomainService.Tests.Monitor
 
             await act.Should().NotThrowAsync();
             _reconciler.Verify(r => r.ReconcileAsync(), Times.Once);
+        }
+            // ---------- Reload and term start never lose a monitor (M1) ----------
+
+        /// <summary>
+        /// A monitor that is active but not queued (the state an interleaved reload and term start could leave) is put
+        /// back by the next reload; before, the "updated" branch never enqueued, so it was never pinged again.
+        /// </summary>
+        [Fact]
+        public async Task Reload_queues_an_active_monitor_that_is_missing_from_the_queue()
+        {
+            var queue = new MonitorQueueManager();
+            _repo.Setup(r => r.GetAllConfigurationListAsync()).ReturnsAsync(new List<MonitorConfiguration> { new() { ItemId = "a", Url = "http://a" } });
+            var sut = new MonitorSchedulerService(queue, _ping.Object, _repo.Object, _reconciler.Object, _logger.Object, workerCount: 1);
+            await sut.LoadMonitorsFromDatabaseAsync();
+            queue.Clear();
+
+            await sut.LoadMonitorsFromDatabaseAsync();
+            await sut.LoadMonitorsFromDatabaseAsync();
+
+            queue.GetAll().Select(t => t.Config.ItemId).Should().Equal("a");
+        }
+
+        /// <summary>
+        /// A term start clears the cache and the queue under the load gate: while a reload is between its database read
+        /// and its queue writes, the start waits instead of clearing under it.
+        /// </summary>
+        [Fact]
+        public async Task Term_start_waits_for_a_reload_in_progress_before_clearing()
+        {
+            var queue = new MonitorQueueManager();
+            var a = new MonitorConfiguration { ItemId = "a", Url = "http://a" };
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var calls = 0;
+            _repo.Setup(r => r.GetAllConfigurationListAsync()).Returns(async () =>
+            {
+                if (Interlocked.Increment(ref calls) == 2)
+                {
+                    entered.TrySetResult();
+                    await gate.Task;
+                }
+
+                return new List<MonitorConfiguration> { a };
+            });
+            var sut = new MonitorSchedulerService(queue, _ping.Object, _repo.Object, _reconciler.Object, _logger.Object, workerCount: 1);
+            await sut.LoadMonitorsFromDatabaseAsync();
+            // Far in the future, so the term's worker never takes it out of the queue during the test.
+            queue.Clear();
+            queue.Enqueue(new MonitorQueueTask(a) { NextExecutionTime = DateTime.UtcNow.AddHours(1) });
+
+            var reload = sut.LoadMonitorsFromDatabaseAsync();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using var cts = new CancellationTokenSource();
+            var run = sut.StartAsync(cts.Token);
+            await Task.Delay(200);
+
+            queue.GetAll().Select(t => t.Config.ItemId).Should().Equal(["a"], "the start must not clear while the reload holds the gate");
+
+            gate.TrySetResult();
+            await reload.WaitAsync(TimeSpan.FromSeconds(5));
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (Volatile.Read(ref calls) < 3 && DateTime.UtcNow < deadline) await Task.Delay(20);
+            await Task.Delay(100);
+            await cts.CancelAsync();
+            await FluentActions.Invoking(() => run).Should().ThrowAsync<OperationCanceledException>();
+
+            calls.Should().BeGreaterThanOrEqualTo(3, "the new term loaded after the reload finished (its poll loop may load once more)");
+            queue.GetAll().Count(t => t.Config.ItemId == "a").Should().Be(1, "the monitor is queued once");
         }
     }
 }

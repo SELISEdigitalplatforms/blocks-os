@@ -310,5 +310,46 @@ namespace Monitor.DomainService.Tests.Shared
             ((int)response.StatusCode).Should().Be(0);
             response.ReasonPhrase.Should().Be("UnexpectedError");
         }
+            /// <summary>A real handler that answers only when the request is cancelled (a hung monitored service).</summary>
+        private sealed class HangingHandler : HttpMessageHandler
+        {
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }
+        }
+
+        private HttpHelperServices CreateSut(HttpMessageHandler handler, System.TimeSpan timeout)
+        {
+            var factory = new Mock<IHttpClientFactory>();
+            factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(new HttpClient(handler) { Timeout = timeout });
+            return new HttpHelperServices(_httpService.Object, factory.Object, _logger.Object);
+        }
+
+        [Fact]
+        public async Task MakeHttpRequest_WhenTheCallerCancels_Throws_AndLogsNoError()
+        {
+            var sut = CreateSut(new HangingHandler(), System.TimeSpan.FromMinutes(5));
+            using var cts = new CancellationTokenSource(System.TimeSpan.FromMilliseconds(100));
+
+            var act = () => sut.MakeHttpRequest<TestDto>("c", "http://x", HttpMethod.Get, null, null, null, cts.Token);
+
+            await act.Should().ThrowAsync<System.OperationCanceledException>("the caller stopped; this is not an outcome of the monitored service");
+            _logger.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<System.Exception>(),
+                It.IsAny<System.Func<It.IsAnyType, System.Exception, string>>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task MakeHttpRequest_WhenTheHttpClientTimesOut_ReturnsTheTimeoutResponse()
+        {
+            var sut = CreateSut(new HangingHandler(), System.TimeSpan.FromMilliseconds(100));
+
+            var (data, response) = await sut.MakeHttpRequest<TestDto>("c", "http://x", HttpMethod.Get, null, null, null, CancellationToken.None);
+
+            data.Should().BeNull();
+            response.StatusCode.Should().Be(HttpStatusCode.RequestTimeout);
+            response.ReasonPhrase.Should().Be("Timeout");
+        }
     }
 }

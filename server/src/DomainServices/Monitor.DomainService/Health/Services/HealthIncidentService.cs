@@ -145,10 +145,14 @@ namespace Monitor.DomainService.Health.Services
         }
 
         /// <summary>
-        /// Inserts the incident in one atomic step unless the monitor already has an open one: an upsert on
+        /// Inserts the incident unless the monitor already has an open one: an upsert on
         /// <c>{MonitorId, IsResolved: false}</c> whose <c>$setOnInsert</c> is the whole document. True when this call
-        /// inserted it. No unique index is involved, so the documents the old service writes are untouched; the leader
-        /// lease and the per-monitor gate above keep two creates of this service from racing.
+        /// inserted it. It matches an open incident that already exists, including one the old service inserted after
+        /// this call's first look. It is not atomic across processes: there is no unique index (changes here are
+        /// additive only, and the old service shares the collection), so two upserts from different processes that run
+        /// at the same moment can both insert. Within this service the leader lease (one Monitor.Worker runs the checks)
+        /// and the per-monitor gate above keep creates from racing; the old monitor service must be scaled to 0 (or its
+        /// health loop turned off) before switch-over, see docs/devops-handoff.md.
         /// </summary>
         private async Task<bool> InsertUnlessOpenAsync(MonitorIncident incident)
         {

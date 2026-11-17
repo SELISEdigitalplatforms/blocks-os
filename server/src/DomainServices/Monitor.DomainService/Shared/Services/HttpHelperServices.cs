@@ -121,6 +121,10 @@ namespace Monitor.DomainService.Shared.Services
                     return (null, response);
                 }
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw; // the caller stopped (the scheduler's term ended): not an outcome of the monitored service
+            }
             catch (Exception ex)
             {
                 _logger.LogError("Unexpected error making {Method} request to: {Url}, Exception: {Exception}", method.Method, url, ex.Message);

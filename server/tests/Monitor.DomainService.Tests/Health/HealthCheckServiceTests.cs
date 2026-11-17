@@ -28,7 +28,7 @@ namespace Monitor.DomainService.Tests.Health
 
         private readonly InMemoryHeartbeatStore _heartbeats = new();
 
-        private HealthCheckService Build(Mock<IMongoCollection<MonitorConfiguration>> configColl, IEnumerable<MonitorIncident> incidents = null, IHeartbeatStore store = null)
+        private HealthCheckService Build(Mock<IMongoCollection<MonitorConfiguration>> configColl, IEnumerable<MonitorIncident> incidents = null, IHeartbeatStore store = null, global::Monitor.DomainService.Shared.DataAccess.IMonitorDataAccess access = null)
         {
             var db = new MongoMocks.DbBuilder()
                 .With(configColl)
@@ -38,7 +38,7 @@ namespace Monitor.DomainService.Tests.Health
                 .With(new List<MailServerConfiguration>());
             var secret = MongoMocks.BlocksSecret().Object;
 
-            var healthRepo = new HealthConfigurationRepoService(new Mock<ILogger<HealthConfigurationRepoService>>().Object, db.Provider, secret, PassThroughMonitorDataAccess.Instance);
+            var healthRepo = new HealthConfigurationRepoService(new Mock<ILogger<HealthConfigurationRepoService>>().Object, db.Provider, secret, access ?? PassThroughMonitorDataAccess.Instance);
             var alertRepo = new AlertRepoService(db.Provider, secret);
             var email = new EmailAlertService(new Mock<ILogger<EmailAlertService>>().Object, alertRepo, AlertMailTestDoubles.PasswordResolver());
             var http = new Mock<IHttpHelperServices>();
@@ -526,6 +526,95 @@ namespace Monitor.DomainService.Tests.Health
             };
 
             await act.Should().NotThrowAsync();
+        }
+            // ---------- Reload and term start never lose a monitor (M1) ----------
+
+        /// <summary>
+        /// A monitor that is active but not queued (the state an interleaved reload and term start could leave) is put
+        /// back by the next reload, even when its interval did not change.
+        /// </summary>
+        [Fact]
+        public async Task Reload_queues_an_active_monitor_that_is_missing_from_the_queue()
+        {
+            var sut = Build(MongoMocks.Collection(new List<MonitorConfiguration> { Heartbeat("a") }));
+            await sut.LoadMonitorsFromDatabaseAsync();
+            lock (_queue) { _queue.Clear(); }
+
+            await sut.LoadMonitorsFromDatabaseAsync();
+
+            _queue.GetAll().Select(t => t.Config.ItemId).Should().Equal("a");
+        }
+
+        /// <summary>
+        /// A term start clears the cache and the queue under the load gate: while a reload is between its database read
+        /// and its queue writes, the start waits, so the reload cannot re-add a monitor to the cache after the clear and
+        /// leave it unqueued.
+        /// </summary>
+        [Fact]
+        public async Task Term_start_waits_for_a_reload_in_progress_before_clearing()
+        {
+            var access = new GatedConfigurationReads();
+            var sut = Build(MongoMocks.Collection(new List<MonitorConfiguration> { Heartbeat("a") }), access: access);
+            await sut.LoadMonitorsFromDatabaseAsync();
+
+            access.Arm();
+            var reload = sut.LoadMonitorsFromDatabaseAsync();
+            await access.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            using var cts = new CancellationTokenSource();
+            var run = sut.StartAsync(cts.Token);
+            await Task.Delay(200);
+            _queue.GetAll().Select(t => t.Config.ItemId).Should().Equal(["a"], "the start must not clear while the reload holds the gate");
+
+            access.Release();
+            await reload.WaitAsync(TimeSpan.FromSeconds(5));
+            (await WaitUntilAsync(() => _queue.GetAll().Any(t => t.Config.ItemId == "a"), TimeSpan.FromSeconds(5)))
+                .Should().BeTrue("the new term loads the monitor");
+            await StopAsync(cts, run);
+            _queue.GetAll().Count(t => t.Config.ItemId == "a").Should().BeLessThanOrEqualTo(1);
+        }
+
+        /// <summary>Monitor configuration reads that block, once armed, until released.</summary>
+        private sealed class GatedConfigurationReads : global::Monitor.DomainService.Shared.DataAccess.IMonitorDataAccess
+        {
+            private readonly PassThroughMonitorDataAccess _inner = PassThroughMonitorDataAccess.Instance;
+            private TaskCompletionSource _gate = CompletedGate();
+            public TaskCompletionSource Entered { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            private static TaskCompletionSource CompletedGate()
+            {
+                var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                done.SetResult();
+                return done;
+            }
+
+            public void Arm()
+            {
+                Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            public void Release() => _gate.TrySetResult();
+
+            public async Task<global::Monitor.DomainService.Shared.DataAccess.ReadScope<T>> ReadAsync<T>(string schema, FilterDefinition<T> filter, string callSite, string tenantId = null, bool useProjection = true)
+            {
+                if (schema == global::Monitor.DomainService.Shared.DataAccess.MonitorSchemas.MonitorConfiguration)
+                {
+                    var gate = _gate;
+                    Entered.TrySetResult();
+                    await gate.Task;
+                }
+
+                return await _inner.ReadAsync(schema, filter, callSite, tenantId, useProjection);
+            }
+
+            public Task<FilterDefinition<T>> EditFilterAsync<T>(string schema, FilterDefinition<T> filter, string callSite, string tenantId = null) => _inner.EditFilterAsync(schema, filter, callSite, tenantId);
+            public Task<FilterDefinition<T>> DeleteFilterAsync<T>(string schema, FilterDefinition<T> filter, string callSite, string tenantId = null) => _inner.DeleteFilterAsync(schema, filter, callSite, tenantId);
+            public Task<bool> InsertAllowedAsync(string schema, string callSite, string tenantId = null) => _inner.InsertAllowedAsync(schema, callSite, tenantId);
+            public Task<T> PrepareWriteAsync<T>(string schema, T entity, bool isInsert, string callSite, string tenantId = null) => _inner.PrepareWriteAsync(schema, entity, isInsert, callSite, tenantId);
+            public Task<T> PrepareUpsertAsync<T>(string schema, T entity, IMongoCollection<T> collection, FilterDefinition<T> filter, string callSite, string tenantId = null) => _inner.PrepareUpsertAsync(schema, entity, collection, filter, callSite, tenantId);
+            public Task<T> PrepareReplaceAsync<T>(string schema, T entity, IMongoCollection<T> collection, FilterDefinition<T> filter, string callSite, string tenantId = null) => _inner.PrepareReplaceAsync(schema, entity, collection, filter, callSite, tenantId);
+            public Task CheckUpdateAsync<T>(string schema, UpdateDefinition<T> update, string callSite, string tenantId = null) => _inner.CheckUpdateAsync(schema, update, callSite, tenantId);
         }
     }
 }
