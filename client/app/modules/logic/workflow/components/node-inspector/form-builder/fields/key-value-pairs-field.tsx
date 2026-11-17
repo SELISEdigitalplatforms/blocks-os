@@ -117,7 +117,7 @@ export const KeyValuePairsField = ({
 
   if (!keyValuePairs.length && !lockedPairs.length && !field.disabled)
     return (
-      <div className="flex h-32 w-full items-center justify-center rounded border border-dashed">
+      <div className="flex h-32 w-full items-center justify-center rounded-sm border border-dashed">
         <Button variant="ghost" className="text-primary" onClick={() => handleAddPair()}>
           {t("KEY_VALUE_PAIRS_FIELD.ADD_FIELD")}
         </Button>
@@ -210,7 +210,7 @@ export const KeyValuePairsField = ({
       <Button
         variant="ghost"
         className={cn(
-          "h-14 w-full rounded border border-dashed text-primary",
+          "h-14 w-full rounded-sm border border-dashed text-primary",
           field.disabled && "hidden",
         )}
         onClick={() => handleAddPair()}

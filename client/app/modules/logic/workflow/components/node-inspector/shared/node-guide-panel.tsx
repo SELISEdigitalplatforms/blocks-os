@@ -11,7 +11,7 @@ type NodeGuidePanelProps = {
 export const NodeGuidePanel = ({ guide: Guide, onClose }: NodeGuidePanelProps) => {
   const { t } = useT("logic.workflow.nodes.inspector");
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded border bg-background">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-sm border bg-background">
       <div className="flex shrink-0 items-center justify-between border-b px-4 py-3">
         <h3 className="text-base font-semibold">{t("NODE_GUIDE_PANEL.GUIDE")}</h3>
         <Button

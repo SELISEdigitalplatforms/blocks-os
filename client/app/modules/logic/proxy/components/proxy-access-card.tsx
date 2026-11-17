@@ -128,7 +128,7 @@ export const AccessRulePicker = ({
             <span>{t("PROXY_ACCESS_CARD.CALLER_NEEDS")}</span>
             <button
               type="button"
-              className="rounded border px-1.5 py-0.5 font-medium text-foreground hover:bg-muted"
+              className="rounded-sm border px-1.5 py-0.5 font-medium text-foreground hover:bg-muted"
               aria-label={toggleAria(rule.mode === "all" ? "all" : "any")}
               onClick={() => onChange({ ...rule, mode: rule.mode === "all" ? "any" : "all" })}
             >
@@ -313,10 +313,10 @@ export const ProxyAccessCard = ({ control }: Props) => {
                   className="grid h-8 grid-cols-2 rounded-md bg-muted p-0.5"
                   aria-label={t("PROXY_ACCESS_CARD.HOW_ROLES_AND_PERMISSIONS")}
                 >
-                  <TabsTrigger value="or" className="rounded px-3 text-xs">
+                  <TabsTrigger value="or" className="rounded-sm px-3 text-xs">
                     OR
                   </TabsTrigger>
-                  <TabsTrigger value="and" className="rounded px-3 text-xs">
+                  <TabsTrigger value="and" className="rounded-sm px-3 text-xs">
                     AND
                   </TabsTrigger>
                 </TabsList>

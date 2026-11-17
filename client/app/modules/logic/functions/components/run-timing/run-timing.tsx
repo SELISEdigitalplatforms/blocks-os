@@ -80,9 +80,9 @@ export const RunTiming = ({ run }: Readonly<{ run: IRunDetail }>) => {
             <span className="w-[160px] shrink-0 text-xs font-semibold" title={row.hint}>
               {row.label}
             </span>
-            <div className="h-1.5 min-w-[60px] flex-1 overflow-hidden rounded bg-border" aria-hidden="true">
+            <div className="h-1.5 min-w-[60px] flex-1 overflow-hidden rounded-sm bg-border" aria-hidden="true">
               <div
-                className="h-full rounded bg-primary"
+                className="h-full rounded-sm bg-primary"
                 style={{ width: `${Math.max(2, (row.totalMs / longest) * 100)}%` }}
               />
             </div>

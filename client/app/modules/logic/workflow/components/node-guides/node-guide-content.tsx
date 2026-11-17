@@ -15,7 +15,7 @@ type GuideContentProps = {
 };
 
 export const GuideInlineCode = ({ children }: { children: ReactNode }) => (
-  <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">{children}</code>
+  <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-xs text-foreground">{children}</code>
 );
 
 export const GuideCode = ({ children }: { children: string }) => (

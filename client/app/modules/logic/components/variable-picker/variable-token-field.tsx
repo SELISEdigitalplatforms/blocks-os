@@ -148,7 +148,7 @@ export const VariableTokenField = ({
       </div>
 
       {!locked && hasRef(value, codec) && (
-        <Badge variant="secondary" className="w-fit rounded px-1.5 py-0 text-[10px]">
+        <Badge variant="secondary" className="w-fit rounded-sm px-1.5 py-0 text-[10px]">
           {t("VARIABLE_TOKEN_FIELD.USES_A_VARIABLE")}
         </Badge>
       )}

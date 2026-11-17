@@ -273,7 +273,7 @@ export const ConditionsField = ({
 
       <Button
         variant="ghost"
-        className="h-14 w-full rounded border border-dashed text-primary"
+        className="h-14 w-full rounded-sm border border-dashed text-primary"
         onClick={() => handleAdd()}
       >
         <Plus className="mr-2 h-4 w-4" /> {t("CONDITIONS_FIELD.ADD_CONDITION")}

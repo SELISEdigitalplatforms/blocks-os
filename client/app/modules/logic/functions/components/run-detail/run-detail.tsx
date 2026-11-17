@@ -656,7 +656,7 @@ export const RunDetail = ({
               </div>
               <span
                 className={cn(
-                  "w-fit rounded px-2 py-0.5 text-[10px] font-semibold uppercase",
+                  "w-fit rounded-sm px-2 py-0.5 text-[10px] font-semibold uppercase",
                   outputResultTone(outputResult),
                 )}
               >

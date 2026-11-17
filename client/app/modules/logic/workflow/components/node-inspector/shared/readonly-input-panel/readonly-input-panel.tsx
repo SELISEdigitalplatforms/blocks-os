@@ -55,7 +55,7 @@ export const ReadonlyInputPanel = ({
             <button
               onClick={onToggleCollapse}
               aria-label={isCollapsed ? t("INPUT_PANEL.EXPAND_INPUT") : t("INPUT_PANEL.COLLAPSE_INPUT")}
-              className="text-low-emphasis hover:bg-surface-hover rounded p-1 transition-colors"
+              className="text-low-emphasis hover:bg-surface-hover rounded-sm p-1 transition-colors"
             >
               {isCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
             </button>
@@ -64,13 +64,13 @@ export const ReadonlyInputPanel = ({
       </div>
 
       {!isCollapsed && tab === "schema" && (
-        <div className="mt-2 flex-1 overflow-y-auto rounded bg-surface-app p-2">
+        <div className="mt-2 flex-1 overflow-y-auto rounded-sm bg-surface-app p-2">
           {rows.length === 0 ? (
             <p className="text-xs text-low-emphasis">{t("SCHEMA_TAB.NO_RUNTIME_INPUT_SCHEMA")}</p>
           ) : (
             <div className="flex flex-col gap-2">
               {rows.map((row, index) => (
-                <div key={index} className="rounded border border-border/60 p-2">
+                <div key={index} className="rounded-sm border border-border/60 p-2">
                   <p className="mb-1 text-xs font-semibold text-medium-emphasis">
                     {t("SCHEMA_TAB.ITEM", { value: index + 1 })}
                   </p>
@@ -79,7 +79,7 @@ export const ReadonlyInputPanel = ({
                       {schema.map((field) => (
                         <div
                           key={`${index}-${field.key}`}
-                          className="hover:bg-surface-hover group flex min-w-0 items-start gap-2 rounded px-2 py-1 text-xs"
+                          className="hover:bg-surface-hover group flex min-w-0 items-start gap-2 rounded-sm px-2 py-1 text-xs"
                         >
                           <span className="shrink-0 py-0.5 font-mono text-high-emphasis">{field.key}:</span>
                           <span className="min-w-0 flex-1 whitespace-pre-wrap py-0.5 text-low-emphasis wrap-anywhere">
@@ -107,13 +107,13 @@ export const ReadonlyInputPanel = ({
       )}
 
       {!isCollapsed && tab === "table" && (
-        <div className="mt-2 flex-1 overflow-y-auto rounded bg-surface-app p-2">
+        <div className="mt-2 flex-1 overflow-y-auto rounded-sm bg-surface-app p-2">
           <RuntimeTable rows={rows} />
         </div>
       )}
 
       {!isCollapsed && tab === "json" && (
-        <div className="mt-2 flex-1 overflow-y-auto rounded bg-surface-app">
+        <div className="mt-2 flex-1 overflow-y-auto rounded-sm bg-surface-app">
           <RuntimeJson rows={rows} />
         </div>
       )}
@@ -140,7 +140,7 @@ function RuntimeTable({ rows }: Readonly<{ rows: unknown[] }>) {
   const columns: string[] = hasPrimitiveRows ? [primitiveColumn, ...objectColumns] : objectColumns;
 
   return (
-    <ScrollArea className="h-full w-full whitespace-nowrap rounded">
+    <ScrollArea className="h-full w-full whitespace-nowrap rounded-sm">
       <table className="min-w-max border-separate border-spacing-0 text-xs">
         <thead>
           <tr>

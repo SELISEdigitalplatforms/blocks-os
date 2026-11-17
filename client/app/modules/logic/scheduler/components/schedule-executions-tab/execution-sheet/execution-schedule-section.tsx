@@ -16,7 +16,7 @@ export const ExecutionScheduleSection = ({ snapshot }: Readonly<{ snapshot: Sche
         <dt className="text-muted-foreground">{t("EXECUTION_SCHEDULE_SECTION.CRON")}</dt>
         <dd>
           {snapshot.cronExpression ? (
-            <code className="rounded bg-muted px-2.5 py-1 font-mono text-sm font-semibold text-foreground">
+            <code className="rounded-sm bg-muted px-2.5 py-1 font-mono text-sm font-semibold text-foreground">
               {snapshot.cronExpression}
             </code>
           ) : (

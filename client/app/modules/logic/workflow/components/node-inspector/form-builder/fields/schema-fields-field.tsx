@@ -237,7 +237,7 @@ function SchemaFieldRow({
               {!disabled && (
                 <Button
                   variant="ghost"
-                  className="h-10 w-full rounded border border-dashed text-primary"
+                  className="h-10 w-full rounded-sm border border-dashed text-primary"
                   onClick={() => onAddArrayItem(pathPrefix, schemaField)}
                 >
                   <Plus className="mr-1 h-4 w-4" />
@@ -372,7 +372,7 @@ function AddFieldPopover({
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
-          className="h-8 w-full rounded border border-dashed text-xs text-muted-foreground hover:text-primary"
+          className="h-8 w-full rounded-sm border border-dashed text-xs text-muted-foreground hover:text-primary"
         >
           <Plus className="mr-1 h-3.5 w-3.5" />
           {t("SCHEMA_FIELDS_FIELD.ADD_FIELD_AVAILABLE", { length: missingChildren.length })}
@@ -385,7 +385,7 @@ function AddFieldPopover({
             return (
               <button
                 key={child.name}
-                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent"
+                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
                 onClick={() => {
                   onRestore(childPrefix, child);
                   setPopoverOpen(false);
@@ -451,7 +451,7 @@ export const SchemaFieldsField = ({
 
   if (!schemaFields.length) {
     return (
-      <div className="flex h-32 w-full items-center justify-center rounded border border-dashed">
+      <div className="flex h-32 w-full items-center justify-center rounded-sm border border-dashed">
         <p className="text-sm text-muted-foreground">{t("SCHEMA_FIELDS_FIELD.SELECT_A_COLLECTION_TO")}</p>
       </div>
     );

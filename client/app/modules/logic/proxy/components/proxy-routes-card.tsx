@@ -531,7 +531,7 @@ export const ProxyRoutesCard = ({
                     What it returns. Deliberately not one of the key/value slots: it is two fields,
                     and two endpoints on one vendor rarely return the same shape.
                   */}
-                  <div className="rounded border p-2">
+                  <div className="rounded-sm border p-2">
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <p className="text-xs font-medium">{t("PROXY_ROUTES_CARD.RESPONSE_FIELDS")}</p>
@@ -673,7 +673,7 @@ export const ProxyRoutesCard = ({
                   {t("PROXY_ROUTES_CARD.IF_THIS_ENDPOINT_IS")}
                 </AccordionTrigger>
                 <AccordionContent className="space-y-3 pt-2">
-                  <div className="flex items-start justify-between gap-3 rounded border p-2">
+                  <div className="flex items-start justify-between gap-3 rounded-sm border p-2">
                     <div className="min-w-0">
                       <p className="text-xs font-medium">{t("PROXY_ROUTES_CARD.ITS_OWN_TIMEOUTS_AND")}</p>
                       <p className="text-[11px] text-muted-foreground">
@@ -836,7 +836,7 @@ const OverrideRows = ({
     kind && rows ? keyCollisions(rows, connectionRows ?? [], kind) : [];
 
   return (
-    <div className="rounded border p-2">
+    <div className="rounded-sm border p-2">
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-xs font-medium">{labels.title}</p>

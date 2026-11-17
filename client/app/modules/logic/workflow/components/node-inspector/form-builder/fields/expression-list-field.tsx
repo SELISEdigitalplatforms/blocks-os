@@ -52,7 +52,7 @@ export const ExpressionListField = ({
 
   if (!items.length) {
     return (
-      <div className="flex h-20 w-full items-center justify-center rounded border border-dashed">
+      <div className="flex h-20 w-full items-center justify-center rounded-sm border border-dashed">
         <Button
           variant="ghost"
           className="text-primary"
@@ -106,7 +106,7 @@ export const ExpressionListField = ({
       ))}
       <Button
         variant="ghost"
-        className={cn("h-10 w-full rounded border border-dashed text-primary", isDisabled && "hidden")}
+        className={cn("h-10 w-full rounded-sm border border-dashed text-primary", isDisabled && "hidden")}
         onClick={handleAdd}
         disabled={isDisabled}
       >

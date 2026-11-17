@@ -23,7 +23,7 @@ export const SegmentedControl = <T extends string>({
   >
     <TabsList className="h-8 max-w-full rounded-md bg-muted p-0.5" aria-label={ariaLabel}>
       {options.map((option) => (
-        <TabsTrigger key={option.value} value={option.value} className="rounded px-3 text-xs">
+        <TabsTrigger key={option.value} value={option.value} className="rounded-sm px-3 text-xs">
           {option.label}
         </TabsTrigger>
       ))}

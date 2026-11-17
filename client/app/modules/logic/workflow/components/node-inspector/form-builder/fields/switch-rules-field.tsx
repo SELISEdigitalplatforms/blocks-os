@@ -63,14 +63,14 @@ export const SwitchRulesField = ({ field, value, onChange, readOnly, data }: Fie
                 aria-expanded={isOpen}
                 aria-controls={bodyId}
                 onClick={() => setOpen((current) => toggleIn(current, rule.handleKey, !isOpen))}
-                className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-1.5 text-left"
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-1 py-1.5 text-left"
               >
                 <ChevronRight className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", isOpen && "rotate-90")} />
                 <span className="shrink-0 text-sm font-medium">{title}</span>
                 <span className="sr-only">, </span>
                 <span className="truncate text-xs text-muted-foreground">{conditionsSummary(conditions, rule.conditionType)}</span>
               </button>
-              <span title={t("SWITCH_RULES_FIELD.OUTPUT")} className="max-w-32 shrink-0 truncate rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] text-primary">
+              <span title={t("SWITCH_RULES_FIELD.OUTPUT")} className="max-w-32 shrink-0 truncate rounded-sm bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] text-primary">
                 {outputLabel(rule.handleLabel, index)}
               </span>
               <Button type="button" variant="ghost" size="icon" aria-label={t("SWITCH_RULES_FIELD.DELETE", { title })} disabled={locked}

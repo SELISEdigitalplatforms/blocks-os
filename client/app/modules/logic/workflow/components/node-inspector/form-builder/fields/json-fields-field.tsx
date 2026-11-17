@@ -147,11 +147,11 @@ const focusValueControl = (container: HTMLElement | null) => {
 
 /** A value box: plain text at rest, an input box while focused or while text is dragged over its row. */
 const VALUE_BOX_CLASSES =
-  "rounded bg-transparent focus-within:bg-background focus-within:ring-1 focus-within:ring-input group-data-[dragover=true]/row:bg-background group-data-[dragover=true]/row:ring-1 group-data-[dragover=true]/row:ring-primary";
+  "rounded-sm bg-transparent focus-within:bg-background focus-within:ring-1 focus-within:ring-input group-data-[dragover=true]/row:bg-background group-data-[dragover=true]/row:ring-1 group-data-[dragover=true]/row:ring-primary";
 
 /** A dashed "add" button that turns primary on hover: `// add:` options and a list's add button. */
 const DASHED_BUTTON_CLASSES =
-  "inline-flex items-center gap-0.5 rounded border border-dashed border-input px-1.5 font-mono text-xs not-italic leading-[22px] text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:hover:border-input disabled:hover:text-muted-foreground";
+  "inline-flex items-center gap-0.5 rounded-sm border border-dashed border-input px-1.5 font-mono text-xs not-italic leading-[22px] text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:hover:border-input disabled:hover:text-muted-foreground";
 
 /** Token colours of the block, as in a code editor. */
 const STRING_CLASSES = "text-green-600 dark:text-green-400";
@@ -534,7 +534,7 @@ const ListValue = ({ row, label, values, disabled, depKey, describedBy, load, on
         <span
           key={value}
           className={cn(
-            "inline-flex max-w-56 items-center rounded border border-input bg-background py-0 pl-1.5 pr-0.5 leading-[22px]",
+            "inline-flex max-w-56 items-center rounded-sm border border-input bg-background py-0 pl-1.5 pr-0.5 leading-[22px]",
             STRING_CLASSES,
           )}
         >
@@ -548,7 +548,7 @@ const ListValue = ({ row, label, values, disabled, depKey, describedBy, load, on
             disabled={disabled}
             aria-label={t("JSON_FIELDS_FIELD.REMOVE_VALUE", { value: labelFor(value) })}
             onClick={() => toggle(value)}
-            className="grid h-4 w-4 place-items-center rounded text-low-emphasis hover:bg-muted hover:text-high-emphasis focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
+            className="grid h-4 w-4 place-items-center rounded-sm text-low-emphasis hover:bg-muted hover:text-high-emphasis focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
           >
             <X className="h-3 w-3" />
           </button>
@@ -584,7 +584,7 @@ const EnumValue = ({ row, id, label, value, disabled, describedBy, onSelect }: R
           aria-describedby={describedBy}
           aria-haspopup="listbox"
           className={cn(
-            "inline-flex items-center gap-1 rounded border border-input bg-background px-1.5 leading-[22px] hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed",
+            "inline-flex items-center gap-1 rounded-sm border border-input bg-background px-1.5 leading-[22px] hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed",
             STRING_CLASSES,
           )}
         >
@@ -679,7 +679,7 @@ const IntValue = ({ id, label, value, disabled, describedBy, onNumber, onExpress
         if (draft !== null && draft.trim() === "") onNumber(Number.NaN);
         setDraft(null);
       }}
-      className="w-auto min-w-[3ch] rounded bg-transparent px-1.5 font-mono leading-6 tabular-nums text-orange-600 outline-hidden focus:bg-background focus:ring-1 focus:ring-input disabled:cursor-not-allowed dark:text-orange-400"
+      className="w-auto min-w-[3ch] rounded-sm bg-transparent px-1.5 font-mono leading-6 tabular-nums text-orange-600 outline-hidden focus:bg-background focus:ring-1 focus:ring-input disabled:cursor-not-allowed dark:text-orange-400"
       size={Math.max(shown.length, 1)}
     />
   );
@@ -746,7 +746,7 @@ const RowControl = ({
   if (mode === "fx") {
     return (
       <>
-        <span className="inline-flex shrink-0 rounded bg-primary/10 px-0.5">
+        <span className="inline-flex shrink-0 rounded-sm bg-primary/10 px-0.5">
           {textInput(`{{ ${t("JSON_FIELDS_FIELD.EXPRESSION")} }}`, "placeholder:text-low-emphasis")}
         </span>
         {keyButton}
@@ -798,7 +798,7 @@ const RowControl = ({
           disabled={disabled}
           onClick={() => write(value !== true)}
           className={cn(
-            "rounded border border-dashed border-transparent px-1.5 leading-[22px] hover:border-input focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:hover:border-transparent",
+            "rounded-sm border border-dashed border-transparent px-1.5 leading-[22px] hover:border-input focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:hover:border-transparent",
             LITERAL_CLASSES,
           )}
         >
@@ -846,7 +846,7 @@ interface RowLineProps {
 
 /** A row action (fx, ×): shown while its line is hovered or holds focus. */
 const ACTION_CLASSES =
-  "grid h-[22px] min-w-[22px] place-items-center rounded bg-background px-1 text-low-emphasis opacity-0 shadow-xs transition-opacity hover:bg-muted hover:text-high-emphasis focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring group-hover/line:opacity-100 group-focus-within/line:opacity-100 disabled:cursor-not-allowed";
+  "grid h-[22px] min-w-[22px] place-items-center rounded-sm bg-background px-1 text-low-emphasis opacity-0 shadow-xs transition-opacity hover:bg-muted hover:text-high-emphasis focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring group-hover/line:opacity-100 group-focus-within/line:opacity-100 disabled:cursor-not-allowed";
 
 type Caret = { start: number; end: number };
 
@@ -979,7 +979,7 @@ const RowLineImpl = ({
       ref={containerRef}
       data-testid={`json-row-${row.key}`}
       data-dragover={dragOver}
-      className={cn("group/row flex flex-1 items-center self-stretch rounded", dragOver && "bg-primary/10")}
+      className={cn("group/row flex flex-1 items-center self-stretch rounded-sm", dragOver && "bg-primary/10")}
     >
       <Tooltip>
         <TooltipTrigger asChild>

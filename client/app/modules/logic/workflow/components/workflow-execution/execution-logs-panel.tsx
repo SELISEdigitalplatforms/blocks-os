@@ -495,7 +495,7 @@ const LogRow = ({
       {nodeFilter ? (
         <button
           type="button"
-          className="max-w-[140px] shrink-0 truncate rounded bg-muted px-1.5 font-medium hover:bg-muted/70"
+          className="max-w-[140px] shrink-0 truncate rounded-sm bg-muted px-1.5 font-medium hover:bg-muted/70"
           title={t("EXECUTION_LOGS_PANEL.SHOW_ONLY", { value: logEntryNodeLabel(entry) })}
           onClick={() => onNodeClick(nodeFilter)}
         >
@@ -505,7 +505,7 @@ const LogRow = ({
           )}
         </button>
       ) : (
-        <span className="shrink-0 rounded bg-muted px-1.5 font-medium">
+        <span className="shrink-0 rounded-sm bg-muted px-1.5 font-medium">
           {t("EXECUTION_LOGS_PANEL.WORKFLOW")}
         </span>
       )}

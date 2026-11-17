@@ -24,7 +24,7 @@ export const PathListField = ({ field, value, className }: FieldProps<string[]>)
     <ul
       id={field.id}
       className={cn(
-        "flex max-h-48 flex-col items-start gap-1 overflow-y-auto rounded border border-border/60 p-2",
+        "flex max-h-48 flex-col items-start gap-1 overflow-y-auto rounded-sm border border-border/60 p-2",
         className,
       )}
     >

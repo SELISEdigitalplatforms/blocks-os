@@ -97,7 +97,7 @@ export function TableTab({
   const columns: string[] = hasPrimitiveRows ? [primitiveColumn, ...objectColumns] : objectColumns;
 
   return (
-    <ScrollArea className="h-full w-full whitespace-nowrap rounded">
+    <ScrollArea className="h-full w-full whitespace-nowrap rounded-sm">
       <table className="min-w-max border-separate border-spacing-0 text-xs">
         <thead>
           <tr>

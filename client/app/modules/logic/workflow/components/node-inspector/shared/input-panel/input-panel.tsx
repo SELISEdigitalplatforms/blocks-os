@@ -139,7 +139,7 @@ export const InputPanel = ({
               aria-label={
                 isCollapsed ? t("INPUT_PANEL.EXPAND_INPUT") : t("INPUT_PANEL.COLLAPSE_INPUT")
               }
-              className="text-low-emphasis hover:bg-surface-hover rounded p-1 transition-colors"
+              className="text-low-emphasis hover:bg-surface-hover rounded-sm p-1 transition-colors"
             >
               {isCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
             </button>
@@ -148,7 +148,7 @@ export const InputPanel = ({
       </div>
 
       {!isCollapsed && tab === "schema" && (
-        <div className="mt-2 flex-1 overflow-y-auto rounded bg-surface-app p-2">
+        <div className="mt-2 flex-1 overflow-y-auto rounded-sm bg-surface-app p-2">
           <SchemaTab
             runtimeInputRows={runtimeInputRows}
             isLastExecutionEditor={isLastExecutionEditor}
@@ -160,7 +160,7 @@ export const InputPanel = ({
       )}
 
       {!isCollapsed && tab === "table" && (
-        <div className="mt-2 flex-1 overflow-y-auto rounded bg-surface-app p-2">
+        <div className="mt-2 flex-1 overflow-y-auto rounded-sm bg-surface-app p-2">
           {runtimeInputRows.length === 0 || isLastExecutionEditor ? (
             <p className="text-xs text-low-emphasis">
               {t("INPUT_PANEL.NO_INPUT_DATA_AVAILABLE")}
@@ -178,7 +178,7 @@ export const InputPanel = ({
       )}
 
       {!isCollapsed && tab === "json" && (
-        <div className="mt-2 flex-1 overflow-y-auto rounded bg-surface-app p-2">
+        <div className="mt-2 flex-1 overflow-y-auto rounded-sm bg-surface-app p-2">
           {runtimeInputRows.length === 0 || isLastExecutionEditor ? (
             <p className="text-xs text-low-emphasis">
               {t("INPUT_PANEL.NO_INPUT_DATA_AVAILABLE")}

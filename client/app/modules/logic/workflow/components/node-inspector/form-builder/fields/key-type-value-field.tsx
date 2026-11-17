@@ -108,7 +108,7 @@ export const KeyTypeValueField = ({
 
   if (!keyValuePairs.length && !field.disabled)
     return (
-      <div className="flex h-32 w-full items-center justify-center rounded border border-dashed">
+      <div className="flex h-32 w-full items-center justify-center rounded-sm border border-dashed">
         <Button variant="ghost" className="text-primary" onClick={handleAddPair}>
           {t("KEY_TYPE_VALUE_FIELD.ADD_FIELD")}
         </Button>
@@ -200,7 +200,7 @@ export const KeyTypeValueField = ({
       ))}
       <Button
         variant="ghost"
-        className={cn("h-14 w-full rounded border border-dashed text-primary", field.disabled && "hidden")}
+        className={cn("h-14 w-full rounded-sm border border-dashed text-primary", field.disabled && "hidden")}
         onClick={handleAddPair}
         disabled={field.disabled as boolean}
       >

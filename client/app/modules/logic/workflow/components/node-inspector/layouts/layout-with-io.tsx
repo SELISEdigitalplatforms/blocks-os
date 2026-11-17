@@ -89,7 +89,7 @@ export const LayoutWithIO = ({ schema, guide }: LayoutWithIOProps) => {
           {guide && isGuideOpen ? (
             <NodeGuidePanel guide={guide} onClose={() => setIsGuideOpen(false)} />
           ) : (
-            <div className="flex h-full flex-col gap-4 overflow-hidden rounded border p-3">
+            <div className="flex h-full flex-col gap-4 overflow-hidden rounded-sm border p-3">
               {/* Only the workflow editor gets the draggable InputPanel; every other mode is read-only. */}
               {editorMode === "editor" ? (
                 <InputPanel isCollapsed={isInputCollapsed} onToggleCollapse={toggleInput} />

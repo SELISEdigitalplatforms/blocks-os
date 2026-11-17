@@ -258,7 +258,7 @@ export const EditorNodeBase = ({ children, id }: EditorNodeBaseProps) => {
         <input
           autoFocus
           maxLength={80}
-          className="absolute left-1/2 mt-2 w-full min-w-24 -translate-x-1/2 transform rounded border border-primary bg-background px-2 py-1 text-center text-sm outline-hidden"
+          className="absolute left-1/2 mt-2 w-full min-w-24 -translate-x-1/2 transform rounded-sm border border-primary bg-background px-2 py-1 text-center text-sm outline-hidden"
           value={editName}
           onChange={(e) => setEditName(e.target.value)}
           onBlur={handleRenameSubmit}

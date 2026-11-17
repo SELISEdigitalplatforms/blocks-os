@@ -33,12 +33,12 @@ export function SchemaTab({
   return (
     <div className="flex flex-col gap-1">
       {isLastExecutionEditor && (
-        <div className="rounded border border-border/80 bg-surface-app p-2">
+        <div className="rounded-sm border border-border/80 bg-surface-app p-2">
           <p className="text-xs text-medium-emphasis">{t("SCHEMA_TAB.THE_FIELDS_BELOW_COME")}</p>
         </div>
       )}
       {runtimeInputRows.map((row, index) => (
-        <div key={`schema-row-${getRowKey(row)}`} className="rounded border border-border/60 p-2">
+        <div key={`schema-row-${getRowKey(row)}`} className="rounded-sm border border-border/60 p-2">
           <p className="mb-1 text-xs font-semibold text-medium-emphasis">
             {t("SCHEMA_TAB.ITEM", { value: index + 1 })}
           </p>

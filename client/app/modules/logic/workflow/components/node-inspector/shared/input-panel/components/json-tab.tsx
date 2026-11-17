@@ -147,7 +147,7 @@ export function JsonTab({
         <CopyValueButton value={json} label={t("JSON_TAB.COPY_INPUT_JSON")} />
       </div>
       {rows.map((row, index) => (
-        <div key={`json-row-${getRowKey(row)}`} className="rounded border border-border/60 p-2">
+        <div key={`json-row-${getRowKey(row)}`} className="rounded-sm border border-border/60 p-2">
           <p className="mb-1 text-xs font-semibold text-medium-emphasis">{t("JSON_TAB.ITEM", { value: index + 1 })}</p>
           <RecursiveJsonViewer
             data={row}

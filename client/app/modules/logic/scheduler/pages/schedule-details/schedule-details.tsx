@@ -226,7 +226,7 @@ export const ScheduleDetails = () => {
                     <div>
                       <span className="text-xs font-medium text-muted-foreground">{t("SCHEDULE_DETAILS.CRON_EXPRESSION")}</span>
                       <div className="mt-1 flex items-center gap-2">
-                        <code className="rounded bg-muted px-2.5 py-1 font-mono text-sm font-semibold text-foreground">
+                        <code className="rounded-sm bg-muted px-2.5 py-1 font-mono text-sm font-semibold text-foreground">
                           {schedule.cronExpression}
                         </code>
                         {cronPreset && (

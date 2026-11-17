@@ -38,7 +38,7 @@ export const ListenEventPanel = () => {
   };
 
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-3 rounded bg-surface-app">
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3 rounded-sm bg-surface-app">
       <h3 className="text-lg font-semibold text-high-emphasis">{t("LISTEN_EVENT_PANEL.RECEIVE_DATA_FROM_A")}</h3>
       {isThisNodeListening ? (
         <div className="flex flex-col items-center gap-4 mt-2">

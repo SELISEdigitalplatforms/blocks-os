@@ -125,7 +125,7 @@ export const OutputActionsEditor = ({ value, onChange }: OutputActionsEditorProp
                 {t("OUTPUT_ACTIONS_EDITOR.EXTERNAL_HTTP_CALL")}
               </span>
               {!isEnabled && (
-                <span className="shrink-0 rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] font-medium text-medium-emphasis">
+                <span className="shrink-0 rounded-sm bg-neutral-100 px-1.5 py-0.5 text-[11px] font-medium text-medium-emphasis">
                   {t("OUTPUT_ACTIONS_EDITOR.OFF_SKIPPED")}
                 </span>
               )}

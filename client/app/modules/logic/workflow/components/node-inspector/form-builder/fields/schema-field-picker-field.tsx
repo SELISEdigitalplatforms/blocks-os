@@ -109,7 +109,7 @@ function FieldPickerRow({
                 )}
                 <span
                   className={cn(
-                    "rounded px-1.5 py-0.5 text-[10px] font-medium",
+                    "rounded-sm px-1.5 py-0.5 text-[10px] font-medium",
                     getTypeBadgeClass(schemaField.type),
                   )}
                 >
@@ -153,7 +153,7 @@ function FieldPickerRow({
   return (
     <div
       className={cn(
-        "group flex items-center justify-between rounded px-3 py-1.5 hover:bg-muted/40",
+        "group flex items-center justify-between rounded-sm px-3 py-1.5 hover:bg-muted/40",
         depth > 0 && "ml-1",
       )}
     >
@@ -164,7 +164,7 @@ function FieldPickerRow({
         )}
         <span
           className={cn(
-            "rounded px-1.5 py-0.5 text-[10px] font-medium",
+            "rounded-sm px-1.5 py-0.5 text-[10px] font-medium",
             getTypeBadgeClass(schemaField.type),
           )}
         >
@@ -285,7 +285,7 @@ export const SchemaFieldPickerField = ({
 
   if (!schemaFields.length) {
     return (
-      <div className="flex h-32 w-full items-center justify-center rounded border border-dashed">
+      <div className="flex h-32 w-full items-center justify-center rounded-sm border border-dashed">
         <p className="text-sm text-muted-foreground">
           {tr("SCHEMA_FIELD_PICKER_FIELD.SELECT_A_COLLECTION_TO")}
         </p>
@@ -314,7 +314,7 @@ export const SchemaFieldPickerField = ({
           <PopoverTrigger asChild>
             <Button
               variant="ghost"
-              className="h-9 w-full rounded border border-dashed text-primary"
+              className="h-9 w-full rounded-sm border border-dashed text-primary"
             >
               <Plus className="mr-1 h-4 w-4" />
               {tr("SCHEMA_FIELD_PICKER_FIELD.ADD_FIELD")}
@@ -327,13 +327,13 @@ export const SchemaFieldPickerField = ({
               return (
                 <button
                   key={path}
-                  className="flex w-full items-center gap-2 rounded px-3 py-1.5 text-left text-sm hover:bg-muted"
+                  className="flex w-full items-center gap-2 rounded-sm px-3 py-1.5 text-left text-sm hover:bg-muted"
                   onClick={() => handleAdd(path)}
                 >
                   <span>{path}</span>
                   <span
                     className={cn(
-                      "ml-auto rounded px-1.5 py-0.5 text-[10px] font-medium",
+                      "ml-auto rounded-sm px-1.5 py-0.5 text-[10px] font-medium",
                       getTypeBadgeClass(sf.type),
                     )}
                   >

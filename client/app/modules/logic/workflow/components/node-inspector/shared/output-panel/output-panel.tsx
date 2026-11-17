@@ -282,7 +282,7 @@ export const OutputPanel = ({
             <button
               onClick={onToggleCollapse}
               aria-label={isCollapsed ? t("OUTPUT_PANEL.EXPAND_OUTPUT") : t("OUTPUT_PANEL.COLLAPSE_OUTPUT")}
-              className="text-low-emphasis hover:bg-surface-hover rounded p-1 transition-colors"
+              className="text-low-emphasis hover:bg-surface-hover rounded-sm p-1 transition-colors"
             >
               {isCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
             </button>
@@ -293,7 +293,7 @@ export const OutputPanel = ({
       {failedRunError && !isEditingMock && (
         <div
           role="alert"
-          className="mt-2 flex max-h-32 shrink-0 gap-2 overflow-y-auto rounded border border-error/40 bg-error/5 p-2 text-xs text-error"
+          className="mt-2 flex max-h-32 shrink-0 gap-2 overflow-y-auto rounded-sm border border-error/40 bg-error/5 p-2 text-xs text-error"
         >
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <p className="whitespace-pre-wrap wrap-break-word">{failedRunError}</p>
@@ -306,7 +306,7 @@ export const OutputPanel = ({
             {t("OUTPUT_PANEL.IN_OUT", { value: countItems(splitOutSummary.inputCount), value2: countItems(splitOutSummary.outputCount) })}
           </p>
           {splitOutSummary.notFound.map((field) => (
-            <output key={field} className="flex gap-2 rounded border border-warning-200 bg-warning-50 p-2 text-xs text-warning-800">
+            <output key={field} className="flex gap-2 rounded-sm border border-warning-200 bg-warning-50 p-2 text-xs text-warning-800">
               <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="wrap-break-word">{t("OUTPUT_PANEL.THE_FIELD_WASN_T", { field })}</span>
             </output>
@@ -328,7 +328,7 @@ export const OutputPanel = ({
             {mergeSummary.inputs.map(({ label, count }) => `${label} · ${countItems(count)}`).join("   ")}
           </p>
           {mergeSummary.withoutData.length > 0 && (
-            <output className="flex gap-2 rounded border border-warning-200 bg-warning-50 p-2 text-xs text-warning-800">
+            <output className="flex gap-2 rounded-sm border border-warning-200 bg-warning-50 p-2 text-xs text-warning-800">
               <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="wrap-break-word">
                 {t("OUTPUT_PANEL.RUN_WHEN_IS_ALL", { value: mergeSummary.withoutData.join(", ") })}
@@ -339,7 +339,7 @@ export const OutputPanel = ({
       )}
 
       {isEditingMock ? (
-        <div className="mt-2 flex flex-1 flex-col gap-2 overflow-hidden rounded bg-surface-app p-2">
+        <div className="mt-2 flex flex-1 flex-col gap-2 overflow-hidden rounded-sm bg-surface-app p-2">
           <p className="text-[11px] text-low-emphasis">
             {t("OUTPUT_PANEL.DATA_FROM_LAST_SUCCESSFUL")}
           </p>
@@ -360,7 +360,7 @@ export const OutputPanel = ({
       ) : (
         <>
           {!isCollapsed && tab === "schema" && (
-            <div className="mt-2 flex-1 overflow-y-auto rounded bg-surface-app p-2">
+            <div className="mt-2 flex-1 overflow-y-auto rounded-sm bg-surface-app p-2">
           {runtimeOutputRows.length === 0 ? (
             <p className="text-xs text-low-emphasis">{t("OUTPUT_PANEL.NO_RUNTIME_OUTPUT_SCHEMA")}</p>
           ) : (
@@ -369,12 +369,12 @@ export const OutputPanel = ({
                 <div key={group.key} className="flex flex-col gap-2">
                   {hasMultipleBranches && <BranchHeader group={group} className="px-1" />}
                   {hasMultipleBranches && group.rows.length === 0 && (
-                    <p className="rounded border border-dashed border-border/60 px-2 py-1.5 text-xs text-low-emphasis">{t(OUTPUT_PANEL_NO_ITEMS_WENT_TO)}</p>
+                    <p className="rounded-sm border border-dashed border-border/60 px-2 py-1.5 text-xs text-low-emphasis">{t(OUTPUT_PANEL_NO_ITEMS_WENT_TO)}</p>
                   )}
                   {group.rows.map((row, index) => (
                     <div
                       key={`${group.key}-${index}`}
-                      className="rounded border border-border/60 p-2"
+                      className="rounded-sm border border-border/60 p-2"
                     >
                       <p className="mb-1 text-xs font-semibold text-medium-emphasis">
                         {t("OUTPUT_PANEL.ITEM", { value: index + 1 })}
@@ -384,7 +384,7 @@ export const OutputPanel = ({
                           {group.schema.map((field) => (
                             <div
                               key={`${group.key}-${index}-${field.key}`}
-                              className="hover:bg-surface-hover group flex min-w-0 items-start gap-2 rounded px-2 py-1 text-xs"
+                              className="hover:bg-surface-hover group flex min-w-0 items-start gap-2 rounded-sm px-2 py-1 text-xs"
                             >
                               <span className="shrink-0 py-0.5 font-mono text-high-emphasis">{field.key}:</span>
                               <span className="min-w-0 flex-1 whitespace-pre-wrap py-0.5 text-low-emphasis wrap-anywhere">
@@ -414,11 +414,11 @@ export const OutputPanel = ({
       )}
 
       {!isCollapsed && tab === "table" && (
-        <div className="mt-2 flex-1 overflow-y-auto rounded bg-surface-app p-2">
+        <div className="mt-2 flex-1 overflow-y-auto rounded-sm bg-surface-app p-2">
           {hasMultipleBranches ? (
             <div className="flex flex-col gap-3">
               {runtimeOutputByBranch.map((group) => (
-                <div key={group.key} className="rounded border border-border/60 p-2">
+                <div key={group.key} className="rounded-sm border border-border/60 p-2">
                   <BranchHeader group={group} className="mb-2" />
                   {group.rows.length === 0 ? (
                     <p className="text-xs text-low-emphasis">{t(OUTPUT_PANEL_NO_ITEMS_WENT_TO)}</p>
@@ -435,11 +435,11 @@ export const OutputPanel = ({
       )}
 
       {!isCollapsed && tab === "json" && (
-        <div className="mt-2 flex-1 overflow-y-auto rounded bg-surface-app">
+        <div className="mt-2 flex-1 overflow-y-auto rounded-sm bg-surface-app">
           {hasMultipleBranches ? (
             <div className="flex flex-col gap-3 p-2">
               {runtimeOutputByBranch.map((group) => (
-                <div key={group.key} className="rounded border border-border/60">
+                <div key={group.key} className="rounded-sm border border-border/60">
                   <BranchHeader group={group} className="border-b border-border/60 px-3 py-2" />
                   {group.rows.length === 0 ? (
                     <p className="px-3 py-2 text-xs text-low-emphasis">{t(OUTPUT_PANEL_NO_ITEMS_WENT_TO)}</p>
@@ -479,7 +479,7 @@ function RuntimeTable({ rows }: Readonly<{ rows: unknown[] }>) {
   const columns: string[] = hasPrimitiveRows ? [primitiveColumn, ...objectColumns] : objectColumns;
 
   return (
-    <ScrollArea className="h-full w-full whitespace-nowrap rounded">
+    <ScrollArea className="h-full w-full whitespace-nowrap rounded-sm">
       <table className="min-w-max border-separate border-spacing-0 text-xs">
         <thead>
           <tr>

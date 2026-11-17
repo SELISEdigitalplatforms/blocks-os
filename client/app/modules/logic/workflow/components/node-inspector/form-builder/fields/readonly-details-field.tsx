@@ -74,7 +74,7 @@ export const ReadonlyDetailsField = ({ field, data, config }: FieldProps<unknown
 
   if (isLoading) {
     return (
-      <div className="flex h-24 w-full items-center justify-center rounded border border-dashed text-sm text-muted-foreground">
+      <div className="flex h-24 w-full items-center justify-center rounded-sm border border-dashed text-sm text-muted-foreground">
         {t("READONLY_DETAILS_FIELD.LOADING_DETAILS")}
       </div>
     );
@@ -82,7 +82,7 @@ export const ReadonlyDetailsField = ({ field, data, config }: FieldProps<unknown
 
   if (isError || !details) {
     return (
-      <div className="flex h-24 w-full items-center justify-center rounded border border-dashed px-4 text-center text-sm text-muted-foreground">
+      <div className="flex h-24 w-full items-center justify-center rounded-sm border border-dashed px-4 text-center text-sm text-muted-foreground">
         {t("READONLY_DETAILS_FIELD.COULD_NOT_LOAD_THESE")}
       </div>
     );

@@ -163,7 +163,7 @@ export const FixedKeyValuePairsField = ({
 
   if (isLoading) {
     return (
-      <div className="flex h-24 w-full items-center justify-center rounded border border-dashed text-sm text-muted-foreground">
+      <div className="flex h-24 w-full items-center justify-center rounded-sm border border-dashed text-sm text-muted-foreground">
         {t("FIXED_KEY_VALUE_PAIRS_FIELD.LOADING_TEMPLATE_FIELDS")}
       </div>
     );
@@ -171,7 +171,7 @@ export const FixedKeyValuePairsField = ({
 
   if (!keys.length) {
     return (
-      <div className="flex h-24 w-full items-center justify-center rounded border border-dashed px-4 text-center text-sm text-muted-foreground">
+      <div className="flex h-24 w-full items-center justify-center rounded-sm border border-dashed px-4 text-center text-sm text-muted-foreground">
         {t("FIXED_KEY_VALUE_PAIRS_FIELD.SELECT_A_TEMPLATE_WITH")}
       </div>
     );

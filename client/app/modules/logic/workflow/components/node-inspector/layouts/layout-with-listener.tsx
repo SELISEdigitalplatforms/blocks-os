@@ -66,7 +66,7 @@ export const LayoutWithListener = ({ schema, guide }: LayoutWithListenerProps) =
           {guide && isGuideOpen ? (
             <NodeGuidePanel guide={guide} onClose={() => setIsGuideOpen(false)} />
           ) : (
-            <div className="grid h-full min-w-0 grid-rows-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4 overflow-hidden rounded border p-3">
+            <div className="grid h-full min-w-0 grid-rows-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4 overflow-hidden rounded-sm border p-3">
               {editorMode === "editor" && <ListenEventPanel />}
               <div
                 className={`min-w-0 w-full overflow-hidden ${editorMode === "editor" ? "row-span-2" : "row-span-3"}`}

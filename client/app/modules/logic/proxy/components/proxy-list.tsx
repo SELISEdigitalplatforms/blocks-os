@@ -171,7 +171,7 @@ export const ProxyList = ({
                 <div className="w-[200px] truncate font-semibold md:w-[240px]">{proxy.name}</div>
                 {proxy.hasUnboundSecrets ? (
                   <span
-                    className="mt-1 inline-flex items-center gap-1 rounded border border-amber-300/60 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300"
+                    className="mt-1 inline-flex items-center gap-1 rounded-sm border border-amber-300/60 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300"
                     title={t("PROXY_LIST.A_SECRET_THIS_PROXY")}
                   >
                     <AlertTriangle aria-hidden="true" className="h-3 w-3" />
@@ -191,7 +191,7 @@ export const ProxyList = ({
                   ))}
                   {proxy.methods.length > VISIBLE_METHOD_COUNT ? (
                     <span
-                      className="w-fit rounded border border-border bg-muted px-2 py-1 font-mono text-[11px] font-bold leading-none text-muted-foreground"
+                      className="w-fit rounded-sm border border-border bg-muted px-2 py-1 font-mono text-[11px] font-bold leading-none text-muted-foreground"
                       title={proxy.methods.slice(VISIBLE_METHOD_COUNT).join(", ")}
                     >
                       {t("PROXY_LIST.MORE", { value: proxy.methods.length - VISIBLE_METHOD_COUNT })}

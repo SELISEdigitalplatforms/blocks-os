@@ -222,7 +222,7 @@ export const SwitchConditionList = ({ field, idPrefix, conditions, conditionType
                     aria-label={tr("SWITCH_CONDITION_LIST.CONDITION_TYPE_AND_OPERATOR", { value: index + 1 })}
                     className="flex h-9 w-full items-center gap-2 border-y bg-muted/40 px-3 text-left text-sm disabled:cursor-not-allowed"
                   >
-                    <span className="rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-primary">
+                    <span className="rounded-sm bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-primary">
                       {typeLabel(condition)}
                     </span>
                     <span className="truncate">{operatorLabel(condition).toLowerCase()}</span>
