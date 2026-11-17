@@ -58,7 +58,8 @@ full rules are in "Switch-over: what devops applies" below; where the two differ
 | monitor | `GET /api/Health/Ping/{id}` (anonymous heartbeat ping) | `/api/monitor/Health/Ping/{id}` | **permanent** (customers' cron jobs and agents call it) |
 | logic | `/api/<route>` for every route of `logic.json`, including `/api/fn/**`, `/api/proxy/gateway/**` and the WebSocket hub `/api/NotificationHub` (any casing) | `/api/logic/<route>` (hub: `/api/logic/notificationHub`, WebSocket upgrade allowed) | until every caller uses the os host; `/api/fn/**`, `/api/proxy/gateway/**` and webhooks `/api/Workflow/Webhook/**` are **permanent** (tenants' clients and third parties call them) |
 | logic mailbox (MailBoxSyncService host) | `POST /SesEvents/Receive` (Amazon SNS) | `/logic/SesEvents/Receive` (outside `/api`, no tenant) | **permanent** while the SNS subscription points at it |
-| every old host | `/ping`, `/health/live`, `/health/ready`, `/swagger*` | served by the Api at the same paths | no alias needed |
+| every old host | `/ping` | `/ping` (the Api serves it, same path) | **permanent** alias on every old host: seeded outbound monitors (`MonitorConfigurations`) call `https://{data,logic,localization,monitor}.<domain>/ping` (see "Permanent aliases") |
+| every old host | `/health/live`, `/health/ready`, `/swagger*` | the same path (the Api serves them for the whole service) | same path kept in the host's alias table; not permanent |
 
 The same request sizes, buffering and timeouts as the os host (next section) apply to these aliases.
 
@@ -124,7 +125,7 @@ rewrite and only its upstream changes.
 | Old data console host / service-to-service URLs on the data host | per-path alias on the old data host: `/api/<route>` to `/api/data/<route>` for every route of `server/tests/Api.Tests/Parity/snapshot/data.json`; WebSocket upgrade allowed. `/api/gateway` to `/api/data/gateway` |
 | Calls the data console makes to os (`/api/Log/*`, `/api/Notification/Save`, `/api/Storage/Gets`) | the merged console calls `/api/os/...` itself (`api.os`), so it needs no alias. The OLD data console, still on the old data host, keeps calling `/api/Log/*`: alias `/api/Log/*` and the other os paths of that console to `/api/os/<path>` (or send them to the os host, where the legacy os rewrite resolves them) |
 | Data console SignalR | `@seliseblocks/genesis-os` 4.5 builds the hub URL itself as `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub` (WebSocket, no negotiation), and the data module only listens to its window events. Until logic folds in (Phase 5), `BLOCKS_LOGIC_BASE_URL` stays on the old logic host. Once it does, `BLOCKS_LOGIC_BASE_URL` is the os host and the Api's legacy rewrite sends `/api/NotificationHub` to logic (see "Legacy os-host paths"); no ingress map is needed |
-| `/ping`, `/health/live`, `/health/ready`, `/swagger*` | served once by the Api at the same paths; no alias needed |
+| `/ping`, `/health/live`, `/health/ready`, `/swagger*` | served once by the Api at the same paths; on the old data host the alias table keeps the path, and `/ping` is a **permanent** alias (seeded outbound monitors call it) |
 
 What the Api accepts (so the alias table can be checked against it): every data route at `/api/data/...`; the GraphQL
 endpoint at `POST|GET /api/data/gateway`; REST at `/api/data/gateway/{entity}`, `/api/data/gateway/{entity}/{id}`,
