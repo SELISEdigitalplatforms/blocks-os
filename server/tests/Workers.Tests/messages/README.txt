@@ -29,3 +29,6 @@ properties; the rest take their defaults.
 ScheduleJobUpsertedEvent.json, ScheduleJobDeletedEvent.json: the two messages blocks-logic-scheduler-worker consumes,
 written by hand from the cut-off types (import/blocks-logic cc53d938, Scheduler.DomainService/Events); used by
 Scheduler/SchedulerMessageCompatTests.
+
+ReverseMessageCompatTests uses the plain <Type>.json files the other way round: a message the new type serializes must
+still carry every member of the cut-off type (the old workers consume what the new Api publishes between rollout 3b and 4).

@@ -139,6 +139,9 @@ on the command line: that puts the credentials in the shell history and in the p
 
      If the team does not deploy it, the old logic pods stay a pre-existing source of false "No ping" incidents until
      step 7.2 stops them (`docs/compatibility.md`, "Known pre-existing behaviour").
+   Between 3b and step 4 the new Api publishes and the old workers consume. The message names and bodies are unchanged
+   (`Workers.Tests/ReverseMessageCompatTests` checks that every member of each cut-off message type is still sent, with
+   the same JSON kind), but keep this window short: go on to step 4 the same day.
 4. **Workers.** Stop the old workers that still run (all but the old monitor worker, which stopped in 3c) and
    MailBoxSyncService. Stop the old scheduler fully first and **check it**
    before starting any new worker: (1) the old scheduler deployment has 0 replicas and no pod, for example
