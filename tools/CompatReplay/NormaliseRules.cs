@@ -38,6 +38,7 @@ public sealed class NormaliseRules
         var keys = new HashSet<string>(_default.IgnoreKeys ?? [], StringComparer.OrdinalIgnoreCase);
         var patterns = new List<(string Name, Regex Regex)>(Compile(_default.ValuePatterns));
         var pathList = paths.ToList();
+        var ignoreBody = false;
         foreach (var endpoint in _endpoints)
         {
             if (!string.IsNullOrEmpty(endpoint.Method)
@@ -52,17 +53,18 @@ public sealed class NormaliseRules
                 continue;
             }
 
+            ignoreBody |= endpoint.IgnoreBody;
             keys.UnionWith(endpoint.IgnoreKeys ?? []);
             patterns.AddRange(Compile(endpoint.ValuePatterns));
         }
 
-        return new Effective(keys, patterns);
+        return new Effective(keys, patterns, ignoreBody);
     }
 
     private static IEnumerable<(string Name, Regex Regex)> Compile(IEnumerable<ValuePattern>? patterns) =>
         (patterns ?? []).Select(p => (p.Name ?? "value", new Regex(p.Regex ?? "(?!)", RegexOptions.CultureInvariant)));
 
-    public sealed record Effective(HashSet<string> IgnoreKeys, IReadOnlyList<(string Name, Regex Regex)> ValuePatterns);
+    public sealed record Effective(HashSet<string> IgnoreKeys, IReadOnlyList<(string Name, Regex Regex)> ValuePatterns, bool IgnoreBody);
 
     private sealed class RulesFile
     {
@@ -83,6 +85,9 @@ public sealed class NormaliseRules
         public string? Method { get; set; }
 
         public string? PathRegex { get; set; }
+
+        /// <summary>Skip the body comparison (the console HTML differs by build hash; its headers are still compared).</summary>
+        public bool IgnoreBody { get; set; }
     }
 
     private sealed class ValuePattern

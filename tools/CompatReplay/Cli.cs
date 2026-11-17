@@ -1,0 +1,194 @@
+using System.Text.Json;
+
+namespace CompatReplay;
+
+/// <summary>
+/// Command line. Replay (default): <c>--corpus f --old-base url --new-base url --tenant-key-env VAR [--bearer-env VAR]
+/// --report f [--include-mutating] [--rules f] [--accepted f] [--title t] [--timeout-seconds n]</c>. Exit 0 when every
+/// difference is accepted, 1 on any other difference, 2 on a usage error. Subcommands: <c>build-corpus</c>,
+/// <c>import-logs</c>. Credentials are read from the environment variables named on the command line and are never
+/// written anywhere.
+/// </summary>
+public static class Cli
+{
+    private static readonly string[] Flags = ["--include-mutating"];
+
+    public static async Task<int> RunAsync(string[] args, Func<string, string?> getEnv, TextWriter stdout, TextWriter stderr, HttpMessageHandler? handler = null)
+    {
+        try
+        {
+            if (args.Length > 0 && args[0] == "build-corpus")
+            {
+                return BuildCorpus(Parse(args.Skip(1)), stdout);
+            }
+
+            if (args.Length > 0 && args[0] == "import-logs")
+            {
+                return ImportLogs(Parse(args.Skip(1)), stdout);
+            }
+
+            return await ReplayAsync(Parse(args), getEnv, stdout, handler).ConfigureAwait(false);
+        }
+        catch (UsageException e)
+        {
+            await stderr.WriteLineAsync(e.Message).ConfigureAwait(false);
+            await stderr.WriteLineAsync("Usage: CompatReplay --corpus <file> --old-base <url> --new-base <url> --tenant-key-env <VAR> [--bearer-env <VAR>] --report <file> [--include-mutating]").ConfigureAwait(false);
+            await stderr.WriteLineAsync("       CompatReplay build-corpus --snapshot <dir> --out <file> [--fixtures <file>] [--usage <file>]").ConfigureAwait(false);
+            await stderr.WriteLineAsync("       CompatReplay import-logs --snapshot <dir> --out <file> [--top <n>] --log [client=]<path> ...").ConfigureAwait(false);
+            return 2;
+        }
+        catch (Exception e) when (e is IOException or JsonException or InvalidDataException or UnauthorizedAccessException)
+        {
+            await stderr.WriteLineAsync($"{e.GetType().Name}: {e.Message}").ConfigureAwait(false);
+            return 2;
+        }
+    }
+
+    private static async Task<int> ReplayAsync(Options o, Func<string, string?> getEnv, TextWriter stdout, HttpMessageHandler? handler)
+    {
+        var corpusPath = o.Required("--corpus");
+        var oldBase = o.Required("--old-base");
+        var newBase = o.Required("--new-base");
+        var reportPath = o.Required("--report");
+
+        var secrets = new List<string>();
+        var tenantKey = ReadSecret(o.Optional("--tenant-key-env"), getEnv, secrets);
+        var bearer = ReadSecret(o.Optional("--bearer-env"), getEnv, secrets);
+
+        var rules = NormaliseRules.Load(o.Optional("--rules") ?? Path.Combine(AppContext.BaseDirectory, "rules.json"));
+        var accepted = AcceptedDifferences.Load(o.Optional("--accepted") ?? Path.Combine(AppContext.BaseDirectory, "accepted-differences.json"));
+        var corpus = Corpus.Load(corpusPath);
+
+        var options = new ReplayOptions(BaseUri(oldBase), BaseUri(newBase), tenantKey, bearer, o.Has("--include-mutating"), rules, accepted);
+        var timeout = int.TryParse(o.Optional("--timeout-seconds"), out var seconds) ? seconds : 100;
+        using var owned = handler is null ? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = System.Net.DecompressionMethods.None } : null;
+        using var client = new HttpClient(handler ?? owned!, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(timeout) };
+
+        var run = await Replayer.RunAsync(corpus, client, options).ConfigureAwait(false);
+
+        var report = ReportWriter.Write(run, o.Optional("--title") ?? "Compatibility replay", secrets);
+        var directory = Path.GetDirectoryName(Path.GetFullPath(reportPath));
+        if (directory is not null)
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        await File.WriteAllTextAsync(reportPath, report).ConfigureAwait(false);
+        await stdout.WriteLineAsync(ReportWriter.Scrub(
+            $"Compared {run.Outcomes.Count}: equal {run.EqualCount}, accepted differences {run.AcceptedCount}, unexpected differences {run.UnexpectedCount}. Report: {reportPath}", secrets)).ConfigureAwait(false);
+        return run.UnexpectedCount == 0 ? 0 : 1;
+    }
+
+    private static string? ReadSecret(string? variable, Func<string, string?> getEnv, List<string> secrets)
+    {
+        if (variable is null)
+        {
+            return null;
+        }
+
+        var value = getEnv(variable);
+        if (string.IsNullOrEmpty(value))
+        {
+            // Name the variable only.
+            throw new UsageException($"Environment variable {variable} is not set.");
+        }
+
+        secrets.Add(value);
+        return value;
+    }
+
+    private static Uri BaseUri(string value) =>
+        Uri.TryCreate(value.TrimEnd('/') + "/", UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"
+            ? uri
+            : throw new UsageException("A base URL must be an absolute http or https URL.");
+
+    private static int BuildCorpus(Options o, TextWriter stdout)
+    {
+        var snapshot = CorpusBuilder.LoadSnapshot(o.Required("--snapshot"));
+        var fixtures = o.Optional("--fixtures") is { } f ? CorpusFixtures.Load(f) : null;
+        var usage = o.Optional("--usage") is { } u ? UsageFile.Load(u).Usage : null;
+        var result = CorpusBuilder.Build(snapshot, fixtures, usage);
+        var output = o.Required("--out");
+        Corpus.Save(output, result.Requests);
+        stdout.WriteLine($"Wrote {result.Requests.Count} requests ({result.Requests.Count(r => r.Mutates)} mutating, {result.Requests.Count(r => r.Tags?.Contains("manual") == true)} manual) to {output}.");
+        foreach (var missing in result.UnmatchedUsage)
+        {
+            stdout.WriteLine($"Usage without a snapshot endpoint: {missing.Client} {missing.Method} {missing.Area} {missing.Template}");
+        }
+
+        return 0;
+    }
+
+    private static int ImportLogs(Options o, TextWriter stdout)
+    {
+        var snapshot = CorpusBuilder.LoadSnapshot(o.Required("--snapshot"));
+        var top = int.TryParse(o.Optional("--top"), out var n) ? n : 50;
+        var logs = o.All("--log");
+        if (logs.Count == 0)
+        {
+            throw new UsageException("At least one --log [client=]<path> is required.");
+        }
+
+        var readers = new List<StreamReader>();
+        try
+        {
+            var sources = new List<LogSource>();
+            foreach (var log in logs)
+            {
+                var split = log.IndexOf('=', StringComparison.Ordinal);
+                var client = split > 0 ? log[..split] : Path.GetFileNameWithoutExtension(log);
+                var reader = new StreamReader(split > 0 ? log[(split + 1)..] : log);
+                readers.Add(reader);
+                sources.Add(new LogSource(client, reader));
+            }
+
+            var result = AccessLogImporter.Import(sources, snapshot, top);
+            var output = o.Required("--out");
+            File.WriteAllText(output, JsonSerializer.Serialize(new UsageFile(result.Usage, result.Unmatched), Corpus.Options) + "\n");
+            stdout.WriteLine($"Wrote {result.Usage.Count} usage entries and {result.Unmatched.Count} unmatched paths to {output}.");
+            return 0;
+        }
+        finally
+        {
+            readers.ForEach(r => r.Dispose());
+        }
+    }
+
+    private static Options Parse(IEnumerable<string> args)
+    {
+        var values = new List<(string Key, string? Value)>();
+        using var e = args.GetEnumerator();
+        while (e.MoveNext())
+        {
+            var key = e.Current;
+            if (!key.StartsWith("--", StringComparison.Ordinal))
+            {
+                throw new UsageException($"Unexpected argument {key}.");
+            }
+
+            if (Flags.Contains(key))
+            {
+                values.Add((key, null));
+            }
+            else
+            {
+                values.Add((key, e.MoveNext() ? e.Current : throw new UsageException($"{key} needs a value.")));
+            }
+        }
+
+        return new Options(values);
+    }
+
+    private sealed class UsageException(string message) : Exception(message);
+
+    private sealed class Options(List<(string Key, string? Value)> values)
+    {
+        public bool Has(string key) => values.Any(v => v.Key == key);
+
+        public string? Optional(string key) => values.LastOrDefault(v => v.Key == key).Value;
+
+        public string Required(string key) => Optional(key) ?? throw new UsageException($"{key} is required.");
+
+        public List<string> All(string key) => values.Where(v => v.Key == key && v.Value is not null).Select(v => v.Value!).ToList();
+    }
+}

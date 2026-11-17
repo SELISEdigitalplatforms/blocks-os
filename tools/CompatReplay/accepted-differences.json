@@ -1,1 +1,49 @@
-{ "accepted": [] }
+{
+  "accepted": [
+    {
+      "id": "sec-fetch-site-cross-site-cookie",
+      "description": "The host cookie is no longer promoted to a bearer when the browser marks the request cross-site or same-site (Sec-Fetch-Site), even without an Origin. The old os host looked at Origin only (design 7.4; HostAccessCookieBearerMiddleware). The cookie now authenticates every area.",
+      "requestHeaders": { "Cookie": ".+", "Sec-Fetch-Site": "^(cross-site|same-site)$" },
+      "oldStatus": "^2\\d\\d$",
+      "newStatus": "^(401|403)$"
+    },
+    {
+      "id": "wrong-verb-405",
+      "description": "A known /api path with a verb it does not serve answers 405; os, localization and monitor answered the console HTML with 200 (design 7.4).",
+      "areas": ["os", "localization", "monitor"],
+      "oldStatus": "^200$",
+      "newStatus": "^405$"
+    },
+    {
+      "id": "unknown-api-path-404",
+      "description": "An unknown /api path answers 404 in every area; os, localization and monitor answered the console HTML with 200 (design 7.4, 11.1).",
+      "areas": ["os", "localization", "monitor"],
+      "oldStatus": "^200$",
+      "newStatus": "^404$"
+    },
+    {
+      "id": "merged-console-csp",
+      "description": "The one console's Content-Security-Policy is os's plus the sources the other consoles need (monitor's included) and object-src 'none'. Applies to console pages outside /api only (design 7.3, 7.5).",
+      "pathRegex": "^/(?!api/)",
+      "kinds": ["header"],
+      "nameRegex": "^Content-Security-Policy$",
+      "newValueRegex": "object-src 'none'"
+    },
+    {
+      "id": "graph-log-request-line",
+      "description": "Graph Log stores PathBase+Path, so history text shows the request line /api/data/gateway instead of /api/gateway (design 7.1). The name pattern is a guess at the history field names; confirm against the first stg run.",
+      "areas": ["data"],
+      "pathRegex": "^/api/(data/)?graph-log/",
+      "kinds": ["body"],
+      "nameRegex": "(request|path|text|line|url)"
+    },
+    {
+      "id": "log-categories",
+      "description": "Log and metric collections and service names now carry blocks-os-net-react, so the os log and trace answers list the new service and categories (design 11.1). The name pattern is a guess; confirm against the first stg run.",
+      "areas": ["os"],
+      "pathRegex": "^/api/(os/)?(Log|Trace|LogAndTraceRestore)/",
+      "kinds": ["body"],
+      "nameRegex": "(service|categor|collection|name|^\\$\\[\\d+\\]$)"
+    }
+  ]
+}

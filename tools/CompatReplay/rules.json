@@ -1,1 +1,13 @@
-{ "default": {}, "endpoints": [] }
+{
+  "default": {
+    "ignoreKeys": ["id", "_id", "itemId", "requestId", "traceId", "correlationId", "createdDate", "lastUpdatedDate", "createdAt", "updatedAt", "timestamp"],
+    "valuePatterns": [
+      { "name": "guid", "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" },
+      { "name": "iso-timestamp", "regex": "^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:?\\d{2})?$" }
+    ]
+  },
+  "endpoints": [
+    { "method": "GET", "pathRegex": "^/$", "ignoreBody": true },
+    { "method": "GET", "pathRegex": "/swagger", "ignoreBody": true }
+  ]
+}

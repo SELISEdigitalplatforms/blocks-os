@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -97,6 +96,11 @@ public static class Comparer
 
     private static void CompareBodies(HttpResponseMessage oldResponse, HttpResponseMessage newResponse, NormaliseRules.Effective rules, List<Difference> differences)
     {
+        if (rules.IgnoreBody)
+        {
+            return;
+        }
+
         var oldBytes = ReadBody(oldResponse);
         var newBytes = ReadBody(newResponse);
         if (oldBytes.Length == 0 && newBytes.Length == 0)
@@ -243,9 +247,4 @@ public static class Comparer
             return raw;
         }
     }
-
-    internal static string Describe(Difference d) =>
-        d.OldValue is null && d.NewValue is null ? $"{d.Kind} {d.Name}" : $"{d.Kind} {d.Name}: {d.OldValue} -> {d.NewValue}";
-
-    internal static readonly Encoding Utf8 = new UTF8Encoding(false);
 }
