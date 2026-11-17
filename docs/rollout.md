@@ -32,19 +32,28 @@ themselves.
 | `tools/env-setup/health-ping-rows.js` | health-ping row; `DISABLE_OLD_SERVICES=true` / `ENABLE_OLD_SERVICES=true` | mongosh |
 | `tools/env-setup/localization-permissions.js` | inserts missing `blocks-localization::*` rows per tenant (insert only) | mongosh |
 | `tools/env-setup/preflight.js` | read-only: lists what is missing | mongosh |
+| `tools/env-setup/reverse.js` | the exact undo of an apply run, from its `CHANGE` lines (`CHANGES_FILE`) | mongosh |
 | `tools/alias-table` | per old host alias table from today's ingress files | `dotnet run` |
 
 All mongosh scripts:
 
-    ROOT_MONGO_URI=<from the secret store> ROOT_DB=<root database> \
-    SNAPSHOT_DIR=server/tests/Api.Tests/Parity/snapshot \
-      mongosh --nodb --quiet --file tools/env-setup/preflight.js
+    read -rs -p "ROOT_MONGO_URI: " ROOT_MONGO_URI && export ROOT_MONGO_URI    # or: export ROOT_MONGO_URI="$(cat /run/secrets/<name>)"
+    export ROOT_DB=<root database> SNAPSHOT_DIR=server/tests/Api.Tests/Parity/snapshot
+    mongosh --nodb --quiet --file tools/env-setup/preflight.js
+
+Read the connection string from a prompt or a secret file, never write it as `ROOT_MONGO_URI=mongodb://user:pass@... cmd`
+on the command line: that puts the credentials in the shell history and in the process list (`ps`) for anyone on the machine.
 
 - **Dry run by default.** A script writes only with `APPLY=true`, and then also needs `EXPECTED_DB=<the root database
-  you mean to change>`; a value that is not the `ROOT_DB` is refused. Always do a dry run first and read it.
+  you mean to change>` and `EXPECTED_HOST=<a host of ROOT_MONGO_URI>`; a value that does not match is refused. The
+  database name alone cannot tell dev from stg from prod (the same name may exist on each); the host does. Always do a
+  dry run first and read it.
 - Every change is printed as a `CHANGE {json}` line (`applied` true or false): twin added, row inserted (with `_id`),
-  health row switched on or off (by `ServiceName`). Keep the output of each environment with the change; a reverse
-  script can read those lines.
+  health row switched on or off (by `ServiceName`). Keep the output of each environment with the change: `reverse.js` reads
+  those lines (`CHANGES_FILE=<file>`) and undoes exactly them: removes the twins added, deletes the permission rows
+  inserted (by database and `_id`), deletes the inserted health row, and re-enables exactly the health rows that were
+  switched off. It is a dry run by default too. `ENABLE_OLD_SERVICES=true` is the blunt version (all five old rows on);
+  `reverse.js` is the exact one.
 - `localization-permissions.js` only inserts. It never edits an existing row (roles, archived flags and edited
   descriptions stay) and it refuses tenants on another cluster unless `SKIP_TENANTS=<ids>` lists them (run it against
   that cluster instead).
@@ -80,9 +89,18 @@ All mongosh scripts:
 3. **Gateway window.**
    - **3a. Prefix rules on the os host. (devops)** Before anything is retargeted, add rules on the os host ingress for
      `/api/os/`, `/api/data/`, `/api/logic/`, `/api/localization/` and `/api/monitor/`, each pointing at
-     `blocks-os-net-react-api`; everything else on the os host still goes to the old os service. Then call one route
-     per area on the os host (a cheap authenticated or anonymous GET such as `/api/<area>/...` from the snapshot, or
-     `/ping` through the prefix) and confirm each answers from the new Api.
+     `blocks-os-net-react-api`; everything else on the os host still goes to the old os service. Then call one real route
+     per area on the os host and confirm each is answered by the new Api (a 200, or a 401/403 for an authenticated route;
+     a 404 or the old console HTML means the rule is wrong):
+
+     | Area | Route (from the endpoint snapshot) |
+     |---|---|
+     | os | `GET /api/os/Version` (anonymous) |
+     | data | `GET /api/data/gateway-options` (needs a token) |
+     | logic | `GET /api/logic/Health/Ping/<any id>` (anonymous) |
+     | localization | `GET /api/localization/Module/Gets` (anonymous) |
+     | monitor | `GET /api/monitor/Health/Ping/<any id>` (anonymous) |
+
    - **3b. Only then. (devops)** Retarget the gateway: `api.domain.com/<area>/v4/*` to the os host's `/api/<area>/*`.
      Add the `/api/*` alias tables to the old data, logic, localization and monitor hosts (Host header kept, WebSocket
      allowed). A per-host table wins over any "forward `/api/*` unchanged" rule for that host. Alias ingresses keep at
@@ -91,8 +109,9 @@ All mongosh scripts:
      through Redis; if both run their heartbeat checker, each raises false "No ping" incidents that the other side's pings
      resolve and then raise again. At the same moment the monitor ping URL moves to the new service (the monitor host's
      alias and the console redirect), scale the **old monitor Api to 0 (or switch its health loop off)**, and redirect
-     the monitor console host to the new console. Do this before, or together with, starting the new Monitor.Worker in
-     step 4; never leave both checkers running.
+     the monitor console host to the new console. Between this step and the start of the new Monitor.Worker there is no
+     heartbeat checker at all, so **start the new Monitor.Worker immediately after 3c**, then do the rest of step 4.
+     Never leave both checkers running.
 4. **Workers.** Stop all nine old workers and MailBoxSyncService. Stop the old scheduler fully first and **check it**
    before starting any new worker: (1) the old scheduler deployment has 0 replicas and no pod, for example
    `kubectl -n <ns> get pods -l app=<old-scheduler>` prints nothing and `kubectl get deploy <old-scheduler>` shows
@@ -103,17 +122,17 @@ All mongosh scripts:
 5. **Old Api pods stay.** The old data, logic, localization Api pods keep serving their old consoles (their `/api` is
    aliased) until the team decides to shut them down. Do not stop them now. (The old monitor Api is already at 0, step 3c.)
 6. **Old deploys off.** Disable the old repos' automatic deploys (manual, per the team).
-7. **When the team decides** to shut the old services down:
-   - stop the old pods first, **then** set `DISABLE_OLD_SERVICES=true` and run `health-ping-rows.js` with `APPLY=true`
-     (old health rows off, not deleted; each is named in the output). Never before the pods are down: a disabled row
-     while its pod still runs hides a real outage;
-   - run `SecretsMerge check` again **before** the old Api pods stop (secret changes made to the old documents while
-     they ran must be in the new one);
-   - **(devops)** redirect the old console hosts: `/app/*` to `<os host>/app/go/<area>/*`; stop the old Api pods;
-   - keep the aliases. The permanent ones (paths outside systems store) must never be removed: logic webhooks
-     (`/api/Workflow/Webhook*`), data zip download (`/api/objects/download-zip`), localization UILM files and
-     `/api/Language/Gets`, `/api/Module/Gets`, monitor `/api/Health/Ping/{id}`, `/ping`, SES. Function and proxy URLs go
-     through the gateway (`/logic/v4/fn`, `/logic/v4/proxy`), which only retargets.
+7. **When the team decides** to shut the old services down, in this order:
+   1. run `SecretsMerge check` **before** the old pods stop (secret changes made to the old documents while they ran must
+      be in the new one);
+   2. stop the old Api pods **(devops)**, and redirect the old console hosts: `/app/*` to `<os host>/app/go/<area>/*`;
+   3. only after the pods are down, set `DISABLE_OLD_SERVICES=true` and run `health-ping-rows.js` with `APPLY=true` (old
+      health rows off, not deleted; each is named in the output; keep the output for `reverse.js`). A row switched off
+      while its pod still runs hides a real outage;
+   4. keep the aliases. The permanent ones (paths outside systems store) must never be removed: logic webhooks
+      (`/api/Workflow/Webhook*`), data zip download (`/api/objects/download-zip`), localization UILM files and
+      `/api/Language/Gets`, `/api/Module/Gets`, monitor `/api/Health/Ping/{id}`, `/ping`, SES. Function and proxy URLs go
+      through the gateway (`/logic/v4/fn`, `/logic/v4/proxy`), which only retargets.
 
 While the old services run:
 - a secret changed goes to the old document and the new one (by hand, like hotfixes); keep a list of what changed
@@ -126,27 +145,44 @@ While the old services run:
 
 ## Rollback (any time before the old services are shut down)
 
-Do these in order.
+The rule: bring the old services up and check they answer **before** any ingress or gateway rule is switched back, so
+no path is ever left without an owner. Do these in order.
 
-1. **(devops)** Remove the aliases. Point the os host ingress back to the old os service and remove the 3a prefix rules.
-   Point the gateway back to the five old services.
-2. Stop the new workers (all nine). **Stop the new Monitor.Worker before the old monitor comes back** (one heartbeat
-   checker only, see step 3c).
-3. Start the old workers, the old scheduler last (after checking nothing else consumes its queue). Start the old os Api
-   pod; restart the old Api pods. **Scale the old monitor Api back up** and **remove the monitor console redirect**.
-4. **SES:** start MailBoxSyncService (old) **before** removing the SES alias from the mailbox host, so no SES event arrives
-   with nobody listening; then remove the alias.
+1. **Start the old services, with the aliases still in place.**
+   - Stop the new workers except the new Monitor.Worker (step 2 stops it); stop the new scheduler first.
+   - Start the old workers except the old monitor ones (step 2), the old scheduler last (after checking nothing else consumes its queue).
+   - **Start MailBoxSyncService (old).** The SES alias on the mailbox host stays until step 5.
+   - Start the old os Api pod; restart the old data, logic and localization Api pods.
+2. **Monitor, in this order:** stop the new Monitor.Worker, **then** scale the old monitor Api back up (one heartbeat
+   checker only, see step 3c). Do not remove the monitor console redirect yet.
+3. **Verify the old services answer** before any switch: call one real route on each old service **by its own pod or
+   service address** (not through the ingress that still points at the new one): the old os Api, and the old data, logic,
+   localization and monitor Apis (for example `/ping`, plus `GET /api/Version` on os), and confirm MailBoxSyncService is
+   running. Stop here if any does not answer.
+4. **Switch back. (devops)** Point the os host ingress back to the old os service and remove the 3a prefix rules. **Verify
+   again** that the os host answers from the old os (`GET /api/Version`). Then point the gateway back to the five old
+   services and **verify** one gateway route per area. Then remove the alias tables from the old hosts and remove the
+   monitor console redirect. **Remove the SES alias last** (after MailBoxSyncService is running, step 1), and send a test
+   SES event to confirm it still arrives.
 5. **Secrets:** any secret changed only in `blocks-secret-os-net-react` since switch-over (the list kept above) is copied
    back into the old document(s) by hand; the old documents were never written to by the new service.
-6. **Health rows:** if `DISABLE_OLD_SERVICES` was run, run `health-ping-rows.js` with `ENABLE_OLD_SERVICES=true` and
-   `APPLY=true`. Set the new row to `HealthCheckEnabled=false` if its alerts are unwanted.
+6. **Health rows:** if `DISABLE_OLD_SERVICES` was run, undo exactly that with `reverse.js` on the saved output (or
+   `ENABLE_OLD_SERVICES=true` for all five old rows), with `APPLY=true`. Set the new row to `HealthCheckEnabled=false` if
+   its alerts are unwanted.
 7. Data, queues, Redis keys and permission strings keep their names, so nothing is migrated back. The allow-list twins,
-   the health row and the added permission rows stay: the old services ignore them. Messages the new workers handled
-   are gone from the queues, and documents they wrote are in the shared collections where the old services read them;
-   check any scheduled work that ran on the new side once (jobs are not repeated by the old scheduler automatically).
+   the health row and the added permission rows stay (or `reverse.js` removes them from the saved output): the old
+   services ignore them. Messages the new workers handled are gone from the queues, and documents they wrote are in the
+   shared collections where the old services read them; check any scheduled work that ran on the new side once (jobs
+   are not repeated by the old scheduler automatically).
 
 ## After switch-over
 
 - Hotfixes go to blocks-os-net-react only (`docs/hotfix-log.md`).
 - Follow-ups for the team: remove the five old secret documents; optional clean-up of `MonitorConfigurations` ping URLs,
   workflow nodes' `ApiBaseUrl`, vault `AllowedCorsOrigins`; remove non-permanent aliases when no caller remains.
+- IAM's `TenantPermissionPropagator` writes `Type` and `PermissionSeverity` as strings, while its typed queries filter on
+  ints. `localization-permissions.js` writes the ints Genesis reads; settle in IAM which form is right.
+- Confirm the root tenant's `DBName` per environment (the scripts work from `Tenants`, including the root tenant, on the
+  root's server).
+- Only organisation `default` permission rows are seeded; tenants with other organisations get no
+  `blocks-localization::*` rows for them.
