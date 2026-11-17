@@ -84,11 +84,17 @@ E2E_FEATURES=overview,users npm run test:features
 E2E_FEATURES=all npm run test:features
 ```
 
+### Target: a running Api
+
+The suite never starts the app. It targets a live Api (the console is served from its wwwroot) at
+`E2E_BASE_URL`. Start the Api yourself, or use a deployed environment, set `E2E_BASE_URL` in
+`e2e/.env.e2e` to its origin, then run `npm test`. For a local Api, build the console first
+(`cd client && npm run build` writes to `server/src/Hosts/Api/wwwroot`).
+
 ### Against remote (prod/dev)
 
 ```
 E2E_BASE_URL=https://os.seliseblocks.com
-E2E_NO_WEBSERVER=1
 ```
 
 Reuse an existing project (recommended when console slots are limited):
@@ -119,7 +125,6 @@ npm run report        # from e2e/
 | `E2E_PROJECT_NAME` | Legacy alias for `E2E_REUSE_PROJECT_NAME` |
 | `E2E_PROJECT_ID` | Open project by UUID — skips console card search |
 | `E2E_KEEP_PROJECT=1` | Never delete shared project after run |
-| `E2E_NO_WEBSERVER=1` | Don't auto-start the app |
 | `E2E_SEED_TIMEOUT_MS` | How long suite setup waits for a new project's default data (templates, roles, languages…) to be copied in by the background worker (default 300000) |
 | `E2E_PAUSE_MS` | Hold browser after each test (headed debugging) |
 | `E2E_SLOWMO` | Slow motion ms per Playwright action |

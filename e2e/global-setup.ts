@@ -16,7 +16,7 @@ import { acquireRunLock } from "./support/run-lock";
  * Idempotent and order-independent: it rewrites the concrete value (or the
  * `__BLOCKS_OS_BASE_URL__` placeholder), so it holds whether it runs before or
  * after the host's own startup replacement. Because the command in
- * playwright.config.ts is `run.sh -b` (no FE rebuild), nothing overwrites it.
+ * the suite targets an already-running Api (no FE rebuild here), nothing overwrites it.
  */
 export default async function globalSetup() {
   // First — refuse to start if another e2e invocation is already running
@@ -28,13 +28,13 @@ export default async function globalSetup() {
 
   await assertE2eHostResolvable();
 
-  const indexHtml = path.resolve(__dirname, "../server/Api/wwwroot/index.html");
+  const indexHtml = path.resolve(__dirname, "../server/src/Hosts/Api/wwwroot/index.html");
   if (!fs.existsSync(indexHtml)) {
     const isLocalTarget = /localhost|127\.0\.0\.1|:5000/.test(baseURL);
     if (isLocalTarget) {
       console.warn(
         `[e2e] index.html not found at ${indexHtml} — skipping BLOCKS_OS_BASE_URL patch. ` +
-          `Build the FE first (cd client && npm run build, or run.sh -a).`,
+          `Build the FE first (cd client && npm run build, or the deploy Dockerfile.api node stage).`,
       );
     }
     return;

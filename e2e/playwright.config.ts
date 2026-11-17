@@ -14,7 +14,6 @@ if (!baseURL) {
   )
 }
 
-const autoStartServer = process.env.E2E_NO_WEBSERVER !== "1"
 const osSessionPath = path.resolve(__dirname, "fixtures/os-session.json")
 
 export default defineConfig({
@@ -51,23 +50,6 @@ export default defineConfig({
       args: e2eBrowserLaunchArgs(),
     },
   },
-  ...(autoStartServer
-    ? {
-        webServer: {
-          command: "bash run.sh -b",
-          cwd: path.resolve(__dirname, ".."),
-          url: baseURL,
-          reuseExistingServer: true,
-          ignoreHTTPSErrors: true,
-          timeout: 600_000,
-          stdout: "pipe" as const,
-          stderr: "pipe" as const,
-          env: {
-            FrontendRuntime__BLOCKS_OS_BASE_URL: baseURL,
-          },
-        },
-      }
-    : {}),
   projects: [
     {
       name: "setup",

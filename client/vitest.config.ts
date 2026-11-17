@@ -10,6 +10,8 @@
 // Adding a test? The default is jsdom — nothing to do. A new test only lands on
 // `node` if it matches NODE_TEST_PATTERNS below; if it does and it turns out to
 // need the DOM, add it to NEEDS_DOM.
+// Date formatting assertions assume UTC; pin it before workers spawn.
+process.env.TZ = "UTC";
 import fs from "fs";
 import path from "path";
 import react from "@vitejs/plugin-react";

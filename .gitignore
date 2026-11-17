@@ -43,3 +43,6 @@ Thumbs.db
 *.key
 *.jks
 appsettings.*.local.json
+
+# Console build output (written by client build)
+server/src/Hosts/Api/wwwroot/
