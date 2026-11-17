@@ -34,9 +34,12 @@ Image `blocks-os-net-react-mailboxsync-worker` (`deploy/Dockerfile.mailboxsync-w
 (area `logic`).
 
 No HTTP port, no service, no ingress. The old `SesEvents/Receive` endpoint moves to the Api's logic area
-(`/api/logic/SesEvents/Receive`, with the SES alias of design §10.2 step 2), not to this worker. Replicas: 0 until
-switch-over, any number afterwards.
+(`/logic/SesEvents/Receive`, outside `/api`, not `/api/logic/...`, with the SES alias of design §10.2 step 2), not to
+this worker. Replicas: 0 until switch-over, any number afterwards.
 
+- **Precondition for stopping the old service.** The old MailBoxSyncService also hosts the SES webhook. Do not stop it
+  until the Api's `/logic/SesEvents/Receive` endpoint and its old-host alias are live and one SES event has been
+  confirmed to arrive there.
 - **Scale-out.** Each mailbox is synced under a Redis lock `blocks:lock:mailboxsync:{tenantId}:{configId}`. The ttl
   is 5 min and the lock is extended every minute. While Redis is down, every mailbox is skipped (nothing syncs
   unlocked) and the next 30 s tick retries. A pass whose lock cannot be extended stops before its next message.
@@ -54,11 +57,28 @@ switch-over, any number afterwards.
     (`... index ... is not created there ...`) and syncs that tenant without the index.
   - An identical index under another name is left alone, with one Warning.
   - SES outgoing status rows (`IsInbound: false`) are outside the index.
+  - Any other refusal of the build (a permission error, code 13, say) is treated the same way: one Warning, synced
+    without the index.
+  - A skipped tenant (any of the above) is remembered only for the life of the process: it is rescanned at every
+    process start, with one new Warning per tenant per process. It is not retried within a process.
   - Nothing to seed. An operator can list the affected tenants from those Warnings.
+  - **The first pass builds each tenant's index inline**, so a large tenant delays its first sync until the build
+    ends. To avoid that, pre-create the index before switch-over, per tenant database (same name and options as the
+    worker, so it is left alone):
+
+    ```js
+    db.MailBoxEntitys.createIndex(
+      { MessageId: 1 },
+      { name: "MessageId_1_inbound_unique", unique: true, partialFilterExpression: { IsInbound: true } })
+    ```
 - **Switch-over order (step 4): stop the old MailBoxSyncService first, then start this worker.** If both run for a
   while:
   - Both check the whole tenant before inserting, so normally neither adds a copy.
   - In a true race, the second insert fails on the index with a duplicate-key error. The new worker ignores it. The
     old service logs it as an Error and moves on at its next poll.
-  - No mail is stored twice and no trigger fires twice. The cost is Error noise in the old service's logs, so keep
-    any overlap short.
+  - Where the index exists, no mail is stored twice and no trigger fires twice. The cost is Error noise in the old
+    service's logs.
+  - Tenants without the index (skipped because of existing duplicates, or because of an index-option conflict, or
+    another refusal) keep the old race risk: a true race there can store a mail twice.
+  - Keep the overlap at zero. If overlap happens, list the Warning tenants (those without the index) and check them
+    for duplicates.
