@@ -15,12 +15,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Workflow.DomainService.Logging;
 using MongoDB.Bson;
 using Moq;
-using Worker.Consumers.Workflow;
+using Logic.Worker.Consumers.Workflow;
 
-using XUnitTest.TestHelpers;
 using Blocks.Genesis.Entities.Logic;
 
-namespace XUnitTest.Workflow
+namespace Workers.Tests.LogicHost
 {
     public class EmailTriggerStartAsyncTests
     {

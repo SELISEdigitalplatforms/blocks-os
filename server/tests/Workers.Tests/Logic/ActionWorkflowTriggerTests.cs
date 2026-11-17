@@ -8,16 +8,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using Moq;
 using StackExchange.Redis;
-using Worker.Consumers.Actions;
+using Logic.Worker.Consumers.Actions;
 using Workflow.DomainService.Actions;
 using Workflow.DomainService.Entities;
 using Workflow.DomainService.Events;
 using Workflow.DomainService.Logging;
 using Workflow.DomainService.Repositories;
 using Workflow.DomainService.Services;
-using XUnitTest.TestHelpers;
 
-namespace XUnitTest.Workflow
+namespace Workers.Tests.LogicHost
 {
     /// <summary>
     /// The Action trigger for workflows: every published workflow of the message's tenant whose Action trigger names the
@@ -342,7 +341,7 @@ namespace XUnitTest.Workflow
     {
         private const string Tenant = "tenant-1";
 
-        private readonly (IDatabase Database, global::XUnitTest.Functions.FakeRedisDatabase Fake) _redis = global::XUnitTest.Functions.FakeRedisDatabase.Create();
+        private readonly (IDatabase Database, Logic.TestSupport.FakeRedisDatabase Fake) _redis = Logic.TestSupport.FakeRedisDatabase.Create();
         private readonly Mock<IWorkflowExecutionRepository> _executions = new();
         private readonly List<string> _deleted = [];
         private bool _lockFree = true;

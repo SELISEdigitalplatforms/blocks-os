@@ -4,10 +4,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Workflow.DomainService.Events;
 using Workflow.DomainService.Services;
-using Worker.Consumers.Workflow;
-using XUnitTest.TestHelpers;
+using Logic.Worker.Consumers.Workflow;
 
-namespace XUnitTest.Worker
+namespace Workers.Tests.LogicHost
 {
     public class WorkflowImportConsumerTests : IDisposable
     {

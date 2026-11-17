@@ -6,9 +6,9 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Scheduler.DomainService.Models;
-using Worker.Consumers.Workflow;
+using Logic.Worker.Consumers.Workflow;
 
-namespace XUnitTest.Worker
+namespace Workers.Tests.LogicHost
 {
     /// <summary>
     /// Unit tests for <see cref="SchedulerTriggerConsumer"/> payload deserialization.

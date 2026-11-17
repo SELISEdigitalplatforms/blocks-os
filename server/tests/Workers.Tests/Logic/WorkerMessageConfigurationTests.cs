@@ -3,7 +3,7 @@ using FluentAssertions;
 using Scheduler.DomainService.Utils;
 using Workflow.DomainService.Utils;
 
-namespace XUnitTest.Worker
+namespace Workers.Tests.LogicHost
 {
     /// <summary>
     /// The Worker consumes everything the Api and MailBoxSyncService configure except the schedule registry

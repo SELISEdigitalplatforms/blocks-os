@@ -1,0 +1,11 @@
+{
+  "TenantId": "value-TenantId",
+  "FailedWorkflowId": "value-FailedWorkflowId",
+  "FailedExecutionId": "value-FailedExecutionId",
+  "Error": {
+    "Message": "value-Message",
+    "NodeId": "value-NodeId",
+    "NodeName": "value-NodeName",
+    "NodeType": "value-NodeType"
+  }
+}

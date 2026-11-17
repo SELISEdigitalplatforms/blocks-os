@@ -2,9 +2,9 @@ using Blocks.Genesis;
 using FluentAssertions;
 using Mail.DomainService.Mails;
 using Moq;
-using Worker.Consumers.Mail;
+using Logic.Worker.Consumers.Mail;
 
-namespace XUnitTest.Worker.Consumers
+namespace Workers.Tests.LogicHost
 {
     /// <summary>SPEC10 H3: a queued SendMail takes the queue entry, which always uses the Default organization.</summary>
     public class SendConsumerTests
