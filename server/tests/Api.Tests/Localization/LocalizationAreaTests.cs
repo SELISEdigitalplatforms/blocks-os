@@ -1,6 +1,7 @@
 using System.Net;
 using System.Reflection;
 using Api.Composition;
+using Blocks.Genesis;
 using Api.Composition.Localization;
 using Localization.DomainService.Services.HelperService;
 using Localization.DomainService.Shared.Entities;
@@ -126,16 +127,35 @@ public sealed class LocalizationAreaTests(ApiFactory api)
     [Fact]
     public void The_api_declares_localizations_queues_next_to_os()
     {
-        var rabbit = ApiMessaging.Configuration("amqp://guest:guest@localhost:5672");
-        var names = rabbit.RabbitMqConfiguration!.ConsumerSubscriptions.Select(s => s.QueueName).ToList();
+        const string rabbitConnection = "amqp://guest:guest@localhost:5672";
+        var rabbit = ApiMessaging.Configuration(rabbitConnection);
+        var subscriptions = rabbit.RabbitMqConfiguration!.ConsumerSubscriptions.ToList();
+        var names = subscriptions.Select(s => s.QueueName).ToList();
 
         names.Should().Contain([Constants.UilmQueue, Constants.UilmImportExportQueue, Constants.TranslateAllKeysQueue,
             Constants.TranslateBlocksLanguageKeyQueue, Constants.TranslateBlocksLanguageKeysQueue, Constants.UilmMaintenanceQueue,
             Constants.EnvironmentDataMigrationQueue]);
-        names.Should().Contain(n => n.StartsWith("os", StringComparison.OrdinalIgnoreCase) || n.Contains("project", StringComparison.OrdinalIgnoreCase),
-            "os's own queues are still declared");
 
-        var azure = ApiMessaging.Configuration("Endpoint=sb://x.servicebus.windows.net/;SharedAccessKeyName=a;SharedAccessKey=b");
-        azure.AzureServiceBusConfiguration!.Queues.Should().Contain(Constants.UilmQueue).And.Contain(Constants.UilmMaintenanceQueue);
+        var os = Identifier.DomainService.Shared.IdentifierConstants.GetMessageConfiguration(rabbitConnection)
+            .RabbitMqConfiguration!.ConsumerSubscriptions.ToList();
+        names.Should().Contain(os.Select(s => s.QueueName), "every queue os declares is still declared");
+        names.Should().OnlyHaveUniqueItems("a queue is declared once");
+
+        // os is unchanged: its subscription of the shared topic queue is the one kept, not localization's declare-only one.
+        foreach (var expected in os)
+        {
+            var kept = subscriptions.Single(s => s.QueueName == expected.QueueName);
+            foreach (var property in typeof(ConsumerSubscription).GetProperties())
+            {
+                property.GetValue(kept).Should().Be(property.GetValue(expected), $"{expected.QueueName}.{property.Name}");
+            }
+        }
+
+        const string azureConnection = "Endpoint=sb://x.servicebus.windows.net/;SharedAccessKeyName=a;SharedAccessKey=b";
+        var azure = ApiMessaging.Configuration(azureConnection).AzureServiceBusConfiguration!;
+        var osAzure = Identifier.DomainService.Shared.IdentifierConstants.GetMessageConfiguration(azureConnection).AzureServiceBusConfiguration!;
+        azure.Queues.Should().Contain(Constants.UilmQueue).And.Contain(Constants.UilmMaintenanceQueue)
+            .And.Contain(osAzure.Queues).And.OnlyHaveUniqueItems();
+        azure.Topics.Should().Contain(osAzure.Topics).And.OnlyHaveUniqueItems();
     }
 }

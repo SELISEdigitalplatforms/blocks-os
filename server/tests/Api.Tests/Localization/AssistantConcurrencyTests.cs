@@ -79,21 +79,21 @@ public sealed class AssistantConcurrencyTests : IAsyncLifetime
         results.Should().OnlyContain(r => r.Content == "Speichern");
         handler.Completed.Should().Be(20);
         handler.MaxInFlight.Should().BeLessThanOrEqualTo(8);
-        handler.MaxInFlight.Should().BeGreaterThan(1, "the calls do overlap, up to the cap");
+        handler.MaxInFlight.Should().BeGreaterThanOrEqualTo(6, "the calls do overlap, close to the cap");
     }
 
     [Fact]
-    public async Task The_cap_is_shared_not_per_instance()
+    public async Task One_instance_with_its_own_cap_lifted_is_held_to_8_by_the_shared_gate_alone()
     {
-        // Each instance alone could run 8 (its own per-instance cap is lifted); together they must stay at 8, so one
-        // instance sending all 20 is held to the same limit as two instances sending 10 each.
+        // The service's own per-instance cap is lifted (64), so only the gate over Redis can hold the 24 calls to 8.
         var handler = new CountingHandler();
-        var first = await NewServiceAsync(handler);
-        var second = await NewServiceAsync(handler);
+        var service = await NewServiceAsync(handler);
 
-        await Task.WhenAll(Enumerable.Range(0, 24).Select(i => (i < 12 ? first : second).SuggestTranslation(Request(i))));
+        await Task.WhenAll(Enumerable.Range(0, 24).Select(i => service.SuggestTranslation(Request(i))));
 
+        handler.Completed.Should().Be(24);
         handler.MaxInFlight.Should().BeLessThanOrEqualTo(8);
+        handler.MaxInFlight.Should().BeGreaterThanOrEqualTo(6);
     }
 
     [Fact]

@@ -1,7 +1,30 @@
+using System.Diagnostics;
 using Blocks.Distributed;
 using Localization.DomainService.Services;
+using Microsoft.Extensions.Logging;
 
 namespace Api.Composition.Localization;
+
+/// <summary>Timings of <see cref="DistributedAssistantConcurrencyGate"/>; the defaults are the production values.</summary>
+public sealed record AssistantGateOptions
+{
+    /// <summary>How long one attempt waits for a shared permit.</summary>
+    public TimeSpan AttemptTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Consecutive fast failures (a null or an exception long before <see cref="AttemptTimeout"/>) that mean "Redis is unavailable".</summary>
+    public int FailuresBeforeLocal { get; init; } = 3;
+
+    /// <summary>First pause after a fast failure; doubled for each further one, up to <see cref="MaxBackoff"/>.</summary>
+    public TimeSpan Backoff { get; init; } = TimeSpan.FromMilliseconds(50);
+
+    public TimeSpan MaxBackoff { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>While on the local cap, Redis is tried again this often.</summary>
+    public TimeSpan ProbeInterval { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long a probe waits for a shared permit. A null after at least half of it means Redis answered (the cap is full).</summary>
+    public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(2);
+}
 
 /// <summary>
 /// <see cref="IAssistantConcurrencyGate"/> over <see cref="IDistributedSemaphore"/>: the cap on Azure OpenAI calls
@@ -13,33 +36,154 @@ namespace Api.Composition.Localization;
 /// </para>
 /// <para>
 /// <see cref="IDistributedSemaphore.TryEnterAsync"/> answers <see langword="null"/> when no permit became free in time or
-/// Redis is unavailable. The gate keeps waiting, as the in-process semaphore does, until a permit is free or the caller
-/// cancels; a short pause between attempts keeps an unreachable Redis from becoming a hot loop.
+/// when Redis is unavailable; the latter comes back at once. The gate waits like the in-process semaphore while the cap is
+/// merely full. After <see cref="AssistantGateOptions.FailuresBeforeLocal"/> fast failures in a row it takes Redis as
+/// unavailable and switches to a per-instance <see cref="SemaphoreSlim"/> of <see cref="Capacity"/>: during the outage
+/// the cap is 8 per instance, never a hang. One warning is logged on the switch. It probes Redis about every
+/// <see cref="AssistantGateOptions.ProbeInterval"/> and returns to the shared gate when Redis answers.
 /// </para>
 /// </summary>
-public sealed class DistributedAssistantConcurrencyGate(IDistributedSemaphore semaphore) : IAssistantConcurrencyGate
+public sealed class DistributedAssistantConcurrencyGate : IAssistantConcurrencyGate, IDisposable
 {
     public const string Name = "localization:azure-openai";
     public const int Capacity = 8;
 
-    private static readonly TimeSpan _attemptTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan _retryPause = TimeSpan.FromMilliseconds(250);
+    private readonly IDistributedSemaphore _semaphore;
+    private readonly ILogger? _logger;
+    private readonly AssistantGateOptions _options;
+    private readonly SemaphoreSlim _local = new(Capacity, Capacity);
+    private readonly object _stateLock = new();
+    private bool _degraded;
+    private long _nextProbeTicks;
+
+    public DistributedAssistantConcurrencyGate(
+        IDistributedSemaphore semaphore, ILogger<DistributedAssistantConcurrencyGate>? logger = null, AssistantGateOptions? options = null)
+    {
+        _semaphore = semaphore;
+        _logger = logger;
+        _options = options ?? new AssistantGateOptions();
+    }
+
+    /// <summary>True while Redis is taken as unavailable and the per-instance cap is in use.</summary>
+    public bool IsDegraded
+    {
+        get { lock (_stateLock) { return _degraded; } }
+    }
 
     public async ValueTask<IDisposable> EnterAsync(CancellationToken cancellationToken = default)
     {
+        var failures = 0;
         while (true)
         {
-            var permit = await semaphore.TryEnterAsync(Name, Capacity, _attemptTimeout, cancellationToken).ConfigureAwait(false);
-            if (permit is not null)
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var probing = false;
+            lock (_stateLock)
             {
-                return new Slot(permit);
+                if (_degraded)
+                {
+                    if (Stopwatch.GetTimestamp() < _nextProbeTicks)
+                    {
+                        goto Local;
+                    }
+
+                    probing = true;
+                    _nextProbeTicks = Stopwatch.GetTimestamp() + ToTicks(_options.ProbeInterval);
+                }
             }
 
-            await Task.Delay(_retryPause, cancellationToken).ConfigureAwait(false);
+            var timeout = probing ? _options.ProbeTimeout : _options.AttemptTimeout;
+            var started = Stopwatch.GetTimestamp();
+            IAsyncDisposable? permit = null;
+            var failed = false;
+            try
+            {
+                permit = await _semaphore.TryEnterAsync(Name, Capacity, timeout, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                failed = true;
+            }
+
+            if (permit is not null)
+            {
+                MarkAvailable();
+                return new SharedSlot(permit);
+            }
+
+            var fast = failed || Stopwatch.GetElapsedTime(started) < timeout / 2;
+            if (!fast)
+            {
+                // Redis answered: the shared cap is simply full. Keep waiting for it.
+                MarkAvailable();
+                failures = 0;
+                continue;
+            }
+
+            if (probing)
+            {
+                goto Local; // still down; the next probe is scheduled
+            }
+
+            failures++;
+            if (failures >= _options.FailuresBeforeLocal)
+            {
+                MarkDegraded();
+                goto Local;
+            }
+
+            var pause = TimeSpan.FromTicks(Math.Min(_options.MaxBackoff.Ticks, _options.Backoff.Ticks << (failures - 1)));
+            await Task.Delay(pause, cancellationToken).ConfigureAwait(false);
+            continue;
+
+        Local:
+            await _local.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return new LocalSlot(_local);
         }
     }
 
-    private sealed class Slot(IAsyncDisposable permit) : IDisposable
+    public void Dispose() => _local.Dispose();
+
+    private static long ToTicks(TimeSpan span) => (long)(span.TotalSeconds * Stopwatch.Frequency);
+
+    private void MarkDegraded()
+    {
+        lock (_stateLock)
+        {
+            if (_degraded)
+            {
+                return;
+            }
+
+            _degraded = true;
+            _nextProbeTicks = Stopwatch.GetTimestamp() + ToTicks(_options.ProbeInterval);
+        }
+
+        _logger?.LogWarning(
+            "Redis is unavailable for the Azure OpenAI cap '{Name}'; using a per-instance cap of {Capacity} until it answers again.",
+            Name, Capacity);
+    }
+
+    private void MarkAvailable()
+    {
+        lock (_stateLock)
+        {
+            if (!_degraded)
+            {
+                return;
+            }
+
+            _degraded = false;
+        }
+
+        _logger?.LogInformation("Redis answers again; the Azure OpenAI cap '{Name}' is shared again.", Name);
+    }
+
+    private sealed class SharedSlot(IAsyncDisposable permit) : IDisposable
     {
         private IAsyncDisposable? _permit = permit;
 
@@ -52,5 +196,12 @@ public sealed class DistributedAssistantConcurrencyGate(IDistributedSemaphore se
                 _ = permit.DisposeAsync().AsTask().ContinueWith(static _ => { }, TaskScheduler.Default);
             }
         }
+    }
+
+    private sealed class LocalSlot(SemaphoreSlim semaphore) : IDisposable
+    {
+        private SemaphoreSlim? _semaphore = semaphore;
+
+        public void Dispose() => Interlocked.Exchange(ref _semaphore, null)?.Release();
     }
 }

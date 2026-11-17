@@ -30,8 +30,11 @@ public static class ApiMessaging
             if (part.RabbitMqConfiguration is { } rabbit)
             {
                 merged.RabbitMqConfiguration ??= new RabbitMqConfiguration();
+                // By queue name, first part wins: os is first, so its consuming BindToQueue of blocks_migration_topic is kept
+                // over localization's DeclareExchangeOnly of the same queue.
                 merged.RabbitMqConfiguration.ConsumerSubscriptions =
-                    [.. merged.RabbitMqConfiguration.ConsumerSubscriptions ?? [], .. rabbit.ConsumerSubscriptions ?? []];
+                    [.. (merged.RabbitMqConfiguration.ConsumerSubscriptions ?? []).Concat(rabbit.ConsumerSubscriptions ?? [])
+                        .GroupBy(s => s.QueueName, StringComparer.Ordinal).Select(g => g.First())];
             }
 
             if (part.AzureServiceBusConfiguration is { } azure)
