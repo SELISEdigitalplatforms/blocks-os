@@ -36,7 +36,7 @@ public sealed class NormaliseRules
     public Effective For(string? method, IEnumerable<string> paths)
     {
         var keys = new HashSet<string>(_default.IgnoreKeys ?? [], StringComparer.OrdinalIgnoreCase);
-        var patterns = new List<(string Name, Regex Regex)>(Compile(_default.ValuePatterns));
+        var patterns = new List<ValuePatternRule>(Compile(_default.ValuePatterns));
         var pathList = paths.ToList();
         var ignoreBody = false;
         foreach (var endpoint in _endpoints)
@@ -61,10 +61,16 @@ public sealed class NormaliseRules
         return new Effective(keys, patterns, ignoreBody);
     }
 
-    private static IEnumerable<(string Name, Regex Regex)> Compile(IEnumerable<ValuePattern>? patterns) =>
-        (patterns ?? []).Select(p => (p.Name ?? "value", new Regex(p.Regex ?? "(?!)", RegexOptions.CultureInvariant)));
+    private static IEnumerable<ValuePatternRule> Compile(IEnumerable<ValuePattern>? patterns) =>
+        (patterns ?? []).Select(p => new ValuePatternRule(
+            p.Name ?? "value",
+            new Regex(p.Regex ?? "(?!)", RegexOptions.CultureInvariant),
+            p.Keys is { Count: > 0 } ? new HashSet<string>(p.Keys, StringComparer.OrdinalIgnoreCase) : null));
 
-    public sealed record Effective(HashSet<string> IgnoreKeys, IReadOnlyList<(string Name, Regex Regex)> ValuePatterns, bool IgnoreBody);
+    /// <summary>A pattern, with the property names it is limited to (null: any string value).</summary>
+    public sealed record ValuePatternRule(string Name, Regex Regex, HashSet<string>? Keys);
+
+    public sealed record Effective(HashSet<string> IgnoreKeys, IReadOnlyList<ValuePatternRule> ValuePatterns, bool IgnoreBody);
 
     private sealed class RulesFile
     {
@@ -95,5 +101,8 @@ public sealed class NormaliseRules
         public string? Name { get; set; }
 
         public string? Regex { get; set; }
+
+        /// <summary>Property names the pattern applies to; absent means every string value.</summary>
+        public List<string>? Keys { get; set; }
     }
 }

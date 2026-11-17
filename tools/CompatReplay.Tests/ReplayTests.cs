@@ -320,7 +320,6 @@ public sealed class ReplayTests : IDisposable
     [InlineData("Authorization")]
     [InlineData("authorization")]
     [InlineData("Cookie")]
-    [InlineData("Set-Cookie")]
     [InlineData("x-blocks-key")]
     [InlineData("Secret")]
     [InlineData("Proxy-Authorization")]

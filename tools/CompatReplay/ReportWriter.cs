@@ -30,7 +30,13 @@ public static partial class ReportWriter
     {
         if (d.Kind == DifferenceKind.Header)
         {
-            return IsSensitiveHeader(d.Name)
+            // Set-Cookie arrives from the comparer already reduced to names and attributes.
+            if (d.Name is "Location" or "Link")
+            {
+                return $"header {d.Name}: {Show(d.OldValue is null ? null : RedactUrl(d.OldValue))} -> {Show(d.NewValue is null ? null : RedactUrl(d.NewValue))}";
+            }
+
+            return IsSensitiveHeader(d.Name) && !d.Name.Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase)
                 ? $"header {d.Name}: {Redacted} -> {Redacted}"
                 : $"header {d.Name}: {Show(d.OldValue)} -> {Show(d.NewValue)}";
         }
