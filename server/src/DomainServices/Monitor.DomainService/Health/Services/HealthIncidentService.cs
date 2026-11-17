@@ -1,4 +1,7 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using Blocks.Genesis;
 using Monitor.DomainService.Shared.DataAccess;
@@ -10,6 +13,9 @@ namespace Monitor.DomainService.Health.Services
     public class HealthIncidentService
     {
         private const string CreateIncidentCallSite = "HealthIncidentService.CreateIncidentAsync";
+
+        /// <summary>One create at a time per monitor in this process (every instance of the service shares it).</summary>
+        private static readonly ConcurrentDictionary<string, SemaphoreSlim> CreateGates = new(StringComparer.Ordinal);
 
         private readonly ILogger<HealthIncidentService> _logger;
         private readonly IMongoCollection<MonitorIncident> _incidentCollection;
@@ -84,6 +90,8 @@ namespace Monitor.DomainService.Health.Services
 
             _logger.LogInformation("Incident triggered for {HealthName}", config.Name);
 
+            var gate = CreateGates.GetOrAdd(config.ItemId ?? string.Empty, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync();
             try
             {
                 _logger.LogInformation("Creating incident for {HealthName}", config.Name);
@@ -110,7 +118,10 @@ namespace Monitor.DomainService.Health.Services
                 if (!await _access.InsertAllowedAsync(MonitorSchemas.MonitorIncident, CreateIncidentCallSite))
                     throw new UnauthorizedAccessException("Creating a monitor incident was denied by the data access policy.");
                 await _access.PrepareWriteAsync(MonitorSchemas.MonitorIncident, incident, isInsert: true, CreateIncidentCallSite);
-                await _incidentCollection.InsertOneAsync(incident);
+                if (!await InsertUnlessOpenAsync(incident))
+                {
+                    return; // another check (another replica, or the old service) raised it first
+                }
 
                 var update = Builders<MonitorConfiguration>.Update
                     .Set(x => x.CurrentStatus, false)
@@ -127,6 +138,36 @@ namespace Monitor.DomainService.Health.Services
                 _logger.LogError(ex, "Error creating incident for {HealthName}", config.Name);
                 return;
             }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        /// <summary>
+        /// Inserts the incident in one atomic step unless the monitor already has an open one: an upsert on
+        /// <c>{MonitorId, IsResolved: false}</c> whose <c>$setOnInsert</c> is the whole document. True when this call
+        /// inserted it. No unique index is involved, so the documents the old service writes are untouched; the leader
+        /// lease and the per-monitor gate above keep two creates of this service from racing.
+        /// </summary>
+        private async Task<bool> InsertUnlessOpenAsync(MonitorIncident incident)
+        {
+            var classMap = BsonClassMap.LookupClassMap(typeof(MonitorIncident));
+            var monitorIdElement = classMap.GetMemberMap(nameof(MonitorIncident.MonitorId)).ElementName;
+            var isResolvedElement = classMap.GetMemberMap(nameof(MonitorIncident.IsResolved)).ElementName;
+
+            var document = incident.ToBsonDocument();
+            // Equality fields of the filter are written by the upsert itself; repeating them in $setOnInsert conflicts.
+            document.Remove(monitorIdElement);
+            document.Remove(isResolvedElement);
+
+            // Plain equalities, so the upsert writes both fields into the new document.
+            var filter = Builders<MonitorIncident>.Filter.Eq(x => x.MonitorId, incident.MonitorId)
+                & Builders<MonitorIncident>.Filter.Eq(x => x.IsResolved, false);
+            var update = new BsonDocumentUpdateDefinition<MonitorIncident>(new BsonDocument("$setOnInsert", document));
+            var before = await _incidentCollection.FindOneAndUpdateAsync(filter, update,
+                new FindOneAndUpdateOptions<MonitorIncident> { IsUpsert = true, ReturnDocument = ReturnDocument.Before });
+            return before is null;
         }
 
         /// <summary>

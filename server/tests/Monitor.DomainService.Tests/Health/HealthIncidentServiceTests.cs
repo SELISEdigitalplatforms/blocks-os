@@ -185,7 +185,9 @@ namespace Monitor.DomainService.Tests.Health
         public async Task CreateIncidentAsync_WhenInsertThrows_SwallowsError()
         {
             var incidentColl = MongoMocks.Collection(new List<MonitorIncident>());
-            incidentColl.Setup(c => c.InsertOneAsync(It.IsAny<MonitorIncident>(), It.IsAny<InsertOneOptions>(), It.IsAny<CancellationToken>()))
+            // The insert is an atomic upsert now (one open incident per monitor).
+            incidentColl.Setup(c => c.FindOneAndUpdateAsync(It.IsAny<FilterDefinition<MonitorIncident>>(), It.IsAny<UpdateDefinition<MonitorIncident>>(),
+                    It.IsAny<FindOneAndUpdateOptions<MonitorIncident, MonitorIncident>>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new MongoException("boom"));
 
             var act = async () => await BuildWithIncidentCollection(incidentColl).CreateIncidentAsync(Config());
@@ -341,8 +343,9 @@ namespace Monitor.DomainService.Tests.Health
 
             await sut.CreateIncidentAsync(HeartbeatWithRecipient());
 
-            incidentColl.Verify(c => c.InsertOneAsync(It.Is<MonitorIncident>(i => i.MonitorId == "m1" && !i.IsResolved),
-                It.IsAny<InsertOneOptions>(), It.IsAny<CancellationToken>()), Times.Once);
+            // The incident is inserted by the atomic upsert (one open incident per monitor).
+            incidentColl.Verify(c => c.FindOneAndUpdateAsync(It.IsAny<FilterDefinition<MonitorIncident>>(), It.IsAny<UpdateDefinition<MonitorIncident>>(),
+                It.Is<FindOneAndUpdateOptions<MonitorIncident, MonitorIncident>>(o => o.IsUpsert), It.IsAny<CancellationToken>()), Times.Once);
             configColl.Verify(c => c.UpdateOneAsync(It.IsAny<FilterDefinition<MonitorConfiguration>>(), It.IsAny<UpdateDefinition<MonitorConfiguration>>(),
                 It.IsAny<UpdateOptions>(), It.IsAny<CancellationToken>()), Times.Once);
             logger.Entries.Should().Contain(e => e.Message.StartsWith("Created new DOWN incident for Api"));
