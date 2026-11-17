@@ -43,7 +43,7 @@ public sealed class BuildCorpusScanTests : IDisposable
         var snapshot = Directory.CreateDirectory(Path.Combine(_dir, "snapshot")).FullName;
         var json = string.Join(",", entries.Select(e => $$"""{ "area": "os", "method": "{{e.Method}}", "template": "{{e.Template}}", "anonymous": false, "source": "{{e.Source}}" }"""));
         File.WriteAllText(Path.Combine(snapshot, "os.json"), "[" + json + "]");
-        var controllers = Directory.CreateDirectory(Path.Combine(_dir, "root", "import", "blocks-os", "Api", "Controllers")).FullName;
+        var controllers = Directory.CreateDirectory(Path.Combine(_dir, "root", "server", "src", "Hosts", "Api", "Controllers", "Os")).FullName;
         File.WriteAllText(Path.Combine(controllers, "ThingsController.cs"), ThingsController);
         return (snapshot, Path.Combine(_dir, "root"), Path.Combine(_dir, "corpus.json"));
     }

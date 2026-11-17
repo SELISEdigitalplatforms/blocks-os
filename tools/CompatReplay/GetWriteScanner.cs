@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace CompatReplay;
 
 /// <summary>One GET snapshot endpoint and the write-like calls found behind it.</summary>
-internal sealed record ScanResult(SnapshotEntry Entry, bool Resolved, IReadOnlyList<string> Methods, IReadOnlyList<string> Evidence, IReadOnlyList<string>? Reached = null)
+internal sealed record ScanResult(SnapshotEntry Entry, bool Resolved, IReadOnlyList<string> Methods, IReadOnlyList<string> Evidence, IReadOnlyList<string>? Reached = null, string? File = null)
 {
     /// <summary>The definitions of EnsureIndexes* and MarkLiveAsync the action reaches at any depth, as <c>Name@relative/file.cs</c>.</summary>
     public IReadOnlyList<string> DeepHits => Reached ?? [];
@@ -12,7 +12,7 @@ internal sealed record ScanResult(SnapshotEntry Entry, bool Resolved, IReadOnlyL
 
 /// <summary>
 /// Looks for GET actions that write. For every GET entry of the snapshot it finds the controller action in
-/// <c>import/&lt;repo&gt;</c> (areas not folded yet) or <c>server/src</c>, then follows the calls it makes into service and
+/// <c>server/src</c> (the merged code, which answers the replay), then follows the calls it makes into service and
 /// repository methods of the same code base, two levels deep, and records every call whose PascalCase name holds a
 /// write word (Claim, Insert, Update, Upsert, Delete, Remove, Save, Write, Create, Set, Publish, Send, Enqueue, Store,
 /// Exchange and a few more). It is a text scan, so names that collide produce false positives: that is why a flagged
@@ -149,7 +149,7 @@ internal sealed partial class GetWriteScanner
             }
         }
 
-        return new ScanResult(entry, true, methods.Select(m => m.Name).ToList(), evidence.ToList(), DeepReach(scope, file, methods));
+        return new ScanResult(entry, true, methods.Select(m => m.Name).ToList(), evidence.ToList(), DeepReach(scope, file, methods), file);
     }
 
     /// <summary>
@@ -306,8 +306,9 @@ internal sealed partial class GetWriteScanner
 
         var repo = match.Groups[1].Value;
         var fileName = match.Groups[2].Value;
-        var importScope = Path.Combine(_root, "import", repo);
-        foreach (var scope in new[] { importScope, Path.Combine(_root, "server", "src") })
+        // Every area is folded into server/src, which is the code that answers the replay: scan only that (an old copy
+        // under import/ may keep a controller whose services are gone, and the scan would stop at the controller body).
+        foreach (var scope in new[] { Path.Combine(_root, "server", "src") })
         {
             if (!Directory.Exists(scope))
             {

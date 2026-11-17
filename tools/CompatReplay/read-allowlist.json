@@ -697,6 +697,166 @@
       "area": "os",
       "template": "api/Webhooks/Gets",
       "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "data",
+      "template": "api/directory/get-directory",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: audit only: writes an append-only audit row (AuditAsync writes a file-access audit row)"
+    },
+    {
+      "area": "data",
+      "template": "api/files/DownloadFile",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, IntegrationRequestRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/files/GetFile",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/files/GetFileVersions",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: audit only: writes an append-only audit row (AuthorizeAsync writes a file-access audit row)"
+    },
+    {
+      "area": "data",
+      "template": "api/files/download-file",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, IntegrationRequestRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/files/get-file",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/files/get-file-versions",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: audit only: writes an append-only audit row (AuthorizeAsync writes a file-access audit row)"
+    },
+    {
+      "area": "data",
+      "template": "api/graph-log/analytics",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: ProxyRepository.cs, ProxyVersionRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/graph-log/history",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: ProxyRepository.cs, ProxyVersionRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: in-process data source client cache (EnqueueRetire, TryUpdate), no store write"
+    },
+    {
+      "area": "data",
+      "template": "api/mock-data",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: SecretRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: false positive: MockDataService.GetMockData fills a local dictionary (collectionToSchemaNameMap.Add); no store write"
+    },
+    {
+      "area": "data",
+      "template": "api/objects/get-access-policies",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: index only: EnsurePolicyIndexesAsync creates missing non-unique indexes; no data written"
+    },
+    {
+      "area": "data",
+      "template": "api/objects/get-objects",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/objects/get-shared-objects",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/objects/get-trash",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/objects/search-objects",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/schemas/aggregation",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog (LiveSchemaCatalog.GetLiveSchemaIdsAsync reads the version and snapshot stores); no store write"
+    },
+    {
+      "area": "localization",
+      "template": "api/Glossary/GetSuggestedGlossaries",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: ProxyRepository.cs, ProxyVersionRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "localization",
+      "template": "api/Glossary/Gets",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: Gets -> GetGlossariesAsync -> GetAllAsync -> EnsureIndexesAsync)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Language/GetLanguagesForCurrentTenant",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: GetLanguagesForCurrentTenant -> GetLanguagesAsync -> GetDatabase -> EnsureStarted; GetLanguagesForCurrentTenant -> GetLanguagesAsync -> GetDatabase -> EnsureUniqueNameIndexStarted)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Language/Gets",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: Gets -> GetLanguagesAsync -> GetDatabase -> EnsureStarted; Gets -> GetLanguagesAsync -> GetDatabase -> EnsureUniqueNameIndexStarted)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Module/GetModulesForCurrentTenant",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: GetModulesForCurrentTenant -> GetModulesAsync -> GetAllAsync -> EnsureIndexesAsync)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Module/Gets",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: Gets -> GetModulesAsync -> GetAllAsync -> EnsureIndexesAsync)"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/GetAlertRecipientSuggestions",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: GetAlertRecipientSuggestions -> GetSuggestionsAsync -> GetAsync -> CreateFromPem; GetAlertRecipientSuggestions -> GetSuggestionsAsync -> GetAsync -> EnqueueRetire; GetAlertRecipientSuggestions -> GetSuggestionsAsync -> GetAsync -> EnsureStateAsync)"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/GetAlertRecipients",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: GetAlertRecipients -> GetAsync -> Assemble -> SetFieldsPolicies; GetAlertRecipients -> GetAsync -> Assemble -> TryAdd; GetAlertRecipients -> GetAsync -> CacheAsync -> AddStringValueAsync)"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/GetIncidentList",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/GetMonitorDetails",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/GetMonitorDownTime",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: ProxyRepository.cs, ProxyVersionRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/GetMonitorResponseTime",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: ProxyRepository.cs, ProxyVersionRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetCloudUilmFile",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches UilmStoredFileRepository.MarkLiveAsync (UpdateManyAsync) and a unique index by name: IntegrationRequestRepository.cs, FunctionVersionRepository.cs, ProxyRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before: WriteAsync writes the HTTP response body"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetUilmFile",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: IntegrationRequestRepository.cs, FunctionVersionRepository.cs, ProxyRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before: WriteAsync writes the HTTP response body"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetUilmManifest",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: IntegrationRequestRepository.cs, FunctionVersionRepository.cs, ProxyRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before: WriteAsync writes the HTTP response body"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/ExportUptimeReport",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before: UptimeReportExcelRenderer renders a workbook into a MemoryStream; no store write"
     }
   ],
   "getReviewedSafe": [
@@ -709,26 +869,6 @@
       "area": "localization",
       "template": "api/Key/Get",
       "reason": "in-process cache (TryUpdate, TryRemove, CompareExchange sweep), no store write"
-    },
-    {
-      "area": "localization",
-      "template": "api/Key/GetCloudUilmFile",
-      "reason": "WriteAsync writes the HTTP response body"
-    },
-    {
-      "area": "localization",
-      "template": "api/Key/GetUilmFile",
-      "reason": "WriteAsync writes the HTTP response body"
-    },
-    {
-      "area": "localization",
-      "template": "api/Key/GetUilmManifest",
-      "reason": "WriteAsync writes the HTTP response body"
-    },
-    {
-      "area": "monitor",
-      "template": "api/Monitor/ExportUptimeReport",
-      "reason": "UptimeReportExcelRenderer renders a workbook into a MemoryStream; no store write"
     },
     {
       "area": "os",
@@ -779,6 +919,21 @@
       "area": "data",
       "template": "api/gateway",
       "reason": "GraphQL over GET executes queries only; mutations over GET are refused by the server"
+    },
+    {
+      "area": "data",
+      "template": "api/schemas",
+      "reason": "SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog (LiveSchemaCatalog.GetLiveSchemaIdsAsync reads the version and snapshot stores); no store write"
+    },
+    {
+      "area": "data",
+      "template": "api/schemas/get-by-id",
+      "reason": "SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog (LiveSchemaCatalog.GetLiveSchemaIdsAsync reads the version and snapshot stores); no store write"
+    },
+    {
+      "area": "data",
+      "template": "api/schemas/reference-targets",
+      "reason": "false positive: ReadRecord reads a record"
     }
   ]
 }

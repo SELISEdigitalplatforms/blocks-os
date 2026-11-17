@@ -47,6 +47,44 @@ Open items found in review that are not blocking the merge.
   - os `GET api/Storage/Get`
   - os `GET api/Storage/Gets`
   - os `GET api/Webhooks/Gets`
+- **Owner: _(to assign)_. Review the 32 more conservative CompatReplay GET denials of Task 26 before the stg run.** Since Task 26
+  the write scan reads every area in `server/src` (it read data, localization and monitor in their old `import/` copies; for
+  data that stopped at the controller body). Its name-based hits put these on `deniedGets` with the reason "conservative: name
+  collision in scan; flagged when the scan moved to server/src (Task 26) ..." (most reach a unique index only by name; reviewed
+  reasons from before are kept in the text). They include client-hot reads: the UILM file GETs (`Key/GetUilmFile`,
+  `Key/GetCloudUilmFile`, `Key/GetUilmManifest`), `Language/Gets`, `Module/Gets`, data's file and object GETs. Same review as above.
+  - data `GET api/directory/get-directory`
+  - data `GET api/files/DownloadFile`
+  - data `GET api/files/GetFile`
+  - data `GET api/files/GetFileVersions`
+  - data `GET api/files/download-file`
+  - data `GET api/files/get-file`
+  - data `GET api/files/get-file-versions`
+  - data `GET api/graph-log/analytics`
+  - data `GET api/graph-log/history`
+  - data `GET api/mock-data`
+  - data `GET api/objects/get-access-policies`
+  - data `GET api/objects/get-objects`
+  - data `GET api/objects/get-shared-objects`
+  - data `GET api/objects/get-trash`
+  - data `GET api/objects/search-objects`
+  - data `GET api/schemas/aggregation`
+  - localization `GET api/Glossary/GetSuggestedGlossaries`
+  - localization `GET api/Glossary/Gets`
+  - localization `GET api/Language/GetLanguagesForCurrentTenant`
+  - localization `GET api/Language/Gets`
+  - localization `GET api/Module/GetModulesForCurrentTenant`
+  - localization `GET api/Module/Gets`
+  - monitor `GET api/Monitor/GetAlertRecipientSuggestions`
+  - monitor `GET api/Monitor/GetAlertRecipients`
+  - monitor `GET api/Monitor/GetIncidentList`
+  - monitor `GET api/Monitor/GetMonitorDetails`
+  - monitor `GET api/Monitor/GetMonitorDownTime`
+  - monitor `GET api/Monitor/GetMonitorResponseTime`
+  - localization `GET api/Key/GetCloudUilmFile`
+  - localization `GET api/Key/GetUilmFile`
+  - localization `GET api/Key/GetUilmManifest`
+  - monitor `GET api/Monitor/ExportUptimeReport`
 - **The 7 `MailController` cases of `MailTemplateTextSendPathTests`: none remain.** Task 26 moved them to
   `Api.Tests/Logic/Controllers/MailTemplateTextSendPathTests` (see docs/test-exclusions.md); nothing to do.
 

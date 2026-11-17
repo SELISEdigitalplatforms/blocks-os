@@ -42,7 +42,7 @@ internal static class GetScanGate
             }
 
             var mustDeny = r.DeepHits.Where(h => h.EndsWith(GetWriteScanner.UniqueMarker, StringComparison.Ordinal)
-                || h.StartsWith("MarkLiveAsync@import/blocks-localization", StringComparison.Ordinal)).ToList();
+                || (h.StartsWith("MarkLiveAsync@", StringComparison.Ordinal) && h.Contains("UilmStoredFileRepository.cs", StringComparison.Ordinal))).ToList();
             if (mustDeny.Count > 0)
             {
                 refusals.Add($"{key}: reaches {string.Join(", ", mustDeny)}; deny it (deniedGets)");

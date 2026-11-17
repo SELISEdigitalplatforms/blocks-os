@@ -75,7 +75,7 @@ public sealed class GetWriteScannerReceiverTests
         var root = CorpusBuilderTests.RepoRoot();
         var offenders = new List<string>();
         var seen = 0;
-        foreach (var scope in new[] { Path.Combine(root, "import"), Path.Combine(root, "server", "src") })
+        foreach (var scope in new[] { Path.Combine(root, "server", "src") })
         {
             foreach (var file in Directory.EnumerateFiles(scope, "*.cs", SearchOption.AllDirectories)
                          .Where(f => !f.Contains("/bin/") && !f.Contains("/obj/") && !f.Contains("/tests/", StringComparison.OrdinalIgnoreCase)))

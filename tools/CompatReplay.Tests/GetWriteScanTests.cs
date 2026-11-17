@@ -41,6 +41,45 @@ public sealed class GetWriteScanTests
         Scan.Value.Count(r => !r.Resolved).Should().BeLessThan(Scan.Value.Count / 10);
     }
 
+    /// <summary>
+    /// The replay is answered by the merged code, so every area's GETs are scanned in <c>server/src</c> (the Api's
+    /// <c>Controllers/&lt;Area&gt;</c> and the domain services behind them), never in an old copy under <c>import/</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("os")]
+    [InlineData("data")]
+    [InlineData("logic")]
+    [InlineData("localization")]
+    [InlineData("monitor")]
+    public void Every_area_is_scanned_in_server_src(string area)
+    {
+        var resolved = Scan.Value.Where(r => r.Entry.Area == area && r.Resolved).ToList();
+        resolved.Should().NotBeEmpty();
+        resolved.Where(r => !(r.File ?? string.Empty).Replace('\\', '/').Contains("/server/src/", StringComparison.Ordinal))
+            .Select(r => $"{r.Entry.Template}: {r.File}")
+            .Should().BeEmpty("{0}'s GETs are scanned in the merged code", area);
+    }
+
+    /// <summary>
+    /// The gate per area, on the merged code: every GET the scan flags (a write-like call, or a reached EnsureIndexes*
+    /// or MarkLiveAsync) is denied or reviewed safe. Nothing flagged is left on no list.
+    /// </summary>
+    [Theory]
+    [InlineData("os")]
+    [InlineData("data")]
+    [InlineData("logic")]
+    [InlineData("localization")]
+    [InlineData("monitor")]
+    public void Every_flagged_get_of_the_area_is_on_a_list(string area)
+    {
+        var offenders = Scan.Value.Where(r => r.Entry.Area == area && (r.Evidence.Count > 0 || r.DeepHits.Count > 0))
+            .Where(r => !CorpusBuilder.Mutates("GET", r.Entry.Area, r.Entry.Template, Allow) && !Allow.IsSafeGet(r.Entry.Area, r.Entry.Template))
+            .Select(r => $"{r.Entry.Template}: {string.Join(" | ", r.Evidence.Concat(r.DeepHits).Take(4))}")
+            .ToList();
+
+        offenders.Should().BeEmpty("deny it (deniedGets) or review it (getReviewedSafe):\n" + string.Join("\n", offenders));
+    }
+
     [Fact]
     public void The_scan_finds_actions_routed_with_an_absolute_route_or_a_root_get()
     {
@@ -180,18 +219,21 @@ public sealed class GetWriteScanTests
     [Fact]
     public void The_uilm_MarkLiveAsync_writes_a_store_so_a_get_reaching_it_is_denied_and_the_data_MarkLiveAsync_is_reviewed_safe()
     {
-        var uilm = File.ReadAllText(Path.Combine(CorpusBuilderTests.RepoRoot(), "import", "blocks-localization", "server", "Eurolm.DomainService", "Repositories", "UilmStorage", "UilmStoredFileRepository.cs"));
+        var uilm = File.ReadAllText(Path.Combine(CorpusBuilderTests.RepoRoot(), "server", "src", "DomainServices", "Localization.DomainService", "Repositories", "UilmStorage", "UilmStoredFileRepository.cs"));
         uilm[uilm.IndexOf("public async Task MarkLiveAsync", StringComparison.Ordinal)..].Split("public async Task RetireAsync")[0].Should().Contain("UpdateManyAsync");
 
-        foreach (var r in Scan.Value.Where(r => r.DeepHits.Any(h => h.StartsWith("MarkLiveAsync@import/blocks-localization", StringComparison.Ordinal))))
+        foreach (var r in Scan.Value.Where(r => r.DeepHits.Any(h => h.StartsWith("MarkLiveAsync@", StringComparison.Ordinal) && h.Contains("UilmStoredFileRepository.cs", StringComparison.Ordinal))))
         {
             CorpusBuilder.Mutates("GET", r.Entry.Area, r.Entry.Template, Allow).Should().BeTrue($"{r.Entry.Template} reaches UilmStoredFileRepository.MarkLiveAsync");
         }
 
-        foreach (var r in Scan.Value.Where(r => r.DeepHits.Any(h => h.StartsWith("MarkLiveAsync@import/blocks-data", StringComparison.Ordinal))))
+        foreach (var r in Scan.Value.Where(r => r.DeepHits.Any(h => h.StartsWith("MarkLiveAsync@", StringComparison.Ordinal) && h.Contains("DataGateway.DomainService", StringComparison.Ordinal))))
         {
-            Allow.SafeGets.Single(s => s.Area == r.Entry.Area && s.Template == r.Entry.Template).Reason
-                .Should().Contain("SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog");
+            // Reviewed safe for its MarkLiveAsync, or denied for something else it reaches (a unique index by name) with
+            // that review kept in the reason.
+            var safe = Allow.SafeGets.SingleOrDefault(s => s.Area == r.Entry.Area && s.Template == r.Entry.Template)?.Reason;
+            var denied = Allow.DeniedGets.SingleOrDefault(s => s.Area == r.Entry.Area && s.Template == r.Entry.Template)?.Reason;
+            (safe ?? denied).Should().Contain("SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog", r.Entry.Template);
         }
     }
 
