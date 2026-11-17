@@ -1,17 +1,17 @@
-﻿using Cloud.LmtService.Services.BlocksServices;
-using Cloud.LmtService.Services.BlocksServices;
+﻿using Blocks.Lmt.Services.BlocksServices;
+using Blocks.Lmt.Services.BlocksServices;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using BlocksOs.Api.Controllers;
+using Api.Controllers.Os;
 using Blocks.Genesis;
 using Cloud.DomainService.Requests;
 using Cloud.DomainService.Responses;
 using Cloud.DomainService.Services;
-using Cloud.LmtService.Models.Logs;
-using Cloud.LmtService.Models.Trace;
-using Cloud.LmtService.Services.Logs;
-using Cloud.LmtService.Services.Trace;
-using DomainService.Shared;
+using Blocks.Lmt.Models.Logs;
+using Blocks.Lmt.Models.Trace;
+using Blocks.Lmt.Services.Logs;
+using Blocks.Lmt.Services.Trace;
+using Identifier.DomainService.Shared;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
@@ -19,7 +19,7 @@ using System.Linq;
 using System.Reflection;
 using Microsoft.AspNetCore.Authorization;
 
-namespace XUnitTest.Controllers
+namespace Api.Tests.Os.Controllers
 {
     // SecretsControllerTests moved to Controllers/SecretsControllerTests.cs when the controller
     // was rewritten onto ISecretService.
@@ -327,7 +327,7 @@ namespace XUnitTest.Controllers
         public void ArchiveTestControllerIsRemoved()
         {
             // It had three anonymous actions that queued backup / cleanup / hydration jobs.
-            typeof(MailController).Assembly.GetType("BlocksOs.Api.Controllers.ArchiveController")
+            typeof(MailController).Assembly.GetType("Api.Controllers.Os.ArchiveController")
                 .Should().BeNull();
         }
 

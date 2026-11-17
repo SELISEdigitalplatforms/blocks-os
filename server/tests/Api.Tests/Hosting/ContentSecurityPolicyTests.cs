@@ -1,8 +1,8 @@
-using BlocksOs.Api.Security;
+using Blocks.Hosting.Web;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 
-namespace XUnitTest.Api;
+namespace Api.Tests.Hosting;
 
 /// <summary>
 /// The SPA's CSP. Two things went wrong with the first version of this policy and both are

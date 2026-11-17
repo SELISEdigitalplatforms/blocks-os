@@ -2,7 +2,7 @@ using System.Text.Json;
 using Blocks.Genesis;
 using Blocks.Genesis.DataAccess.Rules;
 using Blocks.Genesis.Entities.Data;
-using BlocksOs.Api.Controllers;
+using Api.Controllers.Os;
 using Configuration.DomainService.DataGateway.RequestModel;
 using Configuration.DomainService.DataGateway.Services;
 using FluentAssertions;
@@ -12,7 +12,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Xunit;
 
-namespace XUnitTest.Integration;
+namespace Api.Tests.Os.Integration;
 
 /// <summary>
 /// The Data Access page's Validation and Default value buttons: only behind PlatformDataAccess:RulesEnabled,

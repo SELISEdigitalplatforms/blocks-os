@@ -1,8 +1,8 @@
-using BlocksOs.Api.Security;
+using Blocks.Hosting.Web;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 
-namespace XUnitTest.Api;
+namespace Api.Tests.Hosting;
 
 public class StyleNonceTests
 {

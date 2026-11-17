@@ -7,7 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Blocks.Genesis;
 using Blocks.Secrets;
-using BlocksOs.Api.Controllers;
+using Api.Controllers.Os;
 using Configuration.DomainService.Shared.Secrets;
 
 
@@ -19,7 +19,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
 using Moq;
 
-namespace XUnitTest.Controllers
+namespace Api.Tests.Os.Controllers
 {
     public class SecretsControllerTests
     {

@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Blocks.Genesis;
-using BlocksOs.Api.Controllers;
+using Api.Controllers.Os;
 using Configuration.DomainService.Mail.Mailbox;
 using Configuration.DomainService.Mail.Mailbox.Services;
 using Configuration.DomainService.Mail.RequestModel;
@@ -26,7 +26,7 @@ using Moq;
 using Blocks.Genesis.Entities.Data;
 using Blocks.Genesis.Entities.Os;
 
-namespace XUnitTest.Controllers
+namespace Api.Tests.Os.Controllers
 {
     public class MailControllerTests
     {

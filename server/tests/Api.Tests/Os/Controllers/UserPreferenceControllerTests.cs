@@ -2,14 +2,14 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Blocks.Genesis;
-using BlocksOs.Api.Controllers;
-using DomainService.Preference;
-using DomainService.Preference.Services;
+using Api.Controllers.Os;
+using Identifier.DomainService.Preference;
+using Identifier.DomainService.Preference.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 
-namespace XUnitTest.Controllers
+namespace Api.Tests.Os.Controllers
 {
     public class UserPreferenceControllerTests
     {

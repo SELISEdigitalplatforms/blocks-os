@@ -1,10 +1,10 @@
-using BlocksOs.Api.Controllers;
-using DomainService.Certificate;
+using Api.Controllers.Os;
+using Identifier.DomainService.Certificate;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Moq;
 
-namespace XUnitTest.Controllers
+namespace Api.Tests.Os.Controllers
 {
     /// <summary>
     /// Unit tests for <see cref="CertificateController"/>. The controller is a thin pass-through

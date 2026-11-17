@@ -1,8 +1,8 @@
-using BlocksOs.Api.Middleware;
+using Blocks.Hosting.Web;
 using FluentAssertions;
 using Xunit;
 
-namespace XUnitTest.Middleware;
+namespace Api.Tests.Hosting;
 
 public class SpaFallbackGuardTests
 {

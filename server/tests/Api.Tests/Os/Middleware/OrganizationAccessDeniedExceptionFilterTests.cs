@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Blocks.Genesis;
-using BlocksOs.Api.Middleware;
+using Api.Composition.Os;
 using Configuration.DomainService.Organizations;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
 
-namespace XUnitTest.Middleware
+namespace Api.Tests.Os.Middleware
 {
     public class OrganizationAccessDeniedExceptionFilterTests
     {

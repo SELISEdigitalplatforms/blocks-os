@@ -1,9 +1,9 @@
 using System.Reflection;
-using BlocksOs.Api.Controllers;
+using Api.Controllers.Os;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 
-namespace XUnitTest.Controllers
+namespace Api.Tests.Os.Controllers
 {
     public class VersionControllerTests
     {

@@ -1,14 +1,14 @@
 using System.Linq;
 using System.Reflection;
 using Blocks.Genesis;
-using BlocksOs.Api.Controllers;
+using Api.Controllers.Os;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using System.Net;
 using Xunit;
 
-namespace XUnitTest.Controllers
+namespace Api.Tests.Os.Controllers
 {
     public class IntegrationControllerTests
     {

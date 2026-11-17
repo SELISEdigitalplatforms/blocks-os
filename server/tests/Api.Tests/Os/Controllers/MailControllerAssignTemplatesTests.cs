@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using BlocksOs.Api.Controllers;
+using Api.Controllers.Os;
 using Configuration.DomainService.Mail.Services;
 using Configuration.DomainService.Mail.Template;
 using Configuration.DomainService.Mail.Template.Services;
@@ -8,7 +8,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 
-namespace XUnitTest.Controllers
+namespace Api.Tests.Os.Controllers
 {
     /// <summary>blocks-os#734: AssignTemplates answers 200 with the count, and a field error with 400 (Q1 of #733).</summary>
     public class MailControllerAssignTemplatesTests

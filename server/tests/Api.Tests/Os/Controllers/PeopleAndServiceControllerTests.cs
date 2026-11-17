@@ -1,16 +1,16 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using BlocksOs.Api.Controllers;
+using Api.Controllers.Os;
 using Blocks.Genesis;
-using DomainService.ManagedService;
-using DomainService.ManagedService.Services;
-using DomainService.People;
+using Identifier.DomainService.ManagedService;
+using Identifier.DomainService.ManagedService.Services;
+using Identifier.DomainService.People;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
-using DomainService.Access.Services;
+using Identifier.DomainService.Access.Services;
 using Moq;
 
-namespace XUnitTest.Controllers
+namespace Api.Tests.Os.Controllers
 {
     public class PeopleControllerTests
     {

@@ -7,13 +7,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using Blocks.Genesis;
 using Blocks.Secrets;
-using BlocksOs.Api.Controllers;
+using Api.Controllers.Os;
 using Configuration.DomainService.DataGateway.Entities;
 using Configuration.DomainService.DataGateway.RequestModel;
 using Configuration.DomainService.DataGateway.ResponseModel;
 using Configuration.DomainService.DataGateway.Services;
 using Configuration.DomainService.DataGateway.Validators;
-using DomainService.Projects;
+using Identifier.DomainService.Projects;
 using FluentAssertions;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
@@ -23,10 +23,10 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
 using StackExchange.Redis;
-using XUnitTest.TestHelpers;
+using Blocks.TestSupport;
 using Blocks.TestSupport;
 
-namespace XUnitTest.Services
+namespace Api.Tests.Os.Services
 {
     /// <summary>In-memory root store: one doc, a log, and switches for the failure cases.</summary>
     internal sealed class FakeRootStore : IDataGatewayRootStore

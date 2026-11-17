@@ -1,11 +1,11 @@
 using System.Reflection;
-using BlocksOs.Api.Controllers;
-using DomainService.Access;
+using Api.Controllers.Os;
+using Identifier.DomainService.Access;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
 
-namespace XUnitTest.Services
+namespace Api.Tests.Os.Services
 {
     /// <summary>
     /// Guards the shape of the <c>[ProjectPolicy]</c> declarations.

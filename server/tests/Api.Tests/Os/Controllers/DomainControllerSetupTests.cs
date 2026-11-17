@@ -5,15 +5,15 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Blocks.Genesis;
-using BlocksOs.Api.Controllers;
-using DomainService.Shared;
+using Api.Controllers.Os;
+using Identifier.DomainService.Shared;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
-namespace XUnitTest.Controllers
+namespace Api.Tests.Os.Controllers
 {
     public class DomainControllerSetupTests
     {

@@ -1,9 +1,9 @@
-using BlocksOs.Api.Middleware;
+using Api.Composition.Os;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Xunit;
 
-namespace XUnitTest.Middleware;
+namespace Api.Tests.Os.Middleware;
 
 public class HostAccessCookieBearerMiddlewareTests
 {

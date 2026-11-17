@@ -1,9 +1,9 @@
 using System.Reflection;
 using Blocks.Genesis;
-using BlocksOs.Api.Controllers;
+using Api.Controllers.Os;
 using FluentAssertions;
 
-namespace XUnitTest.Controllers
+namespace Api.Tests.Os.Controllers
 {
     /// <summary>blocks-os#735 C11: copying needs mail-template::save, the copies lookup mail-template::gets.</summary>
     public class MailControllerCopyPermissionTests

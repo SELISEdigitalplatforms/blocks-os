@@ -1,10 +1,10 @@
 using System.Reflection;
 using Blocks.Genesis;
-using BlocksOs.Api.Controllers;
+using Api.Controllers.Os;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 
-namespace XUnitTest.Controllers
+namespace Api.Tests.Os.Controllers
 {
     /// <summary>blocks-os#736 C10: deleting across organizations needs mail-template::delete, like DeleteTemplate.</summary>
     public class MailControllerDeleteAcrossPermissionTests
