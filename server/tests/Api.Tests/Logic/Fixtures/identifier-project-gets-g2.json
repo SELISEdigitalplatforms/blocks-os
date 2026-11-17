@@ -1,0 +1,76 @@
+[
+  {
+    "tenantGroupId": "g-2",
+    "projects": [
+      {
+        "name": "Name t-shared",
+        "applications": [
+          {
+            "domain": "app.example.com",
+            "cookieDomain": ".example.com",
+            "isDomainVerified": true,
+            "domainType": 3
+          },
+          {
+            "domain": "iam.platform.example",
+            "cookieDomain": ".platform.example",
+            "isDomainVerified": true,
+            "domainType": 1
+          }
+        ],
+        "isProduction": false,
+        "tenantId": "t-shared",
+        "tenantGroupId": "g-2",
+        "isDomainVerified": true,
+        "cookieDomain": ".example.com",
+        "isCookieEnable": true,
+        "environment": "dev",
+        "isDisabled": false,
+        "customDomain": "",
+        "itemId": "p-t-shared",
+        "createdDate": "2026-01-01T00:00:00Z",
+        "lastUpdatedDate": "0001-01-01T00:00:00",
+        "createdBy": "u-9",
+        "language": null,
+        "lastUpdatedBy": "2026-05",
+        "organizationId": "default",
+        "tags": []
+      }
+    ],
+    "isShared": true,
+    "accessPolicies": [
+      "read",
+      "write"
+    ],
+    "nonSharedProject": [
+      {
+        "name": "Name t-shared-b",
+        "applications": [
+          {
+            "domain": "app.example.com",
+            "cookieDomain": ".example.com",
+            "isDomainVerified": true,
+            "domainType": 3
+          }
+        ],
+        "isProduction": true,
+        "tenantId": "t-shared-b",
+        "tenantGroupId": "g-2",
+        "isDomainVerified": true,
+        "cookieDomain": ".example.com",
+        "isCookieEnable": true,
+        "environment": "prod",
+        "isDisabled": false,
+        "customDomain": "",
+        "itemId": "p-t-shared-b",
+        "createdDate": "2026-01-01T00:00:00Z",
+        "lastUpdatedDate": "0001-01-01T00:00:00",
+        "createdBy": "u-9",
+        "language": null,
+        "lastUpdatedBy": "2026-04",
+        "organizationId": "default",
+        "tags": []
+      }
+    ]
+  }
+]

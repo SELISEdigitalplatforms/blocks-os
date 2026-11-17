@@ -5,7 +5,6 @@ using Blocks.Genesis.Notifications;
 using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Web;
-using Blocks.Secrets.Catalog;
 using Blocks.EurolmDriver;
 using DomainService.Utilities;
 using Functions.DomainService.Services;
@@ -19,7 +18,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using ObservabilityDriver;
 using Proxy.DomainService;
 using Scheduler.DomainService.Utils;
-using Storage.DomainService.Certificates;
 using Workflow.DomainService;
 using Workflow.DomainService.Logging;
 
@@ -92,9 +90,9 @@ public static class LogicArea
         // The storage driver's facade over the storage services the data area registered (AddStorageDomainServices).
         services.TryAddSingleton<StorageDriver.IStorageDriverService, StorageDriver.StorageDriverService>();
         services.AddNotifierSendPolicy();
-        services.AddSecretCatalog();
+        // Content access, certificate storage, the secret catalog and logic's Project/People/Service readers.
+        services.AddLogicSharedServices();
         services.TryAddScoped<ILogicSecretCatalog, LogicSecretCatalog>();
-        services.TryAddSingleton<ICertificateStorageService, CertificateStorageService>();
         services.TryAddSingleton<ILogicCertificateUpload, LogicCertificateUpload>();
         services.AddSesReceiver();
 

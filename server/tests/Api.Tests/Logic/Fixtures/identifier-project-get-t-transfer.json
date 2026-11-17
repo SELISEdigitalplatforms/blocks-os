@@ -1,0 +1,38 @@
+{
+  "data": {
+    "tenantSlug": "dENC3",
+    "name": "Name t-transfer",
+    "applications": [
+      {
+        "domain": "app.example.com",
+        "cookieDomain": ".example.com",
+        "isDomainVerified": true,
+        "domainType": 3
+      },
+      {
+        "domain": "iam.platform.example",
+        "cookieDomain": ".platform.example",
+        "isDomainVerified": true,
+        "domainType": 1
+      }
+    ],
+    "isProduction": false,
+    "tenantId": "t-transfer",
+    "tenantGroupId": "g-3",
+    "isDomainVerified": true,
+    "cookieDomain": null,
+    "isCookieEnable": false,
+    "environment": "dev",
+    "isDisabled": false,
+    "customDomain": null,
+    "itemId": "p-t-transfer",
+    "createdDate": "2026-01-01T00:00:00Z",
+    "lastUpdatedDate": "0001-01-01T00:00:00",
+    "createdBy": "u-old",
+    "language": null,
+    "lastUpdatedBy": "2026-06",
+    "organizationId": "default",
+    "tags": []
+  },
+  "errors": null
+}

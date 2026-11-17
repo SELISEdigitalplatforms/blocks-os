@@ -1,0 +1,51 @@
+{
+  "isOwner": true,
+  "peoples": [
+    {
+      "peopleDetails": {
+        "salutation": "Mx",
+        "firstName": "Al",
+        "lastName": "Ng",
+        "email": "al@x.com",
+        "profileImageUrl": "https://img/u-2",
+        "userId": "u-2",
+        "allowResendActivation": false
+      },
+      "sharedEnviroments": [
+        {
+          "itemId": "r6",
+          "tenantId": "t-own2",
+          "isInvitationSent": true,
+          "isInvitationConfirmed": true,
+          "isCreator": false,
+          "enviroment": "stg"
+        }
+      ]
+    },
+    {
+      "peopleDetails": {
+        "salutation": "Mx",
+        "firstName": "Fay",
+        "lastName": "Lee",
+        "email": "f.lee@x.com",
+        "profileImageUrl": "https://img/u-6",
+        "userId": "u-6",
+        "allowResendActivation": true
+      },
+      "sharedEnviroments": [
+        {
+          "itemId": "r7",
+          "tenantId": "t-own2",
+          "isInvitationSent": true,
+          "isInvitationConfirmed": true,
+          "isCreator": false,
+          "enviroment": "stg"
+        }
+      ]
+    }
+  ],
+  "totalCount": 2,
+  "peoplesTotalCount": 2,
+  "errors": null,
+  "isSuccess": true
+}

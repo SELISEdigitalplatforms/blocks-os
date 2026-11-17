@@ -161,6 +161,46 @@ public class SenderParityTests
         services.Count(d => d.ServiceType == typeof(IBuiltInNotificationSender)).Should().Be(1);
     }
 
+    private static BuiltInNotificationSender SenderOnHungRedis(List<NotificationRequest> sent)
+    {
+        var db = new Mock<StackExchange.Redis.IDatabase>();
+        db.Setup(d => d.StringSetAsync(It.IsAny<StackExchange.Redis.RedisKey>(), It.IsAny<StackExchange.Redis.RedisValue>(),
+                It.IsAny<TimeSpan?>(), It.IsAny<StackExchange.Redis.When>()))
+            .Returns(new TaskCompletionSource<bool>().Task);
+        var cache = new Mock<ICacheClient>();
+        cache.Setup(c => c.CacheDatabase()).Returns(db.Object);
+        var publisher = new Mock<INotificationPublisher>();
+        publisher.Setup(p => p.Publish(It.IsAny<NotificationRequest>())).Callback<NotificationRequest>(sent.Add);
+        return new BuiltInNotificationSender(publisher.Object, NullLogger<BuiltInNotificationSender>.Instance, new ConfigurationBuilder().Build(), cache.Object);
+    }
+
+    [Fact]
+    public async Task A_cancelled_send_returns_false_and_never_throws()
+    {
+        var sent = new List<NotificationRequest>();
+        var sender = SenderOnHungRedis(sent);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var queued = await sender.SendAsync("t1", "logic-function-run-failed", ["u"], new BuiltInNotificationPayload("E", "T", "D"), "key", cts.Token);
+
+        queued.Should().BeFalse();
+        sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_hung_Redis_is_waited_for_at_most_a_second_and_the_send_goes_ahead()
+    {
+        var sent = new List<NotificationRequest>();
+        var sender = SenderOnHungRedis(sent);
+        var started = DateTime.UtcNow;
+
+        var queued = await sender.SendToTenantAdminsAsync("t1", "logic-function-run-failed", new BuiltInNotificationPayload("E", "T", "D"), "key");
+
+        queued.Should().BeTrue("a Redis that does not answer fails open");
+        (DateTime.UtcNow - started).Should().BeLessThan(TimeSpan.FromSeconds(3));
+    }
+
     public static IEnumerable<object[]> Os() => OsNames.Select(n => new object[] { n });
 
     public static IEnumerable<object[]> Logic() => LogicNames.Select(n => new object[] { n });

@@ -1,39 +1,36 @@
 using Api.Composition.Logic;
 using Blocks.Genesis;
-using Identifier.DomainService.Dtos;
 using Identifier.DomainService.Projects;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Api.Controllers.Logic
 {
     /// <summary>
-    /// Logic's project reads, routed as <c>/api/Project/{action}</c>, answered by os's <c>Identifier.DomainService</c>.
-    /// <c>Get</c> keeps logic's shape and its 200-with-<c>errors</c> answer for an unknown project
-    /// (<see cref="LogicProjectGet"/>).
+    /// Logic's project reads, routed as <c>/api/Project/{action}</c>, answered in logic's shapes by
+    /// <see cref="LogicProjectReader"/> (logic's Identifier reads; os's services answer differently). <c>Get</c> answers
+    /// 200 with an <c>errors</c> entry for an unknown project, as before.
     /// </summary>
     [ApiController]
     [Route("[controller]/[action]")]
     public class ProjectController : ControllerBase
     {
-        private readonly IProjectManagementService _projectManagementService;
-        private readonly IProjectRepository _projectRepository;
+        private readonly LogicProjectReader _projects;
 
-        public ProjectController(IProjectManagementService projectManagementService, IProjectRepository projectRepository)
+        public ProjectController(LogicProjectReader projects)
         {
-            _projectManagementService = projectManagementService;
-            _projectRepository = projectRepository;
+            _projects = projects;
         }
 
         /// <summary><c>GET</c> — the projects the caller can see, grouped.</summary>
         [HttpGet]
         [ProtectedEndPoint("blocks-os::project::projects")]
-        public Task<List<GroupedProjectsDto>> Gets([FromQuery] GetProjectsRequest request)
-            => _projectManagementService.GetAllAsync(request);
+        public Task<List<LogicGroupedProjects>> Gets([FromQuery] GetProjectsRequest request)
+            => _projects.GetsAsync(request);
 
-        /// <summary><c>GET</c> — the current project, in logic's shape.</summary>
+        /// <summary><c>GET</c> — the current project.</summary>
         [HttpGet]
         [ProtectedEndPoint("blocks-os::project::projects")]
         public Task<LogicProjectResponse> Get()
-            => LogicProjectGet.GetAsync(_projectRepository, _projectManagementService);
+            => _projects.GetAsync();
     }
 }

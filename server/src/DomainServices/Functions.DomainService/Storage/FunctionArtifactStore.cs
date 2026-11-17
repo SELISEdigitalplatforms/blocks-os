@@ -151,6 +151,7 @@ namespace Functions.DomainService.Storage
                 async storage => (await storage.GetDownloadUrlAsync(new DownloadUrlRequest
                 {
                     FileName = key,
+                    ProjectKey = tenantId,
                     ExpiryDuration = expiry,
                     // Private keeps the SAS on the URL. Public would strip it and hand back the bare
                     // object URL, which only works because the container is public — not something

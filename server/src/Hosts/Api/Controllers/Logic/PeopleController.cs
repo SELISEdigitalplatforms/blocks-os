@@ -1,29 +1,26 @@
+using Api.Composition.Logic;
+using Blocks.Genesis;
 using Identifier.DomainService.People;
 using Microsoft.AspNetCore.Mvc;
-using Blocks.Genesis;
-using Microsoft.AspNetCore.Authorization;
 
 namespace Api.Controllers.Logic
 {
-    /// <summary>Directory lookups for the tenant's users, routed as <c>/api/People/{action}</c>.</summary>
+    /// <summary>Logic's people search, routed as <c>/api/People/{action}</c>, answered in logic's shape by <see cref="LogicPeopleReader"/>.</summary>
     [ApiController]
     [Route("[controller]/[action]")]
     public class PeopleController : ControllerBase
     {
-        private readonly IPeopleService _peopleService;
+        private readonly LogicPeopleReader _people;
 
-        /// <summary>Takes the people service.</summary>
-        public PeopleController(IPeopleService peopleService)
+        public PeopleController(LogicPeopleReader people)
         {
-            _peopleService = peopleService;
+            _people = people;
         }
 
-        /// <summary><c>POST</c> — the tenant's users, filtered and paged by the request body.</summary>
+        /// <summary><c>POST</c> — the tenant's people matching the request, paged.</summary>
         [HttpPost]
         [ProtectedEndPoint("blocks-os::people::gets")]
-        public async Task<GetPeoplesResponse> Gets([FromBody] GetPeoplesRequest command)
-        {
-            return await _peopleService.GetPeoplesAsync(command);
-        }
+        public Task<GetPeoplesResponse> Gets([FromBody] GetPeoplesRequest command)
+            => _people.GetsAsync(command);
     }
 }
