@@ -9,8 +9,14 @@ namespace Blocks.Distributed;
 
 /// <summary>
 /// <see cref="IDistributedLock"/> on Redis <c>SET key owner NX PX ttl</c> (StackExchange.Redis
-/// <c>LockTakeAsync</c>), extended with <c>LockExtendAsync</c> and released with <c>LockReleaseAsync</c>; both check
-/// the owner, so a holder whose lock expired and was taken by someone else can neither extend nor release it.
+/// <c>LockTakeAsync</c>), extended with a script (<c>PEXPIRE</c> if the value is still the owner) and released with
+/// <c>LockReleaseAsync</c>; both check the owner, so a holder whose lock expired and was taken by someone else can
+/// neither extend nor release it.
+/// <para>
+/// Extend is one script round trip rather than <c>LockExtendAsync</c>: that is a WATCH/GET then MULTI/EXEC
+/// transaction, and on a CPU-starved host it now and then took 0.65-1 s to answer while a script call stayed under
+/// 0.14 s; that was long enough to make a leader lease give up its term.
+/// </para>
 /// <para>
 /// Owner = <c>{machine}:{process id}:{guid}</c>, unique per acquisition. The key is
 /// <c>{KeyPrefix}lock:{key}</c>.
@@ -116,6 +122,14 @@ public sealed partial class RedisDistributedLock : IDistributedLock
         private const int _held = 0;
         private const int _lost = 1;
         private const int _disposedState = 2;
+
+        /// <summary>Owner-checked extend in one round trip: 1 when extended, 0 when the key is gone or not ours.</summary>
+        private const string _extendScript = """
+            if redis.call('GET', KEYS[1]) == ARGV[1] then
+              return redis.call('PEXPIRE', KEYS[1], ARGV[2])
+            end
+            return 0
+            """;
         private static readonly TimeSpan _releaseWait = TimeSpan.FromSeconds(2);
 
         private readonly Func<long> _clock = clock ?? Stopwatch.GetTimestamp;
@@ -150,8 +164,11 @@ public sealed partial class RedisDistributedLock : IDistributedLock
             try
             {
                 // No answer before the current ttl runs out means the lock may be gone: treat as lost.
-                extended = await RedisCall.BoundedAsync(() => db.LockExtendAsync(key, owner, ttl), remaining)
+                var ttlMs = (long)ttl.TotalMilliseconds;
+                var result = await RedisCall.BoundedAsync(
+                        () => db.ScriptEvaluateAsync(_extendScript, [key], [owner, ttlMs]), remaining)
                     .ConfigureAwait(false);
+                extended = (long)result == 1;
             }
             catch (Exception ex) when (RedisFailure.Is(ex))
             {
