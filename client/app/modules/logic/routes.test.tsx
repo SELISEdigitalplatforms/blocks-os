@@ -219,7 +219,8 @@ describe("logic routes: each section's internal link resolves through the real r
     expect(href).toBe(`${ENV}/proxy/p1`);
     expect(branch(href)).toEqual(["/app", ":itemId", "proxy/:proxyId"]);
     expect(screen.queryByTestId("catch-all")).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText("Stripe Payments")).toBeInTheDocument());
+    // The details page shows the name in its breadcrumb and its heading.
+    await waitFor(() => expect(screen.queryAllByText("Stripe Payments").length).toBeGreaterThan(0));
   }, 30_000);
 
   it("the old open-in-os/actions bookmark redirects to os's Actions page", async () => {
