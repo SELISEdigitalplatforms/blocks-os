@@ -28,7 +28,10 @@ public sealed class Program : IWorkerHost
     {
         var vaultType = ApplicationConfigurations.ResolveVaultType();
         var secret = await ApplicationConfigurations.ConfigureLogAndSecretsAsync(ServiceName, vaultType);
-        var cloudBuildSecret = await DataGateway.DomainService.Entities.CloudBuildSecret.ProcessBlocksSecret(vaultType);
+        // Genesis has set up its Serilog logger above; missing vault values are reported there by name.
+        using var startupLogs = new Serilog.Extensions.Logging.SerilogLoggerFactory();
+        var cloudBuildSecret = await DataGateway.DomainService.Entities.CloudBuildSecret.ProcessBlocksSecret(
+            vaultType, startupLogs.CreateLogger(typeof(DataGateway.DomainService.Entities.CloudBuildSecret).FullName!));
 
         await Build(args, secret, workerSetup: null, cloudBuildSecret).Build().RunAsync();
     }

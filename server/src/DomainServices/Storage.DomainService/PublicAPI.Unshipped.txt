@@ -192,3 +192,4 @@ Storage.DomainService.Storage.ZipDownload.ZipWriteResult.EntriesSkipped.init -> 
 Storage.DomainService.Storage.ZipDownload.ZipWriteResult.EntriesWritten.get -> int
 Storage.DomainService.Storage.ZipDownload.ZipWriteResult.EntriesWritten.init -> void
 Storage.DomainService.Storage.ZipDownload.ZipWriteResult.ZipWriteResult(int EntriesWritten, int EntriesSkipped) -> void
+DomainService.Storage.Services.SftpStorageService.SftpStorageService(Microsoft.Extensions.Configuration.IConfiguration! configuration, Blocks.Genesis.Entities.Data.StorageConfiguration! storageConfiguration, Microsoft.Extensions.Logging.ILogger<DomainService.Storage.Services.SftpStorageService!>! logger) -> void

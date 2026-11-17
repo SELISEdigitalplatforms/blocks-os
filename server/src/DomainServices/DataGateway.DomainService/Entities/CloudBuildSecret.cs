@@ -1,5 +1,6 @@
 using Blocks.Genesis;
 using DataGateway.DomainService.Services;
+using Microsoft.Extensions.Logging;
 using System.Reflection;
 
 namespace DataGateway.DomainService.Entities
@@ -9,7 +10,11 @@ namespace DataGateway.DomainService.Entities
         public string? ChatGptEncryptedSecret { get; set; }
         public string? ChatGptEncryptionKey { get; set; }
 
-        public static async Task<ICloudBuildSecret> ProcessBlocksSecret(VaultType vaultType = VaultType.Azure)
+        /// <summary>
+        /// Reads the secret from the cloud vault. Missing or empty values are reported to <paramref name="logger"/> by
+        /// name only, never by value.
+        /// </summary>
+        public static async Task<ICloudBuildSecret> ProcessBlocksSecret(VaultType vaultType = VaultType.Azure, ILogger? logger = null)
         {
              IVault cloudVault = Vault.GetCloudVault(vaultType);
             var blocksSecret = new CloudBuildSecret();
@@ -23,16 +28,16 @@ namespace DataGateway.DomainService.Entities
 
                 if (isExist && !string.IsNullOrWhiteSpace(retrievedValue))
                 {
-                    object convertedValue = ConvertValue(retrievedValue, property.PropertyType);
-                    UpdateProperty(blocksSecret, propertyName, convertedValue);
+                    object convertedValue = ConvertValue(retrievedValue, property.PropertyType, logger);
+                    UpdateProperty(blocksSecret, propertyName, convertedValue, logger);
                 }
                 else if (!isExist)
                 {
-                    Console.WriteLine($"Warning: Secret property '{propertyName}' not found in vault.");
+                    logger?.LogWarning("Secret property {PropertyName} not found in the vault", propertyName);
                 }
                 else if (string.IsNullOrWhiteSpace(retrievedValue))
                 {
-                    Console.WriteLine($"Warning: Secret property '{propertyName}' found but is empty or whitespace.");
+                    logger?.LogWarning("Secret property {PropertyName} is empty in the vault", propertyName);
                 }
             }
 
@@ -41,7 +46,7 @@ namespace DataGateway.DomainService.Entities
 
 
 
-        public static void UpdateProperty<T>(T blocksSecret, string propertyName, object propertyValue) where T : class
+        public static void UpdateProperty<T>(T blocksSecret, string propertyName, object propertyValue, ILogger? logger = null) where T : class
         {
             var property = blocksSecret.GetType().GetProperty(propertyName);
 
@@ -51,11 +56,11 @@ namespace DataGateway.DomainService.Entities
             }
             else
             {
-                Console.WriteLine($"Property '{propertyName}' not found or is read-only.");
+                logger?.LogWarning("Secret property {PropertyName} not found or read-only", propertyName);
             }
         }
 
-        public static object ConvertValue(string value, Type targetType)
+        public static object ConvertValue(string value, Type targetType, ILogger? logger = null)
         {
             if (targetType != typeof(string))
             {
@@ -65,7 +70,9 @@ namespace DataGateway.DomainService.Entities
                 }
                 catch (Exception e)
                 {
-                    Console.WriteLine(e.Message);
+                    // The type only: the message of a failed conversion can quote the secret value.
+                    logger?.LogWarning("A secret value could not be converted to {TargetType} ({ErrorType}); the raw string is kept",
+                        targetType.Name, e.GetType().Name);
                 }
             }
             return value;

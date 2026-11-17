@@ -1,5 +1,7 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Driver.Linq;
 using Renci.SshNet;
 using Storage.DomainService.Entities;
@@ -22,9 +24,21 @@ namespace DomainService.Storage.Services
         private readonly string _remoteBasePath;
         private readonly string _sftpSecretKey;
         private readonly IConfiguration _configuration;
+        private readonly ILogger<SftpStorageService> _logger;
 
+        /// <summary>As the 4.2.0 constructor; failures are not logged.</summary>
         public SftpStorageService(IConfiguration configuration, StorageConfiguration storageConfiguration)
+            : this(configuration, storageConfiguration, NullLogger<SftpStorageService>.Instance)
         {
+        }
+
+        /// <summary>
+        /// Failures go to <paramref name="logger"/> with the exception type only: an SSH.NET message can carry the host,
+        /// the user or the server's reply. Used by <c>StorageServiceFactory</c> (ActivatorUtilities picks the longest).
+        /// </summary>
+        public SftpStorageService(IConfiguration configuration, StorageConfiguration storageConfiguration, ILogger<SftpStorageService> logger)
+        {
+            _logger = logger ?? NullLogger<SftpStorageService>.Instance;
             _sftpHost = storageConfiguration.Host;
             _sftpPort = storageConfiguration.Port;
             _sftpUsername = storageConfiguration.UserName;
@@ -67,7 +81,7 @@ namespace DomainService.Storage.Services
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Upload failed: {ex.Message}");
+                _logger.LogError("SFTP upload failed ({ErrorType})", ex.GetType().Name);
                 return false;
             }
         }
@@ -92,7 +106,7 @@ namespace DomainService.Storage.Services
         {
             if(projectKey == null)
             {
-                Console.WriteLine("Project key is null.");
+                _logger.LogWarning("SFTP download skipped: no project key");
                 return null;
             }
 
@@ -118,7 +132,7 @@ namespace DomainService.Storage.Services
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Download failed: {ex.Message}");
+                _logger.LogError("SFTP download failed ({ErrorType})", ex.GetType().Name);
                 return null;
             }
         }
@@ -141,7 +155,7 @@ namespace DomainService.Storage.Services
 
                 if (remoteDirectory == null)
                 {
-                    Console.WriteLine("Invalid fileInfo format.");
+                    _logger.LogWarning("SFTP delete skipped: the file path has an unexpected format");
                     client.Disconnect();
                     return false;
                 }
@@ -159,7 +173,7 @@ namespace DomainService.Storage.Services
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Delete failed: {ex.Message}");
+                _logger.LogError("SFTP delete failed ({ErrorType})", ex.GetType().Name);
                 return false;
             }
         }

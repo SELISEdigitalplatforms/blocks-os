@@ -22,7 +22,8 @@ public sealed record AssistantGateOptions
     /// <summary>While on the local cap, Redis is tried again this often.</summary>
     public TimeSpan ProbeInterval { get; init; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>How long a probe waits for a shared permit. A null after at least half of it means Redis answered (the cap is full).</summary>
+    /// <summary>How long a probe waits for a shared permit. A null at (or near) this timeout is ambiguous: a hung Redis
+    /// answers the same way as a full cap. One counts as "still down"; two in a row return the gate to the shared cap.</summary>
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(2);
 }
 
@@ -40,7 +41,8 @@ public sealed record AssistantGateOptions
 /// merely full. After <see cref="AssistantGateOptions.FailuresBeforeLocal"/> fast failures in a row it takes Redis as
 /// unavailable and switches to a per-instance <see cref="SemaphoreSlim"/> of <see cref="Capacity"/>: during the outage
 /// the cap is 8 per instance, never a hang. One warning is logged on the switch. It probes Redis about every
-/// <see cref="AssistantGateOptions.ProbeInterval"/> and returns to the shared gate when Redis answers.
+/// <see cref="AssistantGateOptions.ProbeInterval"/> and returns to the shared gate when a probe gets a permit, or after two
+/// slow probe nulls in a row (one alone may be a hung Redis timing out).
 /// </para>
 /// </summary>
 public sealed class DistributedAssistantConcurrencyGate : IAssistantConcurrencyGate, IDisposable
@@ -55,6 +57,10 @@ public sealed class DistributedAssistantConcurrencyGate : IAssistantConcurrencyG
     private readonly object _stateLock = new();
     private bool _degraded;
     private long _nextProbeTicks;
+    private int _slowProbeNulls;
+
+    /// <summary>Slow probe nulls in a row (each at the probe's own timeout) before the gate trusts the shared cap again.</summary>
+    internal const int SlowProbeNullsBeforeShared = 2;
 
     public DistributedAssistantConcurrencyGate(
         IDistributedSemaphore semaphore, ILogger<DistributedAssistantConcurrencyGate>? logger = null, AssistantGateOptions? options = null)
@@ -116,17 +122,34 @@ public sealed class DistributedAssistantConcurrencyGate : IAssistantConcurrencyG
             }
 
             var fast = failed || Stopwatch.GetElapsedTime(started) < timeout / 2;
+            if (probing)
+            {
+                // A hung Redis also answers a probe with a null at the probe's own timeout, which looks like a full cap.
+                // One such null counts as "still down"; only a second slow probe null in a row is taken as Redis
+                // answering with the cap full. A fast null or an exception resets the count.
+                bool answering;
+                lock (_stateLock)
+                {
+                    _slowProbeNulls = fast ? 0 : _slowProbeNulls + 1;
+                    answering = _slowProbeNulls >= SlowProbeNullsBeforeShared;
+                }
+
+                if (!answering)
+                {
+                    goto Local; // still down; the next probe is scheduled
+                }
+
+                MarkAvailable();
+                failures = 0;
+                continue;
+            }
+
             if (!fast)
             {
                 // Redis answered: the shared cap is simply full. Keep waiting for it.
                 MarkAvailable();
                 failures = 0;
                 continue;
-            }
-
-            if (probing)
-            {
-                goto Local; // still down; the next probe is scheduled
             }
 
             failures++;
@@ -160,6 +183,7 @@ public sealed class DistributedAssistantConcurrencyGate : IAssistantConcurrencyG
             }
 
             _degraded = true;
+            _slowProbeNulls = 0;
             _nextProbeTicks = Stopwatch.GetTimestamp() + ToTicks(_options.ProbeInterval);
         }
 
@@ -178,6 +202,7 @@ public sealed class DistributedAssistantConcurrencyGate : IAssistantConcurrencyG
             }
 
             _degraded = false;
+            _slowProbeNulls = 0;
         }
 
         _logger?.LogInformation("Redis answers again; the Azure OpenAI cap '{Name}' is shared again.", Name);

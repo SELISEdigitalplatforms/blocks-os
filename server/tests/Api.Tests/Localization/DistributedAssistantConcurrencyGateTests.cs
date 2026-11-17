@@ -110,6 +110,43 @@ public class DistributedAssistantConcurrencyGateTests
         gate.IsDegraded.Should().BeFalse("the probe got a shared permit");
     }
 
+    /// <summary>
+    /// A hung Redis answers a probe with a null at the probe's own timeout, which looks like a full cap. One such probe
+    /// counts as "still down"; only a second slow probe null in a row (or a permit) returns the gate to the shared cap.
+    /// </summary>
+    [Fact]
+    public async Task One_probe_null_at_its_timeout_keeps_the_gate_on_the_local_cap()
+    {
+        var semaphore = new FakeSemaphore { Mode = "down" };
+        var gate = new DistributedAssistantConcurrencyGate(semaphore, options: Fast);
+        using (await gate.EnterAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))) { }
+        gate.IsDegraded.Should().BeTrue();
+
+        semaphore.Mode = "full"; // a hung Redis: null after the whole probe timeout
+        await Task.Delay(250); // past the probe interval
+        using (await gate.EnterAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))) { }
+        gate.IsDegraded.Should().BeTrue("a single probe null at its own timeout counts as down");
+    }
+
+    [Fact]
+    public async Task Two_slow_probe_nulls_in_a_row_return_to_the_shared_cap()
+    {
+        var semaphore = new FakeSemaphore { Mode = "down" };
+        var gate = new DistributedAssistantConcurrencyGate(semaphore, options: Fast);
+        using (await gate.EnterAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))) { }
+
+        semaphore.Mode = "full";
+        await Task.Delay(250);
+        using (await gate.EnterAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))) { }
+        await Task.Delay(250);
+        var waiting = gate.EnterAsync().AsTask();
+        await Task.Delay(600); // the second probe (200 ms) answers slowly, then the gate waits on the shared cap
+        gate.IsDegraded.Should().BeFalse("two slow probe nulls in a row mean Redis answers and the cap is full");
+
+        semaphore.Mode = "permit";
+        using var slot = await waiting.WaitAsync(TimeSpan.FromSeconds(3));
+    }
+
     [Fact]
     public async Task A_full_shared_cap_is_waited_for_not_mistaken_for_an_outage()
     {

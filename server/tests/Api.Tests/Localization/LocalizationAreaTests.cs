@@ -96,6 +96,9 @@ public sealed class LocalizationAreaTests(ApiFactory api)
         using var viaLegacy = await Send(client, method, legacy);
 
         viaArea.StatusCode.Should().NotBe(HttpStatusCode.NotFound, "the area route exists");
+        // Equal statuses alone would also pass if both were refused: the host cookie must authenticate the call.
+        viaArea.StatusCode.Should().NotBe(HttpStatusCode.Unauthorized, "the host cookie is promoted to a bearer token");
+        viaLegacy.StatusCode.Should().NotBe(HttpStatusCode.Unauthorized, "the host cookie is promoted to a bearer token");
         viaLegacy.StatusCode.Should().Be(viaArea.StatusCode, "the legacy path is served by the localization area, not os");
         (await viaLegacy.Content.ReadAsStringAsync()).Should().Be(await viaArea.Content.ReadAsStringAsync());
     }

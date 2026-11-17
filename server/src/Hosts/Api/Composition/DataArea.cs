@@ -34,7 +34,10 @@ public static class DataArea
         ArgumentNullException.ThrowIfNull(areas);
 
         var dataConfiguration = areas.For(Areas.Data);
-        var cloudBuildSecret = await DataGateway.DomainService.Entities.CloudBuildSecret.ProcessBlocksSecret(vaultType).ConfigureAwait(false);
+        // Genesis has set up its Serilog logger (ConfigureLogAndSecretsAsync); missing vault values are reported there by name.
+        using var startupLogs = new Serilog.Extensions.Logging.SerilogLoggerFactory();
+        var cloudBuildSecret = await DataGateway.DomainService.Entities.CloudBuildSecret.ProcessBlocksSecret(
+            vaultType, startupLogs.CreateLogger(typeof(DataGateway.DomainService.Entities.CloudBuildSecret).FullName!)).ConfigureAwait(false);
         ApplyChatGptValues(cloudBuildSecret, dataConfiguration);
         services.AddSingleton(cloudBuildSecret);
 
