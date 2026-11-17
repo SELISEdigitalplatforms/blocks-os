@@ -1,0 +1,7 @@
+# Reference input, not a real ingress.
+host: monitor.example.com
+area: monitor
+paths:
+  - /api
+  - /health/databases
+  - /ping
