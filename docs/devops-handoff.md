@@ -180,21 +180,25 @@ need. Differences from the old consoles, accepted:
 to `/api/monitor/Health/Ping/{id}` (see the alias table). Pings land in the shared Redis heartbeat store, so any Api replica
 can take them.
 
-### Monitor checks run on one side only at ping switch-over
+### Monitor checks run where the pings land, in one step
 
 Monitor.Worker runs the outbound monitor scheduler and the heartbeat checker ("No ping received" incidents) under one
 Redis leader lease. The old side runs them in two deployments: the old monitor Api (heartbeat checker) and the old
-monitor worker `blocks-monitor-worker` (outbound scheduler, a heartbeat checker, the config-update consumer). At the
-moment the ping URL moves to the new Api (alias or DNS), scale **both** the old monitor Api and the old monitor worker to
-0, then start Monitor.Worker at once (`docs/rollout.md` step 3c). Otherwise every outbound monitor is pinged twice, and
-each side checks against the pings only it sees: each raises false "No ping" incidents, the other side's pings resolve
-them, and they come back on the next check. There is no unique index on open incidents (changes to the shared
-collection are additive only), so the two services can also both insert an open incident for one outage.
+monitor worker `blocks-monitor-worker` (outbound scheduler, a heartbeat checker, the config-update consumer). The checker
+must run on the side that receives the pings, and only there. So the monitor ping route moves in its own step,
+`docs/rollout.md` 3c, not with the other areas in 3b: retarget `monitor/v4/*` and add the monitor host's alias table and
+console redirect, then at once scale both old monitor deployments to 0 and start Monitor.Worker. Rollback step 2 does
+the reverse in one step (stop Monitor.Worker, start the old monitor Api and worker, switch the monitor route and alias
+back). Each sequence must finish well within the shortest heartbeat interval plus grace. Otherwise a checker runs where
+no pings arrive and raises false "No ping" incidents with alert mails, and two running sides ping every outbound
+monitor twice. There is no unique index on open incidents (changes to the shared collection are additive only), so two
+services can also both insert an open incident for one outage. If the gateway cannot retarget monitor on its own, do 3b
+and 3c in one change window and announce a short alert window.
 
 The old **logic** Api pods run a third heartbeat checker, from `SeliseBlocks.MonitorDriver.OS` 4.1.0
 (`RegisterBlocksObservabilityServices()` adds `HealthCheckBackgroundWorker`; no setting turns it off). It never receives a
-ping, so it raises false "No ping" incidents today already. Rollout step 3c gives a one-line hotfix for the old logic
-repo that removes it; without the hotfix it runs until the old logic Api pods stop (rollout step 7.2).
+ping, so it raises false "No ping" incidents today already. The rollout preconditions give a one-line hotfix for the
+old logic repo, deployed before step 1; without it, it runs until the old logic Api pods stop (rollout step 7.2).
 
 ### Operational notes
 
@@ -521,9 +525,10 @@ and the old os service has no `/api/<area>/` routes, so:
    `/api/monitor/` pointing at `blocks-os-net-react-api` (everything else on the os host stays on the old os service).
    Call one route per area on the os host and confirm each is answered by the new Api.
 2. **Only then** retarget the gateway: `api.domain.com/<area>/v4/*` to the os host's `/api/<area>/*`, for `<area>` in
-   `os`, `data`, `logic`, `localization`, `monitor`; add the old hosts' alias tables; redirect the monitor console host,
-   scale the old monitor Api **and** the old monitor worker to 0, and start the new Monitor.Worker (monitor checks on one
-   side only, `docs/rollout.md` step 3c).
+   `os`, `data`, `logic`, `localization`; add the old data, logic and localization hosts' alias tables.
+3. **Monitor in its own step** (`docs/rollout.md` 3c): retarget `monitor/v4/*`, add the monitor host's alias table and
+   redirect the monitor console host, then at once scale the old monitor Api **and** worker to 0 and start the new
+   Monitor.Worker, so the heartbeat checker always runs where the pings land.
 
 **Does the gateway reach each old service through its host's ingress, or its k8s service directly? Either works.**
 Devops, please still record which one it is, per environment. When the gateway goes through the old host's ingress,
@@ -551,9 +556,9 @@ prod `os.seliseblocks.com` (confirm with the ingress files).
 ### Order (summary; the full runbook with rollback is `docs/rollout.md`)
 
 1. SES alias on the mailbox host, then confirm an SES event reaches the new Api.
-2. Prefix rules `/api/<area>/` on the os host and one request per area; then the gateway retarget and the four old
-   hosts' alias tables; old monitor console host redirected, the old monitor Api and old monitor worker scaled to 0 and
-   the new Monitor.Worker started (same moment).
+2. Prefix rules `/api/<area>/` on the os host and one request per area; then the gateway retarget and the alias tables
+   for os, data, logic and localization; then monitor in one step: its gateway route, alias table and console redirect,
+   the old monitor Api and worker scaled to 0, the new Monitor.Worker started (back to back).
 3. Os host ingress to blocks-os-net-react with the settings above (the old os Api pod stops).
 4. Old data, logic, localization Api pods keep running behind their aliases until the team decides.
 5. Later, when the team decides: old console hosts redirect `/app/*` to `<os host>/app/go/<area>/*`.

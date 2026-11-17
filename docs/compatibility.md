@@ -74,7 +74,7 @@ Also accepted, not seeded (no client can see it): the SES receiver (`POST logic/
   logic Api uses, registers the heartbeat checker `HealthCheckBackgroundWorker` in every host that calls
   `RegisterBlocksObservabilityServices()`. The old logic Api pods never receive heartbeat pings, so their checker raises
   "No ping" incidents (and alerts) that the monitor side's pings then resolve. This happens today. It ends when the
-  hotfix of `docs/rollout.md` step 3c is deployed to the old logic repo, or when the old logic Api pods stop (step 7.2).
+  hotfix in the `docs/rollout.md` preconditions is deployed to the old logic repo, or when the old logic Api pods stop (step 7.2).
 
 ## Checklist (needs the team and stg)
 
