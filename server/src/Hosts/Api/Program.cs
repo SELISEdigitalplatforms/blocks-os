@@ -28,6 +28,8 @@ services.AddBlocksForwardedHeaders(builder.Configuration);
 services.AddHealthChecks();
 
 ApplicationConfigurations.ConfigureApi(services, serviceName);
+// Swagger: one document per area next to Genesis's v1 (all areas), area tags, unique operation ids (design §7.1).
+services.AddAreaSwaggerDocuments(builder.Configuration);
 // /api/<area>/...: runs before Genesis's api/ prefix convention whatever the registration order.
 services.AddAreaRouteConvention();
 // Old os-host paths (/api/Key/Gets) go to the area whose endpoint serves them; see UseLegacyOsRouteRewrite below.
