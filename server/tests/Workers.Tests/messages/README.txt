@@ -9,3 +9,7 @@ Genesis version: the old os service used SeliseBlocks.Genesis.OS 4.6.3; the mess
 *.legacy.json: bodies from before optional properties existed (CreateUserByEmailPostEvent without Success,
 FailureReason, KeyExpiresAtUtc; EmailTemplateCopyCommand without Existing). *.withsnapshot.json: the
 BuiltInNotificationConfigurationChangedEvent with a populated Snapshot.
+
+ScheduleJobUpsertedEvent.json, ScheduleJobDeletedEvent.json: the two messages blocks-logic-scheduler-worker consumes,
+written by hand from the cut-off types (import/blocks-logic cc53d938, Scheduler.DomainService/Events); used by
+Scheduler/SchedulerMessageCompatTests.

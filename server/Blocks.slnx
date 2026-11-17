@@ -17,6 +17,7 @@
     <Project Path="src/Hosts/Workers/Lmt.ArchiveRestore.Worker/Lmt.ArchiveRestore.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Lmt.ManagedService.Worker/Lmt.ManagedService.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Os.Worker/Os.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Scheduler.Worker/Scheduler.Worker.csproj" />
   </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/Blocks.DataAccess/Blocks.DataAccess.csproj" />

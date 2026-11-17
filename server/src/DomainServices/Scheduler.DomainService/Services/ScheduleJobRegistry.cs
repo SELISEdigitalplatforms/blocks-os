@@ -1,60 +1,77 @@
+using Blocks.Distributed;
+using Blocks.Genesis.Entities.Logic;
 using DataAccess.InternalService.Notifications;
 using Hangfire;
+using Hangfire.Storage;
 using Microsoft.Extensions.Logging;
-using Scheduler.DomainService.Events;
+using Microsoft.Extensions.Options;
 using Scheduler.DomainService.Repositories;
 using Scheduler.DomainService.Utils;
-using Blocks.Genesis.Entities.Logic;
 
 namespace Scheduler.DomainService.Services
 {
-    public class ScheduleJobRegistry : IScheduleJobRegistry
+    /// <summary>
+    /// Keeps the shared Hangfire recurring jobs equal to the stored schedules (design §9.2). Upsert, delete and reseed
+    /// all go through <see cref="ApplyScheduleAsync"/>: it takes the schedule's Redis lock, re-reads the schedule and
+    /// adds or removes its job, so any replica may apply any message in any order and the jobs end up as stored.
+    /// </summary>
+    public sealed partial class ScheduleJobRegistry : IScheduleJobRegistry
     {
+        /// <summary>Schedules applied at once by a reseed (different schedules, so different locks).</summary>
+        private const int ReseedParallelism = 4;
+
+        private static readonly TimeSpan FirstRetryDelay = TimeSpan.FromMilliseconds(100);
+        private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(2);
+
         private readonly IScheduleRepository _scheduleRepository;
-        private readonly SchedulePublisherService _schedulePublisherService;
         private readonly IRecurringJobManager _recurringJobs;
+        private readonly JobStorage _jobStorage;
+        private readonly IDistributedLock _locks;
         private readonly ILogger<ScheduleJobRegistry> _logger;
+        private readonly ScheduleApplyOptions _options;
+        private readonly TimeProvider _timeProvider;
         private readonly IBuiltInNotificationSender? _builtIn;
 
-        public ScheduleJobRegistry(IScheduleRepository scheduleRepository,
-                                   SchedulePublisherService scheduledEventPublisher,
-                                   IRecurringJobManager recurringJobs,
-                                   ILogger<ScheduleJobRegistry> logger,
-                                   IBuiltInNotificationSender? builtInNotifications = null)
+        public ScheduleJobRegistry(
+            IScheduleRepository scheduleRepository,
+            IRecurringJobManager recurringJobs,
+            JobStorage jobStorage,
+            IDistributedLock locks,
+            ILogger<ScheduleJobRegistry> logger,
+            IOptions<ScheduleApplyOptions>? options = null,
+            TimeProvider? timeProvider = null,
+            IBuiltInNotificationSender? builtInNotifications = null)
         {
-            _builtIn = builtInNotifications;
             _scheduleRepository = scheduleRepository;
-            _schedulePublisherService = scheduledEventPublisher;
             _recurringJobs = recurringJobs;
+            _jobStorage = jobStorage;
+            _locks = locks;
             _logger = logger;
+            _options = options?.Value ?? new ScheduleApplyOptions();
+            _timeProvider = timeProvider ?? TimeProvider.System;
+            _builtIn = builtInNotifications;
         }
 
-        public async Task RegisterAllAsync()
+        /// <summary>The Redis lock of one schedule (under the <c>Blocks.Distributed</c> key prefix).</summary>
+        public static string LockKey(string tenantId, string scheduleId) => $"scheduler:schedule:{tenantId}:{scheduleId}";
+
+        /// <summary>The recurring job id, unchanged from the old scheduler.</summary>
+        public static string RecurringJobId(string scheduleId, string tenantId) => $"{scheduleId}-{tenantId}";
+
+        public async Task ApplyScheduleAsync(string tenantId, string scheduleId, CancellationToken cancellationToken)
         {
-            var schedules = await _scheduleRepository.GetSchedulesFromAllTenantsAsync();
+            ArgumentNullException.ThrowIfNull(tenantId);
+            ArgumentException.ThrowIfNullOrWhiteSpace(scheduleId);
+            var jobId = RecurringJobId(scheduleId, tenantId);
 
-            foreach (var schedule in schedules)
+            await using var handle = await AcquireAsync(tenantId, scheduleId, cancellationToken);
+            var schedule = await _scheduleRepository.GetByIdAsync(scheduleId, tenantId);
+
+            if (schedule is null || !schedule.IsActive)
             {
-                RegisterSchedulesByTenant(schedule.Schedules, schedule.TenantId);
-            }
-
-            await Task.CompletedTask;
-        }
-
-        public async Task ApplyUpsertAsync(ScheduleJobUpsertedEvent @event)
-        {
-            var schedule = await _scheduleRepository.GetByIdAsync(@event.ItemId, @event.TenantId);
-
-            if (schedule is null)
-            {
-                _logger.LogInformation("Schedule {ItemId} for tenant {TenantId} no longer exists; nothing to register (race with delete).",
-                    @event.ItemId, @event.TenantId);
-                return;
-            }
-
-            if (!schedule.IsActive)
-            {
-                _recurringJobs.RemoveIfExists($"{@event.ItemId}-{@event.TenantId}");
+                await EnsureStillHeldAsync(handle, tenantId, scheduleId);
+                _recurringJobs.RemoveIfExists(jobId);
+                LogRemoved(_logger, scheduleId, tenantId, schedule is null ? "gone" : "inactive");
                 return;
             }
 
@@ -62,65 +79,163 @@ namespace Scheduler.DomainService.Services
             {
                 // Fail loud, never silently UTC: the job is dropped and the owner told. No rethrow, since a retry
                 // cannot bring missing zone data.
-                _recurringJobs.RemoveIfExists($"{@event.ItemId}-{@event.TenantId}");
-                _logger.LogError("Schedule {ItemId} (tenant {TenantId}) has unknown time zone {TimeZone}; not registered.",
-                    @event.ItemId, @event.TenantId, schedule.TimeZone);
-                await ScheduleRegistrationNotifier.NotifyAsync(_builtIn, @event.TenantId, null, @event.ItemId, workflowId: null);
+                await EnsureStillHeldAsync(handle, tenantId, scheduleId);
+                _recurringJobs.RemoveIfExists(jobId);
+                LogUnknownZone(_logger, scheduleId, tenantId, schedule.TimeZone);
+                await ScheduleRegistrationNotifier.NotifyAsync(_builtIn, tenantId, null, scheduleId, workflowId: null);
                 return;
             }
 
             var options = new RecurringJobOptions
             {
-                TimeZone = timeZone
+                TimeZone = timeZone,
+                // After downtime a missed occurrence is skipped, not fired late (design §9.2).
+                MisfireHandling = MisfireHandlingMode.Ignorable,
             };
 
+            await EnsureStillHeldAsync(handle, tenantId, scheduleId);
             try
             {
-                _recurringJobs.AddOrUpdate(
-                    recurringJobId: $"{@event.ItemId}-{@event.TenantId}",
-                    methodCall: () => _schedulePublisherService.Publish(@event.ItemId, @event.TenantId),
-                    cronExpression: schedule.CronExpression,
-                    options: options);
+                _recurringJobs.AddOrUpdate<SchedulePublisherService>(
+                    jobId, publisher => publisher.Publish(scheduleId, tenantId), schedule.CronExpression, options);
             }
             catch (Exception)
             {
                 // Told once per schedule (throttled), then the original failure goes on to the queue's retry.
                 await ScheduleRegistrationNotifier.NotifyAsync(
-                    _builtIn, @event.TenantId,
+                    _builtIn, tenantId,
                     schedule.Kind == ScheduleKind.Internal ? schedule.CreatedBy : null, // workflow schedules only
-                    @event.ItemId, workflowId: null);
+                    scheduleId, workflowId: null);
                 throw;
             }
         }
 
-        public Task ApplyDeleteAsync(ScheduleJobDeletedEvent @event)
+        /// <summary>
+        /// The reseed: applies every stored active schedule and every schedule that has a job in the shared storage,
+        /// so jobs whose schedule is gone or inactive are removed. Throws if any schedule could not be applied; the
+        /// caller retries (every apply is idempotent).
+        /// </summary>
+        public async Task RegisterAllAsync(CancellationToken cancellationToken)
         {
-            _recurringJobs.RemoveIfExists($"{@event.ItemId}-{@event.TenantId}");
-            return Task.CompletedTask;
-        }
-
-        private void RegisterSchedulesByTenant(List<Schedule> schedules, string tenantId)
-        {
-            foreach (var schedule in schedules)
+            var targets = new HashSet<(string TenantId, string ScheduleId)>();
+            foreach (var tenant in await _scheduleRepository.GetSchedulesFromAllTenantsAsync())
             {
-                if (!ScheduleTimeZones.TryResolve(schedule.TimeZone, out var timeZone))
+                foreach (var schedule in tenant.Schedules ?? [])
                 {
-                    _logger.LogError("Schedule {ItemId} (tenant {TenantId}) has unknown time zone {TimeZone}; not registered.",
-                        schedule.ItemId, tenantId, schedule.TimeZone);
-                    continue;
+                    targets.Add((tenant.TenantId, schedule.ItemId));
                 }
+            }
 
-                var options = new RecurringJobOptions
+            targets.UnionWith(SchedulesWithAJob());
+
+            var failures = new List<Exception>();
+            await Parallel.ForEachAsync(
+                targets,
+                new ParallelOptions { MaxDegreeOfParallelism = ReseedParallelism, CancellationToken = cancellationToken },
+                async (target, ct) =>
                 {
-                    TimeZone = timeZone
-                };
+                    try
+                    {
+                        await ApplyScheduleAsync(target.TenantId, target.ScheduleId, ct);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                    {
+                        LogApplyFailed(_logger, ex, target.ScheduleId, target.TenantId);
+                        lock (failures)
+                        {
+                            failures.Add(ex);
+                        }
+                    }
+                });
 
-                _recurringJobs.AddOrUpdate(
-                    recurringJobId: $"{schedule.ItemId}-{tenantId}",
-                    methodCall: () => _schedulePublisherService.Publish(schedule.ItemId, tenantId),
-                    cronExpression: schedule.CronExpression,
-                    options: options);
+            if (failures.Count > 0)
+            {
+                throw new AggregateException(
+                    $"Scheduler reseed: {failures.Count} of {targets.Count} schedules were not applied.", failures);
             }
         }
+
+        /// <summary>The (tenant, schedule) of every recurring job in the shared storage, read from the job's arguments
+        /// (ids contain dashes, so the job id cannot be split).</summary>
+        private List<(string TenantId, string ScheduleId)> SchedulesWithAJob()
+        {
+            var result = new List<(string, string)>();
+            using var connection = _jobStorage.GetConnection();
+            foreach (var job in connection.GetRecurringJobs())
+            {
+                if (job.Job is { } call
+                    && call.Type == typeof(SchedulePublisherService)
+                    && call.Method.Name == nameof(SchedulePublisherService.Publish)
+                    && call.Args.Count == 2
+                    && call.Args[0] is string scheduleId
+                    && call.Args[1] is string tenantId)
+                {
+                    result.Add((tenantId, scheduleId));
+                }
+                else
+                {
+                    LogUnknownJob(_logger, job.Id);
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Takes the schedule's lock, waiting while another replica holds it. Redis down or the wait over: throws, so
+        /// nothing is applied and the work is retried.
+        /// </summary>
+        private async Task<ILockHandle> AcquireAsync(string tenantId, string scheduleId, CancellationToken cancellationToken)
+        {
+            var key = LockKey(tenantId, scheduleId);
+            var started = _timeProvider.GetTimestamp();
+            var delay = FirstRetryDelay;
+            while (true)
+            {
+                var handle = await _locks.TryAcquireAsync(key, _options.LockTtl, cancellationToken);
+                if (handle is not null)
+                {
+                    return handle;
+                }
+
+                if (_timeProvider.GetElapsedTime(started) >= _options.LockWait)
+                {
+                    LogLockUnavailable(_logger, scheduleId, tenantId);
+                    throw new ScheduleLockUnavailableException(tenantId, scheduleId, lost: false);
+                }
+
+                await Task.Delay(delay, _timeProvider, cancellationToken);
+                delay = delay * 2 < MaxRetryDelay ? delay * 2 : MaxRetryDelay;
+            }
+        }
+
+        /// <summary>Right before the write: an owner-checked extend proves the lock is still ours, and gives the write a
+        /// full ttl. A lock that expired while the read was slow means another replica may have applied since.</summary>
+        private async Task EnsureStillHeldAsync(ILockHandle handle, string tenantId, string scheduleId)
+        {
+            if (!await handle.ExtendAsync(_options.LockTtl))
+            {
+                LogLockLost(_logger, scheduleId, tenantId);
+                throw new ScheduleLockUnavailableException(tenantId, scheduleId, lost: true);
+            }
+        }
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "Schedule {ScheduleId} (tenant {TenantId}) is {State}; its recurring job is removed.")]
+        private static partial void LogRemoved(ILogger logger, string scheduleId, string tenantId, string state);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "Schedule {ScheduleId} (tenant {TenantId}) has unknown time zone {TimeZone}; not registered.")]
+        private static partial void LogUnknownZone(ILogger logger, string scheduleId, string tenantId, string? timeZone);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Scheduler reseed could not apply schedule {ScheduleId} (tenant {TenantId}).")]
+        private static partial void LogApplyFailed(ILogger logger, Exception exception, string scheduleId, string tenantId);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Recurring job {RecurringJobId} is not a schedule job; left as it is.")]
+        private static partial void LogUnknownJob(ILogger logger, string recurringJobId);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Schedule {ScheduleId} (tenant {TenantId}): lock not taken; nothing applied, will be retried.")]
+        private static partial void LogLockUnavailable(ILogger logger, string scheduleId, string tenantId);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Schedule {ScheduleId} (tenant {TenantId}): lock lost before the write; nothing applied, will be retried.")]
+        private static partial void LogLockLost(ILogger logger, string scheduleId, string tenantId);
     }
 }

@@ -26,3 +26,21 @@ automatically. Paths that already start with an area (`/api/data/...`, `/api/OS/
 localization, monitor) are no longer needed for the merged host. Send all of `/api/*` on the os host to the
 blocks-os-net-react Api. This covers only the os host; the per-path aliases on the old data, logic, localization and
 monitor hosts (design §7.2) are still needed.
+
+## Scheduler.Worker (Task 22)
+
+Image `blocks-os-net-react-scheduler-worker` (`deploy/Dockerfile.scheduler-worker`), Genesis service name
+`blocks-logic-scheduler-worker` (unchanged), values files at 0 replicas in all three clusters.
+
+- **Storage:** Hangfire on Mongo (`Hangfire.Mongo` 1.16.1), database `blocks_logic_scheduler` on the cluster of the
+  secret's `DatabaseConnectionString` (the root cluster). It is created on first start; nothing to seed. All its
+  collections are `hangfire.*`. The old scheduler kept its jobs in memory and wrote nothing to Mongo, so this database
+  is new and the old services never read or write it.
+- **Queued jobs:** change streams (`Watch`) when the cluster is a replica set or mongos, polling every 2 s otherwise.
+- **Redis:** every schedule apply takes the lock `blocks:lock:scheduler:schedule:{tenantId}:{scheduleId}` through
+  Genesis' cache connection. If Redis is down the apply does nothing and the message is retried by the queue; the
+  startup reseed retries (2 s up to 60 s between attempts) and never stops the pod.
+- **Replicas:** safe at more than one replica. At switch-over (design §10.2 step 4) stop the old
+  `blocks-logic-scheduler-worker` **before** scaling this one up: the old one fires from its own in-memory copy, so
+  running both would fire every schedule twice. Rollback: scale this one to 0 first, then start the old one.
+- **Misfires:** an occurrence missed while no replica ran is skipped, not fired late (`MisfireHandlingMode.Ignorable`).

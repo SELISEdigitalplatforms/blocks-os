@@ -1,9 +1,8 @@
+using Blocks.Distributed;
 using Blocks.Genesis;
 using Hangfire;
-using Hangfire.MemoryStorage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using Scheduler.DomainService.Consumers;
 using Scheduler.DomainService.Events;
 using Scheduler.DomainService.Repositories;
@@ -23,12 +22,22 @@ namespace Scheduler.DomainService.Utils
             return services;
         }
 
-        // Scheduler.Worker ONLY. Hosts Hangfire + the execution (fire) side + the tick callback + consumer + reseed.
-        public static IServiceCollection AddSchedulerWorkerServices(this IServiceCollection services)
+        /// <summary>
+        /// Scheduler.Worker ONLY. Hosts Hangfire + the execution (fire) side + the registry consumers + reseed.
+        /// Hangfire's storage is shared by every replica: Hangfire.Mongo in database <paramref name="hangfireDatabase"/>
+        /// (<see cref="SchedulerHangfireStorage.DatabaseName"/>) on the cluster of <paramref name="mongoConnectionString"/>;
+        /// it connects when Hangfire is first resolved. Every apply takes a Redis lock (<c>AddBlocksDistributed</c>).
+        /// </summary>
+        public static IServiceCollection AddSchedulerWorkerServices(
+            this IServiceCollection services, string mongoConnectionString, string hangfireDatabase = SchedulerHangfireStorage.DatabaseName)
         {
-            services.AddHangfire(c => c.UseMemoryStorage());
+            ArgumentException.ThrowIfNullOrWhiteSpace(mongoConnectionString);
+            services.AddHangfire(configuration =>
+                configuration.UseStorage(SchedulerHangfireStorage.Create(mongoConnectionString, hangfireDatabase)));
             services.AddHangfireServer();
+            services.AddBlocksDistributed();
             services.TryAddSingleton(TimeProvider.System);
+            services.AddOptions<ScheduleApplyOptions>();
             services.AddOptions<ScheduleExecutionHistoryOptions>().BindConfiguration(ScheduleExecutionHistoryOptions.SectionName);
             services.AddSingleton<IScheduleExecutionRecorder, ScheduleExecutionRecorder>();
             services.AddSingleton<SchedulePublisherService>();

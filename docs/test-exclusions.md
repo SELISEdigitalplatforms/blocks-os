@@ -56,3 +56,14 @@ Host-level tests (they need the logic Api, Worker or MailBoxSyncService host), t
 New in stage A, not part of the cut-off: `BlocksDataAccessKeepHiddenTests` (8), `LogicSchemasTests` (22) and the renamed
 `BuiltInNotificationSenderTests.The_sender_is_registered_by_AddLogicBuiltInNotificationSender_so_every_host_gets_it`
 (was `..._AddLogicDataAccess_...`).
+
+## Scheduler.Worker (Task 22)
+
+The old `Scheduler.Worker` had no tests of its own at the cut-off (its code is in `Scheduler.DomainService`). Its new
+host and scale-out tests are in `server/tests/Workers.Tests/Scheduler`. Two moved test classes changed with the
+behaviour (design §9.2), nothing was dropped:
+
+- `SchedulerReseedHostedServiceTests`: "five failures stop the host with exit code 1" became "many failures keep
+  retrying with capped waits and never stop the host".
+- `ScheduleJobRegistryTests`: `ApplyUpsertAsync` / `ApplyDeleteAsync` became the one `ApplyScheduleAsync`; a missing
+  schedule now removes its job; jobs are registered with `MisfireHandlingMode.Ignorable`.
