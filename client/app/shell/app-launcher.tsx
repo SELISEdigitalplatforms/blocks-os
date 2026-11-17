@@ -1,81 +1,37 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui-kits/popover/popover";
-import { showErrorToast } from "@/hooks/use-toast";
-import { getRuntimeEnv } from "@/lib/runtime-env";
+import { rememberDeepLink } from "@/lib/deep-link";
 import { cn } from "@/lib/utils";
-import { tStatic, useT } from "@seliseblocks/genesis-os/i18n";
+import { useT } from "@seliseblocks/genesis-os/i18n";
 import { useProjectStore } from "@seliseblocks/genesis-os/store";
 import { LayoutGrid } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import {
-  areaHomePath,
-  buildInitiateUrl,
-  isFollowableUrl,
-  LAUNCHER_APPS,
-  type LauncherApp,
-} from "./launcher";
+import { areaHomePath, areaHomeRelative, LAUNCHER_APPS, type LauncherApp } from "./launcher";
 
-const MODULE = "data.shared";
-
-const defaultNavigateExternal = (url: string) => window.location.assign(url);
-
-const labelOf = (app: LauncherApp) =>
-  app.label ?? (app.labelKey ? tStatic(MODULE, app.labelKey) : app.key);
+const MODULE = "os.shared";
 
 /**
- * The app launcher of the shell, shown in every area. The five area tiles (os, data, logic, localization,
- * monitor) are one app now, so they navigate inside it with no IAM call: to the area's home in the current
- * environment, or to the project list when none is selected. The other tiles ask IAM for an authorization URL
- * with their own client id and callback (`/api/idp/initiate`) and leave, as the old launcher did.
+ * The app launcher of the shell, shown in every area. Its tiles are the five areas, which are one app now:
+ * they navigate inside it, to the area's home in the current environment. With none selected they go to the
+ * project list and remember the area, so opening a project lands there (the deep-link redirect on the
+ * environment dashboard applies it). The other Blocks apps stay in genesis's own switcher in the header.
+ *
+ * It sits in the bottom-right corner: the header is genesis's, with no slot, and its right-hand controls
+ * (including genesis's switcher) must stay uncovered.
  */
-export function AppLauncher({
-  navigateExternal = defaultNavigateExternal,
-}: {
-  navigateExternal?: (url: string) => void;
-}) {
+export function AppLauncher() {
   const { t } = useT(MODULE);
   const navigate = useNavigate();
   const { itemId } = useParams();
   const { selectedProject } = useProjectStore();
   const [open, setOpen] = useState(false);
-  const [loadingKey, setLoadingKey] = useState<string | null>(null);
 
   const environmentId = itemId ?? selectedProject?.itemId;
 
-  const initiateLogin = async (app: Extract<LauncherApp, { kind: "external" }>) => {
-    if (loadingKey) return;
-    setLoadingKey(app.key);
-    try {
-      const blocksKey = getRuntimeEnv("BLOCKS_X_BLOCKS_KEY");
-      const clientId = getRuntimeEnv(app.clientIdKey) || app.fallbackClientId;
-      const url = buildInitiateUrl(
-        getRuntimeEnv("BLOCKS_IAM_BASE_URL"),
-        blocksKey,
-        clientId,
-        getRuntimeEnv(app.callbackKey),
-      );
-      const headers: Record<string, string> = {};
-      if (blocksKey) headers["X-Blocks-Key"] = blocksKey;
-      const response = await fetch(url, { headers });
-      const data = (await response.json()) as { redirect_uri?: unknown };
-      if (isFollowableUrl(data.redirect_uri)) {
-        navigateExternal(data.redirect_uri);
-        return;
-      }
-      showErrorToast({ errors: t("BLOCKS_APP_LAUNCHER.FAILED_TO_GET_AUTHORIZATION_URL") });
-    } catch {
-      showErrorToast({ errors: t("BLOCKS_APP_LAUNCHER.UNABLE_TO_OPEN_APP_PLEASE_TRY") });
-    }
-    setLoadingKey(null);
-  };
-
   const onSelect = (app: LauncherApp) => {
-    if (app.kind === "area") {
-      setOpen(false);
-      navigate(areaHomePath(app.key, environmentId));
-      return;
-    }
-    void initiateLogin(app);
+    setOpen(false);
+    if (!environmentId && app.key !== "os") rememberDeepLink(areaHomeRelative(app.key));
+    navigate(areaHomePath(app.key, environmentId));
   };
 
   return (
@@ -83,9 +39,9 @@ export function AppLauncher({
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={t("BLOCKS_APP_LAUNCHER.SELISE_BLOCKS_APPS")}
+          aria-label={t("APP_LAUNCHER.SELISE_BLOCKS_APPS")}
           className={cn(
-            "fixed right-4 top-3 z-50 flex h-9 w-9 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm transition-colors",
+            "fixed bottom-4 right-4 z-40 flex h-10 w-10 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-md transition-colors",
             "hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
             open && "bg-accent text-foreground",
           )}
@@ -93,31 +49,33 @@ export function AppLauncher({
           <LayoutGrid className="h-5 w-5" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" sideOffset={8} className="w-[280px] rounded-2xl p-3 shadow-xl">
+      <PopoverContent align="end" side="top" sideOffset={8} className="w-[280px] rounded-2xl p-3 shadow-xl">
         <p className="mb-2 px-1 text-[13px] font-semibold text-foreground">
-          {t("BLOCKS_APP_LAUNCHER.SELISE_BLOCKS_APPS")}
+          {t("APP_LAUNCHER.SELISE_BLOCKS_APPS")}
         </p>
         <div className="grid grid-cols-3">
-          {LAUNCHER_APPS.map((app) => (
-            <button
-              key={app.key}
-              type="button"
-              onClick={() => onSelect(app)}
-              disabled={loadingKey !== null}
-              className="flex flex-col items-center gap-2 rounded-xl p-3 text-center transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-            >
-              <span
-                aria-hidden="true"
-                className="flex h-10 w-10 items-center justify-center rounded-[10px] text-base font-semibold text-white"
-                style={{ backgroundColor: app.accent }}
+          {LAUNCHER_APPS.map((app) => {
+            const label = app.label ?? t(app.labelKey ?? app.key);
+            return (
+              <button
+                key={app.key}
+                type="button"
+                onClick={() => onSelect(app)}
+                className="flex flex-col items-center gap-2 rounded-xl p-3 text-center transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {labelOf(app).charAt(0).toUpperCase()}
-              </span>
-              <span className="line-clamp-1 max-w-[80px] text-[12px] font-medium leading-tight text-foreground">
-                {loadingKey === app.key ? t("BLOCKS_APP_LAUNCHER.OPENING") : labelOf(app)}
-              </span>
-            </button>
-          ))}
+                <span
+                  aria-hidden="true"
+                  className="flex h-10 w-10 items-center justify-center rounded-[10px] text-base font-semibold text-white"
+                  style={{ backgroundColor: app.accent }}
+                >
+                  {label.charAt(0).toUpperCase()}
+                </span>
+                <span className="line-clamp-1 max-w-[80px] text-[12px] font-medium leading-tight text-foreground">
+                  {label}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </PopoverContent>
     </Popover>

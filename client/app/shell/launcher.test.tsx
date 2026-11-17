@@ -1,16 +1,12 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   selected: null as { itemId: string; tenantGroupId: string } | null,
-  env: {} as Record<string, string>,
-  toast: vi.fn(),
 }));
 
-vi.mock("@/hooks/use-toast", () => ({ showErrorToast: h.toast }));
-vi.mock("@/lib/runtime-env", () => ({ getRuntimeEnv: (key: string) => h.env[key] ?? "" }));
 vi.mock("@seliseblocks/genesis-os/store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@seliseblocks/genesis-os/store")>();
   return { ...actual, useProjectStore: () => ({ selectedProject: h.selected }) };
@@ -24,21 +20,21 @@ vi.mock("@seliseblocks/genesis-os/i18n", async (importOriginal) => {
   };
 });
 
-import { areaHomePath, buildInitiateUrl, LAUNCHER_APPS } from "./launcher";
+import { consumeDeepLink } from "@/lib/deep-link";
 import { AppLauncher } from "./app-launcher";
+import { areaHomePath, areaHomeRelative, LAUNCHER_APPS } from "./launcher";
+import { resolveOldConsoleUrl } from "./go-route";
 
 describe("launcher model", () => {
-  it("has the five area tiles and the four external ones", () => {
-    const by = (kind: string) => LAUNCHER_APPS.filter((app) => app.kind === kind).map((app) => app.key);
-    expect(by("area").sort()).toEqual(["data", "localization", "logic", "monitor", "os"]);
-    expect(by("external").sort()).toEqual(["agents", "iam", "release", "utilities"]);
+  it("has the five area tiles only (the external apps live in genesis's own switcher)", () => {
+    expect(LAUNCHER_APPS.map((app) => app.key).sort()).toEqual(["data", "localization", "logic", "monitor", "os"]);
   });
 
   it("areaHomePath goes to the area home in the environment, or to the project list with none", () => {
     expect(areaHomePath("data", "env-1")).toBe("/app/env-1/data-gateway");
     expect(areaHomePath("os", "env-1")).toBe("/app/env-1/dashboard");
     expect(areaHomePath("localization", "env-1")).toBe("/app/env-1/services/language");
-    expect(areaHomePath("monitor", "env-1")).toBe("/app/env-1/monitor/monitor");
+    expect(areaHomePath("monitor", "env-1")).toBe("/app/env-1/monitor/dashboard");
     expect(areaHomePath("logic", "env-1")).toBe("/app/env-1/workflow");
     for (const area of ["os", "data", "logic", "localization", "monitor"] as const) {
       expect(areaHomePath(area, null)).toBe("/app/console");
@@ -46,13 +42,10 @@ describe("launcher model", () => {
     }
   });
 
-  it("buildInitiateUrl carries the app's own client id and callback", () => {
-    const url = buildInitiateUrl("https://iam.test", "KEY", "client-9", "https://app.test/login/callback");
-    const parsed = new URL(url);
-    expect(parsed.origin + parsed.pathname).toBe("https://iam.test/api/idp/initiate");
-    expect(parsed.searchParams.get("clientId")).toBe("client-9");
-    expect(parsed.searchParams.get("redirectUri")).toBe("https://app.test/login/callback");
-    expect(parsed.searchParams.get("x-blocks-key")).toBe("KEY");
+  it("the monitor tile and the old monitor console home agree", async () => {
+    const old = await resolveOldConsoleUrl("monitor", "env-1", "", "", "", async () => true);
+    expect(areaHomePath("monitor", "env-1")).toBe(old);
+    expect(areaHomeRelative("monitor")).toBe("monitor/dashboard");
   });
 });
 
@@ -62,10 +55,10 @@ function Where() {
 }
 
 function renderLauncher(url = "/app/console") {
-  const navigateExternal = vi.fn();
   const layout = (
     <>
-      <AppLauncher navigateExternal={navigateExternal} />
+      <header data-testid="header">header controls</header>
+      <AppLauncher />
       <Where />
     </>
   );
@@ -78,7 +71,6 @@ function renderLauncher(url = "/app/console") {
     { initialEntries: [url] },
   );
   render(<RouterProvider router={router} />);
-  return { navigateExternal };
 }
 
 const openAndClick = async (name: RegExp) => {
@@ -88,71 +80,45 @@ const openAndClick = async (name: RegExp) => {
 };
 
 describe("AppLauncher", () => {
-  const fetchMock = vi.fn();
-
   beforeEach(() => {
-    fetchMock.mockReset();
-    h.toast.mockReset();
     h.selected = null;
-    h.env = {
-      BLOCKS_X_BLOCKS_KEY: "KEY",
-      BLOCKS_IAM_BASE_URL: "https://iam.test",
-      BLOCKS_IAM_CLIENT_ID: "iam-client",
-      BLOCKS_IAM_CALLBACK_URL: "https://iam.test/cb",
-      BLOCKS_RELEASE_CLIENT_ID: "release-client",
-      BLOCKS_RELEASE_CALLBACK_URL: "https://release.test/cb",
-    };
-    vi.stubGlobal("fetch", fetchMock);
-    localStorage.clear();
+    sessionStorage.clear();
   });
 
-  it("an area tile navigates in-app with no IAM call (project selected)", async () => {
+  it("an area tile navigates in-app (project selected)", async () => {
     h.selected = { itemId: "env-1", tenantGroupId: "tg-1" };
     renderLauncher("/app/console");
     await openAndClick(/^data$/i);
     expect(await screen.findByTestId("where")).toHaveTextContent("/app/env-1/data-gateway");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(consumeDeepLink()).toBeNull();
   });
 
-  it("with nothing selected an area tile goes to the project list", async () => {
+  it("with nothing selected an area tile goes to the project list and remembers the area", async () => {
     renderLauncher("/app/project/tg-1/settings");
-    await openAndClick(/^monitor$/i);
+    await openAndClick(/^localization$/i);
     expect(await screen.findByTestId("where")).toHaveTextContent("/app/console");
-    expect(fetchMock).not.toHaveBeenCalled();
+    // The deep-link redirect on the environment dashboard applies this once the user opens a project.
+    expect(consumeDeepLink()).toBe("services/language");
   });
 
-  it("an external tile calls /api/idp/initiate with its own client id and callback, then leaves", async () => {
-    fetchMock.mockResolvedValue({ json: async () => ({ redirect_uri: "https://release.test/authorize?x=1" }) });
-    const { navigateExternal } = renderLauncher("/app/console");
-    await openAndClick(/^release$/i);
-    await waitFor(() => expect(navigateExternal).toHaveBeenCalledWith("https://release.test/authorize?x=1"));
-    const [calledUrl, init] = fetchMock.mock.calls[0];
-    const parsed = new URL(calledUrl as string);
-    expect(parsed.origin + parsed.pathname).toBe("https://iam.test/api/idp/initiate");
-    expect(parsed.searchParams.get("clientId")).toBe("release-client");
-    expect(parsed.searchParams.get("redirectUri")).toBe("https://release.test/cb");
-    expect((init as { headers: Record<string, string> }).headers["X-Blocks-Key"]).toBe("KEY");
-  });
-
-  it("shows an error and stays when IAM gives no redirect", async () => {
-    fetchMock.mockResolvedValue({ json: async () => ({}) });
-    const { navigateExternal } = renderLauncher("/app/console");
-    await openAndClick(/^iam$/i);
-    await waitFor(() => expect(h.toast).toHaveBeenCalled());
-    expect(navigateExternal).not.toHaveBeenCalled();
-  });
-
-  it("refuses a non-http redirect from IAM", async () => {
-    fetchMock.mockResolvedValue({ json: async () => ({ redirect_uri: "javascript:alert(1)" }) });
-    const { navigateExternal } = renderLauncher("/app/console");
-    await openAndClick(/^iam$/i);
-    await waitFor(() => expect(h.toast).toHaveBeenCalled());
-    expect(navigateExternal).not.toHaveBeenCalled();
+  it("remembers nothing for the os tile (the dashboard is where a project opens anyway)", async () => {
+    renderLauncher("/app/console");
+    await openAndClick(/^os$/i);
+    expect(consumeDeepLink()).toBeNull();
   });
 
   it("takes the environment from the URL when the store has none", async () => {
     renderLauncher("/app/env-7");
     await openAndClick(/^logic$/i);
     expect(await screen.findByTestId("where")).toHaveTextContent("/app/env-7/workflow");
+  });
+
+  it("is not inside the header, so it never covers the header's controls", async () => {
+    renderLauncher("/app/console");
+    const trigger = screen.getByRole("button", { name: /SELISE_BLOCKS_APPS/i });
+    expect(trigger.closest("header")).toBeNull();
+    // Anchored to the bottom corner: the header's control group sits at the top right.
+    expect(trigger.className).toMatch(/\bbottom-/);
+    expect(trigger.className).not.toMatch(/\btop-/);
   });
 });
