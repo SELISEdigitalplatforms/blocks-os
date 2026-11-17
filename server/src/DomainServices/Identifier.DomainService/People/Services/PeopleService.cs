@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
 using Blocks.Genesis.Entities.Iam;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 
 namespace Identifier.DomainService.People

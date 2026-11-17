@@ -28,6 +28,6 @@ public class AddBlocksDataAccessOnceTests
         services.AddBlocksDataAccessOnce();
 
         services.Should().Contain(d => d.ServiceType == typeof(IBlocksDataAccess) && d.ImplementationType == typeof(BlocksDataAccess));
-        services.Should().Contain(d => d.ServiceType == typeof(Blocks.DataAccess.Notifications.IBuiltInNotificationSender));
+        services.Should().Contain(d => d.ServiceType == typeof(Blocks.Notifications.IBuiltInNotificationSender));
     }
 }

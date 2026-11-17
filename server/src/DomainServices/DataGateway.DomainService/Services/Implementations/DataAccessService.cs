@@ -37,7 +37,7 @@ public class DataAccessService : IDataAccessService
     {
         if (_notifier is null) return;
         var context = BlocksContext.GetContext();
-        await _notifier.SendAsync(new BuiltInNotification(
+        await _notifier.SendAsync(new BuiltInPayloadNotification(
             context?.TenantId ?? string.Empty,
             "data-access-policy-changed",
             BuiltInNotificationSender.Recipients(context?.UserId),

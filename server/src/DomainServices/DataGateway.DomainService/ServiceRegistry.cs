@@ -40,7 +40,7 @@ public static class ServiceRegistry
     {
         serviceCollection.AddSingleton<IDbRepository, DbRepository>();
         serviceCollection.AddBlocksNotifications();
-        serviceCollection.AddSingleton<IBuiltInNotificationSender, BuiltInNotificationSender>();
+        serviceCollection.AddBuiltInNotificationSender();
         serviceCollection.AddSingleton<ISchemaChangeNotifier, SchemaChangeNotifier>();
         serviceCollection.AddSingleton<IMutationNotifier, MutationNotifier>();
         serviceCollection.AddSingleton<DataGatewayTokenAuthenticator>();

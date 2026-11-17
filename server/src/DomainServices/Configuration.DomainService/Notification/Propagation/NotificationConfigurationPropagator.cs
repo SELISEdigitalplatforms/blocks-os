@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Blocks.Genesis;
 using Blocks.Genesis.Entities.Os;
 using Microsoft.Extensions.Logging;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;

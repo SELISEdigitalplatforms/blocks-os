@@ -1,6 +1,7 @@
 using Blocks.Genesis.Entities.Os;
 using Configuration.DomainService.Organizations;
 using Microsoft.Extensions.Logging;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 
 namespace Configuration.DomainService.Mail.Template.Services

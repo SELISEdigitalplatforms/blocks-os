@@ -38,6 +38,7 @@
   <ItemGroup>
     <None Include="Parity\**\*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="config-keys.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Logic\Fixtures\*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="TestData\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

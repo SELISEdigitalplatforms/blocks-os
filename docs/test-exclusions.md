@@ -150,3 +150,83 @@ Edits to os's shared files, all additive: `components/ui-kits/drawer` (`overlayC
 (`horizontalScrollbar`), `constants/breadcrumb-custom-title` (`setBreadcrumbTitle`), `lib/runtime-env` (three data keys, `isPlaceholder`
 exported), `lib/error` (`handleErrorMessages` answers a list of messages), `test-utils/vitest.setup.ts` (jest-dom matchers, and each
 `modules/*/i18n` registered).
+
+## Logic (phase 5)
+
+Cut-off: logic's `XUnitTest` project lists 4,968 test cases (3,522 distinct test methods; `--list-tests` on a throwaway
+copy of `import/blocks-logic/server`). Stage A moved 4,026 of them; 942 wait for stage B ("stage B" below). Moved + stage B
+= 4,026 + 942 = 4,968. Nothing is dropped. Where each stage A test went:
+
+- `Workflow/**`, `Links/**`, `LogicResolver/LogicRepositoryDenialTests`, `Notifications/BuiltInNotificationCallSiteTests`,
+  `Notifications/WorkflowNotificationServiceTests` and the repository half of `LogicWriteRulesTests` (now
+  `LogicWriteRulesWorkflowRepositoryTests`): `server/tests/Workflow.DomainService.Tests`
+- `Functions/**`: `Functions.DomainService.Tests`; `Mail/**` and `TestHelpers/FakeSmtpServerTests`: `Mail.DomainService.Tests`
+- `Notification/**`, the rest of `Notifications/**`, `Routing/NotificationConfigKeyValueTests`: `Notification.DomainService.Tests`
+- `Proxy/**`: `Proxy.DomainService.Tests`; `Scheduler/**`: `Scheduler.DomainService.Tests`
+- `LogicResolver/{LogicDataAccessTests,LogicWriteRulesTests,KeepHiddenSetTests}` and `DataAccess/BlocksContextPrincipalAccessorTests`:
+  `Shared.Tests/DataAccess` (they test the merged `Blocks.DataAccess`)
+- Helpers: `TestHelpers/*` and `TestDoubles/PassThroughLogicDataAccess` became `Blocks.TestSupport`
+  (`TestBlocksContext` gained `Create`/`SetImpersonated`; `PassThroughBlocksDataAccess` gained `KeepHiddenAsync`) and the new
+  `Logic.TestSupport` (`CapturingLogger`, `FakeSmtpServer`, `MailSecretsTestDoubles`, `TestOutboundGuard`, `WebhookRequests`,
+  `TenantPlacementFixture`, `FakeRedisDatabase`, `PerformanceFactAttribute`).
+
+### Stage B1 (the Common split, the sender merge, the dedupe)
+
+Moved from the stage B pool (45): `Common/EndpointAccessEvaluatorTests` (19) to `Proxy.DomainService.Tests`; `Secret/SecretCatalogServiceTests` (6) to
+`Shared.Tests/Secrets` (the catalog is internal in `Blocks.Secrets`; the logger is a `NullLogger`, Moq cannot proxy a logger of an internal type);
+`Services/CertificateStorageServiceTests` (18) and `Storage/StorageServiceFactoryTests` (2) to `Storage.DomainService.Tests/Certificates`
+(the factory tests now run against the one provider implementation, `DomainService.Storage.StorageServiceFactory`).
+
+Moved from the Identifier group (7), as parity tests against the logic readers on EphemeralMongo (`Api.Tests/Logic/IdentifierParityTests`; os has no counterpart for them, because logic reads differently):
+`GetAllServicesAsync_TenantCollectionPresent_ReadsTheTenantDb`, `..._TenantCollectionGone_ReadsRoot`, `..._Impersonated_ReadsRoot_WithoutTheTenantCheck`, `..._RowTenantDiffersFromTheContextTenant_ReadsInTheRowsTenant`,
+`ServiceBusResolver_WhitespaceReference_IsReadAsAReference_AndItsFailure...`, `PeopleRepositoryTests.GetPeoplesAsync_WithSearchFilter` and
+`ProjectRepositoryTests.GetAllByLastModifiedDateAsync_GroupsOwnedAndSharedProjects`. The fixtures behind them were recorded from the old code.
+
+Excluded from the stage B pool (66): the rest of the `Identifier` group (73 in all: `EncryptionHelperTests` 7, `IdentifierHelperTests` 9, `PeopleRepositoryTests` 6, `PeopleServiceTests` 7,
+`ProjectManagementServiceTests` 4, `ProjectRepositoryTests` 8, `ServiceManagementRepositoryTests` 5, `ServiceManagementTests` 27). They test logic's copy of Identifier, which is deleted (Task 19). For these
+66 cases os's `Identifier.DomainService.Tests` carries a class of the same name (`EncryptionHelperTests`, `IdentifierHelperTests`, `PeopleRepositoryTests`, `PeopleServiceTests`, `ProjectManagementServiceTests`,
+`ProjectRepositoryTests`, `ServiceManagementRepositoryTests`, `ServiceManagementTests`) for the behaviour logic shares with os. The 5 rows of `ServiceBusResolver_BlankTenantOrEmptyReference_...` test an
+`ArgumentException` of the resolver class, which is gone (the reader blanks the row instead; `ServiceBusResolver_NoTenantAnywhere_IsBlankedWithoutARead` pins that). Where logic differs from os
+(Project/Get, Project/Gets, People/Gets, Service/GetAll, the notification configuration reads) the reads are logic-shaped and pinned by `DedupeParityTests` and `IdentifierParityTests`, not by os's tests.
+
+Excluded from the stage A moved set (31), tests of code that Task 19 and the split delete:
+- `Routing/NotificationConfigKeyValueTests.CloudRepository_NeverWritesKv`: logic's repository write path is gone (os's `ConfigurationRepository` is the one).
+  The read cases of that class now run against `LogicNotificationReader` (the same reads, in os's `Configuration.DomainService`).
+- `MailServiceRegistrationTests.TheServicesHostRegistration_ProvidesTheConnectionStringResolverOnce`: the resolver class was logic's.
+- `MailPasswordResolverTests.Singletons_HoldNoMutableState` row for `ServiceBusConnectionStringResolver`: the class is gone; the concurrency test of that
+  class now calls `TenantSecretReader.ReadAsync`, the code the resolver wrapped.
+- `BuiltInNotificationConfigurationTests.CloudConfigurationBuiltInRulesTests` (28 cases): they pinned logic's CloudConfiguration `ConfigurationService.Save/Delete`
+  refusals (one error key per changed field). Logic's Api never routed Save or Delete (the old comment says "no API route today"), and os's service, which logic
+  uses now, refuses a built-in change with `IsBuiltIn: Built_In_Notification_Configuration_Is_Read_Only` (os's own Configuration tests pin that). The shared rule class
+  `NotificationConfigurationWriteRules` keeps its tests (`NotificationConfigurationWriteRulesTests`, `NotifierConfigurationBuiltInRulesTests`).
+
+Arithmetic: moved 4,026 (stage A) + 45 (Common, Secret, Services/Storage) + 7 (Identifier ports) = 4,078, less the 31 above = 4,047. Excluded: 66 + 31 = 97. Still stage B2: 942 - 45 - 73 = 824.
+4,047 + 97 + 824 = 4,968, the cut-off count.
+
+### Stage B2 (still under `import/blocks-logic/server/XUnitTest`)
+
+Host-level tests (they need the logic Api, Worker or MailBoxSyncService host). 824 cases:
+
+| Folder | Cases | Classes |
+| --- | ---: | --- |
+| Api | 117 | CspReportEndpointTests (14), SecurityHeadersTests (42), SpaShellTests (29), StyleNonceTests (32) |
+| Controllers | 190 | CertificateControllerTests (4), MailControllerTests (4), MailRequestModelValidationTests (1), NotifierControllerTests (20), NotifierRoutesTests (3), PeopleControllerTests (1), ProjectControllerTests (5), ProtectedTwinAuthorizationTests (97), StorageControllerTests (3), WebhookRequestLimitsTests (6), WorkflowControllerTests (46) |
+| Functions (controllers and response shaping in the Api) | 254 | FunctionEventSettingsTests (24), FunctionRequestContractTests (28), FunctionSseAnswerTests (7), FunctionStreamingTests (7), FunctionSyncResponseTests (82), FunctionTransferTests (44), FunctionsControllerInvokeTests (46), FunctionsControllerRoutingTests (12), FunctionsControllerStreamRunTests (4) |
+| Proxy (controllers) | 57 | ProxiesControllerAuthorizationTests (18), ProxiesControllerTests (39) |
+| Scheduler (controller validation) | 11 | ScheduleExecutionRequestValidationTests (11) |
+| Workflow (Worker consumers) | 32 | ActionStartGuardTests (3), ActionWorkflowTriggerTests (19), EmailTriggerStartAsyncTests (10) |
+| Mail (Worker consumer) | 10 | MailTemplateTextSendPathTests (10) |
+| Notification (controller) | 5 | PushWebConfigServiceTests (5) |
+| Security (Api) | 24 | NotifierSendPermissionTests (11), SecretLogTests (13) |
+| Worker | 32 | PeriodicPingBackgroundServiceTests (20), SchedulerTriggerConsumerTests (4), SendConsumerTests (1), WorkerMessageConfigurationTests (6), WorkflowImportConsumerTests (1) |
+| MailBoxSyncService | 87 | ImapConnectionKeyTests (4), MailBoxSyncServiceTests (41), MailRepositoryTests (4), Office365GraphInboxPollerTests (25), SesEventsControllerTests (1), SnsEventProcessorTests (8), WorkerTests (4) |
+| Routing (MailBoxSyncService placement) | 5 | NotificationPlacementTests (5) |
+
+117 + 190 + 254 + 57 + 11 + 32 + 10 + 5 + 24 + 32 + 87 + 5 = 824.
+
+New in stage A, not part of the cut-off: `BlocksDataAccessKeepHiddenTests` (8), `LogicSchemasTests` (22) and the renamed
+`BuiltInNotificationSenderTests.The_sender_is_registered_by_AddBuiltInNotificationSender_so_every_host_gets_it`
+(was `..._AddLogicDataAccess_...`, then `..._AddLogicBuiltInNotificationSender_...`).
+
+New in stage B1, not part of the cut-off: `Shared.Tests/Notifications/SenderParityTests` (the sender merge) and `SenderThrottleTests` (the throttle across two
+processes on Testcontainers Redis), `Storage.DomainService.Tests/ContentAccessParityTests` (4), `Api.Tests/Logic/DedupeParityTests` (6) and `IdentifierParityTests` (30, of which the 7 above are ports), the cancellation and hung-Redis tests of the sender (2) and the real registration test of ContentAccess and CertificateStorage.

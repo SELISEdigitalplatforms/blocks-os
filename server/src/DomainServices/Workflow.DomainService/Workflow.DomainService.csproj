@@ -1,0 +1,26 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+	<PackageReference Include="DotLiquid"/>
+	<PackageReference Include="FluentValidation"/>
+	<PackageReference Include="Jint"/>
+	<PackageReference Include="Newtonsoft.Json"/>
+	<PackageReference Include="SeliseBlocks.Genesis.OS" />
+	<ProjectReference Include="..\..\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />
+    <ProjectReference Include="..\..\Shared\Blocks.Notifications\Blocks.Notifications.csproj" />
+    <ProjectReference Include="..\Mail.DomainService\Mail.DomainService.csproj" />
+	<ProjectReference Include="..\Notification.DomainService\Notification.DomainService.csproj" />
+	<ProjectReference Include="..\Scheduler.DomainService\Scheduler.DomainService.csproj" />
+	<ProjectReference Include="..\Proxy.DomainService\Proxy.DomainService.csproj" />
+	<ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" /><ProjectReference Include="..\Storage.DomainService\Storage.DomainService.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Workflow.DomainService.Tests" />
+    <InternalsVisibleTo Include="Functions.DomainService.Tests" />
+    <InternalsVisibleTo Include="Mail.DomainService.Tests" />
+    <InternalsVisibleTo Include="Notification.DomainService.Tests" />
+    <InternalsVisibleTo Include="Proxy.DomainService.Tests" />
+    <InternalsVisibleTo Include="Scheduler.DomainService.Tests" />
+    <InternalsVisibleTo Include="Logic.TestSupport" />
+  </ItemGroup>
+
+</Project>

@@ -28,13 +28,13 @@ namespace Workers.Tests.DataHost;
 public class BuiltInNotificationConsumerCallSiteTests
 {
     private readonly Mock<IBuiltInNotificationSender> _sender = new();
-    private readonly List<BuiltInNotification> _sent = [];
+    private readonly List<BuiltInPayloadNotification> _sent = [];
 
     public BuiltInNotificationConsumerCallSiteTests()
     {
         BlocksTestContext.Set(userId: "user-1", tenantId: "tenant-1");
-        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInNotification>()))
-            .Callback<BuiltInNotification>(_sent.Add).ReturnsAsync(true);
+        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInPayloadNotification>()))
+            .Callback<BuiltInPayloadNotification>(_sent.Add).ReturnsAsync(true);
     }
 
     // data-storage-directories-failed

@@ -7,6 +7,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 using MigrationCompletionConsumer = global::Os.Worker.Consumers.Migration.MigrationCompletionConsumer;
 

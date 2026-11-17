@@ -87,7 +87,7 @@ public class SchemaImportEventConsumer : IConsumer<SchemaImportEvent>
     }
 
     private Task SendNotificationAsync(bool isSuccess, SchemaImportEvent importEvent, int importedCount, IReadOnlyList<string> errors) =>
-        _notificationSender.SendAsync(new BuiltInNotification(
+        _notificationSender.SendAsync(new BuiltInPayloadNotification(
             importEvent.CallerTenantId ?? string.Empty,
             "schema-import",
             new List<string> { importEvent.CallerUserId ?? string.Empty },

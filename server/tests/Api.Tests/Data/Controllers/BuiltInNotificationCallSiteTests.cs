@@ -27,13 +27,13 @@ namespace Api.Tests.Data;
 public class BuiltInNotificationCallSiteTests
 {
     private readonly Mock<IBuiltInNotificationSender> _sender = new();
-    private readonly List<BuiltInNotification> _sent = [];
+    private readonly List<BuiltInPayloadNotification> _sent = [];
 
     public BuiltInNotificationCallSiteTests()
     {
         BlocksTestContext.Set(userId: "user-1", tenantId: "tenant-1");
-        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInNotification>()))
-            .Callback<BuiltInNotification>(_sent.Add).ReturnsAsync(true);
+        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInPayloadNotification>()))
+            .Callback<BuiltInPayloadNotification>(_sent.Add).ReturnsAsync(true);
     }
 
     // data-access-policy-changed
@@ -82,7 +82,7 @@ public class BuiltInNotificationCallSiteTests
     [Fact]
     public async Task PolicyCreate_SucceedsWhenTheSenderFails()
     {
-        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInNotification>())).ReturnsAsync(false);
+        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInPayloadNotification>())).ReturnsAsync(false);
 
         var result = await PolicyService(new Mock<IDbRepository>()).CreateDataAccessPolicyAsync(PolicyRequest());
 
@@ -230,7 +230,7 @@ public class BuiltInNotificationCallSiteTests
     [Fact]
     public async Task Share_StillSucceedsWhenTheSenderFails()
     {
-        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInNotification>())).ReturnsAsync(false);
+        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInPayloadNotification>())).ReturnsAsync(false);
 
         var result = await Controller(ShareSucceeds()).ShareObject(Share("friend-1"));
 

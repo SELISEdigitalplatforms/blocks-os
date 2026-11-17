@@ -6,6 +6,7 @@ using Identifier.DomainService.Projects;
 using Identifier.DomainService.Shared.Entities;
 using FluentAssertions;
 using Moq;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 using Blocks.TestSupport;
 using Blocks.TestSupport;

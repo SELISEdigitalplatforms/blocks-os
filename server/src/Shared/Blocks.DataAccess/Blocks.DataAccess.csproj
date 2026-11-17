@@ -8,12 +8,20 @@
   <ItemGroup>
     <PackageReference Include="SeliseBlocks.Genesis.OS" />
     <PackageReference Include="MongoDB.Driver" />
+    <ProjectReference Include="..\Blocks.Notifications\Blocks.Notifications.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Shared.Tests" />
     <InternalsVisibleTo Include="Configuration.DomainService.Tests" />
     <InternalsVisibleTo Include="Identifier.DomainService.Tests" />
+    <InternalsVisibleTo Include="Workflow.DomainService.Tests" />
+    <InternalsVisibleTo Include="Functions.DomainService.Tests" />
+    <InternalsVisibleTo Include="Mail.DomainService.Tests" />
+    <InternalsVisibleTo Include="Notification.DomainService.Tests" />
+    <InternalsVisibleTo Include="Proxy.DomainService.Tests" />
+    <InternalsVisibleTo Include="Scheduler.DomainService.Tests" />
+    <InternalsVisibleTo Include="Logic.TestSupport" />
   </ItemGroup>
 
 </Project>

@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 using Blocks.TestSupport;
 using Blocks.TestSupport;

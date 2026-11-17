@@ -1,0 +1,44 @@
+{
+  "totalCount": 2,
+  "data": [
+    {
+      "name": "tenant-plain",
+      "tenantId": "ctx-t",
+      "description": "d",
+      "serviceId": "s-tenant-1",
+      "metadata": {},
+      "serviceBusConnectionString": "Endpoint=sb://tenant-1/",
+      "serviceBusConnectionStringReference": null,
+      "serviceType": "backend",
+      "itemId": "s-tenant-1",
+      "createdDate": "2026-01-01T00:00:00Z",
+      "lastUpdatedDate": "0001-01-01T00:00:00",
+      "createdBy": null,
+      "language": null,
+      "lastUpdatedBy": null,
+      "organizationId": "default",
+      "tags": []
+    },
+    {
+      "name": "tenant-ref",
+      "tenantId": "ctx-t",
+      "description": "d",
+      "serviceId": "s-tenant-2",
+      "metadata": {},
+      "serviceBusConnectionString": "secret-value",
+      "serviceBusConnectionStringReference": null,
+      "serviceType": "backend",
+      "itemId": "s-tenant-2",
+      "createdDate": "2026-01-01T00:00:00Z",
+      "lastUpdatedDate": "0001-01-01T00:00:00",
+      "createdBy": null,
+      "language": null,
+      "lastUpdatedBy": null,
+      "organizationId": "default",
+      "tags": []
+    }
+  ],
+  "readTenants": [
+    "ctx-t"
+  ]
+}

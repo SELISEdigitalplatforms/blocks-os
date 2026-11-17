@@ -195,3 +195,34 @@ collection are additive only), so the two services can also both insert an open 
 `IHttpHelperServices` and `IMonitorQueueManager` gained public members (`MakeHttpRequest` with a `CancellationToken`;
 `IMonitorQueueManager.Clear`). This breaks only external code that implements these interfaces; callers are not affected.
 State it in the release notes.
+
+## Logic (Phase 5, stage B1)
+
+### Quarantine container and bucket for logic's storage callers
+
+Logic's old storage providers created only the tenant container (Azure) or used the tenant bucket (S3). Logic now goes through the one provider
+implementation in `Storage.DomainService/Providers` (the one data uses), which also creates a private quarantine target next to the tenant's:
+- Azure: the container `<tenant>-quarantine` (created with `PublicAccessType.None`, on first use). The storage account's key or SAS must be allowed to create containers.
+- S3 and S3-compatible: the bucket `<tenant bucket>-quarantine` is created with `CreateBucket` when it does not exist. The access key logic uses for the tenant's
+  `Default` storage configuration needs the `s3:CreateBucket` permission (and `s3:PutBucketPublicAccessBlock` where the provider code sets it). Before this change logic
+  callers (Functions build artifacts, the Certificate upload) needed no such permission. A key without it fails the first call of a tenant with a storage error, which
+  Functions turn into the image path (no artifact URL); the Certificate upload answers `storage_configuration_not_found`/a storage error.
+- SFTP: nothing is created.
+Grant the permission before the logic area is switched over, or pre-create the quarantine bucket per tenant.
+
+### Logic notification throttle across replicas
+
+The built-in notification throttle (`BuiltInNotification:ThrottleSeconds`, default 300) now holds across processes through a Redis key
+`blocks:notification-throttle:<tenant>|<name>|<key>` (SET NX with the window as expiry; the Redis wait is bounded to 1 s). Without Redis, or when Redis does not answer, each
+process keeps its own window (so two replicas can each send once per window).
+
+### Monitor routes of logic (decision for B2)
+
+Logic's `GetMonitorResponseTime` returns an empty answer for every range, as monitor's does: `MonitorPingRepoService` and its `MonitorPingLogs` read are removed (design 9.2) and nothing has written
+`MonitorPingLogs` since ping logs were cut. Logic's eight `api/Monitor/*` routes (GetIncidentList, GetMonitorById, GetMonitorDetails, GetMonitorDownTime, GetMonitorList, GetMonitorListByRepoId,
+GetMonitorResponseTime, IsExternalServiceConfigured) are served by monitor's controller at the same paths; logic's `IMonitorObservabilityService` facade was not moved (it only forwarded to those services).
+
+### Logic Identifier reads keep logic's behaviour
+
+Project/Get, Project/Gets, People/Gets and Service/GetAll for logic are served by `Api/Composition/Logic` readers, not by os's services, so live logic clients get what they got before
+(see docs/decisions-phase5-b1.md).

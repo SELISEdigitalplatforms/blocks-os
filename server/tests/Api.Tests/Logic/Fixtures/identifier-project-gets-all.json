@@ -1,0 +1,194 @@
+[
+  {
+    "tenantGroupId": "g-1",
+    "projects": [
+      {
+        "name": "Name t-own",
+        "applications": [
+          {
+            "domain": "app.example.com",
+            "cookieDomain": ".example.com",
+            "isDomainVerified": true,
+            "domainType": 3
+          },
+          {
+            "domain": "iam.platform.example",
+            "cookieDomain": ".platform.example",
+            "isDomainVerified": true,
+            "domainType": 1
+          },
+          {
+            "domain": "studio.platform.example",
+            "cookieDomain": ".platform.example",
+            "isDomainVerified": true,
+            "domainType": 1
+          }
+        ],
+        "isProduction": true,
+        "tenantId": "t-own",
+        "tenantGroupId": "g-1",
+        "isDomainVerified": true,
+        "cookieDomain": ".example.com",
+        "isCookieEnable": true,
+        "environment": "dev",
+        "isDisabled": false,
+        "customDomain": "",
+        "itemId": "p-t-own",
+        "createdDate": "2026-01-01T00:00:00Z",
+        "lastUpdatedDate": "0001-01-01T00:00:00",
+        "createdBy": "u-1",
+        "language": null,
+        "lastUpdatedBy": "2026-03",
+        "organizationId": "default",
+        "tags": []
+      },
+      {
+        "name": "Name t-own2",
+        "applications": [
+          {
+            "domain": "iam.platform.example",
+            "cookieDomain": ".platform.example",
+            "isDomainVerified": true,
+            "domainType": 1
+          }
+        ],
+        "isProduction": false,
+        "tenantId": "t-own2",
+        "tenantGroupId": "g-1",
+        "isDomainVerified": true,
+        "cookieDomain": ".example.com",
+        "isCookieEnable": true,
+        "environment": "stg",
+        "isDisabled": false,
+        "customDomain": "",
+        "itemId": "p-t-own2",
+        "createdDate": "2026-01-01T00:00:00Z",
+        "lastUpdatedDate": "0001-01-01T00:00:00",
+        "createdBy": "u-1",
+        "language": null,
+        "lastUpdatedBy": "2026-02",
+        "organizationId": "default",
+        "tags": []
+      }
+    ],
+    "isShared": false,
+    "accessPolicies": [],
+    "nonSharedProject": []
+  },
+  {
+    "tenantGroupId": "g-3",
+    "projects": [
+      {
+        "name": "Name t-transfer",
+        "applications": [
+          {
+            "domain": "app.example.com",
+            "cookieDomain": ".example.com",
+            "isDomainVerified": true,
+            "domainType": 3
+          },
+          {
+            "domain": "iam.platform.example",
+            "cookieDomain": ".platform.example",
+            "isDomainVerified": true,
+            "domainType": 1
+          }
+        ],
+        "isProduction": false,
+        "tenantId": "t-transfer",
+        "tenantGroupId": "g-3",
+        "isDomainVerified": true,
+        "cookieDomain": ".example.com",
+        "isCookieEnable": true,
+        "environment": "dev",
+        "isDisabled": false,
+        "customDomain": "",
+        "itemId": "p-t-transfer",
+        "createdDate": "2026-01-01T00:00:00Z",
+        "lastUpdatedDate": "0001-01-01T00:00:00",
+        "createdBy": "u-old",
+        "language": null,
+        "lastUpdatedBy": "2026-06",
+        "organizationId": "default",
+        "tags": []
+      }
+    ],
+    "isShared": true,
+    "accessPolicies": [],
+    "nonSharedProject": []
+  },
+  {
+    "tenantGroupId": "g-2",
+    "projects": [
+      {
+        "name": "Name t-shared",
+        "applications": [
+          {
+            "domain": "app.example.com",
+            "cookieDomain": ".example.com",
+            "isDomainVerified": true,
+            "domainType": 3
+          },
+          {
+            "domain": "iam.platform.example",
+            "cookieDomain": ".platform.example",
+            "isDomainVerified": true,
+            "domainType": 1
+          }
+        ],
+        "isProduction": false,
+        "tenantId": "t-shared",
+        "tenantGroupId": "g-2",
+        "isDomainVerified": true,
+        "cookieDomain": ".example.com",
+        "isCookieEnable": true,
+        "environment": "dev",
+        "isDisabled": false,
+        "customDomain": "",
+        "itemId": "p-t-shared",
+        "createdDate": "2026-01-01T00:00:00Z",
+        "lastUpdatedDate": "0001-01-01T00:00:00",
+        "createdBy": "u-9",
+        "language": null,
+        "lastUpdatedBy": "2026-05",
+        "organizationId": "default",
+        "tags": []
+      }
+    ],
+    "isShared": true,
+    "accessPolicies": [
+      "read",
+      "write"
+    ],
+    "nonSharedProject": [
+      {
+        "name": "Name t-shared-b",
+        "applications": [
+          {
+            "domain": "app.example.com",
+            "cookieDomain": ".example.com",
+            "isDomainVerified": true,
+            "domainType": 3
+          }
+        ],
+        "isProduction": true,
+        "tenantId": "t-shared-b",
+        "tenantGroupId": "g-2",
+        "isDomainVerified": true,
+        "cookieDomain": ".example.com",
+        "isCookieEnable": true,
+        "environment": "prod",
+        "isDisabled": false,
+        "customDomain": "",
+        "itemId": "p-t-shared-b",
+        "createdDate": "2026-01-01T00:00:00Z",
+        "lastUpdatedDate": "0001-01-01T00:00:00",
+        "createdBy": "u-9",
+        "language": null,
+        "lastUpdatedBy": "2026-04",
+        "organizationId": "default",
+        "tags": []
+      }
+    ]
+  }
+]

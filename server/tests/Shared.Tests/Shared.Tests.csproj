@@ -23,6 +23,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Shared\Blocks.Distributed\Blocks.Distributed.csproj" />
+    <ProjectReference Include="..\..\src\Shared\Blocks.Notifications\Blocks.Notifications.csproj" />
     <ProjectReference Include="..\..\src\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />
     <ProjectReference Include="..\Blocks.TestSupport\Blocks.TestSupport.csproj" />
     <ProjectReference Include="..\..\src\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />

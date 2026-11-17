@@ -1,4 +1,5 @@
-using Blocks.DataAccess.Notifications;
+using Blocks.Notifications;
+using Blocks.Notifications;
 using Blocks.Genesis.Notifications;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,6 +20,29 @@ public sealed class RecordingSender : IBuiltInNotificationSender
     {
         lock (Sent) Sent.Add(notification);
         _first.TrySetResult();
+        return Task.FromResult(true);
+    }
+
+    /// <summary>Sends made in the data and logic forms: (configuration name, named users).</summary>
+    public List<(string Name, IReadOnlyCollection<string> Users)> SentOtherForms { get; } = [];
+
+    public Task<bool> SendAsync(BuiltInPayloadNotification notification)
+    {
+        lock (SentOtherForms) SentOtherForms.Add((notification.ConfigurationName, notification.UserIds.ToList()));
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> SendAsync(string tenantId, string configurationName, IReadOnlyCollection<string>? userIds,
+        BuiltInNotificationPayload payload, string? throttleKey = null, CancellationToken cancellationToken = default)
+    {
+        lock (SentOtherForms) SentOtherForms.Add((configurationName, userIds?.ToList() ?? []));
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> SendToTenantAdminsAsync(string tenantId, string configurationName, BuiltInNotificationPayload payload,
+        string? throttleKey = null, CancellationToken cancellationToken = default)
+    {
+        lock (SentOtherForms) SentOtherForms.Add((configurationName, []));
         return Task.FromResult(true);
     }
 

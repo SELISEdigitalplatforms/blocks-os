@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\DomainServices\Configuration.DomainService\Configuration.DomainService.csproj" />
     <ProjectReference Include="..\..\DomainServices\DataGateway.DomainService\DataGateway.DomainService.csproj" />
     <ProjectReference Include="..\..\DomainServices\Identifier.DomainService\Identifier.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Mail.DomainService\Mail.DomainService.csproj" />
     <ProjectReference Include="..\..\DomainServices\Localization.DomainService\Localization.DomainService.csproj" />
     <ProjectReference Include="..\..\DomainServices\Monitor.DomainService\Monitor.DomainService.csproj" />
     <ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" />
