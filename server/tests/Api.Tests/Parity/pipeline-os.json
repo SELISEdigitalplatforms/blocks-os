@@ -1,0 +1,42 @@
+{
+  "area": "os",
+  "recordedFrom": "blocks-os 2405f4c1 (cut-off 2026-11-16): server/Api/Program.cs and ProgramStartup.ApplySecurityHeaders; Genesis 4.6.4 pipeline",
+  "endpoint": {
+    "method": "GET",
+    "path": "/api/os/Version",
+    "legacyPath": "/api/Version",
+    "status": 200
+  },
+  "headers": {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    "Pragma": "no-cache",
+    "Content-Security-Policy": "*"
+  },
+  "headersAlsoOn": [ "/api", "/api/" ],
+  "unknownPath": {
+    "path": "/api/os/NoSuchController/NoSuchAction",
+    "legacyPath": "/api/NoSuchController/NoSuchAction",
+    "oldStatus": 200,
+    "status": 404,
+    "note": "Old os answered unknown /api paths with the console HTML (MapFallback). Design §7.4: 404 in every area (accepted difference, §11.1)."
+  },
+  "errorBody": {
+    "method": "GET",
+    "path": "/api/os/Project/Gets",
+    "status": 401,
+    "note": "A protected endpoint without a token: Genesis JwtBearer challenge, empty body."
+  },
+  "formLimit": {
+    "path": "/api/os/Certificate/UploadCertificate?isThirdParty=false",
+    "field": "certificate",
+    "multipartBodyLengthLimit": 15728640,
+    "overLimitStatus": 400,
+    "overLimitContentType": "application/problem+json",
+    "overLimitKeys": [ "type", "title", "status", "errors" ]
+  }
+}

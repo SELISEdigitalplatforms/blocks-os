@@ -1,0 +1,90 @@
+{
+  "//": [
+    "Every configuration key each area's Api-side code reads today (code scan of the cut-off copies, 2026-11-17):",
+    "indexer configuration[\"X\"], GetSection(\"X\"), GetValue<T>(\"X\"), Bind(\"X\"), plus the keys design §7.6 lists",
+    "as read through options binding. A key naming a section (KeyVault, FrontendRuntime, Csp, ...) means the whole",
+    "section. SwaggerOptions is per host by design (one Swagger, service name blocks-os-net-react) and is not compared.",
+    "ConfigParityTests compares, for each area row that has folded in, every key with the old host's value.",
+    "acceptedDifferences: a key whose merged value is meant to differ from the old host's, with the reason."
+  ],
+  "areas": {
+    "os": [
+      "RootTenantId",
+      "IamDomain",
+      "IamCookieDomain",
+      "KbtclIdentifier",
+      "CnameRecordDomain",
+      "CertificateStorageType",
+      "InvitationLifetimeInMinutes",
+      "NotificationServiceUrl",
+      "AZURE_CLIENT_ID_LMT",
+      "AZURE_CLIENT_SECRET_LMT",
+      "AZURE_LMT_RESOURCE_GROUP_NAME",
+      "AZURE_LMT_SUBSCRIPTION_ID",
+      "AZURE_TENANT_ID_LMT",
+      "KeyVault",
+      "PlatformDataAccess:RulesEnabled",
+      "PlatformDataAccess:RulesIncludeWarned",
+      "FrontendRuntime",
+      "Csp",
+      "ForwardedHeaders:KnownProxies",
+      "ForwardedHeaders:KnownNetworks"
+    ],
+    "data": [
+      "AiCompletionUrl",
+      "ChatGptEncryptedSecret",
+      "ChatGptEncryptionKey",
+      "ChatGptTemperature",
+      "Csp",
+      "DownloadFilesControllerUrl",
+      "DatagatewayClusterNames",
+      "DatagatewayClusterRevision",
+      "FrontendRuntime",
+      "PeriodicPingConfiguration",
+      "Salt"
+    ],
+    "logic": [
+      "ApiBaseUrl",
+      "AuthenticationTokenEndpoint",
+      "ClienCredentialsTokenEndpoint",
+      "Csp",
+      "DownloadFilesControllerUrl",
+      "FrontendRuntime",
+      "Functions",
+      "Notifier:SendAuthMode",
+      "PeriodicPingConfiguration",
+      "RootTenantId",
+      "SnsConfigurationName",
+      "WORKFLOW_NOTIFICATION_CONFIGURATION_NAME",
+      "Workflow:ExecutionLogs"
+    ],
+    "localization": [
+      "AiCompletionUrl",
+      "AzureAIEncryptionKey",
+      "AzureAIEndpoint",
+      "AzureOpenAIEncryptedSecret",
+      "BlocksAppNotificationReceiver",
+      "ChatGptTemperature",
+      "Csp",
+      "FrontendRuntime",
+      "GlossaryEnforcement",
+      "NotificationServiceUrl",
+      "PeriodicPingConfiguration",
+      "RootTenantId",
+      "Salt"
+    ],
+    "monitor": [
+      "AlertServiceUrl",
+      "Csp",
+      "FrontendRuntime",
+      "NotificationServiceUrl",
+      "PeriodicPingConfiguration",
+      "RootTenantId"
+    ]
+  },
+  "acceptedDifferences": {
+    "os": {
+      "Csp": "Design §7.5: one console on the os host now; its CSP is os's plus the sources the other consoles need (monitor's ExtraConnectSrc/ExtraImgSrc, merged from monitor's appsettings.json)."
+    }
+  }
+}
