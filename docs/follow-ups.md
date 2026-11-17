@@ -18,7 +18,7 @@ Open items found in review that are not blocking the merge.
   documents may have none; the retry path rewrites the key on the same document to `{runId}-{attempt}`, still unique), created additively by the worker as the
   MailBoxSync index is (skip and warn per tenant when existing duplicates refuse the build), and catch the duplicate-key
   error as "already started".
-- **Owner: _(to assign)_. A person must review the 23 conservative CompatReplay GET denials before the stg run.**
+- **Owner: stg compat-run owner, to assign. A person must review the 23 conservative CompatReplay GET denials before the stg run.**
   `a1818db1` denied 23 GETs that the name-based write scan flags after the phase 5 merge (`tools/CompatReplay/read-allowlist.json`,
   `deniedGets`, reason "conservative: name collision in scan ... review before the stg run"). Most are probably name collisions, and
   several are client-hot reads; while denied they are not replayed, so the compatibility gate says nothing about them. For each,
@@ -47,7 +47,7 @@ Open items found in review that are not blocking the merge.
   - os `GET api/Storage/Get`
   - os `GET api/Storage/Gets`
   - os `GET api/Webhooks/Gets`
-- **Owner: _(to assign)_. Review the 32 more conservative CompatReplay GET denials of Task 26 before the stg run.** Since Task 26
+- **Owner: stg compat-run owner, to assign. Review the 32 more conservative CompatReplay GET denials of Task 26 before the stg run.** Since Task 26
   the write scan reads every area in `server/src` (it read data, localization and monitor in their old `import/` copies; for
   data that stopped at the controller body). Its name-based hits put these on `deniedGets` with the reason "conservative: name
   collision in scan; flagged when the scan moved to server/src (Task 26) ..." (most reach a unique index only by name; reviewed
@@ -81,10 +81,18 @@ Open items found in review that are not blocking the merge.
   - monitor `GET api/Monitor/GetMonitorDetails`
   - monitor `GET api/Monitor/GetMonitorDownTime`
   - monitor `GET api/Monitor/GetMonitorResponseTime`
+
+  These 4 were on `getReviewedSafe` before Task 26 and are now denied (their earlier review is kept in the reason text);
+  a reviewer can start from it:
   - localization `GET api/Key/GetCloudUilmFile`
   - localization `GET api/Key/GetUilmFile`
   - localization `GET api/Key/GetUilmManifest`
   - monitor `GET api/Monitor/ExportUptimeReport`
+
+  With both lists, 55 GETs (23 + 32) are denied conservatively and not replayed until reviewed. Many of the 32 come from
+  name collisions across areas that only exist now that one tree holds all five (for example `ExportUptimeReport`
+  "reaches" `FunctionVersionRepository` and `ProxyRepository`); scoping the deep reach to the declared receiver type, or
+  to the area's own domain services, before the review would shrink the list.
 - **The 7 `MailController` cases of `MailTemplateTextSendPathTests`: none remain.** Task 26 moved them to
   `Api.Tests/Logic/Controllers/MailTemplateTextSendPathTests` (see docs/test-exclusions.md); nothing to do.
 - **Owner: _(to assign)_. The existing e2e suites need dev-IAM credentials.** Every UI suite in `e2e/` (os, data,

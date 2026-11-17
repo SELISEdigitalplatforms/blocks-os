@@ -55,6 +55,10 @@ Seeded in `tools/CompatReplay/accepted-differences.json`; the report lists each 
 
 Also accepted by design 11.1 but not seeded because the replay cannot see them: one shared rate-limit budget.
 
+Also accepted, not seeded (no client can see it): the SES receiver (`POST logic/SesEvents/Receive`) takes at most 1 MiB
+(`[RequestSizeLimit]`), where the old MailBoxSyncService took Kestrel's 30,000,000-byte default; SNS caps a message at
+256 KiB.
+
 ## Checklist (needs the team and stg)
 
 - [ ] **Step 5a, client list.** The team fills the Client projects table (tenant, owner, own test suite).
