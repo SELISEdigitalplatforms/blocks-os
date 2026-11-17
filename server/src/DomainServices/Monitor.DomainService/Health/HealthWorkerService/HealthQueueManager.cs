@@ -64,6 +64,22 @@ namespace Monitor.DomainService.Health.HealthWorkerService
             }
         }
 
+        public bool Contains(string itemId)
+        {
+            lock (_lock)
+            {
+                return _taskQueue.Any(t => t.Config.ItemId == itemId);
+            }
+        }
+
+        public void Clear()
+        {
+            lock (_lock)
+            {
+                _taskQueue.Clear();
+            }
+        }
+
         public IEnumerable<HealthQueueTask> GetAll()
         {
             return _taskQueue.ToList();

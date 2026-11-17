@@ -45,7 +45,6 @@ namespace Monitor.DomainService.Tests.Shared
             services.AddMonitorServices();
 
             services.Should().NotContain(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService));
-            services.Should().NotContain(d => d.ImplementationType == typeof(global::Monitor.DomainService.Health.Services.HealthCheckBackgroundWorker));
         }
 
         [Fact]

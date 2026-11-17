@@ -8,6 +8,7 @@ using Monitor.DomainService.Health.Services;
 using Monitor.DomainService.Shared.DataAccess;
 using Blocks.Genesis.Entities.Monitor;
 using Moq;
+using Monitor.DomainService.Tests.Utilities;
 using StackExchange.Redis;
 
 namespace Workers.Tests.MonitorHost;
@@ -31,23 +32,32 @@ public sealed class CrossProcessHeartbeatTests(MonitorRedisFixture redis)
         var config = new MonitorConfiguration
         {
             ItemId = itemId, Url = "http://" + itemId, Name = itemId, IntervalInSeconds = 60, GracePeriodInSeconds = 10,
-            MonitorConfigurationType = MonitorConfigurationTypes.InboundPing,
+            IsActive = true, MonitorConfigurationType = MonitorConfigurationTypes.InboundPing,
         };
-        // The Api took the ping 30 s ago; the worker's queue says the check is due now.
+        // The Api took the ping 30 s ago.
         var pingedAt = DateTimeOffset.UtcNow.AddSeconds(-30);
         await apiStore.RecordPingAsync(itemId, pingedAt);
 
         var queue = new HealthQueueManager();
-        queue.Enqueue(new HealthQueueTask(config) { NextExecutionTime = DateTime.UtcNow.AddSeconds(-1) });
-        var incidents = new Mock<IDbContextProvider> { DefaultValue = DefaultValue.Mock };
-        var secret = Mock.Of<IBlocksSecret>();
-        var access = Mock.Of<IMonitorDataAccess>();
-        var repo = new HealthConfigurationRepoService(NullLogger<HealthConfigurationRepoService>.Instance, incidents.Object, secret, access);
-        var incidentService = new HealthIncidentService(NullLogger<HealthIncidentService>.Instance, incidents.Object, repo, null!, null!, secret, access);
-        var checker = new QueueOnlyHealthCheckService(queue, repo, incidentService, workerStore);
+        var db = new MongoMocks.DbBuilder()
+            .With(MongoMocks.Collection(new List<MonitorConfiguration> { config }))
+            .With(new List<MonitorIncident>());
+        var secret = MongoMocks.BlocksSecret().Object;
+        var access = PassThroughMonitorDataAccess.Instance;
+        var repo = new HealthConfigurationRepoService(NullLogger<HealthConfigurationRepoService>.Instance, db.Provider, secret, access);
+        var incidentService = new HealthIncidentService(NullLogger<HealthIncidentService>.Instance, db.Provider, repo, null!, null!, secret, access);
+        var checker = new HealthCheckService(queue, NullLogger<HealthCheckService>.Instance, repo, incidentService, workerStore, workerCount: 1);
 
         using var cts = new CancellationTokenSource();
         var run = Task.Run(() => checker.StartAsync(cts.Token));
+        (await Poll.UntilAsync(() => queue.Contains(itemId), TimeSpan.FromSeconds(5))).Should().BeTrue("the monitor is loaded");
+        lock (queue)
+        {
+            // The worker's queue says the check is due now.
+            queue.RemoveByItemId(itemId);
+            queue.Enqueue(new HealthQueueTask(config) { NextExecutionTime = DateTime.UtcNow.AddSeconds(-1) });
+        }
+
         var moved = await Poll.UntilAsync(() => queue.Peek() is { } t && t.NextExecutionTime > DateTime.UtcNow, TimeSpan.FromSeconds(10));
         await cts.CancelAsync();
         await Task.WhenAny(run, Task.Delay(5000));
@@ -56,14 +66,6 @@ public sealed class CrossProcessHeartbeatTests(MonitorRedisFixture redis)
         var next = queue.GetAll().Single(t => t.Config.ItemId == itemId).NextExecutionTime;
         // The ping's deadline (pinged + 70 s, about 40 s from now), not "No ping" + one deadline (70 s from now).
         next.Should().BeCloseTo(pingedAt.UtcDateTime.AddSeconds(70), TimeSpan.FromSeconds(2));
-    }
-
-    /// <summary>The real worker loop; the database reload is a no-op (the queue is filled by the test).</summary>
-    private sealed class QueueOnlyHealthCheckService(
-        HealthQueueManager queue, HealthConfigurationRepoService repo, HealthIncidentService incidents, IHeartbeatStore store)
-        : HealthCheckService(queue, NullLogger<HealthCheckService>.Instance, repo, incidents, store, workerCount: 1)
-    {
-        public override Task LoadMonitorsFromDatabaseAsync() => Task.CompletedTask;
     }
 
     private static ICacheClient Cache(ConnectionMultiplexer connection)

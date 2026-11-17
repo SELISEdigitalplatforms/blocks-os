@@ -23,6 +23,15 @@ namespace Monitor.DomainService.Health.Services
 
         private readonly TimeSpan _pollingInterval = TimeSpan.FromSeconds(600);
 
+        /// <summary>
+        /// Shortest wait before a monitor is checked again after "No ping received" or a store failure. Keeps a
+        /// monitor with interval + grace of 0 (or a few seconds) from spinning.
+        /// </summary>
+        internal static readonly TimeSpan MinimumRecheck = TimeSpan.FromSeconds(30);
+
+        /// <summary>One reload at a time: two would both see a monitor as new and queue it twice.</summary>
+        private readonly SemaphoreSlim _loadGate = new(1, 1);
+
         public HealthCheckService(
             HealthQueueManager queueManager,
             ILogger<HealthCheckService> logger,
@@ -41,6 +50,14 @@ namespace Monitor.DomainService.Health.Services
 
         public virtual async Task StartAsync(CancellationToken cancellationToken = default)
         {
+            // A new term (Monitor.Worker leader lease) starts from the database, not from what this replica queued in
+            // an earlier term: no monitor deleted meanwhile, and no burst of checks from a stale schedule.
+            _activeMonitors.Clear();
+            lock (_queueManager)
+            {
+                _queueManager.Clear();
+            }
+
             await LoadMonitorsFromDatabaseAsync();
 
             var workerTasks = new Task[_workerCount + 1];
@@ -79,53 +96,64 @@ namespace Monitor.DomainService.Health.Services
 
                 if (nextTask != null)
                 {
+                    // Always the current config: an edit (interval, grace, recipients, name) applies to the next check,
+                    // and a monitor deactivated or deleted while its task was out of the queue is dropped.
+                    if (!_activeMonitors.TryGetValue(nextTask.Config.ItemId, out var config))
+                    {
+                        continue;
+                    }
+
                     try
                     {
                         // The ping may have reached another process: the shared store decides, not this queue.
-                        var deadline = TimeSpan.FromSeconds(nextTask.Config.IntervalInSeconds + nextTask.Config.GracePeriodInSeconds);
+                        var deadline = TimeSpan.FromSeconds(config.IntervalInSeconds + config.GracePeriodInSeconds);
                         DateTimeOffset? lastPing;
                         try
                         {
-                            lastPing = await _heartbeatStore.GetLastPingAsync(nextTask.Config.ItemId);
+                            lastPing = await _heartbeatStore.GetLastPingAsync(config.ItemId);
                         }
                         catch (Exception storeError)
                         {
                             // Store unavailable: never raise a "No ping" incident on a guess; look again shortly.
-                            _logger.LogError(storeError, "[MonitorScheduler] Heartbeat store unavailable for {ItemId}; retrying", nextTask.Config.ItemId);
-                            lock (_queueManager)
-                            {
-                                _queueManager.Enqueue(new HealthQueueTask(nextTask.Config) { NextExecutionTime = DateTime.UtcNow.AddSeconds(30) });
-                            }
+                            _logger.LogError(storeError, "[MonitorScheduler] Heartbeat store unavailable for {ItemId}; retrying", config.ItemId);
+                            Requeue(config.ItemId, DateTime.UtcNow + MinimumRecheck);
                             continue;
                         }
+
+                        if (cancellationToken.IsCancellationRequested)
+                        {
+                            // The term ended (lease lost) while the store answered: the next leader checks it.
+                            break;
+                        }
+
+                        // Deactivated or deleted while the store answered: nothing to raise, nothing to requeue.
+                        if (!_activeMonitors.TryGetValue(config.ItemId, out var current))
+                        {
+                            continue;
+                        }
+
+                        config = current;
+                        deadline = TimeSpan.FromSeconds(config.IntervalInSeconds + config.GracePeriodInSeconds);
+
                         if (lastPing is not null && DateTimeOffset.UtcNow - lastPing.Value < deadline)
                         {
-                            lock (_queueManager)
-                            {
-                                _queueManager.Enqueue(new HealthQueueTask(nextTask.Config)
-                                {
-                                    NextExecutionTime = lastPing.Value.UtcDateTime + deadline
-                                });
-                            }
+                            Requeue(config.ItemId, lastPing.Value.UtcDateTime + deadline);
                             continue;
                         }
 
-                        _ = _healthIncidentService.CreateIncidentAsync(nextTask.Config);
+                        // Awaited, and requeued only afterwards: one monitor is never checked twice at once, so one
+                        // outage never races itself into two incidents.
+                        await _healthIncidentService.CreateIncidentAsync(config);
 
-                        // Check again one deadline later. The ping that ends the outage reaches the Api, whose
-                        // RequeueByUrl cannot touch this process's queue; the shared store is what the next check
-                        // reads. A repeat finds the open incident and adds none.
-                        lock (_queueManager)
-                        {
-                            _queueManager.Enqueue(new HealthQueueTask(nextTask.Config)
-                            {
-                                NextExecutionTime = DateTime.UtcNow + deadline
-                            });
-                        }
+                        // Check again one deadline later (at least MinimumRecheck). The ping that ends the outage
+                        // reaches the Api, whose RequeueByUrl cannot touch this process's queue; the shared store is
+                        // what the next check reads. A repeat finds the open incident and adds none.
+                        Requeue(config.ItemId, DateTime.UtcNow + (deadline > MinimumRecheck ? deadline : MinimumRecheck));
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogError("[MonitorScheduler] Error monitoring {Url}: {ErrorMessage}", nextTask.Config.Url, ex.Message);
+                        _logger.LogError("[MonitorScheduler] Error monitoring {Url}: {ErrorMessage}", config.Url, ex.Message);
+                        Requeue(config.ItemId, DateTime.UtcNow + MinimumRecheck);
                     }
                 }
                 else
@@ -138,6 +166,21 @@ namespace Monitor.DomainService.Health.Services
                     {
                         break;
                     }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Puts the monitor back with its current config, unless it was deactivated meanwhile or a reload already
+        /// queued it again.
+        /// </summary>
+        private void Requeue(string itemId, DateTime next)
+        {
+            lock (_queueManager)
+            {
+                if (_activeMonitors.TryGetValue(itemId, out var current) && !_queueManager.Contains(itemId))
+                {
+                    _queueManager.Enqueue(new HealthQueueTask(current) { NextExecutionTime = next });
                 }
             }
         }
@@ -169,6 +212,19 @@ namespace Monitor.DomainService.Health.Services
         /// <summary>Reloads the heartbeat cache. Virtual so callers' tests can count reloads.</summary>
         public virtual async Task LoadMonitorsFromDatabaseAsync()
         {
+            await _loadGate.WaitAsync();
+            try
+            {
+                await LoadMonitorsCoreAsync();
+            }
+            finally
+            {
+                _loadGate.Release();
+            }
+        }
+
+        private async Task LoadMonitorsCoreAsync()
+        {
             var configs = await _healthConfigurationRepoService.GetAllActiveConfigurationsAsync();
 
             var activeIds = configs.Select(c => c.ItemId).ToHashSet();
@@ -193,21 +249,32 @@ namespace Monitor.DomainService.Health.Services
                 if (config == null || string.IsNullOrEmpty(config.ItemId))
                     continue;
 
-                if (!_activeMonitors.TryGetValue(config.ItemId, out var existing))
+                if (_activeMonitors.TryAdd(config.ItemId, config))
                 {
-                    _activeMonitors[config.ItemId] = config;
-
                     lock (_queueManager)
                     {
-                        var task = new HealthQueueTask(config);
-                        _queueManager.Enqueue(task);
+                        if (!_queueManager.Contains(config.ItemId))
+                            _queueManager.Enqueue(new HealthQueueTask(config));
                     }
 
                     _logger.LogInformation("[MonitorScheduler] Added new monitor: {Url}", config.Url);
                 }
                 else
                 {
+                    var previous = _activeMonitors[config.ItemId];
                     _activeMonitors[config.ItemId] = config;
+
+                    // A changed deadline reschedules the check; the other fields are read from _activeMonitors at
+                    // check time.
+                    if (previous.IntervalInSeconds != config.IntervalInSeconds || previous.GracePeriodInSeconds != config.GracePeriodInSeconds)
+                    {
+                        lock (_queueManager)
+                        {
+                            _queueManager.RemoveByItemId(config.ItemId);
+                            _queueManager.Enqueue(new HealthQueueTask(config));
+                        }
+                    }
+
                     _logger.LogInformation("[MonitorScheduler] Updated monitor: {Url} with new interval {Interval}s", config.Url, config.IntervalInSeconds + config.GracePeriodInSeconds);
                 }
             }

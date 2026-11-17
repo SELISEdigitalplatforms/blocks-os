@@ -22,6 +22,11 @@
     <Using Include="Blocks.TestSupport" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Monitor worker tests build the real health checker on these fakes (shared with Monitor.DomainService.Tests). -->
+    <Compile Include="..\Monitor.DomainService.Tests\Utilities\MongoMocks.cs" Link="Monitor\Utilities\MongoMocks.cs" />
+    <Compile Include="..\Monitor.DomainService.Tests\Utilities\PassThroughMonitorDataAccess.cs" Link="Monitor\Utilities\PassThroughMonitorDataAccess.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- JSON bodies serialized with the old (cut-off) message types; see messages/README.txt. -->
     <None Update="messages\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

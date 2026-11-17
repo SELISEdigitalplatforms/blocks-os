@@ -74,7 +74,7 @@ namespace Monitor.DomainService.Health.Services
         /// Creates a new incident when a monitored service is detected as DOWN.
         /// Skips if there is already an unresolved one.
         /// </summary>
-        public async Task CreateIncidentAsync(MonitorConfiguration config)
+        public virtual async Task CreateIncidentAsync(MonitorConfiguration config)
         {
             if (config == null)
             {
