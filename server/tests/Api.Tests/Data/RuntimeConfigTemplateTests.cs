@@ -19,7 +19,7 @@ public sealed class RuntimeConfigTemplateTests
     /// cannot hide a key the console starts to read (the area that does adds its placeholder).
     /// </summary>
     private static readonly string[] NotReadByTheConsole =
-        ["BLOCKS_API_BASE_URL", "BLOCKS_APP_URL", "BLOCKS_IDP_BASE_URL", "BLOCKS_OS_URL", "BLOCKS_PUBLIC_API_BASE_URL"];
+        ["BLOCKS_API_BASE_URL", "BLOCKS_APP_URL", "BLOCKS_IDP_BASE_URL", "BLOCKS_OS_URL"];
 
     private static string Template() =>
         File.ReadAllText(Path.Combine(RepoPaths.Server, "..", "client", "public", "runtime-config.js"));

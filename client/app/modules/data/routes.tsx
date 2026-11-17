@@ -1,12 +1,15 @@
 import type { RouteObject } from "react-router";
+import { DataPageFallback } from "./components/page-fallback";
 
 type Page = { default: React.ComponentType };
 
 /**
  * Each page is its own chunk: the console's main bundle does not carry the data module (data-gateway, storage, the
- * playground editors). The module's i18n namespaces are registered before its first page renders.
+ * playground editors). The module's i18n namespaces are registered before its first page renders. A deep link (the
+ * first load lands on a data page) shows DataPageFallback inside the shell while the chunk loads, not a blank page.
  */
-const page = (load: () => Promise<Page>): Pick<RouteObject, "lazy"> => ({
+const page = (load: () => Promise<Page>): Pick<RouteObject, "lazy" | "HydrateFallback"> => ({
+  HydrateFallback: DataPageFallback,
   lazy: async () => {
     await import("./i18n");
     const { default: Component } = await load();

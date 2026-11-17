@@ -84,6 +84,23 @@ describe("data module routes in the real router", () => {
     expect(screen.queryByTestId("catch-all")).toBeNull();
   }, 60_000);
 
+  it("shows a loading fallback, not a blank page, while a deep-linked data page loads", async () => {
+    await renderAt("/app/p1/data-gateway/logs");
+
+    // The page's chunk is not there yet on the first render: the route's HydrateFallback stands in for it.
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(await screen.findByTestId("page")).toHaveTextContent("logs");
+    expect(screen.queryByRole("status")).toBeNull();
+  }, 60_000);
+
+  it("gives every lazy data route a HydrateFallback", async () => {
+    const { routes } = await import("@/modules/data/routes");
+    for (const route of routes) {
+      expect(route.lazy, route.path).toBeDefined();
+      expect(route.HydrateFallback, route.path).toBeDefined();
+    }
+  });
+
   it("keeps the dashboard index and the data routes apart", async () => {
     // The environment route still has its own index; the data routes add no index of their own.
     const { router } = await import("@/router");

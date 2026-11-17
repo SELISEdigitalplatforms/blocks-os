@@ -85,3 +85,54 @@ describe("monitor module mount", () => {
     ]);
   }, 60_000);
 });
+
+describe("environment route children (os, data, localization, monitor)", () => {
+  type RouteNode = { path?: string; index?: boolean; children?: RouteNode[] };
+
+  const environmentChildren = async () => {
+    const { router } = await import("@/router");
+    const find = (routes: RouteNode[]): RouteNode | undefined => {
+      for (const route of routes) {
+        if (route.path === ":itemId") return route;
+        const found = find(route.children ?? []);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    const environment = find(router.routes as RouteNode[]);
+    if (!environment) throw new Error(":itemId route not found");
+    return environment.children ?? [];
+  };
+
+  it("has no two children with the same path, and one index", async () => {
+    const children = await environmentChildren();
+    const paths = children.filter((child) => !child.index).map((child) => child.path ?? "(layout)");
+
+    const duplicates = paths.filter((path, i) => paths.indexOf(path) !== i);
+    expect(duplicates).toEqual([]);
+    expect(children.filter((child) => child.index)).toHaveLength(1);
+  }, 60_000);
+
+  it("carries every module's routes, monitor under its own segment", async () => {
+    const [{ routes: dataRoutes }, { routes: localizationRoutes }, { routes: monitorRoutes }] =
+      await Promise.all([
+        import("@/modules/data/routes"),
+        import("@/modules/localization/routes"),
+        import("@/modules/monitor/routes"),
+      ]);
+    const children = await environmentChildren();
+    const paths = children.map((child) => child.path);
+
+    expect(paths).toEqual(expect.arrayContaining(dataRoutes.map((r) => r.path)));
+    expect(paths).toEqual(expect.arrayContaining(localizationRoutes.map((r) => r.path)));
+    // The router copies the route objects (it adds ids), so compare the shape, not the identity.
+    const pathsOf = (routes: RouteNode[] = []): string[] =>
+      routes.flatMap((r) => [r.index ? "(index)" : (r.path ?? "(layout)"), ...pathsOf(r.children)]);
+    expect(pathsOf(children.find((child) => child.path === "monitor")?.children)).toEqual(
+      pathsOf(monitorRoutes as RouteNode[]),
+    );
+    // monitor's own paths stay under monitor/: its dashboard would collide with os's.
+    expect(monitorRoutes.some((r) => r.path === "dashboard")).toBe(true);
+    expect(paths.filter((path) => path === "dashboard")).toHaveLength(1);
+  }, 60_000);
+});

@@ -9,6 +9,8 @@
  * - `data.storage`: storage
  */
 import { registerTranslations } from "@seliseblocks/genesis-os/i18n";
+// `data.fallback` (the page loading fallback) registers itself: it is needed before this file loads.
+import "./fallback";
 import consoleApp from "./data.console.en.json";
 import gatewayAccess from "./data.gateway.access.en.json";
 import gatewayAnalytics from "./data.gateway.analytics.en.json";
