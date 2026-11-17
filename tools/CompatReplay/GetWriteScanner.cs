@@ -1,8 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
-using CompatReplay;
 
-namespace CompatReplay.Tests;
+namespace CompatReplay;
 
 /// <summary>One GET snapshot endpoint and the write-like calls found behind it.</summary>
 internal sealed record ScanResult(SnapshotEntry Entry, bool Resolved, IReadOnlyList<string> Methods, IReadOnlyList<string> Evidence);
