@@ -46,6 +46,21 @@ public class PackageDependencyTests(PackFixture packs)
         Dependencies(path).Should().Contain("SeliseBlocks.Secrets.OS");
     }
 
+    [Fact]
+    public void Driver_package_carries_the_monitor_part()
+    {
+        var path = packs.Pack("SeliseBlocks.Driver.OS", DriverProject);
+        using var archive = ZipFile.OpenRead(path);
+        var libs = archive.Entries.Select(e => e.FullName).Where(n => n.StartsWith("lib/", StringComparison.Ordinal)).ToList();
+
+        // The facade keeps the assembly name of MonitorDriver.OS 5.0.0; the domain code is bundled next to it.
+        libs.Should().Contain("lib/net10.0/Observability.Driver.dll");
+        libs.Should().Contain("lib/net10.0/Monitor.DomainService.dll");
+        libs.Should().NotContain(n => n.EndsWith("/Alert.DomainService.dll", StringComparison.Ordinal));
+        // The bundled Monitor.DomainService.dll needs these at run time, so they are declared, not bundled.
+        Dependencies(path).Should().Contain(["MailKit", "ClosedXML", "PdfSharp", "FluentValidation", "System.Security.Cryptography.Pkcs"]);
+    }
+
     private static List<string> Dependencies(string package)
     {
         using var archive = ZipFile.OpenRead(package);

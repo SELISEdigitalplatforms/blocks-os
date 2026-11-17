@@ -29,6 +29,14 @@ builder.Services.RegisterBlocksDriverServices();   // every part
 A host may register its own `Storage.DomainService.Services.IStorageLockProvider` before this call; the default holds the
 lock inside the process.
 
+### Monitor
+
+The Monitor part is `SeliseBlocks.MonitorDriver.OS` 5.0.0 in this package: the same assembly (`Observability.Driver`),
+`IObservabilityDriverService` and `RegisterBlocksObservabilityServices()`. The request and response types moved from
+`DomainService.*` to `Monitor.DomainService.*` (the same classes); update those `using` lines when you switch packages.
+The part starts no background work. Heartbeats from `HandlePingAsync` are kept in memory unless the host registers its
+own `Monitor.DomainService.Health.IHeartbeatStore` first.
+
 ## Features
 
 ### Generates pre-signed URLs for secure file uploads

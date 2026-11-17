@@ -28,6 +28,11 @@
          4.5.7, so a consumer pinned to 4.5.7 (blocks-utilities) still restores; blocks-utilities builds against this
          package in the Task 11 check. -->
     <PackageReference Include="SSH.NET" />
+    <!-- Monitor part: what the bundled Monitor.DomainService.dll needs at run time (declared, not bundled). -->
+    <PackageReference Include="ClosedXML" />
+    <PackageReference Include="MailKit" />
+    <PackageReference Include="PdfSharp" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="All" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />
     <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
@@ -38,6 +43,9 @@
     <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
     <!-- The domain services are bundled in lib/ (dll copied below), not a dependency. -->
     <ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" PrivateAssets="All" />
+    <!-- Monitor part: the MonitorDriver.OS 5.0.0 facade (assembly Observability.Driver) and its domain code. -->
+    <ProjectReference Include="..\Observability.Driver\Observability.Driver.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\..\DomainServices\Monitor.DomainService\Monitor.DomainService.csproj" PrivateAssets="All" />
   </ItemGroup>
 
   <ItemGroup>
@@ -48,6 +56,8 @@
   <Target Name="BundleDomainServices" AfterTargets="Build" BeforeTargets="_GetPackageFiles">
     <ItemGroup>
       <None Include="$(OutDir)Storage.DomainService.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
+      <None Include="$(OutDir)Observability.Driver.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
+      <None Include="$(OutDir)Monitor.DomainService.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
     </ItemGroup>
   </Target>
 

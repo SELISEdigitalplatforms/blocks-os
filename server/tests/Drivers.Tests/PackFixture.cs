@@ -22,6 +22,8 @@ public sealed class PackFixture : IDisposable
     [
         "src/Drivers/Blocks.Driver",
         "src/DomainServices/Storage.DomainService",
+        "src/Drivers/Observability.Driver",
+        "src/DomainServices/Monitor.DomainService",
         "src/Shared/Blocks.Secrets",
     ];
 

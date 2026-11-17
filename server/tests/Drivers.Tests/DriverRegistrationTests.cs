@@ -5,7 +5,10 @@ using Storage.DomainService.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Monitor.DomainService.Health;
 using Moq;
+using ObservabilityDriver;
 using StorageDriver;
 
 namespace Drivers.Tests;
@@ -15,6 +18,7 @@ public class DriverRegistrationTests
 {
     [Theory]
     [InlineData("storage")]
+    [InlineData("monitor")]
     public void Part_registers(string part)
     {
         var services = HostServices();
@@ -23,6 +27,9 @@ public class DriverRegistrationTests
         {
             case "storage":
                 services.RegisterBlocksStorageServices();
+                break;
+            case "monitor":
+                services.RegisterBlocksObservabilityServices();
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(part), part, null);
@@ -35,7 +42,35 @@ public class DriverRegistrationTests
             case "storage":
                 provider.GetRequiredService<IStorageDriverService>().Should().NotBeNull();
                 break;
+            case "monitor":
+                using (var scope = provider.CreateScope())
+                {
+                    scope.ServiceProvider.GetRequiredService<IObservabilityDriverService>().Should().NotBeNull();
+                }
+
+                break;
         }
+
+        // A driver runs inside someone else's process: it must never start background work there (design 9.2).
+        services.Should().NotContain(d => d.ServiceType == typeof(IHostedService), "the {0} part must add no hosted service", part);
+    }
+
+    [Fact]
+    public void Monitor_heartbeat_store_defaults_to_in_memory_and_can_be_replaced_by_the_host()
+    {
+        var services = HostServices();
+        services.RegisterBlocksObservabilityServices();
+        using (var provider = services.BuildServiceProvider())
+        {
+            provider.GetRequiredService<IHeartbeatStore>().Should().BeOfType<InMemoryHeartbeatStore>();
+        }
+
+        var replacement = Mock.Of<IHeartbeatStore>();
+        var hosted = HostServices();
+        hosted.AddSingleton(replacement);
+        hosted.RegisterBlocksObservabilityServices();
+        using var replaced = hosted.BuildServiceProvider();
+        replaced.GetRequiredService<IHeartbeatStore>().Should().BeSameAs(replacement);
     }
 
     [Fact]
@@ -47,6 +82,9 @@ public class DriverRegistrationTests
 
         using var provider = Build(services);
         provider.GetRequiredService<IStorageDriverService>().Should().NotBeNull();
+        using var scope = provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IObservabilityDriverService>().Should().NotBeNull();
+        services.Should().NotContain(d => d.ServiceType == typeof(IHostedService));
     }
 
     [Fact]
@@ -83,16 +121,19 @@ public class DriverRegistrationTests
     private static ServiceProvider Build(IServiceCollection services) =>
         services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 
-    /// <summary>The Genesis services every host registers (cache, database context, secrets, tenants, messages).</summary>
+    /// <summary>The Genesis services every host registers (cache, database context, secrets, tenants, messages, http).</summary>
     private static ServiceCollection HostServices()
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(Mock.Of<IDbContextProvider>());
+        services.AddSingleton(new Mock<IDbContextProvider> { DefaultValue = DefaultValue.Mock }.Object);
         services.AddSingleton(Mock.Of<ICacheClient>());
         services.AddSingleton(Mock.Of<IBlocksSecret>());
         services.AddSingleton(Mock.Of<ITenants>());
         services.AddSingleton(Mock.Of<IMessageClient>());
+        services.AddSingleton(Mock.Of<IHttpService>());
+        services.AddSingleton(Mock.Of<ICryptoService>());
+        services.AddHttpClient();
         services.AddSingleton(new System.Diagnostics.ActivitySource("driver-registration-test"));
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddKeyValueStore();

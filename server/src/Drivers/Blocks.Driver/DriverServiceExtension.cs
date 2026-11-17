@@ -12,6 +12,7 @@ namespace Blocks.Extensions.DependencyInjection
         public static IServiceCollection RegisterBlocksDriverServices(this IServiceCollection services)
         {
             services.RegisterBlocksStorageServices();
+            services.RegisterBlocksObservabilityServices();
             return services;
         }
     }
