@@ -262,28 +262,46 @@ No stg access and no credentials here, and none may be entered. Exact commands, 
 
 ## Final review fixes
 
-Branch `feat/phase-5-6-final-r2` (from `6cdd22cd`) fixes the final review: C1, I1-I4, M1-M10 and item 7. The r2 commit
-subjects do not carry the review IDs, so the IDs are not mapped here; the fixes are listed by commit (`git log
-b331b85b..feat/phase-5-6-final-r2 --no-merges`). Map each ID to its commit from the review text.
+Branch `feat/phase-5-6-final-r2` (from `6cdd22cd`) fixes the final review and two re-reviews.
 
-| Commit | What |
-|---|---|
-| `a264cce0` | Api image installs `ttf-liberation` and the old images' other packages (Dockerfiles) |
-| `c4a10fd6` | rollout: stop the old monitor worker with the old monitor Api in step 3c |
-| `53da83ac` | data: the regex assistant reads `AiCompletionUrl` and `ChatGptTemperature` from data's view |
-| `a9512003` | routing: gateway paths an old host's ingress sent to another service reach that area (Api fallback) |
-| `356d5fff` | deploy: every values file sets the environment and the workers' grace periods (gitops env) |
-| `cfdd669c` | test support: the shared test mongod deletes its data folder and runs small |
-| `cfa4402f` | ses: `Ses:AllowedTopicArns` limits the SNS topics the SES receiver accepts |
-| `8d2283dc` | test: what the new types publish still carries every member the old consumers read |
-| `9761d252` | compat: logic's People/Gets `Regex.Escape` change listed as an accepted difference |
-| `ea121e0d` | ci: least-privilege `permissions` for the GITHUB_TOKEN in the CI workflows |
-| `dbed0a34` | handoff: the design 9.2 redelivery check of the long jobs |
-| `4aed5383` | handoff: the Api's unconsumed Azure topic subscriptions |
-| `16393a7f` | scheduler: how Hangfire's database is created and the grant it needs |
-| `3f6852fd` | callers: `DownloadFilesControllerUrl` is one root value pointing at data's route |
-| `45f3f068` | handoff: `/ping` is a permanent alias on every old host in the early tables too |
-| `c1f7b566` | chore: remove the stale `PHASE5B1-REPORT.md` from the repo root |
+First round:
+
+| ID | Commit | What |
+|---|---|---|
+| C1 | `a264cce0` | Api image installs `ttf-liberation` and the old images' other packages |
+| I1 | `c4a10fd6` | rollout: stop the old monitor worker with the old monitor Api in step 3c |
+| I2 | `53da83ac` | data: the regex assistant reads `AiCompletionUrl` and `ChatGptTemperature` from data's view |
+| I3 | `a9512003` | routing: gateway paths an old host's ingress sent to another service reach that area |
+| I4 | `356d5fff` | deploy: every values file sets the environment and the workers' grace periods |
+| item 7 | `cfdd669c` | test support: the shared test mongod deletes its data folder and runs small |
+| M1 | `cfa4402f` | ses: `Ses:AllowedTopicArns` limits the SNS topics the SES receiver accepts |
+| M2 | `dbed0a34` | handoff: the design 9.2 redelivery check of the long jobs |
+| M3 | `4aed5383` | handoff: the Api's unconsumed Azure topic subscriptions |
+| M4 | `8d2283dc` | test: new message types still carry every member the old consumers read |
+| M5 | `9761d252` | compat: logic's People/Gets `Regex.Escape` change as an accepted difference |
+| M6 | `3f6852fd` | callers: `DownloadFilesControllerUrl` is one root value pointing at data's route |
+| M7 | `45f3f068` | handoff: `/ping` is a permanent alias on every old host in the early tables too |
+| M8 | `ea121e0d` | ci: least-privilege `permissions` for the GITHUB_TOKEN |
+| M9 | `16393a7f` | scheduler: how Hangfire's database is created and the grant it needs |
+| M10 | `c1f7b566` | chore: remove the stale `PHASE5B1-REPORT.md` |
+
+Re-review 1:
+
+| ID | Commit | What |
+|---|---|---|
+| N1 | `e141c56e` | CI job permissions (build and values-update jobs grant what their reusable workflows declare) |
+| N2 | `10b26f05` | cross-service fallback uses the old hosts' default rule; the example table is no longer embedded |
+| N3 | `d24318fd` | rollout 3c order: ping route and heartbeat checker move together; old-logic hotfix is a precondition |
+| (folder ownership) | `e229f602` | test mongod folders are judged by an OS lock; every Mongo fixture uses them |
+| (docs minors) | `8e491586`, `6b4a4db5`, `9c5f4d4a`, `6a2032b5`, `70d977dd`, `5ff2789b` | scan naming, `Ses:AllowedTopicArns` read once, Swagger tags, sandbox smoke test, Api grace period, PDF smoke test |
+
+Re-review 2:
+
+| ID | Commit | What |
+|---|---|---|
+| R1 | `512e390d` | the monitor switch is bounded by the shortest grace period, and the preflight prints it |
+| R2 | `53da5e14` | ping paths are held in 3b and move in 3c only |
+| R3 | `2f46d579` | CompatReplay gateway-via rows compare with the old URLs |
 
 ## Before switch-over
 
@@ -318,8 +336,8 @@ One list; details live in [follow-ups](follow-ups.md), [devops handoff](devops-h
       in-cluster callers ([in-cluster callers](in-cluster-callers.md)), `UserRateLimitPerSecond` = sum of the five.
 - [ ] **Hotfix in the OLD logic repo** so the old logic Api pods stop running `HealthCheckBackgroundWorker`, deployed
       before rollout step 3c and logged in `docs/hotfix-log.md` (code in [rollout](rollout.md), step 3c).
-- [ ] **Cross-service ingress paths.** Devops adds any cross-service ingress paths from the real ingress files that are
-      missing from `tools/alias-table/examples/*.yaml`.
+- [ ] **`preflight.js` shortest grace.** Run `preflight.js` and note the shortest heartbeat grace before step 3c.
+- [ ] **`AlertServiceUrl` and `/api/Health`.** Record `AlertServiceUrl` and any os-ingress `/api/Health` rule (rollout precondition).
 - [ ] **`Ses:AllowedTopicArns` set in stg and prod** (the SES receiver's SNS topic allow-list; [devops handoff](devops-handoff.md)).
 - [x] **F4: fix the flaky client test** `modules/logic/routes.test.tsx`: done (test-only, 20/20 runs; see Findings).
 - [x] **Findings F1, F2** above: per-area Swagger built and tested; sandbox pins aligned with server (see Findings).
