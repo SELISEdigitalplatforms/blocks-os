@@ -20,7 +20,7 @@ public enum DifferenceKind
 /// </summary>
 public sealed record Difference(DifferenceKind Kind, string Name, string? OldValue = null, string? NewValue = null);
 
-public sealed record CompareResult(IReadOnlyList<Difference> Differences, int OldStatus, int NewStatus)
+public sealed record CompareResult(IReadOnlyList<Difference> Differences, int OldStatus, int NewStatus, IReadOnlyDictionary<string, string>? OldHeaders = null)
 {
     public bool Equal => Differences.Count == 0;
 }
@@ -46,9 +46,15 @@ public static class Comparer
             differences.Add(new Difference(DifferenceKind.Status, "status", oldStatus.ToString(), newStatus.ToString()));
         }
 
+        var oldHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in ComparedHeaders)
         {
             var oldValue = HeaderValue(oldResponse, name);
+            if (oldValue is not null)
+            {
+                oldHeaders[name] = oldValue;
+            }
+
             var newValue = HeaderValue(newResponse, name);
             if (!string.Equals(oldValue, newValue, StringComparison.Ordinal))
             {
@@ -61,7 +67,7 @@ public static class Comparer
         var method = (newResponse.RequestMessage ?? oldResponse.RequestMessage)?.Method.Method;
         CompareBodies(oldResponse, newResponse, rules.For(method, paths), differences);
 
-        return new CompareResult(differences, oldStatus, newStatus);
+        return new CompareResult(differences, oldStatus, newStatus, oldHeaders);
     }
 
     private static string? HeaderValue(HttpResponseMessage response, string name)

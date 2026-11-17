@@ -34,6 +34,15 @@ public sealed class AcceptedEntry
 
     public string? NewStatus { get; set; }
 
+    /// <summary>Tags the request must carry (the corpus builder sets unknown-path, wrong-verb, console and so on).</summary>
+    public List<string>? RequestTags { get; set; }
+
+    /// <summary>Response header of the old service to a regex its value must match (for example Content-Type ^text/html).</summary>
+    public Dictionary<string, string>? OldHeaders { get; set; }
+
+    /// <summary>For Content-Security-Policy differences: every old directive must exist in the new policy with at least the same sources.</summary>
+    public bool NewPolicySupersetOfOld { get; set; }
+
     public string? OldValueRegex { get; set; }
 
     public string? NewValueRegex { get; set; }
@@ -55,6 +64,23 @@ public sealed class AcceptedEntry
             return false;
         }
 
+        if (RequestTags is { Count: > 0 } && !RequestTags.All(t => request.Tags?.Contains(t, StringComparer.OrdinalIgnoreCase) == true))
+        {
+            return false;
+        }
+
+        if (OldHeaders is not null && !OldHeaders.All(h =>
+                result.OldHeaders?.FirstOrDefault(r => r.Key.Equals(h.Key, StringComparison.OrdinalIgnoreCase)) is { Key: not null } found
+                && Is(h.Value, found.Value)))
+        {
+            return false;
+        }
+
+        if (NewPolicySupersetOfOld && (difference.OldValue is null || difference.NewValue is null || !IsSuperset(difference.NewValue, difference.OldValue)))
+        {
+            return false;
+        }
+
         if (PathRegex is not null && !new[] { request.OldUrl, request.NewUrl }.Any(u => Is(PathRegex, PathOf(u))))
         {
             return false;
@@ -72,6 +98,19 @@ public sealed class AcceptedEntry
             && (NewStatus is null || Is(NewStatus, result.NewStatus.ToString()))
             && (OldValueRegex is null || (difference.OldValue is not null && Is(OldValueRegex, difference.OldValue)))
             && (NewValueRegex is null || (difference.NewValue is not null && Is(NewValueRegex, difference.NewValue)));
+    }
+
+    private static Dictionary<string, HashSet<string>> Directives(string policy) =>
+        policy.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(d => d.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Where(parts => parts.Length > 0)
+            .GroupBy(parts => parts[0], StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => new HashSet<string>(g.SelectMany(p => p.Skip(1)), StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsSuperset(string newPolicy, string oldPolicy)
+    {
+        var added = Directives(newPolicy);
+        return Directives(oldPolicy).All(d => added.TryGetValue(d.Key, out var sources) && d.Value.IsSubsetOf(sources));
     }
 
     private static string PathOf(string url)

@@ -33,6 +33,16 @@ public static class CorpusBuilder
                 tags.Add("anonymous");
             }
 
+            if (entry.Area == "data" && entry.Template.Equals("api/graph-log/history", StringComparison.OrdinalIgnoreCase))
+            {
+                tags.Add("graph-log-history");
+            }
+
+            if (entry.Area == "os" && entry.Template.EndsWith("/GetBlocksServices", StringComparison.OrdinalIgnoreCase))
+            {
+                tags.Add("log-services");
+            }
+
             tags.AddRange((usage ?? []).Where(u => IsRow(u, entry)).Select(u => $"client:{u.Client}").Distinct(StringComparer.OrdinalIgnoreCase));
             if (usage is not null && usage.Any(u => IsRow(u, entry)))
             {

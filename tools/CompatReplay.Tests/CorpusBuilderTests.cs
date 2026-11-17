@@ -159,6 +159,17 @@ public sealed class CorpusBuilderTests
     }
 
     [Fact]
+    public void Graph_log_history_and_the_log_service_lists_carry_the_tags_the_accepted_differences_need()
+    {
+        var requests = Build(Entry("data", "GET", "api/graph-log/history"), Entry("os", "GET", "api/Log/GetBlocksServices"), Entry("os", "GET", "api/Trace/GetBlocksServices"), Entry("os", "GET", "api/Other/Gets"));
+
+        requests.Single(r => r.OldUrl == "/api/graph-log/history" && r.Tags!.Contains("snapshot")).Tags.Should().Contain("graph-log-history");
+        requests.Where(r => r.OldUrl.EndsWith("GetBlocksServices", StringComparison.Ordinal) && r.Tags!.Contains("snapshot"))
+            .Should().HaveCount(2).And.OnlyContain(r => r.Tags!.Contains("log-services"));
+        requests.Single(r => r.OldUrl == "/api/Other/Gets" && r.Tags!.Contains("snapshot")).Tags.Should().NotContain("log-services");
+    }
+
+    [Fact]
     public void Usage_marks_the_rows_clients_call_and_reports_usage_without_a_row()
     {
         var usage = new[]
