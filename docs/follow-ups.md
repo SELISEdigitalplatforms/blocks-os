@@ -18,6 +18,37 @@ Open items found in review that are not blocking the merge.
   documents may have none; the retry path rewrites the key on the same document to `{runId}-{attempt}`, still unique), created additively by the worker as the
   MailBoxSync index is (skip and warn per tenant when existing duplicates refuse the build), and catch the duplicate-key
   error as "already started".
+- **Owner: _(to assign)_. A person must review the 23 conservative CompatReplay GET denials before the stg run.**
+  `a1818db1` denied 23 GETs that the name-based write scan flags after the phase 5 merge (`tools/CompatReplay/read-allowlist.json`,
+  `deniedGets`, reason "conservative: name collision in scan ... review before the stg run"). Most are probably name collisions, and
+  several are client-hot reads; while denied they are not replayed, so the compatibility gate says nothing about them. For each,
+  read the code that answers it in `server/src` and either keep it denied with the write it does, or move it to `getReviewedSafe`
+  with the reason it does not write. Six of them were reviewed safe before the merge.
+  - logic `GET api/Functions/Get`
+  - logic `GET api/Language/Gets`
+  - logic `GET api/Mail/GetMailBoxMail`
+  - logic `GET api/Mail/Gets`
+  - logic `GET api/Monitor/GetIncidentList`
+  - logic `GET api/Monitor/GetMonitorDetails`
+  - logic `GET api/Notification/Get`
+  - logic `GET api/Notification/Gets`
+  - logic `GET api/Notifier/devices/all`
+  - logic `GET api/Notifier/push-status`
+  - logic `GET api/Project/Get`
+  - logic `GET api/Project/Gets`
+  - logic `GET api/Secret/GetAll`
+  - logic `GET api/Storage/GetFile`
+  - logic `GET api/Template/Gets`
+  - os `GET api/Actions/Gets`
+  - os `GET api/Mail/GetMailBoxMails`
+  - os `GET api/Mail/GetTemplates`
+  - os `GET api/Notification/Get`
+  - os `GET api/Secrets/tags`
+  - os `GET api/Storage/Get`
+  - os `GET api/Storage/Gets`
+  - os `GET api/Webhooks/Gets`
+- **The 7 `MailController` cases of `MailTemplateTextSendPathTests`: none remain.** Task 26 moved them to
+  `Api.Tests/Logic/Controllers/MailTemplateTextSendPathTests` (see docs/test-exclusions.md); nothing to do.
 
 ## Upstream proposal: genesis `AppSwitcher` with in-app items and a hide list
 
