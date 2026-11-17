@@ -36,7 +36,7 @@ run, 35/35 on a fresh stack on `feat/task-26-parity` (`5af343f6`), stands.
 | Domain services and shared libraries as listed | `ls server/src/DomainServices server/src/Shared` | the 13 `<Name>.DomainService` projects; `Blocks.Hosting`, `Blocks.Distributed`, `Blocks.DataAccess`, `Blocks.Notifications`, `Blocks.Secrets`, `Blocks.Lmt` (+ `DataGateway.GraphQL`, `DataGateway.Rest` per design §5). The temporary `Logic.*` homes of Phase 5 are gone |
 | One driver package `SeliseBlocks.Driver.OS` 5.0.0; Storage surface = `StorageDriver.OS` 4.2.0; Secrets separate; no dependency on Distributed/Notifications/Hosting; old driver packages get no new version | `Drivers.Tests`: `StoragePublicApiTests`, `LocalizationPublicApiTests`, `MonitorPublicApiTests`, `PackageDependencyTests`, `DriverRegistrationTests`, `NoStorageDriverPackageTests`; `Blocks.Driver.csproj` | `PackageId SeliseBlocks.Driver.OS`, `Version 5.0.0`; `SeliseBlocks.Secrets.OS` 4.2.0 from `Blocks.Secrets`. Ledger rulings (Task 11, driver layout): umbrella `Blocks.Driver` bundles `Storage.Driver`, `Eurolm.Driver`, `Observability.Driver` with their old assembly names |
 | One secret document `blocks-secret-os-net-react`; every host loads only it; no host reads the five old documents; no tool or log prints a value | `Api.Tests` `HostSecretTests` (10 rows: Api + 9 workers, Task 26 `f9264c50`), `Workers.Tests` `HostSecretTests`, `Shared.Tests` `ServiceSecretDocumentTests`; `SecretsMerge.Tests` `OutputTests`; `grep -rnE '"blocks-secret-(os\|data\|logic\|localization\|monitor)"' server/src` | grep: 0 hits; `ServiceSecretDocument.Key = "blocks-secret-os-net-react"`; `AddServiceSecretDocument` called by all 10 host `Program`s |
-| One version per NuGet package (central management); one `package.json` and lockfile for the client | `server/Directory.Packages.props` (`ManagePackageVersionsCentrally` true, 57 `PackageVersion`, no duplicates); `tools/Directory.Packages.props` imports it; `git grep '<PackageReference [^>]*Version='` (0 inline versions); `git ls-files \| grep package.json` | client: one `client/package.json` + `client/package-lock.json`. `e2e/` has its own (Playwright), as planned. **Finding F2:** `sandbox/src/Directory.Packages.props` is a second central file with two version deltas against server: `SeliseBlocks.Genesis.OS` 4.5.7 (server 4.6.4) and `Microsoft.Extensions.Hosting` 10.0.0 (server 9.0.2); its header comment still says the shared versions are equal and names Genesis 4.2.2 |
+| One version per NuGet package (central management); one `package.json` and lockfile for the client | `server/Directory.Packages.props` (`ManagePackageVersionsCentrally` true, 57 `PackageVersion`, no duplicates); `tools/Directory.Packages.props` imports it; `git grep '<PackageReference [^>]*Version='` (0 inline versions); `git ls-files \| grep package.json` | client: one `client/package.json` + `client/package-lock.json`. `e2e/` has its own (Playwright), as planned. `sandbox/src/Directory.Packages.props` is a second central file (transitive pinning on); every package it shares with server has the same version (`Drivers.Tests` `CentralPackageVersionTests`). Finding F2 (Genesis 4.5.7 and Hosting 10.0.0 vs server 4.6.4 and 9.0.2) resolved by alignment, see Findings |
 | No schema change breaks the old services (additive only) | `Workers.Tests` `InboundMailIndexTests` (partial unique index, duplicate fallback), `Monitor` `AtomicIncidentTests` (upsert, no new index), `SchedulerStorageTests` (own Hangfire database), `tools/env-setup.Tests` (insert-only permissions, twins added, old entries kept) | passed (Step 3) |
 | Cut-off 2026-11-16 SHAs | `docs/import.md` | os `2405f4c1`, data `cc09fab2`, logic `cc53d938`, localization `4e776e76`, monitor `a01fd4f6`; `import/` deleted in `29586c9c` (`git log --diff-filter=D -- import`; `test -d import` → absent) |
 | Ingress and gateway changes applied by devops; no task changes them | `docs/devops-handoff.md`; `deploy/gitops/` holds this repo's values files only (ledger Task 9 ruling: no commit to `l0-yml-argo-helm`) | no ingress or gateway file of another repo changed |
@@ -52,9 +52,9 @@ Test names are classes (C# `Class`, client `file.test.ts`, e2e `spec`). "Green" 
 | 6.1 | Order of the fold | phases 0–5 | per-phase PRs #1, #2, #3 merged into `dev`; per-area counts (ledger Task 26): os 2792, data 3779, logic 4968, localization 2409, monitor 825 = cut-off | green |
 | 6.2 | Renames | 5, 10, 15, 16, 18 | build; message/queue names: `MessageCompatTests` (+ data, logic, monitor, scheduler); `StoragePublicApiTests` (Storage keeps its namespaces); `MailBoxSyncPollerTests` (renamed class) | green |
 | 6.3 | Duplicates | 5, 10, 18, 19, 20 | `IdentifierParityTests`, `DedupeParityTests`, `PackagedParityTests` (logic `Deployment/*` on `IReleaseDriverService` 4.0.5), `SenderParityTests`, `SenderThrottleTests`, `SenderPublishFailureTests`, `AddBlocksDataAccessOnceTests`, `BlocksDataAccessKeepHiddenTests`, `LogicSchemasTests`, `KeepHiddenSetTests` | green |
-| 6.4 | Build | 1, 9 | one `Directory.Packages.props` (Step 1), one `.editorconfig`; every Dockerfile has `icu-libs` and `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false` (`grep`, 10/10), `tzdata` in Api, logic, scheduler; `LogicWorkerDeployTests`, `SchedulerGuardTests` | green; sandbox version deltas (F2) |
+| 6.4 | Build | 1, 9 | one `Directory.Packages.props` (Step 1), one `.editorconfig`; every Dockerfile has `icu-libs` and `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false` (`grep`, 10/10), `tzdata` in Api, logic, scheduler; `LogicWorkerDeployTests`, `SchedulerGuardTests` | green; sandbox pins aligned (F2 resolved, `CentralPackageVersionTests`) |
 | 6.5 | Published packages | 11, 15, 16 | `Drivers.Tests` (`StoragePublicApiTests`, `LocalizationPublicApiTests`, `MonitorPublicApiTests`, `PackageDependencyTests`, `DriverRegistrationTests`, `NoStorageDriverPackageTests`) | green |
-| 7.1 | Routes | 3, 6, 12, 15, 16, 20, 26 | `EndpointParityTests`, `AreaRouteConventionTests`, `LegacyOsRouteRewriteTests`, `LegacyAreaRouteRewriteTests`, `LegacyRouteCoverageTests`, `DataGatewayRestRouteTests`, `HubTests`, `SesTests`, `SnsEventProcessorTests`, `AllowedApisTwinsTests` | green. **Finding F1:** Swagger "one document per area (fallback: a tag per area), operation ids unique per area" is not built: the Api serves Genesis's one `swagger/v1/swagger.json`, and the only test is that the Swagger paths answer without 404/5xx (`EndpointParityTests`) |
+| 7.1 | Routes | 3, 6, 12, 15, 16, 20, 26 | `EndpointParityTests`, `AreaRouteConventionTests`, `LegacyOsRouteRewriteTests`, `LegacyAreaRouteRewriteTests`, `LegacyRouteCoverageTests`, `DataGatewayRestRouteTests`, `HubTests`, `SesTests`, `SnsEventProcessorTests`, `AllowedApisTwinsTests` | green. Swagger: one document per area at `/swagger/<area>/swagger.json`, v1 kept with every area, area tags, unique operation ids: `SwaggerDocumentTests` (Finding F1 resolved, see Findings) |
 | 7.2 | How callers reach it | 3, 6, 27 | `LegacyOsTests`, `LegacyOsRouteRewriteTests`, `LegacyRouteCoverageTests`, `HostCookieTests`; `tools/alias-table.Tests` (`AliasTableGeneratorTests`, `AliasTableReviewTests`, `IngressInputTests`, `CliTests`) | green; the real alias tables wait for today's ingress files (devops) |
 | 7.3 | Startup | 3, 6, 12, 15, 16, 20 | `ApiStartupTests`, `ServiceProviderTests`, `HostSecretTests`, `ApiMessagingTests` (Api binds no consumer), `HostTests` (tenant validation covers controllers, hub, GraphQL), `LogicAreaTests` (`Workflow:ExecutionLogs` collections), `tools/env-setup.Tests` (health-ping row) | green |
 | 7.4 | Per-area HTTP behaviour | 3, 6, 12, 15, 16, 20, 26 | `AreaHeadersTests`, `AreaFormLimitsTests`, `PipelineParityTests`, `SpaFallbackTests`, `SpaFallbackGuardTests`, `ForwardedHeadersSetupTests`, `HostCookieTests`, `CspReportEndpointTests`, `WebhookRequestLimitsTests`, `LocalUploadRequestLimitTests`, `RuntimeConfigRewriterTests`, `LocalizationAreaTests` (Brotli/Gzip), `GraphQLDeprecationHeaderTests`, `ContentSecurityPolicyTests`; e2e `replicas/limits.spec.ts` (real Kestrel, Task 26) | green. The rate-limit item (`UserRateLimitPerSecond` = sum of the five) is a deployment value with no test: rollout precondition |
@@ -62,9 +62,9 @@ Test names are classes (C# `Class`, client `file.test.ts`, e2e `spec`). "Green" 
 | 7.6 | Settings from appsettings | 6, 12, 15, 16, 20 | `ConfigParityTests` (appsettings-only pass incl. Development), `AreaConfigurationTests` | green |
 | 8.1 | Frontend stack | 8 | `client/package.json`: React ^19.2.8, TypeScript ~5.7, Vite ~6.4.3, Tailwind ^4.3.3, react-router ^8, TanStack Query ^5, zustand ^5, nuqs ^2.9, genesis-os ^4.5, Vitest ^4.1.5, MSW ^2; `@xyflow/react` and Monaco lazy (ledger Task 24); client typecheck | typecheck exit 0 |
 | 8.2 | Layout | 8, 14, 15, 17, 24 | `lib/http-client.test.ts`, `lib/http/legacy-urls.test.ts` (unmocked URLs), `lib/runtime-env.test.ts`, `modules/*/nav.test.ts` | green |
-| 8.3 | Routes | 14, 15, 17, 24, 25 | `router.coverage.test.ts` (every old console route has a new route and a resolver redirect, `old-routes.json`), `router.test.tsx`, `shell/go-route.test.tsx`, `modules/data/routes.routed.test.tsx`, `modules/logic/routes.test.tsx` | green except one flaky case in `modules/logic/routes.test.tsx` (F4). Ruling (ledger): area routes spread under `:itemId` with old relative paths; monitor under `/monitor` |
+| 8.3 | Routes | 14, 15, 17, 24, 25 | `router.coverage.test.ts` (every old console route has a new route and a resolver redirect, `old-routes.json`), `router.test.tsx`, `shell/go-route.test.tsx`, `modules/data/routes.routed.test.tsx`, `modules/logic/routes.test.tsx` | green; the flaky case in `modules/logic/routes.test.tsx` is fixed (F4 resolved, 20/20 runs). Ruling (ledger): area routes spread under `:itemId` with old relative paths; monitor under `/monitor` |
 | 8.4 | Auth and runtime config | 8, 25 | `shell/launcher.test.tsx`, `shell/app-launcher.i18n.test.tsx`, `Api.Tests` `AllowedServicesTests`, `RuntimeConfigRewriterTests`, `RuntimeConfigTemplateTests`, `FrontendRuntimeValuesTests` | green. Ruling (ledger Task 25): launcher = 5 in-app area tiles; external apps through genesis's switcher |
-| 8.5 | Frontend tests | 8, 14, 15, 17, 24 | the whole Vitest suite (Step 3); e2e suites moved to `e2e/<area>/` | Vitest 13,265 passed, 1 failed (flaky, F4), 4 skipped. The UI e2e suites need dev-IAM credentials and have not run against the new host (open item) |
+| 8.5 | Frontend tests | 8, 14, 15, 17, 24 | the whole Vitest suite (Step 3); e2e suites moved to `e2e/<area>/` | Vitest 13,265 passed, 1 failed (flaky, F4, since fixed: 20/20 runs of the file), 4 skipped. The UI e2e suites need dev-IAM credentials and have not run against the new host (open item) |
 | 9.1 | The nine worker hosts | 7, 13, 15, 17, 21–23 | `ConsumerTableTests` (os) and the logic/monitor/scheduler tables, `WorkerMessageConfigurationTests`, `LmtConsumerRegistrationTests`, `LmtWorkerHostTests`, `MailBoxSyncHostTests`, `MonitorHostProgramTests`, `Workers.Tests` `HostSecretTests`, `MessageCompatTests` | green |
 | 9.2 | Scale-safe hosts | 4, 16, 17, 21–23, 26 | `Shared.Tests` `DistributedLockTests`, `LeaderLeaseTests`, `LeaderLeaseSafetyTests`, `DistributedSemaphoreTests`, `ClusterSignalTests`, `RedisOutageTests`; `HeartbeatTests`, `CrossProcessHeartbeatTests`, `MonitorLeaderServiceTests`, `HeartbeatConfigSignalTests`; `HangfireScaleOutTests`, `HangfireOccurrenceTests`, `ScheduleApplyTests`, `ScheduleWriteFenceTests`, `SchedulerReseedRetryTests`; `MailBoxSyncLockTests`, `MailBoxSyncRedisOutageTests`, `InboundMailIndexTests`; `DistributedAssistantConcurrencyGateTests`, `SenderThrottleTests`; `LmtRabbitMqQueueTests`; `BlocksActionIdempotenceTests`; e2e `replicas/concurrency.spec.ts` (state-based, Task 26) | green. Ruling (ledger Task 23): mailbox dedup stays tenant-wide as today (index `{MessageId}` partial `IsInbound`), not per mailbox |
 | 10.1 | Cut-off and build-out | 1 | `docs/import.md` (five SHAs), `tools/import.sh`; `import/` deleted (`29586c9c`, counts reconciled in `9de6cedc`); `docs/hotfix-log.md` | done; no test applies (record) |
@@ -76,22 +76,63 @@ Test names are classes (C# `Class`, client `file.test.ts`, e2e `spec`). "Green" 
 
 ### Findings
 
-- **F1 (§7.1 Swagger).** One Swagger document per area (or one tag per area) with operation ids unique per area is not
-  implemented or tested. The Api serves Genesis's single `swagger/v1/swagger.json`; `EndpointParityTests` only checks
-  that `/swagger`, `/swagger/index.html` and `/swagger/v1/swagger.json` answer without 404 or a server error. No ledger
-  ruling covers it.
-- **F2 (Global Constraint "one version per NuGet package", §6.4).** `sandbox/src/Directory.Packages.props` pins
-  `SeliseBlocks.Genesis.OS` 4.5.7 and `Microsoft.Extensions.Hosting` 10.0.0, against 4.6.4 and 9.0.2 in
-  `server/Directory.Packages.props`. The sandbox is logic's separately deployed FunctionRunner (design §5) and its file
-  documents the Hosting delta, but not the Genesis one; its header comment is stale (says Genesis 4.2.2 and "the same
-  version" as server).
+- **F1 (§7.1 Swagger). Resolved** in `feat/phase-5-6-final-r3` (`e96ccd1a`). Was: only Genesis's single
+  `swagger/v1/swagger.json`, controller tags, no operation ids, and no test beyond "the Swagger paths answer".
+  Now (`server/src/Hosts/Api/Composition/AreaSwagger.cs`, registered after `ConfigureApi` in `Program.cs`):
+  - one document per area at `/swagger/<area>/swagger.json` (`os`, `data`, `localization`, `monitor`, `logic`), each
+    holding exactly its area's actions (`/api/<area>/...`; logic also `/logic/SesEvents/Receive`);
+  - `/swagger/v1/swagger.json` kept, with every area: the URL every old host served still answers (the Api serves
+    `/swagger*` for every old host, devops handoff "no alias needed");
+  - one UI (`/swagger/index.html`) listing the five area documents and v1;
+  - tags `<area> / <Controller>` (two areas have controllers of the same name), operation ids
+    `<area>_<Controller>_<Action>`, unique across the Api (an overload adds its HTTP method, then its route).
+  The documents are served by Genesis's `UseSwagger` before authentication and tenant validation, so they are anonymous
+  as v1 was on the old hosts. Old swagger URLs: `<old host>/swagger/index.html` and `/swagger/v1/swagger.json` keep
+  working through the existing `/swagger*` rule and now show every area; no new alias is needed. Optional for devops
+  (not required, not in the handoff): on an old area host, map `/swagger/v1/swagger.json` to
+  `/swagger/<area>/swagger.json` if a tool there must see only that area. The console's API-docs buttons
+  (`${BLOCKS_<AREA>_BASE_URL}/swagger/index.html`) open the one UI, where the area is picked from the document list.
+  Evidence: `Api.Tests` `SwaggerDocumentTests` (20 cases): red before the change, 17 failed ("Unknown Swagger document
+  - \"data\". Known Swagger documents: \"v1\"", v1 operations without operation ids, UI listing only v1); green after,
+  20/20, together with `EndpointParityTests`, `ServiceProviderTests`, `ApiStartupTests`, `HostTests` (47/47). The test
+  generates every document through Swashbuckle (`ISwaggerProvider.GetSwagger`, which throws on duplicate schema ids or
+  conflicting actions) and over HTTP, and checks area membership, completeness against ApiExplorer, unique operation
+  ids, anonymous access and the UI's document list.
+- **F2 (Global Constraint "one version per NuGet package", §6.4). Resolved by alignment** in
+  `feat/phase-5-6-final-r3` (`2be13586`). Was: `sandbox/src/Directory.Packages.props` pinned `SeliseBlocks.Genesis.OS`
+  4.5.7 and `Microsoft.Extensions.Hosting` 10.0.0 against server's 4.6.4 and 9.0.2, with a stale header comment. No
+  exception is needed: the sandbox's user functions are Node (`sandbox/runtime-image`), nothing builds against the
+  runner's .NET packages. Now: sandbox Genesis 4.6.4 (same dependency list as 4.5.7), and server
+  `Microsoft.Extensions.Hosting` 10.0.0, the highest in use (§6.4 rule; the sandbox's `Hosting.Systemd` 10.0.0 needs it).
+  At run time nothing changes for the server hosts: Genesis brings `Microsoft.AspNetCore.App`, whose 10.x
+  `Microsoft.Extensions.Hosting` already wins over the 9.0.2 package. The sandbox keeps its own file for transitive
+  pinning only; its header comment is rewritten. Evidence: `Drivers.Tests` `CentralPackageVersionTests` (every package
+  both central files pin has one version): red before ("SeliseBlocks.Genesis.OS: sandbox 4.5.7, server 4.6.4"), green
+  after. `dotnet build sandbox/src/Blocks.FunctionRunner.slnx -m:3 --disable-build-servers`: 0 warnings (warnings are
+  errors there), 0 errors; `Blocks.FunctionRunner.Tests` 752 passed, 96 skipped (opt-in, as before), 0 failed; resolved
+  `SeliseBlocks.Genesis.OS/4.6.4`, `Microsoft.Extensions.Hosting/10.0.0`. Server after the bump: `Drivers.Tests`,
+  `Workers.Tests`, `Functions.DomainService.Tests`, `Scheduler.DomainService.Tests`, `Api.Tests` build with 0 errors and
+  no new NuGet warning (only the known NU1903 for SignalR.StackExchangeRedis 10.0.7). Filtered runs, all passed:
+  `Drivers.Tests` 23/23, `Scheduler.DomainService.Tests` 197/197, `Functions.DomainService.Tests` 1116/1116 (the two
+  projects that reference `Microsoft.Extensions.Hosting` directly), `Workers.Tests` host tests (`HostSecretTests`,
+  `SchedulerGuardTests`, `LogicWorkerDeployTests`, `MonitorHostProgramTests`, `LmtWorkerHostTests`,
+  `MailBoxSyncHostTests`) 38/38, `Api.Tests` (`SwaggerDocumentTests`, `ServiceProviderTests`, `ApiStartupTests`,
+  `HostTests`, `HostSecretTests`) 42/42. The full solution was not rerun in this round.
 - **F3 (§10.4 Hotfixes).** A manual process; `docs/hotfix-log.md` exists. Nothing to test; listed only because the rule
-  says every section without a passing test is listed.
-- **F4 (§8.3, client test flake).** `client/app/modules/logic/routes.test.tsx` › "schedule list row opens the
-  schedule's page" failed in the full Vitest run and 3 of 8 runs of the file alone: at line 199 the element
-  `findByText("0 2 * * *")` returned is no longer in the document when `toBeInTheDocument()` checks it (likely a re-render
-  of the detail page in between; not investigated further). Unchanged since `116b1f70` (Task 24), so it predates this
-  merge; in the full run the route assertions before it (href and route branch) passed. Test-only fix needed (for example assert inside `waitFor`).
+  says every section without a passing test is listed. Stays a manual-process note.
+- **F4 (§8.3, client test flake). Resolved** in `feat/phase-5-6-final-r3` (`3a687020`, test-only). Two timing races in
+  `client/app/modules/logic/routes.test.tsx`, both confirmed (the first by instrumenting the case: the element found was
+  a `DIV`, connected, then disconnected 50 ms later when one `<code>` appeared):
+  - schedule case: `RouterProvider` commits a navigation in a transition, so `router.state` already says
+    `/schedule/s-1` while the list is still on screen; `findByText("0 2 * * *")` found the list's cron cell, which React
+    then removed ("element could not be found in the document"). The test now finds the cron in the details page's
+    `<code>` (the list shows it in a `<div>`).
+  - workflow case (the other failure seen): every logic page is a lazy route, and in the first test of a run the cold
+    import (chunk, i18n, stylesheet, Monaco setup) can exceed Testing Library's 1 s default, so the row was not found
+    while `LogicPageFallback` still showed. Waits for page content now allow 10 s.
+  Evidence: before, 5 of 8 runs of the file failed (3 schedule, 2 workflow); after, 20 of 20 consecutive runs of
+  `cd client && npx vitest run --maxWorkers=2 app/modules/logic/routes.test.tsx` passed (7/7 each); `npm run type-check`
+  exit 0.
 - Sections whose tests pass here but whose final proof needs an environment (not findings, they are in the checklist):
   §7.2 real alias tables, §7.5 `SecretsMerge check`, §10.2/§10.3 preflight and switch-over, §8.5/§11 e2e against dev,
   §11.1 stg compatibility gate.
@@ -188,7 +229,7 @@ through a `mongo:8` container), `SecretsMerge.Tests` 36/36. (They are also in `B
 page" (line 199, `expect(await screen.findByText("0 2 * * *")).toBeInTheDocument()`: "element could not be found in the
 document"). Alone, that file failed 3 of 8 runs (`npm --prefix client test -- --maxWorkers=2
 app/modules/logic/routes.test.tsx`), so it is flaky, not load-only. The file has not changed since Task 24's fix round
-(`116b1f70`) and this merge touched no client file: a pre-existing flake (finding F4).
+(`116b1f70`) and this merge touched no client file: a pre-existing flake (finding F4, fixed since: see Findings).
 
 **4. Client typecheck.** `npm --prefix client run type-check` (`tsc -b --noEmit`) → exit 0, no errors.
 
@@ -250,9 +291,8 @@ One list; details live in [follow-ups](follow-ups.md), [devops handoff](devops-h
       `NotificationServiceUrl` repointed ([devops handoff](devops-handoff.md), data section).
 - [ ] **Rollout preconditions** in [rollout](rollout.md): OIDC redirect URI, LMT registration, `BLOCKS_VAULT_TYPE`,
       in-cluster callers ([in-cluster callers](in-cluster-callers.md)), `UserRateLimitPerSecond` = sum of the five.
-- [ ] **F4: fix the flaky client test** `modules/logic/routes.test.tsx` (schedule row case) so `npm test` is green in CI.
-- [ ] **Findings F1, F2** above: decide (build per-area Swagger or accept one document; align or document the sandbox
-      Genesis version).
+- [x] **F4: fix the flaky client test** `modules/logic/routes.test.tsx`: done (test-only, 20/20 runs; see Findings).
+- [x] **Findings F1, F2** above: per-area Swagger built and tested; sandbox pins aligned with server (see Findings).
 - [ ] **M1: history note.** `import/` was deleted in `29586c9c` (titled as two test fixes), and the commit titled
       "remove import/" (`9de6cedc`) only reconciles docs and counts; the tests of `29586c9c` fail on their own. History
       was kept as it is (no rewrite); a bisect across these commits may stop there.
