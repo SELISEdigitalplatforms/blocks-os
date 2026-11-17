@@ -171,7 +171,8 @@ public sealed class LocalUploadRequestLimitTests : IClassFixture<LocalUploadRequ
         action.GetCustomAttribute<RequestBodyTooLargeFilterAttribute>().Should().NotBeNull();
 
         var limited = typeof(FileController).Assembly.GetTypes()
-            .Where(t => typeof(ControllerBase).IsAssignableFrom(t))
+            // data's controllers (the old data host's); other areas keep their own limits (logic: webhooks, certificate, imports).
+            .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && t.Namespace?.StartsWith("Api.Controllers.Data", StringComparison.Ordinal) == true)
             .SelectMany(t => t.GetMethods().Cast<MemberInfo>().Append(t))
             .Where(m => m.GetCustomAttribute<RequestSizeLimitAttribute>() is not null
                         || m.GetCustomAttribute<RequestFormLimitsAttribute>() is not null

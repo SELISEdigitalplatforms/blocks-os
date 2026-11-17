@@ -21,6 +21,8 @@
     <InternalsVisibleTo Include="Proxy.DomainService.Tests" />
     <InternalsVisibleTo Include="Scheduler.DomainService.Tests" />
     <InternalsVisibleTo Include="Logic.TestSupport" />
+    <!-- The logic area tests moved from the old logic XUnitTest (it had the same access). -->
+    <InternalsVisibleTo Include="Api.Tests" />
   </ItemGroup>
 
 </Project>

@@ -53,7 +53,8 @@ matches the tenant by domain) and allow WebSocket upgrades.
 | localization | `GET /api/Key/GetUilmFile`, `GET /api/Key/GetUilmManifest`, `GET /api/Language/Gets`, `GET /api/Module/Gets` (anonymous) | `/api/localization/<same path>` | **permanent** (external sites, apps and plugins call them) |
 | monitor | `/api/<route>` for every route of `monitor.json` | `/api/monitor/<route>` | until every caller uses the os host |
 | monitor | `GET /api/Health/Ping/{id}` (anonymous heartbeat ping) | `/api/monitor/Health/Ping/{id}` | **permanent** (customers' cron jobs and agents call it) |
-| logic | added in Phase 5 | | |
+| logic | `/api/<route>` for every route of `logic.json`, including `/api/fn/**`, `/api/proxy/gateway/**` and the WebSocket hub `/api/NotificationHub` (any casing) | `/api/logic/<route>` (hub: `/api/logic/notificationHub`, WebSocket upgrade allowed) | until every caller uses the os host; `/api/fn/**`, `/api/proxy/gateway/**` and webhooks `/api/Workflow/Webhook/**` are **permanent** (tenants' clients and third parties call them) |
+| logic mailbox (MailBoxSyncService host) | `POST /SesEvents/Receive` (Amazon SNS) | `/logic/SesEvents/Receive` (outside `/api`, no tenant) | **permanent** while the SNS subscription points at it |
 | every old host | `/ping`, `/health/live`, `/health/ready`, `/swagger*` | served by the Api at the same paths | no alias needed |
 
 The same request sizes, buffering and timeouts as the os host (next section) apply to these aliases.
@@ -221,6 +222,21 @@ process keeps its own window (so two replicas can each send once per window).
 Logic's `GetMonitorResponseTime` returns an empty answer for every range, as monitor's does: `MonitorPingRepoService` and its `MonitorPingLogs` read are removed (design 9.2) and nothing has written
 `MonitorPingLogs` since ping logs were cut. Logic's eight `api/Monitor/*` routes (GetIncidentList, GetMonitorById, GetMonitorDetails, GetMonitorDownTime, GetMonitorList, GetMonitorListByRepoId,
 GetMonitorResponseTime, IsExternalServiceConfigured) are served by monitor's controller at the same paths; logic's `IMonitorObservabilityService` facade was not moved (it only forwarded to those services).
+
+### Logic area in the Api (Phase 5, stage B2)
+
+- **Old os-host paths several areas serve** (`LegacyOsRouteResolver`): the area named by the path wins (`/api/Monitor/*` stays
+  monitor's), and logic yields to the one other area whose services its copy wraps (`/api/Health/*` to monitor, `/api/Language/Gets`
+  to localization), as these paths resolved before logic folded in. The monitor console called these on `BLOCKS_MONITOR_BASE_URL`;
+  no console calls logic's copies. Old logic-host callers reach logic's copies through the logic alias (`/api/logic/...`).
+  Logic routes os also serves (Project, People, Service, Notification, Mail and Certificate reads) stay on os on the os host.
+- **Request sizes on the logic alias and the os host:** `/api/logic/Workflow/Webhook/**` and `/api/logic/Workflow/webhook-test/**` at least
+  51 MiB with request buffering off; other logic paths 50 MiB (form values 5 MiB); `POST /csp-report` small.
+- **SES:** SNS posts are now signature-checked; a post that fails is answered 400 and nothing is fetched. The SNS subscription itself does
+  not change. The Api fetches SNS signing certificates from `sns.<region>.amazonaws.com` (egress to it must be allowed) and confirms
+  subscriptions only to `*.amazonaws.com`.
+- **Hub:** genesis-os opens `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub?x-blocks-key=...` over WebSocket without negotiation and with the
+  host cookie; on the os host that is same-origin, so no Authorization header is needed.
 
 ### Logic Identifier reads keep logic's behaviour
 

@@ -78,6 +78,27 @@ public sealed class LogicAreaTests(ApiFactory api)
         (await response.Content.ReadAsStringAsync()).Should().Be("<html><body>hi</body></html>");
     }
 
+    /// <summary>
+    /// Ported from the old logic <c>SecurityHeadersTests.Apply_ApiAndSwaggerGetNoSpaPolicyOrFrameBan</c> (its /api rows):
+    /// on logic's /api paths no console policy, frame ban or cache header is added; nosniff is.
+    /// </summary>
+    [Theory]
+    [InlineData("/api/logic/fn/abc")]
+    [InlineData("/API/LOGIC/Workflow/Get")]
+    [InlineData("/api/Workflow/Get")]
+    [InlineData("/api/logic/NoSuchController/NoSuchAction")]
+    public async Task Logic_api_paths_get_no_console_policy_or_frame_ban(string path)
+    {
+        using var client = api.CreateTenantClient();
+
+        using var response = await client.GetAsync(path);
+
+        response.Headers.Contains("Content-Security-Policy").Should().BeFalse(path);
+        response.Headers.Contains("X-Frame-Options").Should().BeFalse(path);
+        response.Headers.Contains("Cache-Control").Should().BeFalse(path);
+        response.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
+    }
+
     [Fact]
     public async Task Another_areas_api_path_still_gets_its_own_headers()
     {
@@ -111,9 +132,9 @@ public sealed class LogicAreaTests(ApiFactory api)
     [Fact]
     public void Paths_recorded_for_proxy_calls_use_the_logic_area_prefix()
     {
-        Proxy.DomainService.ProxyGatewayPaths.Prefix.Should().Be("/api/logic/proxy/gateway");
-        Proxy.DomainService.ProxyGatewayPaths.RequestPath("slug", "").Should().Be("/api/logic/proxy/gateway/slug");
-        Proxy.DomainService.ProxyGatewayPaths.RequestPath("slug", "v1/items").Should().Be("/api/logic/proxy/gateway/slug/v1/items");
+        global::Proxy.DomainService.ProxyGatewayPaths.Prefix.Should().Be("/api/logic/proxy/gateway");
+        global::Proxy.DomainService.ProxyGatewayPaths.RequestPath("slug", "").Should().Be("/api/logic/proxy/gateway/slug");
+        global::Proxy.DomainService.ProxyGatewayPaths.RequestPath("slug", "v1/items").Should().Be("/api/logic/proxy/gateway/slug/v1/items");
         LogicPaths.ForCaller("/api/logic/proxy/gateway/slug/x").Should().Be("/api/proxy/gateway/slug/x");
         LogicPaths.ForCaller("/api/LOGIC/fn/f/x").Should().Be("/api/fn/f/x");
         LogicPaths.ForCaller("/api/logical/x").Should().Be("/api/logical/x");
@@ -330,6 +351,6 @@ public sealed class LogicAreaTests(ApiFactory api)
         api.Services.GetRequiredService<global::Monitor.DomainService.Health.IHeartbeatStore>()
             .Should().BeOfType<global::Monitor.DomainService.Health.RedisHeartbeatStore>();
         api.Services.GetRequiredService<global::Monitor.DomainService.Health.Services.HealthCheckService>()
-            .Should().BeOfType<Api.Composition.Monitor.SignallingHealthCheckService>();
+            .Should().BeOfType<global::Api.Composition.Monitor.SignallingHealthCheckService>();
     }
 }

@@ -224,6 +224,46 @@ Host-level tests (they need the logic Api, Worker or MailBoxSyncService host). 8
 
 117 + 190 + 254 + 57 + 11 + 32 + 10 + 5 + 24 + 32 + 87 + 5 = 824.
 
+#### Stage B2, Task 20 (the logic area in the Api): 667 of the 824
+
+Moved to `server/tests/Api.Tests/Logic` (567, cut-off counts):
+- `Controllers/` (190): every class above. `CertificateControllerTests` (4) mock `ILogicCertificateUpload` (logic's certificate
+  storage is internal to Storage.DomainService since the split); `ProjectControllerTests` (5) and `PeopleControllerTests` (1) run
+  over HTTP against the Api and compare with `LogicProjectReader` / `LogicPeopleReader` (B1 fix round: concrete readers, not
+  mockable services); `ProtectedTwinAuthorizationTests` (97) name the controllers in `Api.Controllers.Logic`.
+- `Functions/` (254), `Proxy/` (57, namespace `Api.Tests.Logic.Proxies`), `Scheduler/` (11), `Notification/` (5, with
+  `Notification.DomainService.Tests/Push/PushTestKit.cs` linked), `Security/` (24; `SecretLogTests` builds its own secret scope
+  factory instead of calling `Workflow.DomainService.Tests`).
+- `Api/CspReportEndpointTests` (14, namespace `Api.Tests.Logic.Hosting`): the endpoint is the Api's `POST /csp-report`.
+- `Ses/` (9): `SnsEventProcessorTests` (8) and `SesEventsControllerTests` (1), on the moved processor (it takes the body and answers a
+  `SnsProcessResult`; the subscription case confirms an amazonaws.com URL through the processor's named client). Each class gains one
+  case for the rejection path (not counted here).
+- `SecurityHeadersTests` (3 of 42): the three `/api` rows of `Apply_ApiAndSwaggerGetNoSpaPolicyOrFrameBan`, now
+  `LogicAreaTests.Logic_api_paths_get_no_console_policy_or_frame_ban` through the Api (plus a legacy-path and an unknown-path row).
+
+Excluded (100):
+- `SecurityHeadersTests` (39 of 42): logic's own console policy (`ContentSecurityPolicy.Build` from logic's settings, `CspMode`, the
+  SPA page headers, the asset cache rules, `InvokeAsync`). The merged Api serves one console, os's, under Blocks.Hosting's policy and
+  headers (design §7.5; their tests are `Api.Tests/Hosting` and `Shared.Tests/Hosting`). The swagger row: one Swagger UI for the Api,
+  outside /api with the console's headers. What the excluded "never replace a header the response set" cases protected on /api is
+  pinned through the Api by `LogicAreaTests` (a function's `CSP: sandbox`, `Cache-Control` and `ETag`; the proxy gateway's sandbox).
+- `SpaShellTests` (29): logic's console shell. The Api serves os's console through Blocks.Hosting's `SpaShell` (its tests in
+  `Api.Tests/Hosting`, `Routing/ConsoleShellTests`); logic's console becomes a module of it (Task 24).
+- `StyleNonceTests` (32): `StyleNonce` is one class in Blocks.Hosting, the same code as logic's; the same 32 tests (renamed) run in
+  `Api.Tests/Hosting/StyleNonceTests` (as for monitor).
+
+Run counts differ from the cut-off list for three moved classes, whose theories are expanded at run time: `FunctionTransferTests` runs
+48, `PushWebConfigServiceTests` 8, `ScheduleExecutionRequestValidationTests` 19. The arithmetic uses the cut-off counts.
+
+Still stage B2 (157, Tasks 21 and 23): Workflow (32), Mail (10), Worker (32), MailBoxSyncService without the SES classes (78), Routing (5).
+157 = 824 - 667.
+
+Arithmetic (logic, after Task 20): moved 4,047 + 567 = 4,614; excluded 97 + 100 = 197; still stage B2 157. 4,614 + 197 + 157 = 4,968.
+
+New in Task 20, not part of the cut-off: `Api.Tests/Logic/SesTests`, `HubTests`, `PackagedParityTests` (with fixtures recorded from
+ReleaseDriver.OS 4.0.0), `LogicAreaTests`, `LogicReadRoutesTests`, the logic rows of the parity, pipeline, config, legacy-route and
+host-cookie tests, `Shared.Tests/Hosting` tie-break and form-limit cases.
+
 New in stage A, not part of the cut-off: `BlocksDataAccessKeepHiddenTests` (8), `LogicSchemasTests` (22) and the renamed
 `BuiltInNotificationSenderTests.The_sender_is_registered_by_AddBuiltInNotificationSender_so_every_host_gets_it`
 (was `..._AddLogicDataAccess_...`, then `..._AddLogicBuiltInNotificationSender_...`).
