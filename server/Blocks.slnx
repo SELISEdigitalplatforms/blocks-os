@@ -7,6 +7,11 @@
   <Folder Name="/src/Hosts/">
     <Project Path="src/Hosts/Api/Api.csproj" />
   </Folder>
+  <Folder Name="/src/Hosts/Workers/">
+    <Project Path="src/Hosts/Workers/Lmt.ArchiveRestore.Worker/Lmt.ArchiveRestore.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Lmt.ManagedService.Worker/Lmt.ManagedService.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Os.Worker/Os.Worker.csproj" />
+  </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/Blocks.DataAccess/Blocks.DataAccess.csproj" />
     <Project Path="src/Shared/Blocks.Distributed/Blocks.Distributed.csproj" />
@@ -21,6 +26,7 @@
     <Project Path="tests/Configuration.DomainService.Tests/Configuration.DomainService.Tests.csproj" />
     <Project Path="tests/Identifier.DomainService.Tests/Identifier.DomainService.Tests.csproj" />
     <Project Path="tests/Shared.Tests/Shared.Tests.csproj" />
+    <Project Path="tests/Workers.Tests/Workers.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="../tools/EndpointSnapshot/EndpointSnapshot.csproj" />
