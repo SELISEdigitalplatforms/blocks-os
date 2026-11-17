@@ -32,11 +32,16 @@ ApplicationConfigurations.ConfigureApi(services, serviceName);
 services.AddAreaRouteConvention();
 
 services.AddOsArea(builder.Configuration, areas);
-SharedRegistrations.AddShared(services, builder.Configuration);
+SharedRegistrations.AddShared(services, builder.Configuration, vaultType);
 
-var wwwroot = Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
-Directory.CreateDirectory(wwwroot);
-await RuntimeConfigRewriter.RewriteRuntimeConfigAsync(wwwroot, builder.Configuration, ApiStartup.ComputedRuntimeTokens);
+// The console's web root (the published client; tests point it at a temp folder). None created here: without one the
+// Api serves no console.
+var wwwroot = builder.Environment.WebRootPath;
+var hasConsole = !string.IsNullOrEmpty(wwwroot) && Directory.Exists(wwwroot);
+if (hasConsole)
+{
+    await RuntimeConfigRewriter.RewriteRuntimeConfigAsync(wwwroot!, builder.Configuration, ApiStartup.ComputedRuntimeTokens);
+}
 
 var app = builder.Build();
 
@@ -57,7 +62,7 @@ app.UseWhen(
 
 // The console: shell with the style nonce for "/" and for unanswered GETs outside /api (middleware, so /api/** is
 // left to the router: 404 for unknown paths, 405 for a wrong verb).
-var indexHtmlTemplate = await SpaShell.ReadTemplateAsync(wwwroot);
+var indexHtmlTemplate = hasConsole ? await SpaShell.ReadTemplateAsync(wwwroot) : null;
 if (indexHtmlTemplate is not null)
 {
     app.MapSpaFallback(indexHtmlTemplate);

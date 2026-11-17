@@ -62,12 +62,28 @@ public sealed class HostAccessCookieBearerMiddleware(RequestDelegate next)
     }
 
     /// <summary>
-    /// True when the request names an <c>Origin</c> other than this host. An opaque or
-    /// unparseable <c>Origin</c> (such as <c>null</c>) counts as cross-origin. Ports are
-    /// ignored, as they are in Genesis's cookie naming.
+    /// True when the request names an <c>Origin</c> other than this host, or the browser marks it
+    /// as coming from another site (<c>Sec-Fetch-Site: cross-site</c> or <c>same-site</c>; a
+    /// no-cors GET such as an image or a link carries no <c>Origin</c>, and same-site is still
+    /// another origin, e.g. a sibling subdomain). An opaque or unparseable <c>Origin</c> (such as
+    /// <c>null</c>) counts as cross-origin. Ports are ignored, as they are in Genesis's cookie
+    /// naming. A missing <c>Sec-Fetch-Site</c>, <c>same-origin</c> or <c>none</c> (typed or
+    /// bookmarked by the user) does not block promotion.
+    /// <para>
+    /// The <c>Sec-Fetch-Site</c> check is new in blocks-os-net-react (the old os host looked at
+    /// <c>Origin</c> only): the cookie now authenticates every area, so a cross-site no-cors GET
+    /// must not carry the console's identity anywhere.
+    /// </para>
     /// </summary>
     private static bool IsCrossOrigin(HttpRequest request, string host)
     {
+        var fetchSite = request.Headers["Sec-Fetch-Site"].ToString();
+        if (fetchSite.Equals("cross-site", StringComparison.OrdinalIgnoreCase)
+            || fetchSite.Equals("same-site", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         var origin = request.Headers.Origin.ToString();
         if (string.IsNullOrEmpty(origin))
         {

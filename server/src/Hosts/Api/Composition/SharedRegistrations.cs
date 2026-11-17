@@ -30,9 +30,10 @@ public sealed class BlocksReleaseDriverRegistration : IReleaseDriverRegistration
 public static class SharedRegistrations
 {
     /// <summary>The release driver registration; tests replace it with a fake before the host is built.</summary>
-    public static IReleaseDriverRegistration ReleaseDriver { get; set; } = new BlocksReleaseDriverRegistration();
+    internal static IReleaseDriverRegistration ReleaseDriver { get; set; } = new BlocksReleaseDriverRegistration();
 
-    public static void AddShared(IServiceCollection services, IConfiguration configuration)
+    /// <param name="vaultType">The vault Program resolved (<c>ApplicationConfigurations.ResolveVaultType</c>).</param>
+    public static void AddShared(IServiceCollection services, IConfiguration configuration, VaultType vaultType)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
@@ -49,6 +50,6 @@ public static class SharedRegistrations
         services.AddBlocksDistributed();
 
         // Once for the whole Api (data registered it a second time; design §7.3). Startup code, no sync context.
-        ReleaseDriver.RegisterAsync(services, ApplicationConfigurations.ResolveVaultType()).GetAwaiter().GetResult();
+        ReleaseDriver.RegisterAsync(services, vaultType).GetAwaiter().GetResult();
     }
 }
