@@ -2,9 +2,13 @@
 
 No test is excluded for reading old repo files.
 
-Not yet moved (not excluded): the os host-level tests still in `import/blocks-os/server/XUnitTest/` (36 files: `Api/`,
-`Controllers/`, `Middleware/`, `Worker/` and the files that use `BlocksOs.Api.*` or `Worker.*` types). They need the Api
-and the workers, which move in Tasks 6 and 7, and go to `Api.Tests` / `Workers.Tests` then.
+The os Api-side host-level tests moved to `server/tests/Api.Tests` in Task 6 (`Os/**`; the console security tests
+for `StyleNonce`, `ContentSecurityPolicy` and `SpaFallbackGuard`, which now live in `Blocks.Hosting`, in `Hosting/`).
+
+Moved in Task 7 to `server/tests/Workers.Tests/`: every worker-side os test (`Worker/**` except
+`PeriodicPingBackgroundServiceTests`, which `Shared.Tests/Hosting` already covers for the one shared
+`Blocks.Hosting` copy of the service; the worker halves of `WebhookWiringTests`, `BuiltInNotificationActionTests`
+(`MigrationFailedNotificationTests`) and `OsRepositoryDenialTests` (`UpdateResourceUsageConsumer`)).
 
 ## Data (Task 10)
 

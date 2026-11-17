@@ -1,0 +1,14 @@
+# blocks-os-net-react-api (stg). CI (update-gitops-central.yml) overwrites image.repository and image.tag.
+# Chart keys other than image.* follow the usual Selise service chart; devops to confirm on copy.
+replicaCount: 2
+
+image:
+  repository: stg-blocks-os-net-react-api  # replaced by CI with <registry>/stg-blocks-os-net-react-api
+  tag: "latest"  # replaced by CI with the commit SHA
+
+service:
+  port: 5000
+
+# No ingress until switch-over (Task 27).
+ingress:
+  enabled: false

@@ -1,0 +1,214 @@
+name: CI/CD - Production Environment
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - reopened
+      - synchronize
+
+env:
+  # ========================================
+  # Environment-Specific Configuration
+  # (Different for each environment)
+  # ========================================
+  ENVIRONMENT: "prod" # dev, stg, uat, prod
+  CLUSTER_NAME: "aks-blocks-prod"
+
+  # ========================================
+  # Quality Checks
+  # ========================================
+  RUN_TESTS: "false" # dotnet test + client tests, pull requests only
+
+  # ========================================
+  # Tag Stategy for Build and GitOps
+  # ========================================
+  # Keep "commit": the gitops matrix job below passes github.sha as the image tag
+  # (matrix jobs cannot hand per-leg outputs to another job).
+  TAG_STRATEGY: "commit"
+
+  # ========================================
+  # Shared Configuration Loading
+  # ========================================
+  LOAD_CUSTOM_VARS: "true" # Load shared config from .github/variables/vars.env
+
+concurrency:
+  group: ${{ github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  # Initialize configuration
+  initialization:
+    runs-on: ubuntu-latest
+    outputs:
+      cluster_name: ${{ steps.config.outputs.cluster_name }}
+      environment: ${{ steps.config.outputs.environment }}
+      load_custom_vars: ${{ steps.config.outputs.load_custom_vars }}
+      run_tests: ${{ steps.config.outputs.run_tests }}
+      service_name: ${{ steps.config.outputs.service_name }}
+      tag_strategy: ${{ steps.config.outputs.tag_strategy }}
+      solution_name: ${{ steps.config.outputs.solution_name }}
+      dotnet_version: ${{ steps.config.outputs.dotnet_version }}
+      version: ${{ steps.config.outputs.version }}
+      # JSON list of images to build, read from .github/variables/images.json
+      images: ${{ steps.images.outputs.images }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      # Load shared variables first (if enabled)
+      - name: Load Shared Configuration
+        if: env.LOAD_CUSTOM_VARS == 'true'
+        uses: SELISEdigitalplatforms/blocks-inventory/.github/actions/setvars@a9c7946993ffc683744ade542039bcf90242d52c
+        with:
+          varFilePath: ./.github/variables/
+
+      - name: Set Configuration Outputs
+        id: config
+        env:
+          ENV_RUN_TESTS: ${{ env.RUN_TESTS }}
+          ENV_ENVIRONMENT: ${{ env.ENVIRONMENT }}
+          ENV_CLUSTER_NAME: ${{ env.CLUSTER_NAME }}
+          ENV_LOAD_CUSTOM_VARS: ${{ env.LOAD_CUSTOM_VARS }}
+          ENV_TAG_STRATEGY: ${{ env.TAG_STRATEGY }}
+        run: |
+          # From workflow env (environment-specific)
+          {
+            echo "run_tests=$ENV_RUN_TESTS"
+            echo "environment=$ENV_ENVIRONMENT"
+            echo "cluster_name=$ENV_CLUSTER_NAME"
+            echo "load_custom_vars=$ENV_LOAD_CUSTOM_VARS"
+            echo "tag_strategy=$ENV_TAG_STRATEGY"
+          } >> "$GITHUB_OUTPUT"
+
+          # From vars.env (if loaded) or fallback to defaults
+          {
+            echo "service_name=${SERVICE_NAME:-blocks-os-net-react}"
+            echo "solution_name=${SOLUTION_NAME:-Blocks.slnx}"
+            echo "dotnet_version=${DOTNET_VERSION:-10.0.x}"
+          } >> "$GITHUB_OUTPUT"
+
+          # Version based on environment (from versions.env)
+          case "$ENV_ENVIRONMENT" in
+            "dev")
+              VERSION="${DEV_VERSION:-}"
+              ;;
+            "stg")
+              VERSION="${STAGE_VERSION:-}"
+              ;;
+            "prod")
+              VERSION="${PROD_VERSION:-}"
+              ;;
+            "uat")
+              VERSION="${UAT_VERSION:-}"
+              ;;
+            *)
+              VERSION=""
+              ;;
+          esac
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Pipeline Configuration"
+            echo "- **Service**: ${SERVICE_NAME:-'Not set'}"
+            echo "- **Version Suffix**: ${VERSION:-'None'}"
+            echo "- **Environment**: $ENV_ENVIRONMENT"
+            echo "- **Image Tag Strategy**: $ENV_TAG_STRATEGY"
+            echo "- **Cluster**: $ENV_CLUSTER_NAME"
+            echo "- **Tests Enabled**: $ENV_RUN_TESTS"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The image list lives in one place. To add an image (a later worker), add ONE line to
+      # .github/variables/images.json: { "type": "<service type>", "dockerfile": "deploy/Dockerfile.<name>" }.
+      # The image is then blocks-os-net-react-<type> and the gitops values file is
+      # <service>-<type>.values.yaml (add it under deploy/gitops/ and to l0-yml-argo-helm first).
+      - name: Load image list
+        id: images
+        run: echo "images=$(jq -c . .github/variables/images.json)" >> "$GITHUB_OUTPUT"
+
+  # Backend tests (Testcontainers use the Docker on the runner) and frontend tests,
+  # pull requests only, gated by the RUN_TESTS flag.
+  pr-checks:
+    if: github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
+    needs: [initialization]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: ${{ needs.initialization.outputs.dotnet_version }}
+
+      - name: Run backend tests
+        run: dotnet test server/Blocks.slnx -c Release
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+
+      - name: Install client dependencies
+        run: npm --prefix client ci
+
+      - name: Run frontend tests
+        run: npm --prefix client test
+
+  # Build and push one image per row of .github/variables/images.json
+  build:
+    needs: [initialization]
+    if: |
+      github.event_name == 'push' &&
+      always() &&
+      needs.initialization.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.initialization.outputs.images) }}
+    uses: SELISEdigitalplatforms/blocks-inventory/.github/workflows/build-push.yml@a9c7946993ffc683744ade542039bcf90242d52c
+    with:
+      SERVICE_NAME: ${{ needs.initialization.outputs.service_name }}
+      SERVICE_TYPE: ${{ matrix.image.type }}
+      ENVIRONMENT: ${{ needs.initialization.outputs.environment }}
+      TAG_STRATEGY: ${{ needs.initialization.outputs.tag_strategy }} # Options: "both" (default), "semantic", "commit"
+      DOCKERFILE_PATH: ${{ matrix.image.dockerfile }}
+      # VERSION: ${{ needs.initialization.outputs.version }} # Optional: Comment out to skip version suffix
+      BUILD_ARGS: |
+        BUILD_VERSION=${{ github.sha }}
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      DOCKERHUB_ORG: ${{ secrets.DOCKERHUB_ORG }}
+      SELISE_GITHUB_PAT: ${{ secrets.SELISE_GITHUB_PAT }}
+
+  # Update GitOps repository (values file: <cluster>/<service>-<type>.values.yaml)
+  update-gitops:
+    needs: [initialization, build]
+    if: |
+      github.event_name == 'push' &&
+      always() &&
+      needs.initialization.result == 'success' &&
+      needs.build.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.initialization.outputs.images) }}
+    uses: SELISEdigitalplatforms/blocks-inventory/.github/workflows/update-gitops-central.yml@a9c7946993ffc683744ade542039bcf90242d52c
+    with:
+      SERVICE_NAME: ${{ needs.initialization.outputs.service_name }}
+      SERVICE_TYPE: ${{ matrix.image.type }}
+      ENVIRONMENT: ${{ needs.initialization.outputs.environment }}
+      # VERSION: ${{ needs.initialization.outputs.version }} # Pass version for proper file naming
+      # TAG_STRATEGY is "commit", so the image tag is the commit SHA, the same for every matrix leg.
+      IMAGE_TAG: ${{ github.sha }}
+      COMMIT_TAG: ${{ github.sha }}
+      TAG_STRATEGY: ${{ needs.initialization.outputs.tag_strategy }} # Options: "commit" (default), "semantic", or "primary"
+      CLUSTER_NAME: ${{ needs.initialization.outputs.cluster_name }}
+      # GITOPS_BRANCH: "main"
+    secrets:
+      SELISE_GITHUB_PAT: ${{ secrets.SELISE_GITHUB_PAT }}
+      DOCKERHUB_ORG: ${{ secrets.DOCKERHUB_ORG }}

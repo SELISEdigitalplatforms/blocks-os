@@ -16,8 +16,10 @@ namespace Blocks.TestSupport;
 /// clash, and the whole database is dropped on <see cref="Dispose"/>. No
 /// pre-existing database is ever touched.
 ///
-/// If mongod is not reachable the fixture throws on construction so the tests
-/// that depend on it fail loudly rather than silently skipping.
+/// The server is one EphemeralMongo mongod per test process, or BLOCKS_TEST_MONGO_URI when set.
+/// If it is not reachable, the first operation fails after the 30 s server-selection timeout,
+/// so dependent tests fail loudly rather than silently skipping.
+/// "BlocksRootDb" below must equal IdentifierConstants.RootDatabaseName.
 /// </summary>
 public sealed class MongoIntegrationFixture : IDisposable
 {
