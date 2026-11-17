@@ -19,7 +19,8 @@
     <PackageReference Include="AWSSDK.S3" />
     <PackageReference Include="Azure.Storage.Blobs" />
     <PackageReference Include="FluentValidation" />
-    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+    <!-- No direct Genesis.OS reference: Storage.DomainService (bundled) brings it for compiling, and the package takes its
+         Genesis.OS floor from Secrets.OS, as StorageDriver.OS 4.2.0 did. -->
     <PackageReference Include="SSH.NET" />
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="All" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />
