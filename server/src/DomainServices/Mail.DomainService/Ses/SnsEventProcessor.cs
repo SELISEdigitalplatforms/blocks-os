@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace Mail.DomainService.Ses
@@ -8,15 +9,27 @@ namespace Mail.DomainService.Ses
     /// genuine SNS is rejected before anything is fetched or written. A genuine <c>SubscriptionConfirmation</c> is
     /// confirmed by fetching its <c>SubscribeURL</c>; a genuine <c>Notification</c> carries an SES event whose outgoing
     /// mail status is recorded for the tenant named by the mail's <c>X-Tenant-Id</c> header.
+    /// <para>
+    /// The signature proves only that AWS SNS sent the message; any AWS account can subscribe this receiver to its own
+    /// topic. <c>Ses:AllowedTopicArns</c> (a list, or one value with ARNs separated by commas) limits the topics: a
+    /// message from any other topic is rejected before its certificate is fetched, a subscription confirmed or anything
+    /// recorded. Empty or unset: every topic, as the old receiver.
+    /// </para>
     /// </summary>
     public class SnsEventProcessor(
         IHttpClientFactory httpClientFactory,
         ISnsMessageValidator validator,
         ISesOutgoingMailRecorder recorder,
-        ILogger<SnsEventProcessor> logger) : ISnsEventProcessor
+        ILogger<SnsEventProcessor> logger,
+        IConfiguration? configuration = null) : ISnsEventProcessor
     {
         /// <summary>The named client that confirms subscriptions (only ever to a validated amazonaws.com URL).</summary>
         public const string HttpClientName = "sns-subscription-confirmation";
+
+        /// <summary>The configuration key of the topic allow-list.</summary>
+        public const string AllowedTopicArnsKey = "Ses:AllowedTopicArns";
+
+        private readonly HashSet<string> _allowedTopicArns = AllowedTopicArns(configuration);
 
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
@@ -51,6 +64,14 @@ namespace Mail.DomainService.Ses
 
         private async Task<SnsProcessResult> ProcessEnvelopeAsync(SnsEnvelope snsMessage, CancellationToken cancellationToken)
         {
+            if (snsMessage.Type is SnsMessageTypes.SubscriptionConfirmation or SnsMessageTypes.Notification
+                && _allowedTopicArns.Count > 0
+                && (snsMessage.TopicArn is null || !_allowedTopicArns.Contains(snsMessage.TopicArn)))
+            {
+                logger.LogWarning("SNS {Type} from topic {TopicArn} refused: not in {Key}", snsMessage.Type, snsMessage.TopicArn, AllowedTopicArnsKey);
+                return SnsProcessResult.Rejected;
+            }
+
             switch (snsMessage.Type)
             {
                 case SnsMessageTypes.SubscriptionConfirmation:
@@ -112,6 +133,16 @@ namespace Mail.DomainService.Ses
 
             await recorder.RecordAsync(sesEvent, tenantId).ConfigureAwait(false);
             return SnsProcessResult.Processed;
+        }
+
+        /// <summary>The allowed topic ARNs: the section's list items, or one value split at commas; empty allows all.</summary>
+        private static HashSet<string> AllowedTopicArns(IConfiguration? configuration)
+        {
+            var section = configuration?.GetSection(AllowedTopicArnsKey);
+            var values = section is null ? []
+                : section.GetChildren().Select(c => c.Value).Append(section.Value)
+                    .SelectMany(v => (v ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            return new HashSet<string>(values, StringComparer.Ordinal);
         }
 
         private static string? ExtractTenantId(SesEventNotification sesEvent)

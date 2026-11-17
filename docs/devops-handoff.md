@@ -246,6 +246,13 @@ GetMonitorResponseTime, IsExternalServiceConfigured) are served by monitor's con
 - **SES:** SNS posts are now signature-checked; a post that fails is answered 400 and nothing is fetched. The SNS subscription itself does
   not change. The Api fetches SNS signing certificates from `sns.<region>.amazonaws.com` (egress to it must be allowed) and confirms
   subscriptions only to `*.amazonaws.com`.
+- **SES topic allow-list (`Ses:AllowedTopicArns`).** The signature proves only that AWS SNS sent a message: any AWS account
+  can subscribe `/logic/SesEvents/Receive` to its own topic and then post SES-shaped events for any `X-Tenant-Id`. Set
+  `Ses:AllowedTopicArns` (secret document or environment, `Ses__AllowedTopicArns__0=arn:aws:sns:<region>:<account>:<topic>`,
+  or one value with ARNs separated by commas; `Areas:Logic:Ses:AllowedTopicArns` also works) to the topic(s) of today's SNS
+  subscription: a confirmation or notification from any other topic is answered 400 and nothing is fetched, confirmed or
+  recorded. Empty or unset allows every topic, as the old receiver did. Set it before rollout step 2, then send the test
+  SES event.
 - **Hub:** genesis-os opens `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub?x-blocks-key=...` over WebSocket without negotiation and with the
   host cookie; on the os host that is same-origin, so no Authorization header is needed.
 
