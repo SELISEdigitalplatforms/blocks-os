@@ -333,7 +333,19 @@ public sealed class BuiltInNotificationSender : IBuiltInNotificationSender
             return false;
         }
 
-        if (await IsThrottledAsync(tenantId, configurationName, throttleKey, cancellationToken).ConfigureAwait(false))
+        bool throttled;
+        try
+        {
+            throttled = await IsThrottledAsync(tenantId, configurationName, throttleKey, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled: nothing is sent, and the sender never throws.
+            _logger?.LogDebug("Built-in notification {ConfigurationName} not sent: cancelled", configurationName);
+            return false;
+        }
+
+        if (throttled)
         {
             _logger?.LogDebug("Built-in notification {ConfigurationName} skipped (tenant {TenantId}): repeated within the throttle window", configurationName, tenantId);
             return false;
