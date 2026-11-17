@@ -154,7 +154,7 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 | `VerioSystemSettings:ApiKey`, `:BaseUri` | secret document | Data.Worker and the Api |
 | `ChatGptEncryptedSecret`, `ChatGptEncryptionKey`, `AiCompletionUrl`, `ChatGptTemperature` | Key Vault / secret document | the regex assistant |
 | `FrontendRuntime:BLOCKS_GRAPHQL_PUBLIC_URL`, `:BLOCKS_DATA_IMPORT_SAMPLE_FILE` | secret document | filled into `runtime-config.js` |
-| `Csp:ExtraFrameSrc`, `Csp:ExtraMediaSrc` | Api `appsettings.<env>.json` (set), override per environment with `Csp__ExtraFrameSrc` / `Csp__ExtraMediaSrc` | **required for file previews**: the storage console's PDF iframe and video/audio players load the pre-signed storage URL itself, and `frame-src`/`media-src` allow only `'self'` plus these (no `blob:`). The files set the storage host the old consoles allowed (`https://blocksdev.blob.core.windows.net`, from `Csp:ExtraConnectSrc`/`ExtraImgSrc`); where an environment's storage host differs (stg, prod, a tenant's own S3/Azure/GCS account), set it here or previews stay blank |
+| `Csp:ExtraFrameSrc`, `Csp:ExtraMediaSrc` | Api `appsettings.<env>.json` (set), override per environment with `Csp__ExtraFrameSrc` / `Csp__ExtraMediaSrc` | **required for file previews**: the storage console's PDF iframe and video/audio players load the pre-signed storage URL itself, and `frame-src`/`media-src` allow only `'self'` plus these (no `blob:`). The files set the storage host the old consoles allowed (`https://blocksdev.blob.core.windows.net`, from `Csp:ExtraConnectSrc`/`ExtraImgSrc`); `appsettings.stg.json` and `appsettings.prod.json` set both to `""` (only base and dev carry the dev storage host). **Switch-over blocker:** set `Csp__ExtraFrameSrc` and `Csp__ExtraMediaSrc` to the real storage origin per environment (stg, prod, a tenant's own S3/Azure/GCS account); without it, file previews are blank |
 
 ### Content-Security-Policy of the one console (accepted differences)
 
@@ -162,7 +162,7 @@ The merged console has one policy (`Blocks.Hosting.Web.ContentSecurityPolicy`): 
 need. Differences from the old consoles, accepted:
 
 - data's `default-src 'self' blob:` is not carried. `frame-src` and `media-src` are `'self'` plus `Csp:ExtraFrameSrc` /
-  `Csp:ExtraMediaSrc` (the storage hosts above); there is no `blob:` in them and no `worker-src` (Vite emits Monaco's
+  `Csp:ExtraMediaSrc` (the storage hosts above; stg and prod must set them, see the switch-over blocker); there is no `blob:` in them and no `worker-src` (Vite emits Monaco's
   `?worker` imports as same-origin files, which `script-src 'self'` allows). `img-src` keeps `blob:` and `data:`.
 - `object-src 'none'` (data's and monitor's consoles had it) is kept for the one console.
 - `connect-src` and `img-src` carry monitor's extra hosts (`Csp:ExtraConnectSrc` / `ExtraImgSrc`).

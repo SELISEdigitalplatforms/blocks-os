@@ -309,35 +309,41 @@ public class ContentSecurityPolicyTests
 
     /// <summary>
     /// The data console's file previews (PDF iframe, video and audio players) load the pre-signed storage URL itself,
-    /// and frame-src/media-src carry no blob:, so every deployed environment must name its storage host.
+    /// and frame-src/media-src carry no blob:. Only the base and dev files carry the dev storage host; stg and prod
+    /// must not inherit it, so devops sets the real storage origin there (switch-over blocker in the handoff).
     /// </summary>
     [Theory]
-    [InlineData("dev")]
-    [InlineData("stg")]
-    [InlineData("prod")]
-    public void Api_appsettings_name_the_storage_host_for_previews_in_every_environment(string environment)
+    [InlineData("dev", true)]
+    [InlineData("stg", false)]
+    [InlineData("prod", false)]
+    public void Api_appsettings_carry_the_dev_storage_host_only_in_base_and_dev(string environment, bool carriesDevHost)
     {
+        const string devHost = "https://blocksdev.blob.core.windows.net";
         var api = Path.Combine(RepoPaths.ApiProject);
-        var own = new ConfigurationBuilder().AddJsonFile(Path.Combine(api, $"appsettings.{environment}.json")).Build();
         var merged = new ConfigurationBuilder()
             .AddJsonFile(Path.Combine(api, "appsettings.json"))
             .AddJsonFile(Path.Combine(api, $"appsettings.{environment}.json"))
             .Build();
         var policy = ContentSecurityPolicy.Build(merged);
 
-        foreach (var key in new[] { "Csp:ExtraFrameSrc", "Csp:ExtraMediaSrc" })
+        foreach (var directiveName in new[] { "frame-src", "media-src" })
         {
-            var origins = ContentSecurityPolicy.Split(own[key]).Select(ContentSecurityPolicy.ToOrigin).ToList();
-            origins.Should().NotBeEmpty($"appsettings.{environment}.json sets {key}");
-            origins.Should().NotContainNulls($"every {key} value is an http(s) origin");
-            var directive = Directive(policy, key == "Csp:ExtraFrameSrc" ? "frame-src" : "media-src");
-            foreach (var origin in origins)
-            {
-                directive.Should().Contain(origin!);
-            }
-
+            var directive = Directive(policy, directiveName);
+            if (carriesDevHost) directive.Should().Contain(devHost);
+            else directive.Should().NotContain("blocksdev");
             directive.Should().NotContain("blob:");
         }
+    }
+
+    [Fact]
+    public void Base_appsettings_carry_the_dev_storage_host_for_previews()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(RepoPaths.ApiProject, "appsettings.json")).Build();
+        var policy = ContentSecurityPolicy.Build(configuration);
+
+        Directive(policy, "frame-src").Should().Contain("https://blocksdev.blob.core.windows.net");
+        Directive(policy, "media-src").Should().Contain("https://blocksdev.blob.core.windows.net");
     }
 
     private static string Directive(string policy, string name) =>
