@@ -29,6 +29,8 @@
     <Project Path="tests/Workers.Tests/Workers.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
+    <Project Path="../tools/alias-table.Tests/AliasTable.Tests.csproj" />
+    <Project Path="../tools/alias-table/AliasTable.csproj" />
     <Project Path="../tools/EndpointSnapshot/EndpointSnapshot.csproj" />
     <Project Path="../tools/EndpointSnapshot.Tests/EndpointSnapshot.Tests.csproj" />
     <Project Path="../tools/SecretsMerge/SecretsMerge.csproj" />
