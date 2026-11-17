@@ -16,6 +16,7 @@
     <PackageReference Include="Testcontainers.Redis" />
     <!-- Scheduler tests compare the shared Mongo storage with the old in-memory storage. -->
     <PackageReference Include="Hangfire.MemoryStorage" />
+    <PackageReference Include="YamlDotNet" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>

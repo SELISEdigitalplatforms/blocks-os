@@ -37,9 +37,9 @@ env:
   # ========================================
   LOAD_CUSTOM_VARS: "true" # Load shared config from .github/variables/vars.env
 
-# Least privilege for the GITHUB_TOKEN: the jobs only read the repository. Image pushes, the values-repo update and
-# Azure use their own secrets (AZURE_*, SELISE_GITHUB_PAT), not this token. A called workflow that needs more gets it
-# per job.
+# Least privilege for the GITHUB_TOKEN: read the repository. The two jobs that call reusable workflows get exactly what
+# those declare at the pinned ref (GitHub rejects the run when a called job asks for more than its caller grants):
+# .github/called-workflow-permissions.json, checked by Workers.Tests/Deploy/CalledWorkflowPermissionsTests.
 permissions:
   contents: read
 
@@ -190,6 +190,10 @@ jobs:
   # Build and push one image per row of .github/images.json
   build:
     needs: [initialization]
+    # build-push.yml (job build-and-push) declares contents: read, id-token: write.
+    permissions:
+      contents: read
+      id-token: write
     if: |
       github.event_name == 'push' &&
       always() &&
@@ -217,6 +221,9 @@ jobs:
   # Update GitOps repository (values file: <cluster>/<service>-<type>.values.yaml)
   update-gitops:
     needs: [initialization, build]
+    # update-gitops-central.yml (job update-gitops) declares contents: write.
+    permissions:
+      contents: write
     if: |
       github.event_name == 'push' &&
       always() &&
