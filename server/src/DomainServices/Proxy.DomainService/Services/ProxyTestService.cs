@@ -145,7 +145,7 @@ namespace Proxy.DomainService.Services
                 Method = method,
                 PathSuffix = pathSuffix,
                 IncomingQuery = incomingQuery,
-                RequestPath = $"/api/proxy/gateway/{config.Slug}/{pathSuffix.TrimStart('/')}",
+                RequestPath = ProxyGatewayPaths.RequestPath(config.Slug, pathSuffix),
                 Body = body,
                 BodyTooLarge = body is not null && body.LongLength > ProxyGatewayService.MaxRequestBodyBytes,
                 ContentType = contentType,

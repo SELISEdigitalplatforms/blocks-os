@@ -1,7 +1,21 @@
-namespace MailBoxSyncService.Services
+namespace Mail.DomainService.Ses
 {
+    /// <summary>What the SES receiver did with one SNS post.</summary>
+    public enum SnsProcessResult
+    {
+        /// <summary>A genuine message, handled (subscription confirmed, or the mail status recorded).</summary>
+        Processed,
+
+        /// <summary>Nothing to do (empty body, no type, an unknown type, no tenant header): answered 200 as before.</summary>
+        Ignored,
+
+        /// <summary>Not a genuine SNS message (signature or URLs refused): answered 400, nothing fetched or written.</summary>
+        Rejected,
+    }
+
+    /// <summary>Handles one Amazon SNS post carrying SES mail events (old MailBoxSyncService, now in the Api's logic area).</summary>
     public interface ISnsEventProcessor
     {
-        Task ProcessAsync(HttpRequest request);
+        Task<SnsProcessResult> ProcessAsync(string body, CancellationToken cancellationToken = default);
     }
 }

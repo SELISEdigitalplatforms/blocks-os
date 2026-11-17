@@ -99,7 +99,7 @@ namespace Proxy.DomainService.Services
                 ItemId = proxy.ItemId,
                 Name = proxy.Name,
                 Slug = proxy.Slug,
-                Path = $"/api/proxy/gateway/{proxy.Slug}/*",
+                Path = $"{ProxyGatewayPaths.CallerPrefix}/{proxy.Slug}/*",
                 Upstream = proxy.Upstream,
                 UpstreamMasked = ProxyUpstreamMasker.Mask(proxy.Upstream),
                 Methods = proxy.Methods.Select(m => m.Wire()).ToList(),

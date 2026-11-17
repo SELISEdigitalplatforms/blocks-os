@@ -1,79 +1,108 @@
 using System.Text.Json;
-using MailBoxSyncService.Entities;
+using Microsoft.Extensions.Logging;
 
-namespace MailBoxSyncService.Services
+namespace Mail.DomainService.Ses
 {
-    public class SnsEventProcessor(IHttpClientFactory httpClientFactory, IMailBoxSyncService mailBoxSyncService, ILogger<SnsEventProcessor> logger) : ISnsEventProcessor
+    /// <summary>
+    /// The old MailBoxSyncService's SNS handling, with the signature check in front (design §7.1): a message that is not
+    /// genuine SNS is rejected before anything is fetched or written. A genuine <c>SubscriptionConfirmation</c> is
+    /// confirmed by fetching its <c>SubscribeURL</c>; a genuine <c>Notification</c> carries an SES event whose outgoing
+    /// mail status is recorded for the tenant named by the mail's <c>X-Tenant-Id</c> header.
+    /// </summary>
+    public class SnsEventProcessor(
+        IHttpClientFactory httpClientFactory,
+        ISnsMessageValidator validator,
+        ISesOutgoingMailRecorder recorder,
+        ILogger<SnsEventProcessor> logger) : ISnsEventProcessor
     {
+        /// <summary>The named client that confirms subscriptions (only ever to a validated amazonaws.com URL).</summary>
+        public const string HttpClientName = "sns-subscription-confirmation";
+
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
             PropertyNameCaseInsensitive = true
         };
 
-        private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
-        private readonly IMailBoxSyncService _mailBoxSyncService = mailBoxSyncService;
-        private readonly ILogger<SnsEventProcessor> _logger = logger;
-
-        public async Task ProcessAsync(HttpRequest request)
+        public async Task<SnsProcessResult> ProcessAsync(string body, CancellationToken cancellationToken = default)
         {
-            var body = await ReadRequestBodyAsync(request);
             if (string.IsNullOrWhiteSpace(body))
             {
-                _logger.LogWarning("SNS received empty body");
-                return;
+                logger.LogWarning("SNS received empty body");
+                return SnsProcessResult.Ignored;
             }
 
-            var snsMessage = Deserialize<SnsMessage>(body);
-
+            var snsMessage = Deserialize<SnsEnvelope>(body);
             if (snsMessage?.Type is null)
-                return;
+            {
+                return SnsProcessResult.Ignored;
+            }
 
             switch (snsMessage.Type)
             {
                 case SnsMessageTypes.SubscriptionConfirmation:
-                    await ConfirmSubscriptionAsync(snsMessage);
-                    break;
+                    if (!await validator.ValidateAsync(snsMessage, cancellationToken).ConfigureAwait(false))
+                    {
+                        return SnsProcessResult.Rejected;
+                    }
+
+                    await ConfirmSubscriptionAsync(snsMessage, cancellationToken).ConfigureAwait(false);
+                    return SnsProcessResult.Processed;
 
                 case SnsMessageTypes.Notification:
-                    await ProcessNotificationAsync(snsMessage);
-                    break;
+                    if (!await validator.ValidateAsync(snsMessage, cancellationToken).ConfigureAwait(false))
+                    {
+                        return SnsProcessResult.Rejected;
+                    }
+
+                    return await ProcessNotificationAsync(snsMessage).ConfigureAwait(false);
 
                 default:
-                    _logger.LogWarning("Unknown SNS message type: {Type}", snsMessage.Type);
-                    break;
+                    // As before: logged and answered 200; nothing is fetched or written for it.
+                    logger.LogWarning("Unknown SNS message type: {Type}", snsMessage.Type);
+                    return SnsProcessResult.Ignored;
             }
         }
 
-        private async Task ConfirmSubscriptionAsync(SnsMessage message)
+        private async Task ConfirmSubscriptionAsync(SnsEnvelope message, CancellationToken cancellationToken)
         {
-            _logger.LogInformation("Confirming SNS subscription: {Url}", message.SubscribeURL);
+            // The validator accepted the URL (https, *.amazonaws.com); its query carries the confirmation token.
+            logger.LogInformation("Confirming SNS subscription for topic {TopicArn}", message.TopicArn);
 
-            var client = _httpClientFactory.CreateClient();
-            await client.GetAsync(message.SubscribeURL);
+            var client = httpClientFactory.CreateClient(HttpClientName);
+            using var response = await client.GetAsync(new Uri(message.SubscribeURL!), cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogWarning("SNS subscription confirmation answered {StatusCode}", (int)response.StatusCode);
+            }
         }
 
-        private async Task ProcessNotificationAsync(SnsMessage message)
+        private async Task<SnsProcessResult> ProcessNotificationAsync(SnsEnvelope message)
         {
             if (string.IsNullOrWhiteSpace(message.Message))
             {
-                _logger.LogWarning("SNS Notification message is empty");
-                return;
+                logger.LogWarning("SNS Notification message is empty");
+                return SnsProcessResult.Ignored;
             }
 
             var sesEvent = Deserialize<SesEventNotification>(message.Message);
             if (sesEvent is null)
-                return;
+            {
+                return SnsProcessResult.Ignored;
+            }
 
             var tenantId = ExtractTenantId(sesEvent);
             if (tenantId is null)
-                return;
+            {
+                return SnsProcessResult.Ignored;
+            }
 
-            await _mailBoxSyncService.SyncOutgoingAsync(sesEvent, tenantId);
+            await recorder.RecordAsync(sesEvent, tenantId).ConfigureAwait(false);
+            return SnsProcessResult.Processed;
         }
 
         private static string? ExtractTenantId(SesEventNotification sesEvent)
         {
-            return sesEvent.Mail?.Headers?.FirstOrDefault(h => h.Name.Equals("X-Tenant-Id", StringComparison.OrdinalIgnoreCase))?.Value;
+            return sesEvent.Mail?.Headers?.FirstOrDefault(h => h.Name?.Equals("X-Tenant-Id", StringComparison.OrdinalIgnoreCase) == true)?.Value;
         }
 
         private static T? Deserialize<T>(string json)
@@ -87,22 +116,5 @@ namespace MailBoxSyncService.Services
                 return default;
             }
         }
-
-        private static async Task<string> ReadRequestBodyAsync(HttpRequest request)
-        {
-            request.EnableBuffering();
-
-            using var reader = new StreamReader(request.Body, leaveOpen: true);
-            var body = await reader.ReadToEndAsync();
-            request.Body.Position = 0;
-
-            return body;
-        }
-    }
-
-    public static class SnsMessageTypes
-    {
-        public const string SubscriptionConfirmation = "SubscriptionConfirmation";
-        public const string Notification = "Notification";
     }
 }
