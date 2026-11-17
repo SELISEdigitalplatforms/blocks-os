@@ -350,6 +350,9 @@ public sealed class BuiltInNotificationSender : IBuiltInNotificationSender
             return false;
         }
 
+        // The throttle window (local and Redis SET NX) is claimed here, before Publish. A publish that then fails (TryPublish
+        // logs and swallows it) still holds the window, so the same alert is suppressed for the rest of it (5 minutes).
+        // Old logic's sender had the same order; it is kept on purpose.
         bool throttled;
         try
         {
