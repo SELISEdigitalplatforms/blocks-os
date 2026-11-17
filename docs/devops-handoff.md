@@ -245,6 +245,11 @@ Project/Get, Project/Gets, People/Gets and Service/GetAll for logic are served b
   the Functions event start lock). Several replicas are safe for the same reason.
 - It needs the shared Redis (Functions streams and locks, the action start locks) and reads only `blocks-secret-os-net-react`;
   logic keys that differ from other areas go under `Areas:Logic:*`.
+- **Known behaviour, unchanged: `WorkflowImportConsumer` is not redelivery-safe**, as in the old logic worker. Each delivery
+  of a `WorkflowImportEvent` imports the file again and creates its workflows with new ids, so a message the broker
+  redelivers (consumer crash or timeout after the import wrote, or the old and new worker both seeing it during overlap)
+  leaves duplicate workflows in the tenant. Nothing changed here, so clients see what they saw before. Follow-up: a Redis
+  done-key per event (`docs/follow-ups.md`).
 
 ## Scheduler.Worker (Task 22)
 

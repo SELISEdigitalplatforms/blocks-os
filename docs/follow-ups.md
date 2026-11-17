@@ -4,6 +4,11 @@
   workflow (next to its `sandbox-ci`). Only the CI part came over (the `pr-checks` job now runs the sandbox runtime
   `node --test` tests and the Redis-backed dotnet tests). The VM deploy workflow is not in this repo and has no owner yet:
   someone has to decide whether it is ported, replaced by the image/GitOps flow, or retired.
+- **Workflow import is not redelivery-safe (Task 21).** `WorkflowImportConsumer` (Logic.Worker) imports again on every
+  delivery of a `WorkflowImportEvent` and creates the workflows with new ids, as the old logic worker did, so a redelivered
+  message duplicates them. Fix: a Redis done-key per event (`logic:workflow-import:done:{TenantId}:{FileId}:{MessageCoRelationId}`,
+  set after a successful import, checked first, with a lock around the import so two replicas cannot both run it), and a
+  test that delivers one event twice, also concurrently, and finds one set of workflows. Behaviour change for clients: none.
 
 ## Upstream proposal: genesis `AppSwitcher` with in-app items and a hide list
 
