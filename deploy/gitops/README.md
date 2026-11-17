@@ -24,4 +24,4 @@ until switch-over.
 | aks-blocks-prod | blocks-os-net-react-lmt-managedservice-worker.values.yaml | 0 |
 | aks-blocks-prod | blocks-os-net-react-lmt-archiverestore-worker.values.yaml | 0 |
 
-Adding an image later: add one line to `.github/variables/images.json`, and add its values file for the three clusters.
+Adding an image later: add one line to `.github/images.json`, and add its values file for the three clusters.
