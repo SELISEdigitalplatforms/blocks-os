@@ -257,7 +257,8 @@ GetMonitorResponseTime, IsExternalServiceConfigured) are served by monitor's con
   or one value with ARNs separated by commas; `Areas:Logic:Ses:AllowedTopicArns` also works) to the topic(s) of today's SNS
   subscription: a confirmation or notification from any other topic is answered 400 and nothing is fetched, confirmed or
   recorded. Empty or unset allows every topic, as the old receiver did. Set it before rollout step 2, then send the test
-  SES event.
+  SES event. The receiver reads the list once, at startup (the processor is a singleton): after changing it, restart
+  the Api pods (rolling restart) and send a test SES event again.
 - **Hub:** genesis-os opens `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub?x-blocks-key=...` over WebSocket without negotiation and with the
   host cookie; on the os host that is same-origin, so no Authorization header is needed.
 
