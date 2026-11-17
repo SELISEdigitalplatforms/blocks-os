@@ -749,6 +749,11 @@
       "area": "os",
       "template": "api/Webhooks/Get",
       "reason": "false positive: EnsureIndexesAsync is reached only by name (a same-named GetAsync/GetAllAsync/GetCollectionAsync of another repository); the type-resolved reach of the action finds no EnsureIndexes call"
+    },
+    {
+      "area": "data",
+      "template": "api/gateway",
+      "reason": "GraphQL over GET executes queries only; mutations over GET are refused by the server"
     }
   ]
 }

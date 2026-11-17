@@ -174,15 +174,15 @@ public static class CorpusBuilder
         return !(method == "POST" && allowlist.Contains(area, method, template));
     }
 
-    private static readonly string[] FrameworkSegments = ["health", "swagger", "ping", "notificationHub"];
+    private static readonly string[] FrameworkSegments = ["health", "swagger", "ping"];
 
     /// <summary>
-    /// Endpoints the framework serves (health, swagger, ping, the SignalR hub, the GraphQL gateway) that have no controller
-    /// action for the write scan to find.
+    /// Endpoints the framework serves (health, swagger, ping) that have no controller action for the write scan to find.
+    /// The SignalR hub is not one of them (it is denied, see <see cref="IsDeniedRead"/>) and neither is the GraphQL gateway
+    /// (a reviewed-safe entry in read-allowlist.json).
     /// </summary>
     public static bool IsFrameworkGet(string template) =>
-        template.Equals("api/gateway", StringComparison.OrdinalIgnoreCase)
-        || template.Split('/').Any(segment => FrameworkSegments.Contains(segment, StringComparer.OrdinalIgnoreCase));
+        template.Split('/').Any(segment => FrameworkSegments.Contains(segment, StringComparer.OrdinalIgnoreCase));
 
     private static readonly string[] DeniedSegments =
     [
@@ -195,5 +195,7 @@ public static class CorpusBuilder
         || template.Split('/').Any(segment =>
             segment.Contains("Ping", StringComparison.OrdinalIgnoreCase)
             || segment.Contains("Token", StringComparison.OrdinalIgnoreCase)
+            // SignalR: a GET there is negotiate or a long-poll. Checked manually per design 11.1, never replayed as a read.
+            || segment.Equals("notificationHub", StringComparison.OrdinalIgnoreCase)
             || DeniedSegments.Contains(segment, StringComparer.OrdinalIgnoreCase));
 }

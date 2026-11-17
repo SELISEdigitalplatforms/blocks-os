@@ -193,7 +193,7 @@ public sealed class GetWriteScanTests
     [Fact]
     public void Safe_entries_have_a_reason_exist_in_the_snapshot_are_not_denied_and_are_still_flagged()
     {
-        var flagged = Scan.Value.Where(r => r.Evidence.Count > 0 || r.DeepHits.Count > 0).Select(r => $"{r.Entry.Area} {r.Entry.Template}").ToHashSet();
+        var flagged = Scan.Value.Where(r => !r.Resolved || r.Evidence.Count > 0 || r.DeepHits.Count > 0).Select(r => $"{r.Entry.Area} {r.Entry.Template}").ToHashSet();
 
         Allow.SafeGets.Should().NotBeEmpty();
         foreach (var safe in Allow.SafeGets)
@@ -201,7 +201,7 @@ public sealed class GetWriteScanTests
             safe.Reason.Should().NotBeNullOrWhiteSpace(safe.Template);
             Snapshot.Should().Contain(e => e.Area == safe.Area && e.Method == "GET" && e.Template == safe.Template);
             CorpusBuilder.Mutates("GET", safe.Area, safe.Template, Allow).Should().BeFalse(safe.Template + " is on both lists");
-            flagged.Should().Contain($"{safe.Area} {safe.Template}", "a safe entry the scan no longer flags is stale");
+            flagged.Should().Contain($"{safe.Area} {safe.Template}", "a safe entry the scan no longer flags (or cannot resolve) is stale");
         }
     }
 }

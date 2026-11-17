@@ -98,6 +98,34 @@ public sealed class CorpusBuilderTests
     }
 
     [Fact]
+    public void The_signalr_hub_is_denied_even_when_it_is_a_framework_endpoint_checked_by_hand()
+    {
+        var allow = ReadAllowlist.Parse("{}");
+        var unresolved = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "logic api/notificationHub" };
+
+        CorpusBuilder.IsFrameworkGet("api/notificationHub").Should().BeFalse();
+        CorpusBuilder.Mutates("GET", "logic", "api/notificationHub", allow).Should().BeTrue("a GET there is negotiate or long-poll; SignalR is checked manually per design 11.1");
+        CorpusBuilder.Mutates("GET", "logic", "api/notificationHub", allow, unresolved).Should().BeTrue();
+        CorpusBuilder.Mutates("GET", "logic", "api/NotificationHub", allow).Should().BeTrue();
+        Build(Entry("logic", "GET", "api/notificationHub")).Where(r => r.Tags!.Contains("snapshot")).Should().OnlyContain(r => r.Mutates);
+    }
+
+    [Fact]
+    public void The_graphql_gateway_is_a_reviewed_safe_read_not_a_framework_exemption()
+    {
+        CorpusBuilder.IsFrameworkGet("api/gateway").Should().BeFalse();
+
+        var reviewed = ReadAllowlist.Load(Path.Combine(RepoRoot(), "tools", "CompatReplay", "read-allowlist.json"));
+        reviewed.SafeGets.Single(s => s.Area == "data" && s.Template == "api/gateway").Reason
+            .Should().Be("GraphQL over GET executes queries only; mutations over GET are refused by the server");
+        var unresolved = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "data api/gateway" };
+        CorpusBuilder.Mutates("GET", "data", "api/gateway", reviewed, unresolved).Should().BeFalse("reviewed safe");
+
+        var unreviewed = ReadAllowlist.Parse("{}");
+        CorpusBuilder.Mutates("GET", "data", "api/gateway", unreviewed, unresolved).Should().BeTrue("without the review it is just an unresolved GET");
+    }
+
+    [Fact]
     public void A_get_the_scan_could_not_resolve_is_mutating_unless_it_is_a_framework_endpoint_or_reviewed_safe()
     {
         var unresolved = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "os api/Mystery/Thing", "os api/Health/Check", "os api/swagger/index", "os api/Mystery/Reviewed" };
