@@ -21,7 +21,7 @@ environment variables.
 | Entry point | Example | Corpus source | Covered |
 |---|---|---|---|
 | Gateway | `api.<domain>/<area>/v4/...` | builder rows tagged `entry:gateway` (every api route); sent to the `gateway` bases | rows built; needs the gateway bases |
-| Gateway, path of another area (the old hosts' default rule) | `api.<domain>/os/v4/Key/Gets`, `api.<domain>/data/v4/Log/GetLogs` | `entry:gateway` rows also tagged `gateway-via:<host>`: every api route through each other area's gateway prefix that the Api's fallback sends to it | rows built; needs the gateway bases |
+| Gateway, path of another area (the old hosts' default rule) | `api.<domain>/os/v4/Key/Gets`, `api.<domain>/data/v4/Log/GetLogs` | `entry:gateway` rows also tagged `gateway-via:<host>`: every api route through each other area's gateway prefix that the Api's fallback sends to it (new URL), compared with the owner's own gateway path on the old side (old URL), so they add no expected differences | rows built; needs the gateway bases |
 | Old area host through the alias, tenant by host, no `x-blocks-key` | `data.<old-host>/api/...` | builder rows tagged `entry:host-tenant` (one read per area, no tenant key) with `--old-base <area>=<old host>` | rows built; needs the old hosts |
 | os host legacy path | `os.seliseblocks.com/api/<x>` | builder rows tagged `entry:os-legacy` (non-os routes the Api's legacy rule reaches) | rows built |
 | New path | `/api/<area>/...` | snapshot rows (`newUrl`) | yes |

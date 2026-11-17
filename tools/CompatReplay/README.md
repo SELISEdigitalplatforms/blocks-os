@@ -20,8 +20,10 @@ fixtures. Extra rows, tagged so the replay and the accepted differences can tell
 - `entry:gateway`: `/<area>/v4/<route>` for every api route (sent to the `gateway` bases, see below). Also, tagged
   `gateway-via:<host>`, `/<host>/v4/<route>` through every other area's gateway prefix that the Api's gateway fallback
   sends to the route's area (the old hosts' default rule: a route the host does not serve goes to os when os serves it,
-  else to the one other area; logic yields to one other), compared as the owning area: `/os/v4/Key/Gets`,
-  `/data/v4/Log/GetLogs`. Never a route the host serves.
+  else to the one other area; logic yields to one other): new URL `/<host>/v4/<route>` (`/os/v4/Key/Gets`,
+  `/data/v4/Log/GetLogs`), old URL the owner's own gateway path (`/localization/v4/Key/Gets`, `/os/v4/Log/GetLogs`),
+  which is what the old gateway served for that request. A row so checks that the fallback answers as the owner did,
+  with no expected differences. Never a route the host serves.
 - `entry:os-legacy`: for a non-os route that the Api's legacy rule would reach from `/api/<route>` (os has no such route and no other area
   serves it): old URL on the old area host, new URL the plain `/api/<route>` on the new service.
 - `entry:host-tenant` (also `no-tenant-key`): one read per area sent without `x-blocks-key`, the tenant found by host.

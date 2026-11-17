@@ -90,8 +90,10 @@ public static class CorpusBuilder
 
                 foreach (var host in gatewayCrossServiceRows ? CrossServiceHosts(snapshot, entry, "api/" + filled) : [])
                 {
+                    // Old side: the owner's own gateway path, which is what the old gateway served for this request;
+                    // new side: the same route through the other area's prefix, which the Api's fallback sends to the owner.
                     var viaUrl = $"/{host}/v4/{filled}";
-                    requests.Add(new ReplayRequest(entry.Area, entry.Method, viaUrl, viaUrl, headers, body, mutates,
+                    requests.Add(new ReplayRequest(entry.Area, entry.Method, gatewayUrl, viaUrl, headers, body, mutates,
                         [.. entryTags, "gateway-via:" + host]));
                 }
 
