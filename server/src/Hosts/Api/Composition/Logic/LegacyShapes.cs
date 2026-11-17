@@ -1,9 +1,6 @@
 using System.Text.Json;
-using Blocks.Genesis;
 using Blocks.Genesis.Entities.Os;
 using Configuration.DomainService.Notification.ResponseModel;
-using Identifier.DomainService.Entities;
-using Identifier.DomainService.Projects;
 
 namespace Api.Composition.Logic;
 
@@ -25,94 +22,5 @@ public static class LogicNotificationConfigurationMapper
         // A copy of the base type: the push fields of the derived class are not carried over.
         var json = JsonSerializer.Serialize<NotificationConfiguration>(detail);
         return JsonSerializer.Deserialize<NotificationConfiguration>(json)!;
-    }
-}
-
-/// <summary>The project logic's <c>Project/Get</c> answers: the fields it always had, without os's later additions.</summary>
-public sealed class LogicProjectData : BaseEntity
-{
-    public string? TenantSlug { get; set; }
-    public string? Name { get; set; }
-    public List<ApplicationDto>? Applications { get; set; }
-    public bool IsProduction { get; set; }
-    public string? TenantId { get; set; }
-    public string? TenantGroupId { get; set; }
-    public bool IsDomainVerified { get; set; }
-    public string? CookieDomain { get; set; }
-    public bool IsCookieEnable { get; set; }
-    public string? Environment { get; set; }
-    public bool IsDisabled { get; set; }
-    public string? CustomDomain { get; set; }
-}
-
-public sealed class LogicProjectResponse : BaseQueryResponse<LogicProjectData>
-{
-}
-
-/// <summary>
-/// Logic's <c>Project/Get</c>. Its error case is part of the contract: it answered 200 with an <c>errors</c> entry, where
-/// os's service would throw on a project it does not know.
-/// </summary>
-public static class LogicProjectGet
-{
-    public const string ContextNotFound = "context_not_found";
-    public const string ProjectNotExist = "project_not_exist";
-
-    public static async Task<LogicProjectResponse> GetAsync(IProjectRepository projects, IProjectManagementService service)
-    {
-        var context = BlocksContext.GetContext();
-        if (context is null)
-        {
-            return new LogicProjectResponse { Errors = new Dictionary<string, string> { { ContextNotFound, "BlocksContext is null" } } };
-        }
-
-        var tenantId = context.TenantId;
-        if (await projects.GetByTenantIdAsync(tenantId) is null)
-        {
-            return new LogicProjectResponse
-            {
-                Errors = new Dictionary<string, string> { { ProjectNotExist, $"project_with_id_{tenantId}_not_exist_into_our_system" } }
-            };
-        }
-
-        return ToLogicShape(await service.GetAsync());
-    }
-
-    public static LogicProjectResponse ToLogicShape(GetProjectResponse response)
-    {
-        ArgumentNullException.ThrowIfNull(response);
-        if (response.Data is null)
-        {
-            return new LogicProjectResponse { Errors = response.Errors };
-        }
-
-        var p = response.Data;
-        return new LogicProjectResponse
-        {
-            Data = new LogicProjectData
-            {
-                TenantSlug = p.TenantSlug,
-                Name = p.Name,
-                Applications = p.Applications,
-                TenantId = p.TenantId,
-                TenantGroupId = p.TenantGroupId,
-                IsDomainVerified = p.IsDomainVerified,
-                // Logic never answered the cookie domain of the first application.
-                CookieDomain = null,
-                IsCookieEnable = p.IsCookieEnable,
-                Environment = p.Environment,
-                IsDisabled = p.IsDisabled,
-                CustomDomain = p.CustomDomain,
-                ItemId = p.ItemId,
-                CreatedDate = p.CreatedDate,
-                LastUpdatedDate = p.LastUpdatedDate,
-                CreatedBy = p.CreatedBy,
-                LastUpdatedBy = p.LastUpdatedBy,
-                Language = p.Language,
-                OrganizationId = p.OrganizationId,
-                Tags = p.Tags,
-            },
-            Errors = response.Errors,
-        };
     }
 }
