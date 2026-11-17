@@ -179,13 +179,21 @@ need. Differences from the old consoles, accepted:
 to `/api/monitor/Health/Ping/{id}` (see the alias table). Pings land in the shared Redis heartbeat store, so any Api replica
 can take them.
 
-### Heartbeat checks run on one side only at ping switch-over
+### Monitor checks run on one side only at ping switch-over
 
-The heartbeat checker ("No ping received" incidents) runs in Monitor.Worker under a Redis leader lease. At the moment the
-ping URL moves to the new Api (alias or DNS), scale the old monitor service to 0, or turn its health loop off, **at the same
-time**. Otherwise each side checks against the pings only it sees: each raises false "No ping" incidents, the other side's
-pings resolve them, and they come back on the next check. There is no unique index on open incidents (changes to the shared
+Monitor.Worker runs the outbound monitor scheduler and the heartbeat checker ("No ping received" incidents) under one
+Redis leader lease. The old side runs them in two deployments: the old monitor Api (heartbeat checker) and the old
+monitor worker `blocks-monitor-worker` (outbound scheduler, a heartbeat checker, the config-update consumer). At the
+moment the ping URL moves to the new Api (alias or DNS), scale **both** the old monitor Api and the old monitor worker to
+0, then start Monitor.Worker at once (`docs/rollout.md` step 3c). Otherwise every outbound monitor is pinged twice, and
+each side checks against the pings only it sees: each raises false "No ping" incidents, the other side's pings resolve
+them, and they come back on the next check. There is no unique index on open incidents (changes to the shared
 collection are additive only), so the two services can also both insert an open incident for one outage.
+
+The old **logic** Api pods run a third heartbeat checker, from `SeliseBlocks.MonitorDriver.OS` 4.1.0
+(`RegisterBlocksObservabilityServices()` adds `HealthCheckBackgroundWorker`; no setting turns it off). It never receives a
+ping, so it raises false "No ping" incidents today already. Rollout step 3c gives a one-line hotfix for the old logic
+repo that removes it; without the hotfix it runs until the old logic Api pods stop (rollout step 7.2).
 
 ### Operational notes
 
@@ -492,8 +500,9 @@ and the old os service has no `/api/<area>/` routes, so:
    `/api/monitor/` pointing at `blocks-os-net-react-api` (everything else on the os host stays on the old os service).
    Call one route per area on the os host and confirm each is answered by the new Api.
 2. **Only then** retarget the gateway: `api.domain.com/<area>/v4/*` to the os host's `/api/<area>/*`, for `<area>` in
-   `os`, `data`, `logic`, `localization`, `monitor`; add the old hosts' alias tables; redirect the monitor console host and
-   scale the old monitor Api to 0 (one heartbeat checker only, `docs/rollout.md` step 3c).
+   `os`, `data`, `logic`, `localization`, `monitor`; add the old hosts' alias tables; redirect the monitor console host,
+   scale the old monitor Api **and** the old monitor worker to 0, and start the new Monitor.Worker (monitor checks on one
+   side only, `docs/rollout.md` step 3c).
 
 Public URLs and request and response bodies are unchanged for clients. Prod: only after the compatibility gate of design
 §11.1 passed in stg. The os host per environment: dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`,
@@ -503,7 +512,8 @@ prod `os.seliseblocks.com` (confirm with the ingress files).
 
 1. SES alias on the mailbox host, then confirm an SES event reaches the new Api.
 2. Prefix rules `/api/<area>/` on the os host and one request per area; then the gateway retarget and the four old
-   hosts' alias tables; old monitor console host redirected and the old monitor Api scaled to 0 (same moment).
+   hosts' alias tables; old monitor console host redirected, the old monitor Api and old monitor worker scaled to 0 and
+   the new Monitor.Worker started (same moment).
 3. Os host ingress to blocks-os-net-react with the settings above (the old os Api pod stops).
 4. Old data, logic, localization Api pods keep running behind their aliases until the team decides.
 5. Later, when the team decides: old console hosts redirect `/app/*` to `<os host>/app/go/<area>/*`.

@@ -66,6 +66,14 @@ Also accepted, not seeded (no client can see it): the SES receiver (`POST logic/
   its setup are identical to the new ones (seen in Task 26's replicas run: a 52 MiB webhook got 400). Any old guide
   that promises 413 for this route is wrong; a replay that sees 400 here is not a regression.
 
+## Known pre-existing behaviour (not caused by the switch-over)
+
+- **False "No ping received" incidents from the old logic Api pods.** `SeliseBlocks.MonitorDriver.OS` 4.1.0, which the old
+  logic Api uses, registers the heartbeat checker `HealthCheckBackgroundWorker` in every host that calls
+  `RegisterBlocksObservabilityServices()`. The old logic Api pods never receive heartbeat pings, so their checker raises
+  "No ping" incidents (and alerts) that the monitor side's pings then resolve. This happens today. It ends when the
+  hotfix of `docs/rollout.md` step 3c is deployed to the old logic repo, or when the old logic Api pods stop (step 7.2).
+
 ## Checklist (needs the team and stg)
 
 - [ ] **Step 5a, client list.** The team fills the Client projects table (tenant, owner, own test suite).
