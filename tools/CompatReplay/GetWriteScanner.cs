@@ -314,8 +314,13 @@ internal sealed partial class GetWriteScanner
                 continue;
             }
 
+            // In server/src, several areas have a controller of the same file name (os's and logic's ActionsController):
+            // the one in the repo's own area folder (Controllers/Logic for blocks-logic) comes first.
+            var areaFolder = "/Controllers/" + AreaFolder(repo) + "/";
             var found = Directory.GetFiles(scope, fileName, SearchOption.AllDirectories).Where(IsProduction)
-                .Where(f => f.Contains("Controllers", StringComparison.Ordinal) || f.Contains("MailBoxSync", StringComparison.Ordinal)).ToList();
+                .Where(f => f.Contains("Controllers", StringComparison.Ordinal) || f.Contains("MailBoxSync", StringComparison.Ordinal))
+                .OrderBy(f => f.Replace('\\', '/').Contains(areaFolder, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .ToList();
             if (found.Count > 0)
             {
                 return (found[0], match.Groups[3].Value, scope);
@@ -324,6 +329,9 @@ internal sealed partial class GetWriteScanner
 
         return (null, string.Empty, string.Empty);
     }
+
+    /// <summary>The Api's controller folder of an old repo: <c>blocks-logic</c> is <c>Logic</c>.</summary>
+    private static string AreaFolder(string repo) => repo.StartsWith("blocks-", StringComparison.Ordinal) ? repo["blocks-".Length..] : repo;
 
     private static bool IsProduction(string path)
     {

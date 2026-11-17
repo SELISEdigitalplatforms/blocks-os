@@ -582,39 +582,124 @@
       "area": "os",
       "template": "api/captcha/list",
       "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/Get",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Language/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Mail/GetMailBoxMail",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Mail/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Monitor/GetIncidentList",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Monitor/GetMonitorDetails",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notification/Get",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notification/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notifier/devices/all",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notifier/push-status",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Project/Get",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Project/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Secret/GetAll",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Storage/GetFile",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Template/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Actions/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetMailBoxMails",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetTemplates",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Notification/Get",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Secrets/tags",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Storage/Get",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Storage/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Webhooks/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
     }
   ],
   "getReviewedSafe": [
-    {
-      "area": "data",
-      "template": "api/directory/get-directory",
-      "reason": "audit only: writes an append-only audit row (AuditAsync writes a file-access audit row)"
-    },
-    {
-      "area": "data",
-      "template": "api/files/GetFileVersions",
-      "reason": "audit only: writes an append-only audit row (AuthorizeAsync writes a file-access audit row)"
-    },
-    {
-      "area": "data",
-      "template": "api/files/get-file-versions",
-      "reason": "audit only: writes an append-only audit row (AuthorizeAsync writes a file-access audit row)"
-    },
-    {
-      "area": "data",
-      "template": "api/graph-log/history",
-      "reason": "in-process data source client cache (EnqueueRetire, TryUpdate), no store write"
-    },
-    {
-      "area": "data",
-      "template": "api/objects/get-access-policies",
-      "reason": "index only: EnsurePolicyIndexesAsync creates missing non-unique indexes; no data written"
-    },
-    {
-      "area": "data",
-      "template": "api/schemas/reference-targets",
-      "reason": "false positive: ReadRecord reads a record"
-    },
     {
       "area": "localization",
       "template": "api/Config/GetWebHookForCurrentTenant",
@@ -641,16 +726,6 @@
       "reason": "WriteAsync writes the HTTP response body"
     },
     {
-      "area": "logic",
-      "template": "api/Project/Gets",
-      "reason": "EnsureIndexesAsync creates missing non-unique indexes; no data written; creates indexes lazily on first use (schema change on shared data)"
-    },
-    {
-      "area": "logic",
-      "template": "api/Secret/GetAll",
-      "reason": "EnsureIndexesAsync creates missing non-unique indexes; no data written; creates indexes lazily on first use (schema change on shared data)"
-    },
-    {
       "area": "monitor",
       "template": "api/Monitor/ExportUptimeReport",
       "reason": "UptimeReportExcelRenderer renders a workbook into a MemoryStream; no store write"
@@ -666,31 +741,6 @@
       "reason": "reads the audit log (GetAuditLogsAsync); no write; creates indexes lazily on first use (schema change on shared data) (SecretAuditRepository.EnsureIndexesAsync)"
     },
     {
-      "area": "data",
-      "template": "api/mock-data",
-      "reason": "false positive: MockDataService.GetMockData fills a local dictionary (collectionToSchemaNameMap.Add); no store write"
-    },
-    {
-      "area": "data",
-      "template": "api/schemas",
-      "reason": "SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog (LiveSchemaCatalog.GetLiveSchemaIdsAsync reads the version and snapshot stores); no store write"
-    },
-    {
-      "area": "data",
-      "template": "api/schemas/aggregation",
-      "reason": "SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog (LiveSchemaCatalog.GetLiveSchemaIdsAsync reads the version and snapshot stores); no store write"
-    },
-    {
-      "area": "data",
-      "template": "api/schemas/get-by-id",
-      "reason": "SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog (LiveSchemaCatalog.GetLiveSchemaIdsAsync reads the version and snapshot stores); no store write"
-    },
-    {
-      "area": "logic",
-      "template": "api/Functions/Get",
-      "reason": "false positive: SandboxOutputParser.Consume (private) clips and parses one output line into the in-memory SandboxOutput; no store write"
-    },
-    {
       "area": "logic",
       "template": "api/Functions/GetAuditLog",
       "reason": "false positive: SandboxOutputParser.Consume (private) clips and parses one output line into the in-memory SandboxOutput; no store write"
@@ -699,26 +749,6 @@
       "area": "logic",
       "template": "api/Functions/GetEventSettings",
       "reason": "false positive: SandboxOutputParser.Consume (private) clips and parses one output line into the in-memory SandboxOutput; no store write"
-    },
-    {
-      "area": "logic",
-      "template": "api/Notifier/GetNotifications",
-      "reason": "creates indexes lazily on first use (schema change on shared data) (FunctionRunRepository.EnsureIndexesAsync)"
-    },
-    {
-      "area": "logic",
-      "template": "api/Notifier/push-status",
-      "reason": "false positive: SandboxOutputParser.Consume (private) clips and parses one output line into the in-memory SandboxOutput; no store write"
-    },
-    {
-      "area": "logic",
-      "template": "api/Project/Get",
-      "reason": "false positive: SandboxOutputParser.Consume (private) clips and parses one output line into the in-memory SandboxOutput; no store write"
-    },
-    {
-      "area": "logic",
-      "template": "api/Proxies/{proxyId}/overview",
-      "reason": "creates indexes lazily on first use (schema change on shared data) (FunctionRunRepository.EnsureIndexesAsync)"
     },
     {
       "area": "logic",
@@ -733,11 +763,6 @@
     {
       "area": "os",
       "template": "api/PushSettings/Get",
-      "reason": "false positive: EnsureIndexesAsync is reached only by name (a same-named GetAsync/GetAllAsync/GetCollectionAsync of another repository); the type-resolved reach of the action finds no EnsureIndexes call"
-    },
-    {
-      "area": "os",
-      "template": "api/Storage/Get",
       "reason": "false positive: EnsureIndexesAsync is reached only by name (a same-named GetAsync/GetAllAsync/GetCollectionAsync of another repository); the type-resolved reach of the action finds no EnsureIndexes call"
     },
     {
