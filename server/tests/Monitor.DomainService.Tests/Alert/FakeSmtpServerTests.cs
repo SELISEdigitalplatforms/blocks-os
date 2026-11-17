@@ -26,6 +26,13 @@ namespace Monitor.DomainService.Tests.Alert
 
             next.Should().BeNull("the server closes a stalled connection");
             watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+            // Cancelling the server's socket read aborts the socket, so the client can see the close before the server's
+            // catch block has recorded the fault. Wait (bounded) for the record instead of racing it.
+            var recorded = Stopwatch.StartNew();
+            while (smtp.Faults.Count == 0 && recorded.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                await Task.Delay(20);
+            }
             smtp.Faults.Should().ContainSingle().Which.Should().Contain("timed out").And.Contain("the first command");
             smtp.Describe().Should().Contain("timed out");
         }
