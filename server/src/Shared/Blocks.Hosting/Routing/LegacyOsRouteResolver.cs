@@ -115,7 +115,9 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
         string? only = null;
         foreach (var area in _allAreas)
         {
-            if (table.Matches(area, method, first, rest, httpContext))
+            // Only a literal segment equal to the area name counts: a parameter route such as
+            // api/<area>/{tenant}/Reports would otherwise read the area name as its parameter and claim the path.
+            if (table.MatchesLiteral(area, method, first, rest, httpContext))
             {
                 if (only is not null)
                 {
@@ -256,6 +258,17 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
             var path = _api.Add("/" + area).Add(rest);
             return (literal?.Exists(c => c.Matches(method, path, httpContext)) ?? false)
                 || (other?.Exists(c => c.Matches(method, path, httpContext)) ?? false);
+        }
+
+        public bool MatchesLiteral(string area, string method, string first, PathString rest, HttpContext? httpContext)
+        {
+            if (!_byLiteral.TryGetValue(area, out var byLiteral) || !byLiteral.TryGetValue(first, out var literal))
+            {
+                return false;
+            }
+
+            var path = _api.Add("/" + area).Add(rest);
+            return literal.Exists(c => c.Matches(method, path, httpContext));
         }
 
         private static void Add<TKey>(Dictionary<TKey, List<Candidate>> map, TKey key, Candidate candidate)

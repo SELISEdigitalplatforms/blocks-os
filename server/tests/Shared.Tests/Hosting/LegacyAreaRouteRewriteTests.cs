@@ -133,6 +133,7 @@ public sealed class LegacyAreaRouteRewriteTests : IAsyncLifetime
     [InlineData("/api/os/Key/Gets")]
     [InlineData("/api/data/Key/Gets")]
     [InlineData("/api/Monitor/NoSuchAction")]
+    [InlineData("/api/monitor/Reports")] // api/monitor/{tenant}/Reports must not claim it (tenant = "monitor")
     public async Task An_area_path_the_area_does_not_serve_stays_put_and_404s(string path)
     {
         using var response = await SendAsync("GET", path);
