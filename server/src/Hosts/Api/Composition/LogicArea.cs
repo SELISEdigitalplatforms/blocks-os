@@ -111,7 +111,7 @@ public static class LogicArea
     /// </summary>
     private static void UseLogicView(IServiceCollection services, IConfiguration view)
     {
-        foreach (var descriptor in services.Where(d => d.ImplementationType is { } type && _logicAssemblies.Contains(type.Assembly)
+        foreach (var descriptor in services.Where(d => !d.IsKeyedService && d.ImplementationType is { } type && _logicAssemblies.Contains(type.Assembly)
                      && type.GetConstructors().Any(c => c.GetParameters().Any(p => p.ParameterType == typeof(IConfiguration)))).ToList())
         {
             var implementation = descriptor.ImplementationType!;
