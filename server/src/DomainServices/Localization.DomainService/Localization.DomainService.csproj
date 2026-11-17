@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" />
+    <PackageReference Include="CsvHelper" />
+    <PackageReference Include="FluentValidation" />
+    <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+    <PackageReference Include="SeliseBlocks.StorageDriver.OS" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The shared Blocks.Secrets replaces localization's SeliseBlocks.Secrets.OS package reference (same namespace and API). -->
+    <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Localization.DomainService.Tests" />
+  </ItemGroup>
+</Project>

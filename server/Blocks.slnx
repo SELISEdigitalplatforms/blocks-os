@@ -3,6 +3,7 @@
     <Project Path="src/DomainServices/Cloud.DomainService/Cloud.DomainService.csproj" />
     <Project Path="src/DomainServices/Configuration.DomainService/Configuration.DomainService.csproj" />
     <Project Path="src/DomainServices/Identifier.DomainService/Identifier.DomainService.csproj" />
+    <Project Path="src/DomainServices/Localization.DomainService/Localization.DomainService.csproj" />
   </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/Blocks.DataAccess/Blocks.DataAccess.csproj" />
@@ -16,6 +17,7 @@
     <Project Path="tests/Cloud.DomainService.Tests/Cloud.DomainService.Tests.csproj" />
     <Project Path="tests/Configuration.DomainService.Tests/Configuration.DomainService.Tests.csproj" />
     <Project Path="tests/Identifier.DomainService.Tests/Identifier.DomainService.Tests.csproj" />
+    <Project Path="tests/Localization.DomainService.Tests/Localization.DomainService.Tests.csproj" />
     <Project Path="tests/Shared.Tests/Shared.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
