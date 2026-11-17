@@ -15,7 +15,8 @@ namespace Api.Tests.Parity;
 /// (none, dev, stg, prod): the old host from its <c>appsettings*.json</c> (copied at the cut-off into
 /// <c>Parity/old-config/&lt;area&gt;/</c>) plus its secret document, the Api from its <c>appsettings*.json</c> plus
 /// <c>blocks-secret-os-net-react</c>. With one area folded in, both documents hold
-/// <see cref="ApiFactory.SecretDocumentValue"/>. The live Api's configuration is checked too (no environment file).
+/// <see cref="ApiFactory.SecretDocumentValue"/>, and both see the Api's environment variables
+/// (<see cref="ApiFactory.EnvironmentValues"/>). The live Api's configuration is checked too (no environment file).
 /// Rows are added as areas fold in.
 /// </summary>
 [Collection(ApiCollection.Name)]
@@ -30,17 +31,19 @@ public sealed class ConfigParityTests(ApiFactory api)
         var (keys, accepted) = ReadKeys(area);
         keys.Should().NotBeEmpty();
         var document = Flatten(ApiFactory.SecretDocumentValue);
+        var environmentVariables = api.EnvironmentValues()
+            .ToDictionary(e => e.Key.Replace("__", ":", StringComparison.Ordinal), e => (string?)e.Value, StringComparer.OrdinalIgnoreCase);
         var differences = new List<string>();
 
         foreach (var environment in Environments)
         {
-            var old = Build(Path.Combine(RepoPaths.Output("Parity", "old-config", area)), environment, document);
-            var merged = new AreaConfiguration(Build(RepoPaths.ApiProject, environment, document)).For(area);
+            var old = Build(Path.Combine(RepoPaths.Output("Parity", "old-config", area)), environment, environmentVariables, document);
+            var merged = new AreaConfiguration(Build(RepoPaths.ApiProject, environment, environmentVariables, document)).For(area);
             differences.AddRange(Compare(keys, accepted, old, merged, $"env '{environment}'"));
         }
 
         var live = new AreaConfiguration(api.Services.GetRequiredService<IConfiguration>()).For(area);
-        var oldBase = Build(Path.Combine(RepoPaths.Output("Parity", "old-config", area)), "", document);
+        var oldBase = Build(Path.Combine(RepoPaths.Output("Parity", "old-config", area)), "", environmentVariables, document);
         differences.AddRange(Compare(keys, accepted, oldBase, live, "live Api"));
 
         differences.Should().BeEmpty();
@@ -83,7 +86,8 @@ public sealed class ConfigParityTests(ApiFactory api)
         return values;
     }
 
-    private static IConfiguration Build(string folder, string environment, IReadOnlyDictionary<string, string?> document)
+    private static IConfiguration Build(
+        string folder, string environment, IReadOnlyDictionary<string, string?> environmentVariables, IReadOnlyDictionary<string, string?> document)
     {
         var builder = new ConfigurationBuilder().SetBasePath(folder).AddJsonFile("appsettings.json", optional: false);
         if (environment.Length > 0)
@@ -91,8 +95,9 @@ public sealed class ConfigParityTests(ApiFactory api)
             builder.AddJsonFile($"appsettings.{environment}.json", optional: true);
         }
 
-        // The secret document is added after the files (as AddMongoDbConfiguration / AddServiceSecretDocument are).
-        return builder.AddInMemoryCollection(document).Build();
+        // Genesis's order: files, environment variables, then the secret document (AddMongoDbConfiguration on the old
+        // host, AddServiceSecretDocument on the Api).
+        return builder.AddInMemoryCollection(environmentVariables).AddInMemoryCollection(document).Build();
     }
 
     private static Dictionary<string, string?> Flatten(BsonDocument document, string? prefix = null)

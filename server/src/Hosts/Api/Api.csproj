@@ -4,7 +4,6 @@
     <IsPackable>false</IsPackable>
     <!-- Swagger reads SwaggerOptions:XmlCommentsFilePath (Api.xml) from the output folder. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <DocumentationFile>$(OutputPath)Api.xml</DocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 

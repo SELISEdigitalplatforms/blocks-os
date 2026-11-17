@@ -95,7 +95,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             { "DBName", RootDatabaseName },
             { "DbConnectionString", MongoIntegrationFixture.ConnectionString },
             { "IsDisabled", false },
-            { "IsRootTenant", true },
+            { "IsRootTenant", false },
             {
                 "Applications", new BsonArray
                 {
@@ -125,6 +125,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         return new Dictionary<string, string>
         {
             ["BLOCKS_VAULT_TYPE"] = "OnPrem",
+            // Blocks.Secrets reads the vault URL from the environment; nothing connects to it in these tests.
+            ["KeyVault__KeyVaultUrl"] = "https://api-tests.vault.azure.net/",
             ["BlocksSecret__DatabaseConnectionString"] = mongo,
             ["BlocksSecret__RootDatabaseName"] = RootDatabaseName,
             ["BlocksSecret__CacheConnectionString"] = _redis.GetConnectionString(),
@@ -135,6 +137,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             ["BlocksSecret__TraceDatabaseName"] = RootDatabaseName + "_trace",
             ["BlocksSecret__MetricConnectionString"] = mongo,
             ["BlocksSecret__MetricDatabaseName"] = RootDatabaseName + "_metric",
+            // LMT archive storage (Azurite-style dev connection string; nothing connects to it in these tests).
+            ["BlocksSecret__LmtBlobStorageConnectionString"] = "UseDevelopmentStorage=true",
+            ["BlocksSecret__LmtMessageConnectionString"] = _rabbit.GetConnectionString(),
         };
     }
 
