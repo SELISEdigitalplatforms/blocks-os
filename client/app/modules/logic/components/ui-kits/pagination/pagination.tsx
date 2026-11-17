@@ -97,6 +97,7 @@ export function Pagination({
         </div>
         <div className="flex items-center gap-1">
           <Button
+            aria-label={t("PAGINATION.GO_TO_FIRST_PAGE")}
             variant="outline"
             className={`flex h-8 w-8 p-0 disabled:cursor-not-allowed`}
             onClick={() => {
@@ -107,6 +108,7 @@ export function Pagination({
             <ChevronsLeft className="h-4 w-4" />
           </Button>
           <Button
+            aria-label={t("PAGINATION.GO_TO_PREVIOUS_PAGE")}
             variant="outline"
             className="h-8 w-8 p-0"
             onClick={() => {
@@ -117,6 +119,7 @@ export function Pagination({
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <Button
+            aria-label={t("PAGINATION.GO_TO_NEXT_PAGE")}
             variant="outline"
             className="h-8 w-8 p-0"
             onClick={() => {
@@ -127,6 +130,7 @@ export function Pagination({
             <ChevronRight className="h-4 w-4" />
           </Button>
           <Button
+            aria-label={t("PAGINATION.GO_TO_LAST_PAGE")}
             variant="outline"
             className="flex h-8 w-8 p-0"
             onClick={() => {

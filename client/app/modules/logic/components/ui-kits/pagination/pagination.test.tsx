@@ -46,4 +46,11 @@ describe("Pagination", () => {
     );
     expect(onChange).toHaveBeenCalledWith(1);
   });
+
+  it("names the four navigation buttons for screen readers, with os's texts", () => {
+    render(<Pagination {...props} page={1} totalCount={50} pageSizeOptions={PAGE_SIZE_OPTIONS} />);
+    for (const name of ["Go to first page", "Go to previous page", "Go to next page", "Go to last page"]) {
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    }
+  });
 });
