@@ -1,3 +1,4 @@
+import "@testing-library/jest-dom/vitest";
 import { vi } from "vitest";
 /**
  * Global vitest setup for the jsdom environment.
