@@ -225,6 +225,25 @@ public sealed class ReplayTests : IDisposable
     }
 
     [Fact]
+    public async Task No_bearer_rows_carry_no_bearer_so_cookie_only_calls_stay_cookie_only()
+    {
+        var run = await Run([Request() with { Tags = ["no-bearer"] }], _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK));
+
+        run.Handler.Seen.Should().OnlyContain(r => r.Headers.Authorization == null);
+    }
+
+    [Fact]
+    public async Task Gateway_rows_use_the_gateway_bases()
+    {
+        var gateway = Request() with { Tags = ["entry:gateway"] };
+
+        var run = await Run([gateway], _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK),
+            oldBases: ["os=https://old-os.test", "gateway=https://old-gw.test"], extraArgs: ["--new-base", "gateway=https://new-gw.test"]);
+
+        run.Handler.Seen.Select(r => r.RequestUri!.Host).Should().BeEquivalentTo("old-gw.test", "new-gw.test");
+    }
+
+    [Fact]
     public void Loading_a_corpus_with_a_credential_header_value_fails_without_printing_it()
     {
         var path = Path.Combine(_dir, "creds.json");

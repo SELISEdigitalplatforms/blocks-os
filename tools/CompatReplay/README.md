@@ -4,9 +4,9 @@ Live-client compatibility gate (design 11.1). Sends the same requests to an old 
 compares status, the headers clients depend on and the normalised JSON body. Exit 0 when every difference is listed in
 `accepted-differences.json`, 1 on any other difference, 2 on a usage error.
 
-    dotnet test tools/CompatReplay.Tests --disable-build-servers
+    dotnet test tools/CompatReplay.Tests -m:3 --disable-build-servers
 
-All commands: `dotnet run --project tools/CompatReplay --disable-build-servers -- <args>`.
+All commands: `dotnet run --disable-build-servers --project tools/CompatReplay -- <args>`.
 
 ## 1. Corpus
 
@@ -14,17 +14,35 @@ All commands: `dotnet run --project tools/CompatReplay --disable-build-servers -
 
 One request per (method, route) of the snapshots: `oldUrl` as served today, `newUrl` under `api/<area>/` (SES at
 `logic/SesEvents/Receive`, monitor `health/databases` at `api/monitor/health/databases`), route parameters filled with
-fixtures. Per area it adds probes tagged `unknown-path`, `wrong-verb` and `console`. Every request has `mutates`:
-false for GET/HEAD/OPTIONS and for POSTs whose action name starts with Get, List, Query, Search, Count, Find or Exists
-and holds no write word; everything else is true (a wrong guess only skips a read). SES is tagged `manual` and never sent.
+fixtures. Extra rows, tagged so the replay and the accepted differences can tell them apart:
+
+- `entry:gateway`: `/<area>/v4/<route>` for every api route (sent to the `gateway` bases, see below).
+- `entry:os-legacy`: for a non-os route that the Api's legacy rule would reach from `/api/<route>` (os has no such route and no other area
+  serves it): old URL on the old area host, new URL the plain `/api/<route>` on the new service.
+- `entry:host-tenant` (also `no-tenant-key`): one read per area sent without `x-blocks-key`, the tenant found by host.
+- Probes per area: `unknown-path`, `wrong-verb`, `console`; tags `graph-log-history` and `log-services` on the rows the
+  Graph Log and log-service accepted differences need. SES is tagged `manual` and never sent.
+
+**What mutates.** Reads are an allow-list. A GET/HEAD/OPTIONS is a read unless it is on the deny-list: any name with
+`Ping` or `Token`, `download-zip`, catch-all routes (they run functions and proxies), the git hosting calls that use stored
+OAuth tokens, migration status, pending deploy. A POST is a read only if it is in `read-allowlist.json`, each entry
+reviewed against the controller and the service code; the file also lists the read-sounding POSTs found to write
+(`GetPreSignedUrlForUpload`, `Functions/Test`, `Migration/Verify`, ...) with the reason. PUT, PATCH, DELETE always mutate.
+Add an entry only after reading the service method. `fixtures.json` can override either way.
 
 `fixtures.json` (optional, values for the compatibility tenant only, never secrets):
 
     { "params": { "id": "..." },
       "bodies": { "POST os api/Project/Create": { "name": "compat" } },
-      "mutates": { "POST os api/Project/Search": true } }
+      "mutates": { "POST os api/Project/Search": false } }
 
 Keys of `bodies` and `mutates` are `"METHOD area template"`.
+
+**Credentials never live in a corpus file.** Loading a corpus fails if `Authorization`, `Cookie`, `x-blocks-key`, `Secret`
+or the like holds a literal value. A header may be an environment placeholder, `"Cookie": "${COMPAT_HOST_COOKIE}"`, resolved
+at run time. `auth-templates.json` holds such rows for the auth modes that need secrets: host cookie (no bearer, no tenant
+key), `Origin`-domain cookie, CookieKey, `Secret` (HMAC) endpoints and a CORS preflight. Set the variables it names, adapt
+the rows to the client, and pass it as another `--corpus`. Rows tagged `no-bearer` or `anonymous` are sent without a bearer.
 
 ## 2. Access logs (team supplies them later)
 
@@ -38,27 +56,39 @@ Each `--log` is `[client=]path` (client defaults to the file name). One request 
 
 Only method and path are kept: query strings, headers, bodies, addresses and tokens are dropped. A path maps to an area
 as `/<area>/v4/<route>` (gateway, assumed to forward to `api/<route>`), `/api/<area>/<route>` (new) or legacy
-`/api/<route>` (os first, else the single other area serving it, else unmatched). The output lists the top N
-(client, area, method, template) by count, plus unmatched paths with id-like segments masked. Pass it to `build-corpus
---usage` to tag rows `client:<name>`. If the gateway maps `/<area>/v4/...` differently, change `Resolve` in
-`AccessLogImporter.cs`.
+`/api/<route>` (os first, else the single other area serving it, else unmatched); if an area-looking first segment
+finds no route (`/api/Monitor/GetMonitorList`), the legacy reading is tried. The output lists the top N
+(client, area, method, template) by count, plus unmatched paths with everything after the first two segments masked as `{x}`.
+Pass it to `build-corpus --usage` to tag rows `client:<name>`. If the gateway maps `/<area>/v4/...` differently, change
+`Resolve` in `AccessLogImporter.cs`.
 
 ## 3. Replay
 
-    --corpus corpus.json --old-base https://old-host --new-base https://new-host \
-    --tenant-key-env COMPAT_TENANT_KEY [--bearer-env COMPAT_BEARER] --report docs/compat-stg.md [--include-mutating]
+    --corpus corpus.json [--corpus auth-templates.json] \
+    --old-base os=https://old-os --old-base data=https://old-data --old-base logic=... --old-base gateway=https://api.stg \
+    --new-base https://new-host [--new-base gateway=https://api.stg-new] \
+    --tenant-key-env COMPAT_TENANT_KEY [--bearer-env COMPAT_BEARER] --report docs/compat-stg.md [--area data,logic]
 
+- `--old-base` and `--new-base` are repeatable: `area=url` for one area (or `gateway`), a plain `url` for all. A row with
+  no base is skipped and counted ("Skipped (no base)"). `--area` limits the run to those areas.
 - The tenant key (header `x-blocks-key`) and the bearer token come from the named environment variables. They are never
-  written to the report or the console; the report scrubs any occurrence of their values, redacts credential headers
-  (`Authorization`, `Cookie`, `Set-Cookie`, `x-blocks-key`, `Secret`) and token-like query values, and lists JSON paths
-  of body differences, never body values.
-- Requests with `mutates: true` are skipped unless `--include-mutating`; use that only against the compatibility tenant.
+  written to the report or the console; the report scrubs any occurrence of their values, redacts credential headers and
+  token-like query values (also in `Location` and `Link`), shows `Set-Cookie` as name and attributes only, and lists JSON
+  paths of body differences, never body values.
+- **Writes** (`mutates: true`) are skipped unless `--include-mutating`, which needs all of: `--write-tenant-key-env` (the
+  compatibility tenant's own key, different from the shared one), `--compat-tenant-id`, and `--allow-host` patterns
+  (repeatable, `*` wildcard, for example `*.stg.*`) that every old and new base host matches. Otherwise the run is refused
+  before anything is sent. Reads use the shared key, writes the compat key (and `--write-bearer-env` if given).
+  Each run also needs the writes' order and clean-up planned: see `docs/compatibility.md`.
 - `--rules` and `--accepted` override the `rules.json` and `accepted-differences.json` next to the tool.
 
-`rules.json`: `default` and per-endpoint (`method`, `pathRegex`) `ignoreKeys` (dropped wherever they appear),
-`valuePatterns` (two strings that both match one pattern are equal) and `ignoreBody`.
+`rules.json`: `default` and per-endpoint (`method`, `pathRegex`) `ignoreKeys` (the value is skipped; the key must still be
+present on both sides with the same JSON kind), `valuePatterns` (two strings that both match one pattern are equal;
+`keys` limits a pattern to those property names) and `ignoreBody`. Numbers compare by raw text, so `1` and `1.0` differ.
 
 `accepted-differences.json`: each entry has an `id`, a `description` and any of `areas`, `methods`, `pathRegex`,
-`requestHeaders`, `kinds`, `nameRegex`, `oldStatus`, `newStatus`, `oldValueRegex`, `newValueRegex`; all present
-conditions must hold. The `graph-log-request-line` and `log-categories` name patterns are guesses at field names;
-confirm them on the first stg run.
+`requestHeaders`, `requestTags`, `oldHeaders` (old response header regexes), `kinds`, `nameRegex`, `oldStatus`, `newStatus`,
+`oldValueRegex`, `newValueRegex`, `newPolicySupersetOfOld`; all present conditions must hold. The 404 and 405 entries need
+the row tag and an old `text/html` answer, so a real endpoint turning 200 into 404 is still a failure. `graph-log-request-line`
+and `log-categories` are pinned to exact JSON paths; log and trace item names are not covered yet: add their paths after
+the first stg run.

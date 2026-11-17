@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Rules and accepted differences travel with the tool; the rules and accepted options on the command line override. -->
-    <None Include="rules.json;accepted-differences.json;read-allowlist.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="rules.json;accepted-differences.json;read-allowlist.json;auth-templates.json" CopyToOutputDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="CompatReplay.Tests" />
   </ItemGroup>
 </Project>

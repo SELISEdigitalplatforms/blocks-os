@@ -61,9 +61,9 @@ public sealed class CorpusBuilderTests
             Entry("monitor", "GET", "api/Things/{page:int}"));
 
         requests.Should().OnlyContain(r => !r.OldUrl.Contains('{') && !r.NewUrl.Contains('{') && !r.OldUrl.Contains('}'));
-        requests.Single(r => r.OldUrl.StartsWith("/api/Proxies/")).OldUrl.Should().MatchRegex("^/api/Proxies/[0-9a-f-]{36}$");
-        requests.Single(r => r.OldUrl.StartsWith("/api/Things/")).OldUrl.Should().Be("/api/Things/1");
-        requests.Single(r => r.OldUrl.StartsWith("/api/fn/")).OldUrl.Should().Contain("/api/fn/compat-fixture/");
+        requests.Single(r => r.OldUrl.StartsWith("/api/Proxies/") && r.Tags!.Contains("snapshot")).OldUrl.Should().MatchRegex("^/api/Proxies/[0-9a-f-]{36}$");
+        requests.Single(r => r.OldUrl.StartsWith("/api/Things/") && r.Tags!.Contains("snapshot")).OldUrl.Should().Be("/api/Things/1");
+        requests.Single(r => r.OldUrl.StartsWith("/api/fn/") && r.Tags!.Contains("snapshot")).OldUrl.Should().Contain("/api/fn/compat-fixture/");
     }
 
     private static readonly ReadAllowlist Reviewed = ReadAllowlist.Parse("""
@@ -170,6 +170,57 @@ public sealed class CorpusBuilderTests
     }
 
     [Fact]
+    public void Api_endpoints_get_a_gateway_row_under_the_area_v4_prefix_and_host_level_paths_do_not()
+    {
+        var requests = Build(Entry("os", "GET", "api/Things/List"), Entry("data", "POST", "api/gateway"), Entry("os", "GET", "ping", true));
+
+        var gateway = requests.Where(r => r.Tags!.Contains("entry:gateway")).ToList();
+        gateway.Select(r => r.NewUrl).Should().BeEquivalentTo("/os/v4/Things/List", "/data/v4/gateway");
+        gateway.Should().OnlyContain(r => r.OldUrl == r.NewUrl);
+        gateway.Single(r => r.Area == "data").Mutates.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Non_os_endpoints_served_by_one_area_only_get_an_os_legacy_row_on_the_plain_api_path()
+    {
+        var requests = Build(
+            Entry("logic", "GET", "api/Proxies/{proxyId}"),
+            Entry("os", "GET", "api/Shared/List"), Entry("logic", "GET", "api/Shared/List"),
+            Entry("localization", "GET", "api/Key/Gets"), Entry("logic", "GET", "api/Key/Gets"));
+
+        var legacy = requests.Where(r => r.Tags!.Contains("entry:os-legacy")).ToList();
+
+        legacy.Should().ContainSingle().Which.Should().Match<ReplayRequest>(r =>
+            r.Area == "logic" && r.OldUrl.StartsWith("/api/Proxies/", StringComparison.Ordinal) && r.NewUrl == r.OldUrl);
+    }
+
+    [Fact]
+    public void Each_area_gets_one_host_resolved_tenant_row_without_a_tenant_key()
+    {
+        var requests = Build(Entry("os", "GET", "api/A/List"), Entry("os", "GET", "api/B/List"), Entry("data", "GET", "api/D/List"));
+
+        var rows = requests.Where(r => r.Tags!.Contains("entry:host-tenant")).ToList();
+
+        rows.Select(r => r.Area).Should().BeEquivalentTo("os", "data");
+        rows.Should().OnlyContain(r => r.Tags!.Contains("no-tenant-key") && !r.Mutates && r.Method == "GET");
+    }
+
+    [Fact]
+    public void The_shipped_auth_templates_load_hold_only_placeholders_and_name_real_endpoints()
+    {
+        var path = Path.Combine(RepoRoot(), "tools", "CompatReplay", "auth-templates.json");
+        var rows = Corpus.Load(path);
+        var snapshot = CorpusBuilder.LoadSnapshot(SnapshotDir);
+
+        rows.SelectMany(r => r.Tags!).Should().Contain(["auth:host-cookie", "auth:origin-cookie", "auth:cookie-key", "auth:secret-hmac", "auth:cors-preflight"]);
+        rows.SelectMany(r => r.Headers).Where(h => ReportWriter.IsSensitiveHeader(h.Key)).Should().OnlyContain(h => Corpus.IsPlaceholder(h.Value));
+        rows.Where(r => r.Method != "OPTIONS").Should().OnlyContain(r => snapshot.Any(e => e.Area == r.Area && e.Method == r.Method
+            && RouteTemplates.Match(e.Template, r.OldUrl.TrimStart('/')) != null));
+        rows.Where(r => r.Tags!.Contains("auth:secret-hmac")).Should().OnlyContain(r => r.Mutates);
+        rows.Where(r => r.Tags!.Contains("auth:host-cookie")).Should().OnlyContain(r => r.Tags!.Contains("no-bearer") && r.Tags!.Contains("no-tenant-key"));
+    }
+
+    [Fact]
     public void Usage_marks_the_rows_clients_call_and_reports_usage_without_a_row()
     {
         var usage = new[]
@@ -194,7 +245,7 @@ public sealed class CorpusBuilderTests
         snapshot.Count.Should().BeGreaterThan(500);
         requests.Count(r => r.Tags?.Contains("snapshot") == true).Should().Be(snapshot.Count);
         requests.Should().OnlyContain(r => !r.OldUrl.Contains('{') && !r.NewUrl.Contains('{'));
-        requests.Select(r => $"{r.Method} {r.Area} {r.NewUrl}").Should().OnlyHaveUniqueItems();
+        requests.Select(r => $"{r.Method} {r.Area} {r.NewUrl} {string.Join(",", r.Tags!.Where(t => t.StartsWith("entry:", StringComparison.Ordinal)))}").Should().OnlyHaveUniqueItems();
         requests.Select(r => r.Area).Distinct().Should().BeEquivalentTo("os", "data", "logic", "localization", "monitor");
         requests.Where(r => r.Tags?.Contains("snapshot") == true && r.Method is "DELETE" or "PUT" or "PATCH").Should().OnlyContain(r => r.Mutates);
     }

@@ -149,7 +149,8 @@ public static class Replayer
             }
         }
 
-        var anonymous = request.Tags?.Contains("anonymous", StringComparer.OrdinalIgnoreCase) == true;
+        var anonymous = request.Tags?.Contains("anonymous", StringComparer.OrdinalIgnoreCase) == true
+            || request.Tags?.Contains("no-bearer", StringComparer.OrdinalIgnoreCase) == true;
         var hostTenant = request.Tags?.Contains("no-tenant-key", StringComparer.OrdinalIgnoreCase) == true;
         var key = request.Mutates ? options.WriteTenantKey : options.TenantKey;
         var bearer = request.Mutates ? options.WriteBearerToken ?? options.BearerToken : options.BearerToken;
@@ -159,7 +160,7 @@ public static class Replayer
             message.Headers.TryAddWithoutValidation("x-blocks-key", key);
         }
 
-        // Anonymous rows are sent without a bearer; the tenant key only names the tenant.
+        // Anonymous and no-bearer (cookie-only) rows are sent without a bearer; the tenant key only names the tenant.
         if (bearer is not null && !anonymous)
         {
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);

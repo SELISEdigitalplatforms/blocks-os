@@ -76,6 +76,21 @@ public static class CorpusBuilder
                 body,
                 mutates,
                 tags));
+
+            if (entry.Template.StartsWith("api/", StringComparison.OrdinalIgnoreCase))
+            {
+                var filled = RouteTemplates.Fill(entry.Template[4..], fixtures.Params);
+                var entryTags = tags.Where(t => t == "anonymous").Append("entry:gateway").ToList();
+                var gatewayUrl = $"/{entry.Area}/v4/{filled}";
+                requests.Add(new ReplayRequest(entry.Area, entry.Method, gatewayUrl, gatewayUrl, headers, body, mutates, entryTags));
+
+                if (entry.Area != "os" && ServedByLegacyOsPath(snapshot, entry, "api/" + filled))
+                {
+                    var legacyUrl = "/api/" + filled;
+                    requests.Add(new ReplayRequest(entry.Area, entry.Method, legacyUrl, legacyUrl, headers, body, mutates,
+                        tags.Where(t => t == "anonymous").Append("entry:os-legacy").ToList()));
+                }
+            }
         }
 
         foreach (var area in snapshot.Select(e => e.Area).Distinct().Order(StringComparer.Ordinal))
@@ -83,8 +98,30 @@ public static class CorpusBuilder
             requests.AddRange(Probes(area, snapshot.Where(e => e.Area == area).ToList()));
         }
 
+        foreach (var area in snapshot.Select(e => e.Area).Distinct().Order(StringComparer.Ordinal))
+        {
+            // Tenant found by host, no x-blocks-key: one read per area through the old host's alias.
+            var read = requests.FirstOrDefault(r => r.Area == area && r.Method == "GET" && !r.Mutates
+                && r.OldUrl.StartsWith("/api/", StringComparison.Ordinal) && r.Tags!.Contains("snapshot"));
+            if (read is not null)
+            {
+                requests.Add(read with { Tags = ["entry:host-tenant", "no-tenant-key"] });
+            }
+        }
+
         var unmatched = (usage ?? []).Where(u => !snapshot.Any(e => IsRow(u, e))).ToList();
         return new BuildResult(requests, unmatched);
+    }
+
+    /// <summary>
+    /// The Api resolves a legacy os-host path /api/&lt;route&gt; os first, else the single other area that serves it, else os.
+    /// True when this non-os entry is the one that path reaches.
+    /// </summary>
+    private static bool ServedByLegacyOsPath(IReadOnlyList<SnapshotEntry> snapshot, SnapshotEntry entry, string route)
+    {
+        var matching = snapshot.Where(e => e.Method == entry.Method && e.Template.StartsWith("api/", StringComparison.OrdinalIgnoreCase)
+            && RouteTemplates.Match(e.Template, route) is not null).ToList();
+        return !matching.Any(e => e.Area == "os") && matching.Select(e => e.Area).Distinct().Count() == 1;
     }
 
     private static bool IsRow(UsageEntry usage, SnapshotEntry entry) =>

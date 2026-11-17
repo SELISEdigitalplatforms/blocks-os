@@ -32,7 +32,7 @@ public static class Cli
         catch (UsageException e)
         {
             await stderr.WriteLineAsync(e.Message).ConfigureAwait(false);
-            await stderr.WriteLineAsync("Usage: CompatReplay --corpus <file> --old-base <url> --new-base <url> --tenant-key-env <VAR> [--bearer-env <VAR>] --report <file> [--include-mutating]").ConfigureAwait(false);
+            await stderr.WriteLineAsync("Usage: CompatReplay --corpus <file> --old-base [area=]<url> --new-base [area=]<url> --tenant-key-env <VAR> [--bearer-env <VAR>] --report <file> [--area <a,b>] [--include-mutating --write-tenant-key-env <VAR> --compat-tenant-id <id> --allow-host <pattern>]").ConfigureAwait(false);
             await stderr.WriteLineAsync("       CompatReplay build-corpus --snapshot <dir> --out <file> [--fixtures <file>] [--usage <file>]").ConfigureAwait(false);
             await stderr.WriteLineAsync("       CompatReplay import-logs --snapshot <dir> --out <file> [--top <n>] --log [client=]<path> ...").ConfigureAwait(false);
             return 2;

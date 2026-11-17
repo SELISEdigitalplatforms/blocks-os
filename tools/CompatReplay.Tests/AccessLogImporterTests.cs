@@ -14,6 +14,8 @@ public sealed class AccessLogImporterTests
         new("localization", "GET", "api/Key/Gets", true, "t"),
         new("logic", "POST", "api/fn/{functionId}/{**path}", true, "t"),
         new("logic", "GET", "api/Key/Gets", true, "t"),
+        new("monitor", "GET", "api/Monitor/GetMonitorList", false, "t"),
+        new("os", "GET", "api/Logic/Something", false, "t"),
     ];
 
     private static ImportResult Import(string client, string log, int top = 50) =>
@@ -89,17 +91,31 @@ public sealed class AccessLogImporterTests
         var result = Import("acme", "GET /api/Key/Gets");
 
         result.Usage.Should().BeEmpty();
-        result.Unmatched.Should().ContainSingle().Which.Path.Should().Be("/api/Key/Gets");
+        result.Unmatched.Should().ContainSingle().Which.Path.Should().Be("/api/Key/{x}");
     }
 
     [Fact]
-    public void Unmatched_paths_are_listed_with_id_like_segments_masked_so_no_token_leaks()
+    public void Unmatched_paths_keep_two_segments_and_mask_the_rest_so_no_token_leaks()
     {
-        var log = "GET /api/hooks/0123456789abcdef0123456789abcdef/run\nGET /api/orders/42/items\nGET /api/Nothing/Here";
+        var log = "GET /api/hooks/0123456789abcdef0123456789abcdef/run\nGET /api/orders/42/items/7\nGET /api/Nothing/Here\nGET /api/Short\nGET /secret-token-abc/x/y";
 
         var result = Import("acme", log);
 
-        result.Unmatched.Select(u => u.Path).Should().BeEquivalentTo("/api/hooks/{id}/run", "/api/orders/{id}/items", "/api/Nothing/Here");
+        result.Unmatched.Select(u => u.Path).Should().BeEquivalentTo("/api/hooks/{x}", "/api/orders/{x}", "/api/Nothing/{x}", "/api/Short", "/secret-token-abc/x/{x}");
+    }
+
+    [Fact]
+    public void An_area_named_segment_that_finds_no_candidate_falls_back_to_the_legacy_reading()
+    {
+        // /api/Monitor/... looks like the monitor area, but api/GetMonitorList is no monitor route; the controller is called Monitor.
+        var result = Import("acme", "GET /api/Monitor/GetMonitorList\nGET /api/Logic/Something");
+
+        result.Usage.Should().BeEquivalentTo(
+        [
+            new UsageEntry("acme", "monitor", "GET", "api/Monitor/GetMonitorList", 1),
+            new UsageEntry("acme", "os", "GET", "api/Logic/Something", 1),
+        ]);
+        result.Unmatched.Should().BeEmpty();
     }
 
     [Fact]

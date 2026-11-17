@@ -18,7 +18,7 @@ public sealed record ImportResult(IReadOnlyList<UsageEntry> Usage, IReadOnlyList
 /// Query strings, headers, bodies, client addresses and tokens are never read into the result. A path is matched to a
 /// snapshot endpoint: <c>/&lt;area&gt;/v4/&lt;route&gt;</c> (gateway; assumed to forward to <c>api/&lt;route&gt;</c> of that area),
 /// <c>/api/&lt;area&gt;/&lt;route&gt;</c> (new), or a legacy <c>/api/&lt;route&gt;</c>, resolved like the Api does: os first, else the single other
-/// area that serves it, else unmatched. Unmatched paths are listed with id-like segments masked.
+/// area that serves it, else unmatched. Unmatched paths are listed with everything after the first two segments masked as {x}.
 /// </summary>
 public static partial class AccessLogImporter
 {
@@ -30,9 +30,6 @@ public static partial class AccessLogImporter
 
     [GeneratedRegex(@"^(?:(\d+)\s+)?(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)\s+(\S+)\s*$")]
     private static partial Regex Plain();
-
-    [GeneratedRegex(@"^(\d+|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{16,}|(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{12,})$")]
-    private static partial Regex IdLike();
 
     public static ImportResult Import(IEnumerable<LogSource> sources, IReadOnlyList<SnapshotEntry> snapshot, int top)
     {
@@ -171,12 +168,15 @@ public static partial class AccessLogImporter
             route = "api/" + string.Join('/', segments.Skip(2));
         }
 
-        var candidates = snapshot
-            .Where(e => e.Method.Equals(method, StringComparison.OrdinalIgnoreCase) && (hint is null || e.Area == hint))
-            .Select(e => (Entry: e, Score: RouteTemplates.Match(e.Template, route)))
-            .Where(c => c.Score is not null)
-            .Select(c => (c.Entry, Score: c.Score!.Value))
-            .ToList();
+        var candidates = Candidates(method, route, hint, snapshot);
+        if (candidates.Count == 0 && hint is not null)
+        {
+            // /api/Monitor/... may be a controller called Monitor on a legacy path, not the monitor area.
+            hint = null;
+            route = string.Join('/', segments);
+            candidates = Candidates(method, route, hint, snapshot);
+        }
+
         if (candidates.Count == 0)
         {
             return null;
@@ -189,8 +189,21 @@ public static partial class AccessLogImporter
         return chosen.Entry is null ? null : (chosen.Entry.Area, chosen.Entry.Method, chosen.Entry.Template);
     }
 
+    private static List<(SnapshotEntry Entry, int Score)> Candidates(string method, string route, string? hint, IReadOnlyList<SnapshotEntry> snapshot) =>
+        snapshot
+            .Where(e => e.Method.Equals(method, StringComparison.OrdinalIgnoreCase) && (hint is null || e.Area == hint))
+            .Select(e => (Entry: e, Score: RouteTemplates.Match(e.Template, route)))
+            .Where(c => c.Score is not null)
+            .Select(c => (c.Entry, Score: c.Score!.Value))
+            .ToList();
+
     private static bool IsArea(string segment) => RouteTemplates.Areas.Contains(segment, StringComparer.OrdinalIgnoreCase);
 
-    private static string Mask(string path) =>
-        "/" + string.Join('/', path.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries).Select(s => IdLike().IsMatch(s) ? "{id}" : s));
+    /// <summary>Keeps the first two segments and replaces the rest with {x}: ids, tokens and slugs live after them.</summary>
+    private static string Mask(string path)
+    {
+        var segments = path.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var kept = segments.Length <= 2 ? segments : segments.Take(2).Append("{x}").ToArray();
+        return "/" + string.Join('/', kept);
+    }
 }
