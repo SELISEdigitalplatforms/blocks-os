@@ -155,10 +155,11 @@ namespace Monitor.DomainService.Tests.Health
         public async Task StartAsync_WithDueTask_DequeuesAndProcessesIt()
         {
             // A task whose scheduled time is already in the past must be dequeued by a worker and handed
-            // to the incident service, leaving the queue empty afterwards.
+            // to the incident service. It is then due again one deadline later (not now): the checker runs in
+            // Monitor.Worker and the ping that ends the outage reaches the Api, which cannot requeue it here.
             var config = new MonitorConfiguration
             {
-                ItemId = "due", Url = "http://due",
+                ItemId = "due", Url = "http://due", IntervalInSeconds = 60, GracePeriodInSeconds = 10,
                 MonitorConfigurationType = MonitorConfigurationTypes.InboundPing
             };
             _queue.Enqueue(new HealthQueueTask(config) { NextExecutionTime = System.DateTime.UtcNow.AddSeconds(-5) });
@@ -167,15 +168,44 @@ namespace Monitor.DomainService.Tests.Health
 
             var run = sut.StartAsync(cts.Token);
 
-            // Workers poll every 100ms, so wait for the queue to drain instead of cancelling after a
+            // Workers poll every 100ms, so wait for the task to be processed instead of cancelling after a
             // fixed delay: on a loaded CI agent the worker can be scheduled late and never see the task.
-            var drained = await WaitUntilAsync(() => !_queue.HasTasks(), TimeSpan.FromSeconds(10));
+            var processed = await WaitUntilAsync(() => _queue.Peek() is { } t && t.NextExecutionTime > DateTime.UtcNow, TimeSpan.FromSeconds(10));
 
             cts.Cancel();
             await Task.WhenAny(run, Task.Delay(5000));
 
-            drained.Should().BeTrue();
-            _queue.HasTasks().Should().BeFalse();
+            processed.Should().BeTrue();
+            _queue.GetAll().Should().ContainSingle(t => t.Config.ItemId == "due")
+                .Which.NextExecutionTime.Should().BeAfter(DateTime.UtcNow.AddSeconds(60), "the next check is one interval plus grace away");
+        }
+
+        [Fact]
+        public async Task DueTask_WithoutAPing_RaisesTheIncident_AndKeepsCheckingAfterwards()
+        {
+            // The outage's end (a ping) reaches another process; only the shared store tells this one. So after
+            // "No ping received" the monitor stays queued and is checked again, never dropped.
+            var config = new MonitorConfiguration
+            {
+                ItemId = "silent", Url = "http://silent", Name = "silent", IntervalInSeconds = 1, GracePeriodInSeconds = 0,
+                MonitorConfigurationType = MonitorConfigurationTypes.InboundPing
+            };
+            var incidents = new List<MonitorIncident>();
+            _queue.Enqueue(new HealthQueueTask(config) { NextExecutionTime = DateTime.UtcNow.AddSeconds(-5) });
+            var sut = Build(MongoMocks.Collection(new List<MonitorConfiguration>()), incidents);
+            using var cts = new CancellationTokenSource();
+
+            var run = sut.StartAsync(cts.Token);
+            var requeued = await WaitUntilAsync(() => _queue.Peek() is { } t && t.NextExecutionTime > DateTime.UtcNow, TimeSpan.FromSeconds(10));
+            // Another process takes the ping; the next check (one second later) finds it and moves the deadline.
+            await _heartbeats.RecordPingAsync("silent", DateTimeOffset.UtcNow);
+            var movedByPing = await WaitUntilAsync(() => _queue.Peek() is { } t && t.NextExecutionTime > DateTime.UtcNow.AddMilliseconds(500), TimeSpan.FromSeconds(5));
+            cts.Cancel();
+            await Task.WhenAny(run, Task.Delay(5000));
+
+            requeued.Should().BeTrue("the monitor stays queued after its incident");
+            movedByPing.Should().BeTrue("the next check reads the shared store");
+            _queue.GetAll().Should().ContainSingle(t => t.Config.ItemId == "silent");
         }
 
         private sealed class ThrowingHeartbeatStore : IHeartbeatStore

@@ -111,6 +111,17 @@ namespace Monitor.DomainService.Health.Services
                         }
 
                         _ = _healthIncidentService.CreateIncidentAsync(nextTask.Config);
+
+                        // Check again one deadline later. The ping that ends the outage reaches the Api, whose
+                        // RequeueByUrl cannot touch this process's queue; the shared store is what the next check
+                        // reads. A repeat finds the open incident and adds none.
+                        lock (_queueManager)
+                        {
+                            _queueManager.Enqueue(new HealthQueueTask(nextTask.Config)
+                            {
+                                NextExecutionTime = DateTime.UtcNow + deadline
+                            });
+                        }
                     }
                     catch (Exception ex)
                     {
