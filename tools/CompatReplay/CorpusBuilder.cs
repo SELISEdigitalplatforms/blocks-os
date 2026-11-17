@@ -17,7 +17,7 @@ public static class CorpusBuilder
             .SelectMany(f => JsonSerializer.Deserialize<List<SnapshotEntry>>(File.ReadAllText(f), Corpus.Options) ?? [])
             .ToList();
 
-    public static BuildResult Build(IReadOnlyList<SnapshotEntry> snapshot, CorpusFixtures? fixtures, IReadOnlyList<UsageEntry>? usage, ReadAllowlist? readAllowlist = null, IReadOnlySet<string>? unresolvedGets = null)
+    public static BuildResult Build(IReadOnlyList<SnapshotEntry> snapshot, CorpusFixtures? fixtures, IReadOnlyList<UsageEntry>? usage, ReadAllowlist? readAllowlist = null, IReadOnlySet<string>? unresolvedGets = null, bool denyUnreviewedGets = false)
     {
         fixtures ??= CorpusFixtures.None;
         readAllowlist ??= ReadAllowlist.Default;
@@ -56,7 +56,7 @@ public static class CorpusBuilder
                 tags.Add("manual");
             }
 
-            var mutates = fixtures.Mutates.TryGetValue(key, out var overridden) ? overridden : Mutates(entry.Method, entry.Area, entry.Template, readAllowlist, unresolvedGets);
+            var mutates = fixtures.Mutates.TryGetValue(key, out var overridden) ? overridden : Mutates(entry.Method, entry.Area, entry.Template, readAllowlist, unresolvedGets, denyUnreviewedGets);
             var headers = new Dictionary<string, string>();
             byte[]? body = null;
             if (entry.Method is "POST" or "PUT" or "PATCH")
@@ -161,10 +161,16 @@ public static class CorpusBuilder
     /// OAuth tokens, migration status). A POST is a read only if it is in the reviewed read-allowlist.json. PUT, PATCH,
     /// DELETE and everything else mutate. Fixtures can override either way.
     /// </summary>
-    public static bool Mutates(string method, string area, string template, ReadAllowlist allowlist, IReadOnlySet<string>? unresolvedGets = null)
+    public static bool Mutates(string method, string area, string template, ReadAllowlist allowlist, IReadOnlySet<string>? unresolvedGets = null, bool denyUnreviewedGets = false)
     {
         if (method is "GET" or "HEAD" or "OPTIONS")
         {
+            // build-corpus --skip-scan: nothing was scanned, so only a GET a person reviewed (safe list or read list) is a read.
+            if (denyUnreviewedGets && !(allowlist.IsSafeGet(area, template) || allowlist.Contains(area, method, template)))
+            {
+                return true;
+            }
+
             // A GET whose action the write scan could not find has not been checked: it counts as mutating unless it is
             // a framework endpoint or a person reviewed it.
             return IsDeniedRead(template) || allowlist.IsDeniedGet(area, template)

@@ -11,7 +11,7 @@ namespace CompatReplay;
 /// </summary>
 public static class Cli
 {
-    private static readonly string[] Flags = ["--include-mutating"];
+    private static readonly string[] Flags = ["--include-mutating", "--skip-scan"];
 
     public static async Task<int> RunAsync(string[] args, Func<string, string?> getEnv, TextWriter stdout, TextWriter stderr, HttpMessageHandler? handler = null)
     {
@@ -19,7 +19,7 @@ public static class Cli
         {
             if (args.Length > 0 && args[0] == "build-corpus")
             {
-                return BuildCorpus(Parse(args.Skip(1)), stdout);
+                return BuildCorpus(Parse(args.Skip(1)), stdout, stderr);
             }
 
             if (args.Length > 0 && args[0] == "import-logs")
@@ -33,7 +33,7 @@ public static class Cli
         {
             await stderr.WriteLineAsync(e.Message).ConfigureAwait(false);
             await stderr.WriteLineAsync("Usage: CompatReplay --corpus <file> --old-base [area=]<url> --new-base [area=]<url> --tenant-key-env <VAR> [--bearer-env <VAR>] --report <file> [--area <a,b>] [--include-mutating --write-tenant-key-env <VAR> --compat-tenant-id <id> --allow-host <pattern>]").ConfigureAwait(false);
-            await stderr.WriteLineAsync("       CompatReplay build-corpus --snapshot <dir> --out <file> [--fixtures <file>] [--usage <file>]").ConfigureAwait(false);
+            await stderr.WriteLineAsync("       CompatReplay build-corpus --snapshot <dir> --out <file> (--source-root <repo root> | --skip-scan) [--fixtures <file>] [--usage <file>]").ConfigureAwait(false);
             await stderr.WriteLineAsync("       CompatReplay import-logs --snapshot <dir> --out <file> [--top <n>] --log [client=]<path> ...").ConfigureAwait(false);
             return 2;
         }
@@ -208,12 +208,47 @@ public static class Cli
             ? uri
             : throw new UsageException("A base URL must be an absolute http or https URL.");
 
-    private static int BuildCorpus(Options o, TextWriter stdout)
+    private static int BuildCorpus(Options o, TextWriter stdout, TextWriter stderr)
     {
         var snapshot = CorpusBuilder.LoadSnapshot(o.Required("--snapshot"));
         var fixtures = o.Optional("--fixtures") is { } f ? CorpusFixtures.Load(f) : null;
         var usage = o.Optional("--usage") is { } u ? UsageFile.Load(u).Usage : null;
-        var result = CorpusBuilder.Build(snapshot, fixtures, usage);
+        var allow = ReadAllowlist.Default;
+        var skipScan = o.Has("--skip-scan");
+        var sourceRoot = o.Optional("--source-root");
+        if (!skipScan && sourceRoot is null)
+        {
+            throw new UsageException("build-corpus needs --source-root <repo root> to scan the GETs for writes (or --skip-scan to build without the scan; every GET that is not reviewed safe is then mutating).");
+        }
+
+        BuildResult result;
+        if (skipScan)
+        {
+            stderr.WriteLine("WARNING: --skip-scan: the GETs were not scanned for writes. Every GET that is not on the reviewed-safe or read list is marked mutating, framework GETs included.");
+            result = CorpusBuilder.Build(snapshot, fixtures, usage, allow, null, denyUnreviewedGets: true);
+        }
+        else
+        {
+            if (!Directory.Exists(sourceRoot))
+            {
+                throw new UsageException($"--source-root {sourceRoot} is not a directory.");
+            }
+
+            var gate = GetScanGate.Check(snapshot, new GetWriteScanner(sourceRoot!).Scan(snapshot), allow);
+            if (gate.Refusals.Count > 0)
+            {
+                stderr.WriteLine($"Refusing to write a corpus: {gate.Refusals.Count} GET(s) were flagged by the write scan or could not be resolved, and are on neither the deny list nor the reviewed-safe list (read-allowlist.json). Deny or review each one:");
+                foreach (var refusal in gate.Refusals)
+                {
+                    stderr.WriteLine("  " + refusal);
+                }
+
+                return 2;
+            }
+
+            result = CorpusBuilder.Build(snapshot, fixtures, usage, allow, gate.Unresolved);
+        }
+
         var output = o.Required("--out");
         Corpus.Save(output, result.Requests);
         stdout.WriteLine($"Wrote {result.Requests.Count} requests ({result.Requests.Count(r => r.Mutates)} mutating, {result.Requests.Count(r => r.Tags?.Contains("manual") == true)} manual) to {output}.");
