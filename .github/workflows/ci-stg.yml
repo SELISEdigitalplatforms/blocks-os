@@ -54,7 +54,7 @@ jobs:
       solution_name: ${{ steps.config.outputs.solution_name }}
       dotnet_version: ${{ steps.config.outputs.dotnet_version }}
       version: ${{ steps.config.outputs.version }}
-      # JSON list of images to build, read from .github/variables/images.json
+      # JSON list of images to build, read from .github/images.json
       images: ${{ steps.images.outputs.images }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -122,12 +122,12 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # The image list lives in one place. To add an image (a later worker), add ONE line to
-      # .github/variables/images.json: { "type": "<service type>", "dockerfile": "deploy/Dockerfile.<name>" }.
+      # .github/images.json: { "type": "<service type>", "dockerfile": "deploy/Dockerfile.<name>" }.
       # The image is then blocks-os-net-react-<type> and the gitops values file is
       # <service>-<type>.values.yaml (add it under deploy/gitops/ and to l0-yml-argo-helm first).
       - name: Load image list
         id: images
-        run: echo "images=$(jq -c . .github/variables/images.json)" >> "$GITHUB_OUTPUT"
+        run: echo "images=$(jq -c . .github/images.json)" >> "$GITHUB_OUTPUT"
 
   # Backend tests (Testcontainers use the Docker on the runner) and frontend tests,
   # pull requests only, gated by the RUN_TESTS flag.
@@ -158,7 +158,7 @@ jobs:
       - name: Run frontend tests
         run: npm --prefix client test
 
-  # Build and push one image per row of .github/variables/images.json
+  # Build and push one image per row of .github/images.json
   build:
     needs: [initialization]
     if: |
