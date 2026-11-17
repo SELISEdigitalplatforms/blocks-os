@@ -1,0 +1,49 @@
+import type { RouteObject } from "react-router";
+import { LogicPageFallback } from "./components/page-fallback";
+import { OPEN_IN_OS_ACTIONS_PATH } from "./open-in-os/constants";
+
+type Page = { default: React.ComponentType };
+
+/**
+ * Each page is its own chunk: the console's main bundle does not carry the logic module, and `@xyflow/react` (the workflow
+ * editor) and Monaco (the code editors) load only when a logic page that uses them opens. The module's i18n namespaces are
+ * registered, and its stylesheet (the canvas' base styles) loaded, before its first page renders; Monaco's setup (`@/lib/monaco-bundled`) too, on the pages with a code editor. A deep link (the first load lands on a logic page) shows LogicPageFallback
+ * inside the shell while the chunk loads, not a blank page.
+ */
+const page = (
+  load: () => Promise<Page>,
+  { monaco = false }: { monaco?: boolean } = {},
+): Pick<RouteObject, "lazy" | "HydrateFallback"> => ({
+  HydrateFallback: LogicPageFallback,
+  lazy: async () => {
+    await import("./i18n");
+    await import("./styles/logic.css");
+    // The pages with a code editor (or a diff view) set Monaco up first, so `@monaco-editor/react` never falls back to the CDN.
+    if (monaco) await import("@/lib/monaco-bundled");
+    const { default: Component } = await load();
+    return { Component };
+  },
+});
+
+/**
+ * The logic area's console routes (the old logic console's routed pages). Relative paths: the router spreads them under
+ * the environment route, so `/app/:itemId/workflow`, `/app/:itemId/schedule/new`, and so on (the URLs the old logic
+ * console had). None of them collides with os, data, localization or monitor (routes.test.tsx checks it).
+ *
+ * The old console also routed `profile` under the environment; os's own `/app/profile` is the one profile page here.
+ */
+export const routes: RouteObject[] = [
+  { path: "workflow/:id", ...page(() => import("./pages/workflow-details/workflow-details-page"), { monaco: true }) },
+  { path: "workflow", ...page(() => import("./pages/workflows/workflows-page")) },
+  { path: "schedule", ...page(() => import("./pages/schedules/schedules-page")) },
+  { path: "schedule/new", ...page(() => import("./pages/schedules/schedule-create-page"), { monaco: true }) },
+  { path: "schedule/:scheduleId/edit", ...page(() => import("./pages/schedules/schedule-edit-page"), { monaco: true }) },
+  { path: "schedule/:scheduleId", ...page(() => import("./pages/schedules/schedule-details-page"), { monaco: true }) },
+  { path: "functions", ...page(() => import("./pages/functions/functions-page"), { monaco: true }) },
+  { path: "functions/:functionId", ...page(() => import("./pages/functions/function-details-page"), { monaco: true }) },
+  { path: "proxy", ...page(() => import("./pages/proxy/proxies-page"), { monaco: true }) },
+  { path: "proxy/new", ...page(() => import("./pages/proxy/proxy-create-page")) },
+  { path: "proxy/:proxyId/edit", ...page(() => import("./pages/proxy/proxy-edit-page")) },
+  { path: "proxy/:proxyId", ...page(() => import("./pages/proxy/proxy-details-page")) },
+  { path: OPEN_IN_OS_ACTIONS_PATH, ...page(() => import("./pages/open-in-os/open-in-os-actions-page")) },
+];

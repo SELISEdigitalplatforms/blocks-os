@@ -89,6 +89,7 @@ import { DataAccessPage } from "@blocks-idp/data-access/data-access-page";
 import { routes as localizationRoutes } from "@/modules/localization/routes";
 import { routes as monitorRoutes } from "@/modules/monitor/routes";
 import { routes as dataRoutes } from "@/modules/data/routes";
+import { routes as logicRoutes } from "@/modules/logic/routes";
 
 const redirectPaths: Record<string, string> = {
   "/app/iam/user-detail/*": "/app/iam/users",
@@ -259,6 +260,8 @@ export const router = createBrowserRouter([
                   ...dataRoutes,
                   // ── localization area module (modules/localization) ──
                   ...localizationRoutes,
+                  // ── logic area module (modules/logic): /app/:itemId/workflow, schedule, functions, proxy, open-in-os/* (the old console URLs) ──
+                  ...logicRoutes,
                   {
                     path: "secret-management",
                     element: <SecretManagementLayout />,

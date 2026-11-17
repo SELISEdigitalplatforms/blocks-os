@@ -86,7 +86,38 @@ describe("monitor module mount", () => {
   }, 60_000);
 });
 
-describe("environment route children (os, data, localization, monitor)", () => {
+describe("logic module mount", () => {
+  const matchedPaths = async (url: string) => {
+    const { router } = await import("@/router");
+    return (matchRoutes(router.routes, url) ?? [])
+      .map(({ route }) => route.path ?? (route.index ? "(index)" : ""))
+      .filter(Boolean);
+  };
+
+  it("mounts the logic routes straight under the environment route, at the old console's paths", async () => {
+    // Not the `*` catch-all (a missed mount would end there).
+    const cases: [string, string[]][] = [
+      ["/app/env-1/workflow", ["/app", ":itemId", "workflow"]],
+      ["/app/env-1/workflow/wf-1", ["/app", ":itemId", "workflow/:id"]],
+      ["/app/env-1/schedule", ["/app", ":itemId", "schedule"]],
+      ["/app/env-1/schedule/new", ["/app", ":itemId", "schedule/new"]],
+      ["/app/env-1/schedule/s-1/edit", ["/app", ":itemId", "schedule/:scheduleId/edit"]],
+      ["/app/env-1/schedule/s-1", ["/app", ":itemId", "schedule/:scheduleId"]],
+      ["/app/env-1/functions", ["/app", ":itemId", "functions"]],
+      ["/app/env-1/functions/f-1", ["/app", ":itemId", "functions/:functionId"]],
+      ["/app/env-1/proxy", ["/app", ":itemId", "proxy"]],
+      ["/app/env-1/proxy/new", ["/app", ":itemId", "proxy/new"]],
+      ["/app/env-1/proxy/p-1/edit", ["/app", ":itemId", "proxy/:proxyId/edit"]],
+      ["/app/env-1/proxy/p-1", ["/app", ":itemId", "proxy/:proxyId"]],
+      ["/app/env-1/open-in-os/actions", ["/app", ":itemId", "open-in-os/actions"]],
+    ];
+    for (const [url, expected] of cases) {
+      expect(await matchedPaths(url), url).toEqual(expected);
+    }
+  }, 60_000);
+});
+
+describe("environment route children (os, data, localization, monitor, logic)", () => {
   type RouteNode = { path?: string; index?: boolean; children?: RouteNode[] };
 
   const environmentChildren = async () => {
@@ -114,17 +145,23 @@ describe("environment route children (os, data, localization, monitor)", () => {
   }, 60_000);
 
   it("carries every module's routes, monitor under its own segment", async () => {
-    const [{ routes: dataRoutes }, { routes: localizationRoutes }, { routes: monitorRoutes }] =
-      await Promise.all([
-        import("@/modules/data/routes"),
-        import("@/modules/localization/routes"),
-        import("@/modules/monitor/routes"),
-      ]);
+    const [
+      { routes: dataRoutes },
+      { routes: localizationRoutes },
+      { routes: monitorRoutes },
+      { routes: logicRoutes },
+    ] = await Promise.all([
+      import("@/modules/data/routes"),
+      import("@/modules/localization/routes"),
+      import("@/modules/monitor/routes"),
+      import("@/modules/logic/routes"),
+    ]);
     const children = await environmentChildren();
     const paths = children.map((child) => child.path);
 
     expect(paths).toEqual(expect.arrayContaining(dataRoutes.map((r) => r.path)));
     expect(paths).toEqual(expect.arrayContaining(localizationRoutes.map((r) => r.path)));
+    expect(paths).toEqual(expect.arrayContaining(logicRoutes.map((r) => r.path)));
     // The router copies the route objects (it adds ids), so compare the shape, not the identity.
     const pathsOf = (routes: RouteNode[] = []): string[] =>
       routes.flatMap((r) => [r.index ? "(index)" : (r.path ?? "(layout)"), ...pathsOf(r.children)]);
