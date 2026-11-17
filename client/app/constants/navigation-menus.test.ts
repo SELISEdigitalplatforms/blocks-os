@@ -1,3 +1,4 @@
+import { localizationMenuGroup } from "@/modules/localization/nav";
 import { monitorMenuGroup } from "@/modules/monitor/nav";
 import { navigationMenus } from "./navigation-menus";
 
@@ -97,5 +98,13 @@ describe("navigationMenus Data section", () => {
       ["Data Gateway", "/app/data-gateway"],
       ["Storage", "/app/storage"],
     ]);
+  });
+});
+
+describe("navigationMenus Localization section", () => {
+  it("shows the localization module's own group behind its separator", () => {
+    const index = navigationMenus.indexOf(localizationMenuGroup);
+    expect(index).toBeGreaterThan(0);
+    expect(navigationMenus[index - 1]).toEqual({ type: "separator", id: "separator-localization" });
   });
 });
