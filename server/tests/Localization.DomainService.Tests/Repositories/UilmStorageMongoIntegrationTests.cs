@@ -21,7 +21,7 @@ namespace Localization.DomainService.Tests.Repositories
     /// <summary>
     /// UILM Storage data behaviour that a mocked collection cannot show (conditional upserts, leases, the atomic counter,
     /// indexes) and one publish → read → maintenance flow. Runs against local MongoDB, like the other integration tests
-    /// (port from BLOCKS_ROUTING_TEST_MONGO_PORT).
+    /// (EphemeralMongo through Blocks.TestSupport, or BLOCKS_TEST_MONGO_URI).
     /// </summary>
     public sealed class UilmStorageMongoIntegrationTests : IDisposable
     {
@@ -35,8 +35,7 @@ namespace Localization.DomainService.Tests.Repositories
         public UilmStorageMongoIntegrationTests()
         {
             TestBlocksContext.Set("uilm-tenant");
-            var port = Environment.GetEnvironmentVariable("BLOCKS_ROUTING_TEST_MONGO_PORT") ?? "27017";
-            _client = new MongoClient($"mongodb://localhost:{port}/?appName=uilm348-tests");
+            _client = new MongoClient(Blocks.TestSupport.MongoIntegrationFixture.ConnectionString);
             _database = _client.GetDatabase(_databaseName);
             _database.RunCommand<BsonDocument>(new BsonDocument("ping", 1));
             _provider.Setup(x => x.GetDatabase(It.IsAny<string>())).Returns(_database);

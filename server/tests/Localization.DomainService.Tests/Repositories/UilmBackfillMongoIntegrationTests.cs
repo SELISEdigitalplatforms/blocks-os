@@ -20,7 +20,7 @@ namespace Localization.DomainService.Tests.Repositories
 {
     /// <summary>
     /// #349 backfill, content removal and restore on real collections: the selection and count queries, the conditional
-    /// writes, and maintenance runs with publish and read. Runs against local MongoDB (port from BLOCKS_ROUTING_TEST_MONGO_PORT).
+    /// writes, and maintenance runs with publish and read. Runs against local MongoDB (EphemeralMongo through Blocks.TestSupport, or BLOCKS_TEST_MONGO_URI).
     /// </summary>
     public sealed class UilmBackfillMongoIntegrationTests : IDisposable
     {
@@ -40,8 +40,7 @@ namespace Localization.DomainService.Tests.Repositories
         public UilmBackfillMongoIntegrationTests()
         {
             TestBlocksContext.Set(Tenant);
-            var port = Environment.GetEnvironmentVariable("BLOCKS_ROUTING_TEST_MONGO_PORT") ?? "27017";
-            _client = new MongoClient($"mongodb://localhost:{port}/?appName=uilm349-tests");
+            _client = new MongoClient(Blocks.TestSupport.MongoIntegrationFixture.ConnectionString);
             _database = _client.GetDatabase(_databaseName);
             _database.RunCommand<BsonDocument>(new BsonDocument("ping", 1));
             _provider.Setup(x => x.GetDatabase(It.IsAny<string>())).Returns(_database);

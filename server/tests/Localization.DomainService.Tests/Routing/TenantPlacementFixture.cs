@@ -19,16 +19,20 @@ internal sealed class TenantPlacementFixture : IDisposable
     public IMongoDatabase Dev => Provider.GetDatabase("dev");
     public IMongoDatabase Other => Provider.GetDatabase("other");
 
+    /// <summary>The shared EphemeralMongo server (or BLOCKS_TEST_MONGO_URI), tagged with an application name.</summary>
+    private static string ConnectionString(string appName)
+    {
+        var url = new MongoUrlBuilder(Blocks.TestSupport.MongoIntegrationFixture.ConnectionString) { ApplicationName = appName };
+        return url.ToString();
+    }
+
     public TenantPlacementFixture()
     {
-        var portValue = Environment.GetEnvironmentVariable("BLOCKS_ROUTING_TEST_MONGO_PORT") ?? "27017";
-        if (!int.TryParse(portValue, out var port) || port < 1 || port > 65535)
-            throw new InvalidOperationException("BLOCKS_ROUTING_TEST_MONGO_PORT must be a valid local port.");
         Secret = new BlocksSecret
         {
-            DatabaseConnectionString = $"mongodb://localhost:{port}/?appName=routing-main",
-            DevDatabaseConnectionString = $"mongodb://localhost:{port}/?appName=routing-dev",
-            OtherDatabaseConnectionString = $"mongodb://localhost:{port}/?appName=routing-other",
+            DatabaseConnectionString = ConnectionString("routing-main"),
+            DevDatabaseConnectionString = ConnectionString("routing-dev"),
+            OtherDatabaseConnectionString = ConnectionString("routing-other"),
             RootDatabaseName = _prefix + "_main"
         };
         Tenants.Setup(t => t.GetTenantDatabaseConnectionString("root")).Returns((Secret.RootDatabaseName, Secret.DatabaseConnectionString));

@@ -13,7 +13,7 @@ namespace Localization.DomainService.Tests.Repositories
 {
     /// <summary>
     /// SPEC15 repository behaviour that a mocked collection cannot show (filters, $set, bulk errors, index
-    /// creation). Runs against local MongoDB, like the keyset tests (port from BLOCKS_ROUTING_TEST_MONGO_PORT).
+    /// creation). Runs against local MongoDB, like the keyset tests (EphemeralMongo through Blocks.TestSupport, or BLOCKS_TEST_MONGO_URI).
     /// </summary>
     public sealed class Spec15MongoIntegrationTests : IDisposable
     {
@@ -27,8 +27,7 @@ namespace Localization.DomainService.Tests.Repositories
         public Spec15MongoIntegrationTests()
         {
             TestBlocksContext.Set("spec15-tenant");
-            var port = Environment.GetEnvironmentVariable("BLOCKS_ROUTING_TEST_MONGO_PORT") ?? "27017";
-            _client = new MongoClient($"mongodb://localhost:{port}/?appName=spec15-tests");
+            _client = new MongoClient(Blocks.TestSupport.MongoIntegrationFixture.ConnectionString);
             _database = _client.GetDatabase(_databaseName);
             _database.RunCommand<BsonDocument>(new BsonDocument("ping", 1));
             _keys = _database.GetCollection<BlocksLanguageKey>("BlocksLanguageKeys");

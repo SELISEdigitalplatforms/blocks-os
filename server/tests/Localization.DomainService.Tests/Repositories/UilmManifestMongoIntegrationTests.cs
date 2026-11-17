@@ -20,7 +20,7 @@ using Localization.DomainService.Tests.Shared;
 namespace Localization.DomainService.Tests.Repositories
 {
     /// <summary>
-    /// GetUilmManifest's query and reader on local MongoDB (port from BLOCKS_ROUTING_TEST_MONGO_PORT): the selection
+    /// GetUilmManifest's query and reader on local MongoDB (EphemeralMongo through Blocks.TestSupport, or BLOCKS_TEST_MONGO_URI): the selection
     /// matches GetUilmFile, the ledger guard, filters, tenants, and a publish switching pointers.
     /// </summary>
     public sealed class UilmManifestMongoIntegrationTests : IDisposable
@@ -37,8 +37,7 @@ namespace Localization.DomainService.Tests.Repositories
         public UilmManifestMongoIntegrationTests()
         {
             TestBlocksContext.Set(TenantA);
-            var port = Environment.GetEnvironmentVariable("BLOCKS_ROUTING_TEST_MONGO_PORT") ?? "27017";
-            _client = new MongoClient($"mongodb://localhost:{port}/?appName=uilm350-tests");
+            _client = new MongoClient(Blocks.TestSupport.MongoIntegrationFixture.ConnectionString);
             _client.GetDatabase(_databaseA).RunCommand<BsonDocument>(new BsonDocument("ping", 1));
             _provider.Setup(x => x.GetDatabase(TenantA)).Returns(_client.GetDatabase(_databaseA));
             _provider.Setup(x => x.GetDatabase(TenantB)).Returns(_client.GetDatabase(_databaseB));

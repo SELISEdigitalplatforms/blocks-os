@@ -22,6 +22,7 @@
     <None Include="testdata/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Blocks.TestSupport\Blocks.TestSupport.csproj" />
     <ProjectReference Include="..\..\src\DomainServices\Localization.DomainService\Localization.DomainService.csproj" />
     <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
     <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />

@@ -28,8 +28,7 @@ namespace Localization.DomainService.Tests.Repositories
 
         public KeyRepositoryKeysetIntegrationTests()
         {
-            var port = Environment.GetEnvironmentVariable("BLOCKS_ROUTING_TEST_MONGO_PORT") ?? "27017";
-            _client = new MongoClient($"mongodb://localhost:{port}/?appName=keyset-tests");
+            _client = new MongoClient(Blocks.TestSupport.MongoIntegrationFixture.ConnectionString);
             var database = _client.GetDatabase(_databaseName);
             database.RunCommand<BsonDocument>(new BsonDocument("ping", 1));
             _keys = database.GetCollection<Key>("BlocksLanguageKeys");
