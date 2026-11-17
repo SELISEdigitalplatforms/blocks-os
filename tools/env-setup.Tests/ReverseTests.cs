@@ -74,6 +74,44 @@ public class ReverseTests(MongoshFixture mongo)
     }
 
     [Fact]
+    public void Localization_permissions_change_records_carry_the_Resource_of_the_inserted_row()
+    {
+        var root = MongoshFixture.NewDatabaseName();
+        Seed.Tenant(mongo.Client, root, "a", MongoshFixture.NewDatabaseName());
+
+        var applied = mongo.Run("env-setup/localization-permissions.js", root);
+
+        applied.ExitCode.Should().Be(0, applied.Output);
+        var lines = ChangeLines(applied);
+        foreach (var row in Seed.LocalizationPermissionRows())
+        {
+            lines.Should().Contain("\"Resource\":\"" + row["Resource"].AsString + "\"");
+        }
+    }
+
+    [Fact]
+    public void Reverse_does_not_delete_a_row_with_the_recorded_id_but_another_Resource()
+    {
+        var root = MongoshFixture.NewDatabaseName();
+        var tenantDb = MongoshFixture.NewDatabaseName();
+        var row = Seed.LocalizationPermissionRows()[0];
+        var changed = row.DeepClone().AsBsonDocument;
+        changed["Resource"] = "somebody-else::resource";
+        Seed.Collection(mongo.Client, tenantDb, "Permissions").InsertOne(changed);
+        var before = Seed.Dump(mongo.Client, tenantDb);
+        var record = new BsonDocument
+        {
+            ["applied"] = true, ["action"] = "permission-row-inserted", ["tenantId"] = "a", ["db"] = tenantDb,
+            ["collection"] = "Permissions", ["_id"] = row["_id"], ["Resource"] = row["Resource"],
+        };
+
+        var result = Reverse(root, "CHANGE " + record.ToJson());
+
+        result.ExitCode.Should().Be(0, result.Output);
+        Seed.Dump(mongo.Client, tenantDb).Should().Be(before);
+    }
+
+    [Fact]
     public void Without_APPLY_it_only_says_what_it_would_undo()
     {
         var root = MongoshFixture.NewDatabaseName();

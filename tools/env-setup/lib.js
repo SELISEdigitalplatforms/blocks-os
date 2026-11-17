@@ -68,7 +68,7 @@ function guardWrites(session) {
     throw new Error("APPLY=true needs EXPECTED_DB=" + name + ' (the root database you mean to change)');
   }
   const set = session.expectedHost !== undefined && session.expectedHost !== '';
-  if (set && !hostsOf(session.rootUri).includes(normaliseHost(session.expectedHost))) {
+  if (set && !hostMatches(hostsOf(session.rootUri), session.expectedHost)) {
     throw new Error("EXPECTED_HOST '" + session.expectedHost + "' is none of the hosts of ROOT_MONGO_URI; refusing to run (wrong cluster?)");
   }
   if (session.apply && !set) {
@@ -79,6 +79,15 @@ function guardWrites(session) {
 function normaliseHost(host) {
   const h = host.trim().toLowerCase();
   return h.includes(':') ? h : h + ':27017';
+}
+
+/**
+ * Exact match of EXPECTED_HOST against the hosts of a URI (hostsOf): lower case, and the port for non-SRV hosts only.
+ * An SRV host has no port, so it is compared as is; a non-SRV host without a port means the default 27017.
+ */
+function hostMatches(hosts, expectedHost) {
+  const h = expectedHost.trim().toLowerCase();
+  return hosts.includes(h) || hosts.includes(normaliseHost(h));
 }
 
 /** One change as a line a reverse script can read: CHANGE {"applied":true,"action":...,...}. */

@@ -60,7 +60,7 @@ try {
         out({ action: 'allowlist-twin-removed', docId: record.docId, twin: record.twin });
       } else if (record.action === 'permission-row-inserted') {
         if (session.apply) {
-          db.getSiblingDB(record.db).getCollection('Permissions').deleteOne({ _id: record._id });
+          db.getSiblingDB(record.db).getCollection('Permissions').deleteOne({ _id: record._id, Resource: record.Resource });
         }
         out({ action: 'permission-row-deleted', db: record.db, _id: record._id });
       } else if (record.action === 'health-row-inserted') {

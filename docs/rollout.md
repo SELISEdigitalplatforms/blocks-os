@@ -151,18 +151,19 @@ no path is ever left without an owner. Do these in order.
 1. **Start the old services, with the aliases still in place.**
    - Stop the new workers except the new Monitor.Worker (step 2 stops it); stop the new scheduler first.
    - Start the old workers except the old monitor ones (step 2), the old scheduler last (after checking nothing else consumes its queue).
-   - **Start MailBoxSyncService (old).** The SES alias on the mailbox host stays until step 5.
+   - **Start MailBoxSyncService (old).** The SES alias on the mailbox host stays until step 4.
    - Start the old os Api pod; restart the old data, logic and localization Api pods.
-2. **Monitor, in this order:** stop the new Monitor.Worker, **then** scale the old monitor Api back up (one heartbeat
-   checker only, see step 3c). Do not remove the monitor console redirect yet.
+2. **Monitor, in this order:** stop the new Monitor.Worker, **then** scale the old monitor Api back up and restart the old
+   monitor worker(s), if any exist (one heartbeat checker only, see step 3c). Do not remove the monitor console redirect yet.
 3. **Verify the old services answer** before any switch: call one real route on each old service **by its own pod or
    service address** (not through the ingress that still points at the new one): the old os Api, and the old data, logic,
    localization and monitor Apis (for example `/ping`, plus `GET /api/Version` on os), and confirm MailBoxSyncService is
    running. Stop here if any does not answer.
-4. **Switch back. (devops)** Point the os host ingress back to the old os service and remove the 3a prefix rules. **Verify
-   again** that the os host answers from the old os (`GET /api/Version`). Then point the gateway back to the five old
-   services and **verify** one gateway route per area. Then remove the alias tables from the old hosts and remove the
-   monitor console redirect. **Remove the SES alias last** (after MailBoxSyncService is running, step 1), and send a test
+4. **Switch back. (devops)** Point the public gateway back to the five old hosts first and **verify** one gateway route per
+   area. Only after that, point the os host ingress back to the old os service and remove the step-3a per-area prefix
+   rules (otherwise the gateway still sends `<area>/v4/*` to the os host, which no longer serves `/api/<area>/*`), and
+   **verify** that the os host answers from the old os (`GET /api/Version`). Then remove the alias tables from the old
+   hosts and remove the monitor console redirect. **Remove the SES alias last** (after MailBoxSyncService is running, step 1), and send a test
    SES event to confirm it still arrives.
 5. **Secrets:** any secret changed only in `blocks-secret-os-net-react` since switch-over (the list kept above) is copied
    back into the old document(s) by hand; the old documents were never written to by the new service.
