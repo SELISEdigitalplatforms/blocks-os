@@ -2,5 +2,6 @@
   { "type": "api", "dockerfile": "deploy/Dockerfile.api" },
   { "type": "os-worker", "dockerfile": "deploy/Dockerfile.os-worker" },
   { "type": "lmt-managedservice-worker", "dockerfile": "deploy/Dockerfile.lmt-managedservice-worker" },
-  { "type": "lmt-archiverestore-worker", "dockerfile": "deploy/Dockerfile.lmt-archiverestore-worker" }
+  { "type": "lmt-archiverestore-worker", "dockerfile": "deploy/Dockerfile.lmt-archiverestore-worker" },
+  { "type": "localization-worker", "dockerfile": "deploy/Dockerfile.localization-worker" }
 ]
