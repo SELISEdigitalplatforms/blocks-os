@@ -1,0 +1,527 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Api</name>
+    </assembly>
+    <members>
+        <member name="T:Api.Composition.Os.DataValidationExceptionFilter">
+            <summary>
+            A save refused by a system schema's validation rules (Blocks.DataAccess PrepareWriteAsync / CheckUpdateAsync)
+            is the caller's mistake, not a server error: 400 with one message per property, the field's path as key.
+            </summary>
+        </member>
+        <member name="T:Api.Composition.Os.HostAccessCookieBearerMiddleware">
+            <summary>
+            IAM's OIDC callback sets an httpOnly access-token cookie named after the
+            redirect host (e.g. <c>dev-os-612.blocksdevelopers.com</c> on PR previews,
+            <c>dev-os.blocksdevelopers.com</c> on the shared dev host). Blocks.Genesis
+            reads the <c>Authorization</c> header first and otherwise the cookie named
+            after the <c>Origin</c> (or <c>Referer</c>) host. A same-origin GET from the
+            SPA carries no <c>Origin</c>, and under the console's
+            <c>Referrer-Policy: no-referrer</c> no <c>Referer</c> either, so Genesis would
+            find no cookie and answer 401. Promote the host-named cookie into
+            <c>Authorization: Bearer …</c> for those requests.
+            <para>
+            Only same-origin requests are promoted. A request from another Blocks app
+            (for example Studio calling <c>/api/Release/GetReposList</c>) always carries
+            its own <c>Origin</c>; promoting this host's cookie there would answer with
+            whichever project the console tab is impersonating instead of the caller's.
+            Those requests are left to Genesis, which picks the caller's cookie.
+            </para>
+            </summary>
+        </member>
+        <member name="M:Api.Composition.Os.HostAccessCookieBearerMiddleware.#ctor(Microsoft.AspNetCore.Http.RequestDelegate)">
+            <summary>
+            IAM's OIDC callback sets an httpOnly access-token cookie named after the
+            redirect host (e.g. <c>dev-os-612.blocksdevelopers.com</c> on PR previews,
+            <c>dev-os.blocksdevelopers.com</c> on the shared dev host). Blocks.Genesis
+            reads the <c>Authorization</c> header first and otherwise the cookie named
+            after the <c>Origin</c> (or <c>Referer</c>) host. A same-origin GET from the
+            SPA carries no <c>Origin</c>, and under the console's
+            <c>Referrer-Policy: no-referrer</c> no <c>Referer</c> either, so Genesis would
+            find no cookie and answer 401. Promote the host-named cookie into
+            <c>Authorization: Bearer …</c> for those requests.
+            <para>
+            Only same-origin requests are promoted. A request from another Blocks app
+            (for example Studio calling <c>/api/Release/GetReposList</c>) always carries
+            its own <c>Origin</c>; promoting this host's cookie there would answer with
+            whichever project the console tab is impersonating instead of the caller's.
+            Those requests are left to Genesis, which picks the caller's cookie.
+            </para>
+            </summary>
+        </member>
+        <member name="M:Api.Composition.Os.HostAccessCookieBearerMiddleware.InvokeAsync(Microsoft.AspNetCore.Http.HttpContext)">
+            <summary>Invokes the middleware.</summary>
+        </member>
+        <member name="M:Api.Composition.Os.HostAccessCookieBearerMiddleware.PromoteHostAccessCookie(Microsoft.AspNetCore.Http.HttpContext)">
+            <summary>
+            Promote the host-named IAM access cookie to Authorization when the header is
+            missing and the request is same-origin (no <c>Origin</c>, or one naming this host).
+            </summary>
+        </member>
+        <member name="M:Api.Composition.Os.HostAccessCookieBearerMiddleware.IsCrossOrigin(Microsoft.AspNetCore.Http.HttpRequest,System.String)">
+            <summary>
+            True when the request names an <c>Origin</c> other than this host. An opaque or
+            unparseable <c>Origin</c> (such as <c>null</c>) counts as cross-origin. Ports are
+            ignored, as they are in Genesis's cookie naming.
+            </summary>
+        </member>
+        <member name="T:Api.Composition.Os.OrganizationAccessDeniedExceptionFilter">
+            <summary>
+            A caller confined to its token's organization reached for another organization's records: 403 with the envelope
+            the rest of the API uses, so a client reads the reason from <c>errors</c> as it does for a 400.
+            </summary>
+        </member>
+        <member name="F:Api.Composition.Os.OrganizationAccessDeniedExceptionFilter.ErrorKey">
+            <summary>The <c>errors</c> key of the refusal, named like the project access filter's <c>own_project</c>.</summary>
+        </member>
+        <member name="T:Api.Controllers.Os.ActionsController">
+            <summary>The project's actions (Config → Actions). Routing only; rules are in <see cref="T:Configuration.DomainService.Actions.IActionsService"/>.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.ActionsController.Update(Configuration.DomainService.Actions.UpdateActionRequest,System.Threading.CancellationToken)">
+            <summary>One flag of one action. 400 <c>ACTION_NOT_FOUND</c>, <c>ACTIONS_NOT_SEEDED</c> or <c>INVALID_TARGET</c>.</summary>
+        </member>
+        <member name="T:Api.Controllers.Os.CaptchaConfigController">
+            <summary>
+            Captcha configuration endpoints.
+            </summary>
+            <remarks>
+            Routing and request/response mapping only, mirroring <see cref="T:Api.Controllers.Os.SecretsController"/>. Every
+            domain rule lives in <see cref="T:Configuration.DomainService.Captcha.Services.ICaptchaConfigService"/>, which delegates any secret-value
+            handling to the existing, unmodified <c>ISecretService</c> — nothing here calls the vault
+            directly.
+            <para>
+            No action here ever returns a secret value. Reads carry <see cref="P:Configuration.DomainService.Captcha.ResponseModel.CaptchaConfigResult.SecretId"/>
+            instead — a pointer a caller with the right permission can resolve via
+            <c>GET /secrets/value</c> on <see cref="T:Api.Controllers.Os.SecretsController"/>, an endpoint this controller
+            neither calls nor duplicates.
+            </para>
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.Os.CertificateController.UploadCertificate(Microsoft.AspNetCore.Http.IFormFile,System.Boolean,System.String)">
+             <summary>
+             Stores a public certificate for the calling tenant and returns the URL to read it back.
+             </summary>
+             <remarks>
+             The file arrives as multipart form data while the flag arrives on the query string, so
+             both are bound explicitly - a single complex parameter would be inferred as
+             <c>[FromBody]</c> and reject the upload. Callers also send a <c>TenantId</c> query
+             parameter; it is ignored, because the tenant comes from the request context.
+            
+             <para>
+             Gated by the same permission as UpdateTokenValidationParameters, which persists the URL
+             this returns. The certificate is what token validation actually trusts, so it must not
+             be writable by someone who cannot edit the configuration pointing at it.
+             </para>
+             </remarks>
+        </member>
+        <member name="M:Api.Controllers.Os.DataGatewayController.SaveConfig(Configuration.DomainService.DataGateway.RequestModel.SaveDataGatewayConfigurationRequest)">
+            <summary>A refused save (invalid input, unknown ItemId) answers 400 with the errors; ItemId not found answers 404.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.DomainController.ConfigureStream(Identifier.DomainService.Shared.ConfigureDomainRequest)">
+            <summary>
+            Configures a domain like <see cref="M:Api.Controllers.Os.DomainController.Configure(Identifier.DomainService.Shared.ConfigureDomainRequest)"/>, streaming each step as a server-sent
+            event: "step" events (<see cref="T:Identifier.DomainService.Shared.DomainSetupProgress"/>) while it runs, then one "result"
+            event (<see cref="T:Blocks.Genesis.BaseResponse"/>). The run does not depend on the connection: a browser
+            that goes away mid-run leaves it to finish, and the domain's status shows the outcome.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.DomainController.NotifyDomainStatusAsync(System.String,Blocks.Genesis.BaseResponse)">
+            <summary>
+            Tells the caller how the custom domain setup ended. Only the final result is sent, not each step,
+            and no error text: the domain's status shows the details.
+            </summary>
+        </member>
+        <member name="T:Api.Controllers.Os.IntegrationClientIp">
+            <summary>Gets the caller address after trusted forwarded-header processing has run.</summary>
+        </member>
+        <member name="T:Api.Controllers.Os.IntegrationController">
+            <summary>
+            Integration setup endpoints. Routing only; the rules live in <see cref="T:Configuration.DomainService.Integration.Services.IIntegrationService"/>.
+            </summary>
+            <remarks>
+            Protected by their own permissions, like Storage and Notification, so access to Integration can
+            be granted apart from Secrets. Both permissions are seeded from
+            <c>server/seed/integration-permissions.upsert.json</c> into the root tenant's <c>Permissions</c>.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.Os.IntegrationController.GetTemplates(System.String)">
+            <summary>
+            Lists the active integration templates, optionally narrowed to one family, sorted by <c>SortOrder</c>.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.IntegrationController.GetTemplate(System.String,System.Boolean)">
+            <summary>
+            Fetches one template by key, including inactive ones when asked, so legacy setups can
+            still resolve their base URL.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.IntegrationController.GetConnections">
+            <summary>
+            Lists the environment's integration connections. Replaces the old <c>GetSetup</c>.
+            </summary>
+            <remarks>
+            The response never contains a client secret: rows carry the client id and metadata only,
+            so a list read can never leak credential material. Records predating per-connection
+            setups are labelled "Legacy connection".
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.Os.IntegrationController.RunSetup(Configuration.DomainService.Integration.RequestModel.RunIntegrationSetupRequest)">
+            <summary>
+            Creates a connection in one server-side call. Replaces the old browser-run setup and <c>SaveSetup</c>.
+            </summary>
+            <remarks>
+            Resolves the template's permissions, reuses or creates its IAM role, and creates a client
+            credential named for this connection. This and <see cref="M:Api.Controllers.Os.IntegrationController.RegenerateSecret(Configuration.DomainService.Integration.RequestModel.IntegrationConnectionRequest)"/> are the only
+            endpoints that return a client secret, and they return it exactly once. An interrupted run
+            can be repeated without leaving duplicates behind.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.Os.IntegrationController.Disconnect(Configuration.DomainService.Integration.RequestModel.IntegrationConnectionRequest)">
+            <summary>
+            Disconnects a connection: deletes its IAM client credential and marks the record revoked.
+            </summary>
+            <remarks>
+            If IAM cannot delete the credential the record stays active and <c>iam_error</c> is
+            returned, so a live credential is never recorded as disconnected.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.Os.IntegrationController.RegenerateSecret(Configuration.DomainService.Integration.RequestModel.IntegrationConnectionRequest)">
+            <summary>
+            Rotates a connection's client secret. The client id is unchanged; the new secret is
+            returned once, here and nowhere else.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.IntegrationController.CheckReadiness(System.String)">
+            <summary>
+            Reports whether the environment's permission store has every permission the template
+            grants, so the connect flow can wait for freshly provisioned environments.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.IntegrationController.GetRequest(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Reads a connect request for the Approve screen. The first call by a logged-in user
+            claims the request; after that only the claimer can see, approve or cancel it.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.IntegrationController.Cancel(Configuration.DomainService.Integration.RequestModel.CancelIntegrationRequest,System.Threading.CancellationToken)">
+            <summary>
+            Cancels a claimed connect request and redirects the browser back to the CMS with
+            <c>error=access_denied</c> and the original state.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.IntegrationController.Approve(Configuration.DomainService.Integration.RequestModel.ApproveIntegrationRequest,System.Threading.CancellationToken)">
+            <summary>
+            Approves a claimed connect request: runs the server-side setup, stores a one-time code
+            hash and the credential secret encrypted, and returns the redirect to the CMS carrying
+            code, state and blocks_key. Double-approve returns the same redirect idempotently.
+            </summary>
+            <remarks>
+            Must run inside the chosen environment (impersonated) with <c>blocks-os::integration::save</c>.
+            The user must be the request's claimer.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.Os.IntegrationController.Exchange(Configuration.DomainService.Integration.RequestModel.ExchangeIntegrationRequest,System.Threading.CancellationToken)">
+            <summary>
+            Redeems a one-time code server to server: verifies PKCE S256 and the redirect URI,
+            returns the connection's keys, and removes the stored secret. A failed attempt burns
+            the code. Rate limited per IP; over the limit responds 429.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.IntegrationController.CreateRequest(Configuration.DomainService.Integration.RequestModel.CreateIntegrationRequest,System.Threading.CancellationToken)">
+            <summary>
+            Opens an anonymous "Connect with Blocks" request from a CMS and returns its id and expiry.
+            Rate limited per IP; over the limit responds 429 with the <c>rate_limited</c> error.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.LogAndTraceRestoreController.CancelRestoreProcess(Blocks.Lmt.Models.ColdRestore.CancelRestoreRequest)">
+            <summary>
+            Cancels an unfinished cold or archive restore and discards whatever it had restored so
+            far, freeing the user to request a different range straight away.
+            </summary>
+        </member>
+        <member name="T:Api.Controllers.Os.MailConfigurationUsageController">
+            <summary>
+            <c>GET Mail/GetConfigurationUsage</c>: how many templates name a mail configuration, so the
+            console can say what a delete affects.
+            </summary>
+            <remarks>
+            Served under the Mail route like the other mail configuration actions, but kept out of
+            <see cref="T:Api.Controllers.Os.MailController"/>, which already carries three responsibilities (configurations,
+            templates, mailbox) and is flagged for it.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.Os.MailConfigurationUsageController.GetConfigurationUsage(Configuration.DomainService.Mail.RequestModel.GetMailConfigurationUsageRequest)">
+            <summary>Unknown id: HTTP 400 with <c>errors.ConfigurationId</c>, like the other mail field errors.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.MailController.ToActionResult(Configuration.DomainService.Mail.Services.MailConfigurationMutationResult)">
+            <summary>
+            Turns a mail configuration outcome into a status code.
+            </summary>
+            <remarks>
+            Only an unreachable secret store becomes 503. Every other secret failure —
+            authorization, state, a missing secret — propagates to the global
+            <c>SecretExceptionFilter</c>, which already classifies it as 403/409/404; collapsing
+            them all into an availability error would tell an operator to retry something that
+            will never succeed.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.Os.MailController.AssignTemplates(Configuration.DomainService.Mail.Template.AssignTemplatesRequest)">
+            <summary>
+            Points many templates of a configuration's organization at that configuration in one update.
+            A field error is HTTP 400 with <c>{ isSuccess:false, errors }</c>, as the other template endpoints.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.MailController.DeleteTemplateAcrossOrganizations(Configuration.DomainService.Mail.Template.DeleteTemplateAcrossOrganizationsRequest)">
+            <summary>
+            Deletes a Default organization template now and queues the deletion of the organizations' own copies (same
+            Name + Language) in all or the selected organizations; the OS Worker deletes them and the requester gets a
+            bell notification. Returns the job id. "Only the Default organization's template" uses DeleteTemplate.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.MailController.CopyTemplateToOrganizations(Configuration.DomainService.Mail.Template.CopyTemplateToOrganizationsRequest)">
+            <summary>
+            Queues a copy of a Default organization template to all or selected organizations; the OS Worker makes the
+            copies and the requester gets a bell notification. Returns the job id.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.MailController.GetTemplateOrganizationCopies(Configuration.DomainService.Mail.Template.GetTemplateOrganizationCopiesRequest)">
+            <summary>Which of up to 25 organizations already have their own template with the same Name + Language.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.MailController.GetMailBoxMailSource(Configuration.DomainService.Mail.Mailbox.GetMailBoxMailRequest)">
+            <summary>The stored message as an <c>.eml</c> download.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.MailController.GetMailBoxMailAttachmentFile(Configuration.DomainService.Mail.Mailbox.GetMailBoxMailAttachmentFileRequest)">
+            <summary>One attachment of the stored message as a download, streamed from the message.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.MigrationController.#ctor(Identifier.DomainService.Migration.IMigrationService,Identifier.DomainService.Migration.Services.IMigrationRepository,Blocks.Genesis.IMessageClient)">
+            <summary>
+            Initializes a new instance of the MigrationController.
+            </summary>
+            <param name="migrationService">The migration service.</param>
+            <param name="migrationRepository">The migration repository.</param>
+        </member>
+        <member name="M:Api.Controllers.Os.MigrationController.Migrate(Identifier.DomainService.Migration.MigrationRequest)">
+            <summary>
+            
+            </summary>
+            <param name="command"></param>
+            <returns></returns>
+        </member>
+        <member name="M:Api.Controllers.Os.MigrationController.Verify(Identifier.DomainService.Migration.MigrationVerifyOtpRequest)">
+            <summary>
+            Verifies the OTP code for the migration process.
+            </summary>
+            <param name="command">The OTP verification request containing the verification ID and code.</param>
+            <returns>An <see cref="T:Identifier.DomainService.Migration.MigrationOtpVerificationResponse"/> indicating whether the OTP is valid.</returns>
+        </member>
+        <member name="M:Api.Controllers.Os.MigrationController.GetMigrationStatus(System.String)">
+            <summary>
+            Gets the migration status for projects with incomplete services.
+            </summary>
+            <param name="tenantGroupId">The tenant group ID to check for migrations.</param>
+            <returns>List of migration trackers with incomplete services.</returns>
+        </member>
+        <member name="M:Api.Controllers.Os.PeopleController.GetMyAccess(Identifier.DomainService.Access.GetMyAccessRequest)">
+            <summary>
+            What the caller may see and do in one project group.
+            </summary>
+            <remarks>
+            Deliberately <c>[Authorize]</c> only, with no resource name and no project policy: it
+            is scoped to the caller's own access, and a member who lacks some permission still has
+            to be able to ask what they may do or the frontend cannot render at all. Gating this
+            behind a grant would be circular.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.Os.PeopleController.SaveAccessPolicy(Identifier.DomainService.Access.SaveAccessPolicyRequest)">
+            <summary>Owner-only, always — a grant must never be able to widen itself.</summary>
+        </member>
+        <member name="T:Api.Controllers.Os.PlatformDataAccessController">
+            <summary>The Data Access page for platform (system) schemas. The work is in <see cref="T:Configuration.DomainService.DataGateway.Services.IPlatformDataAccessService"/>.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.PlatformDataAccessController.#ctor(Configuration.DomainService.DataGateway.Services.IPlatformDataAccessService)">
+            <summary>The Data Access page for platform (system) schemas. The work is in <see cref="T:Configuration.DomainService.DataGateway.Services.IPlatformDataAccessService"/>.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.PlatformDataAccessController.Validation(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>The field's validation rules; null when it has none.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.PlatformDataAccessController.SaveValidation(Configuration.DomainService.DataGateway.RequestModel.SavePlatformValidationRequest,System.Threading.CancellationToken)">
+            <summary>
+            Replaces the field's validation rules; an empty list removes them. Only properties the Genesis allow-list
+            opens; Reference rules point at system Entity schemas; every rule is saved as version 1.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.PlatformDataAccessController.BulkValidation(Configuration.DomainService.DataGateway.RequestModel.BulkPlatformValidationRequest,System.Threading.CancellationToken)">
+            <summary>
+            The same validation rules on several default properties (the base entity's own: Language, Tags, Read.Roles, …)
+            of several system schemas. <c>Replace</c> gives each property exactly these rules (an empty list removes
+            them); otherwise they are added after the ones it has. Every pair is checked first, as a single save would
+            be; if any is refused nothing is written, and each refusal is named by Schema.Property.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.PlatformDataAccessController.FieldDefault(Configuration.DomainService.DataGateway.RequestModel.SetPlatformFieldDefaultRequest,System.Threading.CancellationToken)">
+            <summary>Sets or (null) clears the field's default value. Only properties the Genesis allow-list opens.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.PlatformDataAccessController.BulkFieldDefault(Configuration.DomainService.DataGateway.RequestModel.BulkPlatformFieldDefaultRequest,System.Threading.CancellationToken)">
+            <summary>
+            Sets or (null) clears the same default value on several default properties of several system schemas.
+            Every pair is checked first; if any is refused nothing is written, and each refusal is named by Schema.Property.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.ProjectController.GetThirdPartyJwtProviders">
+            <summary>
+            External identity providers this tenant accepts tokens from. Never returns a signing
+            secret in any form -- only whether one is stored.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.ProjectController.SaveThirdPartyJwtProvider(Identifier.DomainService.Projects.SaveThirdPartyJwtProviderRequest)">
+            <summary>
+            Creates or updates one provider. An omitted signing secret leaves the stored one
+            untouched rather than clearing it.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.ProjectController.DeleteThirdPartyJwtProvider(Identifier.DomainService.Projects.DeleteThirdPartyJwtProviderRequest)">
+            <summary>
+            Removes a provider and, with it, the encrypted signing secret it carried.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.ProjectController.UpdateThirdPartyJwtEnabled(Identifier.DomainService.Projects.UpdateThirdPartyJwtEnabledRequest)">
+            <summary>
+            Turns third-party token trust on or off for the tenant. Off means such tokens are not
+            accepted at all.
+            </summary>
+        </member>
+        <member name="T:Api.Controllers.Os.PushSettingsController">
+            <summary>
+            Mobile push (Firebase) settings of the project. Routing only; every rule is in <see cref="T:Configuration.DomainService.Notification.Push.IPushSettingsService"/>.
+            No action ever returns a Firebase value.
+            </summary>
+        </member>
+        <member name="T:Api.Controllers.Os.ReleaseController">
+            <summary>
+            Release and repository operations, served out of blocks-os. This is the move of what blocks-logic
+            exposed as <c>logic/deployment/*</c>; the action names are kept identical so only the
+            <c>logic/deployment</c> prefix changes to <c>os/release</c> for callers.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.ReleaseController.#ctor(ReleaseDriver.IReleaseDriverService)">
+            <summary>
+            Release and repository operations, served out of blocks-os. This is the move of what blocks-logic
+            exposed as <c>logic/deployment/*</c>; the action names are kept identical so only the
+            <c>logic/deployment</c> prefix changes to <c>os/release</c> for callers.
+            </summary>
+        </member>
+        <member name="T:Api.Controllers.Os.SecretsController">
+            <summary>
+            Secret management endpoints.
+            </summary>
+            <remarks>
+            Routing, permissions and request/response mapping only. Every domain rule — tenant scope,
+            access lists, status, rotation, audit — lives in <see cref="T:Blocks.Secrets.ISecretService"/>, which
+            re-checks everything regardless of what the transport did.
+            <para>
+            No action returns a <see cref="T:Blocks.Secrets.Secret"/> entity. Metadata goes out as
+            <see cref="T:Blocks.Secrets.SecretResult"/>, which has no value and no vault coordinates.
+            </para>
+            </remarks>
+        </member>
+        <member name="F:Api.Controllers.Os.SecretsController.StatusDeletedReason">
+            <summary>
+            The reason code <c>ISecretService</c> attaches when a value read targets an archived secret.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.SecretsController.Dependents(System.String,Configuration.DomainService.Shared.Secrets.ISecretDependentLookup,System.Threading.CancellationToken)">
+            <summary>
+            The CAPTCHA and Office 365 mail configurations that point at a secret, so the Archive and
+            Purge dialogs can warn before breaking them.
+            </summary>
+            <remarks>
+            Shares the metadata read permission: the answer names configurations, not values.
+            Advisory only — nothing refuses an archive or purge because of it. An unknown id, or one
+            from another tenant, answers an empty list rather than 404 so existence is not revealed.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.Os.SecretsController.Tags(System.Threading.CancellationToken)">
+            <summary>
+            The tenant's tag catalogue, for a tag picker or a tag filter.
+            </summary>
+            <remarks>
+            Shares the list permission rather than having its own: the catalogue is a list of
+            labels, and anyone who may see the secret list may see the labels on it.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.Os.SecretsController.Value(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Reads a secret's plaintext value. Always audited.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.SecretsController.Unlock(Blocks.Secrets.SecretIdRequest,System.Threading.CancellationToken)">
+            <summary>Unlocks a secret. Shares the lock permission — they are one capability.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.SecretsController.Purge(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Permanently deletes an already-deleted secret: metadata and vault value. Shares the delete
+            permission — it is the second half of the same capability, and only reaches secrets the
+            soft delete has already taken out of service.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.Os.SecretsController.ReadArchivedAsBadRequest``1(System.Func{System.Threading.Tasks.Task{``0}})">
+            <summary>
+            Re-raises a value read on an archived secret as a validation error, which the existing
+            <see cref="T:Blocks.Secrets.SecretExceptionFilter"/> turns into 400 with reason <c>STATUS_DELETED</c>.
+            </summary>
+            <remarks>
+            Done here rather than in the filter because the filter ships in the
+            <c>SeliseBlocks.Secrets.OS</c> package, and changing it would change status codes for every
+            service that consumes it. Every other state failure — locked included — keeps its 409, and
+            the read has already been audited by the service, so the audit trail is unchanged.
+            </remarks>
+        </member>
+        <member name="T:Api.Controllers.Os.ServiceOutcomeResults">
+            <summary>Maps a <see cref="T:Configuration.DomainService.Shared.Services.ServiceOutcome`1"/> to HTTP: 200 with the value, or 400/404/409 with <c>Errors.code</c>.</summary>
+        </member>
+        <member name="T:Api.Controllers.Os.UserPreferenceController">
+            <summary>
+            The signed-in user's own settings, by key (<see cref="T:Identifier.DomainService.Preference.UserPreferenceKeys"/>), such as the
+            console sidebar's favourites and app order, so they follow the user across browsers.
+            </summary>
+            <remarks>
+            Deliberately <c>[Authorize]</c> only, with no resource name and no project policy, like
+            <see cref="M:Api.Controllers.Os.PeopleController.GetMyAccess(Identifier.DomainService.Access.GetMyAccessRequest)"/>: every action reads or writes the caller's own
+            rows and no one else's, so there is nothing a grant could add. Routing and response mapping
+            only; the rules live in <see cref="T:Identifier.DomainService.Preference.Services.IUserPreferenceService"/>.
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.Os.UserPreferenceController.Get(Identifier.DomainService.Preference.GetUserPreferenceRequest,System.Threading.CancellationToken)">
+            <summary>The caller's value for a key; <c>value</c> is null when never saved.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.UserPreferenceController.Save(Identifier.DomainService.Preference.SaveUserPreferenceRequest,System.Threading.CancellationToken)">
+            <summary>Sets the caller's value for a key, replacing any earlier one.</summary>
+        </member>
+        <member name="T:Api.Controllers.Os.VersionController">
+            <summary>
+            Reports the running API assembly version. Public by design (no auth) so health/deploy
+            tooling can read it without a token. Route is <c>GET /api/version</c> via the global
+            <see cref="!:GlobalApiRoutePrefixConvention"/> "api" prefix.
+            </summary>
+        </member>
+        <member name="T:Api.Controllers.Os.WebhookHistoryController">
+            <summary><c>Webhooks/Deliveries</c> and <c>Webhooks/Resend</c>. Rules are in <see cref="T:Configuration.DomainService.Webhooks.IWebhookHistoryService"/>.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.WebhookHistoryController.Deliveries(Configuration.DomainService.Webhooks.WebhookDeliveriesQuery,System.Threading.CancellationToken)">
+            <summary>History of one webhook, newest first.</summary>
+        </member>
+        <member name="M:Api.Controllers.Os.WebhookHistoryController.Resend(Configuration.DomainService.Webhooks.ResendWebhookDeliveryRequest,System.Threading.CancellationToken)">
+            <summary>Resends a Delivered or Failed row; 409 while a send of that row is in flight.</summary>
+        </member>
+        <member name="T:Api.Controllers.Os.WebhooksController">
+            <summary>
+            The project's webhooks (Config → Webhooks). Routing only; rules are in <see cref="T:Configuration.DomainService.Webhooks.IWebhookService"/>.
+            No action ever returns a secret value.
+            </summary>
+        </member>
+        <member name="T:Api.Controllers.Os.WebhookTestController">
+            <summary><c>Webhooks/Test</c>: one signed sample event now; returns the HTTP status and duration. Not stored.</summary>
+        </member>
+    </members>
+</doc>
