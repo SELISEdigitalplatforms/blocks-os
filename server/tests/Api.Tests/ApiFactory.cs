@@ -82,7 +82,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public string RootDatabaseName { get; } = "api_it_" + Guid.NewGuid().ToString("N")[..12];
 
-    public string TenantId { get; } = Guid.NewGuid().ToString("N").ToUpperInvariant();
+    // Starts with a letter: the data gateway names a tenant's GraphQL schema after the id, and a GraphQL name cannot start with a digit.
+    public string TenantId { get; } = "A" + Guid.NewGuid().ToString("N")[1..].ToUpperInvariant();
 
     public IMongoClient Mongo { get; } = new MongoClient(MongoIntegrationFixture.ConnectionString);
 
@@ -112,6 +113,20 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             }
         },
         { "IamDomain", "https://iam.test" },
+        // data: test values only (never real secrets); the GraphQL deprecation announced on /api/data/gateway.
+        { "ChatGptEncryptedSecret", "test-encrypted-secret" },
+        { "ChatGptEncryptionKey", "test-encryption-key" },
+        {
+            "DataGateway", new BsonDocument
+            {
+                { "GraphQL", new BsonDocument
+                    {
+                        { "DeprecatedSince", "2026-01-01T00:00:00Z" },
+                        { "SunsetDate", "2027-01-01T00:00:00Z" },
+                        { "MigrationGuideUrl", "https://docs.example.test/gateway-rest" },
+                    } },
+            }
+        },
         { "NotificationServiceUrl", "https://logic.test/api/Notifier/SendSecretNotification" },
     };
 
@@ -205,7 +220,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>An RS256 token signed with the tenant's certificate, as IAM would issue it.</summary>
-    public string IssueJwt(string userId = "jwt-user-1")
+    public string IssueJwt(string userId = "jwt-user-1", IEnumerable<string>? permissions = null)
     {
         var credentials = new X509SigningCredentials(_signingCertificate!, SecurityAlgorithms.RsaSha256);
         var descriptor = new SecurityTokenDescriptor
@@ -219,6 +234,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 new Claim(BlocksContext.SUBJECT_CLAIM, userId),
                 new Claim(BlocksContext.USER_ID_CLAIM, userId),
                 new Claim(BlocksContext.TENANT_ID_CLAIM, TenantId),
+                .. (permissions ?? []).Select(p => new Claim(BlocksContext.PERMISSION_CLAIM, p)),
             ]),
         };
 

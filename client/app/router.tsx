@@ -86,6 +86,9 @@ import { EmailTemplateEditPage } from "@/pages/email-management/email-template-e
 import { EmailUsageDetailsPage } from "@/pages/email-management/email-usage-details";
 import { EmailManagementLayout } from "@/layouts/email-management/email-management-layout";
 import { DataAccessPage } from "@blocks-idp/data-access/data-access-page";
+import { routes as localizationRoutes } from "@/modules/localization/routes";
+import { routes as monitorRoutes } from "@/modules/monitor/routes";
+import { routes as dataRoutes } from "@/modules/data/routes";
 
 const redirectPaths: Record<string, string> = {
   "/app/iam/user-detail/*": "/app/iam/users",
@@ -251,6 +254,11 @@ export const router = createBrowserRouter([
                       </>
                     ),
                   },
+                  // Area modules (modules/<area>/routes.tsx), same paths as the old consoles.
+                  // ── data area module (modules/data): /app/:itemId/data-gateway/*, /app/:itemId/storage/* (the old console URLs) ──
+                  ...dataRoutes,
+                  // ── localization area module (modules/localization) ──
+                  ...localizationRoutes,
                   {
                     path: "secret-management",
                     element: <SecretManagementLayout />,
@@ -515,6 +523,10 @@ export const router = createBrowserRouter([
                     path: "ai-credits",
                     element: <AiCreditsPage />,
                   },
+                  // ── Area modules (modules/<area>/routes.tsx), mounted at /app/:itemId/<area>/* ──
+                  // Kept under its own `monitor/` segment, not spread here: monitor's `dashboard` collides with
+                  // os's `/app/:itemId/dashboard` above. Its links use useMonitorPath.
+                  { path: "monitor", children: monitorRoutes },
                   {
                     path: "lmt",
                     element: <LmtLayout />,

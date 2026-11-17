@@ -29,6 +29,13 @@
     <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The monitor controller tests (moved from the old monitor XUnitTest) build real services on these fakes. -->
+    <Compile Include="..\Monitor.DomainService.Tests\Utilities\MongoMocks.cs" Link="Monitor\Utilities\MongoMocks.cs" />
+    <Compile Include="..\Monitor.DomainService.Tests\Utilities\PassThroughMonitorDataAccess.cs" Link="Monitor\Utilities\PassThroughMonitorDataAccess.cs" />
+    <Compile Include="..\Monitor.DomainService.Tests\Utilities\AlertMailTestDoubles.cs" Link="Monitor\Utilities\AlertMailTestDoubles.cs" />
+    <Compile Include="..\Monitor.DomainService.Tests\Utilities\FakeSmtpServer.cs" Link="Monitor\Utilities\FakeSmtpServer.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <None Include="Parity\**\*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="config-keys.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="TestData\*.json" CopyToOutputDirectory="PreserveNewest" />

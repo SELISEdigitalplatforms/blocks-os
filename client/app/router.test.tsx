@@ -50,3 +50,89 @@ describe("organization disabled gate placement", () => {
     }
   }, 60_000);
 });
+
+describe("monitor module mount", () => {
+  const matchedPaths = async (url: string) => {
+    const { router } = await import("@/router");
+    return (matchRoutes(router.routes, url) ?? [])
+      .map(({ route }) => route.path ?? (route.index ? "(index)" : ""))
+      .filter(Boolean);
+  };
+
+  it("mounts the monitor routes under the environment route at monitor/*", async () => {
+    expect(await matchedPaths("/app/env-1/monitor/monitor/m-1")).toEqual([
+      "/app",
+      ":itemId",
+      "monitor",
+      "monitor/:id",
+    ]);
+    expect((await matchedPaths("/app/env-1/monitor/monitor/incidents/m-1")).at(-1)).toBe(
+      "monitor/incidents/:id",
+    );
+    expect((await matchedPaths("/app/env-1/monitor/alert-recipients")).at(-1)).toBe(
+      "alert-recipients",
+    );
+    expect((await matchedPaths("/app/env-1/monitor/repos/r-1")).at(-1)).toBe("repos/:repoId");
+    expect((await matchedPaths("/app/env-1/monitor/dashboard")).at(-1)).toBe("dashboard");
+  }, 60_000);
+
+  it("sends the bare monitor area to its index route", async () => {
+    expect(await matchedPaths("/app/env-1/monitor")).toEqual([
+      "/app",
+      ":itemId",
+      "monitor",
+      "(index)",
+    ]);
+  }, 60_000);
+});
+
+describe("environment route children (os, data, localization, monitor)", () => {
+  type RouteNode = { path?: string; index?: boolean; children?: RouteNode[] };
+
+  const environmentChildren = async () => {
+    const { router } = await import("@/router");
+    const find = (routes: RouteNode[]): RouteNode | undefined => {
+      for (const route of routes) {
+        if (route.path === ":itemId") return route;
+        const found = find(route.children ?? []);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    const environment = find(router.routes as RouteNode[]);
+    if (!environment) throw new Error(":itemId route not found");
+    return environment.children ?? [];
+  };
+
+  it("has no two children with the same path, and one index", async () => {
+    const children = await environmentChildren();
+    const paths = children.filter((child) => !child.index).map((child) => child.path ?? "(layout)");
+
+    const duplicates = paths.filter((path, i) => paths.indexOf(path) !== i);
+    expect(duplicates).toEqual([]);
+    expect(children.filter((child) => child.index)).toHaveLength(1);
+  }, 60_000);
+
+  it("carries every module's routes, monitor under its own segment", async () => {
+    const [{ routes: dataRoutes }, { routes: localizationRoutes }, { routes: monitorRoutes }] =
+      await Promise.all([
+        import("@/modules/data/routes"),
+        import("@/modules/localization/routes"),
+        import("@/modules/monitor/routes"),
+      ]);
+    const children = await environmentChildren();
+    const paths = children.map((child) => child.path);
+
+    expect(paths).toEqual(expect.arrayContaining(dataRoutes.map((r) => r.path)));
+    expect(paths).toEqual(expect.arrayContaining(localizationRoutes.map((r) => r.path)));
+    // The router copies the route objects (it adds ids), so compare the shape, not the identity.
+    const pathsOf = (routes: RouteNode[] = []): string[] =>
+      routes.flatMap((r) => [r.index ? "(index)" : (r.path ?? "(layout)"), ...pathsOf(r.children)]);
+    expect(pathsOf(children.find((child) => child.path === "monitor")?.children)).toEqual(
+      pathsOf(monitorRoutes as RouteNode[]),
+    );
+    // monitor's own paths stay under monitor/: its dashboard would collide with os's.
+    expect(monitorRoutes.some((r) => r.path === "dashboard")).toBe(true);
+    expect(paths.filter((path) => path === "dashboard")).toHaveLength(1);
+  }, 60_000);
+});

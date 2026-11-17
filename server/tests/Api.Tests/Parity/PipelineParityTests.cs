@@ -16,6 +16,9 @@ public sealed class PipelineParityTests(ApiFactory api)
 {
     [Theory]
     [InlineData(Areas.Os)]
+    [InlineData(Areas.Localization)]
+    [InlineData(Areas.Data)]
+    [InlineData(Areas.Monitor)]
     public async Task Area_behaves_as_old_host(string area)
     {
         using var recorded = JsonDocument.Parse(File.ReadAllText(RepoPaths.Output("Parity", $"pipeline-{area}.json")));
@@ -73,25 +76,47 @@ public sealed class PipelineParityTests(ApiFactory api)
             response.Content.Headers.ContentType?.MediaType.Should().NotBe("text/html", "a wrong verb on /api never gets the console");
         }
 
-        // Form limit: one byte over is refused before the action runs; at the limit minus the envelope it binds.
-        var form = root.GetProperty("formLimit");
-        var limit = form.GetProperty("multipartBodyLengthLimit").GetInt64();
-        using (var response = await PostFileAsync(client, form, (int)limit + 1))
+        // Form limit: one byte over is refused before the action runs; at the limit minus the envelope it binds. Every area
+        // records either a formLimit or an explicit "noFormEndpoints": true (an area that cannot bind a form); a file with
+        // neither fails, so the limit cannot be forgotten. A formLimit with no path records the limit for an area with
+        // nothing to post to (its value and the reason are still required).
+        var hasFormLimit = root.TryGetProperty("formLimit", out var form);
+        var noForms = root.TryGetProperty("noFormEndpoints", out var noFormsValue) && noFormsValue.ValueKind == JsonValueKind.True;
+        (hasFormLimit || noForms).Should().BeTrue($"pipeline-{area}.json needs a formLimit or \"noFormEndpoints\": true");
+        hasFormLimit.Should().Be(!noForms, "formLimit and noFormEndpoints exclude each other");
+        if (hasFormLimit && !form.TryGetProperty("path", out _))
         {
-            ((int)response.StatusCode).Should().Be(form.GetProperty("overLimitStatus").GetInt32());
-            response.Content.Headers.ContentType?.MediaType.Should().Be(form.GetProperty("overLimitContentType").GetString());
-            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            foreach (var key in form.GetProperty("overLimitKeys").EnumerateArray())
+            var recordedLimit = form.GetProperty("multipartBodyLengthLimit").GetInt64();
+            recordedLimit.Should().BePositive();
+            var applied = area switch
             {
-                body.RootElement.TryGetProperty(key.GetString()!, out _).Should().BeTrue($"the error body has '{key.GetString()}'");
-            }
+                Areas.Data => Api.Composition.DataArea.FormLimitBytes,
+                Areas.Monitor => Api.Composition.MonitorArea.FormLimitBytes,
+                _ => throw new InvalidOperationException($"area {area} records a path-less formLimit with no applied limit to compare"),
+            };
+            recordedLimit.Should().Be(applied, $"the recorded {area} form limit is the one the host applies");
+            form.GetProperty("note").GetString().Should().NotBeNullOrWhiteSpace();
         }
-
-        using (var response = await PostFileAsync(client, form, (int)limit - 64 * 1024))
+        else if (hasFormLimit)
         {
-            var text = await response.Content.ReadAsStringAsync();
-            (response.StatusCode == HttpStatusCode.BadRequest && text.Contains("Multipart body length limit", StringComparison.OrdinalIgnoreCase))
-                .Should().BeFalse("a file under the limit is not refused by the form reader");
+            var limit = form.GetProperty("multipartBodyLengthLimit").GetInt64();
+            using (var response = await PostFileAsync(client, form, (int)limit + 1))
+            {
+                ((int)response.StatusCode).Should().Be(form.GetProperty("overLimitStatus").GetInt32());
+                response.Content.Headers.ContentType?.MediaType.Should().Be(form.GetProperty("overLimitContentType").GetString());
+                using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                foreach (var key in form.GetProperty("overLimitKeys").EnumerateArray())
+                {
+                    body.RootElement.TryGetProperty(key.GetString()!, out _).Should().BeTrue($"the error body has '{key.GetString()}'");
+                }
+            }
+
+            using (var response = await PostFileAsync(client, form, (int)limit - 64 * 1024))
+            {
+                var text = await response.Content.ReadAsStringAsync();
+                (response.StatusCode == HttpStatusCode.BadRequest && text.Contains("Multipart body length limit", StringComparison.OrdinalIgnoreCase))
+                    .Should().BeFalse("a file under the limit is not refused by the form reader");
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 # DevOps handoff
 
-Notes for whoever sets up ingress and deployment for blocks-os-net-react.
+Ingress and gateway changes are applied by the devops team from this file; no task changes them. One section per area,
+added as the area folds into the Api.
 
 ## Legacy os-host paths
 
@@ -22,7 +23,175 @@ Matching uses the Api's registered endpoints and normal routing rules (templates
 literals, HTTP method). Nothing is configured by hand: when an area folds into the Api, its paths are picked up
 automatically. Paths that already start with an area (`/api/data/...`, `/api/OS/...`) are not changed.
 
-**What this means for ingress:** path rules on the os ingress that sent `/api/<path>` to other services (data, logic,
-localization, monitor) are no longer needed for the merged host. Send all of `/api/*` on the os host to the
-blocks-os-net-react Api. This covers only the os host; the per-path aliases on the old data, logic, localization and
-monitor hosts (design §7.2) are still needed.
+**What this means for ingress (os host):** the Api routes every old os-host `/api/<path>` to the area that owns it,
+so the os host needs no per-path rule to any other service. Send all of `/api/*` on the os host to the
+blocks-os-net-react Api. That includes `/api/NotificationHub` once logic folds in (Phase 5): it is then a logic endpoint and
+the rewrite sends it to `/api/logic/...` like any other path (WebSocket upgrade allowed on `/api/*`). Until Phase 5 the
+console opens the hub on `BLOCKS_LOGIC_BASE_URL`, the old logic host, as today. The old data, logic, localization and
+monitor hosts still need their per-host aliases (next section).
+
+`server/tests/Api.Tests/Routing/LegacyRouteCoverageTests` checks this against the cut-off snapshots: every data,
+localization and monitor `/api/<route>` that os does not serve and exactly one area serves resolves to that area, for its
+own HTTP method only (another method stays on os: 404/405 as before). At the cut-off no data, localization or monitor
+route is served by more than one area, and none is shadowed by an os route; the test lists such routes explicitly, so a new
+overlap fails it and must be added here. Monitor's old controller is named like its area (`/api/Monitor/GetMonitorList`):
+a path whose first segment is an area name stays an area path, unless that area serves nothing there and exactly one area
+serves the whole path as an old route; then it goes to that area (`/api/monitor/Monitor/GetMonitorList`).
+
+## Old hosts: per-host alias table
+
+Each old Api host keeps answering its old paths by forwarding them to the merged Api on the environment's os host. The
+alias rewrites the path to the owning area's prefix; this table supersedes any "forward `/api/*` unchanged" wording below.
+Every route is the area's snapshot (`server/tests/Api.Tests/Parity/snapshot/<area>.json`); keep the `Host` header (Genesis
+matches the tenant by domain) and allow WebSocket upgrades.
+
+| Old host | Old path | Forward to (os host, merged Api) | Lifetime |
+|---|---|---|---|
+| data (`dev-data.blocksdevelopers.com`, `stg-data.blocksdevelopers.com`, `data.seliseblocks.com`) | `/api/<route>` for every route of `data.json`, including `/api/gateway` and `/api/gateway/**` | `/api/data/<route>` | until every caller uses the os host |
+| data | `/api/Log/*` and the other os paths the OLD data console calls | `/api/os/<path>` (or the os host unchanged: the legacy rewrite resolves them) | until the old data console is retired |
+| localization | `/api/<route>` for every route of `localization.json` | `/api/localization/<route>` | until every caller uses the os host |
+| localization | `GET /api/Key/GetUilmFile`, `GET /api/Key/GetUilmManifest`, `GET /api/Language/Gets`, `GET /api/Module/Gets` (anonymous) | `/api/localization/<same path>` | **permanent** (external sites, apps and plugins call them) |
+| monitor | `/api/<route>` for every route of `monitor.json` | `/api/monitor/<route>` | until every caller uses the os host |
+| monitor | `GET /api/Health/Ping/{id}` (anonymous heartbeat ping) | `/api/monitor/Health/Ping/{id}` | **permanent** (customers' cron jobs and agents call it) |
+| logic | added in Phase 5 | | |
+| every old host | `/ping`, `/health/live`, `/health/ready`, `/swagger*` | served by the Api at the same paths | no alias needed |
+
+The same request sizes, buffering and timeouts as the os host (next section) apply to these aliases.
+
+## os-host ingress settings
+
+The Api enforces these too; the ingress must not cut a request short first, and must not buffer a streamed download.
+
+| Path | Body size | Buffering and timeouts |
+|---|---|---|
+| `POST /api/data/files/UploadFileToLocalStorage` and `POST /api/data/files/upload-file-to-local-storage` (one action, two routes) | at least 101 MiB (the action's limit is 105,906,176 bytes) | request buffering off (nginx `proxy_request_buffering off`) |
+| `/api/data/gateway/**` (REST) | 10 MiB | |
+| `GET /api/data/objects/download-zip` | | response buffering off (nginx `proxy_buffering off`), read/send timeouts of minutes: it streams a zip built on the fly (anonymous; the ticket is the credential), and large zips are otherwise cut or held in the ingress |
+| every other path | 15 MiB (os, data, localization and monitor keep the old 15 MB form limit) | |
+
+What devops must prepare outside this repo for each folded-in area. One section per area; areas add their own.
+
+## Localization
+
+### Keys the merged secret document must carry
+
+The Api and Localization.Worker read only the document `blocks-secret-os-net-react` (collection `KeyValueStores`).
+These localization keys are not in any appsettings file and must be copied into it from `blocks-secret-localization`
+(top level, or under `Areas:Localization:<key>`; a value under `Areas:Localization` is lifted to the top level for the
+worker and seen first by the Api's localization area):
+
+| Key | Used by |
+|---|---|
+| `Salt` | decrypting `AzureOpenAIEncryptedSecret` (assistant). appsettings holds a fallback under `Areas:Localization:Salt`; a value in the document wins |
+| `AzureAIEndpoint` | Azure OpenAI endpoint of the assistant |
+| `AzureOpenAIEncryptedSecret` | encrypted Azure OpenAI key |
+| `AzureAIEncryptionKey` | key that decrypts `AzureOpenAIEncryptedSecret` |
+| `FrontendRuntime.BLOCKS_PUBLIC_API_BASE_URL` | public API base URL the console shows in the extension guides (the merged console rewrites the `__BLOCKS_PUBLIC_API_BASE_URL__` token) |
+
+The vault values `AzureOpenAIEncryptedSecret`, `AzureAIEndpoint`, `AzureAIEncryptionKey`, `ChatGptEncryptedSecret` and
+`ChatGptEncryptionKey` (class `LocalizationSecret`) are still read from the Genesis cloud vault at startup, as before.
+
+### Anonymous endpoints external callers use
+
+These four paths are **permanent aliases** on the old localization host (see the alias table): external sites, apps and
+the WordPress plugin keep calling them, and they keep working there. On the os host they need nothing (the legacy rewrite
+sends them to localization). The Api serves them at:
+
+| Old path (permanent alias) | Served at |
+|---|---|
+| `GET /api/Key/GetUilmFile` | `GET /api/localization/Key/GetUilmFile` (ETag, `no-cache`, 304) |
+| `GET /api/Key/GetUilmManifest` | `GET /api/localization/Key/GetUilmManifest` |
+| `GET /api/Language/Gets` | `GET /api/localization/Language/Gets` |
+| `GET /api/Module/Gets` | `GET /api/localization/Module/Gets` |
+
+Response compression (brotli, gzip) is applied under `/api/localization` only.
+
+## data (Task 12)
+
+**What the old data host saw on the wire.** `import/blocks-data/server/Api/appsettings*.json` set no `SwaggerOptions:PathBase`,
+and the Api never called `UsePathBase`, so the old data host received `/api/...` itself: the public gateway
+`api.domain.com/data/v4/*` already *rewrites* the path (drops `/data/v4`, adds nothing; it is not a path base) before it reaches
+the data host. Assumption (to be confirmed against the ingress definitions devops owns): the gateway keeps doing the same
+rewrite and only its upstream changes.
+
+| Caller today | After switch-over |
+|---|---|
+| `api.domain.com/data/v4/gateway...` (GraphQL and REST), `.../files/...`, `.../objects/...`, every other data route | retarget to `os.seliseblocks.com` with the rewrite `/data/v4/<rest>` to `/api/data/<rest>`. `Host` header kept (Genesis matches the tenant by domain) |
+| Old data console host / service-to-service URLs on the data host | per-path alias on the old data host: `/api/<route>` to `/api/data/<route>` for every route of `server/tests/Api.Tests/Parity/snapshot/data.json`; WebSocket upgrade allowed. `/api/gateway` to `/api/data/gateway` |
+| Calls the data console makes to os (`/api/Log/*`, `/api/Notification/Save`, `/api/Storage/Gets`) | the merged console calls `/api/os/...` itself (`api.os`), so it needs no alias. The OLD data console, still on the old data host, keeps calling `/api/Log/*`: alias `/api/Log/*` and the other os paths of that console to `/api/os/<path>` (or send them to the os host, where the legacy os rewrite resolves them) |
+| Data console SignalR | `@seliseblocks/genesis-os` 4.5 builds the hub URL itself as `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub` (WebSocket, no negotiation), and the data module only listens to its window events. Until logic folds in (Phase 5), `BLOCKS_LOGIC_BASE_URL` stays on the old logic host. Once it does, `BLOCKS_LOGIC_BASE_URL` is the os host and the Api's legacy rewrite sends `/api/NotificationHub` to logic (see "Legacy os-host paths"); no ingress map is needed |
+| `/ping`, `/health/live`, `/health/ready`, `/swagger*` | served once by the Api at the same paths; no alias needed |
+
+What the Api accepts (so the alias table can be checked against it): every data route at `/api/data/...`; the GraphQL
+endpoint at `POST|GET /api/data/gateway`; REST at `/api/data/gateway/{entity}`, `/api/data/gateway/{entity}/{id}`,
+`POST /api/data/gateway/{entity}:{verb}`. The old path `/api/gateway/...` is also accepted on the os host (the legacy rewrite
+sends it to the data area). The old data host uses the per-host alias table above (`/api/<route>` to `/api/data/<route>`);
+the earlier "forward `/api/*` unchanged" option is superseded by that table.
+
+Text returned to callers keeps the old public path: the `Location` header of a created record and the 404 problem detail say
+`/api/gateway/...`, so response bodies do not change. Graph Log stores `PathBase + Path`: history shows
+`/api/data/gateway/...` from switch-over on (accepted).
+
+Not covered by an alias, to be inventoried and repointed before switch-over: in-cluster callers that use the data service's
+k8s service name.
+
+### data: request sizes, buffering, hosts, keys (fix round 1)
+
+**Body sizes, buffering and timeouts:** see "os-host ingress settings" above (upload 101 MiB with request buffering off,
+REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 MiB elsewhere).
+
+**Hosts per environment.** The console and the Api are on each environment's os host (dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`, prod `os.seliseblocks.com`); the old data hosts (`dev-data.blocksdevelopers.com`, `stg-data.blocksdevelopers.com`, `data.seliseblocks.com`) get the per-path alias above. `FrontendRuntime:BLOCKS_DATA_BASE_URL` is the os host of the environment: the console opens `${BLOCKS_DATA_BASE_URL}/swagger/index.html` from its API-docs buttons, and the Api serves Swagger at `/swagger`, so a `BLOCKS_DATA_BASE_URL` still on the old data host sends users to the old Swagger.
+
+**Carried to Phase 5.** `DownloadFilesControllerUrl` and `NotificationServiceUrl` (`Areas:Data:*` in the Api appsettings, and the Data.Worker's own appsettings) still point at the old logic hosts (`https://<env>-logic.../api/Files/DownloadFile`, `/api/Notifier/SendSecretNotification`). Repoint them to `/api/logic/...` when logic folds in.
+
+**Keys the merged secret document must carry, or the appsettings must default** (all read by data code; a missing one is the code's default):
+
+| Key | Where | Note |
+|---|---|---|
+| `DataGateway:GraphQL:DeprecatedSince`, `:SunsetDate`, `:MigrationGuideUrl` | secret document or appsettings | when unset, no `Deprecation`/`Sunset`/`Link` headers and an empty `__BLOCKS_GRAPHQL_DEPRECATED_SINCE__` |
+| `DataGateway:Rest`, `DataGateway:Rest:EntityViewCache` | secret document or appsettings | REST limits and the entity view cache |
+| `DataGateway:MaxPageSize`, `DataGateway:SchemaVersionPollSeconds` | secret document or appsettings | |
+| `VerioSystemSettings:ApiKey`, `:BaseUri` | secret document | Data.Worker and the Api |
+| `ChatGptEncryptedSecret`, `ChatGptEncryptionKey`, `AiCompletionUrl`, `ChatGptTemperature` | Key Vault / secret document | the regex assistant |
+| `FrontendRuntime:BLOCKS_GRAPHQL_PUBLIC_URL`, `:BLOCKS_DATA_IMPORT_SAMPLE_FILE` | secret document | filled into `runtime-config.js` |
+| `Csp:ExtraFrameSrc`, `Csp:ExtraMediaSrc` | Api `appsettings.<env>.json` (set), override per environment with `Csp__ExtraFrameSrc` / `Csp__ExtraMediaSrc` | **required for file previews**: the storage console's PDF iframe and video/audio players load the pre-signed storage URL itself, and `frame-src`/`media-src` allow only `'self'` plus these (no `blob:`). The files set the storage host the old consoles allowed (`https://blocksdev.blob.core.windows.net`, from `Csp:ExtraConnectSrc`/`ExtraImgSrc`); `appsettings.stg.json` and `appsettings.prod.json` set both to `""` (only base and dev carry the dev storage host). **Switch-over blocker:** set `Csp__ExtraFrameSrc` and `Csp__ExtraMediaSrc` to the real storage origin per environment (stg, prod, a tenant's own S3/Azure/GCS account); without it, file previews are blank |
+
+### Content-Security-Policy of the one console (accepted differences)
+
+The merged console has one policy (`Blocks.Hosting.Web.ContentSecurityPolicy`): os's, plus the sources the other consoles
+need. Differences from the old consoles, accepted:
+
+- data's `default-src 'self' blob:` is not carried. `frame-src` and `media-src` are `'self'` plus `Csp:ExtraFrameSrc` /
+  `Csp:ExtraMediaSrc` (the storage hosts above; stg and prod must set them, see the switch-over blocker); there is no `blob:` in them and no `worker-src` (Vite emits Monaco's
+  `?worker` imports as same-origin files, which `script-src 'self'` allows). `img-src` keeps `blob:` and `data:`.
+- `object-src 'none'` (data's and monitor's consoles had it) is kept for the one console.
+- `connect-src` and `img-src` carry monitor's extra hosts (`Csp:ExtraConnectSrc` / `ExtraImgSrc`).
+
+## Monitor
+
+### Permanent alias
+
+`GET /api/Health/Ping/{id}` (anonymous) is the heartbeat customers' jobs call: a **permanent alias** on the old monitor host
+to `/api/monitor/Health/Ping/{id}` (see the alias table). Pings land in the shared Redis heartbeat store, so any Api replica
+can take them.
+
+### Heartbeat checks run on one side only at ping switch-over
+
+The heartbeat checker ("No ping received" incidents) runs in Monitor.Worker under a Redis leader lease. At the moment the
+ping URL moves to the new Api (alias or DNS), scale the old monitor service to 0, or turn its health loop off, **at the same
+time**. Otherwise each side checks against the pings only it sees: each raises false "No ping" incidents, the other side's
+pings resolve them, and they come back on the next check. There is no unique index on open incidents (changes to the shared
+collection are additive only), so the two services can also both insert an open incident for one outage.
+
+### Operational notes
+
+- A slow SMTP server or notification service holds one health worker for the length of the call. During a mass outage
+  (many heartbeats missing at once) the alerts queue behind the workers (10 per leader), so the last alerts go out late.
+- Monitor.Worker needs the shared Redis (leader lease, heartbeat store, `monitor:config-changed` signal); without Redis no
+  heartbeat is checked (no false incidents either).
+
+### Package note (SeliseBlocks.Driver.OS, Monitor part)
+
+`IHttpHelperServices` and `IMonitorQueueManager` gained public members (`MakeHttpRequest` with a `CancellationToken`;
+`IMonitorQueueManager.Clear`). This breaks only external code that implements these interfaces; callers are not affected.
+State it in the release notes.

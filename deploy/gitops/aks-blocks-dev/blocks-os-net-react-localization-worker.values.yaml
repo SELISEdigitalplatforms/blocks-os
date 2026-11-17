@@ -1,0 +1,13 @@
+# blocks-os-net-react-localization-worker (dev). CI (update-gitops-central.yml) overwrites image.repository and image.tag.
+# Chart keys other than image.* follow the usual Selise service chart; devops to confirm on copy.
+replicaCount: 0  # 0 until switch-over (Task 27)
+
+image:
+  repository: dev-blocks-os-net-react-localization-worker  # replaced by CI with <registry>/dev-blocks-os-net-react-localization-worker
+  tag: "latest"  # replaced by CI with the commit SHA
+
+# Consumers only, no HTTP host: no service, no ingress.
+service:
+  enabled: false
+ingress:
+  enabled: false

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\..\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />
@@ -13,7 +13,9 @@
 	  <PackageReference Include="FluentValidation" />
 	  <PackageReference Include="MongoDB.Driver" />
 	  <PackageReference Include="SeliseBlocks.Genesis.OS" />
-	  <PackageReference Include="SeliseBlocks.StorageDriver.OS" />
+	  <ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" />
+	  <!-- Storage.Driver keeps Storage.DomainService privately, so the project is referenced directly for its types. -->
+	  <ProjectReference Include="..\Storage.DomainService\Storage.DomainService.csproj" />
    <PackageReference Include="MimeKit" />
    <PackageReference Include="MailKit" />
    <PackageReference Include="System.Security.Cryptography.Pkcs" />

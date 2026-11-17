@@ -57,6 +57,8 @@ public sealed class LegacyAreaRouteRewriteTests : IAsyncLifetime
         Map(HttpMethods.Get, "api/data/gateway");
         // a parameter right after the area, and an endpoint for every method
         Map(HttpMethods.Get, "api/monitor/{tenant}/Reports");
+        // an old controller named like its area (monitor's MonitorController): /api/Monitor/GetMonitorList
+        Map(HttpMethods.Get, "api/monitor/Monitor/GetMonitorList");
         Map(HttpMethods.Get, "api/logic/fn/{name}/{version?}");
         _app.Map("api/logic/Any/Thing", EchoPath);
 
@@ -83,6 +85,8 @@ public sealed class LegacyAreaRouteRewriteTests : IAsyncLifetime
     [InlineData("GET", "/api/fn/hello/2", "/api/logic/fn/hello/2")] // optional parameter present
     [InlineData("GET", "/api/t1/Reports", "/api/monitor/t1/Reports")] // parameter first
     [InlineData("PUT", "/api/Any/Thing", "/api/logic/Any/Thing")] // endpoint without a method
+    [InlineData("GET", "/api/Monitor/GetMonitorList", "/api/monitor/Monitor/GetMonitorList")] // controller named like its area
+    [InlineData("GET", "/api/monitor/GetMonitorList", "/api/monitor/monitor/GetMonitorList")] // the same, any casing
     public async Task A_legacy_path_goes_to_the_area_that_serves_it(string method, string path, string expected)
     {
         using var response = await SendAsync(method, path);
@@ -115,6 +119,8 @@ public sealed class LegacyAreaRouteRewriteTests : IAsyncLifetime
     [InlineData("/api/Localization/Key/Gets")]
     [InlineData("/api/os/Project/Get")]
     [InlineData("/api/OS/Project/Get")]
+    [InlineData("/api/monitor/Monitor/GetMonitorList")]
+    [InlineData("/api/monitor/t1/Reports")]
     public async Task An_area_path_is_not_rewritten(string path)
     {
         using var response = await SendAsync("GET", path);
@@ -126,6 +132,8 @@ public sealed class LegacyAreaRouteRewriteTests : IAsyncLifetime
     [Theory]
     [InlineData("/api/os/Key/Gets")]
     [InlineData("/api/data/Key/Gets")]
+    [InlineData("/api/Monitor/NoSuchAction")]
+    [InlineData("/api/monitor/Reports")] // api/monitor/{tenant}/Reports must not claim it (tenant = "monitor")
     public async Task An_area_path_the_area_does_not_serve_stays_put_and_404s(string path)
     {
         using var response = await SendAsync("GET", path);
@@ -177,6 +185,7 @@ public sealed class LegacyAreaRouteRewriteTests : IAsyncLifetime
     [InlineData("GET", "/api/Key/Gets", new[] { Areas.Localization })]
     [InlineData("GET", "/api/NoSuch/Thing", new string[0])]
     [InlineData("GET", "/api/data/gateway", new string[0])] // not a legacy path
+    [InlineData("GET", "/api/Monitor/GetMonitorList", new[] { Areas.Monitor })] // area-named old controller
     public void Areas_serving_lists_every_area_with_a_matching_endpoint(string method, string path, string[] expected)
     {
         var resolver = _app.Services.GetRequiredService<LegacyOsRouteResolver>();

@@ -18,6 +18,41 @@ public class ContentSecurityPolicyTests
     // ---------- Origins follow configuration, not the code ----------
 
     [Fact]
+    public void Build_AllowsFramesAndMediaFromTheHostOnly_AndNoBlobUrlsByDefault()
+    {
+        var policy = ContentSecurityPolicy.Build(Config(new()));
+
+        // File previews load the pre-signed storage URL itself (Csp:ExtraFrameSrc / ExtraMediaSrc), never a blob: URL.
+        Directive(policy, "frame-src").Should().Be("frame-src 'self'");
+        Directive(policy, "media-src").Should().Be("media-src 'self'");
+        // Vite emits Monaco's `?worker` imports as same-origin files, so workers fall back to script-src 'self';
+        // no worker-src directive, and no blob: workers.
+        policy.Should().NotContain("worker-src");
+    }
+
+    [Fact]
+    public void Build_AddsTheConfiguredExtraFrameAndMediaOrigins()
+    {
+        var policy = ContentSecurityPolicy.Build(Config(new()
+        {
+            ["Csp:ExtraFrameSrc"] = "https://files.example.com/preview https://viewer.example.com",
+            ["Csp:ExtraMediaSrc"] = "https://cdn.example.com/video.mp4",
+        }));
+
+        Directive(policy, "frame-src").Should().Be("frame-src 'self' https://files.example.com https://viewer.example.com");
+        Directive(policy, "media-src").Should().Be("media-src 'self' https://cdn.example.com");
+    }
+
+    [Fact]
+    public void Build_IgnoresAMalformedExtraFrameSource()
+    {
+        var policy = ContentSecurityPolicy.Build(Config(new() { ["Csp:ExtraFrameSrc"] = "javascript:alert(1); script-src *" }));
+
+        Directive(policy, "frame-src").Should().Be("frame-src 'self'");
+        Directive(policy, "script-src").Should().Be("script-src 'self'");
+    }
+
+    [Fact]
     public void Build_UsesTheConfiguredEnvironmentsHosts()
     {
         var policy = ContentSecurityPolicy.Build(Config(new()
@@ -270,6 +305,45 @@ public class ContentSecurityPolicyTests
             Directive(policy, "connect-src").Should().Contain(origin!);
         foreach (var origin in ContentSecurityPolicy.Split(configuration["Csp:ExtraImgSrc"]))
             Directive(policy, "img-src").Should().Contain(origin!);
+    }
+
+    /// <summary>
+    /// The data console's file previews (PDF iframe, video and audio players) load the pre-signed storage URL itself,
+    /// and frame-src/media-src carry no blob:. Only the base and dev files carry the dev storage host; stg and prod
+    /// must not inherit it, so devops sets the real storage origin there (switch-over blocker in the handoff).
+    /// </summary>
+    [Theory]
+    [InlineData("dev", true)]
+    [InlineData("stg", false)]
+    [InlineData("prod", false)]
+    public void Api_appsettings_carry_the_dev_storage_host_only_in_base_and_dev(string environment, bool carriesDevHost)
+    {
+        const string devHost = "https://blocksdev.blob.core.windows.net";
+        var api = Path.Combine(RepoPaths.ApiProject);
+        var merged = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(api, "appsettings.json"))
+            .AddJsonFile(Path.Combine(api, $"appsettings.{environment}.json"))
+            .Build();
+        var policy = ContentSecurityPolicy.Build(merged);
+
+        foreach (var directiveName in new[] { "frame-src", "media-src" })
+        {
+            var directive = Directive(policy, directiveName);
+            if (carriesDevHost) directive.Should().Contain(devHost);
+            else directive.Should().NotContain("blocksdev");
+            directive.Should().NotContain("blob:");
+        }
+    }
+
+    [Fact]
+    public void Base_appsettings_carry_the_dev_storage_host_for_previews()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(RepoPaths.ApiProject, "appsettings.json")).Build();
+        var policy = ContentSecurityPolicy.Build(configuration);
+
+        Directive(policy, "frame-src").Should().Contain("https://blocksdev.blob.core.windows.net");
+        Directive(policy, "media-src").Should().Contain("https://blocksdev.blob.core.windows.net");
     }
 
     private static string Directive(string policy, string name) =>

@@ -24,7 +24,22 @@ public static class LegacyAreaRoutes
         { "POST", "/api/Actions/Update", Areas.Os },
         // No area serves these: os, so they 404 as on the old os host.
         { "GET", "/api/NoSuchController/NoSuchAction", Areas.Os },
-        // Localization is not folded in on this branch; its branch changes this row to Areas.Localization.
+        // localization: the old os console calls these through the os host (the methods the localization controllers declare).
+        { "POST", "/api/Key/Gets", Areas.Localization },
+        { "GET", "/api/Module/Gets", Areas.Localization },
+        { "GET", "/api/Language/Gets", Areas.Localization },
+        { "GET", "/api/Key/GetUilmFile", Areas.Localization },
+        { "GET", "/api/Config/GetWebHookForCurrentTenant", Areas.Localization },
+        // A GET where only POST exists in localization, and no os endpoint: still os (404/405 as on the old os host).
         { "GET", "/api/Key/Gets", Areas.Os },
+        // data and monitor (every legacy route of theirs is checked in LegacyRouteCoverageTests; these are examples).
+        { "GET", "/api/data-validations", Areas.Data },
+        { "POST", "/api/data-access/policy/create", Areas.Data },
+        { "GET", "/api/Health/Ping/42", Areas.Monitor },
+        { "POST", "/api/Health/SaveHealth", Areas.Monitor },
+        // monitor's old MonitorController: its first segment is also the area's name.
+        { "GET", "/api/Monitor/GetMonitorList", Areas.Monitor },
+        // The heartbeat ping is GET only: another method stays on os.
+        { "POST", "/api/Health/Ping/42", Areas.Os },
     };
 }

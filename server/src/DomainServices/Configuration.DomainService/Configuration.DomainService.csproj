@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
   </PropertyGroup>
@@ -15,7 +15,9 @@
 		<PackageReference Include="MimeKit" />
 		<PackageReference Include="System.Security.Cryptography.Pkcs" />
 		<!-- Storage configurations: settings in KeyValueStores, secrets in SecretStore (IStorageConfigurationStore). -->
-		<PackageReference Include="SeliseBlocks.StorageDriver.OS" />
+		<ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" />
+		<!-- Storage.Driver keeps Storage.DomainService privately, so the project is referenced directly for its types. -->
+		<ProjectReference Include="..\Storage.DomainService\Storage.DomainService.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

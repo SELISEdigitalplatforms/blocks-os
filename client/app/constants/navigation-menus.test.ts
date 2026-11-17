@@ -1,3 +1,5 @@
+import { localizationMenuGroup } from "@/modules/localization/nav";
+import { monitorMenuGroup } from "@/modules/monitor/nav";
 import { navigationMenus } from "./navigation-menus";
 
 describe("navigationMenus Identity & Access section", () => {
@@ -74,5 +76,35 @@ describe("navigationMenus Identity & Access section", () => {
       );
     const offenders = collectPaths(navigationMenus).filter((path) => path.startsWith("/app/idp"));
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("navigationMenus Monitor section", () => {
+  it("shows the monitor module's own group behind its separator", () => {
+    const index = navigationMenus.indexOf(monitorMenuGroup);
+    expect(index).toBeGreaterThan(0);
+    expect(navigationMenus[index - 1]).toEqual({ type: "separator", id: "separator-monitor" });
+  });
+});
+
+describe("navigationMenus Data section", () => {
+  const section = navigationMenus.find((menu) => menu.type === "menu" && menu.id === "service-data");
+
+  it("lists Data Gateway and Storage at the data console's own paths (not the secret-management embeds)", () => {
+    if (section?.type !== "menu") throw new Error("section is not a menu");
+    const children = (section.children ?? []).filter((child) => child.type === "menu");
+
+    expect(children.map((child) => (child.type === "menu" ? [child.name, child.path] : []))).toEqual([
+      ["Data Gateway", "/app/data-gateway"],
+      ["Storage", "/app/storage"],
+    ]);
+  });
+});
+
+describe("navigationMenus Localization section", () => {
+  it("shows the localization module's own group behind its separator", () => {
+    const index = navigationMenus.indexOf(localizationMenuGroup);
+    expect(index).toBeGreaterThan(0);
+    expect(navigationMenus[index - 1]).toEqual({ type: "separator", id: "separator-localization" });
   });
 });

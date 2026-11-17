@@ -13,6 +13,7 @@ export type RuntimeKey =
   | "BLOCKS_IAM_BASE_URL"
   | "BLOCKS_IAM_CALLBACK_URL"
   | "BLOCKS_LOCALIZATION_BASE_URL"
+  | "BLOCKS_PUBLIC_API_BASE_URL"
   | "BLOCKS_LOCALIZATION_CALLBACK_URL"
   | "BLOCKS_AGENTS_BASE_URL"
   | "BLOCKS_AGENTS_CALLBACK_URL"
@@ -40,9 +41,13 @@ export type RuntimeKey =
   | "BLOCKS_MONITOR_CLIENT_ID"
   | "BLOCKS_RELEASE_CLIENT_ID"
   | "BLOCKS_STUDIO_CLIENT_ID"
-  | "BLOCKS_CNAME_BASE_URL";
+  | "BLOCKS_CNAME_BASE_URL"
+  // data console (modules/data)
+  | "BLOCKS_GRAPHQL_PUBLIC_URL"
+  | "BLOCKS_GRAPHQL_DEPRECATED_SINCE"
+  | "BLOCKS_DATA_IMPORT_SAMPLE_FILE";
 
-const isPlaceholder = (value?: string) =>
+export const isPlaceholder = (value?: string) =>
   !!value && value.startsWith(PLACEHOLDER_PREFIX) && value.endsWith("__");
 
 /**

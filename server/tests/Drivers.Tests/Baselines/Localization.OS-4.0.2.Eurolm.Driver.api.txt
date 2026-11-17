@@ -1,0 +1,7 @@
+M Blocks.EurolmDriver.EurolmDriverService..ctor(Eurolm.DomainService.Services.ILanguageManagementService languageManagementService) -> ctor
+M Blocks.EurolmDriver.EurolmDriverService.GetLanguagesAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.List<Eurolm.DomainService.Services.Language>>
+M abstract Blocks.EurolmDriver.IEurolmDriverService.GetLanguagesAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.List<Eurolm.DomainService.Services.Language>>
+M static Blocks.Extensions.DependencyInjection.EurolmDriverServiceExtension.RegisterBlocksEurolmServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services) -> System.Void
+T class Blocks.EurolmDriver.EurolmDriverService <- Blocks.EurolmDriver.IEurolmDriverService
+T interface Blocks.EurolmDriver.IEurolmDriverService
+T static class Blocks.Extensions.DependencyInjection.EurolmDriverServiceExtension

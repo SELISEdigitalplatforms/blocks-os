@@ -70,7 +70,18 @@ describe("lib/error", () => {
     it("delegates to getErrorMessage for error objects", () => {
       expect(handleErrorMessages({ a: "bad" })).toEqual(["bad"]);
     });
-    it("returns a generic message for arrays and other types", () => {
+    it("returns the strings of a list of messages as they are", () => {
+      expect(handleErrorMessages(["bad", "worse"])).toEqual(["bad", "worse"]);
+      expect(handleErrorMessages(["bad", 7, null])).toEqual(["bad"]);
+    });
+    it("returns the generic message for an empty list or a list without strings", () => {
+      expect(handleErrorMessages([])).toBe("An unexpected error occurred.");
+      expect(handleErrorMessages([1, 2, 3])).toBe("An unexpected error occurred.");
+    });
+    it("returns a generic message for other types", () => {
+      expect(handleErrorMessages(42)).toBe("An unexpected error occurred.");
+    });
+    it("returns a generic message for arrays and other types (kept)", () => {
       expect(handleErrorMessages([1, 2, 3])).toBe("An unexpected error occurred.");
       expect(handleErrorMessages(42)).toBe("An unexpected error occurred.");
     });

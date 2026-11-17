@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" />
+    <PackageReference Include="CsvHelper" />
+    <PackageReference Include="FluentValidation" />
+    <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The shared Blocks.Secrets replaces localization's SeliseBlocks.Secrets.OS package reference (same namespace and API). -->
+    <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+    <!-- IStorageDriverService (namespace StorageDriver) comes from the in-solution Storage.Driver, as in Identifier. -->
+    <ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" />
+    <!-- Storage.Driver references Storage.DomainService, so the project is referenced directly for its types. -->
+    <ProjectReference Include="..\Storage.DomainService\Storage.DomainService.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Localization.DomainService.Tests" />
+  </ItemGroup>
+</Project>

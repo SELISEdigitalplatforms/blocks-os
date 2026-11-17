@@ -1,0 +1,1435 @@
+#nullable enable
+Blocks.Extension.DependencyInjection.StorageConfigurationServiceCollectionExtensions
+const DomainService.Configuration.StorageConfigurationKeys.KeyPrefix = "storage-config:" -> string!
+const DomainService.Configuration.StorageConfigurationKeys.LegacyCollectionName = "StorageConfigurations" -> string!
+const DomainService.Configuration.StorageSecretAccessor.ServiceUserId = "blocks-storage-config" -> string!
+const DomainService.Configuration.StorageSecretStatus.Active = "active" -> string!
+const DomainService.Configuration.StorageSecretStatus.Archived = "archived" -> string!
+const DomainService.Configuration.StorageSecretStatus.Locked = "locked" -> string!
+const DomainService.Configuration.StorageSecretStatus.Missing = "missing" -> string!
+const DomainService.Configuration.StorageSecretStatus.None = "none" -> string!
+const DomainService.Configuration.StorageSecretStatus.Unavailable = "unavailable" -> string!
+const Storage.DomainService.Utilities.Constants.ApiServiceName = "blocks-storage-api" -> string!
+const Storage.DomainService.Utilities.Constants.CertificateCollectionName = "certificates" -> string!
+const Storage.DomainService.Utilities.Constants.DefaultConfigurationName = "Default" -> string!
+const Storage.DomainService.Utilities.Constants.DefaultDownloadUrlExpirySeconds = 300 -> int
+const Storage.DomainService.Utilities.Constants.DefaultMaxFileSizeInBytes = 5242880 -> long
+const Storage.DomainService.Utilities.Constants.DefaultUploadUrlExpirySeconds = 600 -> int
+const Storage.DomainService.Utilities.Constants.ServiceQueue = "blocks-storage-queue" -> string!
+const Storage.DomainService.Utilities.Constants.StorageQueueName = "blocks_storage_listener" -> string!
+const Storage.DomainService.Utilities.Constants.StorageTopicName = "blocks-storage-topic" -> string!
+const Storage.DomainService.Utilities.Constants.WorkerServiceName = "blocks-storage-worker" -> string!
+DomainService.Configuration.Configuration
+DomainService.Configuration.Configuration.AccessKey.get -> string?
+DomainService.Configuration.Configuration.AccessKey.set -> void
+DomainService.Configuration.Configuration.CloudStorageRegionEndPoint.get -> string?
+DomainService.Configuration.Configuration.CloudStorageRegionEndPoint.set -> void
+DomainService.Configuration.Configuration.Configuration() -> void
+DomainService.Configuration.Configuration.ConnectionString.get -> string?
+DomainService.Configuration.Configuration.ConnectionString.set -> void
+DomainService.Configuration.Configuration.DownloadUrlExpirySeconds.get -> int?
+DomainService.Configuration.Configuration.DownloadUrlExpirySeconds.set -> void
+DomainService.Configuration.Configuration.Host.get -> string?
+DomainService.Configuration.Configuration.Host.set -> void
+DomainService.Configuration.Configuration.ItemId.get -> string?
+DomainService.Configuration.Configuration.ItemId.set -> void
+DomainService.Configuration.Configuration.MaxFileSizeInBytes.get -> long?
+DomainService.Configuration.Configuration.MaxFileSizeInBytes.set -> void
+DomainService.Configuration.Configuration.Name.get -> string!
+DomainService.Configuration.Configuration.Name.set -> void
+DomainService.Configuration.Configuration.Password.get -> string?
+DomainService.Configuration.Configuration.Password.set -> void
+DomainService.Configuration.Configuration.Port.get -> string?
+DomainService.Configuration.Configuration.Port.set -> void
+DomainService.Configuration.Configuration.ProjectKey.get -> string!
+DomainService.Configuration.Configuration.ProjectKey.set -> void
+DomainService.Configuration.Configuration.RemoteBasePath.get -> string?
+DomainService.Configuration.Configuration.RemoteBasePath.set -> void
+DomainService.Configuration.Configuration.SecretKey.get -> string?
+DomainService.Configuration.Configuration.SecretKey.set -> void
+DomainService.Configuration.Configuration.StorageStrategy.get -> string!
+DomainService.Configuration.Configuration.StorageStrategy.set -> void
+DomainService.Configuration.Configuration.UpdateRequest.get -> bool
+DomainService.Configuration.Configuration.UpdateRequest.set -> void
+DomainService.Configuration.Configuration.UploadCompletionRequiredFor.get -> System.Collections.Generic.List<Blocks.Genesis.Entities.Data.AccessModifier>?
+DomainService.Configuration.Configuration.UploadCompletionRequiredFor.set -> void
+DomainService.Configuration.Configuration.UploadUrlExpirySeconds.get -> int?
+DomainService.Configuration.Configuration.UploadUrlExpirySeconds.set -> void
+DomainService.Configuration.Configuration.UserName.get -> string?
+DomainService.Configuration.Configuration.UserName.set -> void
+DomainService.Configuration.ConfigurationRepository
+DomainService.Configuration.ConfigurationRepository.ConfigurationRepository(Blocks.Genesis.IDbContextProvider! dbContextProvider) -> void
+DomainService.Configuration.ConfigurationRepository.GetAllConfigurationsAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.StorageConfiguration!>!>!
+DomainService.Configuration.ConfigurationRepository.GetConfigurationByNameAsync(string! configurationName) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.StorageConfiguration!>!
+DomainService.Configuration.ConfigurationRepository.GetConfigurationByStrategyAsync(string! storageStrategy) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.StorageConfiguration?>!
+DomainService.Configuration.IConfigurationRepository
+DomainService.Configuration.IConfigurationRepository.GetAllConfigurationsAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.StorageConfiguration!>!>!
+DomainService.Configuration.IConfigurationRepository.GetConfigurationByNameAsync(string! configurationName) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.StorageConfiguration!>!
+DomainService.Configuration.IConfigurationRepository.GetConfigurationByStrategyAsync(string! storageStrategy) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.StorageConfiguration?>!
+DomainService.Configuration.IStorageConfigurationProvider
+DomainService.Configuration.IStorageConfigurationProvider.GetAllAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Blocks.Genesis.Entities.Data.StorageConfiguration!>!>!
+DomainService.Configuration.IStorageConfigurationProvider.GetByNameAsync(string! name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.StorageConfiguration?>!
+DomainService.Configuration.IStorageConfigurationProvider.GetByStrategyAsync(string! storageStrategy, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.StorageConfiguration?>!
+DomainService.Configuration.IStorageConfigurationStore
+DomainService.Configuration.IStorageConfigurationStore.CopyAllAsync(DomainService.Configuration.StorageConfigScope! source, DomainService.Configuration.StorageConfigScope! target, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<DomainService.Configuration.StorageCopyResult!>!
+DomainService.Configuration.IStorageConfigurationStore.CreateIfAbsentAsync(DomainService.Configuration.StorageSettings! settings, DomainService.Configuration.StorageSecretValues? secrets, DomainService.Configuration.StorageConfigScope? scope = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<DomainService.Configuration.StorageCreateResult!>!
+DomainService.Configuration.IStorageConfigurationStore.DeleteAsync(string! name, DomainService.Configuration.StorageConfigScope? scope = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+DomainService.Configuration.IStorageConfigurationStore.GetAllSettingsAsync(DomainService.Configuration.StorageConfigScope? scope = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<DomainService.Configuration.StorageSettings!>!>!
+DomainService.Configuration.IStorageConfigurationStore.GetSecretStatusAsync(DomainService.Configuration.StorageSettings! settings, DomainService.Configuration.StorageConfigScope? scope = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, string!>!>!
+DomainService.Configuration.IStorageConfigurationStore.GetSettingsAsync(string! name, DomainService.Configuration.StorageConfigScope? scope = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<DomainService.Configuration.StorageSettings?>!
+DomainService.Configuration.IStorageConfigurationStore.SaveAsync(DomainService.Configuration.StorageSettings! settings, DomainService.Configuration.StorageSecretValues? secrets, DomainService.Configuration.StorageConfigScope? scope = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<DomainService.Configuration.StorageSettings!>!
+DomainService.Configuration.IStorageSecretAccessor
+DomainService.Configuration.IStorageSecretAccessor.ExecuteAsync<T>(string! tenantId, System.Func<Blocks.Secrets.ISecretService!, System.Threading.Tasks.Task<T>!>! operation) -> System.Threading.Tasks.Task<T>!
+DomainService.Configuration.StorageConfigScope
+DomainService.Configuration.StorageConfigScope.Database.get -> MongoDB.Driver.IMongoDatabase?
+DomainService.Configuration.StorageConfigScope.IsSeed.get -> bool
+DomainService.Configuration.StorageConfigScope.ResolveTenantId() -> string!
+DomainService.Configuration.StorageConfigScope.SecretTenantId.get -> string?
+DomainService.Configuration.StorageConfigurationKeys
+DomainService.Configuration.StorageConfigurationProvider
+DomainService.Configuration.StorageConfigurationProvider.GetAllAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Blocks.Genesis.Entities.Data.StorageConfiguration!>!>!
+DomainService.Configuration.StorageConfigurationProvider.GetByNameAsync(string! name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.StorageConfiguration?>!
+DomainService.Configuration.StorageConfigurationProvider.GetByStrategyAsync(string! storageStrategy, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.StorageConfiguration?>!
+DomainService.Configuration.StorageConfigurationProvider.StorageConfigurationProvider(Blocks.Genesis.IKeyValueStore! keyValueStore, DomainService.Configuration.IConfigurationRepository! legacy, DomainService.Configuration.IStorageSecretAccessor! secrets, Microsoft.Extensions.Logging.ILogger<DomainService.Configuration.StorageConfigurationProvider!>! logger) -> void
+DomainService.Configuration.StorageConfigurationStore
+DomainService.Configuration.StorageConfigurationStore.CopyAllAsync(DomainService.Configuration.StorageConfigScope! source, DomainService.Configuration.StorageConfigScope! target, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<DomainService.Configuration.StorageCopyResult!>!
+DomainService.Configuration.StorageConfigurationStore.CreateIfAbsentAsync(DomainService.Configuration.StorageSettings! settings, DomainService.Configuration.StorageSecretValues? secrets, DomainService.Configuration.StorageConfigScope? scope = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<DomainService.Configuration.StorageCreateResult!>!
+DomainService.Configuration.StorageConfigurationStore.DeleteAsync(string! name, DomainService.Configuration.StorageConfigScope? scope = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+DomainService.Configuration.StorageConfigurationStore.GetAllSettingsAsync(DomainService.Configuration.StorageConfigScope? scope = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<DomainService.Configuration.StorageSettings!>!>!
+DomainService.Configuration.StorageConfigurationStore.GetSecretStatusAsync(DomainService.Configuration.StorageSettings! settings, DomainService.Configuration.StorageConfigScope? scope = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, string!>!>!
+DomainService.Configuration.StorageConfigurationStore.GetSettingsAsync(string! name, DomainService.Configuration.StorageConfigScope? scope = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<DomainService.Configuration.StorageSettings?>!
+DomainService.Configuration.StorageConfigurationStore.SaveAsync(DomainService.Configuration.StorageSettings! settings, DomainService.Configuration.StorageSecretValues? secrets, DomainService.Configuration.StorageConfigScope? scope = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<DomainService.Configuration.StorageSettings!>!
+DomainService.Configuration.StorageConfigurationStore.StorageConfigurationStore(Blocks.Genesis.IKeyValueStore! keyValueStore, DomainService.Configuration.IStorageSecretAccessor! secrets, Microsoft.Extensions.Logging.ILogger<DomainService.Configuration.StorageConfigurationStore!>! logger) -> void
+DomainService.Configuration.StorageConfigurationUnavailableException
+DomainService.Configuration.StorageConfigurationUnavailableException.StorageConfigurationUnavailableException(string! message, System.Exception? innerException = null) -> void
+DomainService.Configuration.StorageCopyResult
+DomainService.Configuration.StorageCopyResult.Copied.get -> System.Collections.Generic.List<string!>!
+DomainService.Configuration.StorageCopyResult.Failed.get -> System.Collections.Generic.List<string!>!
+DomainService.Configuration.StorageCopyResult.Skipped.get -> System.Collections.Generic.List<string!>!
+DomainService.Configuration.StorageCopyResult.StorageCopyResult() -> void
+DomainService.Configuration.StorageCreateResult
+DomainService.Configuration.StorageCreateResult.Created.get -> bool
+DomainService.Configuration.StorageCreateResult.Created.init -> void
+DomainService.Configuration.StorageCreateResult.Settings.get -> DomainService.Configuration.StorageSettings?
+DomainService.Configuration.StorageCreateResult.Settings.init -> void
+DomainService.Configuration.StorageCreateResult.StorageCreateResult(bool Created, DomainService.Configuration.StorageSettings? Settings) -> void
+DomainService.Configuration.StorageSecretAccessor
+DomainService.Configuration.StorageSecretAccessor.ExecuteAsync<T>(string! tenantId, System.Func<Blocks.Secrets.ISecretService!, System.Threading.Tasks.Task<T>!>! operation) -> System.Threading.Tasks.Task<T>!
+DomainService.Configuration.StorageSecretAccessor.StorageSecretAccessor(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory! scopeFactory) -> void
+DomainService.Configuration.StorageSecretField
+DomainService.Configuration.StorageSecretField.GetConfigurationValue(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration) -> string?
+DomainService.Configuration.StorageSecretField.GetSecretId(DomainService.Configuration.StorageSettings! settings) -> string?
+DomainService.Configuration.StorageSecretField.GetValue(DomainService.Configuration.StorageSecretValues! values) -> string?
+DomainService.Configuration.StorageSecretField.Name.get -> string!
+DomainService.Configuration.StorageSecretField.SetConfigurationValue(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration, string! value) -> void
+DomainService.Configuration.StorageSecretField.SetSecretId(DomainService.Configuration.StorageSettings! settings, string? secretId) -> void
+DomainService.Configuration.StorageSecretField.SetValue(DomainService.Configuration.StorageSecretValues! values, string? value) -> void
+DomainService.Configuration.StorageSecretFields
+DomainService.Configuration.StorageSecretStatus
+DomainService.Configuration.StorageSecretValues
+DomainService.Configuration.StorageSecretValues.AccessKey.get -> string?
+DomainService.Configuration.StorageSecretValues.AccessKey.set -> void
+DomainService.Configuration.StorageSecretValues.ConnectionString.get -> string?
+DomainService.Configuration.StorageSecretValues.ConnectionString.set -> void
+DomainService.Configuration.StorageSecretValues.Password.get -> string?
+DomainService.Configuration.StorageSecretValues.Password.set -> void
+DomainService.Configuration.StorageSecretValues.SecretKey.get -> string?
+DomainService.Configuration.StorageSecretValues.SecretKey.set -> void
+DomainService.Configuration.StorageSecretValues.SftpSecretKey.get -> string?
+DomainService.Configuration.StorageSecretValues.SftpSecretKey.set -> void
+DomainService.Configuration.StorageSecretValues.StorageSecretValues() -> void
+DomainService.Configuration.StorageSettings
+DomainService.Configuration.StorageSettings.AccessKeySecretId.get -> string?
+DomainService.Configuration.StorageSettings.AccessKeySecretId.set -> void
+DomainService.Configuration.StorageSettings.CloudStorageRegionEndPoint.get -> string?
+DomainService.Configuration.StorageSettings.CloudStorageRegionEndPoint.set -> void
+DomainService.Configuration.StorageSettings.ConnectionStringSecretId.get -> string?
+DomainService.Configuration.StorageSettings.ConnectionStringSecretId.set -> void
+DomainService.Configuration.StorageSettings.CreatedBy.get -> string?
+DomainService.Configuration.StorageSettings.CreatedBy.set -> void
+DomainService.Configuration.StorageSettings.CreatedDate.get -> System.DateTime
+DomainService.Configuration.StorageSettings.CreatedDate.set -> void
+DomainService.Configuration.StorageSettings.DownloadUrlExpirySeconds.get -> int?
+DomainService.Configuration.StorageSettings.DownloadUrlExpirySeconds.set -> void
+DomainService.Configuration.StorageSettings.Host.get -> string?
+DomainService.Configuration.StorageSettings.Host.set -> void
+DomainService.Configuration.StorageSettings.ItemId.get -> string?
+DomainService.Configuration.StorageSettings.ItemId.set -> void
+DomainService.Configuration.StorageSettings.LastUpdatedBy.get -> string?
+DomainService.Configuration.StorageSettings.LastUpdatedBy.set -> void
+DomainService.Configuration.StorageSettings.LastUpdatedDate.get -> System.DateTime
+DomainService.Configuration.StorageSettings.LastUpdatedDate.set -> void
+DomainService.Configuration.StorageSettings.MaxFileSizeInBytes.get -> long?
+DomainService.Configuration.StorageSettings.MaxFileSizeInBytes.set -> void
+DomainService.Configuration.StorageSettings.MigratedAt.get -> System.DateTime?
+DomainService.Configuration.StorageSettings.MigratedAt.set -> void
+DomainService.Configuration.StorageSettings.Name.get -> string!
+DomainService.Configuration.StorageSettings.Name.set -> void
+DomainService.Configuration.StorageSettings.OrganizationId.get -> string?
+DomainService.Configuration.StorageSettings.OrganizationId.set -> void
+DomainService.Configuration.StorageSettings.PasswordSecretId.get -> string?
+DomainService.Configuration.StorageSettings.PasswordSecretId.set -> void
+DomainService.Configuration.StorageSettings.Port.get -> string?
+DomainService.Configuration.StorageSettings.Port.set -> void
+DomainService.Configuration.StorageSettings.RemoteBasePath.get -> string?
+DomainService.Configuration.StorageSettings.RemoteBasePath.set -> void
+DomainService.Configuration.StorageSettings.SecretKeySecretId.get -> string?
+DomainService.Configuration.StorageSettings.SecretKeySecretId.set -> void
+DomainService.Configuration.StorageSettings.SftpSecretKeySecretId.get -> string?
+DomainService.Configuration.StorageSettings.SftpSecretKeySecretId.set -> void
+DomainService.Configuration.StorageSettings.StorageSettings() -> void
+DomainService.Configuration.StorageSettings.StorageStrategy.get -> string?
+DomainService.Configuration.StorageSettings.StorageStrategy.set -> void
+DomainService.Configuration.StorageSettings.ToConfiguration() -> Blocks.Genesis.Entities.Data.StorageConfiguration!
+DomainService.Configuration.StorageSettings.UploadCompletionRequiredFor.get -> System.Collections.Generic.List<string!>?
+DomainService.Configuration.StorageSettings.UploadCompletionRequiredFor.set -> void
+DomainService.Configuration.StorageSettings.UploadUrlExpirySeconds.get -> int?
+DomainService.Configuration.StorageSettings.UploadUrlExpirySeconds.set -> void
+DomainService.Configuration.StorageSettings.UserName.get -> string?
+DomainService.Configuration.StorageSettings.UserName.set -> void
+DomainService.Configuration.StorageSettings.WithoutSecretIds() -> DomainService.Configuration.StorageSettings!
+DomainService.Storage.AwsS3CompatibleStorageService
+DomainService.Storage.AwsS3CompatibleStorageService.AwsS3CompatibleStorageService(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration) -> void
+DomainService.Storage.AwsS3StorageService
+DomainService.Storage.AwsS3StorageService.AwsS3StorageService(Amazon.S3.AmazonS3Client! s3Client) -> void
+DomainService.Storage.AwsS3StorageService.AwsS3StorageService(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration) -> void
+DomainService.Storage.AwsS3StorageService.CopyToVerificationCandidateAsync(string! quarantineKey, string! candidateKey) -> System.Threading.Tasks.Task<string?>!
+DomainService.Storage.AwsS3StorageService.DeleteFileAsync(string! fileInfo) -> System.Threading.Tasks.Task<bool>!
+DomainService.Storage.AwsS3StorageService.DownloadFileAsync(string! fileName, string? projectKey = null, string? itemId = null, string? versionId = null) -> System.Threading.Tasks.Task<System.IO.Stream?>!
+DomainService.Storage.AwsS3StorageService.GeneratePreSignedUploadUrlAsync(string! fileName, System.TimeSpan expiry) -> string!
+DomainService.Storage.AwsS3StorageService.GenerateQuarantineUploadUrl(string! key, System.TimeSpan expiry) -> string!
+DomainService.Storage.AwsS3StorageService.GetCandidateMetadataAsync(string! candidateKey) -> System.Threading.Tasks.Task<DomainService.Storage.StorageObjectMetadata?>!
+DomainService.Storage.AwsS3StorageService.GetDownloadUrlAsync(Storage.DomainService.Entities.DownloadUrlRequest! request) -> System.Threading.Tasks.Task<Storage.DomainService.Entities.SignedDownloadUrl?>!
+DomainService.Storage.AwsS3StorageService.GetRequiredUploadHeaders(string? contentType) -> System.Collections.Generic.Dictionary<string!, string!>!
+DomainService.Storage.AwsS3StorageService.ListFilesAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.IEnumerable<string!>!>!
+DomainService.Storage.AwsS3StorageService.OpenCandidateReadStreamAsync(string! candidateKey) -> System.Threading.Tasks.Task<System.IO.Stream!>!
+DomainService.Storage.AwsS3StorageService.PromoteCandidateToFinalAsync(string! candidateKey, string! finalKey) -> System.Threading.Tasks.Task!
+DomainService.Storage.AwsS3StorageService.ReadCandidateInitialBytesAsync(string! candidateKey, int byteCount) -> System.Threading.Tasks.Task<byte[]!>!
+DomainService.Storage.AwsS3StorageService.UploadFileToSftpAsync(string! fileName, string! projectKey, string! itemId, string! versionId, Microsoft.AspNetCore.Http.IFormFile! file) -> System.Threading.Tasks.Task<bool>!
+DomainService.Storage.AzureBlobStorageService
+DomainService.Storage.AzureBlobStorageService.AzureBlobStorageService(DomainService.Configuration.IConfigurationRepository! configurationRepository, Blocks.Genesis.Entities.Data.StorageConfiguration! configuration) -> void
+DomainService.Storage.AzureBlobStorageService.CopyToVerificationCandidateAsync(string! quarantineKey, string! candidateKey) -> System.Threading.Tasks.Task<string?>!
+DomainService.Storage.AzureBlobStorageService.DeleteFileAsync(string! fileInfo) -> System.Threading.Tasks.Task<bool>!
+DomainService.Storage.AzureBlobStorageService.DownloadFileAsync(string! fileName, string? projectKey = null, string? itemId = null, string? versionId = null) -> System.Threading.Tasks.Task<System.IO.Stream?>!
+DomainService.Storage.AzureBlobStorageService.GeneratePreSignedUploadUrlAsync(string! fileName, System.TimeSpan expiry) -> string!
+DomainService.Storage.AzureBlobStorageService.GenerateQuarantineUploadUrl(string! key, System.TimeSpan expiry) -> string!
+DomainService.Storage.AzureBlobStorageService.GetCandidateMetadataAsync(string! candidateKey) -> System.Threading.Tasks.Task<DomainService.Storage.StorageObjectMetadata?>!
+DomainService.Storage.AzureBlobStorageService.GetDownloadUrlAsync(Storage.DomainService.Entities.DownloadUrlRequest! request) -> System.Threading.Tasks.Task<Storage.DomainService.Entities.SignedDownloadUrl?>!
+DomainService.Storage.AzureBlobStorageService.GetRequiredUploadHeaders(string? contentType) -> System.Collections.Generic.Dictionary<string!, string!>!
+DomainService.Storage.AzureBlobStorageService.ListFilesAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.IEnumerable<string!>!>!
+DomainService.Storage.AzureBlobStorageService.OpenCandidateReadStreamAsync(string! candidateKey) -> System.Threading.Tasks.Task<System.IO.Stream!>!
+DomainService.Storage.AzureBlobStorageService.PromoteCandidateToFinalAsync(string! candidateKey, string! finalKey) -> System.Threading.Tasks.Task!
+DomainService.Storage.AzureBlobStorageService.ReadCandidateInitialBytesAsync(string! candidateKey, int byteCount) -> System.Threading.Tasks.Task<byte[]!>!
+DomainService.Storage.AzureBlobStorageService.UploadFileToSftpAsync(string! fileName, string! projectKey, string! itemId, string! versionId, Microsoft.AspNetCore.Http.IFormFile! file) -> System.Threading.Tasks.Task<bool>!
+DomainService.Storage.CompleteUploadRequest
+DomainService.Storage.CompleteUploadRequest.CompleteUploadRequest() -> void
+DomainService.Storage.CompleteUploadRequest.FileId.get -> string!
+DomainService.Storage.CompleteUploadRequest.FileId.set -> void
+DomainService.Storage.CompleteUploadRequest.FileVersionId.get -> string!
+DomainService.Storage.CompleteUploadRequest.FileVersionId.set -> void
+DomainService.Storage.CompleteUploadResponse
+DomainService.Storage.CompleteUploadResponse.CompleteUploadResponse() -> void
+DomainService.Storage.CompleteUploadResponse.FileId.get -> string!
+DomainService.Storage.CompleteUploadResponse.FileId.set -> void
+DomainService.Storage.CompleteUploadResponse.FileVersionId.get -> string!
+DomainService.Storage.CompleteUploadResponse.FileVersionId.set -> void
+DomainService.Storage.CompleteUploadResponse.RejectionReason.get -> string?
+DomainService.Storage.CompleteUploadResponse.RejectionReason.set -> void
+DomainService.Storage.CompleteUploadResponse.VerificationStatus.get -> Blocks.Genesis.Entities.Data.FileVerificationStatus
+DomainService.Storage.CompleteUploadResponse.VerificationStatus.set -> void
+DomainService.Storage.DeleteFileRequest
+DomainService.Storage.DeleteFileRequest.ConfigurationName.get -> string?
+DomainService.Storage.DeleteFileRequest.ConfigurationName.set -> void
+DomainService.Storage.DeleteFileRequest.DeleteFileRequest() -> void
+DomainService.Storage.DeleteFileRequest.EventQueueName.get -> string?
+DomainService.Storage.DeleteFileRequest.EventQueueName.set -> void
+DomainService.Storage.DeleteFileRequest.FileId.get -> string!
+DomainService.Storage.DeleteFileRequest.FileId.set -> void
+DomainService.Storage.DeleteFileRequest.Permanent.get -> bool
+DomainService.Storage.DeleteFileRequest.Permanent.set -> void
+DomainService.Storage.Dms.AccessPolicyDto
+DomainService.Storage.Dms.AccessPolicyDto.AccessPolicyDto() -> void
+DomainService.Storage.Dms.AccessPolicyDto.CreatedDate.get -> System.DateTime
+DomainService.Storage.Dms.AccessPolicyDto.CreatedDate.set -> void
+DomainService.Storage.Dms.AccessPolicyDto.Effect.get -> Blocks.Genesis.Entities.Data.ObjectEffect
+DomainService.Storage.Dms.AccessPolicyDto.Effect.set -> void
+DomainService.Storage.Dms.AccessPolicyDto.ExpiresAt.get -> System.DateTime?
+DomainService.Storage.Dms.AccessPolicyDto.ExpiresAt.set -> void
+DomainService.Storage.Dms.AccessPolicyDto.GrantedBy.get -> string?
+DomainService.Storage.Dms.AccessPolicyDto.GrantedBy.set -> void
+DomainService.Storage.Dms.AccessPolicyDto.ItemId.get -> string!
+DomainService.Storage.Dms.AccessPolicyDto.ItemId.set -> void
+DomainService.Storage.Dms.AccessPolicyDto.OrganizationId.get -> string?
+DomainService.Storage.Dms.AccessPolicyDto.OrganizationId.set -> void
+DomainService.Storage.Dms.AccessPolicyDto.Permission.get -> Blocks.Genesis.Entities.Data.ObjectPermission
+DomainService.Storage.Dms.AccessPolicyDto.Permission.set -> void
+DomainService.Storage.Dms.AccessPolicyDto.PrincipalId.get -> string?
+DomainService.Storage.Dms.AccessPolicyDto.PrincipalId.set -> void
+DomainService.Storage.Dms.AccessPolicyDto.PrincipalType.get -> Blocks.Genesis.Entities.Data.ObjectPrincipalType
+DomainService.Storage.Dms.AccessPolicyDto.PrincipalType.set -> void
+DomainService.Storage.Dms.AccessPolicyDto.Priority.get -> int
+DomainService.Storage.Dms.AccessPolicyDto.Priority.set -> void
+DomainService.Storage.Dms.AccessPolicyDto.ResourceId.get -> string!
+DomainService.Storage.Dms.AccessPolicyDto.ResourceId.set -> void
+DomainService.Storage.Dms.AccessPolicyDto.ResourceType.get -> Blocks.Genesis.Entities.Data.ObjectResourceType
+DomainService.Storage.Dms.AccessPolicyDto.ResourceType.set -> void
+DomainService.Storage.Dms.ChildrenResponse
+DomainService.Storage.Dms.ChildrenResponse.ChildrenResponse() -> void
+DomainService.Storage.Dms.ChildrenResponse.HasMore.get -> bool
+DomainService.Storage.Dms.ChildrenResponse.HasMore.set -> void
+DomainService.Storage.Dms.ChildrenResponse.Items.get -> System.Collections.Generic.List<DomainService.Storage.Dms.DmsItem!>!
+DomainService.Storage.Dms.ChildrenResponse.Items.set -> void
+DomainService.Storage.Dms.ChildrenResponse.NextCursor.get -> string?
+DomainService.Storage.Dms.ChildrenResponse.NextCursor.set -> void
+DomainService.Storage.Dms.ChildrenResponse.TotalChildCount.get -> long
+DomainService.Storage.Dms.ChildrenResponse.TotalChildCount.set -> void
+DomainService.Storage.Dms.CopyFileRequest
+DomainService.Storage.Dms.CopyFileRequest.CopyAccessPolicies.get -> bool
+DomainService.Storage.Dms.CopyFileRequest.CopyAccessPolicies.set -> void
+DomainService.Storage.Dms.CopyFileRequest.CopyFileRequest() -> void
+DomainService.Storage.Dms.CopyFileRequest.FileId.get -> string!
+DomainService.Storage.Dms.CopyFileRequest.FileId.set -> void
+DomainService.Storage.Dms.CopyFileRequest.TargetDirectoryId.get -> string!
+DomainService.Storage.Dms.CopyFileRequest.TargetDirectoryId.set -> void
+DomainService.Storage.Dms.CreateDirectoryRequest
+DomainService.Storage.Dms.CreateDirectoryRequest.AllowedFileExtensions.get -> string![]?
+DomainService.Storage.Dms.CreateDirectoryRequest.AllowedFileExtensions.set -> void
+DomainService.Storage.Dms.CreateDirectoryRequest.ConfigurationName.get -> string?
+DomainService.Storage.Dms.CreateDirectoryRequest.ConfigurationName.set -> void
+DomainService.Storage.Dms.CreateDirectoryRequest.CreateDirectoryRequest() -> void
+DomainService.Storage.Dms.CreateDirectoryRequest.Description.get -> string?
+DomainService.Storage.Dms.CreateDirectoryRequest.Description.set -> void
+DomainService.Storage.Dms.CreateDirectoryRequest.InheritsParentAccess.get -> bool
+DomainService.Storage.Dms.CreateDirectoryRequest.InheritsParentAccess.set -> void
+DomainService.Storage.Dms.CreateDirectoryRequest.ModuleName.get -> Blocks.Genesis.Entities.Data.ModuleName?
+DomainService.Storage.Dms.CreateDirectoryRequest.ModuleName.set -> void
+DomainService.Storage.Dms.CreateDirectoryRequest.Name.get -> string!
+DomainService.Storage.Dms.CreateDirectoryRequest.Name.set -> void
+DomainService.Storage.Dms.CreateDirectoryRequest.ObjectAccessLevel.get -> string?
+DomainService.Storage.Dms.CreateDirectoryRequest.ObjectAccessLevel.set -> void
+DomainService.Storage.Dms.CreateDirectoryRequest.ParentDirectoryId.get -> string?
+DomainService.Storage.Dms.CreateDirectoryRequest.ParentDirectoryId.set -> void
+DomainService.Storage.Dms.CreateFileVersionRequest
+DomainService.Storage.Dms.CreateFileVersionRequest.ConfigurationName.get -> string?
+DomainService.Storage.Dms.CreateFileVersionRequest.ConfigurationName.set -> void
+DomainService.Storage.Dms.CreateFileVersionRequest.CreateFileVersionRequest() -> void
+DomainService.Storage.Dms.CreateFileVersionRequest.FileId.get -> string!
+DomainService.Storage.Dms.CreateFileVersionRequest.FileId.set -> void
+DomainService.Storage.Dms.CreateFileVersionResponse
+DomainService.Storage.Dms.CreateFileVersionResponse.CreateFileVersionResponse() -> void
+DomainService.Storage.Dms.CreateFileVersionResponse.Errors.get -> System.Collections.Generic.Dictionary<string!, string!>?
+DomainService.Storage.Dms.CreateFileVersionResponse.Errors.set -> void
+DomainService.Storage.Dms.CreateFileVersionResponse.IsSuccess.get -> bool
+DomainService.Storage.Dms.CreateFileVersionResponse.IsSuccess.set -> void
+DomainService.Storage.Dms.CreateFileVersionResponse.UploadUrl.get -> string?
+DomainService.Storage.Dms.CreateFileVersionResponse.UploadUrl.set -> void
+DomainService.Storage.Dms.CreateFileVersionResponse.VersionNo.get -> long
+DomainService.Storage.Dms.CreateFileVersionResponse.VersionNo.set -> void
+DomainService.Storage.Dms.DeleteDirectoryRequest
+DomainService.Storage.Dms.DeleteDirectoryRequest.DeleteDirectoryRequest() -> void
+DomainService.Storage.Dms.DeleteDirectoryRequest.DirectoryId.get -> string!
+DomainService.Storage.Dms.DeleteDirectoryRequest.DirectoryId.set -> void
+DomainService.Storage.Dms.DeleteDirectoryRequest.Permanent.get -> bool
+DomainService.Storage.Dms.DeleteDirectoryRequest.Permanent.set -> void
+DomainService.Storage.Dms.DeleteFromTrashRequest
+DomainService.Storage.Dms.DeleteFromTrashRequest.DeleteFromTrashRequest() -> void
+DomainService.Storage.Dms.DeleteFromTrashRequest.ResourceId.get -> string!
+DomainService.Storage.Dms.DeleteFromTrashRequest.ResourceId.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse
+DomainService.Storage.Dms.DirectoryDetailResponse.AllowedFileExtensions.get -> string![]?
+DomainService.Storage.Dms.DirectoryDetailResponse.AllowedFileExtensions.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.AncestorIds.get -> System.Collections.Generic.List<string!>!
+DomainService.Storage.Dms.DirectoryDetailResponse.AncestorIds.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.ChildDirectoryCount.get -> int
+DomainService.Storage.Dms.DirectoryDetailResponse.ChildDirectoryCount.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.ChildFileCount.get -> int
+DomainService.Storage.Dms.DirectoryDetailResponse.ChildFileCount.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.CreatedBy.get -> string?
+DomainService.Storage.Dms.DirectoryDetailResponse.CreatedBy.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.CreatedDate.get -> System.DateTime
+DomainService.Storage.Dms.DirectoryDetailResponse.CreatedDate.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.Description.get -> string?
+DomainService.Storage.Dms.DirectoryDetailResponse.Description.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.DirectoryDetailResponse() -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.FullPath.get -> string!
+DomainService.Storage.Dms.DirectoryDetailResponse.FullPath.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.InheritsParentAccess.get -> bool
+DomainService.Storage.Dms.DirectoryDetailResponse.InheritsParentAccess.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.ItemId.get -> string!
+DomainService.Storage.Dms.DirectoryDetailResponse.ItemId.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.LastUpdatedDate.get -> System.DateTime
+DomainService.Storage.Dms.DirectoryDetailResponse.LastUpdatedDate.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.Name.get -> string!
+DomainService.Storage.Dms.DirectoryDetailResponse.Name.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.ObjectAccessLevel.get -> string?
+DomainService.Storage.Dms.DirectoryDetailResponse.ObjectAccessLevel.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.ParentDirectoryId.get -> string?
+DomainService.Storage.Dms.DirectoryDetailResponse.ParentDirectoryId.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.Permissions.get -> DomainService.Storage.Dms.PermissionFlags!
+DomainService.Storage.Dms.DirectoryDetailResponse.Permissions.set -> void
+DomainService.Storage.Dms.DirectoryDetailResponse.SizeInBytes.get -> long
+DomainService.Storage.Dms.DirectoryDetailResponse.SizeInBytes.set -> void
+DomainService.Storage.Dms.DmsItem
+DomainService.Storage.Dms.DmsItem.ChildDirectoryCount.get -> int?
+DomainService.Storage.Dms.DmsItem.ChildDirectoryCount.set -> void
+DomainService.Storage.Dms.DmsItem.ChildFileCount.get -> int?
+DomainService.Storage.Dms.DmsItem.ChildFileCount.set -> void
+DomainService.Storage.Dms.DmsItem.ContentType.get -> string?
+DomainService.Storage.Dms.DmsItem.ContentType.set -> void
+DomainService.Storage.Dms.DmsItem.CreatedBy.get -> string?
+DomainService.Storage.Dms.DmsItem.CreatedBy.set -> void
+DomainService.Storage.Dms.DmsItem.CreatedDate.get -> System.DateTime
+DomainService.Storage.Dms.DmsItem.CreatedDate.set -> void
+DomainService.Storage.Dms.DmsItem.CurrentVersion.get -> long?
+DomainService.Storage.Dms.DmsItem.CurrentVersion.set -> void
+DomainService.Storage.Dms.DmsItem.DmsItem() -> void
+DomainService.Storage.Dms.DmsItem.Extension.get -> string?
+DomainService.Storage.Dms.DmsItem.Extension.set -> void
+DomainService.Storage.Dms.DmsItem.IsDefault.get -> bool
+DomainService.Storage.Dms.DmsItem.IsDefault.set -> void
+DomainService.Storage.Dms.DmsItem.ItemId.get -> string!
+DomainService.Storage.Dms.DmsItem.ItemId.set -> void
+DomainService.Storage.Dms.DmsItem.LastUpdatedDate.get -> System.DateTime
+DomainService.Storage.Dms.DmsItem.LastUpdatedDate.set -> void
+DomainService.Storage.Dms.DmsItem.Name.get -> string!
+DomainService.Storage.Dms.DmsItem.Name.set -> void
+DomainService.Storage.Dms.DmsItem.ParentDirectoryId.get -> string?
+DomainService.Storage.Dms.DmsItem.ParentDirectoryId.set -> void
+DomainService.Storage.Dms.DmsItem.Permissions.get -> DomainService.Storage.Dms.PermissionFlags!
+DomainService.Storage.Dms.DmsItem.Permissions.set -> void
+DomainService.Storage.Dms.DmsItem.SizeInBytes.get -> long
+DomainService.Storage.Dms.DmsItem.SizeInBytes.set -> void
+DomainService.Storage.Dms.DmsItem.Type.get -> string!
+DomainService.Storage.Dms.DmsItem.Type.set -> void
+DomainService.Storage.Dms.DmsItemMapper
+DomainService.Storage.Dms.FileVersionDto
+DomainService.Storage.Dms.FileVersionDto.CreatedDate.get -> System.DateTime
+DomainService.Storage.Dms.FileVersionDto.CreatedDate.set -> void
+DomainService.Storage.Dms.FileVersionDto.FileVersionDto() -> void
+DomainService.Storage.Dms.FileVersionDto.ItemId.get -> string!
+DomainService.Storage.Dms.FileVersionDto.ItemId.set -> void
+DomainService.Storage.Dms.FileVersionDto.No.get -> long
+DomainService.Storage.Dms.FileVersionDto.No.set -> void
+DomainService.Storage.Dms.FileVersionDto.SizeInBytes.get -> long
+DomainService.Storage.Dms.FileVersionDto.SizeInBytes.set -> void
+DomainService.Storage.Dms.FileVersionDto.UploadedBy.get -> string?
+DomainService.Storage.Dms.FileVersionDto.UploadedBy.set -> void
+DomainService.Storage.Dms.FileVersionsResponse
+DomainService.Storage.Dms.FileVersionsResponse.FileVersionsResponse() -> void
+DomainService.Storage.Dms.FileVersionsResponse.HasMore.get -> bool
+DomainService.Storage.Dms.FileVersionsResponse.HasMore.set -> void
+DomainService.Storage.Dms.FileVersionsResponse.Items.get -> System.Collections.Generic.List<DomainService.Storage.Dms.FileVersionDto!>!
+DomainService.Storage.Dms.FileVersionsResponse.Items.set -> void
+DomainService.Storage.Dms.FileVersionsResponse.NextCursor.get -> string?
+DomainService.Storage.Dms.FileVersionsResponse.NextCursor.set -> void
+DomainService.Storage.Dms.GetAccessPoliciesRequest
+DomainService.Storage.Dms.GetAccessPoliciesRequest.GetAccessPoliciesRequest() -> void
+DomainService.Storage.Dms.GetAccessPoliciesRequest.IncludeInherited.get -> bool
+DomainService.Storage.Dms.GetAccessPoliciesRequest.IncludeInherited.set -> void
+DomainService.Storage.Dms.GetAccessPoliciesRequest.ResourceId.get -> string!
+DomainService.Storage.Dms.GetAccessPoliciesRequest.ResourceId.set -> void
+DomainService.Storage.Dms.GetFileVersionsRequest
+DomainService.Storage.Dms.GetFileVersionsRequest.Cursor.get -> string?
+DomainService.Storage.Dms.GetFileVersionsRequest.Cursor.set -> void
+DomainService.Storage.Dms.GetFileVersionsRequest.FileId.get -> string!
+DomainService.Storage.Dms.GetFileVersionsRequest.FileId.set -> void
+DomainService.Storage.Dms.GetFileVersionsRequest.GetFileVersionsRequest() -> void
+DomainService.Storage.Dms.GetFileVersionsRequest.Limit.get -> int
+DomainService.Storage.Dms.GetFileVersionsRequest.Limit.set -> void
+DomainService.Storage.Dms.GetObjectRequest
+DomainService.Storage.Dms.GetObjectRequest.Cursor.get -> string?
+DomainService.Storage.Dms.GetObjectRequest.Cursor.set -> void
+DomainService.Storage.Dms.GetObjectRequest.GetObjectRequest() -> void
+DomainService.Storage.Dms.GetObjectRequest.Limit.get -> int
+DomainService.Storage.Dms.GetObjectRequest.Limit.set -> void
+DomainService.Storage.Dms.GetObjectRequest.ModuleName.get -> Blocks.Genesis.Entities.Data.ModuleName?
+DomainService.Storage.Dms.GetObjectRequest.ModuleName.set -> void
+DomainService.Storage.Dms.GetObjectRequest.ParentDirectoryId.get -> string?
+DomainService.Storage.Dms.GetObjectRequest.ParentDirectoryId.set -> void
+DomainService.Storage.Dms.GetObjectRequest.Search.get -> string?
+DomainService.Storage.Dms.GetObjectRequest.Search.set -> void
+DomainService.Storage.Dms.GetObjectRequest.Type.get -> string?
+DomainService.Storage.Dms.GetObjectRequest.Type.set -> void
+DomainService.Storage.Dms.GrantAccessRequest
+DomainService.Storage.Dms.GrantAccessRequest.Effect.get -> Blocks.Genesis.Entities.Data.ObjectEffect
+DomainService.Storage.Dms.GrantAccessRequest.Effect.set -> void
+DomainService.Storage.Dms.GrantAccessRequest.ExpiresAt.get -> System.DateTime?
+DomainService.Storage.Dms.GrantAccessRequest.ExpiresAt.set -> void
+DomainService.Storage.Dms.GrantAccessRequest.GrantAccessRequest() -> void
+DomainService.Storage.Dms.GrantAccessRequest.OrganizationId.get -> string?
+DomainService.Storage.Dms.GrantAccessRequest.OrganizationId.set -> void
+DomainService.Storage.Dms.GrantAccessRequest.Permission.get -> Blocks.Genesis.Entities.Data.ObjectPermission
+DomainService.Storage.Dms.GrantAccessRequest.Permission.set -> void
+DomainService.Storage.Dms.GrantAccessRequest.PolicyItemId.get -> string?
+DomainService.Storage.Dms.GrantAccessRequest.PolicyItemId.set -> void
+DomainService.Storage.Dms.GrantAccessRequest.PrincipalId.get -> string?
+DomainService.Storage.Dms.GrantAccessRequest.PrincipalId.set -> void
+DomainService.Storage.Dms.GrantAccessRequest.PrincipalType.get -> Blocks.Genesis.Entities.Data.ObjectPrincipalType
+DomainService.Storage.Dms.GrantAccessRequest.PrincipalType.set -> void
+DomainService.Storage.Dms.GrantAccessRequest.Priority.get -> int
+DomainService.Storage.Dms.GrantAccessRequest.Priority.set -> void
+DomainService.Storage.Dms.GrantAccessRequest.ResourceId.get -> string!
+DomainService.Storage.Dms.GrantAccessRequest.ResourceId.set -> void
+DomainService.Storage.Dms.GrantAccessRequest.ResourceType.get -> Blocks.Genesis.Entities.Data.ObjectResourceType
+DomainService.Storage.Dms.GrantAccessRequest.ResourceType.set -> void
+DomainService.Storage.Dms.MoveDirectoryRequest
+DomainService.Storage.Dms.MoveDirectoryRequest.DirectoryId.get -> string!
+DomainService.Storage.Dms.MoveDirectoryRequest.DirectoryId.set -> void
+DomainService.Storage.Dms.MoveDirectoryRequest.MoveDirectoryRequest() -> void
+DomainService.Storage.Dms.MoveDirectoryRequest.TargetDirectoryId.get -> string?
+DomainService.Storage.Dms.MoveDirectoryRequest.TargetDirectoryId.set -> void
+DomainService.Storage.Dms.MoveFileRequest
+DomainService.Storage.Dms.MoveFileRequest.FileId.get -> string!
+DomainService.Storage.Dms.MoveFileRequest.FileId.set -> void
+DomainService.Storage.Dms.MoveFileRequest.MoveFileRequest() -> void
+DomainService.Storage.Dms.MoveFileRequest.TargetDirectoryId.get -> string!
+DomainService.Storage.Dms.MoveFileRequest.TargetDirectoryId.set -> void
+DomainService.Storage.Dms.ObjectKind
+DomainService.Storage.Dms.ObjectSearchRequest
+DomainService.Storage.Dms.ObjectSearchRequest.Cursor.get -> string?
+DomainService.Storage.Dms.ObjectSearchRequest.Cursor.set -> void
+DomainService.Storage.Dms.ObjectSearchRequest.DirectoryId.get -> string?
+DomainService.Storage.Dms.ObjectSearchRequest.DirectoryId.set -> void
+DomainService.Storage.Dms.ObjectSearchRequest.Limit.get -> int
+DomainService.Storage.Dms.ObjectSearchRequest.Limit.set -> void
+DomainService.Storage.Dms.ObjectSearchRequest.ObjectSearchRequest() -> void
+DomainService.Storage.Dms.ObjectSearchRequest.Query.get -> string!
+DomainService.Storage.Dms.ObjectSearchRequest.Query.set -> void
+DomainService.Storage.Dms.ObjectSearchRequest.Type.get -> string?
+DomainService.Storage.Dms.ObjectSearchRequest.Type.set -> void
+DomainService.Storage.Dms.PermissionFlags
+DomainService.Storage.Dms.PermissionFlags.CanDelete.get -> bool
+DomainService.Storage.Dms.PermissionFlags.CanDelete.set -> void
+DomainService.Storage.Dms.PermissionFlags.CanDownload.get -> bool
+DomainService.Storage.Dms.PermissionFlags.CanDownload.set -> void
+DomainService.Storage.Dms.PermissionFlags.CanEdit.get -> bool
+DomainService.Storage.Dms.PermissionFlags.CanEdit.set -> void
+DomainService.Storage.Dms.PermissionFlags.CanManage.get -> bool
+DomainService.Storage.Dms.PermissionFlags.CanManage.set -> void
+DomainService.Storage.Dms.PermissionFlags.CanOwner.get -> bool
+DomainService.Storage.Dms.PermissionFlags.CanOwner.set -> void
+DomainService.Storage.Dms.PermissionFlags.CanView.get -> bool
+DomainService.Storage.Dms.PermissionFlags.CanView.set -> void
+DomainService.Storage.Dms.PermissionFlags.PermissionFlags() -> void
+DomainService.Storage.Dms.RenameFileRequest
+DomainService.Storage.Dms.RenameFileRequest.FileId.get -> string!
+DomainService.Storage.Dms.RenameFileRequest.FileId.set -> void
+DomainService.Storage.Dms.RenameFileRequest.Name.get -> string!
+DomainService.Storage.Dms.RenameFileRequest.Name.set -> void
+DomainService.Storage.Dms.RenameFileRequest.RenameFileRequest() -> void
+DomainService.Storage.Dms.RestoreFromTrashRequest
+DomainService.Storage.Dms.RestoreFromTrashRequest.ResourceId.get -> string!
+DomainService.Storage.Dms.RestoreFromTrashRequest.ResourceId.set -> void
+DomainService.Storage.Dms.RestoreFromTrashRequest.RestoreFromTrashRequest() -> void
+DomainService.Storage.Dms.RevokeAccessRequest
+DomainService.Storage.Dms.RevokeAccessRequest.PolicyItemId.get -> string!
+DomainService.Storage.Dms.RevokeAccessRequest.PolicyItemId.set -> void
+DomainService.Storage.Dms.RevokeAccessRequest.ResourceId.get -> string!
+DomainService.Storage.Dms.RevokeAccessRequest.ResourceId.set -> void
+DomainService.Storage.Dms.RevokeAccessRequest.RevokeAccessRequest() -> void
+DomainService.Storage.Dms.SharedObjectRequest
+DomainService.Storage.Dms.SharedObjectRequest.Cursor.get -> string?
+DomainService.Storage.Dms.SharedObjectRequest.Cursor.set -> void
+DomainService.Storage.Dms.SharedObjectRequest.Limit.get -> int
+DomainService.Storage.Dms.SharedObjectRequest.Limit.set -> void
+DomainService.Storage.Dms.SharedObjectRequest.SharedObjectRequest() -> void
+DomainService.Storage.Dms.SharedObjectRequest.Type.get -> string?
+DomainService.Storage.Dms.SharedObjectRequest.Type.set -> void
+DomainService.Storage.Dms.ShareObjectRequest
+DomainService.Storage.Dms.ShareObjectRequest.ExpiresAt.get -> System.DateTime?
+DomainService.Storage.Dms.ShareObjectRequest.ExpiresAt.set -> void
+DomainService.Storage.Dms.ShareObjectRequest.OrganizationId.get -> string?
+DomainService.Storage.Dms.ShareObjectRequest.OrganizationId.set -> void
+DomainService.Storage.Dms.ShareObjectRequest.Permission.get -> Blocks.Genesis.Entities.Data.ObjectPermission
+DomainService.Storage.Dms.ShareObjectRequest.Permission.set -> void
+DomainService.Storage.Dms.ShareObjectRequest.PrincipalId.get -> string?
+DomainService.Storage.Dms.ShareObjectRequest.PrincipalId.set -> void
+DomainService.Storage.Dms.ShareObjectRequest.PrincipalType.get -> Blocks.Genesis.Entities.Data.ObjectPrincipalType
+DomainService.Storage.Dms.ShareObjectRequest.PrincipalType.set -> void
+DomainService.Storage.Dms.ShareObjectRequest.ResourceId.get -> string!
+DomainService.Storage.Dms.ShareObjectRequest.ResourceId.set -> void
+DomainService.Storage.Dms.ShareObjectRequest.ResourceType.get -> Blocks.Genesis.Entities.Data.ObjectResourceType
+DomainService.Storage.Dms.ShareObjectRequest.ResourceType.set -> void
+DomainService.Storage.Dms.ShareObjectRequest.ShareObjectRequest() -> void
+DomainService.Storage.Dms.ToggleInheritanceRequest
+DomainService.Storage.Dms.ToggleInheritanceRequest.InheritsParentAccess.get -> bool
+DomainService.Storage.Dms.ToggleInheritanceRequest.InheritsParentAccess.set -> void
+DomainService.Storage.Dms.ToggleInheritanceRequest.ResourceId.get -> string!
+DomainService.Storage.Dms.ToggleInheritanceRequest.ResourceId.set -> void
+DomainService.Storage.Dms.ToggleInheritanceRequest.ToggleInheritanceRequest() -> void
+DomainService.Storage.Dms.TrashRequest
+DomainService.Storage.Dms.TrashRequest.Cursor.get -> string?
+DomainService.Storage.Dms.TrashRequest.Cursor.set -> void
+DomainService.Storage.Dms.TrashRequest.Limit.get -> int
+DomainService.Storage.Dms.TrashRequest.Limit.set -> void
+DomainService.Storage.Dms.TrashRequest.TrashRequest() -> void
+DomainService.Storage.Dms.TrashRequest.Type.get -> string?
+DomainService.Storage.Dms.TrashRequest.Type.set -> void
+DomainService.Storage.Dms.UpdateDirectoryRequest
+DomainService.Storage.Dms.UpdateDirectoryRequest.Description.get -> string?
+DomainService.Storage.Dms.UpdateDirectoryRequest.Description.set -> void
+DomainService.Storage.Dms.UpdateDirectoryRequest.DirectoryId.get -> string!
+DomainService.Storage.Dms.UpdateDirectoryRequest.DirectoryId.set -> void
+DomainService.Storage.Dms.UpdateDirectoryRequest.Name.get -> string?
+DomainService.Storage.Dms.UpdateDirectoryRequest.Name.set -> void
+DomainService.Storage.Dms.UpdateDirectoryRequest.ObjectAccessLevel.get -> string?
+DomainService.Storage.Dms.UpdateDirectoryRequest.ObjectAccessLevel.set -> void
+DomainService.Storage.Dms.UpdateDirectoryRequest.UpdateDirectoryRequest() -> void
+DomainService.Storage.Dms.UpdateDirectoryRequest.UpdateObjectAccessLevel.get -> bool
+DomainService.Storage.Dms.UpdateDirectoryRequest.UpdateObjectAccessLevel.set -> void
+DomainService.Storage.DownloadFileRequest
+DomainService.Storage.DownloadFileRequest.ConfigurationName.get -> string?
+DomainService.Storage.DownloadFileRequest.ConfigurationName.set -> void
+DomainService.Storage.DownloadFileRequest.DownloadFileRequest() -> void
+DomainService.Storage.DownloadFileRequest.Signature.get -> string?
+DomainService.Storage.DownloadFileRequest.Signature.set -> void
+DomainService.Storage.DownloadFileRequest.XBlocksKey.get -> string?
+DomainService.Storage.DownloadFileRequest.XBlocksKey.set -> void
+DomainService.Storage.DownloadFileResponse
+DomainService.Storage.DownloadFileResponse.DownloadFileResponse() -> void
+DomainService.Storage.DownloadFileResponse.FileId.get -> string!
+DomainService.Storage.DownloadFileResponse.FileId.set -> void
+DomainService.Storage.DownloadFileResponse.FileName.get -> string!
+DomainService.Storage.DownloadFileResponse.FileName.set -> void
+DomainService.Storage.DownloadFileResponse.FileStream.get -> System.IO.Stream?
+DomainService.Storage.DownloadFileResponse.FileStream.set -> void
+DomainService.Storage.DownloadFileResponse.FileVersion.get -> long
+DomainService.Storage.DownloadFileResponse.FileVersion.set -> void
+DomainService.Storage.FileMetaDataResponse
+DomainService.Storage.FileMetaDataResponse.FileMetaDataResponse() -> void
+DomainService.Storage.FileMetaDataResponse.Type.get -> string!
+DomainService.Storage.FileMetaDataResponse.Type.set -> void
+DomainService.Storage.FileMetaDataResponse.Value.get -> string!
+DomainService.Storage.FileMetaDataResponse.Value.set -> void
+DomainService.Storage.FileResponse
+DomainService.Storage.FileResponse.AccessModifier.get -> Blocks.Genesis.Entities.Data.AccessModifier
+DomainService.Storage.FileResponse.AccessModifier.set -> void
+DomainService.Storage.FileResponse.CreatedBy.get -> string!
+DomainService.Storage.FileResponse.CreatedBy.set -> void
+DomainService.Storage.FileResponse.CreatedDate.get -> System.DateTime
+DomainService.Storage.FileResponse.CreatedDate.set -> void
+DomainService.Storage.FileResponse.DownloadUrlExpiresAtUtc.get -> System.DateTime?
+DomainService.Storage.FileResponse.DownloadUrlExpiresAtUtc.set -> void
+DomainService.Storage.FileResponse.FileResponse() -> void
+DomainService.Storage.FileResponse.ItemId.get -> string!
+DomainService.Storage.FileResponse.ItemId.set -> void
+DomainService.Storage.FileResponse.Language.get -> string!
+DomainService.Storage.FileResponse.Language.set -> void
+DomainService.Storage.FileResponse.MetaData.get -> System.Collections.Generic.Dictionary<string!, DomainService.Storage.FileMetaDataResponse!>!
+DomainService.Storage.FileResponse.MetaData.set -> void
+DomainService.Storage.FileResponse.Name.get -> string!
+DomainService.Storage.FileResponse.Name.set -> void
+DomainService.Storage.FileResponse.ObjectAccessLevel.get -> string?
+DomainService.Storage.FileResponse.ObjectAccessLevel.set -> void
+DomainService.Storage.FileResponse.ParentDirectoryID.get -> string!
+DomainService.Storage.FileResponse.ParentDirectoryID.set -> void
+DomainService.Storage.FileResponse.SizeInBytes.get -> long
+DomainService.Storage.FileResponse.SizeInBytes.set -> void
+DomainService.Storage.FileResponse.SystemName.get -> string!
+DomainService.Storage.FileResponse.SystemName.set -> void
+DomainService.Storage.FileResponse.Tags.get -> string![]!
+DomainService.Storage.FileResponse.Tags.set -> void
+DomainService.Storage.FileResponse.TenantId.get -> string!
+DomainService.Storage.FileResponse.TenantId.set -> void
+DomainService.Storage.FileResponse.Type.get -> int
+DomainService.Storage.FileResponse.Type.set -> void
+DomainService.Storage.FileResponse.TypeString.get -> string!
+DomainService.Storage.FileResponse.TypeString.set -> void
+DomainService.Storage.FileResponse.Url.get -> string!
+DomainService.Storage.FileResponse.Url.set -> void
+DomainService.Storage.FileResponse.VerificationStatus.get -> Blocks.Genesis.Entities.Data.FileVerificationStatus?
+DomainService.Storage.FileResponse.VerificationStatus.set -> void
+DomainService.Storage.GetFileRequest
+DomainService.Storage.GetFileRequest.ConfigurationName.get -> string?
+DomainService.Storage.GetFileRequest.ConfigurationName.set -> void
+DomainService.Storage.GetFileRequest.FileId.get -> string!
+DomainService.Storage.GetFileRequest.FileId.set -> void
+DomainService.Storage.GetFileRequest.GetFileRequest() -> void
+DomainService.Storage.GetFileRequest.Version.get -> long?
+DomainService.Storage.GetFileRequest.Version.set -> void
+DomainService.Storage.GetFilesRequest
+DomainService.Storage.GetFilesRequest.ConfigurationName.get -> string?
+DomainService.Storage.GetFilesRequest.ConfigurationName.set -> void
+DomainService.Storage.GetFilesRequest.FileIds.get -> string![]!
+DomainService.Storage.GetFilesRequest.FileIds.set -> void
+DomainService.Storage.GetFilesRequest.GetFilesRequest() -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest
+DomainService.Storage.GetPreSignedUrlForUploadRequest.AccessModifier.get -> string!
+DomainService.Storage.GetPreSignedUrlForUploadRequest.AccessModifier.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.AdditionalProperties.get -> System.Collections.Generic.Dictionary<string!, string!>!
+DomainService.Storage.GetPreSignedUrlForUploadRequest.AdditionalProperties.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.Checksum.get -> string?
+DomainService.Storage.GetPreSignedUrlForUploadRequest.Checksum.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ChecksumAlgorithm.get -> string?
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ChecksumAlgorithm.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ConfigurationName.get -> string?
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ConfigurationName.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ContentType.get -> string?
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ContentType.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.GetPreSignedUrlForUploadRequest() -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.InheritsParentAccess.get -> bool
+DomainService.Storage.GetPreSignedUrlForUploadRequest.InheritsParentAccess.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ItemId.get -> string?
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ItemId.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.MetaData.get -> string?
+DomainService.Storage.GetPreSignedUrlForUploadRequest.MetaData.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ModuleName.get -> Blocks.Genesis.Entities.Data.ModuleName
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ModuleName.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.Name.get -> string!
+DomainService.Storage.GetPreSignedUrlForUploadRequest.Name.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ObjectAccessLevel.get -> string?
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ObjectAccessLevel.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ParentDirectoryId.get -> string?
+DomainService.Storage.GetPreSignedUrlForUploadRequest.ParentDirectoryId.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.SizeInBytes.get -> long?
+DomainService.Storage.GetPreSignedUrlForUploadRequest.SizeInBytes.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadRequest.Tags.get -> string?
+DomainService.Storage.GetPreSignedUrlForUploadRequest.Tags.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadResponse
+DomainService.Storage.GetPreSignedUrlForUploadResponse.FileId.get -> string!
+DomainService.Storage.GetPreSignedUrlForUploadResponse.FileId.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadResponse.FileVersionId.get -> string?
+DomainService.Storage.GetPreSignedUrlForUploadResponse.FileVersionId.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadResponse.GetPreSignedUrlForUploadResponse() -> void
+DomainService.Storage.GetPreSignedUrlForUploadResponse.RequiredHeaders.get -> System.Collections.Generic.Dictionary<string!, string!>?
+DomainService.Storage.GetPreSignedUrlForUploadResponse.RequiredHeaders.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadResponse.UploadCompletionRequired.get -> bool
+DomainService.Storage.GetPreSignedUrlForUploadResponse.UploadCompletionRequired.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadResponse.UploadSessionId.get -> string?
+DomainService.Storage.GetPreSignedUrlForUploadResponse.UploadSessionId.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadResponse.UploadUrl.get -> string!
+DomainService.Storage.GetPreSignedUrlForUploadResponse.UploadUrl.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadResponse.UploadUrlExpiresAtUtc.get -> System.DateTime?
+DomainService.Storage.GetPreSignedUrlForUploadResponse.UploadUrlExpiresAtUtc.set -> void
+DomainService.Storage.GetPreSignedUrlForUploadResponse.VerificationStatus.get -> Blocks.Genesis.Entities.Data.FileVerificationStatus
+DomainService.Storage.GetPreSignedUrlForUploadResponse.VerificationStatus.set -> void
+DomainService.Storage.IStorageService
+DomainService.Storage.IStorageService.CopyToVerificationCandidateAsync(string! quarantineKey, string! candidateKey) -> System.Threading.Tasks.Task<string?>!
+DomainService.Storage.IStorageService.DeleteFileAsync(string! fileInfo) -> System.Threading.Tasks.Task<bool>!
+DomainService.Storage.IStorageService.DownloadFileAsync(string! fileName, string? projectKey = null, string? itemId = null, string? versionId = null) -> System.Threading.Tasks.Task<System.IO.Stream?>!
+DomainService.Storage.IStorageService.GeneratePreSignedUploadUrlAsync(string! fileName, System.TimeSpan expiry) -> string!
+DomainService.Storage.IStorageService.GenerateQuarantineUploadUrl(string! key, System.TimeSpan expiry) -> string!
+DomainService.Storage.IStorageService.GetCandidateMetadataAsync(string! candidateKey) -> System.Threading.Tasks.Task<DomainService.Storage.StorageObjectMetadata?>!
+DomainService.Storage.IStorageService.GetDownloadUrlAsync(Storage.DomainService.Entities.DownloadUrlRequest! request) -> System.Threading.Tasks.Task<Storage.DomainService.Entities.SignedDownloadUrl?>!
+DomainService.Storage.IStorageService.GetRequiredUploadHeaders(string? contentType) -> System.Collections.Generic.Dictionary<string!, string!>!
+DomainService.Storage.IStorageService.ListFilesAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.IEnumerable<string!>!>!
+DomainService.Storage.IStorageService.OpenCandidateReadStreamAsync(string! candidateKey) -> System.Threading.Tasks.Task<System.IO.Stream!>!
+DomainService.Storage.IStorageService.PromoteCandidateToFinalAsync(string! candidateKey, string! finalKey) -> System.Threading.Tasks.Task!
+DomainService.Storage.IStorageService.ReadCandidateInitialBytesAsync(string! candidateKey, int byteCount) -> System.Threading.Tasks.Task<byte[]!>!
+DomainService.Storage.IStorageService.UploadFileToSftpAsync(string! fileName, string! projectKey, string! itemId, string! versionId, Microsoft.AspNetCore.Http.IFormFile! file) -> System.Threading.Tasks.Task<bool>!
+DomainService.Storage.IStorageServiceFactory
+DomainService.Storage.IStorageServiceFactory.GetStorageService(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration) -> DomainService.Storage.IStorageService!
+DomainService.Storage.LocalStorageUploadRequest
+DomainService.Storage.LocalStorageUploadRequest.AccessModifier.get -> string!
+DomainService.Storage.LocalStorageUploadRequest.AccessModifier.set -> void
+DomainService.Storage.LocalStorageUploadRequest.AdditionalProperties.get -> System.Collections.Generic.Dictionary<string!, string!>!
+DomainService.Storage.LocalStorageUploadRequest.AdditionalProperties.set -> void
+DomainService.Storage.LocalStorageUploadRequest.ConfigurationName.get -> string?
+DomainService.Storage.LocalStorageUploadRequest.ConfigurationName.set -> void
+DomainService.Storage.LocalStorageUploadRequest.File.get -> Microsoft.AspNetCore.Http.IFormFile!
+DomainService.Storage.LocalStorageUploadRequest.File.set -> void
+DomainService.Storage.LocalStorageUploadRequest.InheritsParentAccess.get -> bool
+DomainService.Storage.LocalStorageUploadRequest.InheritsParentAccess.set -> void
+DomainService.Storage.LocalStorageUploadRequest.ItemId.get -> string?
+DomainService.Storage.LocalStorageUploadRequest.ItemId.set -> void
+DomainService.Storage.LocalStorageUploadRequest.LocalStorageUploadRequest() -> void
+DomainService.Storage.LocalStorageUploadRequest.MetaData.get -> string!
+DomainService.Storage.LocalStorageUploadRequest.MetaData.set -> void
+DomainService.Storage.LocalStorageUploadRequest.Name.get -> string!
+DomainService.Storage.LocalStorageUploadRequest.Name.set -> void
+DomainService.Storage.LocalStorageUploadRequest.ObjectAccessLevel.get -> string?
+DomainService.Storage.LocalStorageUploadRequest.ObjectAccessLevel.set -> void
+DomainService.Storage.LocalStorageUploadRequest.ParentDirectoryId.get -> string!
+DomainService.Storage.LocalStorageUploadRequest.ParentDirectoryId.set -> void
+DomainService.Storage.LocalStorageUploadRequest.Tags.get -> string!
+DomainService.Storage.LocalStorageUploadRequest.Tags.set -> void
+DomainService.Storage.LocalStorageUploadResponse
+DomainService.Storage.LocalStorageUploadResponse.FileId.get -> string!
+DomainService.Storage.LocalStorageUploadResponse.FileId.set -> void
+DomainService.Storage.LocalStorageUploadResponse.FileVersion.get -> long
+DomainService.Storage.LocalStorageUploadResponse.FileVersion.set -> void
+DomainService.Storage.LocalStorageUploadResponse.LocalStorageUploadResponse() -> void
+DomainService.Storage.Services.SftpStorageService
+DomainService.Storage.Services.SftpStorageService.CopyToVerificationCandidateAsync(string! quarantineKey, string! candidateKey) -> System.Threading.Tasks.Task<string?>!
+DomainService.Storage.Services.SftpStorageService.DeleteFileAsync(string! fileInfo) -> System.Threading.Tasks.Task<bool>!
+DomainService.Storage.Services.SftpStorageService.DownloadFileAsync(string! fileName, string? projectKey = null, string? itemId = null, string? versionId = null) -> System.Threading.Tasks.Task<System.IO.Stream?>!
+DomainService.Storage.Services.SftpStorageService.GeneratePreSignedUploadUrlAsync(string! fileName, System.TimeSpan expiry) -> string!
+DomainService.Storage.Services.SftpStorageService.GenerateQuarantineUploadUrl(string! key, System.TimeSpan expiry) -> string!
+DomainService.Storage.Services.SftpStorageService.GetCandidateMetadataAsync(string! candidateKey) -> System.Threading.Tasks.Task<DomainService.Storage.StorageObjectMetadata?>!
+DomainService.Storage.Services.SftpStorageService.GetDownloadUrlAsync(Storage.DomainService.Entities.DownloadUrlRequest! request) -> System.Threading.Tasks.Task<Storage.DomainService.Entities.SignedDownloadUrl?>!
+DomainService.Storage.Services.SftpStorageService.GetRequiredUploadHeaders(string? contentType) -> System.Collections.Generic.Dictionary<string!, string!>!
+DomainService.Storage.Services.SftpStorageService.ListFilesAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.IEnumerable<string!>!>!
+DomainService.Storage.Services.SftpStorageService.OpenCandidateReadStreamAsync(string! candidateKey) -> System.Threading.Tasks.Task<System.IO.Stream!>!
+DomainService.Storage.Services.SftpStorageService.PromoteCandidateToFinalAsync(string! candidateKey, string! finalKey) -> System.Threading.Tasks.Task!
+DomainService.Storage.Services.SftpStorageService.ReadCandidateInitialBytesAsync(string! candidateKey, int byteCount) -> System.Threading.Tasks.Task<byte[]!>!
+DomainService.Storage.Services.SftpStorageService.SftpStorageService(Microsoft.Extensions.Configuration.IConfiguration! configuration, Blocks.Genesis.Entities.Data.StorageConfiguration! storageConfiguration) -> void
+DomainService.Storage.Services.SftpStorageService.UploadFileToSftpAsync(string! fileName, string! projectKey, string! itemId, string! versionId, Microsoft.AspNetCore.Http.IFormFile! file) -> System.Threading.Tasks.Task<bool>!
+DomainService.Storage.StorageObjectMetadata
+DomainService.Storage.StorageObjectMetadata.Checksum.get -> string?
+DomainService.Storage.StorageObjectMetadata.Checksum.set -> void
+DomainService.Storage.StorageObjectMetadata.ContentType.get -> string?
+DomainService.Storage.StorageObjectMetadata.ContentType.set -> void
+DomainService.Storage.StorageObjectMetadata.SizeInBytes.get -> long
+DomainService.Storage.StorageObjectMetadata.SizeInBytes.set -> void
+DomainService.Storage.StorageObjectMetadata.StorageObjectMetadata() -> void
+DomainService.Storage.StorageServiceFactory
+DomainService.Storage.StorageServiceFactory.GetStorageService(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration) -> DomainService.Storage.IStorageService!
+DomainService.Storage.StorageServiceFactory.StorageServiceFactory(System.IServiceProvider! serviceProvider) -> void
+DomainService.Storage.Validators.GetPreSignedUrlForUploadRequestValidator
+DomainService.Storage.Validators.GetPreSignedUrlForUploadRequestValidator.GetPreSignedUrlForUploadRequestValidator() -> void
+DomainService.Storage.Validators.LocalStorageUploadRequestValidator
+DomainService.Storage.Validators.LocalStorageUploadRequestValidator.LocalStorageUploadRequestValidator(Storage.DomainService.Services.IFileDirectoryRepository! directoryRepository) -> void
+override DomainService.Configuration.StorageSecretValues.ToString() -> string!
+readonly DomainService.Storage.AwsS3StorageService._bucketName -> string!
+readonly DomainService.Storage.AwsS3StorageService._quarantineBucketName -> string!
+readonly DomainService.Storage.AwsS3StorageService._s3Client -> Amazon.S3.AmazonS3Client!
+static Blocks.Extension.DependencyInjection.StorageConfigurationServiceCollectionExtensions.AddBlocksStorageConfiguration(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static DomainService.Configuration.StorageConfigScope.Current.get -> DomainService.Configuration.StorageConfigScope!
+static DomainService.Configuration.StorageConfigScope.ForDatabase(string! secretTenantId, MongoDB.Driver.IMongoDatabase! database) -> DomainService.Configuration.StorageConfigScope!
+static DomainService.Configuration.StorageConfigScope.ForSeed(string! secretTenantId, MongoDB.Driver.IMongoDatabase! seedDatabase) -> DomainService.Configuration.StorageConfigScope!
+static DomainService.Configuration.StorageConfigurationKeys.DescriptionFor(string! name, DomainService.Configuration.StorageSecretField! field, bool seed = false) -> string!
+static DomainService.Configuration.StorageConfigurationKeys.KeyFor(string! name) -> string!
+static DomainService.Configuration.StorageConfigurationKeys.NormalizeName(string? name) -> string!
+static DomainService.Configuration.StorageConfigurationKeys.SecretNameFor(string! name, DomainService.Configuration.StorageSecretField! field) -> string!
+static DomainService.Configuration.StorageSecretAccessor.BuildServiceContext(string! tenantId) -> Blocks.Genesis.BlocksContext!
+static DomainService.Configuration.StorageSecretFields.All.get -> System.Collections.Generic.IReadOnlyList<DomainService.Configuration.StorageSecretField!>!
+static DomainService.Configuration.StorageSecretStatus.FromMetadata(Blocks.Secrets.SecretResult? metadata) -> string!
+static DomainService.Configuration.StorageSecretStatus.IsBroken(string? status) -> bool
+static DomainService.Configuration.StorageSecretValues.FromConfiguration(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration) -> DomainService.Configuration.StorageSecretValues!
+static DomainService.Configuration.StorageSettings.FromConfiguration(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration) -> DomainService.Configuration.StorageSettings!
+static DomainService.Storage.Dms.AccessPolicyDto.From(Blocks.Genesis.Entities.Data.ObjectAccessPolicy! policy) -> DomainService.Storage.Dms.AccessPolicyDto!
+static DomainService.Storage.Dms.ChildrenResponse.From(Storage.DomainService.Services.VisibleChildrenPage! page) -> DomainService.Storage.Dms.ChildrenResponse!
+static DomainService.Storage.Dms.DirectoryDetailResponse.From(Blocks.Genesis.Entities.Data.FileDirectory! directory, Storage.DomainService.Services.ObjectPermissionFlags? flags) -> DomainService.Storage.Dms.DirectoryDetailResponse!
+static DomainService.Storage.Dms.DmsItemMapper.From(Storage.DomainService.Services.VisibleChildItem! item) -> DomainService.Storage.Dms.DmsItem!
+static DomainService.Storage.Dms.DmsItemMapper.ToKind(Blocks.Genesis.Entities.Data.StructureType type) -> string!
+static DomainService.Storage.Dms.FileVersionDto.From(Blocks.Genesis.Entities.Data.FileVersion! version) -> DomainService.Storage.Dms.FileVersionDto!
+static DomainService.Storage.Dms.ObjectKind.FromApiString(string? value) -> Blocks.Genesis.Entities.Data.StructureType?
+static DomainService.Storage.Dms.PermissionFlags.From(Storage.DomainService.Services.ObjectPermissionFlags? flags) -> DomainService.Storage.Dms.PermissionFlags!
+static DomainService.Storage.FileResponse.Exists.get -> bool
+static readonly DomainService.Configuration.StorageSecretFields.AccessKey -> DomainService.Configuration.StorageSecretField!
+static readonly DomainService.Configuration.StorageSecretFields.ConnectionString -> DomainService.Configuration.StorageSecretField!
+static readonly DomainService.Configuration.StorageSecretFields.Password -> DomainService.Configuration.StorageSecretField!
+static readonly DomainService.Configuration.StorageSecretFields.SecretKey -> DomainService.Configuration.StorageSecretField!
+static readonly DomainService.Configuration.StorageSecretFields.SftpSecretKey -> DomainService.Configuration.StorageSecretField!
+static readonly Storage.DomainService.Enums.AccessModifierValidation.AllowedUploadCompletionAccessModifiers -> System.Collections.Generic.IReadOnlyCollection<Blocks.Genesis.Entities.Data.AccessModifier>!
+static readonly Storage.DomainService.Utilities.Constants.CompletionClaimLeaseDuration -> System.TimeSpan
+static readonly Storage.DomainService.Utilities.UnsupportedFile.Extensions -> string![]!
+static Storage.DomainService.Entities.StorageConfigurationExtensions.GetDownloadUrlExpirySeconds(this Blocks.Genesis.Entities.Data.StorageConfiguration! configuration) -> int
+static Storage.DomainService.Entities.StorageConfigurationExtensions.GetMaxFileSizeInBytes(this Blocks.Genesis.Entities.Data.StorageConfiguration! configuration) -> long
+static Storage.DomainService.Entities.StorageConfigurationExtensions.GetUploadUrlExpirySeconds(this Blocks.Genesis.Entities.Data.StorageConfiguration! configuration) -> int
+static Storage.DomainService.Entities.StorageConfigurationExtensions.IsUploadCompletionRequiredFor(this Blocks.Genesis.Entities.Data.StorageConfiguration! configuration, Blocks.Genesis.Entities.Data.AccessModifier accessModifier) -> bool
+static Storage.DomainService.Enums.AccessModifierValidation.IsValidUploadCompletionAccessModifierSet(System.Collections.Generic.IEnumerable<Blocks.Genesis.Entities.Data.AccessModifier>? accessModifiers) -> bool
+static Storage.DomainService.Enums.StorageTypes.TryGetCategory(string! type, out Storage.DomainService.Enums.StorageStrategyCategory category) -> bool
+static Storage.DomainService.Services.DirectoryOperationResult.Failure(Storage.DomainService.Enums.DirectoryOperationStatus status) -> Storage.DomainService.Services.DirectoryOperationResult!
+static Storage.DomainService.Services.DirectoryOperationResult.Success(string? directoryId = null, Blocks.Genesis.Entities.Data.FileDirectory? directory = null, Storage.DomainService.Services.ObjectPermissionFlags? permissions = null) -> Storage.DomainService.Services.DirectoryOperationResult!
+static Storage.DomainService.Services.FileDirectoryManagementService.BuildPath(string? parentPath, string! name) -> string!
+static Storage.DomainService.Services.FileDirectoryManagementService.RenameLeaf(string? fullPath, string! newName) -> string!
+static Storage.DomainService.Services.FileDirectoryManagementService.ToSystemName(string! name) -> string!
+static Storage.DomainService.Services.FileManagementService.ValidateAccess(string? projectKey, string? configuratioName, Storage.DomainService.Entities.SignatureString! signatureString, out (string! field, string! message) errorMessage) -> bool
+static Storage.DomainService.Services.FileManagementService.ValidateSignature(string! signature, string? projectKey, string! sftpSecretKey, out Storage.DomainService.Entities.SignatureString! signatureString, out (string! field, string! message) errorMessage) -> bool
+static Storage.DomainService.Services.FileOperationResult.Failure(Storage.DomainService.Services.FileOperationStatus status) -> Storage.DomainService.Services.FileOperationResult!
+static Storage.DomainService.Services.ObjectAccessOperationResult.Failure(Storage.DomainService.Services.ObjectAccessOperationStatus status) -> Storage.DomainService.Services.ObjectAccessOperationResult!
+static Storage.DomainService.Services.ObjectAccessOperationResult.Success(string? policyItemId = null) -> Storage.DomainService.Services.ObjectAccessOperationResult!
+static Storage.DomainService.Services.ObjectCursor.Compare(Blocks.Genesis.Entities.Data.StructureType leftType, string! leftName, string! leftId, Blocks.Genesis.Entities.Data.StructureType rightType, string! rightName, string! rightId) -> int
+static Storage.DomainService.Services.ObjectCursor.Decode(string? encoded) -> Storage.DomainService.Services.ObjectCursor?
+static Storage.DomainService.Services.TrashOperationResult.Failure(Storage.DomainService.Services.TrashOperationStatus status) -> Storage.DomainService.Services.TrashOperationResult!
+static Storage.DomainService.Services.TrashOperationResult.Success() -> Storage.DomainService.Services.TrashOperationResult!
+static Storage.DomainService.Storage.Response.Build() -> Storage.DomainService.Storage.DmsResponse!
+static Storage.DomainService.Utilities.AesEncryptionHelper.Encrypt(string! plainText, string! base64Key) -> string!
+static Storage.DomainService.Utilities.AesEncryptionHelper.GenerateAesKey() -> string!
+static Storage.DomainService.Utilities.AesEncryptionHelper.TryDecrypt(string! cipherText, string! base64Key, out string! result) -> bool
+static Storage.DomainService.Utilities.ApplicationServiceCollectionExtensions.AddStorageDomainServices(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
+static Storage.DomainService.Utilities.Constants.GetMessageConfiguration() -> Blocks.Genesis.MessageConfiguration!
+static Storage.DomainService.Utilities.ReadReadinessPolicy.IsContentReadable(Blocks.Genesis.Entities.Data.FileVerificationStatus? status) -> bool
+static Storage.DomainService.Utilities.RealFileTypeDetector.MatchesDeclaredExtension(string? extension, byte[]! initialBytes) -> bool
+static Storage.DomainService.Utilities.StorageKeyBuilder.BuildFinalKey(Blocks.Genesis.Entities.Data.AccessModifier accessModifier, string! fileId, string! fileVersionId, string! fileName) -> string!
+static Storage.DomainService.Utilities.StorageKeyBuilder.BuildQuarantineKey(Blocks.Genesis.Entities.Data.AccessModifier accessModifier, string! fileId, string! fileVersionId, string! fileName) -> string!
+static Storage.DomainService.Utilities.StorageKeyBuilder.BuildVerificationCandidateKey(string! uploadSessionId, string! fileName) -> string!
+static Storage.DomainService.Utilities.StorageKeySanitizer.SanitizeKeySegment(string? value) -> string!
+static Storage.DomainService.Utilities.StorageKeySanitizer.SanitizeTenantSegment(string? tenantId) -> string!
+Storage.DomainService.Dtos.GetFile
+Storage.DomainService.Dtos.GetFile.AccessModifier.get -> Blocks.Genesis.Entities.Data.AccessModifier
+Storage.DomainService.Dtos.GetFile.AccessModifier.set -> void
+Storage.DomainService.Dtos.GetFile.AdditionalProperties.get -> System.Collections.Generic.Dictionary<string!, string!>!
+Storage.DomainService.Dtos.GetFile.AdditionalProperties.set -> void
+Storage.DomainService.Dtos.GetFile.CurrentVersion.get -> long
+Storage.DomainService.Dtos.GetFile.CurrentVersion.set -> void
+Storage.DomainService.Dtos.GetFile.GetFile() -> void
+Storage.DomainService.Dtos.GetFile.ItemId.get -> string!
+Storage.DomainService.Dtos.GetFile.ItemId.set -> void
+Storage.DomainService.Dtos.GetFile.MetaData.get -> System.Collections.Generic.Dictionary<string!, Blocks.Genesis.Entities.Data.MetaValue!>?
+Storage.DomainService.Dtos.GetFile.MetaData.set -> void
+Storage.DomainService.Dtos.GetFile.Name.get -> string!
+Storage.DomainService.Dtos.GetFile.Name.set -> void
+Storage.DomainService.Dtos.GetFile.ParentDirectoryID.get -> string?
+Storage.DomainService.Dtos.GetFile.ParentDirectoryID.set -> void
+Storage.DomainService.Dtos.GetFile.SystemName.get -> string!
+Storage.DomainService.Dtos.GetFile.SystemName.set -> void
+Storage.DomainService.Dtos.GetFile.TenantId.get -> string!
+Storage.DomainService.Dtos.GetFile.TenantId.set -> void
+Storage.DomainService.Dtos.GetFile.Type.get -> Blocks.Genesis.Entities.Data.StructureType
+Storage.DomainService.Dtos.GetFile.Type.set -> void
+Storage.DomainService.Dtos.GetFile.TypeString.get -> string!
+Storage.DomainService.Dtos.GetFile.TypeString.set -> void
+Storage.DomainService.Dtos.GetFile.Url.get -> string!
+Storage.DomainService.Dtos.GetFile.Url.set -> void
+Storage.DomainService.Dtos.GetFilesInfoFilter
+Storage.DomainService.Dtos.GetFilesInfoFilter.AdditionalProperties.get -> System.Collections.Generic.Dictionary<string!, string!>!
+Storage.DomainService.Dtos.GetFilesInfoFilter.AdditionalProperties.set -> void
+Storage.DomainService.Dtos.GetFilesInfoFilter.GetFilesInfoFilter() -> void
+Storage.DomainService.Dtos.GetFilesInfoFilter.Name.get -> string?
+Storage.DomainService.Dtos.GetFilesInfoFilter.Name.set -> void
+Storage.DomainService.Dtos.GetFilesInfoFilter.TenantId.get -> string?
+Storage.DomainService.Dtos.GetFilesInfoFilter.TenantId.set -> void
+Storage.DomainService.Entities.DownloadUrlRequest
+Storage.DomainService.Entities.DownloadUrlRequest.AccessModifier.get -> Blocks.Genesis.Entities.Data.AccessModifier
+Storage.DomainService.Entities.DownloadUrlRequest.AccessModifier.set -> void
+Storage.DomainService.Entities.DownloadUrlRequest.ConfigurationName.get -> string?
+Storage.DomainService.Entities.DownloadUrlRequest.ConfigurationName.set -> void
+Storage.DomainService.Entities.DownloadUrlRequest.DownloadUrlRequest() -> void
+Storage.DomainService.Entities.DownloadUrlRequest.ExpiryDuration.get -> System.TimeSpan
+Storage.DomainService.Entities.DownloadUrlRequest.ExpiryDuration.set -> void
+Storage.DomainService.Entities.DownloadUrlRequest.FileName.get -> string?
+Storage.DomainService.Entities.DownloadUrlRequest.FileName.set -> void
+Storage.DomainService.Entities.DownloadUrlRequest.FileVersion.get -> long?
+Storage.DomainService.Entities.DownloadUrlRequest.FileVersion.set -> void
+Storage.DomainService.Entities.DownloadUrlRequest.ItemId.get -> string?
+Storage.DomainService.Entities.DownloadUrlRequest.ItemId.set -> void
+Storage.DomainService.Entities.DownloadUrlRequest.ProjectKey.get -> string?
+Storage.DomainService.Entities.DownloadUrlRequest.ProjectKey.set -> void
+Storage.DomainService.Entities.DownloadUrlRequest.RequestUrl.get -> string?
+Storage.DomainService.Entities.DownloadUrlRequest.RequestUrl.set -> void
+Storage.DomainService.Entities.SignatureString
+Storage.DomainService.Entities.SignatureString.AccessModifier.get -> string!
+Storage.DomainService.Entities.SignatureString.AccessModifier.set -> void
+Storage.DomainService.Entities.SignatureString.ConfiguratioName.get -> string?
+Storage.DomainService.Entities.SignatureString.ConfiguratioName.set -> void
+Storage.DomainService.Entities.SignatureString.ExpiryUtc.get -> string?
+Storage.DomainService.Entities.SignatureString.ExpiryUtc.set -> void
+Storage.DomainService.Entities.SignatureString.FileVersion.get -> long?
+Storage.DomainService.Entities.SignatureString.FileVersion.set -> void
+Storage.DomainService.Entities.SignatureString.ItemId.get -> string?
+Storage.DomainService.Entities.SignatureString.ItemId.set -> void
+Storage.DomainService.Entities.SignatureString.ProjectKey.get -> string?
+Storage.DomainService.Entities.SignatureString.ProjectKey.set -> void
+Storage.DomainService.Entities.SignatureString.SignatureString() -> void
+Storage.DomainService.Entities.SignedDownloadUrl
+Storage.DomainService.Entities.SignedDownloadUrl.ExpiresAtUtc.get -> System.DateTime?
+Storage.DomainService.Entities.SignedDownloadUrl.ExpiresAtUtc.init -> void
+Storage.DomainService.Entities.SignedDownloadUrl.SignedDownloadUrl() -> void
+Storage.DomainService.Entities.SignedDownloadUrl.Url.get -> string!
+Storage.DomainService.Entities.SignedDownloadUrl.Url.init -> void
+Storage.DomainService.Entities.StorageConfigurationExtensions
+Storage.DomainService.Enums.AccessModifierValidation
+Storage.DomainService.Enums.CloudType
+Storage.DomainService.Enums.CloudType.Aws = 1 -> Storage.DomainService.Enums.CloudType
+Storage.DomainService.Enums.CloudType.Azure = 0 -> Storage.DomainService.Enums.CloudType
+Storage.DomainService.Enums.DirectoryOperationStatus
+Storage.DomainService.Enums.DirectoryOperationStatus.InvalidObjectAccessLevel = 7 -> Storage.DomainService.Enums.DirectoryOperationStatus
+Storage.DomainService.Enums.DirectoryOperationStatus.IsDefault = 6 -> Storage.DomainService.Enums.DirectoryOperationStatus
+Storage.DomainService.Enums.DirectoryOperationStatus.NameConflict = 3 -> Storage.DomainService.Enums.DirectoryOperationStatus
+Storage.DomainService.Enums.DirectoryOperationStatus.NotEmpty = 5 -> Storage.DomainService.Enums.DirectoryOperationStatus
+Storage.DomainService.Enums.DirectoryOperationStatus.NotFound = 1 -> Storage.DomainService.Enums.DirectoryOperationStatus
+Storage.DomainService.Enums.DirectoryOperationStatus.NotPermitted = 2 -> Storage.DomainService.Enums.DirectoryOperationStatus
+Storage.DomainService.Enums.DirectoryOperationStatus.ParentNotFound = 4 -> Storage.DomainService.Enums.DirectoryOperationStatus
+Storage.DomainService.Enums.DirectoryOperationStatus.Succeeded = 0 -> Storage.DomainService.Enums.DirectoryOperationStatus
+Storage.DomainService.Enums.StorageStrategyCategory
+Storage.DomainService.Enums.StorageStrategyCategory.Cloud = 0 -> Storage.DomainService.Enums.StorageStrategyCategory
+Storage.DomainService.Enums.StorageStrategyCategory.Local = 1 -> Storage.DomainService.Enums.StorageStrategyCategory
+Storage.DomainService.Enums.StorageTypes
+Storage.DomainService.Services.DirectoryOperationResult
+Storage.DomainService.Services.DirectoryOperationResult.Directory.get -> Blocks.Genesis.Entities.Data.FileDirectory?
+Storage.DomainService.Services.DirectoryOperationResult.Directory.init -> void
+Storage.DomainService.Services.DirectoryOperationResult.DirectoryId.get -> string?
+Storage.DomainService.Services.DirectoryOperationResult.DirectoryId.init -> void
+Storage.DomainService.Services.DirectoryOperationResult.DirectoryOperationResult() -> void
+Storage.DomainService.Services.DirectoryOperationResult.IsSuccess.get -> bool
+Storage.DomainService.Services.DirectoryOperationResult.Permissions.get -> Storage.DomainService.Services.ObjectPermissionFlags?
+Storage.DomainService.Services.DirectoryOperationResult.Permissions.init -> void
+Storage.DomainService.Services.DirectoryOperationResult.Status.get -> Storage.DomainService.Enums.DirectoryOperationStatus
+Storage.DomainService.Services.DirectoryOperationResult.Status.init -> void
+Storage.DomainService.Services.FileDirectoryManagementService
+Storage.DomainService.Services.FileDirectoryManagementService.CreateDirectoryAsync(string! name, string? parentDirectoryId, string? description = null, string? configurationName = null, string? moduleName = null, string![]? allowedFileExtensions = null, string? objectAccessLevel = null, bool inheritsParentAccess = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.DirectoryOperationResult!>!
+Storage.DomainService.Services.FileDirectoryManagementService.DeleteDirectoryAsync(string! directoryId, bool permanent = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.DirectoryOperationResult!>!
+Storage.DomainService.Services.FileDirectoryManagementService.FileDirectoryManagementService(Blocks.Genesis.IDbContextProvider! dbContextProvider, Storage.DomainService.Services.IObjectAccessResolver! resolver, Storage.DomainService.Services.IObjectAccessRepository! accessRepository, Storage.DomainService.Services.IFileManagementService! fileManagementService, Storage.DomainService.Services.IObjectItemWriter? objectItems = null) -> void
+Storage.DomainService.Services.FileDirectoryManagementService.GetDefaultDirectoryByModuleNameAsync(string! moduleName, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileDirectory?>!
+Storage.DomainService.Services.FileDirectoryManagementService.GetDirectoryAsync(string! directoryId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.DirectoryOperationResult!>!
+Storage.DomainService.Services.FileDirectoryManagementService.RestoreDirectoryAsync(string! directoryId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.DirectoryOperationResult!>!
+Storage.DomainService.Services.FileDirectoryManagementService.UpdateDirectoryAsync(string! directoryId, string? name, string? description, string? objectAccessLevel = null, bool updateObjectAccessLevel = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.DirectoryOperationResult!>!
+Storage.DomainService.Services.FileDirectoryRepository
+Storage.DomainService.Services.FileDirectoryRepository.CountChildrenAsync(string! parentId, string? search, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
+Storage.DomainService.Services.FileDirectoryRepository.CreateDirectoriesAsync(System.Collections.Generic.List<Blocks.Genesis.Entities.Data.FileDirectory!>! directories) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.FileDirectoryRepository.FileDirectoryRepository(Blocks.Genesis.IDbContextProvider! dbContextProvider) -> void
+Storage.DomainService.Services.FileDirectoryRepository.FindByIdAsync(string! directoryId, bool includeArchived, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileDirectory?>!
+Storage.DomainService.Services.FileDirectoryRepository.FindChildrenAsync(string! parentId, string? afterName, string? afterId, int take, string? search, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.FileDirectory!>!>!
+Storage.DomainService.Services.FileDirectoryRepository.GetByConfigurationNameAsync(string! configurationName, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.FileDirectory!>!>!
+Storage.DomainService.Services.FileDirectoryRepository.GetDefaultDirectoryByModuleNameAsync(string! moduleName, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileDirectory?>!
+Storage.DomainService.Services.FileDirectoryRepository.GetDirectoryByItemIDAsync(string! itemID) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileDirectory!>!
+Storage.DomainService.Services.FileManagementService
+Storage.DomainService.Services.FileManagementService.CompleteUploadAsync(DomainService.Storage.CompleteUploadRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.CompleteUploadResponse!>!
+Storage.DomainService.Services.FileManagementService.CreateFileVersionAsync(DomainService.Storage.Dms.CreateFileVersionRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.Dms.CreateFileVersionResponse!>!
+Storage.DomainService.Services.FileManagementService.DeleteFileAsync(DomainService.Storage.DeleteFileRequest! deleteFileRequest) -> System.Threading.Tasks.Task<Blocks.Genesis.BaseResponse!>!
+Storage.DomainService.Services.FileManagementService.DeleteFileForDirectoryCascadeAsync(DomainService.Storage.DeleteFileRequest! deleteFileRequest) -> System.Threading.Tasks.Task<Blocks.Genesis.BaseResponse!>!
+Storage.DomainService.Services.FileManagementService.DownloadFileFromLocalStorageAsync(DomainService.Storage.DownloadFileRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.DownloadFileResponse!>!
+Storage.DomainService.Services.FileManagementService.FileManagementService(Storage.DomainService.Services.IFileRepository! fileRepository, DomainService.Storage.IStorageServiceFactory! storageServiceFactory, Storage.DomainService.Services.IFileVersionRepository! versionRepository, DomainService.Configuration.IStorageConfigurationProvider! configurationProvider, Storage.DomainService.Services.IFileDirectoryRepository! directoryRepository, FluentValidation.IValidator<DomainService.Storage.GetPreSignedUrlForUploadRequest!>! requestValidator, FluentValidation.IValidator<DomainService.Storage.LocalStorageUploadRequest!>! localStorageRequestValidator, FluentValidation.IValidator<Storage.DomainService.Storage.UpdateFileRequest!>! fileRequestValidator, Blocks.Genesis.IMessageClient! messageClient, Storage.DomainService.Services.IObjectAccessResolver! accessResolver, Storage.DomainService.Services.IObjectAccessRepository! accessRepository, Storage.DomainService.Services.IUploadKeyRouter! uploadKeyRouter, Storage.DomainService.Services.IUploadVerificationService! uploadVerificationService, Storage.DomainService.Services.IObjectItemWriter? objectItems = null) -> void
+Storage.DomainService.Services.FileManagementService.GetBlobClientAsync(string! tenantId) -> System.Threading.Tasks.Task<Azure.Storage.Blobs.BlobClient!>!
+Storage.DomainService.Services.FileManagementService.GetFilesInfoAsync(Storage.DomainService.Storage.GetFilesInfoRequest! query) -> System.Threading.Tasks.Task<Storage.DomainService.Storage.GetFilesInfoResponse!>!
+Storage.DomainService.Services.FileManagementService.GetMultipleUrlsForDownloadFilesAsync(DomainService.Storage.GetFilesRequest! request) -> System.Threading.Tasks.Task<System.Collections.Generic.List<DomainService.Storage.FileResponse!>?>!
+Storage.DomainService.Services.FileManagementService.GetPerSignedUrlForUploadAsync(DomainService.Storage.GetPreSignedUrlForUploadRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.GetPreSignedUrlForUploadResponse!>!
+Storage.DomainService.Services.FileManagementService.GetUrlForDownloadFileAsync(DomainService.Storage.GetFileRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.FileResponse?>!
+Storage.DomainService.Services.FileManagementService.UpdateFileAsync(Storage.DomainService.Storage.UpdateFileRequest! command) -> System.Threading.Tasks.Task<Blocks.Genesis.BaseMutationResponse!>!
+Storage.DomainService.Services.FileManagementService.UploadFileToLocalStorageAsync(DomainService.Storage.LocalStorageUploadRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.LocalStorageUploadResponse!>!
+Storage.DomainService.Services.FileManagementService.ValidateFileVersions(Blocks.Genesis.Entities.Data.File! file, long? version, out DomainService.Storage.DownloadFileResponse! response) -> bool
+Storage.DomainService.Services.FileOperationResult
+Storage.DomainService.Services.FileOperationResult.FileOperationResult() -> void
+Storage.DomainService.Services.FileOperationResult.NewFileId.get -> string?
+Storage.DomainService.Services.FileOperationResult.NewFileId.init -> void
+Storage.DomainService.Services.FileOperationResult.Status.get -> Storage.DomainService.Services.FileOperationStatus
+Storage.DomainService.Services.FileOperationResult.Status.init -> void
+Storage.DomainService.Services.FileOperationStatus
+Storage.DomainService.Services.FileOperationStatus.ExtensionNotAllowed = 4 -> Storage.DomainService.Services.FileOperationStatus
+Storage.DomainService.Services.FileOperationStatus.FileNotFound = 1 -> Storage.DomainService.Services.FileOperationStatus
+Storage.DomainService.Services.FileOperationStatus.InvalidName = 6 -> Storage.DomainService.Services.FileOperationStatus
+Storage.DomainService.Services.FileOperationStatus.NameConflict = 3 -> Storage.DomainService.Services.FileOperationStatus
+Storage.DomainService.Services.FileOperationStatus.NotPermitted = 5 -> Storage.DomainService.Services.FileOperationStatus
+Storage.DomainService.Services.FileOperationStatus.Succeeded = 0 -> Storage.DomainService.Services.FileOperationStatus
+Storage.DomainService.Services.FileOperationStatus.TargetNotFound = 2 -> Storage.DomainService.Services.FileOperationStatus
+Storage.DomainService.Services.FileRepository
+Storage.DomainService.Services.FileRepository.CountChildrenAsync(string! parentId, string? search, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
+Storage.DomainService.Services.FileRepository.CreateFileAsync(Blocks.Genesis.Entities.Data.File! file) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.FileRepository.DeleteFileAsync(Blocks.Genesis.Entities.Data.File! file) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.FileRepository.DeleteFilesAsync(System.Collections.Generic.IEnumerable<Blocks.Genesis.Entities.Data.File!>! files) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.FileRepository.FileRepository(Blocks.Genesis.IDbContextProvider! dbContextProvider) -> void
+Storage.DomainService.Services.FileRepository.FindChildrenAsync(string! parentId, string? afterName, string? afterId, int take, string? search, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.File!>!>!
+Storage.DomainService.Services.FileRepository.GetCollection<T>() -> MongoDB.Driver.IMongoCollection<T>!
+Storage.DomainService.Services.FileRepository.GetFileByItemIdAsync(string! itemId) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.File!>!
+Storage.DomainService.Services.FileRepository.GetFileByItemIdAsync(string! itemId, string! tenantId) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.File!>!
+Storage.DomainService.Services.FileRepository.GetFilesInfoAsync<T, R>(R! query) -> System.Threading.Tasks.Task<(System.Linq.IQueryable<T>?, long)>!
+Storage.DomainService.Services.FileRepository.GetFileVersions(string! fileStorageId) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileVersion!>!
+Storage.DomainService.Services.FileRepository.GetRequiredFiles(System.Collections.Generic.IEnumerable<string!>! fileIds, long? version) -> (System.Collections.Generic.IEnumerable<MongoDB.Bson.BsonDocument!>!, DomainService.Storage.FileResponse![]!)
+Storage.DomainService.Services.FileRepository.UpdateFileAsync(Blocks.Genesis.Entities.Data.File! file) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.FileService
+Storage.DomainService.Services.FileService.CopyFileAsync(string! fileId, string! targetDirectoryId, bool copyAccessPolicies = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.FileOperationResult!>!
+Storage.DomainService.Services.FileService.FileService(Blocks.Genesis.IDbContextProvider! dbContextProvider, Storage.DomainService.Services.IObjectAccessRepository! accessRepository, Storage.DomainService.Services.IObjectAccessResolver? resolver = null, Storage.DomainService.Services.IObjectItemWriter? objectItems = null) -> void
+Storage.DomainService.Services.FileService.GetVersionsAsync(string! fileId, string? cursor = null, int limit = 25, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.FileVersionPage!>!
+Storage.DomainService.Services.FileService.MoveFileAsync(string! fileId, string! targetDirectoryId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.FileOperationResult!>!
+Storage.DomainService.Services.FileService.RenameFileAsync(string! fileId, string! name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.FileOperationResult!>!
+Storage.DomainService.Services.FileVersionPage
+Storage.DomainService.Services.FileVersionPage.FileVersionPage() -> void
+Storage.DomainService.Services.FileVersionPage.HasMore.get -> bool
+Storage.DomainService.Services.FileVersionPage.HasMore.set -> void
+Storage.DomainService.Services.FileVersionPage.Items.get -> System.Collections.Generic.List<Blocks.Genesis.Entities.Data.FileVersion!>!
+Storage.DomainService.Services.FileVersionPage.Items.set -> void
+Storage.DomainService.Services.FileVersionPage.NextCursor.get -> string?
+Storage.DomainService.Services.FileVersionPage.NextCursor.set -> void
+Storage.DomainService.Services.FileVersionRepository
+Storage.DomainService.Services.FileVersionRepository.CompleteVerificationAsync(string! fileId, string! fileVersionId, Blocks.Genesis.Entities.Data.FileVerificationStatus finalStatus, string? finalStorageKey, string? rejectionReason) -> System.Threading.Tasks.Task<bool>!
+Storage.DomainService.Services.FileVersionRepository.CreateFileVersionAsync(Blocks.Genesis.Entities.Data.FileVersion! fileVersion) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.FileVersionRepository.DeleteFileVersionsAsync(string! fileId) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.FileVersionRepository.FileVersionRepository(Blocks.Genesis.IDbContextProvider! dbContextProvider) -> void
+Storage.DomainService.Services.FileVersionRepository.GetFileVersionAsync(string! fileId, string! fileVersionId) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileVersion?>!
+Storage.DomainService.Services.FileVersionRepository.GetFileVersionIds(string! fileId) -> System.Collections.Generic.IEnumerable<string!>!
+Storage.DomainService.Services.FileVersionRepository.GetFileVersions(string! fileId) -> System.Collections.Generic.IEnumerable<Blocks.Genesis.Entities.Data.FileVersion!>!
+Storage.DomainService.Services.FileVersionRepository.GetLatestFileVersionNumberAsync(string! fileId) -> System.Threading.Tasks.Task<long>!
+Storage.DomainService.Services.FileVersionRepository.TryClaimCompletionAsync(string! fileId, string! fileVersionId, System.TimeSpan leaseDuration) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileVersion?>!
+Storage.DomainService.Services.IFileDirectoryManagementService
+Storage.DomainService.Services.IFileDirectoryManagementService.CreateDirectoryAsync(string! name, string? parentDirectoryId, string? description = null, string? configurationName = null, string? moduleName = null, string![]? allowedFileExtensions = null, string? objectAccessLevel = null, bool inheritsParentAccess = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.DirectoryOperationResult!>!
+Storage.DomainService.Services.IFileDirectoryManagementService.DeleteDirectoryAsync(string! directoryId, bool permanent = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.DirectoryOperationResult!>!
+Storage.DomainService.Services.IFileDirectoryManagementService.GetDefaultDirectoryByModuleNameAsync(string! moduleName, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileDirectory?>!
+Storage.DomainService.Services.IFileDirectoryManagementService.GetDirectoryAsync(string! directoryId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.DirectoryOperationResult!>!
+Storage.DomainService.Services.IFileDirectoryManagementService.RestoreDirectoryAsync(string! directoryId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.DirectoryOperationResult!>!
+Storage.DomainService.Services.IFileDirectoryManagementService.UpdateDirectoryAsync(string! directoryId, string? name, string? description, string? objectAccessLevel = null, bool updateObjectAccessLevel = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.DirectoryOperationResult!>!
+Storage.DomainService.Services.IFileDirectoryRepository
+Storage.DomainService.Services.IFileDirectoryRepository.CountChildrenAsync(string! parentId, string? search, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
+Storage.DomainService.Services.IFileDirectoryRepository.CreateDirectoriesAsync(System.Collections.Generic.List<Blocks.Genesis.Entities.Data.FileDirectory!>! directories) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IFileDirectoryRepository.FindByIdAsync(string! directoryId, bool includeArchived, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileDirectory?>!
+Storage.DomainService.Services.IFileDirectoryRepository.FindChildrenAsync(string! parentId, string? afterName, string? afterId, int take, string? search, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.FileDirectory!>!>!
+Storage.DomainService.Services.IFileDirectoryRepository.GetByConfigurationNameAsync(string! configurationName, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.FileDirectory!>!>!
+Storage.DomainService.Services.IFileDirectoryRepository.GetDefaultDirectoryByModuleNameAsync(string! moduleName, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileDirectory?>!
+Storage.DomainService.Services.IFileDirectoryRepository.GetDirectoryByItemIDAsync(string! itemID) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileDirectory!>!
+Storage.DomainService.Services.IFileManagementService
+Storage.DomainService.Services.IFileManagementService.CompleteUploadAsync(DomainService.Storage.CompleteUploadRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.CompleteUploadResponse!>!
+Storage.DomainService.Services.IFileManagementService.CreateFileVersionAsync(DomainService.Storage.Dms.CreateFileVersionRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.Dms.CreateFileVersionResponse!>!
+Storage.DomainService.Services.IFileManagementService.DeleteFileAsync(DomainService.Storage.DeleteFileRequest! deleteFileRequest) -> System.Threading.Tasks.Task<Blocks.Genesis.BaseResponse!>!
+Storage.DomainService.Services.IFileManagementService.DeleteFileForDirectoryCascadeAsync(DomainService.Storage.DeleteFileRequest! deleteFileRequest) -> System.Threading.Tasks.Task<Blocks.Genesis.BaseResponse!>!
+Storage.DomainService.Services.IFileManagementService.DownloadFileFromLocalStorageAsync(DomainService.Storage.DownloadFileRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.DownloadFileResponse!>!
+Storage.DomainService.Services.IFileManagementService.GetBlobClientAsync(string! tenantId) -> System.Threading.Tasks.Task<Azure.Storage.Blobs.BlobClient!>!
+Storage.DomainService.Services.IFileManagementService.GetFilesInfoAsync(Storage.DomainService.Storage.GetFilesInfoRequest! query) -> System.Threading.Tasks.Task<Storage.DomainService.Storage.GetFilesInfoResponse!>!
+Storage.DomainService.Services.IFileManagementService.GetMultipleUrlsForDownloadFilesAsync(DomainService.Storage.GetFilesRequest! request) -> System.Threading.Tasks.Task<System.Collections.Generic.List<DomainService.Storage.FileResponse!>?>!
+Storage.DomainService.Services.IFileManagementService.GetPerSignedUrlForUploadAsync(DomainService.Storage.GetPreSignedUrlForUploadRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.GetPreSignedUrlForUploadResponse!>!
+Storage.DomainService.Services.IFileManagementService.GetUrlForDownloadFileAsync(DomainService.Storage.GetFileRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.FileResponse?>!
+Storage.DomainService.Services.IFileManagementService.UpdateFileAsync(Storage.DomainService.Storage.UpdateFileRequest! command) -> System.Threading.Tasks.Task<Blocks.Genesis.BaseMutationResponse!>!
+Storage.DomainService.Services.IFileManagementService.UploadFileToLocalStorageAsync(DomainService.Storage.LocalStorageUploadRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.LocalStorageUploadResponse!>!
+Storage.DomainService.Services.IFileRepository
+Storage.DomainService.Services.IFileRepository.CountChildrenAsync(string! parentId, string? search, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
+Storage.DomainService.Services.IFileRepository.CreateFileAsync(Blocks.Genesis.Entities.Data.File! file) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IFileRepository.DeleteFileAsync(Blocks.Genesis.Entities.Data.File! file) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IFileRepository.DeleteFilesAsync(System.Collections.Generic.IEnumerable<Blocks.Genesis.Entities.Data.File!>! files) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IFileRepository.FindChildrenAsync(string! parentId, string? afterName, string? afterId, int take, string? search, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.File!>!>!
+Storage.DomainService.Services.IFileRepository.GetFileByItemIdAsync(string! itemId) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.File!>!
+Storage.DomainService.Services.IFileRepository.GetFileByItemIdAsync(string! itemId, string! tenantId) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.File!>!
+Storage.DomainService.Services.IFileRepository.GetFilesInfoAsync<T, R>(R! query) -> System.Threading.Tasks.Task<(System.Linq.IQueryable<T>?, long)>!
+Storage.DomainService.Services.IFileRepository.GetFileVersions(string! fileStorageId) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileVersion!>!
+Storage.DomainService.Services.IFileRepository.GetRequiredFiles(System.Collections.Generic.IEnumerable<string!>! fileIds, long? version) -> (System.Collections.Generic.IEnumerable<MongoDB.Bson.BsonDocument!>!, DomainService.Storage.FileResponse![]!)
+Storage.DomainService.Services.IFileRepository.UpdateFileAsync(Blocks.Genesis.Entities.Data.File! file) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IFileService
+Storage.DomainService.Services.IFileService.CopyFileAsync(string! fileId, string! targetDirectoryId, bool copyAccessPolicies = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.FileOperationResult!>!
+Storage.DomainService.Services.IFileService.GetVersionsAsync(string! fileId, string? cursor = null, int limit = 25, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.FileVersionPage!>!
+Storage.DomainService.Services.IFileService.MoveFileAsync(string! fileId, string! targetDirectoryId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.FileOperationResult!>!
+Storage.DomainService.Services.IFileService.RenameFileAsync(string! fileId, string! name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.FileOperationResult!>!
+Storage.DomainService.Services.IFileVersionRepository
+Storage.DomainService.Services.IFileVersionRepository.CompleteVerificationAsync(string! fileId, string! fileVersionId, Blocks.Genesis.Entities.Data.FileVerificationStatus finalStatus, string? finalStorageKey, string? rejectionReason) -> System.Threading.Tasks.Task<bool>!
+Storage.DomainService.Services.IFileVersionRepository.CreateFileVersionAsync(Blocks.Genesis.Entities.Data.FileVersion! fileVersion) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IFileVersionRepository.DeleteFileVersionsAsync(string! fileId) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IFileVersionRepository.GetFileVersionAsync(string! fileId, string! fileVersionId) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileVersion?>!
+Storage.DomainService.Services.IFileVersionRepository.GetFileVersionIds(string! fileId) -> System.Collections.Generic.IEnumerable<string!>!
+Storage.DomainService.Services.IFileVersionRepository.GetFileVersions(string! fileId) -> System.Collections.Generic.IEnumerable<Blocks.Genesis.Entities.Data.FileVersion!>!
+Storage.DomainService.Services.IFileVersionRepository.GetLatestFileVersionNumberAsync(string! fileId) -> System.Threading.Tasks.Task<long>!
+Storage.DomainService.Services.IFileVersionRepository.TryClaimCompletionAsync(string! fileId, string! fileVersionId, System.TimeSpan leaseDuration) -> System.Threading.Tasks.Task<Blocks.Genesis.Entities.Data.FileVersion?>!
+Storage.DomainService.Services.IObjectAccessRepository
+Storage.DomainService.Services.IObjectAccessRepository.GetAuditForResourceAsync(string! resourceId, int limit = 100, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.ObjectAuditLog!>!>!
+Storage.DomainService.Services.IObjectAccessRepository.GetByResourceAsync(string! resourceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.ObjectAccessPolicy!>!>!
+Storage.DomainService.Services.IObjectAccessRepository.GetByResourcesAsync(System.Collections.Generic.IEnumerable<string!>! resourceIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.ObjectAccessPolicy!>!>!
+Storage.DomainService.Services.IObjectAccessRepository.GetResourceIdsWithPoliciesAsync(System.Collections.Generic.IEnumerable<string!>! resourceIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.HashSet<string!>!>!
+Storage.DomainService.Services.IObjectAccessRepository.GrantAsync(Blocks.Genesis.Entities.Data.ObjectAccessPolicy! policy, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectAccessRepository.RevokeAllForResourceAsync(string! resourceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
+Storage.DomainService.Services.IObjectAccessRepository.RevokeAsync(string! policyItemId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Storage.DomainService.Services.IObjectAccessRepository.UpdateAsync(Blocks.Genesis.Entities.Data.ObjectAccessPolicy! policy, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectAccessRepository.WriteAuditAsync(Blocks.Genesis.Entities.Data.ObjectAuditLog! entry, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectAccessResolver
+Storage.DomainService.Services.IObjectAccessResolver.FilterVisibleAsync(System.Collections.Generic.IReadOnlyList<Storage.DomainService.Services.ObjectResourceDescriptor!>! children, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Storage.DomainService.Services.ObjectResourceDescriptor!>!>!
+Storage.DomainService.Services.IObjectAccessResolver.ResolveAsync(Storage.DomainService.Services.ObjectResourceDescriptor! resource, Blocks.Genesis.Entities.Data.ObjectPermission operation, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Storage.DomainService.Services.IObjectAccessResolver.ResolveFlagsAsync(Storage.DomainService.Services.ObjectResourceDescriptor! resource, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectPermissionFlags!>!
+Storage.DomainService.Services.IObjectAccessResolver.WouldCreateSelfDenyAsync(Storage.DomainService.Services.ObjectResourceDescriptor! resource, Blocks.Genesis.Entities.Data.ObjectPrincipalType principalType, string? principalId, string? organizationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Storage.DomainService.Services.IObjectAccessResolver.WouldCreateSelfDenyAsync(Storage.DomainService.Services.ObjectResourceDescriptor! resource, Blocks.Genesis.Entities.Data.ObjectPrincipalType principalType, string? principalId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Storage.DomainService.Services.IObjectDiscoveryService
+Storage.DomainService.Services.IObjectDiscoveryService.DeleteFromTrashAsync(string! resourceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.TrashOperationResult!>!
+Storage.DomainService.Services.IObjectDiscoveryService.GetObjectAsync(string? parentDirectoryId, Blocks.Genesis.Entities.Data.StructureType? type = null, string? search = null, string? cursor = null, int limit = 50, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.VisibleChildrenPage!>!
+Storage.DomainService.Services.IObjectDiscoveryService.GetSharedAsync(Blocks.Genesis.Entities.Data.StructureType? type = null, string? cursor = null, int limit = 50, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.VisibleChildrenPage!>!
+Storage.DomainService.Services.IObjectDiscoveryService.GetTrashAsync(Blocks.Genesis.Entities.Data.StructureType? type = null, string? cursor = null, int limit = 50, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.VisibleChildrenPage!>!
+Storage.DomainService.Services.IObjectDiscoveryService.RestoreAsync(string! resourceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.TrashOperationResult!>!
+Storage.DomainService.Services.IObjectDiscoveryService.SearchAsync(string! query, string? directoryId = null, Blocks.Genesis.Entities.Data.StructureType? type = null, string? cursor = null, int limit = 50, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.VisibleChildrenPage!>!
+Storage.DomainService.Services.IObjectHierarchyService
+Storage.DomainService.Services.IObjectHierarchyService.GetAncestorsAsync(string! directoryId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.FileDirectory!>!>!
+Storage.DomainService.Services.IObjectHierarchyService.MoveDirectoryAsync(string! directoryId, string? newParentId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.MoveDirectoryResult>!
+Storage.DomainService.Services.IObjectHierarchyService.RebuildAncestorPathsAsync(string! directoryId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Storage.DomainService.Services.IObjectItemRepository
+Storage.DomainService.Services.IObjectItemRepository.DeleteAsync(string! objectReferenceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectItemRepository.FindPageAsync(Storage.DomainService.Services.ObjectItemQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.ObjectItem!>!>!
+Storage.DomainService.Services.IObjectItemRepository.SetArchiveByDirectoryIdsAsync(System.Collections.Generic.IReadOnlyCollection<string!>! directoryIds, bool isArchived, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectItemRepository.SetInheritanceAsync(string! objectReferenceId, bool inherits, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectItemRepository.UpsertAsync(Blocks.Genesis.Entities.Data.ObjectItem! item, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectItemWriter
+Storage.DomainService.Services.IObjectItemWriter.DeleteAsync(string! objectReferenceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectItemWriter.SetArchiveByDirectoryIdsAsync(System.Collections.Generic.IReadOnlyCollection<string!>! directoryIds, bool isArchived, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectItemWriter.SetInheritanceAsync(string! objectReferenceId, bool inherits, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectItemWriter.UpsertAsync(Blocks.Genesis.Entities.Data.File! file, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectItemWriter.UpsertAsync(Blocks.Genesis.Entities.Data.FileDirectory! directory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.IObjectListingService
+Storage.DomainService.Services.IObjectListingService.GetVisibleChildrenAsync(string! parentId, string? cursor = null, int limit = 50, Blocks.Genesis.Entities.Data.StructureType? type = null, string? search = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.VisibleChildrenPage!>!
+Storage.DomainService.Services.IObjectManagementService
+Storage.DomainService.Services.IObjectManagementService.GetAccessAsync(string! resourceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.ObjectAccessPolicy!>!>!
+Storage.DomainService.Services.IObjectManagementService.GrantAccessAsync(Blocks.Genesis.Entities.Data.ObjectAccessPolicy! policy, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectAccessOperationResult!>!
+Storage.DomainService.Services.IObjectManagementService.ResolveAccessAsync(string! resourceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectPermissionFlags?>!
+Storage.DomainService.Services.IObjectManagementService.RevokeAccessAsync(string! resourceId, string! policyItemId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectAccessOperationResult!>!
+Storage.DomainService.Services.IObjectManagementService.ShareObjectAsync(string! resourceId, Blocks.Genesis.Entities.Data.ObjectResourceType resourceType, Blocks.Genesis.Entities.Data.ObjectPrincipalType principalType, string? principalId, Blocks.Genesis.Entities.Data.ObjectPermission permission, System.DateTime? expiresAt = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectAccessOperationResult!>!
+Storage.DomainService.Services.IObjectManagementService.ShareObjectAsync(string! resourceId, Blocks.Genesis.Entities.Data.ObjectResourceType resourceType, Blocks.Genesis.Entities.Data.ObjectPrincipalType principalType, string? principalId, Blocks.Genesis.Entities.Data.ObjectPermission permission, System.DateTime? expiresAt, string? organizationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectAccessOperationResult!>!
+Storage.DomainService.Services.IObjectManagementService.ToggleInheritanceAsync(string! resourceId, bool inherits, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectAccessOperationResult!>!
+Storage.DomainService.Services.IObjectManagementService.UpdateAccessAsync(Blocks.Genesis.Entities.Data.ObjectAccessPolicy! policy, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectAccessOperationResult!>!
+Storage.DomainService.Services.IUploadKeyRouter
+Storage.DomainService.Services.IUploadKeyRouter.ResolveUploadRouting(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration, Blocks.Genesis.Entities.Data.AccessModifier accessModifier, string! fileId, string! fileVersionId, string! fileName) -> Storage.DomainService.Services.UploadKeyRoutingResult!
+Storage.DomainService.Services.IUploadVerificationService
+Storage.DomainService.Services.IUploadVerificationService.VerifyAsync(DomainService.Storage.IStorageService! storageService, Blocks.Genesis.Entities.Data.StorageConfiguration! configuration, Blocks.Genesis.Entities.Data.FileVersion! version, string! uploadSessionId, string! fileName) -> System.Threading.Tasks.Task<Storage.DomainService.Services.VerificationResult!>!
+Storage.DomainService.Services.MoveDirectoryResult
+Storage.DomainService.Services.MoveDirectoryResult.IsDefault = 5 -> Storage.DomainService.Services.MoveDirectoryResult
+Storage.DomainService.Services.MoveDirectoryResult.Moved = 0 -> Storage.DomainService.Services.MoveDirectoryResult
+Storage.DomainService.Services.MoveDirectoryResult.NameConflict = 4 -> Storage.DomainService.Services.MoveDirectoryResult
+Storage.DomainService.Services.MoveDirectoryResult.NotPermitted = 6 -> Storage.DomainService.Services.MoveDirectoryResult
+Storage.DomainService.Services.MoveDirectoryResult.SourceNotFound = 1 -> Storage.DomainService.Services.MoveDirectoryResult
+Storage.DomainService.Services.MoveDirectoryResult.TargetNotFound = 2 -> Storage.DomainService.Services.MoveDirectoryResult
+Storage.DomainService.Services.MoveDirectoryResult.WouldCreateCycle = 3 -> Storage.DomainService.Services.MoveDirectoryResult
+Storage.DomainService.Services.ObjectAccessOperationResult
+Storage.DomainService.Services.ObjectAccessOperationResult.IsSuccess.get -> bool
+Storage.DomainService.Services.ObjectAccessOperationResult.ObjectAccessOperationResult() -> void
+Storage.DomainService.Services.ObjectAccessOperationResult.PolicyItemId.get -> string?
+Storage.DomainService.Services.ObjectAccessOperationResult.PolicyItemId.init -> void
+Storage.DomainService.Services.ObjectAccessOperationResult.Status.get -> Storage.DomainService.Services.ObjectAccessOperationStatus
+Storage.DomainService.Services.ObjectAccessOperationResult.Status.init -> void
+Storage.DomainService.Services.ObjectAccessOperationStatus
+Storage.DomainService.Services.ObjectAccessOperationStatus.InvalidOrganizationScope = 5 -> Storage.DomainService.Services.ObjectAccessOperationStatus
+Storage.DomainService.Services.ObjectAccessOperationStatus.NotPermitted = 2 -> Storage.DomainService.Services.ObjectAccessOperationStatus
+Storage.DomainService.Services.ObjectAccessOperationStatus.PolicyNotFound = 7 -> Storage.DomainService.Services.ObjectAccessOperationStatus
+Storage.DomainService.Services.ObjectAccessOperationStatus.PrincipalRequired = 4 -> Storage.DomainService.Services.ObjectAccessOperationStatus
+Storage.DomainService.Services.ObjectAccessOperationStatus.ResourceNotFound = 1 -> Storage.DomainService.Services.ObjectAccessOperationStatus
+Storage.DomainService.Services.ObjectAccessOperationStatus.SelfDenyRejected = 3 -> Storage.DomainService.Services.ObjectAccessOperationStatus
+Storage.DomainService.Services.ObjectAccessOperationStatus.Succeeded = 0 -> Storage.DomainService.Services.ObjectAccessOperationStatus
+Storage.DomainService.Services.ObjectAccessOperationStatus.WouldOrphanResource = 6 -> Storage.DomainService.Services.ObjectAccessOperationStatus
+Storage.DomainService.Services.ObjectAccessRepository
+Storage.DomainService.Services.ObjectAccessRepository.GetAuditForResourceAsync(string! resourceId, int limit = 100, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.ObjectAuditLog!>!>!
+Storage.DomainService.Services.ObjectAccessRepository.GetByResourceAsync(string! resourceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.ObjectAccessPolicy!>!>!
+Storage.DomainService.Services.ObjectAccessRepository.GetByResourcesAsync(System.Collections.Generic.IEnumerable<string!>! resourceIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.ObjectAccessPolicy!>!>!
+Storage.DomainService.Services.ObjectAccessRepository.GetResourceIdsWithPoliciesAsync(System.Collections.Generic.IEnumerable<string!>! resourceIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.HashSet<string!>!>!
+Storage.DomainService.Services.ObjectAccessRepository.GrantAsync(Blocks.Genesis.Entities.Data.ObjectAccessPolicy! policy, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectAccessRepository.ObjectAccessRepository(Blocks.Genesis.IDbContextProvider! dbContextProvider) -> void
+Storage.DomainService.Services.ObjectAccessRepository.RevokeAllForResourceAsync(string! resourceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
+Storage.DomainService.Services.ObjectAccessRepository.RevokeAsync(string! policyItemId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Storage.DomainService.Services.ObjectAccessRepository.UpdateAsync(Blocks.Genesis.Entities.Data.ObjectAccessPolicy! policy, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectAccessRepository.WriteAuditAsync(Blocks.Genesis.Entities.Data.ObjectAuditLog! entry, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectAccessResolver
+Storage.DomainService.Services.ObjectAccessResolver.FilterVisibleAsync(System.Collections.Generic.IReadOnlyList<Storage.DomainService.Services.ObjectResourceDescriptor!>! children, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Storage.DomainService.Services.ObjectResourceDescriptor!>!>!
+Storage.DomainService.Services.ObjectAccessResolver.ObjectAccessResolver(Storage.DomainService.Services.IObjectAccessRepository! repository) -> void
+Storage.DomainService.Services.ObjectAccessResolver.ResolveAsync(Storage.DomainService.Services.ObjectResourceDescriptor! resource, Blocks.Genesis.Entities.Data.ObjectPermission operation, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Storage.DomainService.Services.ObjectAccessResolver.ResolveFlagsAsync(Storage.DomainService.Services.ObjectResourceDescriptor! resource, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectPermissionFlags!>!
+Storage.DomainService.Services.ObjectAccessResolver.WouldCreateSelfDenyAsync(Storage.DomainService.Services.ObjectResourceDescriptor! resource, Blocks.Genesis.Entities.Data.ObjectPrincipalType principalType, string? principalId, string? organizationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Storage.DomainService.Services.ObjectAccessResolver.WouldCreateSelfDenyAsync(Storage.DomainService.Services.ObjectResourceDescriptor! resource, Blocks.Genesis.Entities.Data.ObjectPrincipalType principalType, string? principalId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Storage.DomainService.Services.ObjectCursor
+Storage.DomainService.Services.ObjectCursor.Encode() -> string!
+Storage.DomainService.Services.ObjectCursor.IsBefore(Blocks.Genesis.Entities.Data.StructureType type, string! name, string! itemId) -> bool
+Storage.DomainService.Services.ObjectCursor.ItemId.get -> string!
+Storage.DomainService.Services.ObjectCursor.ItemId.init -> void
+Storage.DomainService.Services.ObjectCursor.Name.get -> string!
+Storage.DomainService.Services.ObjectCursor.Name.init -> void
+Storage.DomainService.Services.ObjectCursor.ObjectCursor() -> void
+Storage.DomainService.Services.ObjectCursor.Type.get -> Blocks.Genesis.Entities.Data.StructureType
+Storage.DomainService.Services.ObjectCursor.Type.init -> void
+Storage.DomainService.Services.ObjectDiscoveryService
+Storage.DomainService.Services.ObjectDiscoveryService.DeleteFromTrashAsync(string! resourceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.TrashOperationResult!>!
+Storage.DomainService.Services.ObjectDiscoveryService.GetObjectAsync(string? parentDirectoryId, Blocks.Genesis.Entities.Data.StructureType? type = null, string? search = null, string? cursor = null, int limit = 50, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.VisibleChildrenPage!>!
+Storage.DomainService.Services.ObjectDiscoveryService.GetSharedAsync(Blocks.Genesis.Entities.Data.StructureType? type = null, string? cursor = null, int limit = 50, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.VisibleChildrenPage!>!
+Storage.DomainService.Services.ObjectDiscoveryService.GetTrashAsync(Blocks.Genesis.Entities.Data.StructureType? type = null, string? cursor = null, int limit = 50, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.VisibleChildrenPage!>!
+Storage.DomainService.Services.ObjectDiscoveryService.ObjectDiscoveryService(Blocks.Genesis.IDbContextProvider! dbContextProvider, Storage.DomainService.Services.IObjectAccessResolver! resolver, Storage.DomainService.Services.IObjectAccessRepository! accessRepository, Storage.DomainService.Services.IFileManagementService! fileManagementService, Storage.DomainService.Services.IFileDirectoryManagementService! fileDirectoryManagementService, Storage.DomainService.Services.IObjectItemRepository? objectItems = null, Storage.DomainService.Services.IObjectItemWriter? objectItemWriter = null) -> void
+Storage.DomainService.Services.ObjectDiscoveryService.RestoreAsync(string! resourceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.TrashOperationResult!>!
+Storage.DomainService.Services.ObjectDiscoveryService.SearchAsync(string! query, string? directoryId = null, Blocks.Genesis.Entities.Data.StructureType? type = null, string? cursor = null, int limit = 50, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.VisibleChildrenPage!>!
+Storage.DomainService.Services.ObjectHierarchyService
+Storage.DomainService.Services.ObjectHierarchyService.GetAncestorsAsync(string! directoryId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.FileDirectory!>!>!
+Storage.DomainService.Services.ObjectHierarchyService.MoveDirectoryAsync(string! directoryId, string? newParentId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.MoveDirectoryResult>!
+Storage.DomainService.Services.ObjectHierarchyService.ObjectHierarchyService(Blocks.Genesis.IDbContextProvider! dbContextProvider, Storage.DomainService.Services.IObjectAccessResolver? resolver = null, Storage.DomainService.Services.IObjectAccessRepository? accessRepository = null, Storage.DomainService.Services.IObjectItemWriter? objectItems = null) -> void
+Storage.DomainService.Services.ObjectHierarchyService.RebuildAncestorPathsAsync(string! directoryId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Storage.DomainService.Services.ObjectItemQuery
+Storage.DomainService.Services.ObjectItemQuery.Cursor.get -> Storage.DomainService.Services.ObjectCursor?
+Storage.DomainService.Services.ObjectItemQuery.Cursor.init -> void
+Storage.DomainService.Services.ObjectItemQuery.DirectoryId.get -> string?
+Storage.DomainService.Services.ObjectItemQuery.DirectoryId.init -> void
+Storage.DomainService.Services.ObjectItemQuery.FilterByParent.get -> bool
+Storage.DomainService.Services.ObjectItemQuery.FilterByParent.init -> void
+Storage.DomainService.Services.ObjectItemQuery.IsArchived.get -> bool?
+Storage.DomainService.Services.ObjectItemQuery.IsArchived.init -> void
+Storage.DomainService.Services.ObjectItemQuery.ObjectItemQuery() -> void
+Storage.DomainService.Services.ObjectItemQuery.OrganizationId.get -> string?
+Storage.DomainService.Services.ObjectItemQuery.OrganizationId.set -> void
+Storage.DomainService.Services.ObjectItemQuery.ParentDirectoryId.get -> string?
+Storage.DomainService.Services.ObjectItemQuery.ParentDirectoryId.init -> void
+Storage.DomainService.Services.ObjectItemQuery.Search.get -> string?
+Storage.DomainService.Services.ObjectItemQuery.Search.init -> void
+Storage.DomainService.Services.ObjectItemQuery.Take.get -> int
+Storage.DomainService.Services.ObjectItemQuery.Take.init -> void
+Storage.DomainService.Services.ObjectItemQuery.Type.get -> Blocks.Genesis.Entities.Data.StructureType?
+Storage.DomainService.Services.ObjectItemQuery.Type.init -> void
+Storage.DomainService.Services.ObjectItemRepository
+Storage.DomainService.Services.ObjectItemRepository.DeleteAsync(string! objectReferenceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectItemRepository.FindPageAsync(Storage.DomainService.Services.ObjectItemQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.ObjectItem!>!>!
+Storage.DomainService.Services.ObjectItemRepository.ObjectItemRepository(Blocks.Genesis.IDbContextProvider! dbContextProvider) -> void
+Storage.DomainService.Services.ObjectItemRepository.SetArchiveByDirectoryIdsAsync(System.Collections.Generic.IReadOnlyCollection<string!>! directoryIds, bool isArchived, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectItemRepository.SetInheritanceAsync(string! objectReferenceId, bool inherits, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectItemRepository.UpsertAsync(Blocks.Genesis.Entities.Data.ObjectItem! item, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectItemWriter
+Storage.DomainService.Services.ObjectItemWriter.DeleteAsync(string! objectReferenceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectItemWriter.ObjectItemWriter(Storage.DomainService.Services.IObjectItemRepository! repository) -> void
+Storage.DomainService.Services.ObjectItemWriter.SetArchiveByDirectoryIdsAsync(System.Collections.Generic.IReadOnlyCollection<string!>! directoryIds, bool isArchived, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectItemWriter.SetInheritanceAsync(string! objectReferenceId, bool inherits, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectItemWriter.UpsertAsync(Blocks.Genesis.Entities.Data.File! file, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectItemWriter.UpsertAsync(Blocks.Genesis.Entities.Data.FileDirectory! directory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Storage.DomainService.Services.ObjectListingService
+Storage.DomainService.Services.ObjectListingService.GetVisibleChildrenAsync(string! parentId, string? cursor = null, int limit = 50, Blocks.Genesis.Entities.Data.StructureType? type = null, string? search = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.VisibleChildrenPage!>!
+Storage.DomainService.Services.ObjectListingService.ObjectListingService(Storage.DomainService.Services.IFileDirectoryRepository! directoryRepository, Storage.DomainService.Services.IFileRepository! fileRepository, Storage.DomainService.Services.IObjectAccessResolver! resolver) -> void
+Storage.DomainService.Services.ObjectManagementService
+Storage.DomainService.Services.ObjectManagementService.GetAccessAsync(string! resourceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Blocks.Genesis.Entities.Data.ObjectAccessPolicy!>!>!
+Storage.DomainService.Services.ObjectManagementService.GrantAccessAsync(Blocks.Genesis.Entities.Data.ObjectAccessPolicy! policy, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectAccessOperationResult!>!
+Storage.DomainService.Services.ObjectManagementService.ObjectManagementService(Blocks.Genesis.IDbContextProvider! dbContextProvider, Storage.DomainService.Services.IObjectAccessRepository! accessRepository, Storage.DomainService.Services.IObjectAccessResolver! resolver, Storage.DomainService.Services.IObjectItemWriter? objectItems = null) -> void
+Storage.DomainService.Services.ObjectManagementService.ResolveAccessAsync(string! resourceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectPermissionFlags?>!
+Storage.DomainService.Services.ObjectManagementService.RevokeAccessAsync(string! resourceId, string! policyItemId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectAccessOperationResult!>!
+Storage.DomainService.Services.ObjectManagementService.ShareObjectAsync(string! resourceId, Blocks.Genesis.Entities.Data.ObjectResourceType resourceType, Blocks.Genesis.Entities.Data.ObjectPrincipalType principalType, string? principalId, Blocks.Genesis.Entities.Data.ObjectPermission permission, System.DateTime? expiresAt = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectAccessOperationResult!>!
+Storage.DomainService.Services.ObjectManagementService.ShareObjectAsync(string! resourceId, Blocks.Genesis.Entities.Data.ObjectResourceType resourceType, Blocks.Genesis.Entities.Data.ObjectPrincipalType principalType, string? principalId, Blocks.Genesis.Entities.Data.ObjectPermission permission, System.DateTime? expiresAt, string? organizationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectAccessOperationResult!>!
+Storage.DomainService.Services.ObjectManagementService.ToggleInheritanceAsync(string! resourceId, bool inherits, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectAccessOperationResult!>!
+Storage.DomainService.Services.ObjectManagementService.UpdateAccessAsync(Blocks.Genesis.Entities.Data.ObjectAccessPolicy! policy, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Storage.DomainService.Services.ObjectAccessOperationResult!>!
+Storage.DomainService.Services.ObjectPermissionFlags
+Storage.DomainService.Services.ObjectPermissionFlags.CanDelete.get -> bool
+Storage.DomainService.Services.ObjectPermissionFlags.CanDelete.set -> void
+Storage.DomainService.Services.ObjectPermissionFlags.CanDownload.get -> bool
+Storage.DomainService.Services.ObjectPermissionFlags.CanDownload.set -> void
+Storage.DomainService.Services.ObjectPermissionFlags.CanEdit.get -> bool
+Storage.DomainService.Services.ObjectPermissionFlags.CanEdit.set -> void
+Storage.DomainService.Services.ObjectPermissionFlags.CanManage.get -> bool
+Storage.DomainService.Services.ObjectPermissionFlags.CanManage.set -> void
+Storage.DomainService.Services.ObjectPermissionFlags.CanOwner.get -> bool
+Storage.DomainService.Services.ObjectPermissionFlags.CanOwner.set -> void
+Storage.DomainService.Services.ObjectPermissionFlags.CanView.get -> bool
+Storage.DomainService.Services.ObjectPermissionFlags.CanView.set -> void
+Storage.DomainService.Services.ObjectPermissionFlags.ObjectPermissionFlags() -> void
+Storage.DomainService.Services.ObjectResourceDescriptor
+Storage.DomainService.Services.ObjectResourceDescriptor.AncestorIds.get -> System.Collections.Generic.List<string!>!
+Storage.DomainService.Services.ObjectResourceDescriptor.AncestorIds.set -> void
+Storage.DomainService.Services.ObjectResourceDescriptor.CreatedBy.get -> string?
+Storage.DomainService.Services.ObjectResourceDescriptor.CreatedBy.set -> void
+Storage.DomainService.Services.ObjectResourceDescriptor.InheritsParentAccess.get -> bool
+Storage.DomainService.Services.ObjectResourceDescriptor.InheritsParentAccess.set -> void
+Storage.DomainService.Services.ObjectResourceDescriptor.ObjectAccessLevel.get -> Blocks.Genesis.Entities.Data.ObjectAccessLevel?
+Storage.DomainService.Services.ObjectResourceDescriptor.ObjectAccessLevel.set -> void
+Storage.DomainService.Services.ObjectResourceDescriptor.ObjectResourceDescriptor() -> void
+Storage.DomainService.Services.ObjectResourceDescriptor.OrganizationId.get -> string?
+Storage.DomainService.Services.ObjectResourceDescriptor.OrganizationId.set -> void
+Storage.DomainService.Services.ObjectResourceDescriptor.ResourceId.get -> string!
+Storage.DomainService.Services.ObjectResourceDescriptor.ResourceId.set -> void
+Storage.DomainService.Services.TrashOperationResult
+Storage.DomainService.Services.TrashOperationResult.IsSuccess.get -> bool
+Storage.DomainService.Services.TrashOperationResult.Status.get -> Storage.DomainService.Services.TrashOperationStatus
+Storage.DomainService.Services.TrashOperationResult.Status.init -> void
+Storage.DomainService.Services.TrashOperationResult.TrashOperationResult() -> void
+Storage.DomainService.Services.TrashOperationStatus
+Storage.DomainService.Services.TrashOperationStatus.NotFound = 1 -> Storage.DomainService.Services.TrashOperationStatus
+Storage.DomainService.Services.TrashOperationStatus.NotPermitted = 2 -> Storage.DomainService.Services.TrashOperationStatus
+Storage.DomainService.Services.TrashOperationStatus.Succeeded = 0 -> Storage.DomainService.Services.TrashOperationStatus
+Storage.DomainService.Services.UploadKeyRouter
+Storage.DomainService.Services.UploadKeyRouter.ResolveUploadRouting(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration, Blocks.Genesis.Entities.Data.AccessModifier accessModifier, string! fileId, string! fileVersionId, string! fileName) -> Storage.DomainService.Services.UploadKeyRoutingResult!
+Storage.DomainService.Services.UploadKeyRouter.UploadKeyRouter() -> void
+Storage.DomainService.Services.UploadKeyRoutingResult
+Storage.DomainService.Services.UploadKeyRoutingResult.StorageKey.get -> string!
+Storage.DomainService.Services.UploadKeyRoutingResult.StorageKey.init -> void
+Storage.DomainService.Services.UploadKeyRoutingResult.UploadCompletionRequired.get -> bool
+Storage.DomainService.Services.UploadKeyRoutingResult.UploadCompletionRequired.init -> void
+Storage.DomainService.Services.UploadKeyRoutingResult.UploadKeyRoutingResult() -> void
+Storage.DomainService.Services.UploadKeyRoutingResult.VerificationStatus.get -> Blocks.Genesis.Entities.Data.FileVerificationStatus
+Storage.DomainService.Services.UploadKeyRoutingResult.VerificationStatus.init -> void
+Storage.DomainService.Services.UploadVerificationService
+Storage.DomainService.Services.UploadVerificationService.UploadVerificationService() -> void
+Storage.DomainService.Services.UploadVerificationService.VerifyAsync(DomainService.Storage.IStorageService! storageService, Blocks.Genesis.Entities.Data.StorageConfiguration! configuration, Blocks.Genesis.Entities.Data.FileVersion! version, string! uploadSessionId, string! fileName) -> System.Threading.Tasks.Task<Storage.DomainService.Services.VerificationResult!>!
+Storage.DomainService.Services.VerificationResult
+Storage.DomainService.Services.VerificationResult.CandidateKey.get -> string?
+Storage.DomainService.Services.VerificationResult.CandidateKey.init -> void
+Storage.DomainService.Services.VerificationResult.IsVerified.get -> bool
+Storage.DomainService.Services.VerificationResult.RejectionReason.get -> string?
+Storage.DomainService.Services.VerificationResult.RejectionReason.init -> void
+Storage.DomainService.Services.VerificationResult.Status.get -> Blocks.Genesis.Entities.Data.FileVerificationStatus
+Storage.DomainService.Services.VerificationResult.Status.init -> void
+Storage.DomainService.Services.VerificationResult.VerificationResult() -> void
+Storage.DomainService.Services.VisibleChildItem
+Storage.DomainService.Services.VisibleChildItem.ContentType.get -> string?
+Storage.DomainService.Services.VisibleChildItem.ContentType.set -> void
+Storage.DomainService.Services.VisibleChildItem.CreatedBy.get -> string?
+Storage.DomainService.Services.VisibleChildItem.CreatedBy.set -> void
+Storage.DomainService.Services.VisibleChildItem.CreatedDate.get -> System.DateTime
+Storage.DomainService.Services.VisibleChildItem.CreatedDate.set -> void
+Storage.DomainService.Services.VisibleChildItem.Extension.get -> string?
+Storage.DomainService.Services.VisibleChildItem.Extension.set -> void
+Storage.DomainService.Services.VisibleChildItem.IsDefault.get -> bool
+Storage.DomainService.Services.VisibleChildItem.IsDefault.set -> void
+Storage.DomainService.Services.VisibleChildItem.ItemId.get -> string!
+Storage.DomainService.Services.VisibleChildItem.ItemId.set -> void
+Storage.DomainService.Services.VisibleChildItem.LastUpdatedDate.get -> System.DateTime
+Storage.DomainService.Services.VisibleChildItem.LastUpdatedDate.set -> void
+Storage.DomainService.Services.VisibleChildItem.Name.get -> string!
+Storage.DomainService.Services.VisibleChildItem.Name.set -> void
+Storage.DomainService.Services.VisibleChildItem.ParentDirectoryId.get -> string?
+Storage.DomainService.Services.VisibleChildItem.ParentDirectoryId.set -> void
+Storage.DomainService.Services.VisibleChildItem.Permissions.get -> Storage.DomainService.Services.ObjectPermissionFlags!
+Storage.DomainService.Services.VisibleChildItem.Permissions.set -> void
+Storage.DomainService.Services.VisibleChildItem.SizeInBytes.get -> long
+Storage.DomainService.Services.VisibleChildItem.SizeInBytes.set -> void
+Storage.DomainService.Services.VisibleChildItem.Type.get -> Blocks.Genesis.Entities.Data.StructureType
+Storage.DomainService.Services.VisibleChildItem.Type.set -> void
+Storage.DomainService.Services.VisibleChildItem.VisibleChildItem() -> void
+Storage.DomainService.Services.VisibleChildrenPage
+Storage.DomainService.Services.VisibleChildrenPage.HasMore.get -> bool
+Storage.DomainService.Services.VisibleChildrenPage.HasMore.set -> void
+Storage.DomainService.Services.VisibleChildrenPage.Items.get -> System.Collections.Generic.List<Storage.DomainService.Services.VisibleChildItem!>!
+Storage.DomainService.Services.VisibleChildrenPage.Items.set -> void
+Storage.DomainService.Services.VisibleChildrenPage.NextCursor.get -> string?
+Storage.DomainService.Services.VisibleChildrenPage.NextCursor.set -> void
+Storage.DomainService.Services.VisibleChildrenPage.TotalChildCount.get -> long
+Storage.DomainService.Services.VisibleChildrenPage.TotalChildCount.set -> void
+Storage.DomainService.Services.VisibleChildrenPage.VisibleChildrenPage() -> void
+Storage.DomainService.Shared.Dtos.AuthInfo
+Storage.DomainService.Shared.Dtos.AuthInfo.AuthInfo() -> void
+Storage.DomainService.Shared.Dtos.AuthInfo.UserId.get -> string?
+Storage.DomainService.Shared.Dtos.AuthInfo.UserId.set -> void
+Storage.DomainService.Storage.CreateDefaultDirectoryEvent
+Storage.DomainService.Storage.CreateDefaultDirectoryEvent.ConfigurationName.get -> string!
+Storage.DomainService.Storage.CreateDefaultDirectoryEvent.ConfigurationName.set -> void
+Storage.DomainService.Storage.CreateDefaultDirectoryEvent.CreateDefaultDirectoryEvent() -> void
+Storage.DomainService.Storage.CreateDefaultDirectoryEvent.ItemId.get -> string!
+Storage.DomainService.Storage.CreateDefaultDirectoryEvent.ItemId.set -> void
+Storage.DomainService.Storage.CreateDefaultDirectoryEvent.ProjectKey.get -> string!
+Storage.DomainService.Storage.CreateDefaultDirectoryEvent.ProjectKey.set -> void
+Storage.DomainService.Storage.CreateDefaultDirectoryEvent.StorageStrategy.get -> string!
+Storage.DomainService.Storage.CreateDefaultDirectoryEvent.StorageStrategy.set -> void
+Storage.DomainService.Storage.DmsResponse
+Storage.DomainService.Storage.DmsResponse.DmsResponse() -> void
+Storage.DomainService.Storage.DmsResponse.HttpStatusCode.get -> System.Net.HttpStatusCode
+Storage.DomainService.Storage.DmsResponse.HttpStatusCode.set -> void
+Storage.DomainService.Storage.DmsResponse.Message.get -> string!
+Storage.DomainService.Storage.DmsResponse.Message.set -> void
+Storage.DomainService.Storage.DmsResponse.Result.get -> dynamic!
+Storage.DomainService.Storage.DmsResponse.Result.set -> void
+Storage.DomainService.Storage.DmsResponse.WithMessage(string! message) -> Storage.DomainService.Storage.DmsResponse!
+Storage.DomainService.Storage.DmsResponse.WithResult(object! result) -> Storage.DomainService.Storage.DmsResponse!
+Storage.DomainService.Storage.DmsResponse.WithStatusCode(System.Net.HttpStatusCode code) -> Storage.DomainService.Storage.DmsResponse!
+Storage.DomainService.Storage.GetFilesInfoRequest
+Storage.DomainService.Storage.GetFilesInfoRequest.GetFilesInfoRequest() -> void
+Storage.DomainService.Storage.GetFilesInfoResponse
+Storage.DomainService.Storage.GetFilesInfoResponse.GetFilesInfoResponse() -> void
+Storage.DomainService.Storage.Response
+Storage.DomainService.Storage.UpdateFileRequest
+Storage.DomainService.Storage.UpdateFileRequest.AdditionalProperties.get -> System.Collections.Generic.Dictionary<string!, string!>!
+Storage.DomainService.Storage.UpdateFileRequest.AdditionalProperties.set -> void
+Storage.DomainService.Storage.UpdateFileRequest.ItemId.get -> string!
+Storage.DomainService.Storage.UpdateFileRequest.ItemId.set -> void
+Storage.DomainService.Storage.UpdateFileRequest.ObjectAccessLevel.get -> string?
+Storage.DomainService.Storage.UpdateFileRequest.ObjectAccessLevel.set -> void
+Storage.DomainService.Storage.UpdateFileRequest.UpdateFileRequest() -> void
+Storage.DomainService.Storage.UpdateFileRequest.UpdateObjectAccessLevel.get -> bool
+Storage.DomainService.Storage.UpdateFileRequest.UpdateObjectAccessLevel.set -> void
+Storage.DomainService.Storage.Validators.CopyFileRequestValidator
+Storage.DomainService.Storage.Validators.CopyFileRequestValidator.CopyFileRequestValidator() -> void
+Storage.DomainService.Storage.Validators.CreateDirectoryRequestValidator
+Storage.DomainService.Storage.Validators.CreateDirectoryRequestValidator.CreateDirectoryRequestValidator() -> void
+Storage.DomainService.Storage.Validators.CreateFileVersionRequestValidator
+Storage.DomainService.Storage.Validators.CreateFileVersionRequestValidator.CreateFileVersionRequestValidator() -> void
+Storage.DomainService.Storage.Validators.GetFileVersionsRequestValidator
+Storage.DomainService.Storage.Validators.GetFileVersionsRequestValidator.GetFileVersionsRequestValidator() -> void
+Storage.DomainService.Storage.Validators.GetObjectRequestValidator
+Storage.DomainService.Storage.Validators.GetObjectRequestValidator.GetObjectRequestValidator() -> void
+Storage.DomainService.Storage.Validators.GrantAccessRequestValidator
+Storage.DomainService.Storage.Validators.GrantAccessRequestValidator.GrantAccessRequestValidator() -> void
+Storage.DomainService.Storage.Validators.MoveDirectoryRequestValidator
+Storage.DomainService.Storage.Validators.MoveDirectoryRequestValidator.MoveDirectoryRequestValidator() -> void
+Storage.DomainService.Storage.Validators.MoveFileRequestValidator
+Storage.DomainService.Storage.Validators.MoveFileRequestValidator.MoveFileRequestValidator() -> void
+Storage.DomainService.Storage.Validators.ObjectSearchRequestValidator
+Storage.DomainService.Storage.Validators.ObjectSearchRequestValidator.ObjectSearchRequestValidator() -> void
+Storage.DomainService.Storage.Validators.RenameFileRequestValidator
+Storage.DomainService.Storage.Validators.RenameFileRequestValidator.RenameFileRequestValidator() -> void
+Storage.DomainService.Storage.Validators.RestoreFromTrashRequestValidator
+Storage.DomainService.Storage.Validators.RestoreFromTrashRequestValidator.RestoreFromTrashRequestValidator() -> void
+Storage.DomainService.Storage.Validators.RevokeAccessRequestValidator
+Storage.DomainService.Storage.Validators.RevokeAccessRequestValidator.RevokeAccessRequestValidator() -> void
+Storage.DomainService.Storage.Validators.SharedObjectRequestValidator
+Storage.DomainService.Storage.Validators.SharedObjectRequestValidator.SharedObjectRequestValidator() -> void
+Storage.DomainService.Storage.Validators.ShareObjectRequestValidator
+Storage.DomainService.Storage.Validators.ShareObjectRequestValidator.ShareObjectRequestValidator() -> void
+Storage.DomainService.Storage.Validators.ToggleInheritanceRequestValidator
+Storage.DomainService.Storage.Validators.ToggleInheritanceRequestValidator.ToggleInheritanceRequestValidator() -> void
+Storage.DomainService.Storage.Validators.TrashRequestValidator
+Storage.DomainService.Storage.Validators.TrashRequestValidator.TrashRequestValidator() -> void
+Storage.DomainService.Storage.Validators.UpdateDirectoryRequestValidator
+Storage.DomainService.Storage.Validators.UpdateDirectoryRequestValidator.UpdateDirectoryRequestValidator() -> void
+Storage.DomainService.Storage.Validators.UpdateFileRequestValidator
+Storage.DomainService.Storage.Validators.UpdateFileRequestValidator.UpdateFileRequestValidator() -> void
+Storage.DomainService.Utilities.AesEncryptionHelper
+Storage.DomainService.Utilities.ApplicationServiceCollectionExtensions
+Storage.DomainService.Utilities.Constants
+Storage.DomainService.Utilities.ReadReadinessPolicy
+Storage.DomainService.Utilities.RealFileTypeDetector
+Storage.DomainService.Utilities.StorageKeyBuilder
+Storage.DomainService.Utilities.StorageKeySanitizer
+Storage.DomainService.Utilities.UnsupportedFile
+virtual DomainService.Storage.AwsS3StorageService.EnsureBucketExistsAsync(string! bucketName) -> System.Threading.Tasks.Task!

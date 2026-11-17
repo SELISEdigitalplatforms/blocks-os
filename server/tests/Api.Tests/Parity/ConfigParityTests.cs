@@ -29,6 +29,9 @@ public sealed class ConfigParityTests(ApiFactory api)
 
     [Theory]
     [InlineData(Areas.Os)]
+    [InlineData(Areas.Localization)]
+    [InlineData(Areas.Data)]
+    [InlineData(Areas.Monitor)]
     public void Area_reads_same_values(string area)
     {
         var (keys, accepted) = ReadKeys(area);

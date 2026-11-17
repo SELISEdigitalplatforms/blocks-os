@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="FluentValidation" />
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+    <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />
+    <ProjectReference Include="..\..\Shared\Blocks.Notifications\Blocks.Notifications.csproj" />
+    <!-- The data-source secrets use Blocks Secrets (the project, not the package). -->
+    <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The unit tests cover a few internal helpers directly (e.g. introspection detection). -->
+    <InternalsVisibleTo Include="DataGateway.DomainService.Tests" />
+    <!-- The temporary GraphQL project keeps test forwarders to a few internal engine members. Removed with it. -->
+    <InternalsVisibleTo Include="DataGateway.GraphQL" />
+  </ItemGroup>
+</Project>

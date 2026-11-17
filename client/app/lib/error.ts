@@ -93,7 +93,13 @@ export const handleErrorMessages = (
 ): string | string[] => {
   if (typeof errors === "string") return errors;
 
-  if (errors && typeof errors === "object" && !Array.isArray(errors)) {
+  // A list of messages (the data console's `{ isSuccess: false, errors: ["..."] }` answers).
+  if (Array.isArray(errors)) {
+    const messages = errors.filter((e): e is string => typeof e === "string");
+    return messages.length ? messages : tStatic(I18N_MODULE, "ERROR.UNEXPECTED");
+  }
+
+  if (errors && typeof errors === "object") {
     return getErrorMessage(errors as Record<string, string | string[]>, {
       ...defaultErrorMessages(),
       ...customMessages,
