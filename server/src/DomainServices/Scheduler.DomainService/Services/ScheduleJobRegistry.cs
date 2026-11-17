@@ -31,6 +31,7 @@ namespace Scheduler.DomainService.Services
         private readonly ScheduleApplyOptions _options;
         private readonly TimeProvider _timeProvider;
         private readonly IBuiltInNotificationSender? _builtIn;
+        private readonly bool _zoneDataAvailable;
 
         public ScheduleJobRegistry(
             IScheduleRepository scheduleRepository,
@@ -40,7 +41,8 @@ namespace Scheduler.DomainService.Services
             ILogger<ScheduleJobRegistry> logger,
             IOptions<ScheduleApplyOptions>? options = null,
             TimeProvider? timeProvider = null,
-            IBuiltInNotificationSender? builtInNotifications = null)
+            IBuiltInNotificationSender? builtInNotifications = null,
+            Func<bool>? zoneDataAvailable = null)
         {
             _scheduleRepository = scheduleRepository;
             _recurringJobs = recurringJobs;
@@ -50,6 +52,12 @@ namespace Scheduler.DomainService.Services
             _options = options?.Value ?? new ScheduleApplyOptions();
             _timeProvider = timeProvider ?? TimeProvider.System;
             _builtIn = builtInNotifications;
+            // Probed once, at startup. Without zone data every non-UTC schedule would look like an unknown zone.
+            _zoneDataAvailable = (zoneDataAvailable ?? ScheduleTimeZones.ZoneDataAvailable)();
+            if (!_zoneDataAvailable)
+            {
+                LogZoneDataMissing(_logger);
+            }
         }
 
         /// <summary>The Redis lock of one schedule (under the <c>Blocks.Distributed</c> key prefix).</summary>
@@ -62,6 +70,7 @@ namespace Scheduler.DomainService.Services
         {
             ArgumentNullException.ThrowIfNull(tenantId);
             ArgumentException.ThrowIfNullOrWhiteSpace(scheduleId);
+            EnsureZoneData();
             var jobId = RecurringJobId(scheduleId, tenantId);
 
             var handle = await AcquireAsync(tenantId, scheduleId, cancellationToken).ConfigureAwait(false);
@@ -78,7 +87,26 @@ namespace Scheduler.DomainService.Services
         /// <summary>The read and the write, under the schedule's lock.</summary>
         private async Task ApplyLockedAsync(ILockHandle handle, string tenantId, string scheduleId, string jobId)
         {
-            var schedule = await _scheduleRepository.GetByIdAsync(scheduleId, tenantId).ConfigureAwait(false);
+            // System scope: Genesis hands a consumer the sender's context, and a user's data-access policy must never
+            // hide the schedule (an apply would then remove its job).
+            var (tenantActive, schedule) = await SystemScope.RunAsync(async () =>
+            {
+                // The old reseed loaded enabled tenants only: a disabled or removed tenant has no jobs.
+                if (!await _scheduleRepository.IsTenantActiveAsync(tenantId).ConfigureAwait(false))
+                {
+                    return (false, (Schedule?)null);
+                }
+
+                return (true, await _scheduleRepository.GetByIdAsync(scheduleId, tenantId).ConfigureAwait(false));
+            }).ConfigureAwait(false);
+
+            if (!tenantActive)
+            {
+                await EnsureStillHeldAsync(handle, tenantId, scheduleId).ConfigureAwait(false);
+                _recurringJobs.RemoveIfExists(jobId);
+                LogRemoved(_logger, scheduleId, tenantId, "of a disabled or removed tenant");
+                return;
+            }
 
             if (schedule is null || !schedule.IsActive)
             {
@@ -130,6 +158,7 @@ namespace Scheduler.DomainService.Services
         /// </summary>
         public async Task RegisterAllAsync(CancellationToken cancellationToken)
         {
+            EnsureZoneData();
             var targets = new HashSet<(string TenantId, string ScheduleId)>();
             foreach (var tenant in await _scheduleRepository.GetSchedulesFromAllTenantsAsync().ConfigureAwait(false))
             {
@@ -222,6 +251,16 @@ namespace Scheduler.DomainService.Services
             }
         }
 
+        private void EnsureZoneData()
+        {
+            if (!_zoneDataAvailable)
+            {
+                LogZoneDataMissing(_logger);
+                throw new TimeZoneDataMissingException(
+                    "No time zone data (Asia/Dhaka does not resolve): schedules are neither reseeded nor removed. Install tzdata.");
+            }
+        }
+
         /// <summary>Right before the write: an owner-checked extend proves the lock is still ours, and gives the write a
         /// full ttl. A lock that expired while the read was slow means another replica may have applied since.</summary>
         private async Task EnsureStillHeldAsync(ILockHandle handle, string tenantId, string scheduleId)
@@ -235,6 +274,9 @@ namespace Scheduler.DomainService.Services
 
         [LoggerMessage(Level = LogLevel.Information, Message = "Schedule {ScheduleId} (tenant {TenantId}) is {State}; its recurring job is removed.")]
         private static partial void LogRemoved(ILogger logger, string scheduleId, string tenantId, string state);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "No time zone data in this image (Asia/Dhaka does not resolve): the scheduler refuses to reseed, add or remove jobs. Install tzdata.")]
+        private static partial void LogZoneDataMissing(ILogger logger);
 
         [LoggerMessage(Level = LogLevel.Error, Message = "Schedule {ScheduleId} (tenant {TenantId}) has unknown time zone {TimeZone}; not registered.")]
         private static partial void LogUnknownZone(ILogger logger, string scheduleId, string tenantId, string? timeZone);

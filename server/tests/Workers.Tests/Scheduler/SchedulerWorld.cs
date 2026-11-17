@@ -86,6 +86,17 @@ internal sealed class SchedulerWorld : IDisposable
         return tenants.Object;
     }
 
+    /// <summary>Adds another tenant to the root registry (same test database); returns its id.</summary>
+    public string AddTenant(bool disabled)
+    {
+        var tenant = NewTenant();
+        tenant.TenantId = "tenant-" + Guid.NewGuid().ToString("N")[..8];
+        tenant.ItemId = Guid.NewGuid().ToString("N"); // the document id
+        tenant.IsDisabled = disabled;
+        Mongo.Collection<Tenant>("Tenants").InsertOne(tenant);
+        return tenant.TenantId;
+    }
+
     private Tenant NewTenant() => new()
     {
         TenantId = TenantId,
@@ -135,11 +146,11 @@ internal sealed class SchedulerWorld : IDisposable
     }
 
     /// <summary>A job registered the way the old code did, straight through Hangfire (a stale job, for reseed tests).</summary>
-    public void SeedJob(JobStorage storage, string scheduleId, string cron = "0 1 * * *")
+    public void SeedJob(JobStorage storage, string scheduleId, string cron = "0 1 * * *", string? tenantId = null)
     {
-        var tenantId = TenantId;
+        tenantId ??= TenantId;
         new RecurringJobManager(storage).AddOrUpdate<SchedulePublisherService>(
-            JobId(scheduleId), p => p.Publish(scheduleId, tenantId), cron, new RecurringJobOptions());
+            $"{scheduleId}-{tenantId}", p => p.Publish(scheduleId, tenantId), cron, new RecurringJobOptions());
     }
 
     public void Dispose()
@@ -147,6 +158,19 @@ internal sealed class SchedulerWorld : IDisposable
         Mongo.Client.DropDatabase(HangfireDatabase);
         Mongo.Dispose();
     }
+}
+
+/// <summary>What a test changes in a replica.</summary>
+internal sealed class ReplicaSetup
+{
+    public ScheduleApplyOptions Apply { get; set; } = SchedulerReplica.FastOptions();
+
+    public IScheduleRepository? Repository { get; set; }
+
+    /// <summary>The registry's time-zone data probe; null for the real one.</summary>
+    public Func<bool>? ZoneDataAvailable { get; set; }
+
+    public RecordingLogger<ScheduleJobRegistry> Log { get; } = new();
 }
 
 /// <summary>A fire seen by a Hangfire server: which recurring job, and the occurrence it was created for.</summary>
@@ -161,8 +185,7 @@ internal sealed class SchedulerReplica : IAsyncDisposable
 {
     private BackgroundJobServer? _server;
 
-    private SchedulerReplica(
-        string name, SchedulerWorld world, ConnectionMultiplexer multiplexer, ScheduleApplyOptions options, IScheduleRepository repository)
+    private SchedulerReplica(string name, SchedulerWorld world, ConnectionMultiplexer multiplexer, ReplicaSetup setup)
     {
         Name = name;
         World = world;
@@ -172,9 +195,9 @@ internal sealed class SchedulerReplica : IAsyncDisposable
         Lock = new RedisDistributedLock(cache.Object, Options.Create(new DistributedOptions()), NullLogger<RedisDistributedLock>.Instance);
         Storage = world.NewStorage();
         Jobs = new RecurringJobManager(Storage);
-        Repository = repository;
+        Repository = setup.Repository ?? world.NewRepository();
         Registry = new ScheduleJobRegistry(
-            repository, Jobs, Storage, Lock, NullLogger<ScheduleJobRegistry>.Instance, Options.Create(options));
+            Repository, Jobs, Storage, Lock, setup.Log, Options.Create(setup.Apply), zoneDataAvailable: setup.ZoneDataAvailable);
         Publisher = new SchedulePublisherService(
             NullLogger<SchedulePublisherService>.Instance, world.NewRepository(), world.NewMessageClient(), world.NewTenants());
     }
@@ -192,13 +215,17 @@ internal sealed class SchedulerReplica : IAsyncDisposable
     public static ScheduleApplyOptions FastOptions() => new() { LockTtl = TimeSpan.FromSeconds(3), LockWait = TimeSpan.FromSeconds(20) };
 
     public static async Task<SchedulerReplica> ConnectAsync(
-        string name, SchedulerWorld world, string redisConnection, ScheduleApplyOptions? options = null, IScheduleRepository? repository = null)
+        string name, SchedulerWorld world, string redisConnection, ScheduleApplyOptions? options = null, IScheduleRepository? repository = null,
+        ReplicaSetup? setup = null)
     {
+        setup ??= new ReplicaSetup();
+        setup.Apply = options ?? setup.Apply;
+        setup.Repository = repository ?? setup.Repository;
         var config = ConfigurationOptions.Parse(redisConnection, true);
         config.AbortOnConnectFail = false;
         config.ConnectRetry = 3;
         var multiplexer = await ConnectionMultiplexer.ConnectAsync(config);
-        return new SchedulerReplica(name, world, multiplexer, options ?? FastOptions(), repository ?? world.NewRepository());
+        return new SchedulerReplica(name, world, multiplexer, setup);
     }
 
     /// <summary>A replica whose Redis is a local port nothing listens on.</summary>
@@ -257,7 +284,7 @@ internal sealed class SchedulerReplica : IAsyncDisposable
 
         public void OnPerformed(PerformedContext context)
         {
-            if (context.Exception is null)
+            if (context.Exception is null && !context.Canceled)
             {
                 fires.Enqueue(new Fire(
                     server,
@@ -297,6 +324,7 @@ internal sealed class GatedRepository(IScheduleRepository inner) : IScheduleRepo
         return schedule;
     }
 
+    public Task<bool> IsTenantActiveAsync(string tenantId) => inner.IsTenantActiveAsync(tenantId);
     public Task CreateAsync(Schedule schedule) => inner.CreateAsync(schedule);
     public Task UpdateAsync(Schedule schedule) => inner.UpdateAsync(schedule);
     public Task<bool> DeleteAsync(string itemId, string tenantId = "") => inner.DeleteAsync(itemId, tenantId);

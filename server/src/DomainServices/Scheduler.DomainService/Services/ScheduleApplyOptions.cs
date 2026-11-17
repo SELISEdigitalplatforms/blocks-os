@@ -13,6 +13,23 @@ namespace Scheduler.DomainService.Services
         public TimeSpan LockWait { get; set; } = TimeSpan.FromSeconds(30);
     }
 
+    public sealed class TimeZoneDataMissingException : Exception
+    {
+        public TimeZoneDataMissingException()
+        {
+        }
+
+        public TimeZoneDataMissingException(string message)
+            : base(message)
+        {
+        }
+
+        public TimeZoneDataMissingException(string message, Exception innerException)
+            : base(message, innerException)
+        {
+        }
+    }
+
     /// <summary>
     /// An apply could not take the schedule's lock, or lost it before writing; nothing was applied. Thrown so the queue
     /// redelivers the message, or the reseed retries: a schedule is never applied without its lock.

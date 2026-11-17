@@ -32,6 +32,7 @@ namespace Scheduler.DomainService.Tests
         public SchedulePublisherServiceTests()
         {
             _clock = new StepClock(_events);
+            _scheduleRepository.Setup(r => r.IsTenantActiveAsync(It.IsAny<string>())).ReturnsAsync(true);
             _recorder.Setup(r => r.RecordAsync(It.IsAny<ScheduleExecution>()))
                 .Callback<ScheduleExecution>(row => { _events.Add("record"); _recorded.Add(row); })
                 .Returns(Task.CompletedTask);

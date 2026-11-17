@@ -38,6 +38,23 @@ namespace Scheduler.DomainService.Utils
         }
 
         /// <summary>null or empty → UTC; otherwise the system zone with that id.</summary>
+        /// <summary>
+        /// False when the machine has no IANA zone data (an Alpine image without tzdata): then every stored zone would
+        /// look unknown. Probes Asia/Dhaka.
+        /// </summary>
+        public static bool ZoneDataAvailable()
+        {
+            try
+            {
+                TimeZoneInfo.FindSystemTimeZoneById("Asia/Dhaka");
+                return true;
+            }
+            catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
+            {
+                return false;
+            }
+        }
+
         public static bool TryResolve(string? stored, out TimeZoneInfo timeZone)
         {
             if (string.IsNullOrEmpty(stored))

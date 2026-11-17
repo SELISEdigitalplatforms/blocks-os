@@ -26,6 +26,7 @@ namespace Scheduler.DomainService.Tests
 
         public ScheduleJobRegistryTests()
         {
+            _repository.Setup(r => r.IsTenantActiveAsync(It.IsAny<string>())).ReturnsAsync(true);
             _jobs.Setup(j => j.AddOrUpdate(It.IsAny<string>(), It.IsAny<Job>(), It.IsAny<string>(), It.IsAny<RecurringJobOptions>()))
                 .Callback<string, Job, string, RecurringJobOptions>((id, job, cron, options) =>
                 {
