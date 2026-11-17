@@ -75,6 +75,8 @@ on the command line: that puts the credentials in the shell history and in the p
 - [ ] `BLOCKS_VAULT_TYPE` on the Api and workers is set as it is today.
 - [ ] In-cluster callers inventoried and every k8s-name caller repointed (`docs/in-cluster-callers.md`, section 2 filled).
 - [ ] `UserRateLimitPerSecond` on the Api set to the sum of today's five services' values.
+- [ ] The database user of the secret's `DatabaseConnectionString` may create and write `blocks_logic_scheduler`
+      (Hangfire's database, created on the scheduler worker's first start; `docs/devops-handoff.md`, Scheduler.Worker).
 - [ ] `preflight.js` prints `preflight clean` (exit 0). **Run it again just before step 3.**
 - [ ] Alias tables generated from today's ingress files and reviewed; devops has the handoff.
 - [ ] The compatibility gate (Task 28, design §11.1) passed in stg: required before prod step 3.

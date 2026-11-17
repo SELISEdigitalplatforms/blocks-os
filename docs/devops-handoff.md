@@ -288,7 +288,19 @@ Image `blocks-os-net-react-scheduler-worker` (`deploy/Dockerfile.scheduler-worke
 `blocks-logic-scheduler-worker` (unchanged), values files at 0 replicas in all three clusters.
 
 - **Storage:** Hangfire on Mongo (`Hangfire.Mongo` 1.16.1), database `blocks_logic_scheduler` on the cluster of the
-  secret's `DatabaseConnectionString` (the root cluster). It is created on first start; nothing to seed. All its
+  secret's `DatabaseConnectionString` (the root cluster). It is created on first start; nothing to seed.
+  **How it is created (checked):** MongoDB creates a database on its first write. At startup `SchedulerHangfireStorage.Create`
+  builds the `MongoStorage`, whose migration (strategy Migrate, under Hangfire.Mongo's own lock, so several replicas may
+  start together) creates the `hangfire.*` collections and their indexes; the occurrence claims add `scheduler.occurrences`
+  with its TTL index. So the user of the secret's `DatabaseConnectionString` needs `readWrite` on `blocks_logic_scheduler`
+  (insert, update, remove, find, createCollection, createIndex, and changeStream for the Watch strategy; the built-in
+  `readWrite` role has them all). A user with `readWriteAnyDatabase` (as one that creates tenant databases usually has)
+  needs nothing more. If the grant is missing, the worker's start fails with an `Unauthorized` (code 13) Mongo error in
+  its log and the pod restarts (CrashLoopBackOff); no schedule fires. **Before rollout step 4, check it** as that user:
+  `db.getSiblingDB("admin").runCommand({ connectionStatus: 1, showPrivileges: true })` lists a privilege on
+  `blocks_logic_scheduler` (or on every database, `db: ""`) with those actions; otherwise grant
+  `db.getSiblingDB("admin").grantRolesToUser("<user>", [{ role: "readWrite", db: "blocks_logic_scheduler" }])`. Or start
+  the scheduler worker at one replica in stg and watch it start. All its
   collections are `hangfire.*`. The old scheduler kept its jobs in memory and wrote nothing to Mongo, so this database
   is new and the old services never read or write it. One more collection, `scheduler.occurrences`, holds a claim
   per fired occurrence (TTL index, 6 h) so a job Hangfire requeues never sends twice.
