@@ -32,5 +32,14 @@ public static class LegacyAreaRoutes
         { "GET", "/api/Config/GetWebHookForCurrentTenant", Areas.Localization },
         // A GET where only POST exists in localization, and no os endpoint: still os (404/405 as on the old os host).
         { "GET", "/api/Key/Gets", Areas.Os },
+        // data and monitor (every legacy route of theirs is checked in LegacyRouteCoverageTests; these are examples).
+        { "GET", "/api/data-validations", Areas.Data },
+        { "POST", "/api/data-access/policy/create", Areas.Data },
+        { "GET", "/api/Health/Ping/42", Areas.Monitor },
+        { "POST", "/api/Health/SaveHealth", Areas.Monitor },
+        // monitor's old MonitorController: its first segment is also the area's name.
+        { "GET", "/api/Monitor/GetMonitorList", Areas.Monitor },
+        // The heartbeat ping is GET only: another method stays on os.
+        { "POST", "/api/Health/Ping/42", Areas.Os },
     };
 }

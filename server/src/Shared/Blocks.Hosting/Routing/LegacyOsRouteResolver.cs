@@ -14,6 +14,10 @@ namespace Blocks.Hosting.Routing;
 /// <c>/api/&lt;area&gt;/&lt;path&gt;</c> for the method;</item>
 /// <item>else os (no area, or more than one non-os area): unknown paths 404 under os, as before.</item>
 /// </list>
+/// A path whose first segment is an area name is an area path and is left alone, unless that area serves nothing there
+/// for the method and the whole path is an old route of an area whose controller has the area's name (monitor's
+/// <c>MonitorController</c>: <c>/api/Monitor/GetMonitorList</c> is <c>/api/monitor/Monitor/GetMonitorList</c>). Then it
+/// goes to the one area that serves it, and stays put (404 as before) when none or several do.
 /// Matching runs against the app's <see cref="EndpointDataSource"/> with routing's own pieces: each
 /// <see cref="RouteEndpoint"/>'s <see cref="RoutePattern"/> through a <see cref="TemplateMatcher"/> (literals
 /// case-insensitive, parameters, optional parameters, defaults, catch-alls), its constraints through
@@ -37,12 +41,12 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
     public string? ResolveArea(string method, PathString path, HttpContext? httpContext = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(method);
+        var table = CurrentTable();
         if (!TrySplit(path, out var first, out var rest))
         {
-            return null;
+            return AreaNamedLegacyArea(table, method, path, httpContext);
         }
 
-        var table = CurrentTable();
         if (table.Matches(Areas.Os, method, first, rest, httpContext))
         {
             return Areas.Os;
@@ -73,13 +77,56 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
     public IReadOnlyList<string> AreasServing(string method, PathString path, HttpContext? httpContext = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(method);
+        var table = CurrentTable();
         if (!TrySplit(path, out var first, out var rest))
         {
-            return [];
+            return AreaNamedLegacyArea(table, method, path, httpContext) is { } area ? [area] : [];
         }
 
-        var table = CurrentTable();
         return [.. _allAreas.Where(area => table.Matches(area, method, first, rest, httpContext))];
+    }
+
+    /// <summary>
+    /// For <c>/api/&lt;area name&gt;/...</c>: the one area whose endpoint matches the whole path read as an old route
+    /// (<c>/api/&lt;area&gt;/&lt;area name&gt;/...</c>), when the named area itself serves nothing at the area path for
+    /// <paramref name="method"/>; otherwise <c>null</c> (an ordinary area path, left alone).
+    /// </summary>
+    private static string? AreaNamedLegacyArea(Table table, string method, PathString path, HttpContext? httpContext)
+    {
+        if (!TrySplitAll(path, out var first, out var rest) || !Areas.All.Contains(first))
+        {
+            return null;
+        }
+
+        // The area path itself: /api/<area>/<second>/...
+        var named = Areas.Normalize(first);
+        var areaRest = new PathString(rest.Value![(first.Length + 1)..]);
+        if (areaRest.HasValue && areaRest.Value!.Length > 1)
+        {
+            var value = areaRest.Value!;
+            var end = value.IndexOf('/', 1);
+            var second = end < 0 ? value[1..] : value[1..end];
+            if (second.Length != 0 && table.Matches(named, method, second, areaRest, httpContext))
+            {
+                return null;
+            }
+        }
+
+        string? only = null;
+        foreach (var area in _allAreas)
+        {
+            if (table.Matches(area, method, first, rest, httpContext))
+            {
+                if (only is not null)
+                {
+                    return null; // ambiguous: leave the path as it is
+                }
+
+                only = area;
+            }
+        }
+
+        return only;
     }
 
     /// <summary>
@@ -107,13 +154,17 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
             return false;
         }
 
-        TrySplit(request.Path, out _, out var rest);
+        TrySplitAll(request.Path, out _, out var rest);
         rewritten = _api.Add("/" + area).Add(rest);
         return true;
     }
 
     /// <summary><c>/api/&lt;first&gt;[/...]</c> with <c>first</c> not an area: <paramref name="rest"/> is the path after <c>/api</c>.</summary>
-    private static bool TrySplit(PathString path, out string first, out PathString rest)
+    private static bool TrySplit(PathString path, out string first, out PathString rest) =>
+        TrySplitAll(path, out first, out rest) && !Areas.All.Contains(first);
+
+    /// <summary><c>/api/&lt;first&gt;[/...]</c>, whatever <c>first</c> is: <paramref name="rest"/> is the path after <c>/api</c>.</summary>
+    private static bool TrySplitAll(PathString path, out string first, out PathString rest)
     {
         first = string.Empty;
         if (!path.StartsWithSegments(_api, StringComparison.OrdinalIgnoreCase, out rest) || !rest.HasValue)
@@ -124,7 +175,7 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
         var value = rest.Value!;
         var end = value.IndexOf('/', 1);
         first = end < 0 ? value[1..] : value[1..end];
-        return first.Length != 0 && !Areas.All.Contains(first);
+        return first.Length != 0;
     }
 
     private Table CurrentTable()
