@@ -21,7 +21,9 @@ public sealed class TenantPlacementFixture : IDisposable
 
     public TenantPlacementFixture()
     {
-        var portValue = Environment.GetEnvironmentVariable("BLOCKS_ROUTING_TEST_MONGO_PORT") ?? "27017";
+        // BLOCKS_ROUTING_TEST_MONGO_PORT points at a local mongod; without it the shared EphemeralMongo of the test process is used.
+        var portValue = Environment.GetEnvironmentVariable("BLOCKS_ROUTING_TEST_MONGO_PORT")
+            ?? new MongoUrl(Blocks.TestSupport.MongoIntegrationFixture.ConnectionString).Servers.First().Port.ToString();
         if (!int.TryParse(portValue, out var port) || port < 1 || port > 65535)
             throw new InvalidOperationException("BLOCKS_ROUTING_TEST_MONGO_PORT must be a valid local port.");
         Secret = new BlocksSecret

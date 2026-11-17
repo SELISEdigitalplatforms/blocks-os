@@ -42,7 +42,7 @@ namespace Mail.DomainService.Tests
         [PerformanceFact]
         public async Task MapAsync_P95_AndSelectionReads()
         {
-            var url = Environment.GetEnvironmentVariable("BLOCKS_FUNCTIONS_TEST_MONGO") ?? "mongodb://localhost:27017";
+            var url = Environment.GetEnvironmentVariable("BLOCKS_FUNCTIONS_TEST_MONGO") ?? Blocks.TestSupport.MongoIntegrationFixture.ConnectionString;
             var settings = MongoClientSettings.FromConnectionString(url);
             settings.ClusterConfigurator = cluster => cluster.Subscribe<CommandStartedEvent>(e =>
             {

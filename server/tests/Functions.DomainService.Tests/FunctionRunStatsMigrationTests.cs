@@ -30,7 +30,7 @@ namespace Functions.DomainService.Tests
 
         public FunctionRunStatsMigrationTests()
         {
-            var url = Environment.GetEnvironmentVariable("BLOCKS_FUNCTIONS_TEST_MONGO") ?? "mongodb://localhost:27017";
+            var url = Environment.GetEnvironmentVariable("BLOCKS_FUNCTIONS_TEST_MONGO") ?? Blocks.TestSupport.MongoIntegrationFixture.ConnectionString;
             _client = new MongoClient(url);
             _database = _client.GetDatabase(_databaseName);
 

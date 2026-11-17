@@ -49,7 +49,7 @@ namespace Workflow.DomainService.Tests
         public ErrorTriggerFlowTests()
         {
             TestBlocksContext.Set(Tenant, "user-1");
-            var url = Environment.GetEnvironmentVariable("BLOCKS_FUNCTIONS_TEST_MONGO") ?? "mongodb://localhost:27017";
+            var url = Environment.GetEnvironmentVariable("BLOCKS_FUNCTIONS_TEST_MONGO") ?? Blocks.TestSupport.MongoIntegrationFixture.ConnectionString;
             _client = new MongoClient(url);
             var database = _client.GetDatabase(_databaseName);
 

@@ -18,8 +18,11 @@ namespace Workflow.DomainService.Tests
         {
             for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
             {
-                var candidate = Path.Combine(dir.FullName, relative);
-                if (File.Exists(candidate)) return File.ReadAllText(candidate);
+                // Logic's console is still under import/blocks-logic until stage B (Task 24) folds it into client/app.
+                foreach (var candidate in new[] { Path.Combine(dir.FullName, relative), Path.Combine(dir.FullName, "import", "blocks-logic", relative) })
+                {
+                    if (File.Exists(candidate)) return File.ReadAllText(candidate);
+                }
             }
             throw new FileNotFoundException($"{relative} not found above {AppContext.BaseDirectory}");
         }

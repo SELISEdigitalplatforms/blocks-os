@@ -26,7 +26,7 @@ namespace Functions.DomainService.Tests
 
         public FunctionEventSettingsRepositoryMongoTests()
         {
-            var url = Environment.GetEnvironmentVariable("BLOCKS_FUNCTIONS_TEST_MONGO") ?? "mongodb://localhost:27017";
+            var url = Environment.GetEnvironmentVariable("BLOCKS_FUNCTIONS_TEST_MONGO") ?? Blocks.TestSupport.MongoIntegrationFixture.ConnectionString;
             _client = new MongoClient(url);
             _collection = _client.GetDatabase(_databaseName)
                 .GetCollection<FunctionEventSettingsEntity>(FunctionsConstants.FunctionEventSettingsCollection);

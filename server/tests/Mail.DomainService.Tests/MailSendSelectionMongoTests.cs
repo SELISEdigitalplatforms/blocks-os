@@ -41,7 +41,7 @@ namespace Mail.DomainService.Tests
 
         public MailSendSelectionMongoTests()
         {
-            var url = Environment.GetEnvironmentVariable("BLOCKS_FUNCTIONS_TEST_MONGO") ?? "mongodb://localhost:27017";
+            var url = Environment.GetEnvironmentVariable("BLOCKS_FUNCTIONS_TEST_MONGO") ?? Blocks.TestSupport.MongoIntegrationFixture.ConnectionString;
             var settings = MongoClientSettings.FromConnectionString(url);
             settings.ClusterConfigurator = cluster => cluster.Subscribe<CommandStartedEvent>(CountSelectionRead);
             _client = new MongoClient(settings);
