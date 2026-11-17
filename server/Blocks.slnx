@@ -7,6 +7,11 @@
     <Project Path="src/DomainServices/Monitor.DomainService/Monitor.DomainService.csproj" />
     <Project Path="src/DomainServices/Storage.DomainService/Storage.DomainService.csproj" />
   </Folder>
+  <Folder Name="/src/Drivers/">
+    <Project Path="src/Drivers/Blocks.Driver/Blocks.Driver.csproj" />
+    <Project Path="src/Drivers/Observability.Driver/Observability.Driver.csproj" />
+    <Project Path="src/Drivers/Storage.Driver/Storage.Driver.csproj" />
+  </Folder>
   <Folder Name="/src/Hosts/">
     <Project Path="src/Hosts/Api/Api.csproj" />
   </Folder>
