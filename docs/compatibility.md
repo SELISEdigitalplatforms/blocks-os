@@ -20,25 +20,25 @@ environment variables.
 
 | Entry point | Example | Corpus source | Covered |
 |---|---|---|---|
-| Gateway | `api.<domain>/<area>/v4/...` | access-log importer (`/<area>/v4/...`) | no |
-| Old area host through the alias, tenant by host, no `x-blocks-key` | `data.<old-host>/api/...` | snapshot rows with the old host as `--old-base` | no |
-| os host legacy path | `os.seliseblocks.com/api/<x>` | access-log importer (legacy `/api/<x>`) | no |
-| New path | `/api/<area>/...` | snapshot rows (`newUrl`) | no |
+| Gateway | `api.<domain>/<area>/v4/...` | builder rows tagged `entry:gateway` (every api route); sent to the `gateway` bases | rows built; needs the gateway bases |
+| Old area host through the alias, tenant by host, no `x-blocks-key` | `data.<old-host>/api/...` | builder rows tagged `entry:host-tenant` (one read per area, no tenant key) with `--old-base <area>=<old host>` | rows built; needs the old hosts |
+| os host legacy path | `os.seliseblocks.com/api/<x>` | builder rows tagged `entry:os-legacy` (non-os routes the Api's legacy rule reaches) | rows built |
+| New path | `/api/<area>/...` | snapshot rows (`newUrl`) | yes |
 
 ## Auth modes (one corpus row each)
 
 | Auth mode | How the row authenticates | Covered |
 |---|---|---|
-| Bearer | `--bearer-env` | no |
-| Host cookie from the console (no `Referer`) | `Cookie` header in the corpus row | no |
-| `Origin`-domain cookie from a tenant's custom-domain app | `Cookie` plus `Origin` | no |
-| Third-party `CookieKey` | row header from the client project | no |
-| `Secret` header (HMAC) endpoints | row header; the key comes from the team | no |
-| Anonymous endpoints | rows tagged `anonymous` (from the snapshot) | yes (snapshot) |
-| CORS preflight from a tenant domain | `OPTIONS` row with `Origin` and `Access-Control-Request-Method` | no |
+| Bearer | `--bearer-env` | yes (all rows) |
+| Host cookie from the console (no `Referer`) | `auth-templates.json`, tag `auth:host-cookie`, `${COMPAT_HOST_COOKIE}` | template; needs the cookie |
+| `Origin`-domain cookie from a tenant's custom-domain app | tag `auth:origin-cookie`, `${COMPAT_ORIGIN_COOKIE}`, `${COMPAT_CUSTOM_DOMAIN_ORIGIN}` | template; needs both |
+| Third-party `CookieKey` | tag `auth:cookie-key`, `${COMPAT_COOKIEKEY_COOKIE}` | template; adapt to the client |
+| `Secret` header (HMAC) endpoints | tag `auth:secret-hmac` on logic `Notifier/Notify` and `SendSecretNotification`, `${COMPAT_SECRET_HMAC}` | template; mutating |
+| Anonymous endpoints | rows tagged `anonymous` (from the snapshot), sent without a bearer | yes (snapshot) |
+| CORS preflight from a tenant domain | tag `auth:cors-preflight`, `OPTIONS` with `${COMPAT_TENANT_ORIGIN}` | template |
 
-Header values for the cookie and `Secret` rows come from the team and are not committed: add them as corpus headers in
-a local copy of the corpus that is not committed (the report never prints request headers).
+`auth-templates.json` holds only environment placeholders, never values; a corpus file with a literal credential header
+fails to load. Export the variables on the machine that runs the tool and pass the file as a second `--corpus`.
 
 ## Accepted differences (not failures)
 
@@ -74,6 +74,21 @@ Also accepted by design 11.1 but not seeded because the replay cannot see them: 
   on the old logic host; SES/SNS (corpus row is tagged `manual`); monitor pings to the old `/ping` URLs; error bodies per
   area; per-user rate limit.
 - [ ] **Step 7.** Commit results as `docs/compat-stg.md` with `test: live-client compatibility suite and stg results`.
+
+## Running writes safely
+
+Writes (`mutates: true`: PUT, PATCH, DELETE and every POST not in `read-allowlist.json`) are sent only with
+`--include-mutating --write-tenant-key-env <VAR> --compat-tenant-id <id> --allow-host <pattern>`. The write key is the
+compatibility tenant's own key (never the shared one); every old and new base host must match an allowed pattern such as
+`*.stg.*`. The replay runs the corpus in snapshot order, one request at a time, old then new, so state written by one
+request is visible to the next. Order and clean-up:
+
+1. Run the reads first, without `--include-mutating`, on shared data.
+2. Run the writes on the compatibility tenant. Deletes and updates act on ids that creates made earlier in the same corpus,
+   so put creates before the updates and deletes that need them (`fixtures.json` supplies the ids).
+3. Tear down: delete what the run created on the compatibility tenant (or reset the tenant) before the next run, on both
+   the old and the new service, so both start from the same state; keep a note of what was left behind in the report.
+4. Never point `--allow-host` at a production host.
 
 ## Results
 
