@@ -58,7 +58,7 @@ public class BlocksDataAccessKeepHiddenTests : IDisposable
             "phone", "display", "oauth", tenantId));
 
     /// <summary>ResolvedRead has an internal constructor (Genesis builds it); tests create it by reflection.</summary>
-    private static ResolvedRead Resolved(Func<Dictionary<string, object>, Dictionary<string, object>>? mask) =>
+    private static ResolvedRead Resolved(Func<Dictionary<string, object>, Dictionary<string, object>> mask) =>
         (ResolvedRead)Activator.CreateInstance(typeof(ResolvedRead),
             BindingFlags.NonPublic | BindingFlags.Instance, null,
             new object?[] { new PolicyEvaluationResult { IsAccessGranted = true }, new BsonDocument(), null, mask }, null)!;
@@ -106,10 +106,10 @@ public class BlocksDataAccessKeepHiddenTests : IDisposable
     }
 
     [Fact]
-    public async Task NoColumnRule_LeavesTheUpdateAlone()
+    public async Task AMaskThatHidesNothing_LeavesTheUpdateAlone()
     {
         _resolver.Setup(r => r.ResolveReadAsync(LogicSchemas.FunctionEntity, It.IsAny<BsonDocument>(), null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Resolved(null));
+            .ReturnsAsync(Resolved(row => row));
         var update = Builders<Doc>.Update.Set(d => d.Count, 0);
 
         (await _sut.KeepHiddenAsync(LogicSchemas.FunctionEntity, update, _docs, ById, "test")).Should().BeSameAs(update);
