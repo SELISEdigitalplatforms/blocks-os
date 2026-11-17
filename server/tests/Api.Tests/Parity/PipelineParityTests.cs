@@ -86,7 +86,15 @@ public sealed class PipelineParityTests(ApiFactory api)
         hasFormLimit.Should().Be(!noForms, "formLimit and noFormEndpoints exclude each other");
         if (hasFormLimit && !form.TryGetProperty("path", out _))
         {
-            form.GetProperty("multipartBodyLengthLimit").GetInt64().Should().BePositive();
+            var recordedLimit = form.GetProperty("multipartBodyLengthLimit").GetInt64();
+            recordedLimit.Should().BePositive();
+            var applied = area switch
+            {
+                Areas.Data => Api.Composition.DataArea.FormLimitBytes,
+                Areas.Monitor => Api.Composition.MonitorArea.FormLimitBytes,
+                _ => throw new InvalidOperationException($"area {area} records a path-less formLimit with no applied limit to compare"),
+            };
+            recordedLimit.Should().Be(applied, $"the recorded {area} form limit is the one the host applies");
             form.GetProperty("note").GetString().Should().NotBeNullOrWhiteSpace();
         }
         else if (hasFormLimit)
