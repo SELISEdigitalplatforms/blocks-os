@@ -145,10 +145,10 @@ on the command line: that puts the credentials in the shell history and in the p
      | Ping path form | Where it goes until 3c | 3c.1 (forward) | Rollback 2.3 |
      |---|---|---|---|
      | gateway `monitor/v4/Health/Ping*` | old monitor host (as today) | os host `/api/monitor/Health/Ping*` | old monitor host |
-     | gateway `os/v4/`, `data/v4/`, `logic/v4/`, `localization/v4/Health/Ping*` | **held** on the old host, as today (an exception to 3b's retarget of that prefix) | os host `/api/<area>/Health/Ping*` (the Api's fallback sends it to monitor; logic serves its own copy, which writes to the same heartbeat store) | the old host again |
+     | gateway `os/v4/`, `data/v4/`, `logic/v4/`, `localization/v4/Health/Ping*` | **held** on the old host, as today (an exception to 3b's retarget of that prefix) | os host `/api/<area>/Health/Ping*` (the Api's fallback sends it to monitor; logic serves its own copy, which writes to the same heartbeat store) | data, logic, localization: the old host again; `os/v4/Health/Ping*`: pointed at the old target noted in the precondition (`AlertServiceUrl` / the os-ingress `/api/Health` rule), not removed, until rollback step 4 (the `os/v4/` prefix still points at the new Api until then) |
      | `/api/Health/Ping*` on the monitor host | old monitor (as today) | monitor host alias table (step `3c`) | old monitor |
      | `/api/Health/Ping*` on the data, logic and localization hosts | **held** on the host's old backend: their alias tables list it as a `step: 3c` rule, added in 3b pointing at the old backend (it is longer than `/api`, so the blanket rule cannot take it) | the rule's target from the table | the old backend again |
-     | `/api/Health/Ping*` on the os host (the monitor hands out `{AlertServiceUrl}/{id}`, which may be the os host, `docs/in-cluster-callers.md`) | whatever the os ingress does today (3a adds only `/api/<area>/` prefixes) | a rule `/api/Health/Ping` on the os host to `blocks-os-net-react-api`, same path (the legacy rewrite sends it to monitor) | that rule removed |
+     | `/api/Health/Ping*` on the os host (the monitor hands out `{AlertServiceUrl}/{id}`, which may be the os host, `docs/in-cluster-callers.md`) | whatever the os ingress does today (3a adds only `/api/<area>/` prefixes) | a rule `/api/Health/Ping` on the os host to `blocks-os-net-react-api`, same path (the legacy rewrite sends it to monitor) | the rule stays and is pointed at the old target noted in the precondition (`AlertServiceUrl` / the os-ingress `/api/Health` rule), until rollback step 4 (forward step 4 points the whole os host at the new Api, so removing the rule would leave these pings there) |
 
    - **3c. Monitor in one step: pings and checker move together. (devops)** The heartbeat checker must always run on the
      side that receives the pings, and only there. Today the old monitor **Api** runs a heartbeat checker, and the old
@@ -241,8 +241,9 @@ no path is ever left without an owner. Do these in order.
       pod or service address (`/ping`, `GET /api/Health/Ping/<any id>`); they load the monitors and start their checkers;
    3. **(devops)** move **every** ping path back (the table in 3b, last column): `monitor/v4/*` back to the old monitor,
       the `<area>/v4/Health/Ping*` exceptions back to the old hosts, the monitor host's alias table removed, the other
-      hosts' `step: 3c` rules pointed at their old backends again, the os host's `/api/Health/Ping` rule removed, and
-      the monitor console redirect removed: pings land in the old monitor again.
+      hosts' `step: 3c` rules pointed at their old backends again, the os host's `/api/Health/Ping*` rule and the `os/v4/Health/Ping*` gateway path pointed at the old target recorded in
+      the precondition (`AlertServiceUrl` / the os-ingress `/api/Health` rule), not removed (the os host still points at the
+      new Api until step 4), and the monitor console redirect removed: pings land in the old monitor again.
 
    The bound is the shortest grace G again (read it as in 3c): the old checkers start at 2.2 and count from then, but
    pings reach them only after 2.3 (the next one at most an interval later), so 2.2 to 2.3 must take less than G. If it
@@ -259,7 +260,9 @@ no path is ever left without an owner. Do these in order.
 4. **Switch back. (devops)** Point the public gateway for os, data, logic and localization back to their old hosts first
    (monitor is back since step 2) and **verify** one gateway route per area. Only after that, point the os host ingress back to the old os service and remove the step-3a per-area prefix
    rules (otherwise the gateway still sends `<area>/v4/*` to the os host, which no longer serves `/api/<area>/*`), and
-   **verify** that the os host answers from the old os (`GET /api/Version`). Then remove the alias tables from the old data,
+   **verify** that the os host answers from the old os (`GET /api/Version`). Then drop the explicit os-host
+   `/api/Health/Ping*` rule and the `os/v4/Health/Ping*` gateway path from step 2.3 (the os host and the gateway now reach
+   the old os themselves) and check that a ping through the os host still reaches the old monitor. Then remove the alias tables from the old data,
    logic and localization hosts. **Remove the SES alias last** (after MailBoxSyncService is running, step 1), and send a test
    SES event to confirm it still arrives.
 5. **Secrets:** any secret changed only in `blocks-secret-os-net-react` since switch-over (the list kept above) is copied
