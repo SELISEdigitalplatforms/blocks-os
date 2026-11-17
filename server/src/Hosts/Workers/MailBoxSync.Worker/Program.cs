@@ -1,4 +1,5 @@
 ﻿using Blocks.DataAccess;
+using Blocks.Distributed;
 using Blocks.Genesis;
 using Blocks.Genesis.Notifications;
 using Blocks.Hosting.Configuration;
@@ -73,6 +74,11 @@ public sealed class Program : IWorkerHost
                 services.AddHttpClient(Office365GraphInboxSessionFactory.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(100));
                 services.AddSingleton<IOffice365GraphInboxSessionFactory, Office365GraphInboxSessionFactory>();
                 services.AddSingleton<IInboundMailPollerRegistry, InboundMailPollerRegistry>();
+
+                // Scale-out (design §9.2): one Redis lock per mailbox, so replicas never sync one mailbox at once, and
+                // the partial unique index that turns a duplicate-insert race into a caught, ignored duplicate key.
+                services.AddBlocksDistributed();
+                services.AddSingleton<IInboundMailIndex, InboundMailIndex>();
                 services.AddHostedService<MailBoxSyncPoller>();
 
                 (workerSetup ?? GenesisSetup)(services, CreateMessageConfiguration(secret));

@@ -1,0 +1,111 @@
+using System.Collections.Concurrent;
+using Blocks.Genesis;
+using Blocks.Genesis.Entities.Logic;
+using Microsoft.Extensions.Logging;
+using MongoDB.Driver;
+
+namespace Mail.DomainService.MailboxSync;
+
+/// <summary>What <see cref="IInboundMailIndex.EnsureAsync"/> settled for a tenant.</summary>
+public enum InboundMailIndexState
+{
+    /// <summary>The index exists (created now, or already there).</summary>
+    Present,
+
+    /// <summary>The tenant already has two inbound rows of one mail for one mailbox: synced without the index.</summary>
+    SkippedDuplicates,
+
+    /// <summary>An index of another name or other options is in the way: synced without this one.</summary>
+    SkippedConflict,
+}
+
+/// <summary>The partial unique index on a tenant's inbound mail (design §9.2).</summary>
+public interface IInboundMailIndex
+{
+    /// <summary>
+    /// Creates the index in the tenant's <c>MailBoxEntitys</c> if it is not there. Once settled for a tenant (present
+    /// or skipped) the answer is remembered for the life of the process. Throws only when it could not tell (the
+    /// database did not answer): the caller syncs without it and asks again next pass.
+    /// </summary>
+    Task<InboundMailIndexState> EnsureAsync(string tenantId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// <c>{MessageId: 1, MailServerConfigurationId: 1}</c>, unique, <c>partialFilterExpression {IsInbound: true}</c>, on
+/// each tenant's <c>MailBoxEntitys</c>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The collection is production data the old MailBoxSyncService and the Api also use, so this is additive only. The
+/// index build reads every inbound row and changes none: when two of them already hold one mail for one mailbox,
+/// MongoDB refuses the build (duplicate key) and leaves no index behind. That tenant then logs one Warning and is
+/// synced without the index; nothing is deleted or rewritten to make room for it.
+/// </para>
+/// <para>
+/// Only inbound rows are covered. SES outgoing status rows share a mail's <c>MessageId</c> (one per recipient and
+/// event) but have no configuration and <c>IsInbound: false</c>, so they are outside the index and insert as before.
+/// </para>
+/// </remarks>
+public sealed partial class InboundMailIndex(IDbContextProvider dbContextProvider, ILogger<InboundMailIndex> logger) : IInboundMailIndex
+{
+    public const string Name = "MessageId_1_MailServerConfigurationId_1_inbound_unique";
+
+    private const string CollectionName = nameof(MailBoxEntity) + "s";
+    private const int DuplicateKey = 11000;
+    private const int IndexOptionsConflict = 85;
+    private const int IndexKeySpecsConflict = 86;
+
+    private static readonly CreateIndexModel<MailBoxEntity> Model = new(
+        Builders<MailBoxEntity>.IndexKeys.Ascending(m => m.MessageId).Ascending(m => m.MailServerConfigurationId),
+        new CreateIndexOptions<MailBoxEntity>
+        {
+            Name = Name,
+            Unique = true,
+            PartialFilterExpression = Builders<MailBoxEntity>.Filter.Eq(m => m.IsInbound, true),
+        });
+
+    private readonly ConcurrentDictionary<string, InboundMailIndexState> _settled = new(StringComparer.Ordinal);
+
+    public async Task<InboundMailIndexState> EnsureAsync(string tenantId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        if (_settled.TryGetValue(tenantId, out var settled))
+        {
+            return settled;
+        }
+
+        var collection = dbContextProvider.GetDatabase(tenantId).GetCollection<MailBoxEntity>(CollectionName);
+        try
+        {
+            // createIndexes is a no-op when the same index already exists (another replica, an earlier run).
+            await collection.Indexes.CreateOneAsync(Model, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return _settled[tenantId] = InboundMailIndexState.Present;
+        }
+        catch (MongoCommandException ex) when (ex.Code == DuplicateKey)
+        {
+            if (_settled.TryAdd(tenantId, InboundMailIndexState.SkippedDuplicates))
+            {
+                LogDuplicates(logger, tenantId, Name);
+            }
+
+            return InboundMailIndexState.SkippedDuplicates;
+        }
+        catch (MongoCommandException ex) when (ex.Code is IndexOptionsConflict or IndexKeySpecsConflict)
+        {
+            if (_settled.TryAdd(tenantId, InboundMailIndexState.SkippedConflict))
+            {
+                LogConflict(logger, tenantId, Name, ex.CodeName);
+            }
+
+            return InboundMailIndexState.SkippedConflict;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Tenant '{TenantId}' already has inbound mail stored twice for one mailbox; index {IndexName} is not created there and its mailboxes sync without it. No row was changed.")]
+    private static partial void LogDuplicates(ILogger logger, string tenantId, string indexName);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Tenant '{TenantId}' has an index in the way of {IndexName} ({CodeName}); its mailboxes sync without it. No index or row was changed.")]
+    private static partial void LogConflict(ILogger logger, string tenantId, string indexName, string codeName);
+}

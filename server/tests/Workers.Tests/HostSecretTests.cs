@@ -24,7 +24,11 @@ public class HostSecretTests
         keyValueStores.InsertOne(new BsonDocument
         {
             { "Key", ServiceSecretDocument.Key },
-            { "Value", new BsonDocument { { "Marker", "service" }, { "Areas", new BsonDocument { { "Os", new BsonDocument { { "OsOnly", "os-value" } } } } } } },
+            { "Value", new BsonDocument { { "Marker", "service" }, { "Areas", new BsonDocument
+            {
+                { "Os", new BsonDocument { { "OsOnly", "os-value" } } },
+                { "Logic", new BsonDocument { { "LogicOnly", "logic-value" } } },
+            } } } },
         });
 
         foreach (var name in OldDocuments)
@@ -43,6 +47,7 @@ public class HostSecretTests
         "Os.Worker" => WorkerHostFactory.BuildFor<Os.Worker.Program>(SeedAllDocuments),
         "Lmt.ManagedService.Worker" => WorkerHostFactory.BuildFor<Lmt.ManagedService.Worker.Program>(SeedAllDocuments),
         "Lmt.ArchiveRestore.Worker" => WorkerHostFactory.BuildFor<Lmt.ArchiveRestore.Worker.Program>(SeedAllDocuments),
+        "MailBoxSync.Worker" => WorkerHostFactory.BuildFor<MailBoxSync.Worker.Program>(SeedAllDocuments),
         _ => throw new ArgumentOutOfRangeException(nameof(host), host, "Add the host's Program here."),
     };
 
@@ -51,13 +56,25 @@ public class HostSecretTests
     [InlineData("Os.Worker")]
     [InlineData("Lmt.ManagedService.Worker")]
     [InlineData("Lmt.ArchiveRestore.Worker")]
+    [InlineData("MailBoxSync.Worker")]
     public void Loads_only_service_document(string host)
     {
         using var built = Build(host);
         var configuration = built.Configuration;
 
         configuration["Marker"].Should().Be("service");
-        configuration["OsOnly"].Should().Be("os-value", "a worker lifts its own area's values to the top level");
+        // A worker lifts its own area's values to the top level, and only its own.
+        string[] areaKeys = ["OsOnly", "LogicOnly"];
+        var (own, value) = host switch
+        {
+            "MailBoxSync.Worker" => ("LogicOnly", "logic-value"),
+            _ => ("OsOnly", "os-value"),
+        };
+        configuration[own].Should().Be(value, "a worker lifts its own area's values to the top level");
+        foreach (var other in areaKeys.Where(k => k != own))
+        {
+            configuration[other].Should().BeNull("another area's values stay under Areas");
+        }
         foreach (var name in OldDocuments)
         {
             configuration["Old:" + name].Should().BeNull($"{host} must not read {name}");

@@ -26,7 +26,7 @@ namespace Mail.DomainService.MailboxSync
         public InboundMailMode Mode => InboundMailMode.Poll;
 
         public Task PollAsync(MailServerConfiguration configuration, string tenantId, CancellationToken cancellationToken = default) =>
-            _syncService.SyncInboxAsync(configuration, tenantId);
+            _syncService.SyncInboxAsync(configuration, tenantId, cancellationToken);
     }
 
     public sealed class AmazonSesImapPoller : LegacyImapPoller

@@ -20,7 +20,7 @@ namespace Workers.Tests.MailBoxSyncHost
                 IMailBoxSyncService mailBoxSyncService,
                 ILogger<MailBoxSyncPoller> logger,
                 IConfiguration configuration)
-                : base(mailRepository, mailBoxSyncService, LegacyRegistry(mailBoxSyncService), logger, configuration)
+                : base(mailRepository, LegacyRegistry(mailBoxSyncService), new AlwaysGrantedLock(), new NoInboundMailIndex(), logger, configuration)
             {
             }
 
@@ -33,6 +33,32 @@ namespace Workers.Tests.MailBoxSyncHost
                     [new AmazonSesImapPoller(syncService), new ZohoImapPoller(syncService)]);
 
             public Task RunAsync(CancellationToken token) => ExecuteAsync(token);
+        }
+
+        /// <summary>
+        /// These tests are about the tenant and configuration loop, not the lock (MailBoxSyncLockTests prove that on
+        /// a real Redis): every mailbox lock is granted at once.
+        /// </summary>
+        private sealed class AlwaysGrantedLock : Blocks.Distributed.IDistributedLock
+        {
+            public Task<Blocks.Distributed.ILockHandle?> TryAcquireAsync(string key, TimeSpan ttl, CancellationToken ct) =>
+                Task.FromResult<Blocks.Distributed.ILockHandle?>(new Handle());
+
+            private sealed class Handle : Blocks.Distributed.ILockHandle
+            {
+                public bool IsHeld => true;
+
+                public Task<bool> ExtendAsync(TimeSpan ttl) => Task.FromResult(true);
+
+                public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            }
+        }
+
+        /// <summary>The index is proven on a real Mongo in InboundMailIndexTests; these tests have no database.</summary>
+        private sealed class NoInboundMailIndex : IInboundMailIndex
+        {
+            public Task<InboundMailIndexState> EnsureAsync(string tenantId, CancellationToken cancellationToken) =>
+                Task.FromResult(InboundMailIndexState.Present);
         }
 
         [Fact]
@@ -48,7 +74,7 @@ namespace Workers.Tests.MailBoxSyncHost
             mailRepository.Setup(r => r.GetImapConfigurationsAsync(tenant)).ReturnsAsync(new List<MailServerConfiguration> { config });
 
             using var cts = new CancellationTokenSource();
-            syncService.Setup(s => s.SyncInboxAsync(config, tenant.TenantId))
+            syncService.Setup(s => s.SyncInboxAsync(config, tenant.TenantId, It.IsAny<CancellationToken>()))
                 .Returns(() =>
                 {
                     cts.Cancel();
@@ -58,7 +84,7 @@ namespace Workers.Tests.MailBoxSyncHost
             var worker = new TestWorker(mailRepository.Object, syncService.Object, logger.Object, CreateConfig());
             await worker.RunAsync(cts.Token);
 
-            syncService.Verify(s => s.SyncInboxAsync(config, tenant.TenantId), Times.Once);
+            syncService.Verify(s => s.SyncInboxAsync(config, tenant.TenantId, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -74,7 +100,7 @@ namespace Workers.Tests.MailBoxSyncHost
             mailRepository.Setup(r => r.GetImapConfigurationsAsync(tenant)).ReturnsAsync(new List<MailServerConfiguration> { config });
 
             using var cts = new CancellationTokenSource();
-            syncService.Setup(s => s.SyncInboxAsync(config, tenant.TenantId))
+            syncService.Setup(s => s.SyncInboxAsync(config, tenant.TenantId, It.IsAny<CancellationToken>()))
                 .Callback(() => cts.Cancel())
                 .ThrowsAsync(new Exception("boom"));
 
@@ -107,7 +133,7 @@ namespace Workers.Tests.MailBoxSyncHost
             mailRepository.Setup(r => r.GetImapConfigurationsAsync(healthy)).ReturnsAsync(new List<MailServerConfiguration> { config });
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            syncService.Setup(s => s.SyncInboxAsync(config, healthy.TenantId))
+            syncService.Setup(s => s.SyncInboxAsync(config, healthy.TenantId, It.IsAny<CancellationToken>()))
                 .Returns(() =>
                 {
                     cts.Cancel();
@@ -117,7 +143,7 @@ namespace Workers.Tests.MailBoxSyncHost
             var worker = new TestWorker(mailRepository.Object, syncService.Object, logger.Object, CreateConfig());
             await worker.RunAsync(cts.Token);
 
-            syncService.Verify(s => s.SyncInboxAsync(config, healthy.TenantId), Times.Once);
+            syncService.Verify(s => s.SyncInboxAsync(config, healthy.TenantId, It.IsAny<CancellationToken>()), Times.Once);
             logger.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("dev")),
                 It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);

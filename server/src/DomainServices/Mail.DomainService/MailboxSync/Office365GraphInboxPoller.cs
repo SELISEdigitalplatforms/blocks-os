@@ -172,6 +172,9 @@ namespace Mail.DomainService.MailboxSync
 
                 foreach (var message in page.Messages)
                 {
+                    // The poller cancels the pass when its mailbox lock is lost: stop before the next message (the
+                    // cursor stays where it was, so the next pass repeats this page).
+                    cancellationToken.ThrowIfCancellationRequested();
                     await ImportAsync(session, mailbox, message, configuration, tenantId, cancellationToken).ConfigureAwait(false);
                 }
 
@@ -216,7 +219,7 @@ namespace Mail.DomainService.MailboxSync
             // Checked before the download, which is the expensive part. A delta round lists
             // changes as well as arrivals — a message marked read comes back — and those are
             // already stored.
-            if (await _repository.ExistsAsync(messageId, tenantId).ConfigureAwait(false))
+            if (await _repository.ExistsAsync(messageId, configuration.ItemId, tenantId).ConfigureAwait(false))
             {
                 return;
             }
