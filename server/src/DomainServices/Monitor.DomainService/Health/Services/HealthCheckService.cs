@@ -205,7 +205,18 @@ namespace Monitor.DomainService.Health.Services
         public async Task HandlePingEventAsync(string itemId)
         {
             if (!string.IsNullOrEmpty(itemId))
-                await _heartbeatStore.RecordPingAsync(itemId, DateTimeOffset.UtcNow);
+            {
+                try
+                {
+                    await _heartbeatStore.RecordPingAsync(itemId, DateTimeOffset.UtcNow);
+                }
+                catch (Exception ex)
+                {
+                    // The ping is still accepted, as before the shared store existed. Only the type is logged:
+                    // a store exception can carry the connection string.
+                    _logger.LogWarning("[HealthCheck] Heartbeat store unavailable for {ItemId}; ping kept in this process only ({ErrorType})", itemId, ex.GetType().Name);
+                }
+            }
 
             RequeueByUrl(itemId);
 

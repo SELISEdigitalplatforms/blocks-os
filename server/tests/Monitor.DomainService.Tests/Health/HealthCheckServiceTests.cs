@@ -28,7 +28,7 @@ namespace Monitor.DomainService.Tests.Health
 
         private readonly InMemoryHeartbeatStore _heartbeats = new();
 
-        private HealthCheckService Build(Mock<IMongoCollection<MonitorConfiguration>> configColl, IEnumerable<MonitorIncident> incidents = null)
+        private HealthCheckService Build(Mock<IMongoCollection<MonitorConfiguration>> configColl, IEnumerable<MonitorIncident> incidents = null, IHeartbeatStore store = null)
         {
             var db = new MongoMocks.DbBuilder()
                 .With(configColl)
@@ -49,7 +49,7 @@ namespace Monitor.DomainService.Tests.Health
                 new Mock<ICryptoService>().Object, new Mock<ITenants>().Object, alertRepo, new Mock<IConfiguration>().Object);
             var incidentService = new HealthIncidentService(new Mock<ILogger<HealthIncidentService>>().Object, db.Provider, healthRepo, email, notification, secret, PassThroughMonitorDataAccess.Instance);
 
-            return new HealthCheckService(_queue, new Mock<ILogger<HealthCheckService>>().Object, healthRepo, incidentService, _heartbeats, workerCount: 1);
+            return new HealthCheckService(_queue, new Mock<ILogger<HealthCheckService>>().Object, healthRepo, incidentService, store ?? _heartbeats, workerCount: 1);
         }
 
         [Fact]
@@ -176,6 +176,32 @@ namespace Monitor.DomainService.Tests.Health
 
             drained.Should().BeTrue();
             _queue.HasTasks().Should().BeFalse();
+        }
+
+        private sealed class ThrowingHeartbeatStore : IHeartbeatStore
+        {
+            public Task RecordPingAsync(string itemId, DateTimeOffset at) => throw new InvalidOperationException("redis down");
+
+            public Task<DateTimeOffset?> GetLastPingAsync(string itemId) => Task.FromResult<DateTimeOffset?>(null);
+        }
+
+        [Fact]
+        public async Task HandlePingEvent_WhenTheStoreThrows_StillAcceptsThePing_AndRequeuesLocally()
+        {
+            var config = new MonitorConfiguration
+            {
+                ItemId = "a", IsActive = true, IntervalInSeconds = 60, GracePeriodInSeconds = 10,
+                MonitorConfigurationType = MonitorConfigurationTypes.InboundPing
+            };
+            var sut = Build(MongoMocks.Collection(new List<MonitorConfiguration> { config }), store: new ThrowingHeartbeatStore());
+            await sut.LoadMonitorsFromDatabaseAsync();
+            var before = _queue.GetAll().Single(t => t.Config.ItemId == "a").NextExecutionTime;
+            await Task.Delay(20);
+
+            var act = async () => await sut.HandlePingEventAsync("a");
+
+            await act.Should().NotThrowAsync();
+            _queue.GetAll().Single(t => t.Config.ItemId == "a").NextExecutionTime.Should().BeAfter(before);
         }
 
         [Fact]
