@@ -9,6 +9,10 @@ public sealed class DistributedSemaphoreTests(RedisFixture redis)
 {
     private static readonly TimeSpan _short = TimeSpan.FromMilliseconds(300);
 
+    /// <summary>Permit ttl for the expiry tests. Renewal runs every ttl/3, so a 1 s ttl lapsed whenever a busy CI
+    /// runner delayed one renewal by about 0.6 s; 3 s leaves 2 s.</summary>
+    private static readonly TimeSpan _permitTtl = TimeSpan.FromSeconds(3);
+
     [Fact]
     public async Task Limit_two_admits_two_of_three_across_two_multiplexers()
     {
@@ -51,7 +55,7 @@ public sealed class DistributedSemaphoreTests(RedisFixture redis)
     [Fact]
     public async Task Permit_of_a_holder_that_died_frees_itself_after_the_permit_ttl()
     {
-        var options = new DistributedOptions { SemaphorePermitTtl = TimeSpan.FromSeconds(1) };
+        var options = new DistributedOptions { SemaphorePermitTtl = _permitTtl };
         var a = await RedisNode.ConnectAsync(redis.ConnectionString, options);
         await using var b = await RedisNode.ConnectAsync(redis.ConnectionString, options);
         var name = Wait.Key();
@@ -60,24 +64,24 @@ public sealed class DistributedSemaphoreTests(RedisFixture redis)
         // The holder dies without releasing: no release, no renewal.
         await a.DisposeAsync();
         var clock = Stopwatch.StartNew();
-        var permit = await b.Semaphore.TryEnterAsync(name, 1, TimeSpan.FromSeconds(5), default);
+        var permit = await b.Semaphore.TryEnterAsync(name, 1, _permitTtl * 2, default);
 
         permit.Should().NotBeNull();
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
+        clock.Elapsed.Should().BeLessThan(_permitTtl * 1.5);
         await permit!.DisposeAsync();
     }
 
     [Fact]
     public async Task Held_permit_is_renewed_past_its_ttl()
     {
-        var options = new DistributedOptions { SemaphorePermitTtl = TimeSpan.FromSeconds(1) };
+        var options = new DistributedOptions { SemaphorePermitTtl = _permitTtl };
         await using var a = await RedisNode.ConnectAsync(redis.ConnectionString, options);
         await using var b = await RedisNode.ConnectAsync(redis.ConnectionString, options);
         var name = Wait.Key();
         var held = await a.Semaphore.TryEnterAsync(name, 1, _short, default);
         held.Should().NotBeNull();
 
-        var other = await b.Semaphore.TryEnterAsync(name, 1, TimeSpan.FromSeconds(2.5), default);
+        var other = await b.Semaphore.TryEnterAsync(name, 1, _permitTtl * 1.5, default);
 
         other.Should().BeNull("the holder renews its permit while it holds it");
         await held!.DisposeAsync();

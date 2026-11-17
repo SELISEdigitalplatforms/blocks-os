@@ -4,7 +4,7 @@ namespace Blocks.Distributed;
 /// Runs a Redis call with a hard time bound.
 /// <para>
 /// StackExchange.Redis does not always return its Task at once: while earlier commands are stuck (Redis paused or
-/// unreachable), some async calls (for example the transaction behind <c>LockExtendAsync</c>) and every sync call,
+/// unreachable), some async calls (for example the transaction behind <c>LockReleaseAsync</c>) and every sync call,
 /// even fire-and-forget, block the calling thread for up to the sync timeout (5 s by default). A
 /// <c>WaitAsync</c> on the returned Task cannot bound that, so the call itself is started on the thread pool.
 /// </para>
