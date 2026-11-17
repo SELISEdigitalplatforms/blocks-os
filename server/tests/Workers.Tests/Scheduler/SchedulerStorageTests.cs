@@ -62,8 +62,9 @@ public sealed class SchedulerStorageTests
         var storage = world.NewStorage();
         world.SeedJob(storage, SchedulerWorld.NewScheduleId());
 
-        // Other test classes run alongside and create their own throwaway databases (db_*, blocks_os_it_*, os_it_*).
-        string[] otherTests = ["db_", "blocks_os_it_", "os_it_"];
+        // Other test classes run alongside and create their own throwaway databases (db_*, blocks_os_it_*, os_it_*,
+        // and MailBoxSyncTestSupport's mbs_*).
+        string[] otherTests = ["db_", "blocks_os_it_", "os_it_", "mbs_"];
         client.ListDatabaseNames().ToList().Except(databasesBefore)
             .Where(name => !otherTests.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
             .Should().Equal(world.HangfireDatabase);

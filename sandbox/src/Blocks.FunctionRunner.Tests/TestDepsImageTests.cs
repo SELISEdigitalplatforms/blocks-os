@@ -169,6 +169,9 @@ namespace Blocks.FunctionRunner.Tests
             }
             catch (Exception)
             {
+                // No engine at the socket (e.g. a rootless Docker elsewhere): nothing to clean up in DisposeAsync either.
+                _docker?.Dispose();
+                _docker = null;
                 _skip = "no Docker available";
             }
         }

@@ -1,4 +1,4 @@
-import { defineConfig, devices } from "@playwright/test"
+import { defineConfig, devices } from "@playwright/test";
 
 /**
  * The two-replica suite against deploy/compose.replicas.yml (see e2e/README.md, "Two-replica suite"). It needs no IAM
@@ -26,8 +26,10 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         // A Chromium already on the machine, when it is not the build this Playwright version pins.
-        launchOptions: process.env.REPLICAS_CHROMIUM_PATH ? { executablePath: process.env.REPLICAS_CHROMIUM_PATH } : {},
+        launchOptions: process.env.REPLICAS_CHROMIUM_PATH
+          ? { executablePath: process.env.REPLICAS_CHROMIUM_PATH }
+          : {},
       },
     },
   ],
-})
+});
