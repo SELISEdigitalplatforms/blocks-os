@@ -30,12 +30,25 @@ public class DataGatewayTokenAuthenticator
     private readonly IDbRepository _repository;
     private readonly Microsoft.Extensions.Logging.ILogger<DataGatewayTokenAuthenticator>? _logger;
 
+    /// <summary>
+    /// The constructor the class had before the logger: kept so code (and test doubles, which proxy a constructor by
+    /// its exact argument list) that passes four arguments still binds. Nothing is logged.
+    /// </summary>
+    public DataGatewayTokenAuthenticator(
+        ITenants tenants,
+        ICacheClient cacheClient,
+        IHttpClientFactory httpClientFactory,
+        IDbRepository repository)
+        : this(tenants, cacheClient, httpClientFactory, repository, null)
+    {
+    }
+
     public DataGatewayTokenAuthenticator(
         ITenants tenants,
         ICacheClient cacheClient,
         IHttpClientFactory httpClientFactory,
         IDbRepository repository,
-        Microsoft.Extensions.Logging.ILogger<DataGatewayTokenAuthenticator>? logger = null)
+        Microsoft.Extensions.Logging.ILogger<DataGatewayTokenAuthenticator>? logger)
     {
         _logger = logger;
         _tenants = tenants;
