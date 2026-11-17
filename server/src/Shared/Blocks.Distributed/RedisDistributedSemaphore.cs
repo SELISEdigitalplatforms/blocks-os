@@ -15,15 +15,19 @@ namespace Blocks.Distributed;
 /// <item>Enter (one Lua script, atomic): drop members whose expiry has passed, count the rest, and if fewer than
 /// <c>limit</c> add this holder with expiry now + <see cref="DistributedOptions.SemaphorePermitTtl"/>. The key's own
 /// expiry is raised to at least that ttl, so an idle key disappears.</item>
-/// <item>While held, the permit is renewed every ttl/3 (script: only if still present and not expired). Release is
-/// <c>ZREM</c>.</item>
+/// <item>While held, the permit is renewed every ttl/3, counted from when the last good renewal (or the enter) was
+/// sent (script: only if still present and not expired). A renewal that fails or gets no answer within ttl/3 is
+/// retried after ttl/12, not a whole ttl/3 later, so one slow answer does not use up the rest of the permit's life.
+/// Release is <c>ZREM</c>.</item>
 /// <item>Crash safety: a holder that dies stops renewing, its entry expires within one ttl and the next enter drops it.
 /// A permit that is never disposed in a live process is renewed for as long as the process lives: always use
 /// <c>await using</c>.</item>
 /// <item>Waiting: retry every 50-150 ms (random) until the timeout. Waiters are not queued, so there is no strict
 /// FIFO; the random spacing keeps it fair enough for a throttle.</item>
 /// <item>A renewal that fails (Redis down) is logged and retried; if the entry expires meanwhile, another holder may
-/// briefly get in, so the limit can be exceeded during a Redis outage longer than a ttl. Enter itself never
+/// briefly get in, so the limit can be exceeded during a Redis outage longer than a ttl, or while the holder's process
+/// is frozen (CPU starved, paused) for more than two thirds of a ttl. The holder is not told: this is a throttle, not
+/// mutual exclusion; use <see cref="ILeaderLease"/> or <see cref="IDistributedLock"/> for that. Enter itself never
 /// over-admits: when Redis is unavailable it returns null.</item>
 /// </list>
 /// </summary>
@@ -102,9 +106,11 @@ public sealed partial class RedisDistributedSemaphore : IDistributedSemaphore
 
             IDatabase db;
             bool entered;
+            var sent = Stopwatch.GetTimestamp();
             try
             {
                 db = _cache.CacheDatabase();
+                sent = Stopwatch.GetTimestamp();
                 var database = db;
                 var result = await RedisCall.BoundedAsync(
                     () => database.ScriptEvaluateAsync(_enterScript, [key], [holder, limit, ttlMs]), attemptWait, ct)
@@ -121,7 +127,7 @@ public sealed partial class RedisDistributedSemaphore : IDistributedSemaphore
 
             if (entered)
             {
-                return new Permit(db, key, holder, ttlMs, _permitTtl / 3, _logger, name);
+                return new Permit(db, key, holder, ttlMs, _permitTtl / 3, sent, _logger, name);
             }
 
             left = timeout - Stopwatch.GetElapsedTime(started);
@@ -168,19 +174,25 @@ public sealed partial class RedisDistributedSemaphore : IDistributedSemaphore
         private readonly RedisValue _holder;
         private readonly long _ttlMs;
         private readonly TimeSpan _interval;
+        private readonly TimeSpan _retryPause;
+        private readonly long _enterSent;
         private readonly ILogger _logger;
         private readonly string _name;
         private readonly CancellationTokenSource _stop = new();
         private readonly Task _renewal;
         private int _disposed;
 
-        public Permit(IDatabase db, RedisKey key, RedisValue holder, long ttlMs, TimeSpan interval, ILogger logger, string name)
+        public Permit(
+            IDatabase db, RedisKey key, RedisValue holder, long ttlMs, TimeSpan interval, long enterSent, ILogger logger,
+            string name)
         {
             _db = db;
             _key = key;
             _holder = holder;
             _ttlMs = ttlMs;
             _interval = interval;
+            _retryPause = interval / 4;
+            _enterSent = enterSent;
             _logger = logger;
             _name = name;
             _renewal = Task.Run(RenewAsync);
@@ -188,11 +200,22 @@ public sealed partial class RedisDistributedSemaphore : IDistributedSemaphore
 
         private async Task RenewAsync()
         {
+            var lastSent = _enterSent;
+            var retry = false;
             while (!_stop.IsCancellationRequested)
             {
                 try
                 {
-                    await Task.Delay(_interval, _stop.Token).ConfigureAwait(false);
+                    // Due ttl/3 after the last good send, so neither a slow answer nor a late wake-up pushes the
+                    // schedule back; after a failure, retry soon.
+                    var wait = retry ? _retryPause : _interval - Stopwatch.GetElapsedTime(lastSent);
+                    if (wait > TimeSpan.Zero)
+                    {
+                        await Task.Delay(wait, _stop.Token).ConfigureAwait(false);
+                    }
+
+                    retry = true;
+                    var sent = Stopwatch.GetTimestamp();
                     var result = await RedisCall.BoundedAsync(
                         () => _db.ScriptEvaluateAsync(_renewScript, [_key], [_holder, _ttlMs]), _interval, _stop.Token)
                         .ConfigureAwait(false);
@@ -202,6 +225,9 @@ public sealed partial class RedisDistributedSemaphore : IDistributedSemaphore
                         LogPermitExpired(_logger, _name);
                         return;
                     }
+
+                    lastSent = sent;
+                    retry = false;
                 }
                 catch (OperationCanceledException) when (_stop.IsCancellationRequested)
                 {

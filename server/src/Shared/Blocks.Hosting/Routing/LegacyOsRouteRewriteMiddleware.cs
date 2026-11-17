@@ -1,58 +1,59 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Blocks.Hosting.Routing;
 
 /// <summary>
-/// Keeps old os URLs working (design §7.2): <c>/api/&lt;x&gt;/...</c> whose first segment after <c>/api/</c> is
-/// not an area (case-insensitive) is rewritten to <c>/api/os/&lt;x&gt;/...</c>. The query string is kept. Must be
-/// first in the pipeline, so everything after it (forwarded headers, area headers, routing) sees the area path.
+/// Keeps old os-host URLs working (design §7.2). A path <c>/api/&lt;path&gt;</c> whose first segment after
+/// <c>/api/</c> is not an area (case-insensitive) is rewritten to the area that serves it
+/// (<see cref="LegacyOsRouteResolver"/>):
+/// <list type="bullet">
+/// <item><c>/api/os/&lt;path&gt;</c> when an os endpoint matches it for the request's method;</item>
+/// <item>else <c>/api/&lt;area&gt;/&lt;path&gt;</c> for the single other area with a matching endpoint (the old
+/// console calls localization's <c>/api/Key/Gets</c>, for example, through the os host);</item>
+/// <item>else <c>/api/os/&lt;path&gt;</c>: no area, or more than one non-os area, so unknown paths 404 under os.</item>
+/// </list>
+/// Paths that already start with an area (<c>/api/data/gateway</c>, <c>/api/OS/...</c> in any casing) and paths outside
+/// <c>/api/</c> are left alone and cost no matching. The query string is kept. A CORS preflight is placed by the method
+/// it announces. Must be first in the pipeline, so everything after it (forwarded headers, area headers, routing,
+/// authentication, Genesis's tenant validation) sees the area path. Needs
+/// <see cref="LegacyOsRouteRewriteExtensions.AddLegacyOsRouteRewrite"/>.
 /// </summary>
-public sealed class LegacyOsRouteRewriteMiddleware(RequestDelegate next)
+public sealed class LegacyOsRouteRewriteMiddleware(RequestDelegate next, LegacyOsRouteResolver resolver)
 {
-    private static readonly PathString _api = new("/api");
-
     public Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        if (TryRewrite(context.Request.Path, out var rewritten))
+        if (resolver.TryRewrite(context, out var rewritten))
         {
             context.Request.Path = rewritten;
         }
 
         return next(context);
     }
-
-    /// <summary>The os path for a legacy <c>/api/&lt;x&gt;</c> path; false when the path needs no rewrite.</summary>
-    public static bool TryRewrite(PathString path, out PathString rewritten)
-    {
-        rewritten = path;
-        if (!path.StartsWithSegments(_api, StringComparison.OrdinalIgnoreCase, out var rest) || !rest.HasValue)
-        {
-            return false;
-        }
-
-        // rest is "/<first>[/...]"
-        var value = rest.Value!;
-        var end = value.IndexOf('/', 1);
-        var first = end < 0 ? value[1..] : value[1..end];
-        if (first.Length == 0 || Areas.All.Contains(first))
-        {
-            return false;
-        }
-
-        rewritten = _api.Add("/" + Areas.Os).Add(rest);
-        return true;
-    }
 }
 
 public static class LegacyOsRouteRewriteExtensions
 {
+    /// <summary>Registers <see cref="LegacyOsRouteResolver"/> (one per app; it caches the endpoint table).</summary>
+    public static IServiceCollection AddLegacyOsRouteRewrite(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddRouting();
+        services.TryAddSingleton<LegacyOsRouteResolver>();
+        return services;
+    }
+
     /// <summary>Adds <see cref="LegacyOsRouteRewriteMiddleware"/>. Call it first.</summary>
     public static IApplicationBuilder UseLegacyOsRouteRewrite(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        return app.UseMiddleware<LegacyOsRouteRewriteMiddleware>();
+        var resolver = app.ApplicationServices.GetService<LegacyOsRouteResolver>()
+            ?? throw new InvalidOperationException(
+                "UseLegacyOsRouteRewrite needs its services: call services.AddLegacyOsRouteRewrite().");
+        return app.UseMiddleware<LegacyOsRouteRewriteMiddleware>(resolver);
     }
 }

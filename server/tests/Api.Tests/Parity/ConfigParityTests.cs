@@ -59,6 +59,34 @@ public sealed class ConfigParityTests(ApiFactory api)
         string.Join(Environment.NewLine, differences).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// The old hosts let the secret document beat the appsettings files. A value kept per area in a file
+    /// (<c>Areas:Data:NotificationServiceUrl</c>) must not beat the same key at the document's root, which is a later source.
+    /// The data area is not folded in yet, so this reads <c>AreaConfiguration.For("data")</c> directly.
+    /// </summary>
+    [Fact]
+    public void Secret_document_value_beats_the_appsettings_area_value()
+    {
+        const string key = "NotificationServiceUrl";
+        var expected = ApiFactory.SecretDocumentValue[key].AsString;
+        var document = Flatten(ApiFactory.SecretDocumentValue);
+
+        foreach (var environment in new[] { "dev", "stg", "prod" })
+        {
+            var files = Build(RepoPaths.ApiProject, environment, Nothing, Nothing);
+            files[$"Areas:Data:{key}"].Should().NotBeNullOrEmpty($"appsettings.{environment}.json keeps the file value per area");
+            files[$"Areas:Data:{key}"].Should().NotBe(expected);
+
+            var merged = Build(RepoPaths.ApiProject, environment, Nothing, document);
+            foreach (var area in new[] { Areas.Data, Areas.Localization })
+            {
+                new AreaConfiguration(merged).For(area)[key].Should().Be(expected, $"{area} view, env '{environment}'");
+            }
+        }
+
+        new AreaConfiguration(api.Services.GetRequiredService<IConfiguration>()).For(Areas.Data)[key].Should().Be(expected, "live Api");
+    }
+
     [Fact]
     public void Accepted_differences_name_keys_of_the_area()
     {
