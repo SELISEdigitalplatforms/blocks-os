@@ -392,6 +392,196 @@
       "area": "data",
       "template": "api/gateway/{entity:schemaName}/{itemId}",
       "reason": "conservative: the scan cannot resolve the action (route built from a constant); data gateway entity read"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/GetQueueStatus",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/GetRun",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/GetRuns",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/GetVersions",
+      "reason": "creates a unique index on first use (schema change on shared data) (FunctionVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Mail/GetMailBoxMails",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Monitor/GetMonitorDownTime",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Monitor/GetMonitorList",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Monitor/GetMonitorResponseTime",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notifier/GetUnreadNotificationsBySubscriptionFilter",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Proxies/{proxyId}",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Proxies/{proxyId}/executions",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Proxies/{proxyId}/executions/{executionId}",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Workflow/Get",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Workflow/GetExecution",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Workflow/GetExecutionLogs",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Workflow/LastSuccessfullExecution",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/fn/runs/{runId}",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/fn/runs/{runId}/result",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Integration/CheckReadiness",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Integration/GetTemplate",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Integration/GetTemplates",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/Get",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetMailBoxMail",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetMailBoxMailAttachment",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetMailBoxMailAttachmentFile",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetMailBoxMailSource",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetTemplate",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/Gets",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/People/GetMyAccess",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Project/Get",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Project/GetAsset",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Project/GetProjectStatus",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Project/Gets",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Secrets/dependents",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Secrets/get",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Secrets/gets",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/captcha/get/{id}",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/captcha/list",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
     }
   ],
   "getReviewedSafe": [
@@ -452,23 +642,13 @@
     },
     {
       "area": "logic",
-      "template": "api/Functions/GetRuns",
-      "reason": "EnsureIndexesAsync creates missing indexes; no data written"
-    },
-    {
-      "area": "logic",
       "template": "api/Project/Gets",
-      "reason": "EnsureIndexesAsync creates missing indexes; no data written"
-    },
-    {
-      "area": "logic",
-      "template": "api/Proxies/{proxyId}/executions/{executionId}",
-      "reason": "false positive: RedactUrl calls Uri.TryCreate"
+      "reason": "EnsureIndexesAsync creates missing non-unique indexes; no data written; creates indexes lazily on first use (schema change on shared data)"
     },
     {
       "area": "logic",
       "template": "api/Secret/GetAll",
-      "reason": "EnsureIndexesAsync creates missing indexes; no data written"
+      "reason": "EnsureIndexesAsync creates missing non-unique indexes; no data written; creates indexes lazily on first use (schema change on shared data)"
     },
     {
       "area": "monitor",
@@ -483,7 +663,92 @@
     {
       "area": "os",
       "template": "api/Secrets/audit",
-      "reason": "reads the audit log (GetAuditLogsAsync); no write"
+      "reason": "reads the audit log (GetAuditLogsAsync); no write; creates indexes lazily on first use (schema change on shared data) (SecretAuditRepository.EnsureIndexesAsync)"
+    },
+    {
+      "area": "data",
+      "template": "api/mock-data",
+      "reason": "false positive: MockDataService.GetMockData fills a local dictionary (collectionToSchemaNameMap.Add); no store write"
+    },
+    {
+      "area": "data",
+      "template": "api/schemas",
+      "reason": "SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog (LiveSchemaCatalog.GetLiveSchemaIdsAsync reads the version and snapshot stores); no store write"
+    },
+    {
+      "area": "data",
+      "template": "api/schemas/aggregation",
+      "reason": "SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog (LiveSchemaCatalog.GetLiveSchemaIdsAsync reads the version and snapshot stores); no store write"
+    },
+    {
+      "area": "data",
+      "template": "api/schemas/get-by-id",
+      "reason": "SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog (LiveSchemaCatalog.GetLiveSchemaIdsAsync reads the version and snapshot stores); no store write"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/Get",
+      "reason": "false positive: SandboxOutputParser.Consume (private) clips and parses one output line into the in-memory SandboxOutput; no store write"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/GetAuditLog",
+      "reason": "false positive: SandboxOutputParser.Consume (private) clips and parses one output line into the in-memory SandboxOutput; no store write"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/GetEventSettings",
+      "reason": "false positive: SandboxOutputParser.Consume (private) clips and parses one output line into the in-memory SandboxOutput; no store write"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notifier/GetNotifications",
+      "reason": "creates indexes lazily on first use (schema change on shared data) (FunctionRunRepository.EnsureIndexesAsync)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notifier/push-status",
+      "reason": "false positive: SandboxOutputParser.Consume (private) clips and parses one output line into the in-memory SandboxOutput; no store write"
+    },
+    {
+      "area": "logic",
+      "template": "api/Project/Get",
+      "reason": "false positive: SandboxOutputParser.Consume (private) clips and parses one output line into the in-memory SandboxOutput; no store write"
+    },
+    {
+      "area": "logic",
+      "template": "api/Proxies/{proxyId}/overview",
+      "reason": "creates indexes lazily on first use (schema change on shared data) (FunctionRunRepository.EnsureIndexesAsync)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Proxies/{proxyId}/versions",
+      "reason": "false positive: EnsureIndexesAsync is reached only by name (a same-named GetAsync/GetAllAsync/GetCollectionAsync of another repository); the type-resolved reach of the action finds no EnsureIndexes call"
+    },
+    {
+      "area": "logic",
+      "template": "api/Workflow/GetExecutions",
+      "reason": "creates indexes lazily on first use (schema change on shared data) (WorkflowExecutionRepository.EnsureIndexesAsync)"
+    },
+    {
+      "area": "os",
+      "template": "api/PushSettings/Get",
+      "reason": "false positive: EnsureIndexesAsync is reached only by name (a same-named GetAsync/GetAllAsync/GetCollectionAsync of another repository); the type-resolved reach of the action finds no EnsureIndexes call"
+    },
+    {
+      "area": "os",
+      "template": "api/Storage/Get",
+      "reason": "false positive: EnsureIndexesAsync is reached only by name (a same-named GetAsync/GetAllAsync/GetCollectionAsync of another repository); the type-resolved reach of the action finds no EnsureIndexes call"
+    },
+    {
+      "area": "os",
+      "template": "api/UserPreference/Get",
+      "reason": "false positive: EnsureIndexesAsync is reached only by name (a same-named GetAsync/GetAllAsync/GetCollectionAsync of another repository); the type-resolved reach of the action finds no EnsureIndexes call"
+    },
+    {
+      "area": "os",
+      "template": "api/Webhooks/Get",
+      "reason": "false positive: EnsureIndexesAsync is reached only by name (a same-named GetAsync/GetAllAsync/GetCollectionAsync of another repository); the type-resolved reach of the action finds no EnsureIndexes call"
     }
   ]
 }

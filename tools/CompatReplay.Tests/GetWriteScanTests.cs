@@ -21,6 +21,11 @@ public sealed class GetWriteScanTests
             File.WriteAllLines(dump, scan.Select(r => $"{(r.Resolved ? "R" : "U")} {r.Entry.Area} {r.Entry.Template} :: {string.Join(" | ", r.Evidence)}"));
         }
 
+        if (Environment.GetEnvironmentVariable("COMPAT_SCAN_DUMP") is { Length: > 0 } deep)
+        {
+            File.WriteAllLines(deep + ".deep", scan.Where(r => r.DeepHits.Count > 0).Select(r => $"{r.Entry.Area} {r.Entry.Template} :: {string.Join(" | ", r.DeepHits)}"));
+        }
+
         return scan;
     });
 
@@ -120,6 +125,64 @@ public sealed class GetWriteScanTests
         offenders.Should().BeEmpty("add each to deniedGets, or to getReviewedSafe with a one-line reason after reading the code:\n" + string.Join("\n", offenders));
     }
 
+    private const string LazyIndexReason = "creates indexes lazily on first use (schema change on shared data)";
+
+    [Fact]
+    public void Every_get_that_reaches_EnsureIndexes_is_denied_or_reviewed_safe_with_the_lazy_index_reason_and_unique_index_ones_are_denied()
+    {
+        var reaching = Scan.Value.Where(r => r.DeepHits.Any(h => h.StartsWith("EnsureIndexes", StringComparison.Ordinal))).ToList();
+        reaching.Should().NotBeEmpty("the logic and os repositories create indexes lazily");
+
+        var offenders = new List<string>();
+        foreach (var r in reaching)
+        {
+            var unique = r.DeepHits.Any(h => h.EndsWith(GetWriteScanner.UniqueMarker, StringComparison.Ordinal));
+            var denied = CorpusBuilder.Mutates("GET", r.Entry.Area, r.Entry.Template, Allow);
+            var reason = Allow.SafeGets.FirstOrDefault(x => x.Area == r.Entry.Area && x.Template == r.Entry.Template)?.Reason ?? string.Empty;
+            if (unique && !denied)
+            {
+                offenders.Add($"{r.Entry.Area} {r.Entry.Template}: reaches a unique index, deny it ({string.Join(", ", r.DeepHits.Where(h => h.EndsWith(GetWriteScanner.UniqueMarker, StringComparison.Ordinal)))})");
+            }
+            else if (!unique && !denied && !reason.Contains(LazyIndexReason, StringComparison.Ordinal))
+            {
+                offenders.Add($"{r.Entry.Area} {r.Entry.Template}: deny it, or review it with the reason \"{LazyIndexReason}\"");
+            }
+        }
+
+        offenders.Should().BeEmpty(string.Join("\n", offenders));
+    }
+
+    [Fact]
+    public void Unique_index_repositories_are_found_by_the_scan()
+    {
+        var hits = Scan.Value.SelectMany(r => r.DeepHits).Where(h => h.EndsWith(GetWriteScanner.UniqueMarker, StringComparison.Ordinal)).ToList();
+        hits.Should().Contain(h => h.Contains("ProxyRepository.cs", StringComparison.Ordinal));
+        hits.Should().Contain(h => h.Contains("ProxyVersionRepository.cs", StringComparison.Ordinal));
+        hits.Should().Contain(h => h.Contains("FunctionVersionRepository.cs", StringComparison.Ordinal));
+        Scan.Value.Single(r => r.Entry.Area == "logic" && r.Entry.Template == "api/Functions/GetVersions").DeepHits
+            .Should().Contain(h => h.Contains("FunctionVersionRepository.cs#unique", StringComparison.Ordinal));
+        CorpusBuilder.Mutates("GET", "logic", "api/Functions/GetVersions", Allow).Should().BeTrue();
+        CorpusBuilder.Mutates("GET", "logic", "api/Proxies/{proxyId}", Allow).Should().BeTrue();
+    }
+
+    [Fact]
+    public void The_uilm_MarkLiveAsync_writes_a_store_so_a_get_reaching_it_is_denied_and_the_data_MarkLiveAsync_is_reviewed_safe()
+    {
+        var uilm = File.ReadAllText(Path.Combine(CorpusBuilderTests.RepoRoot(), "import", "blocks-localization", "server", "Eurolm.DomainService", "Repositories", "UilmStorage", "UilmStoredFileRepository.cs"));
+        uilm[uilm.IndexOf("public async Task MarkLiveAsync", StringComparison.Ordinal)..].Split("public async Task RetireAsync")[0].Should().Contain("UpdateManyAsync");
+
+        foreach (var r in Scan.Value.Where(r => r.DeepHits.Any(h => h.StartsWith("MarkLiveAsync@import/blocks-localization", StringComparison.Ordinal))))
+        {
+            CorpusBuilder.Mutates("GET", r.Entry.Area, r.Entry.Template, Allow).Should().BeTrue($"{r.Entry.Template} reaches UilmStoredFileRepository.MarkLiveAsync");
+        }
+
+        foreach (var r in Scan.Value.Where(r => r.DeepHits.Any(h => h.StartsWith("MarkLiveAsync@import/blocks-data", StringComparison.Ordinal))))
+        {
+            Allow.SafeGets.Single(s => s.Area == r.Entry.Area && s.Template == r.Entry.Template).Reason
+                .Should().Contain("SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog");
+        }
+    }
+
     [Fact]
     public void The_two_known_writing_gets_are_denied()
     {
@@ -130,7 +193,7 @@ public sealed class GetWriteScanTests
     [Fact]
     public void Safe_entries_have_a_reason_exist_in_the_snapshot_are_not_denied_and_are_still_flagged()
     {
-        var flagged = Scan.Value.Where(r => r.Evidence.Count > 0).Select(r => $"{r.Entry.Area} {r.Entry.Template}").ToHashSet();
+        var flagged = Scan.Value.Where(r => r.Evidence.Count > 0 || r.DeepHits.Count > 0).Select(r => $"{r.Entry.Area} {r.Entry.Template}").ToHashSet();
 
         Allow.SafeGets.Should().NotBeEmpty();
         foreach (var safe in Allow.SafeGets)
