@@ -86,6 +86,7 @@ import { EmailTemplateEditPage } from "@/pages/email-management/email-template-e
 import { EmailUsageDetailsPage } from "@/pages/email-management/email-usage-details";
 import { EmailManagementLayout } from "@/layouts/email-management/email-management-layout";
 import { DataAccessPage } from "@blocks-idp/data-access/data-access-page";
+import { routes as monitorRoutes } from "@/modules/monitor/routes";
 
 const redirectPaths: Record<string, string> = {
   "/app/iam/user-detail/*": "/app/iam/users",
@@ -515,6 +516,8 @@ export const router = createBrowserRouter([
                     path: "ai-credits",
                     element: <AiCreditsPage />,
                   },
+                  // ── Area modules (modules/<area>/routes.tsx), mounted at /app/:itemId/<area>/* ──
+                  { path: "monitor", children: monitorRoutes },
                   {
                     path: "lmt",
                     element: <LmtLayout />,

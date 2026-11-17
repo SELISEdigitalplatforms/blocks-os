@@ -74,6 +74,31 @@ export default defineConfig({
         ...(fs.existsSync(osSessionPath) ? { storageState: "fixtures/os-session.json" } : {}),
       },
     },
+    // Monitor area (e2e/monitor). Uses the shared login and project from os-setup; the shared
+    // project is deleted by globalTeardown. `alert-recipients` runs after `monitor`, which deletes
+    // the first monitors in the list, so it never removes that spec's fixtures mid-run.
+    {
+      name: "monitor",
+      testDir: "./monitor/tests",
+      testMatch: /02-monitor[\\/]monitor\.spec\.ts$/,
+      dependencies: ["os-setup"],
+      timeout: 600_000,
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(fs.existsSync(osSessionPath) ? { storageState: "fixtures/os-session.json" } : {}),
+      },
+    },
+    {
+      name: "alert-recipients",
+      testDir: "./monitor/tests",
+      testMatch: /03-alert-recipients[\\/]alert-recipients\.spec\.ts$/,
+      dependencies: ["monitor"],
+      timeout: 600_000,
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(fs.existsSync(osSessionPath) ? { storageState: "fixtures/os-session.json" } : {}),
+      },
+    },
     // Opt-in only. A bare `playwright test` / `npm test` must not run this
     // 25-route walk (it was suite test #28 and added ~1.5m plus a stale
     // token for globalTeardown). `npm run snapshots:capture` sets the env.

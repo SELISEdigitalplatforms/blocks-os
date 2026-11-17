@@ -1,7 +1,8 @@
 import { navText } from "@/constants/nav-text";
 import { Menu } from "@/models/menu-models";
+import { tStatic } from "@seliseblocks/genesis-os";
 import {
-  // Activity,  // restore with the signup-link-activity entry below
+  Activity,
   BarChart3,
   Bell,
   BookMinus,
@@ -11,6 +12,7 @@ import {
   CreditCard,
   Database,
   Fingerprint,
+  FolderGit2,
   GitBranch,
   Globe,
   Home,
@@ -34,6 +36,9 @@ import {
   Webhook,
   Zap,
 } from "lucide-react";
+
+// The monitor module's menu labels keep their keys in its own namespace (modules/monitor/i18n).
+const monitorNavText = (key: string) => tStatic("monitor.shared", key);
 
 export const navigationMenus: Menu[] = [
   {
@@ -470,7 +475,7 @@ export const navigationMenus: Menu[] = [
       },
       // Hidden from the sidebar for now. The route, the page and its summary endpoint are
       // all still live, so /app/iam/signup-link-activity works if you go to it directly --
-      // restoring the entry is uncommenting this and the Activity icon import.
+      // restoring the entry is uncommenting this (the Activity icon is imported for monitor).
       // {
       //   id: "signup-link-activity",
       //   name: "Signup Link Activity",
@@ -479,6 +484,45 @@ export const navigationMenus: Menu[] = [
       //   desc: "Review per-configuration signup link activity counts",
       //   type: "menu",
       // },
+    ],
+  },
+  { type: "separator", id: "separator-monitor" },
+  {
+    id: "monitor",
+    type: "menu",
+    get name() {
+      return monitorNavText("NAVIGATION_MENUS.MONITOR");
+    },
+    path: "/app/monitor",
+    icon: Activity,
+    children: [
+      {
+        id: "monitor__monitor",
+        type: "menu",
+        get name() {
+          return monitorNavText("NAVIGATION_MENUS.MONITOR");
+        },
+        path: "/app/monitor/monitor",
+        icon: Activity,
+      },
+      {
+        id: "monitor__alert-recipients",
+        type: "menu",
+        get name() {
+          return monitorNavText("NAVIGATION_MENUS.ALERT_RECIPIENTS");
+        },
+        path: "/app/monitor/alert-recipients",
+        icon: Mail,
+      },
+      {
+        id: "monitor__repos",
+        type: "menu",
+        get name() {
+          return monitorNavText("NAVIGATION_MENUS.REPOS");
+        },
+        path: "/app/monitor/repos",
+        icon: FolderGit2,
+      },
     ],
   },
   { type: "separator", id: "separator-lmt" },

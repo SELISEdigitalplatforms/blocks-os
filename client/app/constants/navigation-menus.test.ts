@@ -76,3 +76,25 @@ describe("navigationMenus Identity & Access section", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("navigationMenus Monitor section", () => {
+  const section = navigationMenus.find((menu) => menu.type === "menu" && menu.id === "monitor");
+
+  it("anchors the section at the monitor area", () => {
+    if (section?.type !== "menu") throw new Error("section is not a menu");
+    expect(section.name).toBe("Monitor");
+    expect(section.path).toBe("/app/monitor");
+  });
+
+  it("lists the old monitor console's entries under /app/monitor", () => {
+    if (section?.type !== "menu") throw new Error("section is not a menu");
+    const entries = (section.children ?? []).map((child) =>
+      child.type === "menu" ? [child.name, child.path] : ["", ""],
+    );
+    expect(entries).toEqual([
+      ["Monitor", "/app/monitor/monitor"],
+      ["Alert recipients", "/app/monitor/alert-recipients"],
+      ["Repos", "/app/monitor/repos"],
+    ]);
+  });
+});
