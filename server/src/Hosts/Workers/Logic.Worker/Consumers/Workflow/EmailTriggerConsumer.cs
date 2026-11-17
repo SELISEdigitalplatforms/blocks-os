@@ -2,7 +2,7 @@ using Blocks.Genesis;
 using Mail.DomainService.Mails;
 using Workflow.DomainService.Services;
 
-namespace Worker.Consumers.Workflow
+namespace Logic.Worker.Consumers.Workflow
 {
     public class EmailTriggerConsumer : IConsumer<EmailTriggerEvent>
     {

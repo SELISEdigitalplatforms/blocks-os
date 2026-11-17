@@ -2,7 +2,7 @@ using Blocks.Genesis;
 using Functions.DomainService.Services;
 using Workflow.DomainService.Actions;
 
-namespace Worker.Consumers.Actions
+namespace Logic.Worker.Consumers.Actions
 {
     /// <summary>
     /// Consumes <see cref="BlocksAction"/> from both logic action queues (<see cref="ActionConstants.WorkflowQueue"/> and

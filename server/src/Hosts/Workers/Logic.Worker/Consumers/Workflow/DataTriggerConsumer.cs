@@ -2,7 +2,7 @@ using Blocks.Genesis;
 using Workflow.DomainService.Nodes.TriggerDataV1;
 using Workflow.DomainService.Services;
 
-namespace Worker.Consumers.Workflow
+namespace Logic.Worker.Consumers.Workflow
 {
     /// <summary>
     /// Consumes DataChangeEvent from blocks-uds-net when data is inserted, updated, or deleted.

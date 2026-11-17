@@ -5,7 +5,7 @@ using Workflow.DomainService.Services;
 using Workflow.DomainService.Utils;
 
 
-namespace Worker.Consumers.Workflow
+namespace Logic.Worker.Consumers.Workflow
 {
     public class AddExcuationNodeConsumer : IConsumer<AddExcuationNodeEvent>
     {

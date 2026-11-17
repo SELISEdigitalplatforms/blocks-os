@@ -4,7 +4,7 @@ using Workflow.DomainService.Nodes.TriggerScheduleV1;
 using Workflow.DomainService.Services;
 using Scheduler.DomainService.Models;
 
-namespace Worker.Consumers.Workflow
+namespace Logic.Worker.Consumers.Workflow
 {
     /// <summary>
     /// Consumes PublishScheduleCommand from the scheduler when a workflow schedule trigger fires,

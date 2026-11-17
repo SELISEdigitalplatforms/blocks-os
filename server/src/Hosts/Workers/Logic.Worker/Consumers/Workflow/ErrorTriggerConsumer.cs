@@ -2,7 +2,7 @@ using Blocks.Genesis;
 using Workflow.DomainService.Events;
 using Workflow.DomainService.Services;
 
-namespace Worker.Consumers.Workflow
+namespace Logic.Worker.Consumers.Workflow
 {
     /// <summary>
     /// Consumes ErrorTriggerEvent, sent once per failed attempt of a production run whose workflow has an

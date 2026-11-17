@@ -1,9 +1,9 @@
 using Blocks.Genesis;
-using DomainService.Projects;
-using DomainService.Shared;
+using Identifier.DomainService.Projects;
+using Identifier.DomainService.Shared;
 using Workflow.DomainService.Import;
 
-namespace Worker.Consumers.Workflow
+namespace Logic.Worker.Consumers.Workflow
 {
     public sealed class ProjectTenantSlugResolver : IWorkflowImportTenantSlugResolver
     {

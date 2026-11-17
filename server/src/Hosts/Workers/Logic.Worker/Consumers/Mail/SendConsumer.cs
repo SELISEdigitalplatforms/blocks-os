@@ -1,7 +1,7 @@
 ﻿using Blocks.Genesis;
 using Mail.DomainService.Mails;
 
-namespace Worker.Consumers.Mail
+namespace Logic.Worker.Consumers.Mail
 {
     public class SendConsumer : IConsumer<SendMail>
     {

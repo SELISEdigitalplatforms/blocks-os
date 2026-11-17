@@ -2,7 +2,7 @@ using Blocks.Genesis;
 using Workflow.DomainService.Events;
 using Workflow.DomainService.Services;
 
-namespace Worker.Consumers.Workflow
+namespace Logic.Worker.Consumers.Workflow
 {
     public class WorkflowImportConsumer : IConsumer<WorkflowImportEvent>
     {
