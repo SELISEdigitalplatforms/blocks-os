@@ -1,7 +1,8 @@
-﻿using DataGateway.DomainService.Services;
+using Blocks.Genesis;
+using DataGateway.DomainService.Services;
 using System.Reflection;
 
-namespace Blocks.Genesis
+namespace DataGateway.DomainService.Entities
 {
     public sealed class CloudBuildSecret : ICloudBuildSecret
     {

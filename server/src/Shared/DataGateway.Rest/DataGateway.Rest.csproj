@@ -5,9 +5,9 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\DataGateway.DomainService\DataGateway.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\DataGateway.DomainService\DataGateway.DomainService.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="XUnitTest" />
+    <InternalsVisibleTo Include="DataGateway.DomainService.Tests" />
   </ItemGroup>
 </Project>

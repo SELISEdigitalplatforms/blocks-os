@@ -1,4 +1,6 @@
+using Blocks.Notifications;
 using DataGateway.DomainService.Notifications;
+using Blocks.DataAccess;
 using FluentValidation;
 using Blocks.Genesis.Entities.Data;
 using DataGateway.DomainService.Models;
@@ -17,13 +19,11 @@ using DataGateway.DomainService.DataSources;
 using DataGateway.DomainService.Authentication;
 using DataGateway.DomainService.Helpers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using k8s;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.Notifications;
 using Blocks.Genesis.DataAccess.Evaluation;
-using DataGateway.DomainService.Policies;
 using DataGateway.DomainService.Gateway;
 
 namespace DataGateway.DomainService;
@@ -75,20 +75,6 @@ public static class ServiceRegistry
             sp.GetRequiredService<ILogger<DataSourceClientCache>>()));
         serviceCollection.TryAddSingleton<IDataSourceClientCache>(sp => sp.GetRequiredService<DataSourceClientCache>());
 
-        serviceCollection.AddSingleton<IKubernetes>(_ =>
-        {
-            KubernetesClientConfiguration config;
-            try
-            {
-                config = KubernetesClientConfiguration.InClusterConfig();
-            }
-            catch (k8s.Exceptions.KubeConfigException)
-            {
-                config = KubernetesClientConfiguration.BuildConfigFromConfigFile();
-            }
-            return new Kubernetes(config);
-        });
-
         #region Validators
         serviceCollection.AddValidatorsFromAssemblyContaining<CreateSchemaDefinitionRequestValidator>();
         serviceCollection.AddScoped<IRequestValidator, RequestValidator>();
@@ -100,8 +86,8 @@ public static class ServiceRegistry
         serviceCollection.AddSingleton<IGqlDbRepository, GqlDbRepository>();
         serviceCollection.AddSingleton<SchemaAssembler>();
         serviceCollection.AddSingleton<IDataChangeEventPublisher, DataChangeEventPublisher>();
-        serviceCollection.AddBlocksDataAccess();
-        serviceCollection.AddSingleton<IAccessPrincipalAccessor, BlocksContextPrincipalAccessor>();
+        // One registration for every area (AddBlocksDataAccess is not idempotent); it also registers the principal accessor.
+        serviceCollection.AddBlocksDataAccessOnce();
         serviceCollection.AddSingleton<AfterWriteQueue>();
         serviceCollection.AddSingleton<IAfterWriteQueue>(sp => sp.GetRequiredService<AfterWriteQueue>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<AfterWriteQueue>());

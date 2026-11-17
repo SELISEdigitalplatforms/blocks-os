@@ -368,6 +368,16 @@ public sealed class ZipDownloadService : IZipDownloadService
     private void LogSkipped(string fileId, string reason)
         => _logger.LogWarning("[zip-download] entry-skipped fileId={FileId} reason={Reason}", fileId, reason);
 
+    private static ObjectResourceDescriptor Describe(FileDirectory directory) => new()
+    {
+        ResourceId = directory.ItemId,
+        AncestorIds = directory.AncestorIds ?? new List<string>(),
+        InheritsParentAccess = directory.InheritsParentAccess,
+        CreatedBy = directory.CreatedBy,
+        OrganizationId = directory.OrganizationId,
+        ObjectAccessLevel = directory.ObjectAccessLevel,
+    };
+
     private async Task<List<FileDirectory>> LoadSelectedDirectoriesAsync(List<string> directoryIds, CancellationToken cancellationToken)
     {
         var allowed = new List<FileDirectory>(directoryIds.Count);
@@ -375,7 +385,7 @@ public sealed class ZipDownloadService : IZipDownloadService
         {
             var directory = await _directoryRepository.FindByIdAsync(directoryId, includeArchived: false, cancellationToken).ConfigureAwait(false);
             if (directory is null || directory.IsArchived) continue;
-            if (!await _accessResolver.ResolveAsync(ObjectListingService.Describe(directory), ObjectPermission.Download, cancellationToken).ConfigureAwait(false)) continue;
+            if (!await _accessResolver.ResolveAsync(Describe(directory), ObjectPermission.Download, cancellationToken).ConfigureAwait(false)) continue;
             allowed.Add(directory);
         }
 

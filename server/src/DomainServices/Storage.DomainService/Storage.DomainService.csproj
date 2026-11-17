@@ -9,7 +9,12 @@
     <PackageReference Include="Azure.Storage.Blobs" />
     <PackageReference Include="FluentValidation" />
     <PackageReference Include="SeliseBlocks.Genesis.OS" />
-    <PackageReference Include="SeliseBlocks.Secrets.OS" />
     <PackageReference Include="SSH.NET" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Storage.DomainService.Tests" />
   </ItemGroup>
 </Project>

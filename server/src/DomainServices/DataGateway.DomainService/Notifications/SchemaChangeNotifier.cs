@@ -1,3 +1,4 @@
+using Blocks.Notifications;
 using Blocks.Genesis;
 using Blocks.Genesis.Entities.Data;
 using Microsoft.Extensions.Logging;
