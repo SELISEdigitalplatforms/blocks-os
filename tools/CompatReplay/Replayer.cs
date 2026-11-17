@@ -2,14 +2,29 @@ using System.Net.Http.Headers;
 
 namespace CompatReplay;
 
+/// <summary>
+/// Run settings. <c>OldBases</c> and <c>NewBases</c> map an area (or "gateway", or "*" for all) to a base URL.
+/// Reads carry <c>TenantKey</c>; writes carry <c>WriteTenantKey</c>, the compatibility tenant's own key.
+/// </summary>
 public sealed record ReplayOptions(
-    Uri OldBase,
-    Uri NewBase,
+    IReadOnlyDictionary<string, Uri> OldBases,
+    IReadOnlyDictionary<string, Uri> NewBases,
     string? TenantKey,
+    string? WriteTenantKey,
     string? BearerToken,
+    string? WriteBearerToken,
     bool IncludeMutating,
+    string? CompatTenantId,
+    IReadOnlyCollection<string>? Areas,
     NormaliseRules Rules,
-    AcceptedDifferences Accepted);
+    AcceptedDifferences Accepted)
+{
+    internal Uri? BaseFor(IReadOnlyDictionary<string, Uri> bases, ReplayRequest request)
+    {
+        var key = request.Tags?.Contains("entry:gateway", StringComparer.OrdinalIgnoreCase) == true ? "gateway" : request.Area;
+        return bases.TryGetValue(key, out var found) ? found : bases.GetValueOrDefault("*");
+    }
+}
 
 public sealed record AcceptedHit(Difference Difference, string Id);
 
@@ -20,7 +35,9 @@ public sealed record ReplayRun(
     int CorpusSize,
     IReadOnlyList<ItemOutcome> Outcomes,
     int SkippedMutating,
-    int SkippedManual)
+    int SkippedManual,
+    int SkippedNoBase = 0,
+    int SkippedArea = 0)
 {
     public int UnexpectedCount => Outcomes.Sum(o => o.Unexpected.Count);
 
@@ -37,8 +54,16 @@ public static class Replayer
         var outcomes = new List<ItemOutcome>();
         var skippedMutating = 0;
         var skippedManual = 0;
+        var skippedNoBase = 0;
+        var skippedArea = 0;
         foreach (var request in corpus)
         {
+            if (options.Areas is { Count: > 0 } && !options.Areas.Contains(request.Area, StringComparer.OrdinalIgnoreCase))
+            {
+                skippedArea++;
+                continue;
+            }
+
             if (request.Tags?.Contains("manual", StringComparer.OrdinalIgnoreCase) == true)
             {
                 skippedManual++;
@@ -51,16 +76,22 @@ public static class Replayer
                 continue;
             }
 
+            if (options.BaseFor(options.OldBases, request) is null || options.BaseFor(options.NewBases, request) is null)
+            {
+                skippedNoBase++;
+                continue;
+            }
+
             outcomes.Add(await RunOneAsync(request, client, options, cancellationToken).ConfigureAwait(false));
         }
 
-        return new ReplayRun(options, corpus.Count, outcomes, skippedMutating, skippedManual);
+        return new ReplayRun(options, corpus.Count, outcomes, skippedMutating, skippedManual, skippedNoBase, skippedArea);
     }
 
     private static async Task<ItemOutcome> RunOneAsync(ReplayRequest request, HttpClient client, ReplayOptions options, CancellationToken cancellationToken)
     {
-        using var oldResult = await SendAsync(request, options.OldBase, request.OldUrl, client, options, cancellationToken).ConfigureAwait(false);
-        using var newResult = await SendAsync(request, options.NewBase, request.NewUrl, client, options, cancellationToken).ConfigureAwait(false);
+        using var oldResult = await SendAsync(request, options.BaseFor(options.OldBases, request)!, request.OldUrl, client, options, cancellationToken).ConfigureAwait(false);
+        using var newResult = await SendAsync(request, options.BaseFor(options.NewBases, request)!, request.NewUrl, client, options, cancellationToken).ConfigureAwait(false);
 
         var transport = new List<Difference>();
         if (oldResult.Error is not null)
@@ -118,15 +149,20 @@ public static class Replayer
             }
         }
 
-        if (options.TenantKey is not null)
+        var anonymous = request.Tags?.Contains("anonymous", StringComparer.OrdinalIgnoreCase) == true;
+        var hostTenant = request.Tags?.Contains("no-tenant-key", StringComparer.OrdinalIgnoreCase) == true;
+        var key = request.Mutates ? options.WriteTenantKey : options.TenantKey;
+        var bearer = request.Mutates ? options.WriteBearerToken ?? options.BearerToken : options.BearerToken;
+        if (key is not null && !hostTenant)
         {
             message.Headers.Remove("x-blocks-key");
-            message.Headers.TryAddWithoutValidation("x-blocks-key", options.TenantKey);
+            message.Headers.TryAddWithoutValidation("x-blocks-key", key);
         }
 
-        if (options.BearerToken is not null)
+        // Anonymous rows are sent without a bearer; the tenant key only names the tenant.
+        if (bearer is not null && !anonymous)
         {
-            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.BearerToken);
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
         }
 
         try

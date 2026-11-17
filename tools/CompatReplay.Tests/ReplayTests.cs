@@ -11,6 +11,7 @@ public sealed class ReplayTests : IDisposable
     private const string Bearer = "bearer-VALUE-456";
     private const string CookieValue = "cookie-VALUE-789";
     private const string SecretHeader = "hmac-VALUE-000";
+    private const string WriteKey = "write-key-VALUE-555";
 
     private readonly string _dir = Directory.CreateTempSubdirectory("compat-replay-").FullName;
 
@@ -50,21 +51,31 @@ public sealed class ReplayTests : IDisposable
 
     private async Task<(int Exit, string Report, string Out, FakeServices Handler)> Run(
         IEnumerable<ReplayRequest> corpus, Func<HttpRequestMessage, HttpResponseMessage> old, Func<HttpRequestMessage, HttpResponseMessage> @new,
-        string accepted = """{ "accepted": [] }""", params string[] extraArgs)
+        string accepted = """{ "accepted": [] }""", string[]? oldBases = null, string[]? extraArgs = null)
     {
         var corpusPath = Path.Combine(_dir, "corpus.json");
         Corpus.Save(corpusPath, corpus.ToList());
         var report = Path.Combine(_dir, "report.md");
         var handler = new FakeServices(old, @new);
-        var env = new Dictionary<string, string> { ["COMPAT_TENANT_KEY"] = TenantKey, ["COMPAT_BEARER"] = Bearer };
+        var env = new Dictionary<string, string>
+        {
+            ["COMPAT_TENANT_KEY"] = TenantKey, ["COMPAT_BEARER"] = Bearer, ["COMPAT_WRITE_KEY"] = WriteKey,
+            ["COMPAT_COOKIE"] = "sess=" + CookieValue, ["COMPAT_SECRET"] = SecretHeader,
+            ["COMPAT_AUTH"] = "Bearer corpus-VALUE-111", ["COMPAT_KEY2"] = "corpus-key-VALUE-222",
+        };
         var stdout = new StringWriter();
         var args = new List<string>
         {
-            "--corpus", corpusPath, "--old-base", "https://old.test", "--new-base", "https://new.test",
+            "--corpus", corpusPath, "--new-base", "https://new.test",
             "--tenant-key-env", "COMPAT_TENANT_KEY", "--bearer-env", "COMPAT_BEARER", "--report", report,
             "--rules", Write("rules.json", """{ "default": {} }"""), "--accepted", Write("accepted.json", accepted),
         };
-        args.AddRange(extraArgs);
+        foreach (var oldBase in oldBases ?? ["https://old.test"])
+        {
+            args.AddRange(["--old-base", oldBase]);
+        }
+
+        args.AddRange(extraArgs ?? []);
         var exit = await Cli.RunAsync(args.ToArray(), name => env.GetValueOrDefault(name), stdout, stdout, handler);
         return (exit, File.Exists(report) ? File.ReadAllText(report) : string.Empty, stdout.ToString(), handler);
     }
@@ -110,6 +121,11 @@ public sealed class ReplayTests : IDisposable
         run.Exit.Should().Be(1);
     }
 
+    private static readonly string[] WriteArgs =
+    [
+        "--include-mutating", "--write-tenant-key-env", "COMPAT_WRITE_KEY", "--compat-tenant-id", "compat-tenant-1", "--allow-host", "*.test",
+    ];
+
     [Fact]
     public async Task Mutating_requests_are_skipped_unless_asked_for()
     {
@@ -119,8 +135,141 @@ public sealed class ReplayTests : IDisposable
         skipped.Handler.Seen.Should().OnlyContain(r => r.Method == HttpMethod.Get).And.HaveCount(2);
         skipped.Report.Should().Contain("Skipped (mutating): 1");
 
-        var sent = await Run(corpus, _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK), extraArgs: "--include-mutating");
+        var sent = await Run(corpus, _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK), extraArgs: WriteArgs);
         sent.Handler.Seen.Should().HaveCount(4);
+    }
+
+    [Theory]
+    [InlineData("--write-tenant-key-env", "--write-tenant-key-env")]
+    [InlineData("--compat-tenant-id", "--compat-tenant-id")]
+    [InlineData("--allow-host", "--allow-host")]
+    public async Task Include_mutating_is_refused_without_each_guard_and_nothing_is_sent(string dropped, string named)
+    {
+        var args = new List<string>(WriteArgs);
+        var at = args.IndexOf(dropped);
+        args.RemoveRange(at, dropped == "--allow-host" || dropped == "--compat-tenant-id" || dropped == "--write-tenant-key-env" ? 2 : 1);
+
+        var run = await Run([Request(method: "POST", mutates: true)], _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK), extraArgs: args.ToArray());
+
+        run.Exit.Should().Be(2);
+        run.Out.Should().Contain(named);
+        run.Handler.Seen.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Include_mutating_is_refused_when_a_base_does_not_match_an_allowed_host()
+    {
+        var run = await Run([Request(method: "POST", mutates: true)], _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK),
+            extraArgs: ["--include-mutating", "--write-tenant-key-env", "COMPAT_WRITE_KEY", "--compat-tenant-id", "t1", "--allow-host", "*.stg.example.com"]);
+
+        run.Exit.Should().Be(2);
+        run.Out.Should().Contain("old.test");
+        run.Handler.Seen.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Include_mutating_is_refused_when_the_write_key_is_the_shared_key()
+    {
+        var run = await Run([Request(method: "POST", mutates: true)], _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK),
+            extraArgs: ["--include-mutating", "--write-tenant-key-env", "COMPAT_TENANT_KEY", "--compat-tenant-id", "t1", "--allow-host", "*.test"]);
+
+        run.Exit.Should().Be(2);
+        run.Handler.Seen.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Reads_use_the_shared_key_and_writes_use_the_compat_key()
+    {
+        var run = await Run([Request(), Request(method: "POST", mutates: true)], _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK), extraArgs: WriteArgs);
+
+        run.Exit.Should().Be(0);
+        run.Handler.Seen.Where(r => r.Method == HttpMethod.Get).Should().OnlyContain(r => r.Headers.GetValues("x-blocks-key").Single() == TenantKey);
+        run.Handler.Seen.Where(r => r.Method == HttpMethod.Post).Should().OnlyContain(r => r.Headers.GetValues("x-blocks-key").Single() == WriteKey);
+        run.Report.Should().Contain("compat-tenant-1").And.NotContain(WriteKey);
+    }
+
+    [Fact]
+    public async Task Each_area_goes_to_its_own_old_base_and_the_area_filter_limits_the_run()
+    {
+        var corpus = new[] { Request(area: "os"), Request(area: "data", oldUrl: "/api/D", newUrl: "/api/data/D") };
+
+        var run = await Run(corpus, _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK), oldBases: ["os=https://old-os.test", "data=https://old-data.test"]);
+
+        run.Handler.Seen.Select(r => r.RequestUri!.Host).Should().BeEquivalentTo("old-os.test", "old-data.test", "new.test", "new.test");
+
+        var onlyData = await Run(corpus, _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK), oldBases: ["os=https://old-os.test", "data=https://old-data.test"], extraArgs: ["--area", "data"]);
+        onlyData.Handler.Seen.Select(r => r.RequestUri!.Host).Should().BeEquivalentTo("old-data.test", "new.test");
+    }
+
+    [Fact]
+    public async Task A_row_whose_area_has_no_old_base_is_skipped_and_counted()
+    {
+        var run = await Run([Request(area: "data")], _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK), oldBases: ["os=https://old-os.test"]);
+
+        run.Handler.Seen.Should().BeEmpty();
+        run.Report.Should().Contain("Skipped (no base): 1");
+    }
+
+    [Fact]
+    public async Task Anonymous_rows_carry_no_bearer_and_host_tenant_rows_no_tenant_key()
+    {
+        var anonymous = Request() with { Tags = ["anonymous"] };
+        var hostTenant = Request() with { Tags = ["no-tenant-key"] };
+
+        var run = await Run([anonymous, hostTenant], _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK));
+
+        var seen = run.Handler.Seen;
+        seen.Take(2).Should().OnlyContain(r => r.Headers.Authorization == null);
+        seen.Skip(2).Should().OnlyContain(r => !r.Headers.Contains("x-blocks-key"));
+        seen.Skip(2).Should().OnlyContain(r => r.Headers.Authorization != null);
+    }
+
+    [Fact]
+    public void Loading_a_corpus_with_a_credential_header_value_fails_without_printing_it()
+    {
+        var path = Path.Combine(_dir, "creds.json");
+        Corpus.Save(path, [Request(headers: new Dictionary<string, string> { ["Cookie"] = "sess=leaky-VALUE" })]);
+
+        var act = () => Corpus.Load(path);
+
+        act.Should().Throw<InvalidDataException>().Which.Message.Should().Contain("Cookie").And.NotContain("leaky-VALUE");
+    }
+
+    [Theory]
+    [InlineData("Authorization")]
+    [InlineData("x-blocks-key")]
+    [InlineData("Secret")]
+    public void Every_credential_header_name_is_refused_in_a_corpus_file(string name)
+    {
+        var path = Path.Combine(_dir, "creds2.json");
+        Corpus.Save(path, [Request(headers: new Dictionary<string, string> { [name] = "v" })]);
+
+        var act = () => Corpus.Load(path);
+
+        act.Should().Throw<InvalidDataException>();
+    }
+
+    [Fact]
+    public async Task Credential_headers_may_be_environment_placeholders_resolved_at_run_time()
+    {
+        var headers = new Dictionary<string, string> { ["Cookie"] = "${COMPAT_COOKIE}" };
+
+        var run = await Run([Request(headers: headers)], _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK));
+
+        run.Exit.Should().Be(0);
+        run.Handler.Seen.Should().OnlyContain(r => r.Headers.GetValues("Cookie").Single() == "sess=" + CookieValue);
+    }
+
+    [Fact]
+    public async Task A_placeholder_naming_an_unset_variable_is_a_usage_error_naming_only_the_variable()
+    {
+        var headers = new Dictionary<string, string> { ["Cookie"] = "${COMPAT_NOT_SET}" };
+
+        var run = await Run([Request(headers: headers)], _ => Reply(HttpStatusCode.OK), _ => Reply(HttpStatusCode.OK));
+
+        run.Exit.Should().Be(2);
+        run.Out.Should().Contain("COMPAT_NOT_SET");
+        run.Handler.Seen.Should().BeEmpty();
     }
 
     [Fact]
@@ -149,7 +298,7 @@ public sealed class ReplayTests : IDisposable
     {
         var headers = new Dictionary<string, string>
         {
-            ["Cookie"] = "sess=" + CookieValue, ["Secret"] = SecretHeader, ["Authorization"] = "Bearer corpus-VALUE-111", ["x-blocks-key"] = "corpus-key-VALUE-222",
+            ["Cookie"] = "${COMPAT_COOKIE}", ["Secret"] = "${COMPAT_SECRET}", ["Authorization"] = "${COMPAT_AUTH}", ["x-blocks-key"] = "${COMPAT_KEY2}",
         };
         var request = Request(oldUrl: "/api/Things?token=url-VALUE-333&page=2", newUrl: "/api/os/Things?token=url-VALUE-333&page=2", headers: headers);
 

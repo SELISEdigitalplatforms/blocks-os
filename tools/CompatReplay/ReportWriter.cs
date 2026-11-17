@@ -49,12 +49,19 @@ public static partial class ReportWriter
     {
         var sb = new StringBuilder();
         sb.AppendLine($"# {title}").AppendLine();
-        sb.AppendLine($"- Old service: {HostOf(run.Options.OldBase)}");
-        sb.AppendLine($"- New service: {HostOf(run.Options.NewBase)}");
+        sb.AppendLine($"- Old service: {Bases(run.Options.OldBases)}");
+        sb.AppendLine($"- New service: {Bases(run.Options.NewBases)}");
+        if (run.Options.IncludeMutating)
+        {
+            sb.AppendLine($"- Writes: sent, with the compatibility tenant's own key, tenant {run.Options.CompatTenantId}");
+        }
+
         sb.AppendLine($"- Requests in corpus: {run.CorpusSize}");
         sb.AppendLine($"- Compared: {run.Outcomes.Count}");
         sb.AppendLine($"- Skipped (mutating): {run.SkippedMutating}");
         sb.AppendLine($"- Skipped (manual): {run.SkippedManual}");
+        sb.AppendLine($"- Skipped (no base): {run.SkippedNoBase}");
+        sb.AppendLine($"- Skipped (area filter): {run.SkippedArea}");
         sb.AppendLine($"- Equal: {run.EqualCount}");
         sb.AppendLine($"- Accepted differences: {run.AcceptedCount}");
         sb.AppendLine($"- Unexpected differences: {run.UnexpectedCount}").AppendLine();
@@ -102,6 +109,9 @@ public static partial class ReportWriter
         var oldUrl = RedactUrl(request.OldUrl);
         return oldUrl == newUrl ? $"{request.Method} {newUrl} ({request.Area})" : $"{request.Method} {newUrl} ({request.Area}; old {oldUrl})";
     }
+
+    private static string Bases(IReadOnlyDictionary<string, Uri> bases) =>
+        string.Join(", ", bases.OrderBy(b => b.Key, StringComparer.Ordinal).Select(b => bases.Count == 1 && b.Key == "*" ? HostOf(b.Value) : $"{b.Key}: {HostOf(b.Value)}"));
 
     private static string HostOf(Uri uri) => $"{uri.Scheme}://{uri.Authority.Split('@')[^1]}";
 

@@ -23,9 +23,32 @@ public static class Corpus
 {
     internal static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
-    public static IReadOnlyList<ReplayRequest> Load(string path) =>
-        JsonSerializer.Deserialize<List<ReplayRequest>>(File.ReadAllText(path), Options)
-        ?? throw new InvalidDataException($"{path} is not a corpus file");
+    /// <summary>
+    /// Loads a corpus. A credential header (Authorization, Cookie, x-blocks-key, Secret and the like) may only hold an
+    /// environment placeholder such as <c>${COMPAT_COOKIE}</c>; a literal value fails the load, naming the row and the
+    /// header but never the value.
+    /// </summary>
+    public static IReadOnlyList<ReplayRequest> Load(string path)
+    {
+        var requests = JsonSerializer.Deserialize<List<ReplayRequest>>(File.ReadAllText(path), Options)
+            ?? throw new InvalidDataException($"{path} is not a corpus file");
+        for (var i = 0; i < requests.Count; i++)
+        {
+            foreach (var (name, value) in requests[i].Headers)
+            {
+                if (ReportWriter.IsSensitiveHeader(name) && !IsPlaceholder(value))
+                {
+                    throw new InvalidDataException($"{path}: row {i} ({requests[i].Method} {requests[i].NewUrl}) holds a literal {name} header; use an environment placeholder such as ${{NAME}}.");
+                }
+            }
+        }
+
+        return requests;
+    }
+
+    public static bool IsPlaceholder(string value) => PlaceholderPattern.IsMatch(value);
+
+    internal static readonly System.Text.RegularExpressions.Regex PlaceholderPattern = new(@"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     public static void Save(string path, IReadOnlyList<ReplayRequest> requests) =>
         File.WriteAllText(path, JsonSerializer.Serialize(requests, Options) + "\n");

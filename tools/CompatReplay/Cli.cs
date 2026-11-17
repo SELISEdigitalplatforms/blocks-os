@@ -46,20 +46,58 @@ public static class Cli
 
     private static async Task<int> ReplayAsync(Options o, Func<string, string?> getEnv, TextWriter stdout, HttpMessageHandler? handler)
     {
-        var corpusPath = o.Required("--corpus");
-        var oldBase = o.Required("--old-base");
-        var newBase = o.Required("--new-base");
+        var corpusPaths = o.All("--corpus");
+        if (corpusPaths.Count == 0)
+        {
+            throw new UsageException("--corpus is required.");
+        }
+
+        var oldBases = ParseBases(o.All("--old-base"), "--old-base");
+        var newBases = ParseBases(o.All("--new-base"), "--new-base");
         var reportPath = o.Required("--report");
+        var includeMutating = o.Has("--include-mutating");
 
         var secrets = new List<string>();
         var tenantKey = ReadSecret(o.Optional("--tenant-key-env"), getEnv, secrets);
         var bearer = ReadSecret(o.Optional("--bearer-env"), getEnv, secrets);
+        string? writeKey = null;
+        string? writeBearer = null;
+        string? compatTenantId = null;
+        if (includeMutating)
+        {
+            // Writes go only to the compatibility tenant: its own key, its id, and hosts that are explicitly allowed.
+            writeKey = ReadSecret(o.Optional("--write-tenant-key-env")
+                ?? throw new UsageException("--include-mutating needs --write-tenant-key-env (the compatibility tenant's own key, separate from --tenant-key-env)."), getEnv, secrets);
+            compatTenantId = o.Optional("--compat-tenant-id")
+                ?? throw new UsageException("--include-mutating needs --compat-tenant-id.");
+            var allowed = o.All("--allow-host");
+            if (allowed.Count == 0)
+            {
+                throw new UsageException("--include-mutating needs at least one --allow-host pattern, for example *.stg.*.");
+            }
 
+            foreach (var host in oldBases.Values.Concat(newBases.Values).Select(u => u.Host).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!allowed.Any(pattern => HostMatches(pattern, host)))
+                {
+                    throw new UsageException($"Host {host} does not match any --allow-host pattern; writes are refused.");
+                }
+            }
+
+            if (writeKey == tenantKey)
+            {
+                throw new UsageException("--write-tenant-key-env must name a different key than --tenant-key-env.");
+            }
+
+            writeBearer = ReadSecret(o.Optional("--write-bearer-env"), getEnv, secrets);
+        }
+
+        var areas = o.All("--area").SelectMany(a => a.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToList();
         var rules = NormaliseRules.Load(o.Optional("--rules") ?? Path.Combine(AppContext.BaseDirectory, "rules.json"));
         var accepted = AcceptedDifferences.Load(o.Optional("--accepted") ?? Path.Combine(AppContext.BaseDirectory, "accepted-differences.json"));
-        var corpus = Corpus.Load(corpusPath);
+        var corpus = corpusPaths.SelectMany(Corpus.Load).Select(r => ResolvePlaceholders(r, getEnv, secrets)).ToList();
 
-        var options = new ReplayOptions(BaseUri(oldBase), BaseUri(newBase), tenantKey, bearer, o.Has("--include-mutating"), rules, accepted);
+        var options = new ReplayOptions(oldBases, newBases, tenantKey, writeKey, bearer, writeBearer, includeMutating, compatTenantId, areas, rules, accepted);
         var timeout = int.TryParse(o.Optional("--timeout-seconds"), out var seconds) ? seconds : 100;
         using var owned = handler is null ? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = System.Net.DecompressionMethods.None } : null;
         using var client = new HttpClient(handler ?? owned!, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(timeout) };
@@ -78,6 +116,47 @@ public static class Cli
             $"Compared {run.Outcomes.Count}: equal {run.EqualCount}, accepted differences {run.AcceptedCount}, unexpected differences {run.UnexpectedCount}. Report: {reportPath}", secrets)).ConfigureAwait(false);
         return run.UnexpectedCount == 0 ? 0 : 1;
     }
+
+    /// <summary>Header values written as ${NAME} are replaced from the environment; the value joins the scrub list.</summary>
+    private static ReplayRequest ResolvePlaceholders(ReplayRequest request, Func<string, string?> getEnv, List<string> secrets)
+    {
+        if (!request.Headers.Values.Any(Corpus.IsPlaceholder))
+        {
+            return request;
+        }
+
+        var headers = new Dictionary<string, string>();
+        foreach (var (name, value) in request.Headers)
+        {
+            headers[name] = Corpus.IsPlaceholder(value)
+                ? ReadSecret(Corpus.PlaceholderPattern.Match(value).Groups[1].Value, getEnv, secrets)!
+                : value;
+        }
+
+        return request with { Headers = headers };
+    }
+
+    private static Dictionary<string, Uri> ParseBases(List<string> values, string option)
+    {
+        if (values.Count == 0)
+        {
+            throw new UsageException($"{option} is required.");
+        }
+
+        var bases = new Dictionary<string, Uri>(StringComparer.OrdinalIgnoreCase);
+        foreach (var value in values)
+        {
+            var split = System.Text.RegularExpressions.Regex.Match(value, @"^([A-Za-z][\w-]*)=(https?://.+)$");
+            bases[split.Success ? split.Groups[1].Value : "*"] = BaseUri(split.Success ? split.Groups[2].Value : value);
+        }
+
+        return bases;
+    }
+
+    private static bool HostMatches(string pattern, string host) =>
+        System.Text.RegularExpressions.Regex.IsMatch(host,
+            "^" + System.Text.RegularExpressions.Regex.Escape(pattern.Trim()).Replace("\\*", ".*", StringComparison.Ordinal) + "$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     private static string? ReadSecret(string? variable, Func<string, string?> getEnv, List<string> secrets)
     {
