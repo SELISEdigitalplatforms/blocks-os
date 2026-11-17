@@ -27,7 +27,7 @@ public class RestRouteNamesTests
     }
 
     [Theory]
-    [InlineData("post", "/API/Gateway/E:deleteMany", "deleteManyE")]
+    [InlineData("post", "/API/Data/Gateway/E:deleteMany", "deleteManyE")]
     [InlineData("POST", "/api/data/gateway/E%3AdeleteMany", "deleteManyE")]
     [InlineData("POST", "/api/data/gateway/E%3aquery", "getEs")]
     [InlineData("POST", "/api/data/gateway/E/", "insertE")]
