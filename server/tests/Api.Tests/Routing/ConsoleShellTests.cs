@@ -1,5 +1,7 @@
 using System.Net;
 using FluentAssertions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Api.Tests.Routing;
 
@@ -54,9 +56,11 @@ public sealed class ConsoleShellTests(ApiFactory api)
     }
 
     [Fact]
-    public void The_source_tree_gets_no_web_root()
+    public void The_test_host_web_root_is_the_temp_stub_folder_not_the_source_tree()
     {
-        Directory.Exists(Path.Combine(RepoPaths.ApiProject, "wwwroot")).Should().BeFalse(
-            "the Api uses the host's web root (a temp folder in tests) and never creates one in the source tree");
+        var env = api.Services.GetRequiredService<IWebHostEnvironment>();
+
+        Path.GetFullPath(env.WebRootPath).Should().Be(Path.GetFullPath(api.WebRoot));
+        Path.GetFullPath(env.WebRootPath).Should().NotStartWith(Path.GetFullPath(RepoPaths.ApiProject));
     }
 }

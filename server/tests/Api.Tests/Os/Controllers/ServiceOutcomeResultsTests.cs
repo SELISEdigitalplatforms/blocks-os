@@ -1,16 +1,13 @@
+using Api.Controllers.Os;
 using Blocks.Genesis;
-using BlocksOs.Api.Controllers;
 using Configuration.DomainService.Shared.Services;
 using Configuration.DomainService.Shared.Utilities;
-using Configuration.DomainService.Webhooks;
-using DomainService.Shared;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.DependencyInjection;
 
-namespace XUnitTest.Webhooks
+namespace Api.Tests.Os.Controllers
 {
-    public class WebhookWiringTests
+    public class ServiceOutcomeResultsTests
     {
         [Theory]
         [InlineData(OutcomeStatus.BadRequest, 400)]

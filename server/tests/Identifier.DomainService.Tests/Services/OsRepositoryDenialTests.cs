@@ -1,21 +1,20 @@
+using Blocks.DataAccess;
 using Blocks.Genesis;
+using Blocks.TestSupport;
 using Blocks.Genesis.Entities.Os;
 using Configuration.DomainService.Integration.Services;
 using Configuration.DomainService.Mail.Template.Services;
 using Configuration.DomainService.Shared.Services;
-using DomainService.Entities;
-using DomainService.Migration;
 using Configuration.DomainService.Mail.Template;
-using DomainService.Migration.Services;
-using DomainService.Shared.Dtos;
-using DomainService.Subscription.Services;
+using Identifier.DomainService.Entities;
+using Identifier.DomainService.Migration;
+using Identifier.DomainService.Migration.Services;
+using Identifier.DomainService.Subscription.Services;
 using FluentAssertions;
 using MongoDB.Driver;
 using Moq;
-using Os.DataAccess;
-using XUnitTest.TestHelpers;
 
-namespace XUnitTest.Services;
+namespace Identifier.DomainService.Tests.Services;
 
 /// <summary>
 /// With every policy denying, each wrapped os repository call must behave like "not found / empty / no write"
@@ -23,7 +22,7 @@ namespace XUnitTest.Services;
 /// </summary>
 public class OsRepositoryDenialTests
 {
-    private sealed class DenyAll : IOsDataAccess
+    private sealed class DenyAll : IBlocksDataAccess
     {
         public Task<ReadScope<T>> ReadAsync<T>(string schema, FilterDefinition<T> filter, string callSite, string? tenantId = null, bool useProjection = true) =>
             Task.FromResult(new ReadScope<T>(false, filter, null));
@@ -43,7 +42,7 @@ public class OsRepositoryDenialTests
             throw new InvalidOperationException("Rules ran after a denial.");
     }
 
-    private static readonly IOsDataAccess Deny = new DenyAll();
+    private static readonly IBlocksDataAccess Deny = new DenyAll();
 
 
     // A provider whose collections are strict mocks, so any collection call fails the test.
@@ -134,9 +133,9 @@ public class OsRepositoryDenialTests
                 .Returns(new Mock<IMongoCollection<MongoDB.Bson.BsonDocument>>(MockBehavior.Strict).Object);
             var to = new[] { "a@b.c" };
 
-            (await DomainService.Migration.MailPreCheck.FindFailureAsync(provider.Object, Deny, "p", "en", to, true))
+            (await Identifier.DomainService.Migration.MailPreCheck.FindFailureAsync(provider.Object, Deny, "p", "en", to, true))
                 .Should().Be("no email template for purpose and language");
-            (await Cloud.LmtService.Services.ColdRestore.MailPreCheck.FindFailureAsync(provider.Object, Deny, "p", "en", to, true))
+            (await Blocks.Lmt.Services.ColdRestore.MailPreCheck.FindFailureAsync(provider.Object, Deny, "p", "en", to, true))
                 .Should().Be("no email template for purpose and language");
         }
         finally
