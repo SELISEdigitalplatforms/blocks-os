@@ -222,12 +222,17 @@ describe("logic routes: each section's internal link resolves through the real r
     await waitFor(() => expect(screen.queryByText("Stripe Payments")).toBeInTheDocument());
   }, 30_000);
 
-  it("the Open in Blocks OS page is served at its old path", async () => {
-    renderAt(`${ENV}/open-in-os/actions`);
+  it("the old open-in-os/actions bookmark redirects to os's Actions page", async () => {
+    const router = renderAt(`${ENV}/open-in-os/actions`);
 
-    expect(await screen.findByText(/Opening Blocks OS|Could not open Blocks OS/)).toBeVisible();
-    expect(screen.queryByTestId("catch-all")).not.toBeInTheDocument();
-  }, 30_000);
+    await waitFor(() => expect(router.state.location.pathname).toBe(`${ENV}/secret-management/actions`));
+  });
+
+  it("the old :itemId/profile bookmark redirects to os's profile page", async () => {
+    const router = renderAt(`${ENV}/profile`);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app/profile"));
+  });
 });
 
 describe("logic mount: no path collides with another area", () => {

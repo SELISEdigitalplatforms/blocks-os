@@ -110,6 +110,7 @@ describe("logic module mount", () => {
       ["/app/env-1/proxy/p-1/edit", ["/app", ":itemId", "proxy/:proxyId/edit"]],
       ["/app/env-1/proxy/p-1", ["/app", ":itemId", "proxy/:proxyId"]],
       ["/app/env-1/open-in-os/actions", ["/app", ":itemId", "open-in-os/actions"]],
+      ["/app/env-1/profile", ["/app", ":itemId", "profile"]],
     ];
     for (const [url, expected] of cases) {
       expect(await matchedPaths(url), url).toEqual(expected);

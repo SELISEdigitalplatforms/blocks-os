@@ -28,7 +28,7 @@ const field: FieldSchema = {
   key: "configureActionsLink",
   type: "link",
   transient: true,
-  linkPath: "open-in-os/actions",
+  linkPath: "secret-management/actions",
   label: "Configure actions in Blocks OS",
   ariaLabel: "Configure actions in Blocks OS (opens in a new tab)",
 };
@@ -47,7 +47,7 @@ describe("LinkField", () => {
   it("H3/H4/H5: links to the current project's page in a new tab, with an accessible name and a decorative icon", () => {
     renderAt(`/app/${PROJECT}/workflow/w1`, <LinkField field={field} value={undefined} onChange={vi.fn()} data={{}} config={cfg} />);
     const link = screen.getByRole("link", { name: "Configure actions in Blocks OS (opens in a new tab)" });
-    expect(link.getAttribute("href")).toBe(`/app/${PROJECT}/open-in-os/actions`);
+    expect(link.getAttribute("href")).toBe(`/app/${PROJECT}/secret-management/actions`);
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(link.textContent).toBe("Configure actions in Blocks OS");
@@ -57,12 +57,12 @@ describe("LinkField", () => {
   it("H3: another project gets its own id in the link", () => {
     const other = "effa326b-8188-4aad-85e3-6e9a4d890c09";
     renderAt(`/app/${other}/workflow/w1`, <LinkField field={field} value={undefined} onChange={vi.fn()} data={{}} config={cfg} />);
-    expect(screen.getByRole("link").getAttribute("href")).toBe(`/app/${other}/open-in-os/actions`);
+    expect(screen.getByRole("link").getAttribute("href")).toBe(`/app/${other}/secret-management/actions`);
   });
 
   it("C13: renders without crashing outside a project scope", () => {
     renderAt("/elsewhere", <LinkField field={field} value={undefined} onChange={vi.fn()} data={{}} config={cfg} />);
-    expect(screen.getByRole("link").getAttribute("href")).toBe("/app//open-in-os/actions");
+    expect(screen.getByRole("link").getAttribute("href")).toBe("/app//secret-management/actions");
   });
 
   it("renders nothing without a path", () => {

@@ -14,7 +14,7 @@ import { showErrorToast } from "@/hooks/use-toast";
 import { isErrorWithErrors } from "@/lib/error";
 import { renderRichText } from "@/modules/logic/lib/rich-text";
 import { useGetFunctionActions } from "@/modules/logic/actions/hooks/use-actions";
-import { OPEN_IN_OS_ACTIONS_PATH } from "@/modules/logic/open-in-os/constants";
+import { OS_ACTIONS_PATH } from "@/modules/logic/lib/os-paths";
 import {
   useGetEventSettings,
   useSaveEventSettings,
@@ -154,7 +154,7 @@ export const ActionsSection = ({ functionId }: Readonly<{ functionId: string }>)
               {renderRichText(t("TRIGGER_TAB.NOTHING_TO_CHOOSE"), [
                 (text) => (
                   <a
-                    href={scoped(OPEN_IN_OS_ACTIONS_PATH)}
+                    href={scoped(OS_ACTIONS_PATH)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="font-medium text-primary hover:underline"

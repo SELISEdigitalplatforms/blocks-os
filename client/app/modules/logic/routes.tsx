@@ -1,6 +1,5 @@
-import type { RouteObject } from "react-router";
+import { Navigate, type RouteObject } from "react-router";
 import { LogicPageFallback } from "./components/page-fallback";
-import { OPEN_IN_OS_ACTIONS_PATH } from "./open-in-os/constants";
 
 type Page = { default: React.ComponentType };
 
@@ -30,7 +29,8 @@ const page = (
  * the environment route, so `/app/:itemId/workflow`, `/app/:itemId/schedule/new`, and so on (the URLs the old logic
  * console had). None of them collides with os, data, localization or monitor (routes.test.tsx checks it).
  *
- * The old console also routed `profile` under the environment; os's own `/app/profile` is the one profile page here.
+ * The old console also routed `profile` under the environment; os's own `/app/profile` is the one profile page here
+ * (`profile` redirects there).
  */
 export const routes: RouteObject[] = [
   { path: "workflow/:id", ...page(() => import("./pages/workflow-details/workflow-details-page"), { monaco: true }) },
@@ -45,5 +45,7 @@ export const routes: RouteObject[] = [
   { path: "proxy/new", ...page(() => import("./pages/proxy/proxy-create-page")) },
   { path: "proxy/:proxyId/edit", ...page(() => import("./pages/proxy/proxy-edit-page")) },
   { path: "proxy/:proxyId", ...page(() => import("./pages/proxy/proxy-details-page")) },
-  { path: OPEN_IN_OS_ACTIONS_PATH, ...page(() => import("./pages/open-in-os/open-in-os-actions-page")) },
+  // Old bookmarks: the console's `open-in-os/actions` page (now a plain link to os's Actions page) and `:itemId/profile`.
+  { path: "open-in-os/actions", element: <Navigate to="../secret-management/actions" replace /> },
+  { path: "profile", element: <Navigate to="/app/profile" replace /> },
 ];

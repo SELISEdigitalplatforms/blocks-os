@@ -1,5 +1,5 @@
 import { NodeGuideTriggerBlocksEventV2 } from "@/modules/logic/workflow/components/node-guides";
-import { OPEN_IN_OS_ACTIONS_PATH } from "@/modules/logic/open-in-os/constants";
+import { OS_ACTIONS_PATH } from "@/modules/logic/lib/os-paths";
 import { actionsService } from "@/modules/logic/actions/services/actions.service";
 import { IActionOption } from "@/modules/logic/actions/types/actions.type";
 import { actionOptionLabel, payloadHint } from "@/modules/logic/actions/utils/action-options";
@@ -84,13 +84,13 @@ export const NodeSchemaTriggerBlocksEventV2: NodeSchemaDefinition = {
         options: (data) => loadWorkflowActions().then((actions) => buildActionOptions(actions, actionNameOf(data))),
       },
       {
-        // Opens this project's Actions page in Blocks OS in a new tab (through a Logic page that signs in via IAM).
+        // Opens this project's Actions page in Blocks OS in a new tab (same IAM session, no round trip).
         // Shown in every state, even when the actions cannot be loaded. Display only: nothing is saved on the node.
         id: "configure-actions-link",
         type: "link",
         key: "configureActionsLink",
         transient: true,
-        linkPath: OPEN_IN_OS_ACTIONS_PATH,
+        linkPath: OS_ACTIONS_PATH,
         get label() { return t("CONFIGURE_ACTIONS_IN_OS"); },
         get ariaLabel() { return t("CONFIGURE_ACTIONS_IN_OS_NEW_TAB"); },
       },

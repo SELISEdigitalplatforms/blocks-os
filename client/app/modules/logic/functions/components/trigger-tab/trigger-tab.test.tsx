@@ -248,7 +248,9 @@ describe("TriggerTab", () => {
       await openActions();
 
       const note = await screen.findByText(/Nothing to choose yet/);
-      expect(within(note).getByRole("link", { name: "Blocks OS → Config → Actions" })).toBeTruthy();
+      const link = within(note).getByRole("link", { name: "Blocks OS → Config → Actions" });
+      // Straight to os's Actions page (no IAM round trip page in between).
+      expect(link.getAttribute("href")).toMatch(/\/secret-management\/actions$/);
       expect(screen.getByRole("combobox", { name: "Action" }).hasAttribute("disabled")).toBe(true);
     });
 

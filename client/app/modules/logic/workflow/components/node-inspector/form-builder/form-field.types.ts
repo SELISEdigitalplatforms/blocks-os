@@ -291,7 +291,7 @@ export interface FieldSchema<Whole = Record<string, unknown>> {
   transient?: boolean;
   /**
    * `link` only: the page the link opens in a new tab, relative to the current app scope
-   * (e.g. `open-in-os/actions` → `/app/<projectId>/open-in-os/actions`). `label` is the link text.
+   * (e.g. `secret-management/actions` → `/app/<projectId>/secret-management/actions`). `label` is the link text.
    */
   linkPath?: string;
   /** `link` only: the accessible name, when it should say more than `label` (e.g. "opens in a new tab"). */

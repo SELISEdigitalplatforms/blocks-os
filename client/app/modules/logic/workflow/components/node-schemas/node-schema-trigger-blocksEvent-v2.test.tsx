@@ -95,10 +95,10 @@ describe("Action trigger node", () => {
     expect(NodeSchemaTriggerBlocksEventV2.schema.parameters.some((p) => p.key === "executionNotes")).toBe(false);
   });
 
-  it("H3/H5: the link opens the project's open-in-os/actions page and says it opens in a new tab", () => {
+  it("H3/H5: the link opens the project's secret-management/actions page and says it opens in a new tab", () => {
     const link = param("configure-actions-link");
     expect(link.type).toBe("link");
-    expect(link.linkPath).toBe("open-in-os/actions");
+    expect(link.linkPath).toBe("secret-management/actions");
     expect(link.label).toBe("Configure actions in Blocks OS");
     expect(link.ariaLabel).toBe("Configure actions in Blocks OS (opens in a new tab)");
   });
