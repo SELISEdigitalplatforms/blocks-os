@@ -29,6 +29,9 @@ public sealed class MonitorLeaderServiceTests(MonitorRedisFixture redis)
     {
         MonitorLeaderService.LeaseName.Should().Be("monitor:scheduler");
         MonitorLeaderService.ConfigChangedChannel.Should().Be("monitor:config-changed");
+        // One definition, in Monitor.DomainService, shared by the worker and the Api.
+        Monitor.DomainService.Shared.Utilities.MonitorConstants.ConfigChangedChannel.Should().Be("monitor:config-changed");
+        MonitorLeaderService.ConfigChangedChannel.Should().Be(Monitor.DomainService.Shared.Utilities.MonitorConstants.ConfigChangedChannel);
     }
 
     [Fact]
@@ -154,9 +157,10 @@ public sealed class MonitorLeaderServiceTests(MonitorRedisFixture redis)
         var options = Options();
         var timeline = new LoopTimeline();
         await using var a = await MonitorReplica.ConnectAsync("a", redis.ConnectionString, options, timeline);
-        MonitorLeaderService.RetryDelay = TimeSpan.FromMilliseconds(200);
         var failing = new FailingOnceScheduler();
-        using var service = new MonitorLeaderService(a.Lease, a.Signal, failing, a.HealthChecks, a.Reconciler, NullLogger<MonitorLeaderService>.Instance);
+        // The retry delay is the service's own (injected), not a static other tests would see.
+        using var service = new MonitorLeaderService(a.Lease, a.Signal, failing, a.HealthChecks, a.Reconciler, NullLogger<MonitorLeaderService>.Instance,
+            retryDelay: TimeSpan.FromMilliseconds(200));
 
         await service.StartAsync(CancellationToken.None);
 

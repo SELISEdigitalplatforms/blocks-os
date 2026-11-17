@@ -3,6 +3,7 @@ using Blocks.Distributed;
 using Monitor.DomainService.AlertRecipients.Services;
 using Monitor.DomainService.Health.Services;
 using Monitor.DomainService.Monitor.Services;
+using Monitor.DomainService.Shared.Utilities;
 
 namespace Monitor.Worker;
 
@@ -27,16 +28,17 @@ public sealed partial class MonitorLeaderService(
     IMonitorSchedulerService scheduler,
     HealthCheckService healthChecks,
     IAlertRecipientReconciler reconciler,
-    ILogger<MonitorLeaderService> logger) : BackgroundService
+    ILogger<MonitorLeaderService> logger,
+    TimeSpan? retryDelay = null) : BackgroundService
 {
     /// <summary>The leader lease (Redis key <c>{prefix}lock:leader:monitor:scheduler</c>).</summary>
     public const string LeaseName = "monitor:scheduler";
 
     /// <summary>Signal channel: a monitor or heartbeat configuration changed; the leader reloads.</summary>
-    public const string ConfigChangedChannel = "monitor:config-changed";
+    public const string ConfigChangedChannel = MonitorConstants.ConfigChangedChannel;
 
     /// <summary>Wait before trying again after a term ended because a loop failed or stopped on its own.</summary>
-    internal static TimeSpan RetryDelay { get; set; } = TimeSpan.FromSeconds(5);
+    internal TimeSpan RetryDelay { get; } = retryDelay ?? TimeSpan.FromSeconds(5);
 
     [SuppressMessage("Design", "CA1031", Justification = "A failed term is logged and the lease is tried again; the host keeps running.")]
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

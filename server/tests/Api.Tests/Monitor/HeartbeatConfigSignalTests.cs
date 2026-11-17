@@ -40,4 +40,11 @@ public sealed class HeartbeatConfigSignalTests(ApiFactory api)
 
         (await received.Task.WaitAsync(TimeSpan.FromSeconds(5))).Should().NotBeNull();
     }
+
+    [Fact]
+    public void The_Api_signals_on_the_channel_the_worker_leader_listens_on()
+    {
+        Api.Composition.Monitor.SignallingHealthCheckService.ConfigChangedChannel
+            .Should().Be(global::Monitor.DomainService.Shared.Utilities.MonitorConstants.ConfigChangedChannel);
+    }
 }

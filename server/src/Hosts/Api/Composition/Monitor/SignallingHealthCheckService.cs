@@ -2,6 +2,7 @@ using Blocks.Distributed;
 using Monitor.DomainService.Health;
 using Monitor.DomainService.Health.HealthWorkerService;
 using Monitor.DomainService.Health.Services;
+using Monitor.DomainService.Shared.Utilities;
 
 namespace Api.Composition.Monitor;
 
@@ -22,7 +23,7 @@ public sealed partial class SignallingHealthCheckService(
     : HealthCheckService(queueManager, logger, healthConfigurationRepoService, healthIncidentService, heartbeatStore)
 {
     /// <summary>Monitor.Worker's <c>MonitorLeaderService.ConfigChangedChannel</c>.</summary>
-    public const string ConfigChangedChannel = "monitor:config-changed";
+    public const string ConfigChangedChannel = MonitorConstants.ConfigChangedChannel;
 
     private readonly ILogger _logger = logger;
 

@@ -5,6 +5,12 @@ namespace Monitor.DomainService.Shared.Utilities
     public class MonitorConstants
     {
         public static readonly string MonitorConfigurationUpdateQueue = "blocks_alert_monitor_config_update_listener";
+
+        /// <summary>
+        /// Redis signal (Blocks.Distributed <c>IClusterSignal</c>): a monitor or heartbeat configuration changed and
+        /// Monitor.Worker's leader reloads. Published by the worker's config-update consumer and by the Api.
+        /// </summary>
+        public const string ConfigChangedChannel = "monitor:config-changed";
         public List<string> HttpStatusCodes_200 = new List<string>() { "200,201,202,203,204,205,206,207,208,226" };
         public List<string> HttpStatusCodes_300 = new List<string>() { "300,301,302,303,304,305,306,307,308" };
 
