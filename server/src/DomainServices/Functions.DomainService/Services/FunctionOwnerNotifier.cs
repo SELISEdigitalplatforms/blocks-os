@@ -1,4 +1,4 @@
-using DataAccess.InternalService.Notifications;
+using Blocks.Notifications;
 using Functions.DomainService.Repositories;
 using Blocks.Genesis.Entities.Logic;
 

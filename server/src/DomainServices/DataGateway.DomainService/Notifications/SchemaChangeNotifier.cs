@@ -49,7 +49,7 @@ public sealed class SchemaChangeNotifier : ISchemaChangeNotifier
             if (recipients.Count == 0) return;
 
             var kindName = KindName(changeType);
-            await _sender.SendAsync(new BuiltInNotification(
+            await _sender.SendAsync(new BuiltInPayloadNotification(
                 context?.TenantId ?? string.Empty,
                 ChangedName,
                 recipients,

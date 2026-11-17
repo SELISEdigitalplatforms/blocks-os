@@ -3,6 +3,7 @@ using Identifier.DomainService.Dtos;
 using Identifier.DomainService.Migration;
 using Identifier.DomainService.Migration.Services;
 using Blocks.Genesis.Entities.Os;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 using System;
 using System.Collections.Generic;

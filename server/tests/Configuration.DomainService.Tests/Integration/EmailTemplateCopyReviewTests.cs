@@ -14,6 +14,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
 using Blocks.DataAccess;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 using Blocks.TestSupport;
 using Blocks.TestSupport;

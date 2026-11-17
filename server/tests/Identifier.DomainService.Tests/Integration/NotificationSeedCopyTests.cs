@@ -10,6 +10,7 @@ using FluentAssertions;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 
 namespace Identifier.DomainService.Tests.Integration

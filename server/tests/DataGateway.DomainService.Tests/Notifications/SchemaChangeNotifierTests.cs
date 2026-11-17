@@ -14,14 +14,14 @@ namespace DataGateway.DomainService.Tests.Notifications;
 public class SchemaChangeNotifierTests
 {
     private readonly Mock<IBuiltInNotificationSender> _sender = new();
-    private readonly List<BuiltInNotification> _sent = [];
+    private readonly List<BuiltInPayloadNotification> _sent = [];
     private readonly SchemaChangeNotifier _notifier;
 
     public SchemaChangeNotifierTests()
     {
         BlocksTestContext.Set(userId: "actor-1", organizationId: "org-9", tenantId: "tenant-1");
-        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInNotification>()))
-            .Callback<BuiltInNotification>(_sent.Add).ReturnsAsync(true);
+        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInPayloadNotification>()))
+            .Callback<BuiltInPayloadNotification>(_sent.Add).ReturnsAsync(true);
         _notifier = new SchemaChangeNotifier(_sender.Object, NullLogger<SchemaChangeNotifier>.Instance);
     }
 
@@ -79,7 +79,7 @@ public class SchemaChangeNotifierTests
     [Fact]
     public async Task Changed_APrepareFailureNeverReachesTheSchemaOperation()
     {
-        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInNotification>())).ThrowsAsync(new InvalidOperationException("boom"));
+        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInPayloadNotification>())).ThrowsAsync(new InvalidOperationException("boom"));
 
         var act = () => _notifier.NotifyChangedAsync(Schema("owner-1", null), SchemaChangeType.SchemaCreate);
 

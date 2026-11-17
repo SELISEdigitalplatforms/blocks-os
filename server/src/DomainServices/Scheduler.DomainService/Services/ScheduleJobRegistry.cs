@@ -1,4 +1,4 @@
-using DataAccess.InternalService.Notifications;
+using Blocks.Notifications;
 using Hangfire;
 using Microsoft.Extensions.Logging;
 using Scheduler.DomainService.Events;

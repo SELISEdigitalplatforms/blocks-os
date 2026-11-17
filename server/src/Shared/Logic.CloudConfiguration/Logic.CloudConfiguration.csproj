@@ -10,7 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Blocks.DataAccess\Blocks.DataAccess.csproj" />
-    <ProjectReference Include="..\Logic.Notifications\Logic.Notifications.csproj" />
+    <ProjectReference Include="..\Blocks.Notifications\Blocks.Notifications.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Workflow.DomainService.Tests" />

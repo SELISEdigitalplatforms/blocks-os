@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Blocks.Genesis.Notifications;
 using Blocks.DataAccess;
-using DataAccess.InternalService.Notifications;
+using Blocks.Notifications;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,7 +42,7 @@ namespace Notification.DomainService.Tests.Notifications
             var publisher = new FakePublisher();
             var time = new FakeTime();
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings ?? []).Build();
-            return (new BuiltInNotificationSender(configuration, publisher, NullLogger<BuiltInNotificationSender>.Instance, time), publisher, time);
+            return (new BuiltInNotificationSender(publisher, NullLogger<BuiltInNotificationSender>.Instance, configuration, null, time), publisher, time);
         }
 
         private static BuiltInNotificationPayload Payload(string description = "A short sentence.") =>
@@ -158,10 +158,10 @@ namespace Notification.DomainService.Tests.Notifications
         }
 
         [Fact]
-        public void The_sender_is_registered_by_AddLogicBuiltInNotificationSender_so_every_host_gets_it()
+        public void The_sender_is_registered_by_AddBuiltInNotificationSender_so_every_host_gets_it()
         {
             var services = new ServiceCollection();
-            services.AddLogicBuiltInNotificationSender();
+            services.AddBuiltInNotificationSender();
 
             services.Should().Contain(d =>
                 d.ServiceType == typeof(IBuiltInNotificationSender)

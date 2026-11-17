@@ -1,5 +1,5 @@
 using Blocks.Genesis;
-using DataAccess.InternalService.Notifications;
+using Blocks.Notifications;
 using Functions.DomainService.Queue;
 using Functions.DomainService.Services;
 using Functions.DomainService.Repositories;

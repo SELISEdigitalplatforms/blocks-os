@@ -5,7 +5,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />
-    <ProjectReference Include="..\..\Shared\Logic.Notifications\Logic.Notifications.csproj" />
+    <ProjectReference Include="..\..\Shared\Blocks.Notifications\Blocks.Notifications.csproj" />
   </ItemGroup>
 
   <ItemGroup>

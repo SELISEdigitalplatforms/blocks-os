@@ -3,6 +3,7 @@ using Identifier.DomainService.Entities;
 using Identifier.DomainService.People;
 using Identifier.DomainService.Projects;
 using Microsoft.AspNetCore.Http;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 
 namespace Identifier.DomainService.Access.Services

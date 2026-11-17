@@ -1,6 +1,7 @@
 using Blocks.Genesis.DataAccess;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 
 namespace Blocks.DataAccess;
@@ -14,7 +15,7 @@ public static class BlocksDataAccessExtensions
     public static IServiceCollection AddBlocksDataAccessOnce(this IServiceCollection services)
     {
         // Every os module that calls this can send built-in notifications.
-        services.TryAddSingleton<IBuiltInNotificationSender, BuiltInNotificationSender>();
+        services.AddBuiltInNotificationSender();
 
         if (services.Any(d => d.ServiceType == typeof(IBlocksDataAccess)))
         {

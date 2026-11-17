@@ -54,7 +54,7 @@ namespace Api.Controllers.Data
             var recipients = BuiltInNotificationSender.Recipients(principalId);
             recipients.RemoveAll(u => string.Equals(u, context?.UserId, StringComparison.Ordinal));
             if (recipients.Count == 0) return;
-            await _notifier.SendAsync(new BuiltInNotification(
+            await _notifier.SendAsync(new BuiltInPayloadNotification(
                 context?.TenantId ?? string.Empty,
                 "data-storage-object-shared",
                 recipients,

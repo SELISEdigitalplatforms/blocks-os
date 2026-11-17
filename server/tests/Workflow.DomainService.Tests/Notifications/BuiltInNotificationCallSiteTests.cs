@@ -1,6 +1,6 @@
 using Blocks.Genesis;
 using Blocks.Genesis.Entities.Logic;
-using DataAccess.InternalService.Notifications;
+using Blocks.Notifications;
 using FluentAssertions;
 using Functions.DomainService.Consumers;
 using Functions.DomainService.Queue;

@@ -1,6 +1,6 @@
 using System.Globalization;
 using Blocks.Genesis;
-using DataAccess.InternalService.Notifications;
+using Blocks.Notifications;
 using Functions.DomainService.Queue;
 using Functions.DomainService.Repositories;
 using Functions.DomainService.Services;

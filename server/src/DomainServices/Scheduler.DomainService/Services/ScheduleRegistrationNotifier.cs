@@ -1,4 +1,4 @@
-using DataAccess.InternalService.Notifications;
+using Blocks.Notifications;
 
 namespace Scheduler.DomainService.Services
 {

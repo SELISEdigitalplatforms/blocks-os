@@ -1,5 +1,5 @@
 using Blocks.DataAccess;
-using DataAccess.InternalService.Notifications;
+using Blocks.Notifications;
 using Blocks.Genesis.DataAccess.Rules;
 using Blocks.Genesis;
 using Microsoft.Extensions.Logging;

@@ -6,7 +6,7 @@ using Mail.DomainService.Mails;
 using Mail.DomainService.Mails.Office365;
 using Mail.DomainService.Mails.Strategies;
 using Mail.DomainService.Shared.Enums;
-using DataAccess.InternalService.Notifications;
+using Blocks.Notifications;
 using Mail.DomainService.Services;
 using MailKit.Security;
 using Mail.DomainService.Utilities;

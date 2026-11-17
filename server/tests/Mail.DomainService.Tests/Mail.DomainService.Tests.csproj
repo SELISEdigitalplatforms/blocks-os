@@ -29,7 +29,7 @@
     <ProjectReference Include="..\..\src\Shared\Logic.Common\Logic.Common.csproj" />
     <ProjectReference Include="..\..\src\Shared\Logic.CloudConfiguration\Logic.CloudConfiguration.csproj" />
     <ProjectReference Include="..\..\src\Shared\Logic.Identifier\Logic.Identifier.csproj" />
-    <ProjectReference Include="..\..\src\Shared\Logic.Notifications\Logic.Notifications.csproj" />
+    <ProjectReference Include="..\..\src\Shared\Blocks.Notifications\Blocks.Notifications.csproj" />
     <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
     <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
   </ItemGroup>

@@ -1,5 +1,5 @@
 ﻿using Blocks.Genesis;
-using DataAccess.InternalService.Notifications;
+using Blocks.Notifications;
 using Mail.DomainService.Dtos;
 using Mail.DomainService.Entities;
 using Mail.DomainService.Mails.Strategies;

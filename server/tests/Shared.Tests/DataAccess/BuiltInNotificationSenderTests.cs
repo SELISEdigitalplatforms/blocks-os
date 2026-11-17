@@ -8,6 +8,7 @@ using Blocks.Genesis.Notifications;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 using Blocks.TestSupport;
 
@@ -204,7 +205,8 @@ namespace Shared.Tests.DataAccess
                 .ToList();
 
             // Eight since blocks-os#735 and #736 added os-email-template-copy-finished and -delete-finished (SPEC33 H6, SPEC34 H5).
-            names.Should().HaveCount(8).And.OnlyHaveUniqueItems().And.OnlyContain(n => n.StartsWith("os-"));
+            // Fifteen since logic's seven names joined the class in Phase 5 (stage B1).
+            names.Should().HaveCount(15).And.OnlyHaveUniqueItems().And.OnlyContain(n => n.StartsWith("os-") || n.StartsWith("logic-"));
             names.Should().OnlyContain(n => !RetiredNotificationNames.Contains(n));
         }
     }

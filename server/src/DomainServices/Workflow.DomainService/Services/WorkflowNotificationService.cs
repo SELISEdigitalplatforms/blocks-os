@@ -7,7 +7,7 @@ using Workflow.DomainService.Utils;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Blocks.Genesis.Entities.Logic;
-using DataAccess.InternalService.Notifications;
+using Blocks.Notifications;
 
 namespace Workflow.DomainService.Services
 {

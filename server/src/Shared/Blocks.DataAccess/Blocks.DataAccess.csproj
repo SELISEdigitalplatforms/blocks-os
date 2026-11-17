@@ -8,6 +8,7 @@
   <ItemGroup>
     <PackageReference Include="SeliseBlocks.Genesis.OS" />
     <PackageReference Include="MongoDB.Driver" />
+    <ProjectReference Include="..\Blocks.Notifications\Blocks.Notifications.csproj" />
   </ItemGroup>
 
   <ItemGroup>

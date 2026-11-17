@@ -7,7 +7,7 @@ using Functions.DomainService.Repositories;
 using Functions.DomainService.Utils;
 using Microsoft.Extensions.Logging;
 using Blocks.Genesis.Entities.Logic;
-using DataAccess.InternalService.Notifications;
+using Blocks.Notifications;
 
 namespace Functions.DomainService.Services
 {

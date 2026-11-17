@@ -107,7 +107,7 @@ public class SchemaExportEventConsumer : IConsumer<SchemaExportEvent>
     }
 
     private Task SendNotificationAsync(bool isSuccess, SchemaExportEvent exportEvent) =>
-        _notificationSender.SendAsync(new BuiltInNotification(
+        _notificationSender.SendAsync(new BuiltInPayloadNotification(
             exportEvent.CallerTenantId ?? string.Empty,
             "schema-export",
             new List<string> { exportEvent.CallerUserId ?? string.Empty },

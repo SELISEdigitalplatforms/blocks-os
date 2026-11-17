@@ -16,6 +16,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography.X509Certificates;
 using Blocks.Genesis.Entities.Data;
 using Blocks.Genesis.Entities.Os;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 
 namespace Identifier.DomainService.Projects

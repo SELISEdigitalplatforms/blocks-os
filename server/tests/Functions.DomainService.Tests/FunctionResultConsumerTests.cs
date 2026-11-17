@@ -1,5 +1,5 @@
 using Blocks.Genesis;
-using DataAccess.InternalService.Notifications;
+using Blocks.Notifications;
 using FluentAssertions;
 using Functions.DomainService.Consumers;
 using Functions.DomainService.Queue;
