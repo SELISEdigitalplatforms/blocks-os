@@ -4,7 +4,7 @@
 	  <PackageReference Include="Azure.ResourceManager.ServiceBus" />
 	  <PackageReference Include="FluentValidation" />
 	
-	  <PackageReference Include="SeliseBlocks.StorageDriver.OS" />
+	  <ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" /><ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" />
 	  <PackageReference Include="SixLabors.Fonts" />
     <PackageReference Include="SeliseBlocks.Genesis.OS" />
     <ProjectReference Include="..\Blocks.Secrets\Blocks.Secrets.csproj" />

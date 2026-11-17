@@ -23,7 +23,7 @@
 
     <ItemGroup>
       <ProjectReference Include="..\Logic.CloudConfiguration\Logic.CloudConfiguration.csproj" />
-      <PackageReference Include="SeliseBlocks.StorageDriver.OS" />
+      <ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" /><ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" />
     </ItemGroup>
 
   <ItemGroup>
