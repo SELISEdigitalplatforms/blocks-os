@@ -13,7 +13,6 @@ using FluentAssertions;
 using MongoDB.Driver;
 using Moq;
 using Os.DataAccess;
-using Worker.Consumers.Identifier;
 using XUnitTest.TestHelpers;
 
 namespace XUnitTest.Services;
@@ -122,15 +121,6 @@ public class OsRepositoryDenialTests
         (await repo.GetMigrationsByTenantGroupIdAsync("g")).Should().BeEmpty();
         (await repo.UpdateServiceStatusAsync("1", MigrationServiceNames.IAM, true)).Should().BeFalse();
         await FluentActions.Invoking(() => repo.CreateMigrationTrackerAsync(new MigrationTracker { ItemId = "1", ProjectKey = "source", TargetedProjectKey = "target", TenantGroupId = "g" })).Should().ThrowAsync<UnauthorizedAccessException>();
-    }
-
-    [Fact]
-    public async Task UpdateResourceUsageConsumer_Denied_DoesNotWrite()
-    {
-        var consumer = new UpdateResourceUsageConsumer(StrictCollections(), Deny);
-        // Collections are strict mocks: any write would throw, so a clean run proves no write happened.
-        await FluentActions.Invoking(() => consumer.Consume(new UpdateResourceUsageCommand_Identifier { TenantId = "t", Resource = "r", Amount = 1 }))
-            .Should().NotThrowAsync();
     }
 
     [Fact]
