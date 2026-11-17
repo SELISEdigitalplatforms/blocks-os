@@ -34,5 +34,8 @@ public sealed record IngressSettings(
 /// One alias on an old host: requests whose path starts with <paramref name="PathPrefix"/> go to
 /// <paramref name="Target"/> (the prefix is replaced), <c>Host</c> header kept. <paramref name="Permanent"/>: outside
 /// systems store this path, so the alias stays after the old services are shut down (design §10.2 step 7).
+/// <paramref name="Step"/>: the rollout step that applies it (<c>docs/rollout.md</c>): <c>3c</c> for the heartbeat ping
+/// paths and every rule of the monitor host (they move with the heartbeat checker), <c>3b</c> for the rest. Until 3c, a
+/// <c>3c</c> rule's path keeps the host's old backend.
 /// </summary>
-public sealed record AliasRule(string Host, string PathPrefix, string Target, bool WebSocket, bool Permanent = false);
+public sealed record AliasRule(string Host, string PathPrefix, string Target, bool WebSocket, bool Permanent = false, string Step = "3b");

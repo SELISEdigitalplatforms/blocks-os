@@ -104,6 +104,10 @@ on the command line: that puts the credentials in the shell history and in the p
 - [ ] **Sandbox runner smoke test in dev:** the function runner's Genesis went from 4.5.7 to 4.6.4 (a runtime change for a
       deployed component). Deploy it to the dev VM (`sandbox/deploy.sh`) and run one function end to end from the dev
       console (build, run, read its logs) before relying on it.
+- [ ] **Heartbeat ping URLs known:** devops reads the monitor's `AlertServiceUrl` per environment (the host the
+      handed-out ping URLs `{AlertServiceUrl}/{id}` use) and today's os ingress for an `/api/Health` rule, and notes
+      them for 3c. Every ping path form in the 3b table is moved in 3c and back in rollback step 2 whatever the answer;
+      the note says which ones carry traffic.
 - [ ] Rollback steps below read by the people on call.
 
 ## Switch-over
@@ -132,7 +136,20 @@ on the command line: that puts the credentials in the shell history and in the p
      (Host header kept, WebSocket allowed). A per-host table wins over any "forward `/api/*` unchanged" rule for that
      host. Alias ingresses keep at least the old host's annotations (body size, timeouts, buffering). **Leave monitor
      out**: `monitor/v4/*` and the monitor host keep pointing at the old monitor until 3c, because the heartbeat pings
-     arrive there.
+     arrive there. **Hold every other heartbeat ping path on the old side too:** the gateway retarget of `os/v4/*`,
+     `data/v4/*`, `logic/v4/*` and `localization/v4/*` gets the exception `<area>/v4/Health/Ping*` (still to the old
+     host, as today), and the alias tables' `step: 3c` rules (`/api/Health/Ping` on the data, logic and localization
+     hosts) are added pointing at the host's old backend. Otherwise the Api's gateway fallback would already send those
+     pings to monitor's heartbeat store, where no checker runs yet. All ping path forms and when each moves:
+
+     | Ping path form | Where it goes until 3c | 3c.1 (forward) | Rollback 2.3 |
+     |---|---|---|---|
+     | gateway `monitor/v4/Health/Ping*` | old monitor host (as today) | os host `/api/monitor/Health/Ping*` | old monitor host |
+     | gateway `os/v4/`, `data/v4/`, `logic/v4/`, `localization/v4/Health/Ping*` | **held** on the old host, as today (an exception to 3b's retarget of that prefix) | os host `/api/<area>/Health/Ping*` (the Api's fallback sends it to monitor; logic serves its own copy, which writes to the same heartbeat store) | the old host again |
+     | `/api/Health/Ping*` on the monitor host | old monitor (as today) | monitor host alias table (step `3c`) | old monitor |
+     | `/api/Health/Ping*` on the data, logic and localization hosts | **held** on the host's old backend: their alias tables list it as a `step: 3c` rule, added in 3b pointing at the old backend (it is longer than `/api`, so the blanket rule cannot take it) | the rule's target from the table | the old backend again |
+     | `/api/Health/Ping*` on the os host (the monitor hands out `{AlertServiceUrl}/{id}`, which may be the os host, `docs/in-cluster-callers.md`) | whatever the os ingress does today (3a adds only `/api/<area>/` prefixes) | a rule `/api/Health/Ping` on the os host to `blocks-os-net-react-api`, same path (the legacy rewrite sends it to monitor) | that rule removed |
+
    - **3c. Monitor in one step: pings and checker move together. (devops)** The heartbeat checker must always run on the
      side that receives the pings, and only there. Today the old monitor **Api** runs a heartbeat checker, and the old
      monitor **worker** (`blocks-monitor-worker`) runs the outbound monitor scheduler (`MonitorSchedulerBackgroundWorker`,
@@ -154,9 +171,11 @@ on the command line: that puts the credentials in the shell history and in the p
      Grace has no lower bound, and a gateway change plus `kubectl scale` takes minutes. Choose the order by G:
 
      **Route first (no ping is lost), only when 3c.1 to 3c.2 surely takes less than G:**
-     1. retarget the gateway for monitor (`monitor/v4/*` to the os host's `/api/monitor/*`), add the monitor host's alias
-        table (with the permanent `/api/Health/Ping` and `/ping` rules), and redirect the monitor console host to the new
-        console: pings now land in the new Api (Redis), and the old checkers still run;
+     1. move **every** ping path of the table in 3b to the new Api at once: retarget the gateway for monitor
+        (`monitor/v4/*` to the os host's `/api/monitor/*`) and drop the `<area>/v4/Health/Ping*` exceptions (to
+        `/api/<area>/Health/Ping*` on the os host), apply the monitor host's alias table and point the other hosts'
+        `step: 3c` rules at their targets, add the os host's `/api/Health/Ping` rule, and redirect the monitor console
+        host to the new console: pings now land in the new Api (Redis), and the old checkers still run;
      2. scale the **old monitor Api to 0** and the **old monitor worker to 0** (both), and check that neither has a pod
         (`kubectl -n <ns> get pods -l app=<old-monitor-api>` and `-l app=<old-monitor-worker>` print nothing);
      3. **start the new Monitor.Worker** (the first new worker; the others wait for step 4). It reads the pings that
@@ -220,8 +239,10 @@ no path is ever left without an owner. Do these in order.
    1. stop the new Monitor.Worker and check it has no pod (no checker runs now; pings still land in the new Api);
    2. scale the old monitor Api and the old monitor worker back up (both were stopped in 3c) and check them by their own
       pod or service address (`/ping`, `GET /api/Health/Ping/<any id>`); they load the monitors and start their checkers;
-   3. **(devops)** switch `monitor/v4/*` back to the old monitor, remove the monitor host's alias table and the monitor
-      console redirect: pings land in the old monitor again.
+   3. **(devops)** move **every** ping path back (the table in 3b, last column): `monitor/v4/*` back to the old monitor,
+      the `<area>/v4/Health/Ping*` exceptions back to the old hosts, the monitor host's alias table removed, the other
+      hosts' `step: 3c` rules pointed at their old backends again, the os host's `/api/Health/Ping` rule removed, and
+      the monitor console redirect removed: pings land in the old monitor again.
 
    The bound is the shortest grace G again (read it as in 3c): the old checkers start at 2.2 and count from then, but
    pings reach them only after 2.3 (the next one at most an interval later), so 2.2 to 2.3 must take less than G. If it

@@ -62,7 +62,11 @@ and writes nothing. Targets:
 
 ## Output
 
-- `<host>.alias-table.yaml` per old host: `rules` of `pathPrefix`, `target`, `webSocket`, `permanent`.
+- `<host>.alias-table.yaml` per old host: `rules` of `pathPrefix`, `target`, `webSocket`, `permanent`, `step`.
+  `step` is the rollout step that applies the rule (`docs/rollout.md`): `3c` for every rule of the monitor host and for
+  the heartbeat ping path `/api/Health/Ping` on the other hosts (the tool adds it under a blanket `/api` rule), so the
+  pings move together with the heartbeat checker; `3b` for the rest. In 3b a `3c` rule is added pointing at the host's
+  old backend (it is longer than `/api`, so the blanket rule cannot take it) and switched to its target in 3c.
 - each alias file also holds that host's own `ingressSettings` (and `warnings`).
 - `os-host-ingress-settings.yaml`: the largest body size and timeouts of all the old ingresses, with the floor the
   merged Api needs on the os host (data upload 105,906,176 bytes, read and send timeouts of at least 3600 s, response and

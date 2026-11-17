@@ -529,10 +529,14 @@ and the old os service has no `/api/<area>/` routes, so:
    `/api/monitor/` pointing at `blocks-os-net-react-api` (everything else on the os host stays on the old os service).
    Call one route per area on the os host and confirm each is answered by the new Api.
 2. **Only then** retarget the gateway: `api.domain.com/<area>/v4/*` to the os host's `/api/<area>/*`, for `<area>` in
-   `os`, `data`, `logic`, `localization`; add the old data, logic and localization hosts' alias tables.
-3. **Monitor in its own step** (`docs/rollout.md` 3c): retarget `monitor/v4/*`, add the monitor host's alias table and
-   redirect the monitor console host, then at once scale the old monitor Api **and** worker to 0 and start the new
-   Monitor.Worker, so the heartbeat checker always runs where the pings land.
+   `os`, `data`, `logic`, `localization`, **except** `<area>/v4/Health/Ping*`, which keeps going to the old host until
+   step 3; add the old data, logic and localization hosts' alias tables, with their `step: 3c` rules (`/api/Health/Ping`)
+   pointing at the host's old backend for now.
+3. **Monitor and every heartbeat ping path in one step** (`docs/rollout.md` 3c, with its table of ping path forms):
+   retarget `monitor/v4/*` and the four `<area>/v4/Health/Ping*` exceptions, apply the monitor host's alias table and
+   the other hosts' `step: 3c` rules, add `/api/Health/Ping` on the os host to the Api, redirect the monitor console
+   host; then the old monitor Api **and** worker to 0 and the new Monitor.Worker started (or the checkers-first order),
+   so the heartbeat checker always runs where the pings land. Rollback step 2 moves all of them back.
 
 **Does the gateway reach each old service through its host's ingress, or its k8s service directly? Either works.**
 Devops, please still record which one it is, per environment. When the gateway goes through the old host's ingress,
@@ -578,7 +582,10 @@ Switch-over waits for `preflight clean`, run again just before the gateway step.
 ### Reference tables (generated from `tools/alias-table/examples/`, not from real ingress files)
 
 These show the shape and the rules at work. Real tables come from today's ingress files, per environment. `ws` = WebSocket
-upgrade, `perm` = permanent.
+upgrade, `perm` = permanent. Each generated rule also has a `step`: every monitor row and every `/api/Health/Ping` row is
+`3c` (they move with the heartbeat checker, `docs/rollout.md` 3c), the rest `3b`. Under a blanket `/api` rule the tool
+adds `/api/Health/Ping` as its own `3c` rule: on the data host to `/api/data/Health/Ping`, on the localization host to
+`/api/localization/Health/Ping`, on the logic host to `/api/logic/Health/Ping` (not listed below).
 
 | Old host | Path prefix | Target | ws | perm |
 |---|---|---|---|---|
