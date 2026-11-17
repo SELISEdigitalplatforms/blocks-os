@@ -119,4 +119,38 @@ public class HostAccessCookieBearerMiddlewareTests
         context.Request.Headers.Authorization.ToString()
             .Should().Be("Bearer caller-token");
     }
+
+    [Theory]
+    [InlineData("cross-site")]
+    [InlineData("same-site")]
+    [InlineData("CROSS-SITE")]
+    public void PromoteSkipsARequestTheBrowserMarksAsFromAnotherSite(string secFetchSite)
+    {
+        // A no-cors GET (an <img> or a link from another site) carries no Origin; Sec-Fetch-Site still tells.
+        // same-site is another origin too (a sibling subdomain such as dev-studio.blocksdevelopers.com).
+        var context = new DefaultHttpContext();
+        context.Request.Host = new HostString("dev-os.blocksdevelopers.com");
+        context.Request.Headers["Sec-Fetch-Site"] = secFetchSite;
+        context.Request.Headers.Cookie = "dev-os.blocksdevelopers.com=os-token";
+
+        HostAccessCookieBearerMiddleware.PromoteHostAccessCookie(context);
+
+        context.Request.Headers.ContainsKey("Authorization").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("same-origin")]
+    [InlineData("none")]
+    [InlineData(null)]
+    public void PromoteKeepsPromotingSameOriginAndUserInitiatedRequests(string? secFetchSite)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Host = new HostString("dev-os.blocksdevelopers.com");
+        if (secFetchSite is not null) context.Request.Headers["Sec-Fetch-Site"] = secFetchSite;
+        context.Request.Headers.Cookie = "dev-os.blocksdevelopers.com=os-token";
+
+        HostAccessCookieBearerMiddleware.PromoteHostAccessCookie(context);
+
+        context.Request.Headers.Authorization.ToString().Should().Be("Bearer os-token");
+    }
 }

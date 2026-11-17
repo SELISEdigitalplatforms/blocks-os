@@ -55,9 +55,22 @@ public sealed class PipelineParityTests(ApiFactory api)
 
         // Error body.
         var error = root.GetProperty("errorBody");
-        using (var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(error.GetProperty("method").GetString()!), error.GetProperty("path").GetString())))
+        using (var request = new HttpRequestMessage(new HttpMethod(error.GetProperty("method").GetString()!), error.GetProperty("path").GetString()))
+        using (var response = await client.SendAsync(request))
         {
             ((int)response.StatusCode).Should().Be(error.GetProperty("status").GetInt32());
+            (await response.Content.ReadAsStringAsync()).Should().Be(error.GetProperty("body").GetString());
+            response.Headers.NonValidated.TryGetValues("WWW-Authenticate", out var challenge).Should().BeTrue();
+            challenge.ToString().Should().Be(error.GetProperty("wwwAuthenticate").GetString());
+        }
+
+        // Wrong verb on a real route.
+        var wrongVerb = root.GetProperty("wrongVerb");
+        using (var request = new HttpRequestMessage(new HttpMethod(wrongVerb.GetProperty("method").GetString()!), wrongVerb.GetProperty("path").GetString()))
+        using (var response = await client.SendAsync(request))
+        {
+            ((int)response.StatusCode).Should().Be(wrongVerb.GetProperty("status").GetInt32());
+            response.Content.Headers.ContentType?.MediaType.Should().NotBe("text/html", "a wrong verb on /api never gets the console");
         }
 
         // Form limit: one byte over is refused before the action runs; at the limit minus the envelope it binds.

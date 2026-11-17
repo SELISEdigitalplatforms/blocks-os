@@ -45,4 +45,24 @@ public sealed class ServiceProviderTests(ApiFactory api)
     {
         ((FakeReleaseDriverRegistration)Api.Composition.SharedRegistrations.ReleaseDriver).Calls.Should().Be(1);
     }
+
+    [Fact]
+    public void Data_access_is_registered_once()
+    {
+        api.ServiceDescriptors.Count(d => d.ServiceType == typeof(IBlocksDataAccess)).Should().Be(1);
+    }
+
+    [Fact]
+    public void The_Api_binds_no_message_consumer()
+    {
+        // Genesis's ConfigureWorker adds these; the Api calls ConfigureServices only (design §7.3).
+        string[] workers = ["RabbitMessageWorker", "AzureMessageWorker"];
+        api.ServiceDescriptors
+            .Where(d => d.ServiceType == typeof(IHostedService))
+            .Select(d => d.ImplementationType?.Name ?? d.ImplementationInstance?.GetType().Name ?? string.Empty)
+            .Should().NotContain(workers);
+
+        string[] consumerTypes = ["Blocks.Genesis.Consumer", "Blocks.Genesis.RoutingTable"];
+        api.ServiceDescriptors.Select(d => d.ServiceType.FullName).Should().NotContain(consumerTypes);
+    }
 }

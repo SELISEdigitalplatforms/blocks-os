@@ -1,4 +1,8 @@
+using System.Collections.Concurrent;
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Encodings.Web;
 using Api.Composition;
 using Blocks.Genesis;
@@ -13,10 +17,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
 using ReleaseDriver;
+using StackExchange.Redis;
 using Testcontainers.RabbitMq;
 using Testcontainers.Redis;
 
@@ -26,15 +32,20 @@ namespace Api.Tests;
 /// The real Api (<c>Program.cs</c>) for tests: <c>BLOCKS_VAULT_TYPE=OnPrem</c> with the <c>BlocksSecret</c> values
 /// (Genesis's OnPrem vault, also read by <c>CloudBuildSecret</c>) from environment variables, EphemeralMongo with a
 /// seeded <c>blocks-secret-os-net-react</c> document and one tenant, Testcontainers Redis and RabbitMQ (<c>amqp</c>),
-/// and a fake release driver (<see cref="SharedRegistrations.ReleaseDriver"/>).
+/// a fake release driver (<c>SharedRegistrations.ReleaseDriver</c>) and a web root in a temp folder holding a stub
+/// console shell (<see cref="WebRoot"/>), so no test writes into the source tree.
 /// <para>
 /// One instance per test run (<see cref="ApiCollection"/>): Genesis keeps its secret and service name in statics, so
-/// the host is built once. Environment variables are process-wide.
+/// the host is built once. Environment variables are process-wide; the previous values (and the release driver seam)
+/// are put back in <see cref="DisposeAsync"/>.
 /// </para>
 /// <para>
-/// Authentication: Genesis's JWT bearer stays the default. A bearer token starting with <see cref="TestTokenPrefix"/>
-/// is authenticated by <see cref="TestAuthHandler"/> instead (and passes <c>[ProtectedEndPoint]</c>), so tests can
-/// reach protected endpoints without minting tenant-signed JWTs; any other token goes to Genesis unchanged.
+/// Authentication: Genesis's JWT bearer stays the default. The tenant has a self-signed signing certificate (cached
+/// in Redis where Genesis looks first, <c>tetocertpublic::&lt;tenant&gt;</c>), and <see cref="IssueJwt"/> mints RS256
+/// tokens Genesis accepts. A bearer token starting with <see cref="TestTokenPrefix"/> is authenticated by
+/// <see cref="TestAuthHandler"/> instead (and passes <c>[ProtectedEndPoint]</c>), so tests can reach protected
+/// endpoints without stored grants. Every request records which scheme authenticated it
+/// (<see cref="AuthenticatedBy"/>, keyed by the <see cref="ProbeHeader"/> header).
 /// </para>
 /// </summary>
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
@@ -48,11 +59,26 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public const string TestTokenPrefix = "test.";
     public const string TestScheme = "Test";
 
+    /// <summary>A request header whose value keys <see cref="AuthenticatedBy"/>.</summary>
+    public const string ProbeHeader = "X-Test-Probe";
+
+    public const string JwtIssuer = "https://iam.test";
+    public const string JwtAudience = "https://os.test";
+    private const string CertificatePassword = "api-tests";
+
     public const string RedisImage = "redis:7.4-alpine";
     public const string RabbitImage = "rabbitmq:3.13-alpine";
 
+    /// <summary>The stub console shell: the runtime placeholders the Api rewrites, and the style nonce placeholder.</summary>
+    public const string StubIndexHtml =
+        "<!doctype html><html><head><meta name=\"csp-nonce\" content=\"__CSP_STYLE_NONCE__\"></head>"
+        + "<body data-client=\"__BLOCKS_OS_CLIENT_ID__\" data-api=\"__BLOCKS_API_BASE_URL__\"></body></html>";
+
     private readonly RedisContainer _redis = new RedisBuilder(RedisImage).Build();
     private readonly RabbitMqContainer _rabbit = new RabbitMqBuilder(RabbitImage).Build();
+    private readonly Dictionary<string, string?> _previousEnvironment = new(StringComparer.Ordinal);
+    private IReleaseDriverRegistration? _previousReleaseDriver;
+    private X509Certificate2? _signingCertificate;
 
     public string RootDatabaseName { get; } = "api_it_" + Guid.NewGuid().ToString("N")[..12];
 
@@ -61,6 +87,15 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public IMongoClient Mongo { get; } = new MongoClient(MongoIntegrationFixture.ConnectionString);
 
     public IMongoDatabase RootDatabase => Mongo.GetDatabase(RootDatabaseName);
+
+    /// <summary>The Api's web root: a temp folder with <see cref="StubIndexHtml"/> as <c>index.html</c>.</summary>
+    public string WebRoot { get; } = Path.Combine(Path.GetTempPath(), "api-tests-wwwroot-" + Guid.NewGuid().ToString("N")[..12]);
+
+    /// <summary>The service registrations as Program left them (before the test overrides).</summary>
+    public IReadOnlyList<ServiceDescriptor> ServiceDescriptors { get; private set; } = [];
+
+    /// <summary>Probe value → the scheme that authenticated that request (<c>Bearer</c> or <see cref="TestScheme"/>).</summary>
+    public static ConcurrentDictionary<string, string> AuthenticatedBy { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The seeded <c>blocks-secret-os-net-react</c> document's <c>Value</c>. The same values back the old os
@@ -84,6 +119,11 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await Task.WhenAll(_redis.StartAsync(), _rabbit.StartAsync());
 
+        Directory.CreateDirectory(WebRoot);
+        await File.WriteAllTextAsync(Path.Combine(WebRoot, "index.html"), StubIndexHtml);
+
+        _signingCertificate = CreateSigningCertificate();
+
         await RootDatabase.GetCollection<BsonDocument>("KeyValueStores").InsertOneAsync(
             new BsonDocument { { "Key", ServiceSecretDocument.Key }, { "Value", SecretDocumentValue } });
 
@@ -104,14 +144,35 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                     new BsonDocument { { "Domain", OtherOrigin }, { "IsDomainVerified", true } },
                 }
             },
-            { "JwtTokenParameters", new BsonDocument { { "Issuer", "https://iam.test" } } },
+            {
+                "JwtTokenParameters", new BsonDocument
+                {
+                    { "Issuer", JwtIssuer },
+                    { "Audiences", new BsonArray { JwtAudience } },
+                    // Never fetched: Genesis reads the certificate from Redis first (seeded below).
+                    { "PublicCertificatePath", "https://iam.test/certificates/api-tests.pfx" },
+                    { "PublicCertificatePassword", CertificatePassword },
+                    { "PrivateCertificatePassword", CertificatePassword },
+                    { "IssueDate", DateTime.UtcNow.AddDays(-1) },
+                }
+            },
         });
+
+        // Where Genesis looks first for the tenant's token-signing certificate (BlocksConstants, internal).
+        await using (var redis = await ConnectionMultiplexer.ConnectAsync(_redis.GetConnectionString()))
+        {
+            await redis.GetDatabase().StringSetAsync(
+                "tetocertpublic::" + TenantId,
+                _signingCertificate.Export(X509ContentType.Pkcs12, CertificatePassword));
+        }
 
         foreach (var (key, value) in EnvironmentValues())
         {
+            _previousEnvironment[key] = Environment.GetEnvironmentVariable(key);
             Environment.SetEnvironmentVariable(key, value);
         }
 
+        _previousReleaseDriver = SharedRegistrations.ReleaseDriver;
         SharedRegistrations.ReleaseDriver = new FakeReleaseDriverRegistration();
 
         // Builds and starts the host.
@@ -143,6 +204,27 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         };
     }
 
+    /// <summary>An RS256 token signed with the tenant's certificate, as IAM would issue it.</summary>
+    public string IssueJwt(string userId = "jwt-user-1")
+    {
+        var credentials = new X509SigningCredentials(_signingCertificate!, SecurityAlgorithms.RsaSha256);
+        var descriptor = new SecurityTokenDescriptor
+        {
+            Issuer = JwtIssuer,
+            Audience = JwtAudience,
+            Expires = DateTime.UtcNow.AddMinutes(10),
+            SigningCredentials = credentials,
+            Subject = new ClaimsIdentity(
+            [
+                new Claim(BlocksContext.SUBJECT_CLAIM, userId),
+                new Claim(BlocksContext.USER_ID_CLAIM, userId),
+                new Claim(BlocksContext.TENANT_ID_CLAIM, TenantId),
+            ]),
+        };
+
+        return new JwtSecurityTokenHandler().CreateEncodedJwt(descriptor);
+    }
+
     public new async Task DisposeAsync()
     {
         await base.DisposeAsync();
@@ -156,11 +238,32 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         }
 
         await Task.WhenAll(_redis.DisposeAsync().AsTask(), _rabbit.DisposeAsync().AsTask());
+
+        foreach (var (key, value) in _previousEnvironment)
+        {
+            Environment.SetEnvironmentVariable(key, value);
+        }
+
+        if (_previousReleaseDriver is not null)
+        {
+            SharedRegistrations.ReleaseDriver = _previousReleaseDriver;
+        }
+
+        _signingCertificate?.Dispose();
+        try
+        {
+            Directory.Delete(WebRoot, recursive: true);
+        }
+        catch (IOException)
+        {
+            // best effort
+        }
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Production");
+        builder.UseWebRoot(WebRoot);
         builder.UseDefaultServiceProvider(options =>
         {
             options.ValidateOnBuild = true;
@@ -169,6 +272,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         builder.ConfigureTestServices(services =>
         {
+            ServiceDescriptors = services.ToList();
+
             services.AddAuthentication()
                 .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestScheme, _ => { });
 
@@ -205,6 +310,14 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>A token <see cref="TestAuthHandler"/> accepts.</summary>
     public static string TestToken(string userId = "user-1") => TestTokenPrefix + userId;
+
+    private static X509Certificate2 CreateSigningCertificate()
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest("CN=api-tests-token-signing", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+        return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pkcs12, CertificatePassword), CertificatePassword);
+    }
 }
 
 [CollectionDefinition(Name)]
@@ -246,7 +359,17 @@ internal sealed class SelectingHandler : IAuthenticationHandler
         return Task.CompletedTask;
     }
 
-    public Task<AuthenticateResult> AuthenticateAsync() => Auth.AuthenticateAsync(_context, Target);
+    public async Task<AuthenticateResult> AuthenticateAsync()
+    {
+        var target = Target;
+        var result = await Auth.AuthenticateAsync(_context, target);
+        if (result.Succeeded && _context.Request.Headers[ApiFactory.ProbeHeader].ToString() is { Length: > 0 } probe)
+        {
+            ApiFactory.AuthenticatedBy[probe] = target;
+        }
+
+        return result;
+    }
 
     public Task ChallengeAsync(AuthenticationProperties? properties) => Auth.ChallengeAsync(_context, Target, properties);
 

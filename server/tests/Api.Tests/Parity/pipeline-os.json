@@ -1,6 +1,6 @@
 {
   "area": "os",
-  "recordedFrom": "blocks-os 2405f4c1 (cut-off 2026-11-16): server/Api/Program.cs and ProgramStartup.ApplySecurityHeaders; Genesis 4.6.4 pipeline",
+  "recordedFrom": "Derived from the old code (not captured from a running host): blocks-os 2405f4c1 (cut-off 2026-11-16) server/Api/Program.cs and ProgramStartup.ApplySecurityHeaders, Genesis 4.6.4 pipeline.",
   "endpoint": {
     "method": "GET",
     "path": "/api/os/Version",
@@ -29,7 +29,16 @@
     "method": "GET",
     "path": "/api/os/Project/Gets",
     "status": 401,
+    "body": "",
+    "wwwAuthenticate": "Bearer",
     "note": "A protected endpoint without a token: Genesis JwtBearer challenge, empty body."
+  },
+  "wrongVerb": {
+    "method": "POST",
+    "path": "/api/os/Version",
+    "oldStatus": 200,
+    "status": 405,
+    "note": "Old os answered a wrong verb on an API route with the console HTML (MapFallback endpoint, any method). Accepted difference (design §7.4, Blocks.Hosting SpaShell): 405."
   },
   "formLimit": {
     "path": "/api/os/Certificate/UploadCertificate?isThirdParty=false",
