@@ -53,6 +53,7 @@ Seeded in `tools/CompatReplay/accepted-differences.json`; the report lists each 
 | `merged-console-csp` | One console CSP: monitor's sources added, `object-src 'none'` |
 | `graph-log-request-line` | Graph Log history text shows `/api/data/gateway` |
 | `log-categories` | Log and metric collections and service names under `blocks-os-net-react` |
+| `people-search-regex-escape` | Logic's `People/Gets` escapes the search term (`Regex.Escape`): a term with regex metacharacters is matched as text (`.*` no longer matches everyone, `(a+)+$` no longer reaches the database). Normal terms answer the same. Rows tagged `regex-metachar-search` only (add such a row by hand); `docs/decisions-phase5-b1.md` |
 
 Also accepted by design 11.1 but not seeded because the replay cannot see them: one shared rate-limit budget.
 
