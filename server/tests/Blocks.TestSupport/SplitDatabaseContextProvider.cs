@@ -36,7 +36,7 @@ namespace Blocks.TestSupport
         public IMongoDatabase GetDatabase() => _tenantDatabase;
 
         public IMongoDatabase GetDatabase(string connectionString, string databaseName, bool isCacheRefreshed = false) =>
-            databaseName == "BlocksRootDb" ? _rootDatabase : _tenantDatabase;
+            databaseName == "BlocksRootDb" ? _rootDatabase : _tenantDatabase;  // must equal IdentifierConstants.RootDatabaseName
 
         public IMongoCollection<T> GetCollection<T>(string collectionName) =>
             _tenantDatabase.GetCollection<T>(collectionName);

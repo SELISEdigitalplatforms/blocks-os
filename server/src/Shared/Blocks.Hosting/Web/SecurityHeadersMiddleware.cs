@@ -123,6 +123,20 @@ public static class SecurityHeadersMiddleware
             branch => branch.Use(next => context => OsOverwriteAsync(context, next, security)));
     }
 
+    /// <summary>
+    /// os's headers (<see cref="AreaHeaderPolicy.OsOverwrite"/>) on exactly <c>/api</c> and <c>/api/</c>, which belong
+    /// to no area (the legacy os rewrite leaves them alone) but got os's headers on the old os host.
+    /// </summary>
+    public static IApplicationBuilder UseApiRootSecurityHeaders(this IApplicationBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var security = ConsoleSecurity.From(app);
+        return app.UseWhen(
+            context => context.Request.Path.Value is { } path
+                && (path.Equals("/api", StringComparison.OrdinalIgnoreCase) || path.Equals("/api/", StringComparison.OrdinalIgnoreCase)),
+            branch => branch.Use(next => context => OsOverwriteAsync(context, next, security)));
+    }
+
     // ---- os: import/blocks-os/server/Api/ProgramStartup.cs (UseSecurityHeaders / ApplySecurityHeaders) ----
 
     private static Task OsOverwriteAsync(HttpContext context, RequestDelegate next, ConsoleSecurity security)
