@@ -38,6 +38,9 @@ public static class MonitorArea
         // Before AddMonitorServices, whose in-memory default is only a fallback.
         services.TryAddSingleton<IHeartbeatStore, RedisHeartbeatStore>();
         services.AddMonitorServices();
+        // The checker runs in Monitor.Worker: a heartbeat config change made here signals its leader instead of
+        // reloading a checker that does not run in the Api.
+        services.Replace(ServiceDescriptor.Singleton<HealthCheckService, SignallingHealthCheckService>());
 
         services.Configure<MvcOptions>(options => options.Conventions.Add(new MonitorFiltersConvention()));
         return services;

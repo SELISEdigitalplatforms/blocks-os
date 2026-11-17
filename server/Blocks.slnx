@@ -13,6 +13,7 @@
   <Folder Name="/src/Hosts/Workers/">
     <Project Path="src/Hosts/Workers/Lmt.ArchiveRestore.Worker/Lmt.ArchiveRestore.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Lmt.ManagedService.Worker/Lmt.ManagedService.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Monitor.Worker/Monitor.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Os.Worker/Os.Worker.csproj" />
   </Folder>
   <Folder Name="/src/Shared/">
