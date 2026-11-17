@@ -504,6 +504,27 @@ and the old os service has no `/api/<area>/` routes, so:
    scale the old monitor Api **and** the old monitor worker to 0, and start the new Monitor.Worker (monitor checks on one
    side only, `docs/rollout.md` step 3c).
 
+**Does the gateway reach each old service through its host's ingress, or its k8s service directly? Either works.**
+Devops, please still record which one it is, per environment. When the gateway goes through the old host's ingress,
+that ingress sent some `/api/<x>` paths to another service (os host `/api/Key/*` to localization, data host `/api/Log/*`
+and `/api/Notification/Save` to os). After the retarget these become `/api/<area>/<x>` (`/api/os/Key/Gets`,
+`/api/data/Log/GetLogs`), and the Api routes them as that ingress did (`LegacyOsRouteResolver`, gateway paths):
+
+- only a path the area itself does not serve, for any method, is moved. Area routes always win;
+- os host: the legacy os-host rule above (the path goes to the one area that serves `/api/<x>`);
+- data, logic, localization, monitor hosts: only a path under one of that host's old ingress path rules, from the same
+  old-ingress reference table the alias tool reads (`tools/alias-table/examples/<area>.yaml`, embedded in the Api).
+  The path goes to os when os serves it, else to the one other area that does. Prefixes match whole segments and are
+  case-sensitive, as nginx's were;
+- nothing changes when no area serves it (404 as before).
+
+When the gateway reached the k8s service directly, these paths answered 404 before and now answer from their area. If
+today's ingress files show another `/api/<x>` rule on an old data, logic, localization or monitor host that points at
+another service (the generated alias table has a rule whose target area is not the host's), add that path to the
+host's file in `tools/alias-table/examples/` and redeploy the Api. `server/tests/Api.Tests/Routing/GatewayCrossServiceCoverageTests`
+checks every such route of the snapshots, and that no route an area serves is changed. The compatibility corpus has an
+`entry:gateway` row, tagged `gateway-via:<host>`, for each.
+
 Public URLs and request and response bodies are unchanged for clients. Prod: only after the compatibility gate of design
 §11.1 passed in stg. The os host per environment: dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`,
 prod `os.seliseblocks.com` (confirm with the ingress files).

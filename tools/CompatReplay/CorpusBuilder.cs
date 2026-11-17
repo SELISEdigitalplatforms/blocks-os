@@ -17,7 +17,10 @@ public static class CorpusBuilder
             .SelectMany(f => JsonSerializer.Deserialize<List<SnapshotEntry>>(File.ReadAllText(f), Corpus.Options) ?? [])
             .ToList();
 
-    public static BuildResult Build(IReadOnlyList<SnapshotEntry> snapshot, CorpusFixtures? fixtures, IReadOnlyList<UsageEntry>? usage, ReadAllowlist? readAllowlist = null, IReadOnlySet<string>? unresolvedGets = null, bool denyUnreviewedGets = false)
+    /// <param name="oldHostRules">The old hosts' ingress rules (<see cref="OldHostRules"/>). When given, every route an old
+    /// host's ingress sent to another service also gets an <c>entry:gateway</c> row through that host's gateway prefix,
+    /// tagged <c>gateway-via:&lt;host&gt;</c> (see <see cref="CrossServiceHosts"/>).</param>
+    public static BuildResult Build(IReadOnlyList<SnapshotEntry> snapshot, CorpusFixtures? fixtures, IReadOnlyList<UsageEntry>? usage, ReadAllowlist? readAllowlist = null, IReadOnlySet<string>? unresolvedGets = null, bool denyUnreviewedGets = false, IReadOnlyList<OldHostRule>? oldHostRules = null)
     {
         fixtures ??= CorpusFixtures.None;
         readAllowlist ??= ReadAllowlist.Default;
@@ -85,6 +88,13 @@ public static class CorpusBuilder
                 var gatewayUrl = $"/{entry.Area}/v4/{filled}";
                 requests.Add(new ReplayRequest(entry.Area, entry.Method, gatewayUrl, gatewayUrl, headers, body, mutates, entryTags));
 
+                foreach (var host in oldHostRules is null ? [] : CrossServiceHosts(snapshot, entry, "api/" + filled, oldHostRules))
+                {
+                    var viaUrl = $"/{host}/v4/{filled}";
+                    requests.Add(new ReplayRequest(entry.Area, entry.Method, viaUrl, viaUrl, headers, body, mutates,
+                        [.. entryTags, "gateway-via:" + host]));
+                }
+
                 if (entry.Area != "os" && ServedByLegacyOsPath(snapshot, entry, "api/" + filled))
                 {
                     var legacyUrl = "/api/" + filled;
@@ -130,6 +140,52 @@ public static class CorpusBuilder
         var matching = snapshot.Where(e => e.Method == entry.Method && e.Template.StartsWith("api/", StringComparison.OrdinalIgnoreCase)
             && RouteTemplates.Match(e.Template, route) is not null).ToList();
         return !matching.Any(e => e.Area == "os") && matching.Select(e => e.Area).Distinct().Count() == 1;
+    }
+
+    /// <summary>
+    /// The old hosts whose ingress sent this entry's <paramref name="route"/> to the entry's area: the gateway retarget
+    /// sends <c>&lt;host&gt;/v4/&lt;route&gt;</c> to <c>/api/&lt;host&gt;/&lt;route&gt;</c>, and the Api routes it on as that
+    /// ingress did (<c>LegacyOsRouteResolver</c>). A host that serves the route itself (any method) keeps it. The os
+    /// host: every route the legacy os-host rule sends to this area. Another host: a route under one of its old ingress
+    /// rules whose owner is this area (os when os serves it, else the one other area).
+    /// </summary>
+    private static IEnumerable<string> CrossServiceHosts(IReadOnlyList<SnapshotEntry> snapshot, SnapshotEntry entry, string route, IReadOnlyList<OldHostRule> rules)
+    {
+        var first = route.Split('/', StringSplitOptions.RemoveEmptyEntries).Skip(1).FirstOrDefault();
+        if (first is null || RouteTemplates.Areas.Contains(first, StringComparer.OrdinalIgnoreCase))
+        {
+            yield break;
+        }
+
+        var matching = snapshot.Where(e => e.Template.StartsWith("api/", StringComparison.OrdinalIgnoreCase)
+            && RouteTemplates.Match(e.Template, route) is not null).ToList();
+        foreach (var host in RouteTemplates.Areas.Where(a => a != entry.Area))
+        {
+            if (matching.Any(e => e.Area == host))
+            {
+                continue; // area routes win
+            }
+
+            if (host == "os")
+            {
+                if (ServedByLegacyOsPath(snapshot, entry, route))
+                {
+                    yield return host;
+                }
+
+                continue;
+            }
+
+            var forMethod = matching.Where(e => e.Method == entry.Method && e.Area != host).Select(e => e.Area).Distinct().ToList();
+            var owner = forMethod.Contains("os") ? "os"
+                : forMethod.Count == 1 ? forMethod[0]
+                : forMethod.Count == 2 && forMethod.Contains("logic") ? forMethod.Single(a => a != "logic")
+                : null;
+            if (owner == entry.Area && OldHostRules.Covers(rules, host, route))
+            {
+                yield return host;
+            }
+        }
     }
 
     private static bool IsRow(UsageEntry usage, SnapshotEntry entry) =>

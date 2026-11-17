@@ -21,6 +21,17 @@ namespace Blocks.Hosting.Routing;
 /// goes to the one area that serves it; when several do, to the area the path names if it is one of them (logic's own
 /// <c>MonitorController</c> has monitor's eight read routes at the same path), else by <see cref="LogicYields"/>; and it
 /// stays put (404 as before) when none does or the tie stays.
+/// <para>
+/// Gateway paths. The public gateway sends <c>&lt;area&gt;/v4/&lt;rest&gt;</c> to <c>/api/&lt;area&gt;/&lt;rest&gt;</c>.
+/// When it reached the old service through its host's ingress, that ingress sent some <c>/api/&lt;rest&gt;</c> to another
+/// service. So an area path the area does not serve for any method (area routes always win) goes where the old
+/// <c>&lt;area&gt;</c> host's ingress sent it: on the os host every <c>/api/&lt;rest&gt;</c> by the legacy os-host rule
+/// above (it stands for the os ingress's path rules to other services), on the other hosts only a <c>&lt;rest&gt;</c>
+/// under one of that host's old ingress rules (<see cref="OldHostIngressRules"/>), to os when os serves it, else to the
+/// one other area that does (<see cref="LogicYields"/> settles logic and one other). <c>&lt;rest&gt;</c> must not start
+/// with an area name. The path then loses the old host's area segment: <c>/api/data/Log/GetLogs</c> becomes
+/// <c>/api/os/Log/GetLogs</c>. Nothing changes when no area serves it.
+/// </para>
 /// Matching runs against the app's <see cref="EndpointDataSource"/> with routing's own pieces: each
 /// <see cref="RouteEndpoint"/>'s <see cref="RoutePattern"/> through a <see cref="TemplateMatcher"/> (literals
 /// case-insensitive, parameters, optional parameters, defaults, catch-alls), its constraints through
@@ -28,8 +39,11 @@ namespace Blocks.Hosting.Routing;
 /// whose template starts with the literals <c>api/&lt;area&gt;/</c> count. The table is built on first use and rebuilt
 /// after the data source's change token fires (for example when MVC's actions change).
 /// </summary>
-public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, ParameterPolicyFactory policies)
+public sealed class LegacyOsRouteResolver(
+    EndpointDataSource endpoints, ParameterPolicyFactory policies, OldHostIngressRules? oldHostRules = null)
 {
+    private readonly OldHostIngressRules _oldHostRules = oldHostRules ?? OldHostIngressRules.None;
+
     private static readonly PathString _api = new("/api");
     private static readonly string[] _otherAreas = [Areas.Data, Areas.Logic, Areas.Localization, Areas.Monitor];
     private static readonly string[] _allAreas = [Areas.Os, .. _otherAreas];
@@ -37,19 +51,35 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
     private volatile Table? _table;
 
     /// <summary>
-    /// The area a legacy path goes to for <paramref name="method"/>; <c>null</c> when <paramref name="path"/> is not a
-    /// legacy path (outside <c>/api/</c>, or its first segment is already an area). <paramref name="httpContext"/>
-    /// is handed to route constraints.
+    /// The area a legacy path, or a gateway path to another service, goes to for <paramref name="method"/>; <c>null</c>
+    /// when <paramref name="path"/> is neither (outside <c>/api/</c>, or an area path that stays put).
+    /// <paramref name="httpContext"/> is handed to route constraints.
     /// </summary>
-    public string? ResolveArea(string method, PathString path, HttpContext? httpContext = null)
+    public string? ResolveArea(string method, PathString path, HttpContext? httpContext = null) =>
+        ResolveWithTail(method, path, httpContext, out _);
+
+    /// <summary>
+    /// <see cref="ResolveArea"/>, with the path to put after <c>/api/&lt;area&gt;</c>: the path after <c>/api</c> for a
+    /// legacy path, the path after <c>/api/&lt;old host area&gt;</c> for a gateway path.
+    /// </summary>
+    private string? ResolveWithTail(string method, PathString path, HttpContext? httpContext, out PathString tail)
     {
         ArgumentException.ThrowIfNullOrEmpty(method);
         var table = CurrentTable();
         if (!TrySplit(path, out var first, out var rest))
         {
-            return AreaNamedLegacyArea(table, method, path, httpContext);
+            tail = TrySplitAll(path, out _, out var all) ? all : PathString.Empty;
+            return AreaNamedLegacyArea(table, method, path, httpContext)
+                ?? GatewayCrossServiceArea(table, method, path, httpContext, out tail);
         }
 
+        tail = rest;
+        return LegacyArea(table, method, first, rest, httpContext);
+    }
+
+    /// <summary>The area a legacy os-host path <c>/api/&lt;first&gt;...</c> goes to (os when none or several others serve it).</summary>
+    private static string LegacyArea(Table table, string method, string first, PathString rest, HttpContext? httpContext)
+    {
         if (table.Matches(Areas.Os, method, first, rest, httpContext))
         {
             return Areas.Os;
@@ -62,6 +92,54 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
             1 => serving[0],
             _ => LogicYields(serving) ?? Areas.Os, // ambiguous
         };
+    }
+
+    /// <summary>
+    /// For a gateway path <c>/api/&lt;area&gt;/&lt;rest&gt;</c> the area serves for no method: the area the old
+    /// <c>&lt;area&gt;</c> host's ingress sent <c>/api/&lt;rest&gt;</c> to, with <paramref name="tail"/> =
+    /// <c>/&lt;rest&gt;</c>; <c>null</c> when it stays put (see the class remarks).
+    /// </summary>
+    private string? GatewayCrossServiceArea(Table table, string method, PathString path, HttpContext? httpContext, out PathString tail)
+    {
+        tail = PathString.Empty;
+        if (!TrySplitAll(path, out var first, out var rest) || !Areas.All.Contains(first))
+        {
+            return null;
+        }
+
+        var host = Areas.Normalize(first);
+        var hostRest = new PathString(rest.Value![(first.Length + 1)..]);
+        if (!TrySplitAll(_api.Add(hostRest), out var second, out _)
+            || table.MatchesAnyMethod(host, second, hostRest, httpContext)
+            || (host != Areas.Os && !_oldHostRules.Covers(host, hostRest)))
+        {
+            return null;
+        }
+
+        if (Areas.All.Contains(second))
+        {
+            // An old os-host path that names an area (monitor's /api/Monitor/GetMonitorList) resolves as on the os host;
+            // on another host, or when the area serves it (/api/os/data/gateway), it stays put.
+            var named = host == Areas.Os ? AreaNamedLegacyArea(table, method, _api.Add(hostRest), httpContext) : null;
+            tail = named is null || named == host ? PathString.Empty : hostRest;
+            return named == host ? null : named;
+        }
+
+        var target = table.Matches(Areas.Os, method, second, hostRest, httpContext)
+            ? Areas.Os
+            : _otherAreas.Where(area => area != host && table.Matches(area, method, second, hostRest, httpContext)).ToList() switch
+            {
+                [] => null,
+                [var single] => single,
+                var several => LogicYields(several),
+            };
+        if (target is null || target == host)
+        {
+            return null;
+        }
+
+        tail = hostRest;
+        return target;
     }
 
     /// <summary>
@@ -98,6 +176,16 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
         }
 
         return [.. _allAreas.Where(area => table.Matches(area, method, first, rest, httpContext))];
+    }
+
+    /// <summary>
+    /// Whether <paramref name="area"/> has an endpoint at <c>/api/&lt;area&gt;&lt;rest&gt;</c> for
+    /// <paramref name="method"/> (<c>null</c>: any method). For diagnostics and tests.
+    /// </summary>
+    public bool AreaServes(string area, string? method, PathString rest, HttpContext? httpContext = null)
+    {
+        var name = Areas.Normalize(area);
+        return TrySplitAll(_api.Add(rest), out var first, out _) && CurrentTable().Matches(name, method, first, rest, httpContext);
     }
 
     /// <summary>
@@ -168,14 +256,13 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
             method = request.Headers.AccessControlRequestMethod.ToString();
         }
 
-        var area = ResolveArea(method, request.Path, context);
+        var area = ResolveWithTail(method, request.Path, context, out var tail);
         if (area is null)
         {
             return false;
         }
 
-        TrySplitAll(request.Path, out _, out var rest);
-        rewritten = _api.Add("/" + area).Add(rest);
+        rewritten = _api.Add("/" + area).Add(tail);
         return true;
     }
 
@@ -263,7 +350,7 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
             return table;
         }
 
-        public bool Matches(string area, string method, string first, PathString rest, HttpContext? httpContext)
+        public bool Matches(string area, string? method, string first, PathString rest, HttpContext? httpContext)
         {
             List<Candidate>? literal = null;
             var hasLiteral = _byLiteral.TryGetValue(area, out var byLiteral) && byLiteral.TryGetValue(first, out literal);
@@ -277,6 +364,10 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
             return (literal?.Exists(c => c.Matches(method, path, httpContext)) ?? false)
                 || (other?.Exists(c => c.Matches(method, path, httpContext)) ?? false);
         }
+
+        /// <summary><see cref="Matches"/> for any HTTP method: the area has an endpoint at the path.</summary>
+        public bool MatchesAnyMethod(string area, string first, PathString rest, HttpContext? httpContext) =>
+            Matches(area, method: null, first, rest, httpContext);
 
         public bool MatchesLiteral(string area, string method, string first, PathString rest, HttpContext? httpContext)
         {
@@ -342,9 +433,10 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
             return new Candidate(matcher, methods, [.. constraints]);
         }
 
-        public bool Matches(string method, PathString path, HttpContext? httpContext)
+        /// <summary>Whether the endpoint takes <paramref name="path"/> for <paramref name="method"/> (null: any method).</summary>
+        public bool Matches(string? method, PathString path, HttpContext? httpContext)
         {
-            if (_methods is not null && !_methods.Contains(method, StringComparer.OrdinalIgnoreCase))
+            if (method is not null && _methods is not null && !_methods.Contains(method, StringComparer.OrdinalIgnoreCase))
             {
                 return false;
             }
