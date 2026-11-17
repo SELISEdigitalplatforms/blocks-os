@@ -2,7 +2,6 @@ using Blocks.Genesis;
 using DomainService.Notification;
 using DomainService.Shared;
 using DomainService.Configuration.Services;
-using DomainService.Entities;
 using FluentAssertions;
 using FluentValidation;
 using FluentValidation.Results;

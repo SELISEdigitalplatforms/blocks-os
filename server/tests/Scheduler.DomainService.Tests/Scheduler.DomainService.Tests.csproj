@@ -25,8 +25,6 @@
     <ProjectReference Include="..\Blocks.TestSupport\Blocks.TestSupport.csproj" />
     <ProjectReference Include="..\Logic.TestSupport\Logic.TestSupport.csproj" />
     <ProjectReference Include="..\..\src\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />
-    <ProjectReference Include="..\..\src\Shared\Logic.CloudConfiguration\Logic.CloudConfiguration.csproj" />
-    <ProjectReference Include="..\..\src\Shared\Logic.Identifier\Logic.Identifier.csproj" />
     <ProjectReference Include="..\..\src\Shared\Blocks.Notifications\Blocks.Notifications.csproj" />
     <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
     <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />

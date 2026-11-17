@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Security.Claims;
 using Blocks.Genesis;
 using Blocks.Secrets;
-using DomainService.ManagedService.Services;
 using FluentAssertions;
 using Mail.DomainService.Entities;
 using Mail.DomainService.Mails;
@@ -263,7 +262,7 @@ namespace Mail.DomainService.Tests
                     {
                         try
                         {
-                            await new ServiceBusConnectionStringResolver(scopes).ResolveAsync(Tenant, Reference);
+                            await TenantSecretReader.ReadAsync(scopes, Tenant, Reference);
                             return (Exception?)null;
                         }
                         catch (Exception ex)
@@ -387,7 +386,6 @@ namespace Mail.DomainService.Tests
 
         [Theory]
         [InlineData(typeof(MailPasswordResolver))]
-        [InlineData(typeof(ServiceBusConnectionStringResolver))]
         public void Singletons_HoldNoMutableState(Type singleton)
         {
             // C4, C5: no credential (or any other) field a concurrent call could overwrite or keep.

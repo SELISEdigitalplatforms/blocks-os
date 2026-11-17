@@ -3,8 +3,8 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Driver;
 using Moq;
-using CloudRepository = CloudConfiguration.DomainService.Shared.Services.ConfigurationRepository;
-using CloudListRequest = CloudConfiguration.DomainService.Notification.RequestModel.GetNotificationConfigurationsRequest;
+using CloudRepository = Configuration.DomainService.Notification.Services.LogicNotificationReader;
+using CloudListRequest = Configuration.DomainService.Notification.RequestModel.GetNotificationConfigurationsRequest;
 using SendRepository = DomainService.Configuration.Services.ConfigurationRepository;
 using CloudConfig = Blocks.Genesis.Entities.Os.NotificationConfiguration;
 using SendConfig = Blocks.Genesis.Entities.Os.NotificationConfiguration;
@@ -45,7 +45,7 @@ public class NotificationConfigKeyValueTests : IDisposable
         TestBlocksContext.Set("dev");
         await _fixture.Dev.GetCollection<CloudConfig>(Old).InsertOneAsync(CloudCfg("a", "old-one", DateTime.UtcNow));
 
-        var result = await Cloud().GetNotificationConfigurationsAsync(new CloudListRequest { Page = 0, PageSize = 10 });
+        var result = await Cloud().GetsAsync(new CloudListRequest { Page = 0, PageSize = 10 });
 
         result.IsSuccess.Should().BeTrue();
         result.TotalCount.Should().Be(1);
@@ -65,8 +65,8 @@ public class NotificationConfigKeyValueTests : IDisposable
             CloudCfg("2", "middle", now.AddMinutes(-1)),
         });
 
-        var page0 = await Cloud().GetNotificationConfigurationsAsync(new CloudListRequest { Page = 0, PageSize = 2 });
-        var page1 = await Cloud().GetNotificationConfigurationsAsync(new CloudListRequest { Page = 1, PageSize = 2 });
+        var page0 = await Cloud().GetsAsync(new CloudListRequest { Page = 0, PageSize = 2 });
+        var page1 = await Cloud().GetsAsync(new CloudListRequest { Page = 1, PageSize = 2 });
 
         page0.TotalCount.Should().Be(3);
         page0.Configurations.Select(c => c.Name).Should().Equal("newest", "middle");
@@ -82,7 +82,7 @@ public class NotificationConfigKeyValueTests : IDisposable
         _kv.Setup(k => k.GetByPrefixAsync<CloudConfig>(Prefix, false, default))
             .ReturnsAsync(new List<CloudConfig> { CloudCfg("r", "root-cfg", DateTime.UtcNow) });
 
-        var result = await Cloud().GetNotificationConfigurationsAsync(new CloudListRequest { Page = 0, PageSize = 10 });
+        var result = await Cloud().GetsAsync(new CloudListRequest { Page = 0, PageSize = 10 });
 
         result.Configurations.Single().Name.Should().Be("root-cfg");
         _kv.Verify(k => k.GetByPrefixAsync<CloudConfig>(Prefix, false, default), Times.Once);
@@ -96,7 +96,7 @@ public class NotificationConfigKeyValueTests : IDisposable
         _kv.Setup(k => k.GetByPrefixAsync<CloudConfig>(Prefix, false, default))
             .ReturnsAsync(new List<CloudConfig> { CloudCfg("r", "root-cfg", DateTime.UtcNow) });
 
-        var result = await Cloud().GetNotificationConfigurationByIdAsync("r");
+        var result = await Cloud().GetAsync("r");
 
         result.Name.Should().Be("root-cfg");
         _kv.Verify(k => k.GetByPrefixAsync<CloudConfig>(Prefix, true, default), Times.Never);
@@ -112,7 +112,7 @@ public class NotificationConfigKeyValueTests : IDisposable
             CloudCfg("1", "a", now.AddMinutes(-1)), CloudCfg("2", "b", now)
         });
 
-        var result = await Cloud().GetNotificationConfigurationsAsync(new CloudListRequest { Page = 0, PageSize = 0 });
+        var result = await Cloud().GetsAsync(new CloudListRequest { Page = 0, PageSize = 0 });
 
         result.Configurations.Select(c => c.Name).Should().Equal("b", "a");
         result.TotalCount.Should().Be(2);
@@ -126,7 +126,7 @@ public class NotificationConfigKeyValueTests : IDisposable
         TestBlocksContext.Set("dev");
         await _fixture.Dev.GetCollection<CloudConfig>(Old).InsertOneAsync(CloudCfg("a", "old-one", DateTime.UtcNow));
 
-        var found = await Cloud().GetNotificationConfigurationByIdAsync("a");
+        var found = await Cloud().GetAsync("a");
 
         found.Name.Should().Be("old-one");
         _kv.Invocations.Should().BeEmpty();
@@ -141,23 +141,9 @@ public class NotificationConfigKeyValueTests : IDisposable
             CloudCfg("1", "one", DateTime.UtcNow), CloudCfg("2", "two", DateTime.UtcNow)
         });
 
-        (await Cloud().GetNotificationConfigurationByIdAsync("2")).Name.Should().Be("two");
-        (await Cloud().GetNotificationConfigurationByIdAsync("nope")).Should().BeNull();
+        (await Cloud().GetAsync("2")).Name.Should().Be("two");
+        (await Cloud().GetAsync("nope")).Should().BeNull();
         (await CollectionNames(_fixture.Dev)).Should().NotContain(Old);
-    }
-
-    [Fact]
-    public async Task CloudRepository_NeverWritesKv()
-    {
-        TestBlocksContext.Set("dev");
-        var repo = Cloud();
-        await repo.SaveNotificationConfigurationAsync(CloudCfg("w", "written", DateTime.UtcNow));
-        await repo.GetNotificationConfigurationByNameAsync("written");
-        await repo.DeleteNotificationConfigurationAsync(new() { ItemId = "w" });
-
-        _kv.Verify(k => k.SetAsync(It.IsAny<string>(), It.IsAny<CloudConfig>(), It.IsAny<bool>(), default), Times.Never);
-        _kv.Verify(k => k.DeleteAsync(It.IsAny<string>(), It.IsAny<bool>(), default), Times.Never);
-        _kv.Invocations.Should().BeEmpty();
     }
 
     // ---------------- Send-time repo: get by name ----------------

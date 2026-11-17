@@ -105,17 +105,5 @@ namespace Mail.DomainService.Tests
             using var provider = services.BuildServiceProvider();
             provider.GetRequiredService<IMailPasswordResolver>().Should().BeOfType<MailPasswordResolver>();
         }
-
-        [Fact]
-        public void TheServicesHostRegistration_ProvidesTheConnectionStringResolverOnce()
-        {
-            var services = new ServiceCollection();
-            global::DomainService.Shared.ApplicationServiceCollectionExtensions.AddApplicationServices(services);
-            global::DomainService.Shared.ApplicationServiceCollectionExtensions.AddApplicationServices(services);
-
-            services.Where(d => d.ServiceType == typeof(global::DomainService.ManagedService.Services.IServiceBusConnectionStringResolver))
-                .Should().ContainSingle()
-                .Which.Lifetime.Should().Be(ServiceLifetime.Singleton);
-        }
     }
 }

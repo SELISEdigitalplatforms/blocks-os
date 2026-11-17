@@ -1,5 +1,4 @@
 using Blocks.Genesis;
-using DomainService.Entities;
 using DomainService.Shared;
 using FluentAssertions;
 using FluentValidation;

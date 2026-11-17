@@ -2,10 +2,10 @@ using System.Linq.Expressions;
 using Blocks.Genesis;
 using Blocks.Genesis.Entities.Logic;
 using Blocks.Genesis.Entities.Os;
-using CloudConfiguration.DomainService.Mail.RequestModel;
-using CloudConfiguration.DomainService.Notification.RequestModel;
+using Configuration.DomainService.Notification.RequestModel;
+using Configuration.DomainService.Notification.Push;
+using Configuration.DomainService.Notification.Services;
 using Blocks.DataAccess;
-using DomainService.Entities;
 using DomainService.Notification;
 using DomainService.Shared;
 using FluentAssertions;
@@ -18,8 +18,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using Moq;
-using CloudConfigurationRepository = CloudConfiguration.DomainService.Shared.Services.IConfigurationRepository;
-using CloudConfigurationService = CloudConfiguration.DomainService.Shared.Services.ConfigurationService;
+using CloudConfigurationRepository = Configuration.DomainService.Shared.Services.IConfigurationRepository;
+using CloudConfigurationService = Configuration.DomainService.Shared.Services.ConfigurationService;
 using NotifierConfigurationRepository = DomainService.Configuration.Services.IConfigurationRepository;
 using NotifierConfigurationService = DomainService.Configuration.Services.ConfigurationService;
 using NotifierDeleteRequest = DomainService.Configuration.DeleteConfigurationRequest;
@@ -85,7 +85,7 @@ namespace Notification.DomainService.Tests
         };
 
         /// <summary>A save request that re-sends <paramref name="stored"/> unchanged, as the portal does.</summary>
-        public static SaveNotificatonConfigurationRequest Resend(NotificationConfiguration stored) => new()
+        public static SaveNotificationConfigurationRequest Resend(NotificationConfiguration stored) => new()
         {
             Name = stored.Name,
             ChannelToNotify = stored.ChannelToNotify,
@@ -194,7 +194,7 @@ namespace Notification.DomainService.Tests
             NotificationConfigurationWriteRules.CheckDelete(null, callerIsRoot: false).Should().BeNull();
     }
 
-    /// <summary>Save and delete rules on the CloudConfiguration service (no API route today; same rules as blocks-os).</summary>
+    /// <summary>Save and delete rules on os's Configuration service, which logic's notification configuration now uses (Phase 5, Task 19).</summary>
     public class CloudConfigurationBuiltInRulesTests : IDisposable
     {
         private readonly Mock<CloudConfigurationRepository> _repository = new();
@@ -203,16 +203,17 @@ namespace Notification.DomainService.Tests
 
         public CloudConfigurationBuiltInRulesTests()
         {
-            var validator = new Mock<IValidator<SaveNotificatonConfigurationRequest>>();
-            validator.Setup(v => v.ValidateAsync(It.IsAny<SaveNotificatonConfigurationRequest>(), It.IsAny<CancellationToken>()))
+            var validator = new Mock<IValidator<SaveNotificationConfigurationRequest>>();
+            validator.Setup(v => v.ValidateAsync(It.IsAny<SaveNotificationConfigurationRequest>(), It.IsAny<CancellationToken>()))
                      .ReturnsAsync(new ValidationResult());
             _repository.Setup(r => r.SaveNotificationConfigurationAsync(It.IsAny<NotificationConfiguration>()))
                        .Callback<NotificationConfiguration>(c => _saved = c).Returns(Task.CompletedTask);
-            _repository.Setup(r => r.DeleteNotificationConfigurationAsync(It.IsAny<DeleteNotificatoinConfigurationRequest>()))
+            _repository.Setup(r => r.DeleteNotificationConfigurationAsync(It.IsAny<DeleteNotificationConfigurationRequest>()))
                        .ReturnsAsync(new BaseResponse { IsSuccess = true });
 
             _sut = new CloudConfigurationService(_repository.Object, validator.Object,
-                Mock.Of<IValidator<MailConfiguration>>(), NullLogger<CloudConfigurationService>.Instance, BuiltInFixtures.Tenants().Object);
+                Mock.Of<IMessageClient>(), BuiltInFixtures.Tenants().Object, Mock.Of<INotificationAudienceGrantGuard>(),
+                Mock.Of<INotificationPushOptionsService>(), NullLogger<CloudConfigurationService>.Instance);
         }
 
         public void Dispose()
@@ -310,7 +311,7 @@ namespace Notification.DomainService.Tests
             AsProject();
             var stored = BuiltInFixtures.BuiltIn(NotificationKind.Security);
             Stored(stored);
-            var request = new SaveNotificatonConfigurationRequest
+            var request = new SaveNotificationConfigurationRequest
             {
                 Name = stored.Name, ChannelToNotify = stored.ChannelToNotify, NotificationType = stored.NotificationType,
                 NotifyMethod = stored.NotifyMethod, EnablePersistence = stored.EnablePersistence, IsUpdateRequest = true, IsDisabled = true,
@@ -411,7 +412,7 @@ namespace Notification.DomainService.Tests
         public async Task OldClient_NewCustom_IsStoredExactlyAsBefore()
         {
             AsProject();
-            var request = new SaveNotificatonConfigurationRequest
+            var request = new SaveNotificationConfigurationRequest
             {
                 Name = "old-client", ChannelToNotify = NotifierTypes.SignalR, NotificationType = NotificationReceiverTypes.BroadcastReceiverType,
                 NotifyMethod = "ReceiveNotification", EnablePersistence = true,
@@ -431,7 +432,7 @@ namespace Notification.DomainService.Tests
             AsProject();
             var stored = BuiltInFixtures.Custom(isDisabled: true);
             Stored(stored);
-            var request = new SaveNotificatonConfigurationRequest
+            var request = new SaveNotificationConfigurationRequest
             {
                 Name = stored.Name, ChannelToNotify = stored.ChannelToNotify, NotificationType = stored.NotificationType,
                 NotifyMethod = "Renamed", EnablePersistence = stored.EnablePersistence, IsUpdateRequest = true,
@@ -459,9 +460,9 @@ namespace Notification.DomainService.Tests
             var stored = BuiltInFixtures.BuiltIn(NotificationKind.Alert);
             Stored(stored);
 
-            Refused(await _sut.DeleteNotificationConfigurationAsync(new DeleteNotificatoinConfigurationRequest { ItemId = stored.ItemId }),
+            Refused(await _sut.DeleteNotificationConfigurationAsync(new DeleteNotificationConfigurationRequest { ItemId = stored.ItemId }),
                 "ItemId", NotificationConfigurationWriteRules.OnlyRootTenantCanManageBuiltIn);
-            _repository.Verify(r => r.DeleteNotificationConfigurationAsync(It.IsAny<DeleteNotificatoinConfigurationRequest>()), Times.Never);
+            _repository.Verify(r => r.DeleteNotificationConfigurationAsync(It.IsAny<DeleteNotificationConfigurationRequest>()), Times.Never);
         }
 
         [Fact]
@@ -471,8 +472,8 @@ namespace Notification.DomainService.Tests
             var stored = BuiltInFixtures.BuiltIn(NotificationKind.Alert);
             Stored(stored);
 
-            (await _sut.DeleteNotificationConfigurationAsync(new DeleteNotificatoinConfigurationRequest { ItemId = stored.ItemId })).IsSuccess.Should().BeTrue();
-            _repository.Verify(r => r.DeleteNotificationConfigurationAsync(It.Is<DeleteNotificatoinConfigurationRequest>(d => d.ItemId == stored.ItemId)), Times.Once);
+            (await _sut.DeleteNotificationConfigurationAsync(new DeleteNotificationConfigurationRequest { ItemId = stored.ItemId })).IsSuccess.Should().BeTrue();
+            _repository.Verify(r => r.DeleteNotificationConfigurationAsync(It.Is<DeleteNotificationConfigurationRequest>(d => d.ItemId == stored.ItemId)), Times.Once);
         }
 
         [Fact]
@@ -482,8 +483,8 @@ namespace Notification.DomainService.Tests
             var stored = BuiltInFixtures.Custom();
             Stored(stored);
 
-            (await _sut.DeleteNotificationConfigurationAsync(new DeleteNotificatoinConfigurationRequest { ItemId = stored.ItemId })).IsSuccess.Should().BeTrue();
-            _repository.Verify(r => r.DeleteNotificationConfigurationAsync(It.IsAny<DeleteNotificatoinConfigurationRequest>()), Times.Once);
+            (await _sut.DeleteNotificationConfigurationAsync(new DeleteNotificationConfigurationRequest { ItemId = stored.ItemId })).IsSuccess.Should().BeTrue();
+            _repository.Verify(r => r.DeleteNotificationConfigurationAsync(It.IsAny<DeleteNotificationConfigurationRequest>()), Times.Once);
         }
 
         [Fact]
@@ -491,8 +492,8 @@ namespace Notification.DomainService.Tests
         {
             AsProject();
 
-            (await _sut.DeleteNotificationConfigurationAsync(new DeleteNotificatoinConfigurationRequest { ItemId = "nope" })).IsSuccess.Should().BeTrue();
-            _repository.Verify(r => r.DeleteNotificationConfigurationAsync(It.IsAny<DeleteNotificatoinConfigurationRequest>()), Times.Once);
+            (await _sut.DeleteNotificationConfigurationAsync(new DeleteNotificationConfigurationRequest { ItemId = "nope" })).IsSuccess.Should().BeTrue();
+            _repository.Verify(r => r.DeleteNotificationConfigurationAsync(It.IsAny<DeleteNotificationConfigurationRequest>()), Times.Once);
         }
     }
 

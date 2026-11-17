@@ -42,8 +42,6 @@
     <Project Path="src/Shared/DataGateway.GraphQL/DataGateway.GraphQL.csproj" />
     <Project Path="src/Shared/DataGateway.Rest/DataGateway.Rest.csproj" />
 
-    <Project Path="src/Shared/Logic.CloudConfiguration/Logic.CloudConfiguration.csproj" />
-    <Project Path="src/Shared/Logic.Identifier/Logic.Identifier.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Api.Tests/Api.Tests.csproj" />

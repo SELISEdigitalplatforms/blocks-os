@@ -1,5 +1,4 @@
 ﻿using DomainService.Configuration.Validators;
-using DomainService.Entities;
 using DomainService.Notification;
 using DomainService.Shared;
 using FluentAssertions;
