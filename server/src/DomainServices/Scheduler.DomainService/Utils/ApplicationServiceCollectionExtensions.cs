@@ -35,11 +35,18 @@ namespace Scheduler.DomainService.Utils
             ArgumentException.ThrowIfNullOrWhiteSpace(mongoConnectionString);
             // Every fire first claims its occurrence, so a requeued run never sends twice.
             services.AddSingleton(_ => SchedulerHangfireStorage.CreateClaims(mongoConnectionString, hangfireDatabase));
-            services.AddSingleton<OccurrenceGuardFilter>();
+            services.AddOptions<SchedulerOptions>().BindConfiguration(SchedulerOptions.SectionName);
+            services.TryAddSingleton(TimeProvider.System);
+            services.AddSingleton(provider => new OccurrenceGuardFilter(
+                provider.GetRequiredService<OccurrenceClaims>(),
+                provider.GetRequiredService<TimeProvider>(),
+                provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OccurrenceGuardFilter>>(),
+                provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<SchedulerOptions>>().Value.MaxStartDelay));
             services.AddHangfire((provider, configuration) => configuration
                 .UseStorage(SchedulerHangfireStorage.Create(mongoConnectionString, hangfireDatabase))
                 .UseFilter(provider.GetRequiredService<OccurrenceGuardFilter>()));
-            services.AddHangfireServer(SchedulerHangfireStorage.ConfigureServer);
+            services.AddHangfireServer((provider, options) => SchedulerHangfireStorage.ConfigureServer(
+                options, provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<SchedulerOptions>>().Value.WorkerCount));
             // The host waits for Hangfire's shutdown (a running webhook call) before it gives up.
             services.Configure<HostOptions>(options =>
             {

@@ -28,24 +28,16 @@ namespace Scheduler.DomainService.Utils
         public static readonly TimeSpan SchedulePollingInterval = TimeSpan.FromSeconds(15);
 
         /// <summary>
-        /// A first run that starts later than this after its occurrence is a misfire and is skipped
-        /// (<see cref="Services.OccurrenceGuardFilter"/>): twice the polling interval (Hangfire's misfire precision) plus
-        /// slack for the queue.
-        /// </summary>
-        public static readonly TimeSpan MaxStartDelay = TimeSpan.FromMinutes(1);
-
-        /// <summary>
         /// Above the webhook call's 30 s timeout, so a stopping replica lets a running fire finish instead of aborting
         /// it (an aborted run is requeued and would otherwise send again).
         /// </summary>
         public static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(45);
 
         /// <summary>The server settings of Scheduler.Worker.</summary>
-        public static void ConfigureServer(Hangfire.BackgroundJobServerOptions options)
+        public static void ConfigureServer(Hangfire.BackgroundJobServerOptions options, int workerCount)
         {
             ArgumentNullException.ThrowIfNull(options);
-            // A fire is one Mongo read and one send or webhook call; five per replica is plenty.
-            options.WorkerCount = 5;
+            options.WorkerCount = workerCount;
             options.SchedulePollingInterval = SchedulePollingInterval;
             options.ShutdownTimeout = ShutdownTimeout;
         }

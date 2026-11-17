@@ -47,7 +47,13 @@ Image `blocks-os-net-react-scheduler-worker` (`deploy/Dockerfile.scheduler-worke
   `blocks-logic-scheduler-worker` **before** scaling this one up: the old one fires from its own in-memory copy, so
   running both would fire every schedule twice. Rollback: scale this one to 0 first, then start the old one.
 - **Misfires:** an occurrence missed while no replica ran is skipped, not fired late (`MisfireHandlingMode.Ignorable`),
-  and a run that starts more than 1 min after its occurrence is skipped too.
+  and a run that starts more than `Scheduler:MaxStartDelay` (default 5 min) after its occurrence is skipped too.
+  `Scheduler:WorkerCount` (default 10) is the number of Hangfire workers per replica.
+- **Alert to set up (late skip):** a skipped late run is logged as a Warning, EventId 2201
+  `SchedulerOccurrenceSkippedLate`, with the stable message `Scheduler occurrence skipped, started late: ...`
+  (fields `RecurringJobId`, `Occurrence`, `DelaySeconds`). That occurrence never fired. Alert when it appears at all
+  (page on more than a few in 10 min): it means the workers are saturated or the replicas were down. Raise
+  `Scheduler:WorkerCount` or replicas, or `Scheduler:MaxStartDelay`, before the burst grows.
 - **Time zones:** the image must have `tzdata` (it does: `apk add icu-libs tzdata`). If `Asia/Dhaka` does not resolve
   at startup, the worker logs an Error and refuses to reseed, add or remove any job, so a bad image cannot wipe the
   non-UTC schedules. The Api image has `tzdata` too (schedule zones are validated there).
