@@ -26,6 +26,10 @@ jobs:
             docker build -f "deploy/Dockerfile.${name}-worker" -t "blocks-os-net-react-${name}-worker:replicas" .
           done
 
+      - name: Check the Api image has the uptime report's font
+        # Monitor/ExportUptimeReport renders a PDF with Liberation Sans (ttf-liberation); without it every call is a 500.
+        run: docker run --rm --entrypoint sh blocks-os-net-react-api:replicas -c 'find /usr/share/fonts -name LiberationSans-Regular.ttf | grep -q .'
+
       - name: Start the stack
         # The suite's global setup waits for both replicas and the proxy to answer.
         run: $COMPOSE up -d
