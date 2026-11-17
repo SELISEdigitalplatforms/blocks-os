@@ -115,3 +115,33 @@ proxy response's own headers must reach the caller unchanged.
 `tools/allowlist-twins.js`, `tools/env-setup/health-ping-rows.js`, `tools/env-setup/localization-permissions.js`,
 `tools/env-setup/preflight.js`: mongosh scripts, idempotent; the preflight is read-only. Their use and order are in
 `docs/rollout.md`. Switch-over waits for `preflight clean`.
+
+### Reference tables (generated from `tools/alias-table/examples/`, not from real ingress files)
+
+These show the shape and the rules at work. Real tables come from today's ingress files, per environment. `ws` = WebSocket
+upgrade, `perm` = permanent.
+
+| Old host | Path prefix | Target | ws | perm |
+|---|---|---|---|---|
+| data | `/api` | `/api/data` | | |
+| data | `/api/Log` | `/api/os/Log` | | |
+| data | `/api/Notification/Save` | `/api/os/Notification/Save` | | |
+| data | `/api/gateway` | `/api/data/gateway` | | |
+| data | `/NotificationHub` | `/api/logic/notificationHub` | yes | |
+| data | `/api/objects/download-zip` | `/api/data/objects/download-zip` | | yes |
+| data | `/ping` | `/ping` | | yes |
+| logic | `/api` | `/api/logic` | | |
+| logic | `/api/notificationHub` | `/api/logic/notificationHub` | yes | |
+| logic | `/api/Workflow/Webhook` | `/api/logic/Workflow/Webhook` | | yes |
+| logic | `/ping` | `/ping` | | yes |
+| mailbox (logic) | `/SesEvents/Receive` | `/logic/SesEvents/Receive` | | yes |
+| mailbox (logic) | `/ping` | `/ping` | | yes |
+| localization | `/api` | `/api/localization` | | |
+| localization | `/api/Key/GetUilmFile`, `/api/Key/GetCloudUilmFile`, `/api/Key/GetUilmManifest` | same under `/api/localization` | | yes |
+| localization | `/ping` | `/ping` | | yes |
+| monitor | `/api` | `/api/monitor` | | |
+| monitor | `/health/databases` | `/api/monitor/health/databases` | | |
+| monitor | `/ping` | `/ping` | | yes |
+
+Open for the team: logic's `/csp-report` (a non-`/api` snapshot path) would map to `/api/logic/csp-report`; confirm the
+logic area keeps that route there when it is folded in.

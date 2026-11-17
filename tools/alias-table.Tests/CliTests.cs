@@ -63,6 +63,7 @@ public sealed class CliTests : IDisposable
         File.Exists(Path.Combine(_dir, "out", "dev-os.example.com.alias-table.yaml")).Should().BeFalse("the os host needs no aliases");
         var settings = File.ReadAllText(Path.Combine(_dir, "out", "os-host-ingress-settings.yaml"));
         settings.Should().Contain("proxyBodySizeBytes: 105906176").And.Contain("readTimeoutSeconds: 3600");
+        settings.Should().NotMatchRegex(@"(?mi)sendTimeoutSeconds:[ \t]*$", "a limit nobody set is left out, not printed empty");
         output.Should().Contain("dev-data.example.com");
     }
 

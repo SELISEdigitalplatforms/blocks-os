@@ -38,27 +38,46 @@ public static class AliasTableWriter
         ArgumentNullException.ThrowIfNull(sourceHosts);
         ArgumentNullException.ThrowIfNull(fromIngresses);
 
-        var document = new Dictionary<string, object?>
+        var document = new Dictionary<string, object>(Limits(settings))
         {
-            ["proxyBodySizeBytes"] = settings.ProxyBodySizeBytes == long.MaxValue ? "unlimited" : settings.ProxyBodySizeBytes,
-            ["readTimeoutSeconds"] = settings.ReadTimeoutSeconds,
-            ["sendTimeoutSeconds"] = settings.SendTimeoutSeconds,
-            ["connectTimeoutSeconds"] = settings.ConnectTimeoutSeconds,
-            ["proxyBufferingOff"] = settings.ProxyBufferingOff,
-            ["webSocketServices"] = settings.WebSocketServices,
-            ["largestOfTheOldIngresses"] = new Dictionary<string, object?>
-            {
-                ["proxyBodySizeBytes"] = fromIngresses.ProxyBodySizeBytes == long.MaxValue ? "unlimited" : fromIngresses.ProxyBodySizeBytes,
-                ["readTimeoutSeconds"] = fromIngresses.ReadTimeoutSeconds,
-                ["sendTimeoutSeconds"] = fromIngresses.SendTimeoutSeconds,
-                ["connectTimeoutSeconds"] = fromIngresses.ConnectTimeoutSeconds,
-                ["proxyBufferingOff"] = fromIngresses.ProxyBufferingOff,
-                ["webSocketServices"] = fromIngresses.WebSocketServices,
-            },
+            ["largestOfTheOldIngresses"] = Limits(fromIngresses),
             ["fromHosts"] = sourceHosts,
         };
         return "# Ingress settings the os host needs: the largest of each limit over the old hosts, with the floor the merged Api needs\n"
             + "# (data upload 105,906,176 bytes, buffering off for the zip download stream, WebSocket for the notification hub).\n"
             + _serializer.Serialize(document);
+    }
+
+    /// <summary>The limits that are set, by name; a limit nobody set is left out (the YAML serializer would print it empty).</summary>
+    private static Dictionary<string, object> Limits(IngressSettings s)
+    {
+        var limits = new Dictionary<string, object>();
+        if (s.ProxyBodySizeBytes is { } size)
+        {
+            limits["proxyBodySizeBytes"] = size == long.MaxValue ? "unlimited" : size;
+        }
+
+        if (s.ReadTimeoutSeconds is { } read)
+        {
+            limits["readTimeoutSeconds"] = read;
+        }
+
+        if (s.SendTimeoutSeconds is { } send)
+        {
+            limits["sendTimeoutSeconds"] = send;
+        }
+
+        if (s.ConnectTimeoutSeconds is { } connect)
+        {
+            limits["connectTimeoutSeconds"] = connect;
+        }
+
+        if (s.ProxyBufferingOff is { } off)
+        {
+            limits["proxyBufferingOff"] = off;
+        }
+
+        limits["webSocketServices"] = s.WebSocketServices;
+        return limits;
     }
 }

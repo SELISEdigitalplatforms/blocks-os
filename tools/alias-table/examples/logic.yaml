@@ -1,0 +1,9 @@
+# Reference input, not a real ingress.
+host: logic.example.com
+area: logic
+paths:
+  - /api
+  - /api/notificationHub
+  - /api/Workflow/Webhook
+  - /ping
+settings: { proxyBodySize: 51Mi, readTimeoutSeconds: 3600, webSocketServices: true }
