@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blocks.DataAccess</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+    <PackageReference Include="MongoDB.Driver" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Shared.Tests" />
+    <InternalsVisibleTo Include="Configuration.DomainService.Tests" />
+    <InternalsVisibleTo Include="Identifier.DomainService.Tests" />
+  </ItemGroup>
+
+</Project>

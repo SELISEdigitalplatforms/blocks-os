@@ -1,0 +1,35 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Text;
+using Blocks.Genesis;
+
+namespace Blocks.Lmt.Models.Logs
+{
+    public class GetLogsRequest : BaseGetsRequest<GetLogsRequestFilter>
+    {
+        public string? Search { get; set; }
+        public string? ServiceName { get; set; }
+        public List<string> ServiceNames { get; set; } = [];
+    }
+
+    public class GetLogsRequestFilter
+    {
+        public DateTime? StartDate { get; set; } = null;
+        public DateTime? EndDate { get; set; } = null;
+        public string? Level { get; set; }
+        public string? TraceId { get; set; }
+        public string? SpanId { get; set; }
+    }
+
+    public class GetLogsResponse : BaseQueryListResponse<IQueryable<object>>
+    {
+
+    }
+    public class GetRestoredLogsByTraceRequest : BaseGetsRequest<object>
+    {
+        public required string RequestId { get; set; }
+        public required string TraceId { get; set; }
+        public string? SpanId { get; set; }
+        public string? Level { get; set; }
+    }
+}
