@@ -4,3 +4,31 @@
   workflow (next to its `sandbox-ci`). Only the CI part came over (the `pr-checks` job now runs the sandbox runtime
   `node --test` tests and the Redis-backed dotnet tests). The VM deploy workflow is not in this repo and has no owner yet:
   someone has to decide whether it is ported, replaced by the image/GitOps flow, or retired.
+
+## Upstream proposal: genesis `AppSwitcher` with in-app items and a hide list
+
+Proposal only. The change belongs in the `@seliseblocks/genesis-os` repository; nothing is committed there.
+
+**Today (genesis-os 4.5).** `DashboardHeader` and `ConsoleHeader` render `AppSwitcher` with no slot and no prop to hide it.
+Every tile of `APP_SWITCHER_DATA` calls IAM `/api/idp/initiate` with that app's client id and leaves the page. The only
+filter is the runtime key `BLOCKS_ALLOWED_SERVICES` (a comma list of service ids such as `blocks-agents`).
+
+**Why it matters here.** The merged console is one app: os, data, logic, localization and monitor are routes, not hosts.
+A tile for them should navigate inside the app (no IAM call, no reload). Until genesis can do that, the console has its own
+launcher for the five areas (`client/app/shell/app-launcher.tsx`), fixed in the bottom-right corner so it does not cover
+the header controls. `BLOCKS_ALLOWED_SERVICES` defaults (in the Api, `FrontendRuntimeValues.AllowedServices`) to the external apps, so
+genesis's switcher shows only those. Two grid buttons exist, in two places, which is the cost of the workaround.
+
+**Proposal.**
+1. `AppSwitcher` (and the headers that render it) accepts `items`: entries with `to` (an in-app path, followed with the
+   router, no IAM call) next to the existing external entries (client id and callback). `to` may be a function of the
+   current environment id, and falls back to the project list when none is selected.
+2. A `hiddenServices` prop (or the existing `BLOCKS_ALLOWED_SERVICES`, documented as a deny list too) so a host can drop tiles
+   that do not apply.
+3. A way to place the switcher: either a header slot or `hideAppSwitcher`, so the host can render it where it wants.
+
+**When it lands.** Delete `client/app/shell/app-launcher.tsx`, pass the five area entries to the header, and drop the
+`BLOCKS_ALLOWED_SERVICES` default from the Api.
+
+Note: `blocks-iam` is in the Api default for forward compatibility; genesis 4.5 has no IAM tile in `APP_SWITCHER_DATA`, so
+IAM is reached from the console itself (`/app/:itemId/iam`).

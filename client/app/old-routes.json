@@ -1,0 +1,800 @@
+[
+  {
+    "area": "os",
+    "old": "/invitation",
+    "new": "/invitation"
+  },
+  {
+    "area": "os",
+    "old": "/invitation/result",
+    "new": "/invitation/result"
+  },
+  {
+    "area": "os",
+    "old": "/activate",
+    "new": "/activate"
+  },
+  {
+    "area": "os",
+    "old": "/login",
+    "new": "/login"
+  },
+  {
+    "area": "os",
+    "old": "/login/callback",
+    "new": "/login/callback"
+  },
+  {
+    "area": "os",
+    "old": "/connect",
+    "new": "/connect"
+  },
+  {
+    "area": "os",
+    "old": "/",
+    "new": "/"
+  },
+  {
+    "area": "os",
+    "old": "/app",
+    "new": "/app"
+  },
+  {
+    "area": "os",
+    "old": "/app/profile",
+    "new": "/app/profile"
+  },
+  {
+    "area": "os",
+    "old": "/app/console",
+    "new": "/app/console"
+  },
+  {
+    "area": "os",
+    "old": "/app/create-project",
+    "new": "/app/create-project"
+  },
+  {
+    "area": "os",
+    "old": "/app/data-migration",
+    "new": "/app/data-migration"
+  },
+  {
+    "area": "os",
+    "old": "/app/callback",
+    "new": "/app/callback"
+  },
+  {
+    "area": "os",
+    "old": "/app/project/:tenantGroupId",
+    "new": "/app/project/:tenantGroupId"
+  },
+  {
+    "area": "os",
+    "old": "/app/project/:tenantGroupId/environments",
+    "new": "/app/project/:tenantGroupId/environments"
+  },
+  {
+    "area": "os",
+    "old": "/app/project/:tenantGroupId/people",
+    "new": "/app/project/:tenantGroupId/people"
+  },
+  {
+    "area": "os",
+    "old": "/app/project/:tenantGroupId/people/:id",
+    "new": "/app/project/:tenantGroupId/people/:id"
+  },
+  {
+    "area": "os",
+    "old": "/app/project/:tenantGroupId/repositories",
+    "new": "/app/project/:tenantGroupId/repositories"
+  },
+  {
+    "area": "os",
+    "old": "/app/project/:tenantGroupId/settings",
+    "new": "/app/project/:tenantGroupId/settings"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId",
+    "new": "/app/:itemId"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/dashboard",
+    "new": "/app/:itemId/dashboard"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management",
+    "new": "/app/:itemId/secret-management"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/secret",
+    "new": "/app/:itemId/secret-management/secret"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/my-services",
+    "new": "/app/:itemId/secret-management/my-services"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/managed-services",
+    "new": "/app/:itemId/secret-management/managed-services"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/oidc",
+    "new": "/app/:itemId/secret-management/oidc"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/oidc/branding",
+    "new": "/app/:itemId/secret-management/oidc/branding"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/oidc/clients/:clientId",
+    "new": "/app/:itemId/secret-management/oidc/clients/:clientId"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/client-credentials",
+    "new": "/app/:itemId/secret-management/client-credentials"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/identity-providers",
+    "new": "/app/:itemId/secret-management/identity-providers"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/sso",
+    "new": "/app/:itemId/secret-management/sso"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/external-idp",
+    "new": "/app/:itemId/secret-management/external-idp"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/captcha",
+    "new": "/app/:itemId/secret-management/captcha"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/mfa",
+    "new": "/app/:itemId/secret-management/mfa"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/storage",
+    "new": "/app/:itemId/secret-management/storage"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/data-gateway",
+    "new": "/app/:itemId/secret-management/data-gateway"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/actions",
+    "new": "/app/:itemId/secret-management/actions"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/webhooks",
+    "new": "/app/:itemId/secret-management/webhooks"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/webhooks/:id",
+    "new": "/app/:itemId/secret-management/webhooks/:id"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/email",
+    "new": "/app/:itemId/secret-management/email"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/notification",
+    "new": "/app/:itemId/secret-management/notification"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/notification/:notificationId",
+    "new": "/app/:itemId/secret-management/notification/:notificationId"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/notification/:notificationId/:notificationSub",
+    "new": "/app/:itemId/secret-management/notification/:notificationId/:notificationSub"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/secret-management/integration",
+    "new": "/app/:itemId/secret-management/integration"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/idp/*",
+    "new": "/app/:itemId/idp/*"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam",
+    "new": "/app/:itemId/iam"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/settings",
+    "new": "/app/:itemId/iam/settings"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/oidc-template",
+    "new": "/app/:itemId/iam/oidc-template"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/users",
+    "new": "/app/:itemId/iam/users"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/user",
+    "new": "/app/:itemId/iam/user"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/user-detail",
+    "new": "/app/:itemId/iam/user-detail"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/user-detail/:id",
+    "new": "/app/:itemId/iam/user-detail/:id"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/organizations",
+    "new": "/app/:itemId/iam/organizations"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/organization",
+    "new": "/app/:itemId/iam/organization"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/organization-detail",
+    "new": "/app/:itemId/iam/organization-detail"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/organization-detail/:orgId",
+    "new": "/app/:itemId/iam/organization-detail/:orgId"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/roles",
+    "new": "/app/:itemId/iam/roles"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/role",
+    "new": "/app/:itemId/iam/role"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/role-detail",
+    "new": "/app/:itemId/iam/role-detail"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/role-detail/:id",
+    "new": "/app/:itemId/iam/role-detail/:id"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/permissions",
+    "new": "/app/:itemId/iam/permissions"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/data-access",
+    "new": "/app/:itemId/iam/data-access"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/signup-link-configurations",
+    "new": "/app/:itemId/iam/signup-link-configurations"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/signup-link-activity",
+    "new": "/app/:itemId/iam/signup-link-activity"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/permission",
+    "new": "/app/:itemId/iam/permission"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/permission-detail",
+    "new": "/app/:itemId/iam/permission-detail"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/permission-detail/new",
+    "new": "/app/:itemId/iam/permission-detail/new"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/iam/permission-detail/:id",
+    "new": "/app/:itemId/iam/permission-detail/:id"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/api-settings",
+    "new": "/app/:itemId/api-settings"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/email-management",
+    "new": "/app/:itemId/email-management"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/email-management/new-communication",
+    "new": "/app/:itemId/email-management/new-communication"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/email-management/communications/:id",
+    "new": "/app/:itemId/email-management/communications/:id"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/email-management/communications/:id/edit",
+    "new": "/app/:itemId/email-management/communications/:id/edit"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/email-management/usage/:id",
+    "new": "/app/:itemId/email-management/usage/:id"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/ai-credits",
+    "new": "/app/:itemId/ai-credits"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/lmt",
+    "new": "/app/:itemId/lmt"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/lmt/usage",
+    "new": "/app/:itemId/lmt/usage"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/lmt/tracing",
+    "new": "/app/:itemId/lmt/tracing"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/lmt/tracing/:traceId",
+    "new": "/app/:itemId/lmt/tracing/:traceId"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/lmt/tracing/timeline/:traceId",
+    "new": "/app/:itemId/lmt/tracing/timeline/:traceId"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/lmt/logs",
+    "new": "/app/:itemId/lmt/logs"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/lmt/logs/:serviceName",
+    "new": "/app/:itemId/lmt/logs/:serviceName"
+  },
+  {
+    "area": "os",
+    "old": "/app/:itemId/lmt/logs/:serviceName/trace/:traceId",
+    "new": "/app/:itemId/lmt/logs/:serviceName/trace/:traceId"
+  },
+  {
+    "area": "data",
+    "old": "/",
+    "new": "/"
+  },
+  {
+    "area": "data",
+    "old": "/login",
+    "new": "/login"
+  },
+  {
+    "area": "data",
+    "old": "/login/callback",
+    "new": "/login/callback"
+  },
+  {
+    "area": "data",
+    "old": "/app",
+    "new": "/app"
+  },
+  {
+    "area": "data",
+    "old": "/app/console",
+    "new": "/app/console"
+  },
+  {
+    "area": "data",
+    "old": "/app/profile",
+    "new": "/app/profile"
+  },
+  {
+    "area": "data",
+    "old": "/app/:itemId",
+    "new": "/app/:itemId"
+  },
+  {
+    "area": "data",
+    "old": "/app/:itemId/dashboard",
+    "new": "/app/:itemId/dashboard"
+  },
+  {
+    "area": "data",
+    "old": "/app/:itemId/data-gateway",
+    "new": "/app/:itemId/data-gateway"
+  },
+  {
+    "area": "data",
+    "old": "/app/:itemId/data-gateway/security",
+    "new": "/app/:itemId/data-gateway/security"
+  },
+  {
+    "area": "data",
+    "old": "/app/:itemId/data-gateway/playground",
+    "new": "/app/:itemId/data-gateway/playground"
+  },
+  {
+    "area": "data",
+    "old": "/app/:itemId/data-gateway/logs",
+    "new": "/app/:itemId/data-gateway/logs"
+  },
+  {
+    "area": "data",
+    "old": "/app/:itemId/data-gateway/analytics",
+    "new": "/app/:itemId/data-gateway/analytics"
+  },
+  {
+    "area": "data",
+    "old": "/app/:itemId/data-gateway/configuration",
+    "new": "/app/:itemId/data-gateway/configuration"
+  },
+  {
+    "area": "data",
+    "old": "/app/:itemId/storage",
+    "new": "/app/:itemId/storage"
+  },
+  {
+    "area": "data",
+    "old": "/app/:itemId/storage/search",
+    "new": "/app/:itemId/storage/search"
+  },
+  {
+    "area": "data",
+    "old": "/app/:itemId/storage/trash",
+    "new": "/app/:itemId/storage/trash"
+  },
+  {
+    "area": "localization",
+    "old": "/",
+    "new": "/"
+  },
+  {
+    "area": "localization",
+    "old": "/login",
+    "new": "/login"
+  },
+  {
+    "area": "localization",
+    "old": "/login/callback",
+    "new": "/login/callback"
+  },
+  {
+    "area": "localization",
+    "old": "/app",
+    "new": "/app"
+  },
+  {
+    "area": "localization",
+    "old": "/app/console",
+    "new": "/app/console"
+  },
+  {
+    "area": "localization",
+    "old": "/app/profile",
+    "new": "/app/profile"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId",
+    "new": "/app/:itemId"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId/dashboard",
+    "new": "/app/:itemId/dashboard"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId/services/language",
+    "new": "/app/:itemId/services/language"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId/services/configure",
+    "new": "/app/:itemId/services/configure"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId/services/extension-guides",
+    "new": "/app/:itemId/services/extension-guides"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId/services/wordpress-plugin-guide",
+    "new": "/app/:itemId/services/wordpress-plugin-guide"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId/services/modules",
+    "new": "/app/:itemId/services/modules"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId/services/modules/:moduleId",
+    "new": "/app/:itemId/services/modules/:moduleId"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId/services/language/export-history",
+    "new": "/app/:itemId/services/language/export-history"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId/services/language/logs",
+    "new": "/app/:itemId/services/language/logs"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId/services/language/translations/new-key",
+    "new": "/app/:itemId/services/language/translations/new-key"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId/services/language/translations/:keyId",
+    "new": "/app/:itemId/services/language/translations/:keyId"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId/services/glossary",
+    "new": "/app/:itemId/services/glossary"
+  },
+  {
+    "area": "localization",
+    "old": "/app/:itemId/services/glossary/:glossaryId",
+    "new": "/app/:itemId/services/glossary/:glossaryId"
+  },
+  {
+    "area": "monitor",
+    "old": "/",
+    "new": "/"
+  },
+  {
+    "area": "monitor",
+    "old": "/login",
+    "new": "/login"
+  },
+  {
+    "area": "monitor",
+    "old": "/login/callback",
+    "new": "/login/callback"
+  },
+  {
+    "area": "monitor",
+    "old": "/app",
+    "new": "/app"
+  },
+  {
+    "area": "monitor",
+    "old": "/app/console",
+    "new": "/app/console"
+  },
+  {
+    "area": "monitor",
+    "old": "/app/profile",
+    "new": "/app/profile"
+  },
+  {
+    "area": "monitor",
+    "old": "/app/:itemId",
+    "new": "/app/:itemId/monitor/dashboard"
+  },
+  {
+    "area": "monitor",
+    "old": "/app/:itemId/dashboard",
+    "new": "/app/:itemId/monitor/dashboard"
+  },
+  {
+    "area": "monitor",
+    "old": "/app/:itemId/monitor",
+    "new": "/app/:itemId/monitor/monitor"
+  },
+  {
+    "area": "monitor",
+    "old": "/app/:itemId/monitor/:id",
+    "new": "/app/:itemId/monitor/monitor/:id"
+  },
+  {
+    "area": "monitor",
+    "old": "/app/:itemId/monitor/incidents/:id",
+    "new": "/app/:itemId/monitor/monitor/incidents/:id"
+  },
+  {
+    "area": "monitor",
+    "old": "/app/:itemId/alert-recipients",
+    "new": "/app/:itemId/monitor/alert-recipients"
+  },
+  {
+    "area": "monitor",
+    "old": "/app/:itemId/repos",
+    "new": "/app/:itemId/monitor/repos"
+  },
+  {
+    "area": "monitor",
+    "old": "/app/:itemId/repo/:repoId",
+    "new": "/app/:itemId/monitor/repo/:repoId"
+  },
+  {
+    "area": "monitor",
+    "old": "/app/:itemId/repos/:repoId",
+    "new": "/app/:itemId/monitor/repos/:repoId"
+  },
+  {
+    "area": "logic",
+    "old": "/",
+    "new": "/"
+  },
+  {
+    "area": "logic",
+    "old": "/login",
+    "new": "/login"
+  },
+  {
+    "area": "logic",
+    "old": "/login/callback",
+    "new": "/login/callback"
+  },
+  {
+    "area": "logic",
+    "old": "/app",
+    "new": "/app"
+  },
+  {
+    "area": "logic",
+    "old": "/app/console",
+    "new": "/app/console"
+  },
+  {
+    "area": "logic",
+    "old": "/app/profile",
+    "new": "/app/profile"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId",
+    "new": "/app/:itemId"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/dashboard",
+    "new": "/app/:itemId/dashboard"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/profile",
+    "new": "/app/profile"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/workflow",
+    "new": "/app/:itemId/workflow",
+    "pending": "task-24"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/workflow/:id",
+    "new": "/app/:itemId/workflow/:id",
+    "pending": "task-24"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/schedule",
+    "new": "/app/:itemId/schedule",
+    "pending": "task-24"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/schedule/new",
+    "new": "/app/:itemId/schedule/new",
+    "pending": "task-24"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/schedule/:scheduleId/edit",
+    "new": "/app/:itemId/schedule/:scheduleId/edit",
+    "pending": "task-24"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/schedule/:scheduleId",
+    "new": "/app/:itemId/schedule/:scheduleId",
+    "pending": "task-24"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/functions",
+    "new": "/app/:itemId/functions",
+    "pending": "task-24"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/functions/:functionId",
+    "new": "/app/:itemId/functions/:functionId",
+    "pending": "task-24"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/proxy",
+    "new": "/app/:itemId/proxy",
+    "pending": "task-24"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/proxy/new",
+    "new": "/app/:itemId/proxy/new",
+    "pending": "task-24"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/proxy/:proxyId/edit",
+    "new": "/app/:itemId/proxy/:proxyId/edit",
+    "pending": "task-24"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/proxy/:proxyId",
+    "new": "/app/:itemId/proxy/:proxyId",
+    "pending": "task-24"
+  },
+  {
+    "area": "logic",
+    "old": "/app/:itemId/open-in-os/actions",
+    "new": "/app/:itemId/open-in-os/actions",
+    "pending": "task-24"
+  }
+]
