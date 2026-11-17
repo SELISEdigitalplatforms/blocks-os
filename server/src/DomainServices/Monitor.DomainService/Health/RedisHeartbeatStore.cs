@@ -20,21 +20,27 @@ namespace Monitor.DomainService.Health
 
         public RedisHeartbeatStore(ICacheClient cache) => _cache = cache;
 
+        /// <summary>
+        /// Newest wins, in one Redis step: set the value only if there is none or it is older; refresh the retention
+        /// either way. A read-then-write would let an older ping from another replica overwrite a newer one.
+        /// </summary>
+        private const string SetIfNewerScript = @"
+local current = tonumber(redis.call('GET', KEYS[1]))
+local candidate = tonumber(ARGV[1])
+if (not current) or current < candidate then
+  redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+  return 1
+end
+redis.call('EXPIRE', KEYS[1], ARGV[2])
+return 0";
+
         public async Task RecordPingAsync(string itemId, DateTimeOffset at)
         {
-            var db = _cache.CacheDatabase();
-            var key = KeyPrefix + itemId;
             var millis = at.ToUnixTimeMilliseconds();
-
-            // Keep the newest value when pings from two replicas race.
-            var current = await db.StringGetAsync(key);
-            if (current.HasValue && long.TryParse((string?)current, NumberStyles.Integer, CultureInfo.InvariantCulture, out var existing) && existing >= millis)
-            {
-                await db.KeyExpireAsync(key, Retention);
-                return;
-            }
-
-            await db.StringSetAsync(key, millis.ToString(CultureInfo.InvariantCulture), Retention);
+            await _cache.CacheDatabase().ScriptEvaluateAsync(
+                SetIfNewerScript,
+                [new RedisKey(KeyPrefix + itemId)],
+                [millis.ToString(CultureInfo.InvariantCulture), ((long)Retention.TotalSeconds).ToString(CultureInfo.InvariantCulture)]);
         }
 
         public async Task<DateTimeOffset?> GetLastPingAsync(string itemId)

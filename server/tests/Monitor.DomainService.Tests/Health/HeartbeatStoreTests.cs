@@ -69,6 +69,29 @@ namespace Monitor.DomainService.Tests.Health
         }
 
         [Fact]
+        public async Task The_newest_ping_wins_when_replicas_race()
+        {
+            // Pings for one monitor reach several Api replicas at once, out of order: the stored value is always the
+            // newest (compare-and-set in one Redis step, not read-then-write).
+            var connection = _redis.Container.GetConnectionString();
+            await using var a = await ConnectionMultiplexer.ConnectAsync(connection);
+            await using var b = await ConnectionMultiplexer.ConnectAsync(connection);
+            var stores = new[] { NewStore(a), NewStore(b) };
+            var origin = new DateTimeOffset(2026, 11, 17, 10, 0, 0, TimeSpan.Zero);
+
+            for (var round = 0; round < 20; round++)
+            {
+                var item = "race-" + round;
+                var newest = origin.AddMinutes(round).AddSeconds(59);
+                // The newest is sent first; 40 older ones race right behind it.
+                await Task.WhenAll(new[] { stores[0].RecordPingAsync(item, newest) }
+                    .Concat(Enumerable.Range(0, 40).Select(i => stores[i % 2].RecordPingAsync(item, origin.AddMinutes(round).AddSeconds(i)))));
+
+                (await stores[1].GetLastPingAsync(item)).Should().Be(newest, $"round {round}");
+            }
+        }
+
+        [Fact]
         public async Task PingIsStoredUnderTheDocumentedKey()
         {
             await using var m = await ConnectionMultiplexer.ConnectAsync(_redis.Container.GetConnectionString());
