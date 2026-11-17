@@ -2,7 +2,7 @@ using Blocks.Genesis;
 using DomainService.Notification.Push;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// The Firebase web config for signed-in web apps of the context tenant, routed as

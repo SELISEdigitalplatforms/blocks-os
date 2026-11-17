@@ -1,9 +1,9 @@
-using DomainService.People;
+using Identifier.DomainService.People;
 using Microsoft.AspNetCore.Mvc;
 using Blocks.Genesis;
 using Microsoft.AspNetCore.Authorization;
 
-namespace Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>Directory lookups for the tenant's users, routed as <c>/api/People/{action}</c>.</summary>
     [ApiController]

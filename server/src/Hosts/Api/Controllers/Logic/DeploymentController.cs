@@ -1,20 +1,20 @@
 using System.Net;
 using Blocks.Genesis;
-using DeploymentDriver;
+using ReleaseDriver;
 using Devops.DomainService.Deployment.Models.Request;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace BlocksTemplate.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Source-control integration behind the deployment feature, routed as
     /// <c>/api/Deployment/{action}</c>. Every action requires a bearer token and delegates straight to
-    /// <see cref="IDeploymentDriverService"/>, which talks to the connected provider.
+    /// <see cref="IReleaseDriverService"/> (blocks-release's in-process driver, <c>SeliseBlocks.ReleaseDriver.OS</c> 4.0.5: the Api registers it once; the old logic host used 4.0.0's <c>IDeploymentDriverService</c>, the same members and response type), which talks to the connected provider.
     /// </summary>
     [ApiController]
     [Route("[controller]/[action]")]
-    public class DeploymentController(IDeploymentDriverService deploymentDriverService) : ControllerBase
+    public class DeploymentController(IReleaseDriverService deploymentDriverService) : ControllerBase
     {
         /// <summary><c>GET</c> — whether this tenant has a working provider authorization.</summary>
         [HttpGet]

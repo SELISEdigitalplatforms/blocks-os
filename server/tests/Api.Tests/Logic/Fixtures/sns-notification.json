@@ -1,0 +1,11 @@
+{
+  "Type": "Notification",
+  "MessageId": "placeholder",
+  "TopicArn": "arn:aws:sns:eu-west-1:000000000000:ses-events",
+  "Message": "{\"eventType\":\"Delivery\",\"mail\":{\"timestamp\":\"2026-11-16T10:00:00.000Z\",\"source\":\"sender@example.test\",\"messageId\":\"placeholder\",\"destination\":[\"recipient@example.test\"],\"headers\":[{\"name\":\"Subject\",\"value\":\"Hello\"},{\"name\":\"X-Mail-Body\",\"value\":\"Body text\"}]},\"delivery\":{\"timestamp\":\"2026-11-16T10:00:01.000Z\",\"processingTimeMillis\":812,\"recipients\":[\"recipient@example.test\"]}}",
+  "Timestamp": "2026-11-16T10:00:02.000Z",
+  "SignatureVersion": "",
+  "Signature": "",
+  "SigningCertURL": "",
+  "UnsubscribeURL": "https://sns.eu-west-1.amazonaws.com/?Action=Unsubscribe&SubscriptionArn=arn:aws:sns:eu-west-1:000000000000:ses-events:0000"
+}

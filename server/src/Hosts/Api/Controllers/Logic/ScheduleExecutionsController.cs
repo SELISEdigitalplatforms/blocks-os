@@ -4,7 +4,7 @@ using Scheduler.DomainService.Dtos.Requests;
 using Scheduler.DomainService.Dtos.Responses;
 using Scheduler.DomainService.Services;
 
-namespace BlocksTemplate.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Read side of the schedule execution history. Shares the <c>/api/Scheduler/{action}</c> route with

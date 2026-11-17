@@ -1,12 +1,12 @@
 ﻿using Blocks.Genesis;
-using BlocksTemplate.Api.Security;
+using Api.Composition.Logic;
 using DomainService.Notification;
 using DomainService.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Blocks.Genesis.Entities.Logic;
 
-namespace Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Read-state of the caller's own notifications, routed as <c>/api/Notifier/{action}</c>. Every action here

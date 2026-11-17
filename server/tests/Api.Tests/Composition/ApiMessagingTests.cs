@@ -5,12 +5,13 @@ using FluentAssertions;
 using Identifier.DomainService.Shared;
 using Monitor.DomainService.Shared.Utilities;
 using LocalizationConstants = Localization.DomainService.Utilities.Constants;
+using LogicConstants = Workflow.DomainService.Utils.LogicConstants;
 
 namespace Api.Tests.Composition;
 
 /// <summary>
 /// The Api's send side: one <see cref="MessageConfiguration"/> declaring the queues of os (Identifier), localization,
-/// data and monitor, in that order, each queue once, os's own declarations unchanged.
+/// data, monitor and logic, in that order, each queue once, os's own declarations unchanged.
 /// </summary>
 public sealed class ApiMessagingTests
 {
@@ -80,16 +81,44 @@ public sealed class ApiMessagingTests
                 LocalizationConstants.GetMessageConfiguration(connection),
                 GraphQlConstant.GetMessageConfiguration(connection),
                 MonitorConstants.GetApiMessageConfiguration(connection),
+                LogicConstants.GetMessageConfiguration(connection),
             }.SelectMany(Names).Distinct(StringComparer.Ordinal).ToList();
 
             var merged = Names(ApiMessaging.Configuration(connection)).ToList();
 
             merged.Should().OnlyHaveUniqueItems(connection);
-            merged.Should().Equal(expected, "first declaration wins, os first, then localization, data and monitor");
+            merged.Should().Equal(expected, "first declaration wins, os first, then localization, data, monitor and logic");
         }
 
         static IEnumerable<string> Names(MessageConfiguration c) =>
             c.RabbitMqConfiguration?.ConsumerSubscriptions.Select(s => s.QueueName) ?? c.AzureServiceBusConfiguration!.Queues;
+    }
+
+    /// <summary>
+    /// logic's queues as the old logic Api declared them (its <c>GetMessageConfiguration</c>, the schedule registry queue
+    /// included), names verbatim: the trigger, node, import, mail, mail-status and push queues and
+    /// <c>blocks_migration_topic1</c>.
+    /// </summary>
+    [Fact]
+    public void Logic_queues_and_topic_are_declared_on_RabbitMQ_and_Azure()
+    {
+        string[] logic =
+        [
+            "blocks_workflow_email_trigger_listener", "blocks_logic_workflow_data_trigger_listener",
+            "blocks_logic_action_workflow_listener", "blocks_logic_action_function_listener",
+            "blocks_logic_workflow_scheduler_trigger_listener", "blocks_logic_workflow_error_trigger_listener",
+            "blocks_logic_workflow_import_listener", "blocks_email_listener", "blocks_mail_status_listener",
+            "blocks_notification_push_listener", "blcoks_logic_scheduler_job_registry_listener",
+            "blocks_logic_workflow_node_execute_listener", "blocks_logic_workflow_node_execute_listener_00",
+            "blocks_logic_workflow_node_execute_listener_15",
+        ];
+
+        var rabbit = ApiMessaging.Configuration(Rabbit).RabbitMqConfiguration!.ConsumerSubscriptions.Select(s => s.QueueName).ToList();
+        rabbit.Should().Contain(logic).And.Contain("blocks_migration_topic1");
+
+        var azure = ApiMessaging.Configuration(Azure).AzureServiceBusConfiguration!;
+        azure.Queues.Should().Contain(logic);
+        azure.Topics.Should().Contain("blocks_migration_topic1");
     }
 
     [Fact]

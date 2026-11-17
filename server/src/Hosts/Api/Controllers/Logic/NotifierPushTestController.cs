@@ -2,7 +2,7 @@ using Blocks.Genesis;
 using DomainService.Notification.Push;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Test pushes to the caller's own devices, routed as <c>/api/Notifier/push-test</c>. A refused test answers 200

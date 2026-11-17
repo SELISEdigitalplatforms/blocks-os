@@ -1,46 +1,38 @@
 using Blocks.Genesis;
-using CloudConfiguration.DomainService.Notification.RequestModel;
-using CloudConfiguration.DomainService.Notification.ResponseModel;
-using CloudConfiguration.DomainService.Shared.Services;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
 using Blocks.Genesis.Entities.Os;
+using Configuration.DomainService.Notification.RequestModel;
+using Configuration.DomainService.Notification.ResponseModel;
+using Configuration.DomainService.Notification.Services;
+using Microsoft.AspNetCore.Mvc;
 
-namespace BlocksTemplate.Api.Controllers
+namespace Api.Controllers.Logic
 {
-    /// <summary>Notification-channel configuration, routed as <c>/api/Notification/{action}</c>.</summary>
+    /// <summary>
+    /// Logic's two notification configuration reads, routed as <c>/api/Notification/{action}</c>. Answered by os's
+    /// <c>Configuration.DomainService</c> through <see cref="ILogicNotificationReader"/>, which keeps logic's scope
+    /// (impersonated reads go to <c>BlocksRootDb</c>) and its response shapes (Task 19, <c>DedupeParityTests</c>).
+    /// </summary>
     [ApiController]
     [Route("[controller]/[action]")]
     public class NotificationController
     {
-        private readonly IConfigurationService _configurationService;
+        private readonly ILogicNotificationReader _reader;
 
-
-        /// <summary>Takes the configuration service.</summary>
-        public NotificationController ( IConfigurationService configurationService
-                                       )
-            {
-            _configurationService = configurationService;
-
-            }
-
-
-
-        /// <summary><c>GET</c> — the tenant's notification configurations, filtered by the query string.</summary>
-        [HttpGet]
-        [ProtectedEndPoint("blocks-os::notification::gets")]
-        public async Task<GetNotificationConfigurationsResponse> Gets ( [FromQuery] GetNotificationConfigurationsRequest request )
+        public NotificationController(ILogicNotificationReader reader)
         {
-        return await _configurationService.GetNotificationConfigurationsAsync(request);
+            _reader = reader;
         }
 
-        /// <summary><c>GET</c> — one notification configuration.</summary>
+        /// <summary><c>GET</c> — the notification configurations, paged.</summary>
         [HttpGet]
         [ProtectedEndPoint("blocks-os::notification::gets")]
-        public async Task<NotificationConfiguration> Get ( [FromQuery] GetNotificationConfigurationRequest request )
-        {
-        return await _configurationService.GetNotificatoinConfigurationAsync(request);
-        }
+        public Task<GetNotificationConfigurationsResponse> Gets([FromQuery] GetNotificationConfigurationsRequest request)
+            => _reader.GetsAsync(request);
 
+        /// <summary><c>GET</c> — one notification configuration by item id; <c>null</c> when there is none.</summary>
+        [HttpGet]
+        [ProtectedEndPoint("blocks-os::notification::gets")]
+        public Task<NotificationConfiguration?> Get([FromQuery] GetNotificationConfigurationRequest request)
+            => _reader.GetAsync(request.ItemId);
     }
 }

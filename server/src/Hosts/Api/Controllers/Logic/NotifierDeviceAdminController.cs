@@ -2,7 +2,7 @@ using Blocks.Genesis;
 using DomainService.Notification.Push;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Every push device of the context tenant, for admins, routed as <c>/api/Notifier/devices/all</c>. Tenant DB only;

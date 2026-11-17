@@ -3,6 +3,7 @@ using DataGateway.DomainService.Models.Constants;
 using Identifier.DomainService.Shared;
 using Monitor.DomainService.Shared.Utilities;
 using LocalizationConstants = Localization.DomainService.Utilities.Constants;
+using LogicConstants = Workflow.DomainService.Utils.LogicConstants;
 
 namespace Api.Composition;
 
@@ -15,14 +16,17 @@ public static class ApiMessaging
 {
     /// <summary>
     /// os (Identifier) first, then localization, data (<c>blocks_uds_import_export_listener</c>,
-    /// <c>blocks_storage_listener</c>) and monitor (<c>blocks_alert_monitor_config_update_listener</c>). A queue name
-    /// declared by more than one part keeps the first part's declaration, so os's are never changed.
+    /// <c>blocks_storage_listener</c>), monitor (<c>blocks_alert_monitor_config_update_listener</c>) and logic (the old
+    /// logic Api's: the trigger, node, import, mail, mail-status and push queues, the schedule registry queue and
+    /// <c>blocks_migration_topic1</c>). A queue name declared by more than one part keeps the first part's declaration,
+    /// so os's are never changed.
     /// </summary>
     public static MessageConfiguration Configuration(string messageConnectionString) => Merge(
         IdentifierConstants.GetMessageConfiguration(messageConnectionString),
         LocalizationConstants.GetMessageConfiguration(messageConnectionString),
         GraphQlConstant.GetMessageConfiguration(messageConnectionString),
-        MonitorConstants.GetApiMessageConfiguration(messageConnectionString));
+        MonitorConstants.GetApiMessageConfiguration(messageConnectionString),
+        LogicConstants.GetMessageConfiguration(messageConnectionString));
 
     /// <summary>
     /// One configuration holding every part's RabbitMQ subscriptions or Azure Service Bus queues and topics (the parts of

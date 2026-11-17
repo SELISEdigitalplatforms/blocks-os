@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
-namespace BlocksTemplate.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Mail sending and mailbox reads, routed as <c>/api/Mail/{action}</c>. Failures surface as 400 with

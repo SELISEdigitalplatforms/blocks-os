@@ -3,7 +3,7 @@ using DomainService.Notification;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 
-namespace BlocksTemplate.Api.Security;
+namespace Api.Composition.Logic;
 
 /// <summary>Reads the caller's bearer token for the notifier send permission.</summary>
 public interface INotifierSendPermission

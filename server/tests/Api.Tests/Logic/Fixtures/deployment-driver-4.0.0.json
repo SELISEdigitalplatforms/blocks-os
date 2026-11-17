@@ -1,0 +1,24 @@
+{
+  "//": "Recorded from SeliseBlocks.ReleaseDriver.OS 4.0.0 (Deployment.Driver.dll), the package the old logic Api used: DeploymentDriver.IDeploymentDriverService's members and DeploymentDriver.BaseApiResponse's public properties (reflection, 2026-11-17). deployment-ok.json and deployment-error.json are two DeploymentDriver.BaseApiResponse instances of that dll serialized with ASP.NET Core's web JSON defaults (the old host's MVC output).",
+  "members": [
+    "IsAuthorizeAsync()",
+    "GetAccessTokenAsync(String code)",
+    "RemoveAuthorizationAsync()",
+    "DeleteAuthorizationAsync()",
+    "GetReposListAsync()",
+    "GetUserAsync()",
+    "SearchRepositoriesAsync(String search, Int32 pageNumber, Int32 pageSize)",
+    "GetBranchesAsync(String repo)",
+    "GithubBranchExistsAsync(String repoId)",
+    "UpdateRepoDomainAsync(RepoDomainUpdateRequest request)"
+  ],
+  "responseProperties": [
+    "Boolean IsSuccess",
+    "HttpStatusCode StatusCode",
+    "IDictionary`2 Errors",
+    "Object Data",
+    "String Error",
+    "String Message",
+    "String Reason"
+  ]
+}

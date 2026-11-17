@@ -1,10 +1,10 @@
-using DomainService.ManagedService;
-using DomainService.ManagedService.Services;
+using Identifier.DomainService.ManagedService;
+using Identifier.DomainService.ManagedService.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using Blocks.Genesis;
 
-namespace Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>Service registry lookups, routed as <c>/api/Service/{action}</c>.</summary>
     [ApiController]

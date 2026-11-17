@@ -6,7 +6,7 @@ using Workflow.DomainService.Logging;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 
-namespace Utilities.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Management API for workflows, their versions and their executions, routed as

@@ -1,21 +1,21 @@
 using Blocks.Genesis;
-using Common.InternalService.Storage;
+using Api.Composition.Logic;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace BlocksTemplate.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>Certificate storage for the tenant, routed as <c>/api/Certificate/{action}</c>.</summary>
     [ApiController]
     [Route("[controller]/[action]")]
     public class CertificateController : ControllerBase
     {
-        private readonly ICertificateStorageService _certificateStorageService;
+        private readonly ILogicCertificateUpload _certificateUpload;
 
-        /// <summary>Takes the certificate storage service.</summary>
-        public CertificateController(ICertificateStorageService certificateStorageService)
+        /// <summary>Takes logic's certificate upload (over the storage service).</summary>
+        public CertificateController(ILogicCertificateUpload certificateUpload)
         {
-            _certificateStorageService = certificateStorageService;
+            _certificateUpload = certificateUpload;
         }
 
         /// <summary>
@@ -31,15 +31,11 @@ namespace BlocksTemplate.Api.Controllers
         [ProtectedEndPoint("blocks-os::project::mutate-token-validation-params")]
         // The global multipart limit was raised to 50 MiB for webhooks; certificates keep their former 15 MB.
         [RequestFormLimits(MultipartBodyLengthLimit = 15 * 1024 * 1024)]
-        public Task<UploadCertificateResponse> UploadCertificate(
+        public Task<LogicUploadCertificateResponse> UploadCertificate(
             IFormFile? certificate,
             [FromQuery] bool isThirdParty)
         {
-            return _certificateStorageService.UploadPublicCertificateAsync(new UploadCertificateRequest
-            {
-                Certificate = certificate,
-                IsThirdParty = isThirdParty
-            });
+            return _certificateUpload.UploadAsync(certificate, isThirdParty);
         }
     }
 }

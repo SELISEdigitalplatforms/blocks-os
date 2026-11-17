@@ -19,6 +19,15 @@
     <ProjectReference Include="..\..\DomainServices\Configuration.DomainService\Configuration.DomainService.csproj" />
     <ProjectReference Include="..\..\DomainServices\DataGateway.DomainService\DataGateway.DomainService.csproj" />
     <ProjectReference Include="..\..\DomainServices\Identifier.DomainService\Identifier.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Functions.DomainService\Functions.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Workflow.DomainService\Workflow.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Proxy.DomainService\Proxy.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Scheduler.DomainService\Scheduler.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Mail.DomainService\Mail.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Notification.DomainService\Notification.DomainService.csproj" />
+    <ProjectReference Include="..\..\Drivers\Observability.Driver\Observability.Driver.csproj" />
+    <ProjectReference Include="..\..\Drivers\Eurolm.Driver\Eurolm.Driver.csproj" />
+    <ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" />
     <ProjectReference Include="..\..\DomainServices\Localization.DomainService\Localization.DomainService.csproj" />
     <ProjectReference Include="..\..\DomainServices\Monitor.DomainService\Monitor.DomainService.csproj" />
     <ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" />

@@ -1,6 +1,7 @@
+using Api.Composition.Logic;
 using System.Diagnostics;
 using Blocks.Genesis;
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Proxy.DomainService.Dtos;
@@ -9,7 +10,7 @@ using Proxy.DomainService.Services;
 using Proxy.DomainService.Utils;
 using Blocks.Genesis.Entities.Logic;
 
-namespace Utilities.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Both proxy planes behind one controller:
@@ -622,6 +623,8 @@ namespace Utilities.Api.Controllers
         /// </summary>
         private IActionResult GatewayError(string outcome, int statusCode, string instance, int? upstreamStatusCode = null)
         {
+            // The recorded path is the served one (/api/logic/proxy/gateway/...); the body keeps the old text.
+            instance = LogicPaths.ForCaller(instance);
             object body = upstreamStatusCode is { } upstream
                 ? new
                 {

@@ -6,7 +6,7 @@ using Mail.DomainService.Template.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>Mail/notification template lookups, routed as <c>/api/Template/{action}</c>.</summary>
     [ApiController]

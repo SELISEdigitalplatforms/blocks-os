@@ -2,7 +2,7 @@ using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
-namespace BlocksTemplate.Api.Security;
+namespace Api.Composition.Logic;
 
 /// <summary>
 /// Receives the browser's CSP violation reports (<c>report-to</c> / <c>report-uri</c>) and logs
@@ -17,6 +17,9 @@ namespace BlocksTemplate.Api.Security;
 /// </summary>
 public static class CspReportEndpoint
 {
+    /// <summary>Where browsers post violation reports (logic's old <c>ContentSecurityPolicy.ReportPath</c>), served once by the host.</summary>
+    public const string ReportPath = "/csp-report";
+
     /// <summary>A real report is well under 2 KB; a batch of a few stays under this.</summary>
     public const int MaxBodyBytes = 16 * 1024;
 
@@ -40,7 +43,7 @@ public static class CspReportEndpoint
 
     public static bool Matches(HttpContext context) =>
         HttpMethods.IsPost(context.Request.Method) &&
-        context.Request.Path.Equals(ContentSecurityPolicy.ReportPath, StringComparison.OrdinalIgnoreCase);
+        context.Request.Path.Equals(ReportPath, StringComparison.OrdinalIgnoreCase);
 
     public static async Task HandleAsync(HttpContext context, ILogger logger, Func<DateTimeOffset>? now = null)
     {

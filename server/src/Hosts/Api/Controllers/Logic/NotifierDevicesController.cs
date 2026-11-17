@@ -2,7 +2,7 @@ using Blocks.Genesis;
 using DomainService.Notification.Push;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// The caller's own mobile push devices, routed as <c>/api/Notifier/devices</c> (route fixed by the clients). Like the

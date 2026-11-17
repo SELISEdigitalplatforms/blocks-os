@@ -19,6 +19,7 @@ public sealed class PipelineParityTests(ApiFactory api)
     [InlineData(Areas.Localization)]
     [InlineData(Areas.Data)]
     [InlineData(Areas.Monitor)]
+    [InlineData(Areas.Logic)]
     public async Task Area_behaves_as_old_host(string area)
     {
         using var recorded = JsonDocument.Parse(File.ReadAllText(RepoPaths.Output("Parity", $"pipeline-{area}.json")));

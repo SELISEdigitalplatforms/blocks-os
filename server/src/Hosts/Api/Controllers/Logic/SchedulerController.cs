@@ -5,7 +5,7 @@ using Scheduler.DomainService.Dtos.Requests;
 using Scheduler.DomainService.Dtos.Responses;
 using Scheduler.DomainService.Services;
 
-namespace BlocksTemplate.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>Scheduled-job management, routed as <c>/api/Scheduler/{action}</c>.</summary>
     [ApiController]

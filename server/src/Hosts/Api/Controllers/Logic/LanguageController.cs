@@ -1,9 +1,9 @@
 using Blocks.Genesis;
-using Common.InternalService.Language;
+using Localization.DomainService.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace BlocksTemplate.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>Language reference data, routed as <c>/api/Language/{action}</c>.</summary>
     [ApiController]

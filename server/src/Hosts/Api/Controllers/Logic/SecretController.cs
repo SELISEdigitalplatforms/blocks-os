@@ -1,10 +1,9 @@
 using Blocks.Genesis;
-using Common.InternalService.Secret;
-using Common.InternalService.Secret.Services;
+using Api.Composition.Logic;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace BlocksTemplate.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Cross-module read-only API over the caller-tenant's <b>platform</b> secrets, routed as
@@ -20,12 +19,12 @@ namespace BlocksTemplate.Api.Controllers
     [Route("[controller]/[action]")]
     public sealed class SecretController : ControllerBase
     {
-        private readonly ISecretCatalogService _secretCatalogService;
+        private readonly ILogicSecretCatalog _secretCatalog;
 
-        /// <summary>Takes the secret catalog service.</summary>
-        public SecretController(ISecretCatalogService secretCatalogService)
+        /// <summary>Takes the secret catalog (internal to <c>Blocks.Secrets</c> since Task 18, reached through <see cref="ILogicSecretCatalog"/>).</summary>
+        public SecretController(ILogicSecretCatalog secretCatalog)
         {
-            _secretCatalogService = secretCatalogService;
+            _secretCatalog = secretCatalog;
         }
 
         /// <summary>
@@ -36,9 +35,9 @@ namespace BlocksTemplate.Api.Controllers
         /// </summary>
         [HttpGet]
         [ProtectedEndPoint("blocks-os::secret::gets")]
-        public async Task<IActionResult> GetAll([FromQuery] GetSecretsRequest request)
+        public async Task<IActionResult> GetAll([FromQuery] LogicGetSecretsRequest request)
         {
-            var result = await _secretCatalogService.GetAllAsync(request, HttpContext.RequestAborted);
+            var result = await _secretCatalog.GetAllAsync(request, HttpContext.RequestAborted);
             return Ok(result);
         }
     }

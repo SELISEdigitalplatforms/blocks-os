@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using DomainService.Storage;
 using StorageDriver;
 
-namespace BlocksTemplate.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// The pre-signed URL flow for uploads and downloads, routed as <c>/api/Storage/{action}</c>. File bytes

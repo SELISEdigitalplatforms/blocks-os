@@ -2,7 +2,7 @@ using Blocks.Genesis;
 using DomainService.Notification.Push;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Push runtime state for the os settings screen, routed as <c>/api/Notifier/push-status</c>: devices per platform

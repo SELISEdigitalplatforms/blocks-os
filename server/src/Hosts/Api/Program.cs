@@ -6,7 +6,7 @@ using Blocks.Hosting.Routing;
 using Blocks.Hosting.Web;
 using Localization.DomainService.Shared.Utilities;
 
-// blocks-os-net-react Api: the five old Api hosts in one (design §7.3). Areas fold in one at a time; today: os, localization, data and monitor.
+// blocks-os-net-react Api: the five old Api hosts in one (design §7.3): os, localization, data, monitor and logic.
 const string serviceName = "blocks-os-net-react";
 
 var builder = WebApplication.CreateBuilder(args);
@@ -39,6 +39,7 @@ var localizationSecret = await LocalizationArea.LoadSecretAsync(vaultType);
 services.AddLocalizationArea(builder.Configuration, areas, localizationSecret);
 await services.AddDataAreaAsync(areas, vaultType);
 services.AddMonitorArea(builder.Configuration, areas);
+services.AddLogicArea(builder.Configuration, areas);
 SharedRegistrations.AddShared(services, builder.Configuration, vaultType);
 
 // The console's web root (the published client; tests point it at a temp folder). None created here: without one the
@@ -63,6 +64,7 @@ app.UseOsArea();
 app.UseLocalizationArea();
 app.UseDataArea();
 app.UseMonitorArea();
+app.UseLogicArea();
 app.UseConsoleSecurityHeaders();
 
 // IAM's host-named access cookie becomes a bearer token for same-origin calls to every area (the console sends no
@@ -88,11 +90,15 @@ app.UseAreaFormLimits(Areas.Os, OsArea.FormLimitBytes, null);
 app.UseAreaFormLimits(Areas.Localization, LocalizationArea.FormLimitBytes, null);
 app.UseAreaFormLimits(Areas.Data, DataArea.FormLimitBytes, null);
 app.UseAreaFormLimits(Areas.Monitor, MonitorArea.FormLimitBytes, null);
+app.UseAreaFormLimits(Areas.Logic, LogicArea.FormLimitBytes, LogicArea.FormValueLimitBytes);
 
-ApplicationConfigurations.ConfigureMiddleware(app);
+// Tenant validation also covers logic's notification hub (as the old logic host's prefix did).
+ApplicationConfigurations.ConfigureMiddleware(app, tenantValidationPrefixes: [LogicArea.NotificationHubPath.TrimStart('/')]);
 
 // GraphQL after ConfigureMiddleware, so authentication has run and the token is available (tenant from the token, else x-blocks-key).
 app.MapDataGraphQL();
+// logic's SignalR hub, after ConfigureMiddleware as on the old logic host.
+app.MapLogicNotificationHub();
 
 await app.RunAsync();
 

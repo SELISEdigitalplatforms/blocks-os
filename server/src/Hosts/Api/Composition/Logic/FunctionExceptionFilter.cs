@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
-namespace BlocksTemplate.Api;
+namespace Api.Composition.Logic;
 
 /// <summary>
 /// Maps the function domain's exceptions onto HTTP status codes for the <b>management</b>

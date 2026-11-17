@@ -1,11 +1,12 @@
+using Api.Composition.Logic;
 using Blocks.Genesis;
-using DomainService.Health.Models;
-using DomainService.Shared.Models;
+using Monitor.DomainService.Health.Models;
+using Monitor.DomainService.Shared.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ObservabilityDriver;
 
-namespace BlocksTemplate.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Health-check configuration and the heartbeat endpoint monitored services call, routed as
@@ -18,13 +19,13 @@ namespace BlocksTemplate.Api.Controllers
         /// <summary><c>POST</c> — creates a health-check configuration.</summary>
         [HttpPost]
         [ProtectedEndPoint("blocks-logic::health::manage")]
-        public Task<BaseApiResponse> SaveHealth([FromBody] SaveHealthConfigurationRequest request)
+        public Task<BaseApiResponse> SaveHealth([FromBody] LogicSaveHealthConfigurationRequest request)
             => observability.SaveHealthAsync(request);
 
         /// <summary><c>POST</c> — updates an existing health-check configuration.</summary>
         [HttpPost]
         [ProtectedEndPoint("blocks-logic::health::manage")]
-        public Task<BaseApiResponse> UpdateHealth([FromBody] UpdateHealthConfigurationRequest request)
+        public Task<BaseApiResponse> UpdateHealth([FromBody] LogicUpdateHealthConfigurationRequest request)
             => observability.UpdateHealthAsync(request);
 
         /// <summary>

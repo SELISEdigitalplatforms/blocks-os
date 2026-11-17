@@ -1,5 +1,6 @@
+using Api.Composition.Logic;
 using Blocks.Genesis;
-using Common.InternalService.Access;
+using Proxy.DomainService.Access;
 using Functions.DomainService.Dtos.Requests;
 using Functions.DomainService.Dtos.Responses;
 using Functions.DomainService.Queue;
@@ -9,7 +10,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Blocks.Genesis.Entities.Logic;
 
-namespace BlocksTemplate.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Every HTTP entry point for functions, in two parts that do not share a security model.
@@ -667,7 +668,7 @@ namespace BlocksTemplate.Api.Controllers
 
         /// <summary>Blocks-generated error body, the gateway's shape: <c>{ code: "FUNCTION_INVOKE_&lt;OUTCOME&gt;", message, instance }</c>.</summary>
         private IActionResult InvokeError(int statusCode, string outcome, string message, string instance) =>
-            StatusCode(statusCode, new { code = "FUNCTION_INVOKE_" + outcome, message, instance });
+            StatusCode(statusCode, new { code = "FUNCTION_INVOKE_" + outcome, message, instance = LogicPaths.ForCaller(instance) });
 
         /// <summary>
         /// Mints the 202's poll token. A failure here (Redis unavailable) must not fail the call:

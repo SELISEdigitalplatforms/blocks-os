@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Workflow.DomainService.Actions;
 
-namespace Utilities.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// The tenant's actions the editors may pick, routed as <c>/api/Actions/{action}</c>. blocks-os owns the list and its

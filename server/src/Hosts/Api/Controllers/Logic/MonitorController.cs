@@ -1,9 +1,11 @@
 using Blocks.Genesis;
-using Common.InternalService.Monitor;
+using Monitor.DomainService.Monitor.Models;
+using Monitor.DomainService.Shared.Models;
+using ObservabilityDriver;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace BlocksTemplate.Api.Controllers
+namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Read-only uptime monitoring: monitors, their incidents and their response-time / downtime series,
@@ -11,7 +13,7 @@ namespace BlocksTemplate.Api.Controllers
     /// </summary>
     [ApiController]
     [Route("[controller]/[action]")]
-    public class MonitorController(IMonitorObservabilityService observability) : ControllerBase
+    public class MonitorController(IObservabilityDriverService observability) : ControllerBase
     {
         /// <summary><c>GET</c> — the tenant's monitors, optionally narrowed by source type, paged (0-based).</summary>
         [HttpGet]
