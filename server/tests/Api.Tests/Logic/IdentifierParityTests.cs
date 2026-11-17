@@ -92,7 +92,7 @@ public class IdentifierParityTests : IClassFixture<MongoIntegrationFixture>
     // ---- C1: Project/Get and Project/Gets ----
 
     [Theory]
-    [InlineData("t-own")]       // PlatformDefault IAM and Studio stay in applications; isProduction is not on the detail
+    [InlineData("t-own")]       // PlatformDefault IAM and Studio stay in applications; isProduction is false on the detail
     [InlineData("t-transfer")]  // CreatedBy is the tenant document's, not the current owner's
     [InlineData("t-own2")]
     [InlineData("t-nofield")]   // a document without IsDisabled is not found
@@ -104,6 +104,22 @@ public class IdentifierParityTests : IClassFixture<MongoIntegrationFixture>
         using var ctx = new IntegrationContext(tenant, userId: "u-1");
 
         ShouldEqualFixture(await projects.GetAsync(), "identifier-project-get-" + tenant);
+    }
+
+    [Fact]
+    public async Task Project_Get_carries_isProduction_false_even_for_a_project_stored_as_production()
+    {
+        // t-own is seeded with IsProduction: true. Old logic's detail had the isProduction key but never copied the
+        // stored value, so it always answered false (the recorded fixture); the logic reader keeps that.
+        Fixture("identifier-project-get-t-own")["data"]!["isProduction"]!.GetValue<bool>().Should().BeFalse();
+
+        var (projects, _, db) = await SeededAsync();
+        using var _ = db;
+        using var ctx = new IntegrationContext("t-own", userId: "u-1");
+
+        var node = JsonSerializer.SerializeToNode(await projects.GetAsync(), Web)!;
+        node["data"]!.AsObject().ContainsKey("isProduction").Should().BeTrue();
+        node["data"]!["isProduction"]!.GetValue<bool>().Should().BeFalse();
     }
 
     [Theory]
