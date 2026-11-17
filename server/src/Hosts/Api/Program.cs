@@ -6,7 +6,7 @@ using Blocks.Hosting.Routing;
 using Blocks.Hosting.Web;
 using Identifier.DomainService.Shared;
 
-// blocks-os-net-react Api: the five old Api hosts in one (design §7.3). Areas fold in one at a time; today: os.
+// blocks-os-net-react Api: the five old Api hosts in one (design §7.3). Areas fold in one at a time; today: os and data.
 const string serviceName = "blocks-os-net-react";
 
 var builder = WebApplication.CreateBuilder(args);
@@ -32,6 +32,7 @@ ApplicationConfigurations.ConfigureApi(services, serviceName);
 services.AddAreaRouteConvention();
 
 services.AddOsArea(builder.Configuration, areas);
+await services.AddDataAreaAsync(areas, vaultType);
 SharedRegistrations.AddShared(services, builder.Configuration, vaultType);
 
 // The console's web root (the published client; tests point it at a temp folder). None created here: without one the
@@ -52,6 +53,7 @@ app.UseBlocksForwardedHeaders();
 
 // Per-area response headers (design §7.4), and os's console headers outside /api.
 app.UseOsArea();
+app.UseDataArea();
 app.UseConsoleSecurityHeaders();
 
 // IAM's host-named access cookie becomes a bearer token for same-origin calls to every area (the console sends no
@@ -74,8 +76,12 @@ app.UseStaticFiles();
 // Routing first, so each area's form limit is on the request before Genesis's tenant validation reads the form.
 app.UseRouting();
 app.UseAreaFormLimits(Areas.Os, OsArea.FormLimitBytes, null);
+app.UseAreaFormLimits(Areas.Data, DataArea.FormLimitBytes, null);
 
 ApplicationConfigurations.ConfigureMiddleware(app);
+
+// GraphQL after ConfigureMiddleware, so authentication has run and the token is available (tenant from the token, else x-blocks-key).
+app.MapDataGraphQL();
 
 await app.RunAsync();
 

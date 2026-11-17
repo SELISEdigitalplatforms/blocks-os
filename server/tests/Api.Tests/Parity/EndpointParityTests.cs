@@ -41,6 +41,7 @@ public sealed class EndpointParityTests(ApiFactory api)
 
     [Theory]
     [InlineData(Areas.Os)]
+    [InlineData(Areas.Data)]
     public async Task Area_matches_snapshot(string area)
     {
         var snapshot = ReadSnapshot(area);
@@ -53,7 +54,7 @@ public sealed class EndpointParityTests(ApiFactory api)
         {
             var expected = ExpectedTemplate(area, entry.Template);
             var match = live.FirstOrDefault(l =>
-                l.Method.Equals(entry.Method, StringComparison.OrdinalIgnoreCase)
+                (l.Method == "*" || l.Method.Equals(entry.Method, StringComparison.OrdinalIgnoreCase))
                 && l.Template.Equals(expected, StringComparison.OrdinalIgnoreCase));
             if (match is null)
             {

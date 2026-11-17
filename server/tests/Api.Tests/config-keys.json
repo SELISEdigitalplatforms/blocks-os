@@ -85,6 +85,10 @@
   "acceptedDifferences": {
     "os": {
       "Csp": "Design §7.5: one console on the os host now; its CSP is os's plus the sources the other consoles need (monitor's ExtraConnectSrc/ExtraImgSrc, merged from monitor's appsettings.json)."
+    },
+    "data": {
+      "Csp": "Design §7.5: one console on the os host now; data had no Csp keys in its files, the merged policy is os's plus the sources the other consoles need.",
+      "FrontendRuntime": "Design §7.5: one console on the os host now; the merged appsettings carry os's FrontendRuntime values (data's own came from its secret document, which the merged document supersedes)."
     }
   }
 }

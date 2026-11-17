@@ -112,6 +112,20 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             }
         },
         { "IamDomain", "https://iam.test" },
+        // data: test values only (never real secrets); the GraphQL deprecation announced on /api/data/gateway.
+        { "ChatGptEncryptedSecret", "test-encrypted-secret" },
+        { "ChatGptEncryptionKey", "test-encryption-key" },
+        {
+            "DataGateway", new BsonDocument
+            {
+                { "GraphQL", new BsonDocument
+                    {
+                        { "DeprecatedSince", "2026-01-01T00:00:00Z" },
+                        { "SunsetDate", "2027-01-01T00:00:00Z" },
+                        { "MigrationGuideUrl", "https://docs.example.test/gateway-rest" },
+                    } },
+            }
+        },
         { "NotificationServiceUrl", "https://logic.test/api/Notifier/SendSecretNotification" },
     };
 

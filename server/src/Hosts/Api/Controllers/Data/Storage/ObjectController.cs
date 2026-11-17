@@ -1,5 +1,6 @@
 using Api.Composition.Data;
 using Blocks.Genesis;
+using Blocks.Notifications;
 using DataGateway.DomainService.Notifications;
 using DomainService.Storage.Dms;
 using Microsoft.AspNetCore.Authorization;
