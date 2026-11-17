@@ -722,79 +722,66 @@
   {
     "area": "logic",
     "old": "/app/:itemId/workflow",
-    "new": "/app/:itemId/workflow",
-    "pending": "task-24"
+    "new": "/app/:itemId/workflow"
   },
   {
     "area": "logic",
     "old": "/app/:itemId/workflow/:id",
-    "new": "/app/:itemId/workflow/:id",
-    "pending": "task-24"
+    "new": "/app/:itemId/workflow/:id"
   },
   {
     "area": "logic",
     "old": "/app/:itemId/schedule",
-    "new": "/app/:itemId/schedule",
-    "pending": "task-24"
+    "new": "/app/:itemId/schedule"
   },
   {
     "area": "logic",
     "old": "/app/:itemId/schedule/new",
-    "new": "/app/:itemId/schedule/new",
-    "pending": "task-24"
+    "new": "/app/:itemId/schedule/new"
   },
   {
     "area": "logic",
     "old": "/app/:itemId/schedule/:scheduleId/edit",
-    "new": "/app/:itemId/schedule/:scheduleId/edit",
-    "pending": "task-24"
+    "new": "/app/:itemId/schedule/:scheduleId/edit"
   },
   {
     "area": "logic",
     "old": "/app/:itemId/schedule/:scheduleId",
-    "new": "/app/:itemId/schedule/:scheduleId",
-    "pending": "task-24"
+    "new": "/app/:itemId/schedule/:scheduleId"
   },
   {
     "area": "logic",
     "old": "/app/:itemId/functions",
-    "new": "/app/:itemId/functions",
-    "pending": "task-24"
+    "new": "/app/:itemId/functions"
   },
   {
     "area": "logic",
     "old": "/app/:itemId/functions/:functionId",
-    "new": "/app/:itemId/functions/:functionId",
-    "pending": "task-24"
+    "new": "/app/:itemId/functions/:functionId"
   },
   {
     "area": "logic",
     "old": "/app/:itemId/proxy",
-    "new": "/app/:itemId/proxy",
-    "pending": "task-24"
+    "new": "/app/:itemId/proxy"
   },
   {
     "area": "logic",
     "old": "/app/:itemId/proxy/new",
-    "new": "/app/:itemId/proxy/new",
-    "pending": "task-24"
+    "new": "/app/:itemId/proxy/new"
   },
   {
     "area": "logic",
     "old": "/app/:itemId/proxy/:proxyId/edit",
-    "new": "/app/:itemId/proxy/:proxyId/edit",
-    "pending": "task-24"
+    "new": "/app/:itemId/proxy/:proxyId/edit"
   },
   {
     "area": "logic",
     "old": "/app/:itemId/proxy/:proxyId",
-    "new": "/app/:itemId/proxy/:proxyId",
-    "pending": "task-24"
+    "new": "/app/:itemId/proxy/:proxyId"
   },
   {
     "area": "logic",
     "old": "/app/:itemId/open-in-os/actions",
-    "new": "/app/:itemId/open-in-os/actions",
-    "pending": "task-24"
+    "new": "/app/:itemId/open-in-os/actions"
   }
 ]
