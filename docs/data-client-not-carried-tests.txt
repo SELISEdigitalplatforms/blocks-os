@@ -51,15 +51,10 @@ components/ui-kits/tabs/tabs.test.tsx
 components/ui-kits/toaster/toast.test.tsx
 components/user-dropdown-menu/user-dropdown-menu.test.tsx
 contexts/dashboard-layout-provider.test.tsx
-data-gateway/components/add-edit-schema-description.test.tsx
 data-gateway/components/data-gateway-actions.test.tsx
 data-gateway/components/data-service-instructions.test.tsx
 data-gateway/components/schema-access-list.test.tsx
 data-gateway/components/schema-access-toolbar.test.tsx
-data-gateway/components/schema-basic-info-description.test.tsx
-data-gateway/components/schema-fields-validation/schema-field-validation-new-rules.test.tsx
-data-gateway/components/schema-fields-validation/schema-field-validation-rules.test.tsx
-data-gateway/utils/validation-rules-new.util.test.ts
 guards/last-app-path.storage.test.ts
 guards/project-guard.test.tsx
 guards/protected-guard.test.tsx

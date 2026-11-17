@@ -45,15 +45,15 @@ Mixed: 68 moved + 3 excluded. Moved 553 + excluded 50 = 603; with Task 10's 3176
 ### Data console (Task 14): client tests
 
 `import/blocks-data/client` has 545 test files. The module `client/app/modules/data` carries the import closure of the nine
-routed pages (data-gateway x6, storage x3): 482 source and test files, of which 189 are old test files, plus one new
-unmocked URL test (`lib/data-urls.test.ts`), 190 in all; `npx vitest run app/modules/data` passes (2619 tests).
-Not carried: 356 old test files, all listed in `docs/data-client-not-carried-tests.txt`, in three groups:
+routed pages (data-gateway x6, storage x3): 482 source and test files, of which 194 are old test files, plus two new
+tests (`lib/data-urls.test.ts`, `routes.routed.test.tsx`), 196 in all; `npx vitest run app/modules/data` passes.
+Not carried: 351 old test files, all listed in `docs/data-client-not-carried-tests.txt`, in three groups:
 
 | Group | Test files | Reason |
 |---|---|---|
 | IDP template and other unrouted code: `idp/iam` 116, `idp/authentication` 80, `idp/captcha` 6, `idp/api-settings` 5, `idp/mfa` 5, `identifier` 12, `routes` 28 (unrouted `routes/dashboard/iam-*`, `oidc`, `auth`, ... pages), `layouts`, `guards`, `pages`, `notifications`, `contexts`, `providers` | about 290 | dead code: never routed in the data console (plan Task 14); the merged console has os's own copies |
 | Shared components, hooks and libs that already exist in the os console (`components/ui-kits/*`, `components/*`, `hooks`, `lib`, `store`, `services`, `i18n`): the module uses os's copy | about 56 (39 with a same-path os copy) | "shared components already in ui-kits are deleted from the module"; os's copy has its own tests |
-| data-gateway and storage files nothing routed imports (8 `data-gateway/components`, 1 `data-gateway/utils`, 1 `storage/pages`) | 10 | unreachable from the nine routed pages |
+| tests of data-gateway and storage files that no routed page imports (4 `data-gateway/components`: `data-gateway-actions`, `data-service-instructions`, `schema-access-list`, `schema-access-toolbar`; 1 `storage/pages/storage/storage`) | 5 | their source files are not imported by any routed page, so they are not carried. (A first pass also dropped 5 tests of routed code whose file names differ from the code they test: `add-edit-schema-description`, `schema-basic-info-description`, `schema-field-validation-rules`, `schema-field-validation-new-rules`, `validation-rules-new.util`, 72 tests; they are carried now.) |
 
 Edits to os's shared files, all additive: `components/ui-kits/drawer` (`overlayClassName`), `components/ui-kits/scroll-area`
 (`horizontalScrollbar`), `constants/breadcrumb-custom-title` (`setBreadcrumbTitle`), `lib/runtime-env` (three data keys, `isPlaceholder`
