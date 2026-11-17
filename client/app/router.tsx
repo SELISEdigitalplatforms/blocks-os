@@ -89,6 +89,8 @@ import { DataAccessPage } from "@blocks-idp/data-access/data-access-page";
 import { routes as localizationRoutes } from "@/modules/localization/routes";
 import { routes as monitorRoutes } from "@/modules/monitor/routes";
 import { routes as dataRoutes } from "@/modules/data/routes";
+import { AppLauncher } from "@/shell/app-launcher";
+import { GoRoute } from "@/shell/go-route";
 
 const redirectPaths: Record<string, string> = {
   "/app/iam/user-detail/*": "/app/iam/users",
@@ -158,6 +160,8 @@ export const router = createBrowserRouter([
                 <PendingConnectRedirect />
                 {/* A user whose organizations are all disabled sees a message instead. */}
                 <OrganizationDisabledGate>
+                  {/* The app launcher of the shell: in every area, on every /app page. */}
+                  <AppLauncher />
                   <Outlet />
                 </OrganizationDisabledGate>
               </ProtectedGuard>
@@ -167,6 +171,8 @@ export const router = createBrowserRouter([
                 index: true,
                 element: <Navigate to="console" replace />,
               },
+              // ── Old console URLs: /app/go/<area>/<itemId>/<rest> forwards to the merged console's path ──
+              { path: "go/:area/:itemId/*", element: <GoRoute /> },
               // ── Console pages (profile, console, create-project, etc.) ──
               {
                 element: (

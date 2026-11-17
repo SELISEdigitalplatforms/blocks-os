@@ -62,6 +62,7 @@
   "FILTER_TOOLBAR.FILTERS": "Filters",
   "FILTER_TOOLBAR.REFINE_THE_RESULTS": "Refine the results using one or more filters.",
   "FILTER_TOOLBAR.SHOW_RESULTS": "Show Results",
+  "GO_ROUTE.LINK_COULD_NOT_BE_OPENED": "That link points to an environment you cannot open. Pick a project to continue.",
   "INFINITE_SCROLLER.NO_LOGS_FOUND": "No logs found",
   "LMT_LAYOUT.LAST_24_HOURS": "Last 24 Hours",
   "LMT_LAYOUT.LAST_30_DAYS": "Last 30 Days",
