@@ -6,13 +6,15 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />
     <ProjectReference Include="..\..\Shared\Blocks.Notifications\Blocks.Notifications.csproj" />
+    <!-- Per-schedule Redis lock for every apply (design §9.2). -->
+    <ProjectReference Include="..\..\Shared\Blocks.Distributed\Blocks.Distributed.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Cronos" />
     <PackageReference Include="FluentValidation" />
     <PackageReference Include="Hangfire.AspNetCore" />
-    <PackageReference Include="Hangfire.MemoryStorage" />
+    <PackageReference Include="Hangfire.Mongo" />
     <PackageReference Include="MongoDB.Driver" />
     <PackageReference Include="SeliseBlocks.Genesis.OS" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />

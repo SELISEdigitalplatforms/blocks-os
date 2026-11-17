@@ -253,3 +253,14 @@ Still stage B2 after this task: 824 - 32 - 32 - 3 = 757 (of which the 7 controll
 New in Task 21, not part of the cut-off: `LogicConsumerTableTests` (6), `LogicMessageCompatTests` (20, fixtures in
 `messages/logic/` written by the cut-off types), `BlocksActionIdempotenceTests` (3, EphemeralMongo, Testcontainers Redis and
 RabbitMQ), `LogicWorkerDeployTests` (6) and the `Logic.Worker` row of `HostSecretTests` (1).
+
+## Scheduler.Worker (Task 22)
+
+The old `Scheduler.Worker` had no tests of its own at the cut-off (its code is in `Scheduler.DomainService`). Its new
+host and scale-out tests are in `server/tests/Workers.Tests/Scheduler`. Two moved test classes changed with the
+behaviour (design §9.2), nothing was dropped:
+
+- `SchedulerReseedHostedServiceTests`: "five failures stop the host with exit code 1" became "many failures keep
+  retrying with capped waits and never stop the host".
+- `ScheduleJobRegistryTests`: `ApplyUpsertAsync` / `ApplyDeleteAsync` became the one `ApplyScheduleAsync`; a missing
+  schedule now removes its job; jobs are registered with `MisfireHandlingMode.Ignorable`.

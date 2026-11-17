@@ -41,7 +41,10 @@ namespace Scheduler.DomainService.Services
             _httpClient = CreateHttpClient();
         }
 
-        protected virtual HttpClient CreateHttpClient() => new() { Timeout = TimeSpan.FromSeconds(30) };
+        /// <summary>The webhook call's timeout; Hangfire's shutdown timeout must be longer.</summary>
+        public static readonly TimeSpan WebhookTimeout = TimeSpan.FromSeconds(30);
+
+        protected virtual HttpClient CreateHttpClient() => new() { Timeout = WebhookTimeout };
 
         protected virtual string BuildSnapshot(Schedule schedule) => ScheduleSnapshot.Build(schedule);
 
@@ -52,6 +55,13 @@ namespace Scheduler.DomainService.Services
 
         public async Task Publish(string scheduleTaskId, string tenantId)
         {
+            // As the registry: a disabled or removed tenant's schedules do not fire.
+            if (!await _scheduleDataContext.IsTenantActiveAsync(tenantId).ConfigureAwait(false))
+            {
+                _logger.LogInformation("Schedule {ScheduleTaskId} skipped: tenant {TenantId} is disabled or removed.", scheduleTaskId, tenantId);
+                return;
+            }
+
             var schedule = await _scheduleDataContext.GetByIdAsync(scheduleTaskId, tenantId);
             if (schedule == null)
             {
@@ -117,6 +127,7 @@ namespace Scheduler.DomainService.Services
 
                 firedUtc = UtcNow();
                 using var response = await _httpClient.SendAsync(request);
+                OccurrenceSent.Mark();
                 status = (int)response.StatusCode;
                 body = await ReadBodyAsync(response);
                 LogWebhookResponse(schedule, webhook, response);
@@ -248,6 +259,7 @@ namespace Scheduler.DomainService.Services
                     ConsumerName = queueName,
                     Payload = publishScheduleCommand
                 });
+                OccurrenceSent.Mark();
             }
             catch (Exception ex)
             {

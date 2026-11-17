@@ -32,6 +32,7 @@
     <Project Path="src/Hosts/Workers/Logic.Worker/Logic.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Monitor.Worker/Monitor.Worker.csproj" />
     <Project Path="src/Hosts/Workers/Os.Worker/Os.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Scheduler.Worker/Scheduler.Worker.csproj" />
   </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/Blocks.DataAccess/Blocks.DataAccess.csproj" />

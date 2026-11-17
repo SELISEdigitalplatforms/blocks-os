@@ -1,5 +1,4 @@
 using FluentAssertions;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Scheduler.DomainService.Services;
@@ -7,20 +6,25 @@ using Scheduler.DomainService.Services;
 namespace Scheduler.DomainService.Tests
 {
     /// <summary>
-    /// The startup reseed is retried 5 times with 2, 4, 8 and 16 s between attempts; if every attempt fails,
-    /// the process exits with code 1 so it is restarted. Stopping the host during a wait ends it quietly.
+    /// The startup reseed is retried until it works, with 2, 4, 8, 16, 32 and then 60 s between attempts (design §9.2:
+    /// a reseed failure retries instead of stopping the host; other replicas keep firing meanwhile). Stopping the host
+    /// during a wait ends it quietly.
     /// </summary>
     public sealed class SchedulerReseedHostedServiceTests : IDisposable
     {
         private readonly Mock<IScheduleJobRegistry> _registry = new();
-        private readonly Mock<IHostApplicationLifetime> _lifetime = new();
         private readonly Mock<ILogger<SchedulerReseedHostedService>> _logger = new();
         private readonly int _exitCodeBefore = Environment.ExitCode;
 
+        public SchedulerReseedHostedServiceTests()
+        {
+            // The service logs through [LoggerMessage] methods, which ask IsEnabled first.
+            _logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        }
+
         public void Dispose() => Environment.ExitCode = _exitCodeBefore;
 
-        private SchedulerReseedHostedService Create(TimeProvider clock) =>
-            new(_registry.Object, _lifetime.Object, clock, _logger.Object);
+        private SchedulerReseedHostedService Create(TimeProvider clock) => new(_registry.Object, clock, _logger.Object);
 
         private static async Task RunAsync(SchedulerReseedHostedService service)
         {
@@ -35,53 +39,75 @@ namespace Scheduler.DomainService.Tests
 
             await RunAsync(Create(clock));
 
-            _registry.Verify(r => r.RegisterAllAsync(), Times.Once);
+            _registry.Verify(r => r.RegisterAllAsync(It.IsAny<CancellationToken>()), Times.Once);
             clock.Delays.Should().BeEmpty();
-            _lifetime.Verify(l => l.StopApplication(), Times.Never);
             VerifyLogged(LogLevel.Information, Times.AtLeastOnce());
         }
 
         [Fact]
-        public async Task Two_failures_then_a_success_registers_without_stopping()
+        public async Task Two_failures_then_a_success_registers()
         {
             var clock = new RecordingClock(fire: true);
-            _registry.SetupSequence(r => r.RegisterAllAsync())
+            _registry.SetupSequence(r => r.RegisterAllAsync(It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new TimeoutException("mongo down"))
                 .ThrowsAsync(new TimeoutException("mongo down"))
                 .Returns(Task.CompletedTask);
 
             await RunAsync(Create(clock));
 
-            _registry.Verify(r => r.RegisterAllAsync(), Times.Exactly(3));
+            _registry.Verify(r => r.RegisterAllAsync(It.IsAny<CancellationToken>()), Times.Exactly(3));
             clock.Delays.Should().Equal(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4));
             VerifyLogged(LogLevel.Warning, Times.Exactly(2));
             VerifyLogged(LogLevel.Error, Times.Never());
-            _lifetime.Verify(l => l.StopApplication(), Times.Never);
             Environment.ExitCode.Should().Be(_exitCodeBefore);
         }
 
         [Fact]
-        public async Task Five_failures_stop_the_host_with_exit_code_1()
+        public async Task Many_failures_keep_retrying_with_capped_waits_and_never_stop_the_host()
         {
             var clock = new RecordingClock(fire: true);
-            _registry.Setup(r => r.RegisterAllAsync()).ThrowsAsync(new TimeoutException("mongo down"));
+            var sequence = _registry.SetupSequence(r => r.RegisterAllAsync(It.IsAny<CancellationToken>()));
+            for (var i = 0; i < 8; i++)
+            {
+                sequence = sequence.ThrowsAsync(new TimeoutException("redis down"));
+            }
+
+            sequence.Returns(Task.CompletedTask);
 
             await RunAsync(Create(clock));
 
-            _registry.Verify(r => r.RegisterAllAsync(), Times.Exactly(5));
+            _registry.Verify(r => r.RegisterAllAsync(It.IsAny<CancellationToken>()), Times.Exactly(9));
             clock.Delays.Should().Equal(
-                TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(16));
-            VerifyLogged(LogLevel.Warning, Times.Exactly(4));
-            VerifyLogged(LogLevel.Error, Times.Once());
-            _lifetime.Verify(l => l.StopApplication(), Times.Once);
-            Environment.ExitCode.Should().Be(1);
+                TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(16),
+                TimeSpan.FromSeconds(32), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
+            VerifyLogged(LogLevel.Warning, Times.Exactly(8));
+            Environment.ExitCode.Should().Be(_exitCodeBefore, "the host is never told to exit");
+        }
+
+        [Fact]
+        public async Task After_a_partial_failure_only_the_failed_schedules_are_retried()
+        {
+            var clock = new RecordingClock(fire: true);
+            ScheduleRef[] failed = [new("t1", "s2"), new("t2", "s9")];
+            _registry.Setup(r => r.RegisterAllAsync(It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new ScheduleApplyIncompleteException(failed, [new TimeoutException("lock")]));
+            var retried = new List<IReadOnlyCollection<ScheduleRef>>();
+            _registry.Setup(r => r.ApplyManyAsync(It.IsAny<IReadOnlyCollection<ScheduleRef>>(), It.IsAny<CancellationToken>()))
+                .Callback<IReadOnlyCollection<ScheduleRef>, CancellationToken>((s, _) => retried.Add(s))
+                .Returns(Task.CompletedTask);
+
+            await RunAsync(Create(clock));
+
+            _registry.Verify(r => r.RegisterAllAsync(It.IsAny<CancellationToken>()), Times.Once);
+            retried.Should().ContainSingle().Which.Should().BeEquivalentTo(failed);
+            clock.Delays.Should().Equal(TimeSpan.FromSeconds(2));
         }
 
         [Fact]
         public async Task Stopping_during_a_wait_ends_the_retries_quietly()
         {
             var clock = new RecordingClock(fire: false);
-            _registry.Setup(r => r.RegisterAllAsync()).ThrowsAsync(new TimeoutException("mongo down"));
+            _registry.Setup(r => r.RegisterAllAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException("mongo down"));
             var service = Create(clock);
 
             await service.StartAsync(CancellationToken.None);
@@ -89,9 +115,8 @@ namespace Scheduler.DomainService.Tests
             await service.StopAsync(CancellationToken.None);
 
             service.ExecuteTask!.IsCompletedSuccessfully.Should().BeTrue();
-            _registry.Verify(r => r.RegisterAllAsync(), Times.Once);
+            _registry.Verify(r => r.RegisterAllAsync(It.IsAny<CancellationToken>()), Times.Once);
             VerifyLogged(LogLevel.Error, Times.Never());
-            _lifetime.Verify(l => l.StopApplication(), Times.Never);
             Environment.ExitCode.Should().Be(_exitCodeBefore);
         }
 

@@ -60,7 +60,7 @@ namespace Scheduler.DomainService.Tests
             var services = new ServiceCollection();
 
             services.AddSchedulerServices();
-            services.AddSchedulerWorkerServices();
+            services.AddSchedulerWorkerServices("mongodb://127.0.0.1:27017");
 
             services.Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
                 .Select(d => d.ServiceType.GetGenericArguments()[0])
@@ -75,7 +75,7 @@ namespace Scheduler.DomainService.Tests
             var clock = new FrozenClock();
             services.AddSingleton<TimeProvider>(clock);
 
-            services.AddSchedulerWorkerServices();
+            services.AddSchedulerWorkerServices("mongodb://127.0.0.1:27017");
 
             services.Should().ContainSingle(d => d.ServiceType == typeof(TimeProvider))
                 .Which.ImplementationInstance.Should().BeSameAs(clock);

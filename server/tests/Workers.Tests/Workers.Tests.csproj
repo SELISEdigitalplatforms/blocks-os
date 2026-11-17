@@ -14,6 +14,8 @@
     <PackageReference Include="Moq" />
     <PackageReference Include="Testcontainers.RabbitMq" />
     <PackageReference Include="Testcontainers.Redis" />
+    <!-- Scheduler tests compare the shared Mongo storage with the old in-memory storage. -->
+    <PackageReference Include="Hangfire.MemoryStorage" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
@@ -43,6 +45,7 @@
     <ProjectReference Include="..\..\src\Hosts\Workers\Logic.Worker\Logic.Worker.csproj" />
     <!-- FakeRedisDatabase for the moved ActionStartGuardTests. -->
     <ProjectReference Include="..\Logic.TestSupport\Logic.TestSupport.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Scheduler.Worker\Scheduler.Worker.csproj" />
     <ProjectReference Include="..\..\src\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />
     <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
     <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />

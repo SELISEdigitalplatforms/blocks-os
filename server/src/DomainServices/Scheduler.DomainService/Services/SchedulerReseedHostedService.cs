@@ -4,61 +4,74 @@ using Microsoft.Extensions.Logging;
 namespace Scheduler.DomainService.Services
 {
     /// <summary>
-    /// Rebuilds the Hangfire recurring jobs from Mongo at startup. Scheduler.Worker is the only process that fires
-    /// schedules, so a failed reseed is retried and, if it keeps failing, the process exits with code 1 for
-    /// Kubernetes or systemd to restart it, instead of running on with no schedules registered.
+    /// Brings the shared Hangfire recurring jobs in line with Mongo at startup (adds the active schedules, removes jobs
+    /// whose schedule is gone or inactive). A failed reseed (Mongo or Redis down, a lock not taken) is retried until
+    /// it works, with 2, 4, 8, 16, 32 and then 60 s between attempts. It never stops the host: the jobs already in the
+    /// shared storage keep firing meanwhile, and every apply is idempotent.
     /// </summary>
-    public class SchedulerReseedHostedService : BackgroundService
+    public sealed partial class SchedulerReseedHostedService : BackgroundService
     {
-        public const int MaxAttempts = 5;
+        private static readonly TimeSpan _maxDelay = TimeSpan.FromSeconds(60);
 
         private readonly IScheduleJobRegistry _scheduleJobRegistry;
-        private readonly IHostApplicationLifetime _lifetime;
         private readonly TimeProvider _timeProvider;
         private readonly ILogger<SchedulerReseedHostedService> _logger;
 
         public SchedulerReseedHostedService(
             IScheduleJobRegistry scheduleJobRegistry,
-            IHostApplicationLifetime lifetime,
             TimeProvider timeProvider,
             ILogger<SchedulerReseedHostedService> logger)
         {
             _scheduleJobRegistry = scheduleJobRegistry;
-            _lifetime = lifetime;
             _timeProvider = timeProvider;
             _logger = logger;
         }
 
-        /// <summary>The wait after a failed attempt: 2, 4, 8, then 16 seconds.</summary>
-        public static TimeSpan DelayAfterAttempt(int attempt) => TimeSpan.FromSeconds(1 << attempt);
+        /// <summary>The wait after failed attempt <paramref name="attempt"/>: 2, 4, 8, 16, 32, then 60 seconds.</summary>
+        public static TimeSpan DelayAfterAttempt(int attempt) =>
+            attempt >= 6 ? _maxDelay : TimeSpan.FromSeconds(Math.Min(1 << attempt, _maxDelay.TotalSeconds));
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            _logger.LogInformation("Scheduler reseed: rebuilding Hangfire recurring jobs from Mongo.");
+            LogStarting(_logger);
 
-            for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+            // After a partial failure only the schedules that failed are applied again.
+            IReadOnlyCollection<ScheduleRef>? retryOnly = null;
+            for (var attempt = 1; !stoppingToken.IsCancellationRequested; attempt++)
             {
                 try
                 {
-                    await _scheduleJobRegistry.RegisterAllAsync();
-                    _logger.LogInformation("Scheduler reseed completed on attempt {Attempt}.", attempt);
+                    if (retryOnly is null)
+                    {
+                        await _scheduleJobRegistry.RegisterAllAsync(stoppingToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await _scheduleJobRegistry.ApplyManyAsync(retryOnly, stoppingToken).ConfigureAwait(false);
+                    }
+
+                    LogCompleted(_logger, attempt);
                     return;
                 }
-                catch (Exception ex) when (attempt < MaxAttempts)
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
-                    _logger.LogWarning(ex, "Scheduler reseed attempt {Attempt} of {MaxAttempts} failed; retrying.", attempt, MaxAttempts);
+                    return;
                 }
+                catch (ScheduleApplyIncompleteException ex) when (ex.Failed.Count > 0)
+                {
+                    retryOnly = ex.Failed;
+                    LogAttemptFailed(_logger, ex, attempt, DelayAfterAttempt(attempt).TotalSeconds);
+                }
+#pragma warning disable CA1031 // Any failure (Mongo, Redis, a lock not taken) means: wait and retry.
                 catch (Exception ex)
+#pragma warning restore CA1031
                 {
-                    _logger.LogError(ex, "Scheduler reseed failed after {MaxAttempts} attempts; stopping so the process is restarted.", MaxAttempts);
-                    Environment.ExitCode = 1;
-                    _lifetime.StopApplication();
-                    return;
+                    LogAttemptFailed(_logger, ex, attempt, DelayAfterAttempt(attempt).TotalSeconds);
                 }
 
                 try
                 {
-                    await Task.Delay(DelayAfterAttempt(attempt), _timeProvider, stoppingToken);
+                    await Task.Delay(DelayAfterAttempt(attempt), _timeProvider, stoppingToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -66,5 +79,14 @@ namespace Scheduler.DomainService.Services
                 }
             }
         }
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "Scheduler reseed: bringing the shared Hangfire recurring jobs in line with Mongo.")]
+        private static partial void LogStarting(ILogger logger);
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "Scheduler reseed completed on attempt {Attempt}.")]
+        private static partial void LogCompleted(ILogger logger, int attempt);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Scheduler reseed attempt {Attempt} failed; retrying in {DelaySeconds} s.")]
+        private static partial void LogAttemptFailed(ILogger logger, Exception exception, int attempt, double delaySeconds);
     }
 }

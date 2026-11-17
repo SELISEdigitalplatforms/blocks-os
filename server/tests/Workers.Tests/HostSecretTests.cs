@@ -54,6 +54,7 @@ public class HostSecretTests
         "Monitor.Worker" => WorkerHostFactory.BuildFor<Monitor.Worker.Program>(SeedAllDocuments),
         "Data.Worker" => WorkerHostFactory.BuildFor<Data.Worker.Program>(SeedAllDocuments),
         "Logic.Worker" => WorkerHostFactory.BuildFor<Logic.Worker.Program>(SeedAllDocuments),
+        "Scheduler.Worker" => WorkerHostFactory.BuildFor<Scheduler.Worker.Program>(SeedAllDocuments),
         _ => throw new ArgumentOutOfRangeException(nameof(host), host, "Add the host's Program here."),
     };
 
@@ -66,6 +67,7 @@ public class HostSecretTests
     [InlineData("Monitor.Worker")]
     [InlineData("Data.Worker")]
     [InlineData("Logic.Worker")]
+    [InlineData("Scheduler.Worker")]
     public void Loads_only_service_document(string host)
     {
         using var built = Build(host);
@@ -80,6 +82,7 @@ public class HostSecretTests
             "Monitor.Worker" => ("MonitorOnly", "monitor-value"),
             "Data.Worker" => ("DataOnly", "data-value"),
             "Logic.Worker" => ("LogicOnly", "logic-value"),
+            "Scheduler.Worker" => ("LogicOnly", "logic-value"),
             _ => ("OsOnly", "os-value"),
         };
         configuration[own].Should().Be(value, "a worker lifts its own area's values to the top level");

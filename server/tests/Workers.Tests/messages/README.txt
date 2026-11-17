@@ -25,3 +25,7 @@ blocks-data-worker (Task 13): SchemaExportEvent, SchemaImportEvent, CreateDefaul
 written by hand from the type definitions at the cut-off (blocks-data cc09fab2; Stage A moved the types without
 changing their members), every public property present. SchemaExportEvent.minimal.json: only the two required
 properties; the rest take their defaults.
+
+ScheduleJobUpsertedEvent.json, ScheduleJobDeletedEvent.json: the two messages blocks-logic-scheduler-worker consumes,
+written by hand from the cut-off types (import/blocks-logic cc53d938, Scheduler.DomainService/Events); used by
+Scheduler/SchedulerMessageCompatTests.

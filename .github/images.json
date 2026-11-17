@@ -6,5 +6,6 @@
   { "type": "localization-worker", "dockerfile": "deploy/Dockerfile.localization-worker" },
   { "type": "monitor-worker", "dockerfile": "deploy/Dockerfile.monitor-worker" },
   { "type": "data-worker", "dockerfile": "deploy/Dockerfile.data-worker" },
-  { "type": "logic-worker", "dockerfile": "deploy/Dockerfile.logic-worker" }
+  { "type": "logic-worker", "dockerfile": "deploy/Dockerfile.logic-worker" },
+  { "type": "scheduler-worker", "dockerfile": "deploy/Dockerfile.scheduler-worker" }
 ]

@@ -105,6 +105,20 @@ namespace Scheduler.DomainService.Repositories
             return scope.Granted ? await scope.Apply(collection).FirstOrDefaultAsync() : null;
         }
 
+        public async Task<bool> IsTenantActiveAsync(string tenantId)
+        {
+            if (string.IsNullOrWhiteSpace(tenantId))
+            {
+                return false;
+            }
+
+            var tenant = await _dbContextProvider.GetDatabase(_blocksSecret.DatabaseConnectionString, _blocksSecret.RootDatabaseName)
+                .GetCollection<Tenant>("Tenants")
+                .Find(Builders<Tenant>.Filter.Eq(t => t.TenantId, tenantId))
+                .FirstOrDefaultAsync().ConfigureAwait(false);
+            return tenant is not null && !tenant.IsDisabled;
+        }
+
         public async Task CreateAsync(Schedule schedule)
         {
             if (!await _dataAccess.InsertAllowedAsync(LogicSchemas.Schedule, "ScheduleRepository.Create"))
