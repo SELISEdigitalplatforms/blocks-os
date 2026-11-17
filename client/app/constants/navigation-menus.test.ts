@@ -76,3 +76,17 @@ describe("navigationMenus Identity & Access section", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("navigationMenus Data section", () => {
+  const section = navigationMenus.find((menu) => menu.type === "menu" && menu.id === "service-data");
+
+  it("lists Data Gateway and Storage at the data console's own paths (not the secret-management embeds)", () => {
+    if (section?.type !== "menu") throw new Error("section is not a menu");
+    const children = (section.children ?? []).filter((child) => child.type === "menu");
+
+    expect(children.map((child) => (child.type === "menu" ? [child.name, child.path] : []))).toEqual([
+      ["Data Gateway", "/app/data-gateway"],
+      ["Storage", "/app/storage"],
+    ]);
+  });
+});
