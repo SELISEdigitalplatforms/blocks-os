@@ -9,7 +9,6 @@ using Blocks.Secrets;
 using DomainService.Notification.Push;
 using Functions.DomainService.Nodes;
 using Functions.DomainService.Utils;
-using Identifier.DomainService.Projects;
 using Identifier.DomainService.Shared;
 using Logic.Worker.Consumers.Actions;
 using Logic.Worker.Consumers.Mail;
@@ -82,13 +81,14 @@ public sealed class Program : IWorkerHost
                 #endregion
 
                 #region Workflow
-                // The import's tenant slug, from os's project store (logic's Identifier copy is gone).
+                // The import's tenant slug, from the root project store, read with old logic's rule (IsDisabled: false).
                 services.AddSingleton<IWorkflowImportTenantSlugResolver>(sp =>
                 {
-                    var projects = sp.GetService<IProjectRepository>();
-                    return projects is null
+                    var dbContextProvider = sp.GetService<IDbContextProvider>();
+                    var blocksSecret = sp.GetService<IBlocksSecret>();
+                    return dbContextProvider is null || blocksSecret is null
                         ? new NullWorkflowImportTenantSlugResolver()
-                        : new ProjectTenantSlugResolver(projects);
+                        : new ProjectTenantSlugResolver(dbContextProvider, blocksSecret);
                 });
                 services.AddWorkflowExecutionEngine();
                 // The Proxy action node resolves IProxyGatewayService here in the worker; AddBlocksSecrets supplies the
