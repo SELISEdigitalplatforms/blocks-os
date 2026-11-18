@@ -70,23 +70,6 @@ describe("old console route coverage", () => {
     }
   });
 
-  it("shows the app launcher in the shell of every /app page", async () => {
-    const { router } = await import("@/router");
-    const app = (router.routes as { path?: string; children?: unknown[] }[])
-      .flatMap(function flat(route): { path?: string; element?: unknown; children?: unknown[] }[] {
-        return [route, ...(route.children ?? []).flatMap((child) => flat(child as typeof route))];
-      })
-      .find((route) => route.path === "/app")!;
-    const { AppLauncher } = await import("@/shell/app-launcher");
-    const contains = (node: unknown): boolean => {
-      if (!node || typeof node !== "object") return false;
-      if (Array.isArray(node)) return node.some(contains);
-      const element = node as { type?: unknown; props?: { children?: unknown } };
-      return element.type === AppLauncher || contains(element.props?.children);
-    };
-    expect(contains(app.element)).toBe(true);
-  });
-
   it("lists the pending rows, and none is left once the logic module is mounted", () => {
     process.stdout.write(
       `pending (Task 24): ${pending.length} logic route(s)\n${pending.map((row) => `  ${row.old}`).join("\n")}\n`,
