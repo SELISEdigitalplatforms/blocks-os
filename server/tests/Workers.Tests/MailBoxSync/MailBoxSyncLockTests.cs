@@ -110,7 +110,19 @@ public sealed class MailBoxSyncLockTests(MailBoxSyncRedisFixture redis) : IDispo
         _mongo.AddTenant(tenant, MailboxSyncMongo.Inbound("c1"));
         var longPass = TimeSpan.FromSeconds(8); // ttl is 3 s
         var holder = new RecordingInboundPoller((_, _, ct) => Task.Delay(longPass, ct));
-        var contender = new RecordingInboundPoller((_, _, _) => Task.CompletedTask);
+        // The contender records, at the moment it starts, whether the long pass is still running. Checking its start
+        // count after the loop instead races: the long pass can end and release the lock between the loop's
+        // IsCompleted check and the contender's next pass, which then rightly takes the free mailbox.
+        var startsWhileHeld = 0;
+        var contender = new RecordingInboundPoller((_, _, _) =>
+        {
+            if (holder.Active(tenant, "c1") > 0)
+            {
+                Interlocked.Increment(ref startsWhileHeld);
+            }
+
+            return Task.CompletedTask;
+        });
         await using var a = await RedisReplica.ConnectAsync(redis.ConnectionString);
         await using var b = await RedisReplica.ConnectAsync(redis.ConnectionString);
 
@@ -125,7 +137,6 @@ public sealed class MailBoxSyncLockTests(MailBoxSyncRedisFixture redis) : IDispo
             if (holder.Active(tenant, "c1") == 1)
             {
                 ttlSamples.Add(await a.Database.KeyTimeToLiveAsync(RedisReplica.RedisKey(tenant, "c1")));
-                contender.Started(tenant, "c1").Should().Be(0, "the other replica never gets the mailbox while the long pass holds it");
             }
 
             await Task.Delay(200);
@@ -135,11 +146,11 @@ public sealed class MailBoxSyncLockTests(MailBoxSyncRedisFixture redis) : IDispo
         holder.Completed(tenant, "c1").Should().Be(1, "the long pass ran to its end");
         holder.Cancelled(tenant, "c1").Should().Be(0);
         ttlSamples.Should().HaveCountGreaterThan(10).And.OnlyContain(t => t.HasValue && t.Value > TimeSpan.Zero);
-        contender.Started(tenant, "c1").Should().Be(0);
+        Volatile.Read(ref startsWhileHeld).Should().Be(0, "the other replica never gets the mailbox while the long pass holds it");
 
         // Liveness (loose): once the pass is over the other replica gets the mailbox.
         await contending.SyncAllTenantsAsync(CancellationToken.None);
-        contender.Completed(tenant, "c1").Should().Be(1);
+        contender.Completed(tenant, "c1").Should().BeGreaterThanOrEqualTo(1);
     }
 
     [Fact]
