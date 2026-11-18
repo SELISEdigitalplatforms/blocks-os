@@ -1,6 +1,9 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Pins apply to transitive packages too, so a security pin (SignalR.StackExchangeRedis, Pkcs) reaches every
+         project, including the driver package, not only the ones that reference it directly. -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <!-- A single version per package, the highest in use across the five source repos (union minus unused).
        SeliseBlocks.Genesis.OS 4.6.4 and SeliseBlocks.ReleaseDriver.OS 4.0.5 are the highest.
