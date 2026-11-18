@@ -55,7 +55,7 @@ public static class DataArea
 
     /// <summary>
     /// The regex assistant reads <c>AiCompletionUrl</c> and <c>ChatGptTemperature</c>, which may be kept per area
-    /// (<c>tools/SecretsMerge/per-area-readers.json</c>): its typed client is registered again so it is built with data's
+    /// (the per-area readers list in <c>db-scripts/seed-root.js</c>): its typed client is registered again so it is built with data's
     /// view (<c>Areas:Data:*</c> over the top-level keys), as localization's assistant gets localization's (design §7.6).
     /// </summary>
     internal static void UseDataViewForRegexAssistant(IServiceCollection services, IConfiguration dataConfiguration)

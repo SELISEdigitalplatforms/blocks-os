@@ -57,10 +57,9 @@ public sealed class LegacyOsRouteResolver(EndpointDataSource endpoints, Paramete
 
     /// <summary>
     /// <see cref="ResolveArea"/>, with the path to put after <c>/api/&lt;area&gt;</c>: the path after <c>/api</c> for a
-    /// legacy path, the path after <c>/api/&lt;old host area&gt;</c> for a gateway path. Not named <c>Resolve</c>: the
-    /// compatibility tool's GET write scan follows a call it cannot type to every method of that name in server/src, and a
-    /// <c>Resolve</c> here became a false edge from localization's <c>Glossary/Get</c> into routing code
-    /// (tools/CompatReplay/GetWriteScanner.cs, <c>NotFollowed</c>).
+    /// legacy path, the path after <c>/api/&lt;old host area&gt;</c> for a gateway path. Not named <c>Resolve</c>: a
+    /// name-based scan of server/src (the former compatibility tool's GET write scan) once read a <c>Resolve</c> here as a
+    /// false edge from localization's <c>Glossary/Get</c> into routing code.
     /// </summary>
     private string? ResolveWithTail(string method, PathString path, HttpContext? httpContext, out PathString tail)
     {
