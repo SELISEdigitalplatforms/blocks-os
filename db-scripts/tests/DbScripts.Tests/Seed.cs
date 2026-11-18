@@ -1,43 +1,76 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Blocks.Genesis;
+using Microsoft.Extensions.Configuration;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace DbScripts.Tests;
 
-/// <summary>Documents in the shapes Genesis, IAM and the Lmt library read, for the scripts to find or add to.</summary>
+/// <summary>Documents in the shapes Genesis and IAM read, for the scripts to find or add to. Fake values only.</summary>
 public static class Seed
 {
-    public const string NewService = "blocks-os-net-react";
-    public const string SecretValueThatMustNeverBePrinted = "do-not-print-me";
+    public const string SecretKey = "blocks-secret-os-net-react";
 
-    public static readonly string[] OldHealthServices = ["blocks-os", "blocks-data", "blocks-logic", "blocks-localization", "blocks-monitor-api"];
+    public static readonly string[] Areas = ["os", "data", "logic", "localization", "monitor"];
 
     public static IMongoCollection<BsonDocument> Collection(IMongoClient client, string db, string name)
         => client.GetDatabase(db).GetCollection<BsonDocument>(name);
 
-    public static void SecretDocument(IMongoClient client, string root, bool complete = true)
+    /// <summary>An old secret document: <c>KeyValueStores { Key, Value }</c>, or <c>Secrets { SecretKey, KeyPairs }</c>.</summary>
+    public static void Source(IMongoClient client, string root, string area, BsonDocument values, bool inSecrets = false)
     {
-        var value = new BsonDocument
+        var key = "blocks-secret-" + area;
+        if (inSecrets)
         {
-            { "Salt", SecretValueThatMustNeverBePrinted },
-            { "RootTenantId", "root-tenant" },
-            { "AzureAIEndpoint", "https://ai.example.test" },
-            { "AzureOpenAIEncryptedSecret", "x" },
-            { "AzureAIEncryptionKey", "x" },
-            { "FrontendRuntime", new BsonDocument("BLOCKS_PUBLIC_API_BASE_URL", "https://api.example.test") },
-            { "DataGateway", new BsonDocument { { "GraphQL", new BsonDocument("MaxPageSize", "100") }, { "Rest", new BsonDocument("MaxPageSize", "50") } } },
-        };
-        if (!complete)
+            Collection(client, root, "Secrets").ReplaceOne(
+                new BsonDocument("SecretKey", key), new BsonDocument { { "SecretKey", key }, { "KeyPairs", values } }, new ReplaceOptions { IsUpsert = true });
+        }
+        else
         {
-            value.Remove("AzureAIEncryptionKey");
-            value.Remove("DataGateway");
+            Collection(client, root, "KeyValueStores").ReplaceOne(
+                new BsonDocument("Key", key), new BsonDocument { { "Key", key }, { "Value", values } }, new ReplaceOptions { IsUpsert = true });
+        }
+    }
+
+    /// <summary>All five old documents: the given ones, an empty document for every other area.</summary>
+    public static void Sources(IMongoClient client, string root, params (string Area, BsonDocument Values)[] given)
+    {
+        foreach (var area in Areas)
+        {
+            var match = given.Where(g => g.Area == area).Select(g => g.Values).FirstOrDefault();
+            Source(client, root, area, match ?? new BsonDocument());
+        }
+    }
+
+    public static BsonDocument? SecretEntry(IMongoClient client, string root)
+        => Collection(client, root, "KeyValueStores").Find(new BsonDocument("Key", SecretKey)).SingleOrDefault();
+
+    /// <summary>The stored secret document's flat keys, read as the former C# secret-merge tool read a document.</summary>
+    public static Dictionary<string, string?> StoredSecret(IMongoClient client, string root)
+        => Flat.Of((SecretEntry(client, root) ?? throw new InvalidOperationException("no secret document"))["Value"].AsBsonDocument);
+
+    /// <summary>A configuration document loaded with Genesis's own loader, as flat keys.</summary>
+    public static Dictionary<string, string?> Genesis(MongoshFixture mongo, string root, string key)
+    {
+        var secret = new BlocksSecret { DatabaseConnectionString = mongo.ConnectionString, RootDatabaseName = root };
+        var configuration = new ConfigurationBuilder().AddKeyValueConfiguration(secret, key, optional: false).Build();
+        var data = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        void Walk(IConfiguration section)
+        {
+            foreach (var child in section.GetChildren())
+            {
+                if (child.Value is not null || !child.GetChildren().Any())
+                {
+                    data[child.Path] = child.Value;
+                }
+
+                Walk(child);
+            }
         }
 
-        Collection(client, root, "KeyValueStores").InsertOne(new BsonDocument
-        {
-            { "_id", Guid.NewGuid().ToString() },
-            { "Key", "blocks-secret-os-net-react" },
-            { "Value", value },
-        });
+        Walk(configuration);
+        return data;
     }
 
     public static void HealthRows(IMongoClient client, string root, params string[] services)
@@ -50,18 +83,12 @@ public static class Seed
                 { "_id", ObjectId.GenerateNewId() },
                 { "ServiceName", service },
                 { "ItemId", Guid.NewGuid().ToString() },
-                { "Endpoint", service == NewService ? "https://os.example.test/ping" : $"https://{service}.example.test/ping" },
+                { "Endpoint", $"https://{service}.example.test/ping" },
                 { "HealthCheckEnabled", true },
                 { "PingIntervalSeconds", 60 },
             });
         }
     }
-
-    public static void Actions(IMongoClient client, string root)
-        => Collection(client, root, "KeyValueStores").InsertOne(new BsonDocument { { "_id", Guid.NewGuid().ToString() }, { "Key", "actions" }, { "Value", new BsonDocument() } });
-
-    public static void LmtArchiveRestoreConfiguration(IMongoClient client, string root)
-        => Collection(client, root, "LmtArchiveRestoreConfigurations").InsertOne(new BsonDocument { { "_id", Guid.NewGuid().ToString() }, { "Container", "lmt" }, { "HotDataRetentionPeriodInDays", 30 } });
 
     public static void AllowList(IMongoClient client, string root, params string[] paths)
         => Collection(client, root, "IdentityConfigurations").InsertOne(new BsonDocument { { "_id", Guid.NewGuid().ToString() }, { "AllowedApis", new BsonArray(paths) } });
@@ -82,30 +109,9 @@ public static class Seed
         return tenant;
     }
 
-    public static List<BsonDocument> LocalizationPermissionRows()
-    {
-        var file = Path.Combine(MongoshFixture.RepoRoot(), "db-scripts", "localization-permissions.seed.json");
-        return BsonDocument.Parse("{ \"rows\": " + File.ReadAllText(file) + " }")["rows"].AsBsonArray.Select(v => v.AsBsonDocument).ToList();
-    }
-
-    /// <summary>
-    /// Genesis 4.6.4 <c>OnboardingApiAccessMiddleware.IsOsAllowedApi</c>: the request path trimmed of '/', looked up in the
-    /// stored entries as they are (not trimmed) with OrdinalIgnoreCase.
-    /// </summary>
-    public static bool GenesisAllows(IEnumerable<string> stored, string requestPath)
-        => stored.ToHashSet(StringComparer.OrdinalIgnoreCase).Contains(requestPath.Trim('/'));
-
-    /// <summary>A root database in which everything the preflight looks for exists.</summary>
-    public static void EverythingForPreflight(IMongoClient client, string root, string tenantDb)
-    {
-        SecretDocument(client, root);
-        HealthRows(client, root, "blocks-os", NewService);
-        Actions(client, root);
-        LmtArchiveRestoreConfiguration(client, root);
-        AllowList(client, root, "api/Project/Create", "api/os/Project/Create");
-        Tenant(client, root, "tenant-a", tenantDb);
-        Collection(client, tenantDb, "Permissions").InsertMany(LocalizationPermissionRows());
-    }
+    /// <summary>The fake permission rows of Fixtures/tenant-permissions.seed.json.</summary>
+    public static IReadOnlyList<BsonDocument> PermissionRows()
+        => BsonDocument.Parse("{ \"rows\": " + MongoshFixture.Fixture("tenant-permissions.seed.json") + " }")["rows"].AsBsonArray.Select(v => v.AsBsonDocument).ToList();
 
     /// <summary>Every collection of a database as one string, to prove a script left the data alone.</summary>
     public static string Dump(IMongoClient client, string db)
@@ -120,4 +126,66 @@ public static class Seed
 
         return string.Join("\n", parts);
     }
+}
+
+/// <summary>
+/// The flattening the former C# secret-merge tool did, kept as the reference the script must equal: sub-documents and
+/// arrays to <c>Parent:Child</c> and <c>List:0</c>, null stays null, everything else <see cref="BsonValue.ToString"/>.
+/// </summary>
+public static class Flat
+{
+    public static Dictionary<string, string?> Of(BsonDocument document)
+    {
+        var data = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var element in document)
+        {
+            Add(data, element.Name, element.Value);
+        }
+
+        return data;
+    }
+
+    private static void Add(Dictionary<string, string?> data, string key, BsonValue value)
+    {
+        switch (value.BsonType)
+        {
+            case BsonType.Document:
+                foreach (var element in value.AsBsonDocument)
+                {
+                    Add(data, ConfigurationPath.Combine(key, element.Name), element.Value);
+                }
+
+                break;
+            case BsonType.Array:
+                var array = value.AsBsonArray;
+                for (var i = 0; i < array.Count; i++)
+                {
+                    Add(data, ConfigurationPath.Combine(key, i.ToString(CultureInfo.InvariantCulture)), array[i]);
+                }
+
+                break;
+            case BsonType.Null:
+                data[key] = null;
+                break;
+            default:
+                data[key] = value.ToString();
+                break;
+        }
+    }
+}
+
+/// <summary>The secret merge report lines of seed-root.js: <c>  key &lt;Status&gt; &lt;Key&gt;  [areas]</c>.</summary>
+public sealed partial record ReportLine(string Status, string Key, IReadOnlyList<string> Areas)
+{
+    public static IReadOnlyList<ReportLine> Of(ScriptResult result)
+        => result.Output.Split('\n')
+            .Select(l => Pattern().Match(l.TrimEnd('\r')))
+            .Where(m => m.Success)
+            .Select(m => new ReportLine(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value.Split(", ", StringSplitOptions.RemoveEmptyEntries)))
+            .ToList();
+
+    public static ReportLine For(ScriptResult result, string key) => Of(result).Single(r => r.Key == key);
+
+    [GeneratedRegex(@"^  key (\S+)\s+(.+?)  \[(.*)\]$")]
+    private static partial Regex Pattern();
 }
