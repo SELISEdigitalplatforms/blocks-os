@@ -1,0 +1,26 @@
+{
+  "allowedApis": ["api/os/Fake/Get", "api/data/Fake/Save"],
+  "healthRows": [
+    {
+      "ServiceName": "blocks-os-net-react",
+      "ItemId": "00000000-0000-4000-8000-0000000000a1",
+      "Endpoint": "https://os.example.test/ping",
+      "HealthCheckEnabled": true,
+      "PingIntervalSeconds": 60,
+      "CreatedDate": { "$date": "2026-01-02T03:04:05Z" }
+    }
+  ],
+  "healthChecksOff": ["blocks-os", "blocks-data"],
+  "managedServices": [
+    {
+      "ItemId": "00000000-0000-4000-8000-0000000000b1",
+      "ServiceId": "SB-FAKE0001",
+      "Name": "fake-service",
+      "TenantId": "fake-tenant",
+      "Description": "",
+      "Metadata": {},
+      "ServiceBusConnectionString": "fake-ciphertext-must-not-be-printed",
+      "ServiceType": "Api"
+    }
+  ]
+}

@@ -45,7 +45,7 @@ alias rewrites the path to the owning area's prefix; this table supersedes any "
 Every route is the area's snapshot (`server/tests/Api.Tests/Parity/snapshot/<area>.json`); keep the `Host` header (Genesis
 matches the tenant by domain) and allow WebSocket upgrades.
 
-This table is the summary from Phase 1 to 4. The generated per-environment tables, the logic and mailbox hosts and the
+This table is the summary from Phase 1 to 4. The per-environment tables, the logic and mailbox hosts and the
 full rules are in "Switch-over: what devops applies" below; where the two differ, that section wins.
 
 | Old host | Old path | Forward to (os host, merged Api) | Lifetime |
@@ -147,7 +147,7 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 
 **Hosts per environment.** The console and the Api are on each environment's os host (dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`, prod `os.seliseblocks.com`); the old data hosts (`dev-data.blocksdevelopers.com`, `stg-data.blocksdevelopers.com`, `data.seliseblocks.com`) get the per-path alias above. `FrontendRuntime:BLOCKS_DATA_BASE_URL` is the os host of the environment: the console opens `${BLOCKS_DATA_BASE_URL}/swagger/index.html` from its API-docs buttons, and the Api serves Swagger at `/swagger`, so a `BLOCKS_DATA_BASE_URL` still on the old data host sends users to the old Swagger.
 
-**Carried to Phase 5 (still open after logic folded in).** `DownloadFilesControllerUrl` is read from the root configuration by `SftpStorageService` (not per area, and `tools/SecretsMerge` forces one root value). It is at the root of `appsettings.dev.json` and `appsettings.stg.json` (and in the Data.Worker's own appsettings), where it points at the old logic host's `https://<env>-logic.../api/Files/DownloadFile`. That is a data route, so the logic-host alias does not carry it. Repoint it to the new public path of that data route on the os host: `https://<env>-os.../api/data/files/DownloadFile` (prod: `https://os.seliseblocks.com/api/data/files/DownloadFile`). `NotificationServiceUrl` (`Areas:Data:*`, and the Data.Worker's appsettings) still points at the old logic host's `/api/Notifier/SendSecretNotification`; repoint it to `/api/logic/Notifier/SendSecretNotification`.
+**Carried to Phase 5 (still open after logic folded in).** `DownloadFilesControllerUrl` is read from the root configuration by `SftpStorageService` (not per area, and the secret merge in `db-scripts/seed-root.js` forces one root value). It is at the root of `appsettings.dev.json` and `appsettings.stg.json` (and in the Data.Worker's own appsettings), where it points at the old logic host's `https://<env>-logic.../api/Files/DownloadFile`. That is a data route, so the logic-host alias does not carry it. Repoint it to the new public path of that data route on the os host: `https://<env>-os.../api/data/files/DownloadFile` (prod: `https://os.seliseblocks.com/api/data/files/DownloadFile`). `NotificationServiceUrl` (`Areas:Data:*`, and the Data.Worker's appsettings) still points at the old logic host's `/api/Notifier/SendSecretNotification`; repoint it to `/api/logic/Notifier/SendSecretNotification`.
 
 **Keys the merged secret document must carry, or the appsettings must default** (all read by data code; a missing one is the code's default):
 
@@ -191,8 +191,8 @@ console redirect, then at once scale both old monitor deployments to 0 and start
 the reverse in one step (stop Monitor.Worker, start the old monitor Api and worker, switch the monitor route and alias
 back). The time bound is the **shortest grace period** of the active heartbeat monitors (not interval plus grace):
 when the pings leave a running checker, its deadline for a monitor is at most that monitor's grace away, so a checker
-that runs longer than that without pings raises false "No ping" incidents with alert mails. `db-scripts/preflight.js`
-prints the shortest grace (`INFO heartbeat-grace`). When the switch cannot finish inside it, the rollout gives a
+that runs longer than that without pings raises false "No ping" incidents with alert mails. `docs/rollout.md` 3c has
+the read-only query for the shortest grace. When the switch cannot finish inside it, the rollout gives a
 checkers-first order (stop the running checkers, move the routes, start the other side): no false incident, but pings
 fail for those minutes. Two running sides would also ping every outbound monitor twice. There is no unique index on open incidents (changes to the shared collection are additive only), so two
 services can also both insert an open incident for one outage. If the gateway cannot retarget monitor on its own, do 3b
@@ -440,14 +440,11 @@ logic domain tests (Functions) reference `sandbox/src/Blocks.FunctionRunner.Cont
 
 Everything an ingress, gateway or DNS needs at switch-over (design §7.2, §10.2). The order of steps is in
 `docs/rollout.md`; every step there marked "devops" is described here. Do this per environment (dev, stg, prod).
-Today's ingress definitions came from devops and are not in the repo, so the real tables are **generated from them**:
-
-    dotnet run --project tools/alias-table -- --ingress <folder with kubectl get ingress -o yaml files> \
-      --snapshot server/tests/Api.Tests/Parity/snapshot --out <out>
-
-(input formats and rules: `tools/alias-table/README.md`). The run writes `<host>.alias-table.yaml` for each old host and
-`os-host-ingress-settings.yaml`; it stops, writing nothing, when an ingress path has no owner in the endpoint snapshot.
-Attach the output of each environment to the change.
+Today's ingress definitions came from devops and are not in the repo, so devops writes the real alias tables **from
+today's ingress files of each environment**, following the rules and the reference tables below (the route tables:
+"Old hosts: per-host alias table" above and "Reference tables" below). A path with no owner in the endpoint snapshot
+(`server/tests/Api.Tests/Parity/snapshot`) is not aliased: stop and ask. Attach the tables of each environment to the
+change.
 
 ### Alias table per old host
 
@@ -457,20 +454,18 @@ paths in its table are sent to blocks-os-net-react, each to the target in the ta
 blocks-os-net-react (`blocks-os-net-react-api`) at `target` (the prefix is replaced), the `Host` header **kept**
 (Genesis finds the tenant by host, and os's cookie middleware uses the host name), WebSocket upgrade allowed where
 `webSocket: true`. `permanent: true` rules stay after the old services are shut down. **The alias ingress keeps at least the old host's
-annotations** (body size, read and send timeouts, buffering, WebSocket): each `<host>.alias-table.yaml` has an
-`ingressSettings` block with what that host's old ingress had, and a `warnings` block when the ingress used
-`rewrite-target` or `use-regex` (then the table was read literally and must be checked by hand).
+annotations** (body size, read and send timeouts, buffering, WebSocket): copy them from that host's old ingress. When
+the old ingress used `rewrite-target` or `use-regex`, check its paths by hand (the tables are literal path prefixes).
 
 The hosts: data, logic, localization, monitor, and the mailbox host (logic's MailBoxSyncService; its ingress `/` rule
 expands to the MailBoxSyncService routes in the snapshot and generation fails if no SES rule results). The os host needs no
-alias table: see "Legacy os-host paths" above. Reference inputs for the paths the design already knows are in
-`tools/alias-table/examples/`, and their output follows below; regenerate from the real ingress files and use those for
-the change.
+alias table: see "Legacy os-host paths" above. The reference tables below hold the paths the design already knows;
+check them against the real ingress files of each environment and use the result for the change.
 
-Rules the tool applies (so devops can check its output):
+Rules for writing a table:
 
 - `/api/<x>` on an old host goes to `/api/<area>/<x>` where the area is the service the ingress rule's backend names
-  (`blocks-os` is os, `blocks-logic` logic, ...); the snapshot must agree, else generation stops. With no recognisable
+  (`blocks-os` is os, `blocks-logic` logic, ...); the snapshot must agree, else stop and ask. With no recognisable
   backend: the host's own service first, then os, then the one other service that has it. Example: `/api/Log/GetLogs` on the data host goes to
   `/api/os/Log/GetLogs`, `/api/gateway` on the data host to `/api/data/gateway`.
 - SignalR outside `/api` (`/NotificationHub` on the data host) goes to `/api/logic/notificationHub` with WebSocket.
@@ -502,8 +497,7 @@ services and consoles are gone:
 ### os host ingress settings
 
 The os host now serves what five hosts served, so its ingress needs the **largest** value of each setting of the five old
-hosts (from today's ingress definitions; `os-host-ingress-settings.yaml` computes the largest and adds the floors
-below). Floors, whatever the old files say:
+hosts (from today's ingress definitions), and at least the floors below, whatever the old files say:
 
 | Setting (nginx) | At least | Why |
 |---|---|---|
@@ -516,8 +510,8 @@ below). Floors, whatever the old files say:
 
 Also on the os host: all of `/api/*` to the Api, including `/api/NotificationHub` with WebSocket (no path rules to
 other services: the Api's legacy rewrite routes `/api/<path>` to the area that serves it), everything else to the same
-service (console). The tool lists, in `osHostRulesToOtherServices`, any os-host rule outside `/api` that points at
-another service today (for example `/NotificationHub` to logic): decide each by hand. No ingress `add_header` for `Content-Security-Policy`, `Cache-Control` or `ETag` on `/api/*`: a function or
+service (console). Check today's os-host ingress for rules outside `/api` that point at another service (for example
+`/NotificationHub` to logic) and decide each by hand. No ingress `add_header` for `Content-Security-Policy`, `Cache-Control` or `ETag` on `/api/*`: a function or
 proxy response's own headers must reach the caller unchanged.
 
 ### Gateway retarget
@@ -543,7 +537,7 @@ Devops, please still record which one it is, per environment. When the gateway g
 that ingress sent some `/api/<x>` paths to another service: the os host `/api/Key/*` to localization, and the old data
 console called os paths on its own host (`/api/Log/*`, `/api/Notification/*`, `/api/Storage/Gets`, `/api/captcha/*`,
 `/api/ApiEndpointConfig/*`). After the retarget these become `/api/<area>/<x>` (`/api/os/Key/Gets`,
-`/api/data/Log/GetLogs`). The Api's fallback mirrors the old hosts' default rule, the one the alias tool applies to a
+`/api/data/Log/GetLogs`). The Api's fallback mirrors the old hosts' default rule, the one the alias tables apply to a
 path with no named backend (`LegacyOsRouteResolver`, gateway paths), the same for every host and every environment:
 
 - a path the area itself serves, for any method, is never moved: area routes always win;
@@ -554,11 +548,11 @@ path with no named backend (`LegacyOsRouteResolver`, gateway paths), the same fo
 So nothing in this repository has to list the old ingress rules, and there is nothing to add for devops. When the
 gateway reached the k8s service directly, such paths answered 404 before and now answer from their owning area, under
 that area's own authentication and tenant checks. `server/tests/Api.Tests/Routing/GatewayCrossServiceCoverageTests` runs
-every snapshot route through every other area's gateway path and checks that no route an area serves is changed. The
-compatibility corpus has an `entry:gateway` row, tagged `gateway-via:<host>`, for each route reached that way.
+every snapshot route through every other area's gateway path and checks that no route an area serves is changed.
+Routes reached that way are part of the compatibility testing in dev and stg.
 
-Public URLs and request and response bodies are unchanged for clients. Prod: only after the compatibility gate of design
-§11.1 passed in stg. The os host per environment: dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`,
+Public URLs and request and response bodies are unchanged for clients. Prod: only after compatibility was checked by
+testing in dev and stg (design §11.1, `docs/compatibility.md`). The os host per environment: dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`,
 prod `os.seliseblocks.com` (confirm with the ingress files).
 
 ### Order (summary; the full runbook with rollback is `docs/rollout.md`)
@@ -573,18 +567,19 @@ prod `os.seliseblocks.com` (confirm with the ingress files).
 
 ### Data setup scripts (run by someone with database access, not devops)
 
-`db-scripts/allowlist-twins.js`, `db-scripts/health-ping-rows.js`, `db-scripts/localization-permissions.js`,
-`db-scripts/preflight.js` (`db-scripts/README.md`): mongosh scripts run as `mongosh --nodb --file` with the connection string in the
+`db-scripts/seed-root.js` (the root database, including the merged secret document) and
+`db-scripts/seed-tenant-permissions.js` (permission rows per tenant), with seed files prepared per environment and kept
+out of git (`db-scripts/README.md`): mongosh scripts run as `mongosh --nodb --file` with the connection string in the
 environment (`ROOT_MONGO_URI`, `ROOT_DB`), never in a command line. Idempotent, dry run by default (`APPLY=true` plus
-`EXPECTED_DB=<root database>` to write); the preflight is read-only. Their use and order are in `docs/rollout.md`.
-Switch-over waits for `preflight clean`, run again just before the gateway step.
+`EXPECTED_DB` and `EXPECTED_HOST` to write). Their use and order are in `docs/rollout.md`. Switch-over waits until a dry
+run of both changes nothing, done again just before the gateway step.
 
-### Reference tables (generated from `tools/alias-table/examples/`, not from real ingress files)
+### Reference tables (the paths the design knows, not from real ingress files)
 
 These show the shape and the rules at work. Real tables come from today's ingress files, per environment. `ws` = WebSocket
-upgrade, `perm` = permanent. Each generated rule also has a `step`: every monitor row and every `/api/Health/Ping` row is
-`3c` (they move with the heartbeat checker, `docs/rollout.md` 3c), the rest `3b`. Under a blanket `/api` rule the tool
-adds `/api/Health/Ping` as its own `3c` rule: on the data host to `/api/data/Health/Ping`, on the localization host to
+upgrade, `perm` = permanent. Each rule also has a `step`: every monitor row and every `/api/Health/Ping` row is
+`3c` (they move with the heartbeat checker, `docs/rollout.md` 3c), the rest `3b`. Under a blanket `/api` rule add
+`/api/Health/Ping` as its own `3c` rule: on the data host to `/api/data/Health/Ping`, on the localization host to
 `/api/localization/Health/Ping`, on the logic host to `/api/logic/Health/Ping` (not listed below).
 
 | Old host | Path prefix | Target | ws | perm |
@@ -598,7 +593,7 @@ adds `/api/Health/Ping` as its own `3c` rule: on the data host to `/api/data/Hea
 | data | `/ping` | `/ping` | | yes |
 | logic | `/api` | `/api/logic` | | |
 | logic | `/api/notificationHub` | `/api/logic/notificationHub` | yes | |
-| logic | `/api/NotificationHub` (added by the tool) | `/api/logic/NotificationHub` | yes | |
+| logic | `/api/NotificationHub` (added: nginx matches case-sensitively) | `/api/logic/NotificationHub` | yes | |
 | logic | `/api/Workflow/Webhook` | `/api/logic/Workflow/Webhook` | | yes |
 | logic | `/ping` | `/ping` | | yes |
 | logic | `/csp-report` | `/csp-report` | | |
@@ -615,7 +610,7 @@ adds `/api/Health/Ping` as its own `3c` rule: on the data host to `/api/data/Hea
 
 **logic's `/csp-report`** (a non-`/api` snapshot path) maps to `/csp-report`: the merged Api serves `POST /csp-report` at
 the root (Task 20, `server/src/Hosts/Api/Composition/Logic/CspReportEndpoint.cs`), as the old logic host did. The alias
-is the `/csp-report` row above (generated by `tools/alias-table`).
+is the `/csp-report` row above.
 
 ## Azure Service Bus: topic subscriptions nobody consumes
 
@@ -652,12 +647,9 @@ repeats paid work, so no job lock was added; the notification or webhook at the 
 | LMT archive restore (`ArchiveRestoreConsumer`) | `TryBeginProcessingAsync` claims the request with one conditional update (not in progress, not finished): a duplicate delivery loses and does nothing. A pod killed mid-restore leaves the request `InProgress`, so it is not resumed; ask for the restore again | never runs twice; an interrupted restore is requested again, as before |
 | logic workflow import (`WorkflowImportConsumer`) | imports again with new ids | known, unchanged (Logic.Worker section; follow-up in `docs/follow-ups.md`) |
 
-## Compatibility replay inputs (stg gate)
+## Compatibility testing (dev, stg)
 
-`tools/CompatReplay` replays a request corpus against an old service and the new one and compares the answers
-(`docs/compatibility.md`, `tools/CompatReplay/README.md`). To build the corpus from real usage, devops supplies stg and
-prod gateway and ingress access logs, one file per client project where possible: nginx or ingress-nginx combined
-lines, plain `METHOD /path` lines, or JSON lines with a method and a path field. Only method and path are read (query
-strings, headers, bodies and addresses are dropped), so logs may be pre-filtered to those two fields. For the run itself
-the team needs a dedicated compatibility tenant on stg and its tenant key in an environment variable on the machine that
-runs the tool.
+Compatibility with today's clients is checked by testing in dev and stg before prod step 3 (`docs/compatibility.md`):
+the client projects and the consoles are run against the new Api through the gateway, the old hosts' aliases and the os
+host. Devops supplies a stg tenant for that testing; stg and prod gateway and ingress access logs (method and path are
+enough) help pick the routes real clients use.

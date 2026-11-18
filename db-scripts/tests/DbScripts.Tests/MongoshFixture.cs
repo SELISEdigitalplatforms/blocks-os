@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using MongoDB.Driver;
 
@@ -13,13 +14,15 @@ public sealed class MongoshFixture : IDisposable
 {
     private const string Image = "mongo:8";
     private readonly string _container = "db-scripts-tests-" + Guid.NewGuid().ToString("N")[..12];
+    private readonly ConcurrentDictionary<string, string> _variants = new(StringComparer.Ordinal);
 
     public MongoshFixture()
     {
         Docker("run", "-d", "--rm", "--name", _container, "-p", "127.0.0.1::27017", Image).ThrowIfFailed();
         var mapping = Docker("port", _container, "27017/tcp").ThrowIfFailed().Output.Split('\n')[0].Trim();
         var port = mapping[(mapping.LastIndexOf(':') + 1)..];
-        Client = new MongoClient($"mongodb://127.0.0.1:{port}/?directConnection=true");
+        ConnectionString = $"mongodb://127.0.0.1:{port}/?directConnection=true";
+        Client = new MongoClient(ConnectionString);
 
         var deadline = DateTime.UtcNow.AddSeconds(60);
         while (true)
@@ -38,28 +41,25 @@ public sealed class MongoshFixture : IDisposable
             Thread.Sleep(500);
         }
 
-        // The scripts and the seed file (db-scripts/*.js, *.json, not the tests folder), side by side as the scripts expect,
-        // and the endpoint snapshot.
-        var root = RepoRoot();
+        // The two scripts (db-scripts/*.js; seed files are never in the repository), as they are run.
         Docker("exec", _container, "mkdir", "-p", "/work/db-scripts").ThrowIfFailed();
-        var scripts = Directory.EnumerateFiles(Path.Combine(root, "db-scripts"))
-            .Where(f => f.EndsWith(".js", StringComparison.Ordinal) || f.EndsWith(".json", StringComparison.Ordinal));
-        foreach (var file in scripts)
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(RepoRoot(), "db-scripts"), "*.js"))
         {
             Docker("cp", file, _container + ":/work/db-scripts/" + Path.GetFileName(file)).ThrowIfFailed();
         }
-
-        Docker("cp", Path.Combine(root, "server", "tests", "Api.Tests", "Parity", "snapshot"), _container + ":/work/snapshot").ThrowIfFailed();
     }
 
     public IMongoClient Client { get; }
+
+    /// <summary>The connection string of the published port (for Genesis's own loader in the tests).</summary>
+    public string ConnectionString { get; }
 
     public static string NewDatabaseName() => "db_" + Guid.NewGuid().ToString("N");
 
     public static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "db-scripts", "lib.js")))
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "db-scripts", "seed-root.js")))
         {
             dir = dir.Parent;
         }
@@ -67,19 +67,27 @@ public sealed class MongoshFixture : IDisposable
         return dir?.FullName ?? throw new InvalidOperationException("repo root not found above " + AppContext.BaseDirectory);
     }
 
+    /// <summary>The text of a fake seed file of the test project (Fixtures/).</summary>
+    public static string Fixture(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
+
+    /// <summary>The script's text as it is in the repository.</summary>
+    public static string ScriptText(string script) => File.ReadAllText(Path.Combine(RepoRoot(), "db-scripts", script));
+
+    /// <summary>The ROOT_MONGO_URI the scripts get: the container's own mongod, as seen from inside it.</summary>
     public const string RootUri = "mongodb://127.0.0.1:27017";
 
     /// <summary>
-    /// Runs <c>db-scripts/&lt;script&gt;</c> as <c>mongosh --nodb --file</c> (no connection string in the arguments; the script
-    /// opens <c>ROOT_MONGO_URI</c> from its environment, with <c>ROOT_DB</c>). <paramref name="apply"/> sets
-    /// <c>APPLY=true</c>; <paramref name="expectedDb"/> is <c>EXPECTED_DB</c> (default the root database; empty: not set).
-    /// <paramref name="env"/> is the script's other settings.
+    /// Runs a script as <c>mongosh --nodb --file</c> (no connection string in the arguments; the script opens
+    /// <c>ROOT_MONGO_URI</c> from its environment, with <c>ROOT_DB</c>). <paramref name="script"/> is a file of
+    /// db-scripts/ or a path in the container (from <see cref="PutFile"/>). <paramref name="apply"/> sets <c>APPLY=true</c>;
+    /// <paramref name="expectedDb"/> is <c>EXPECTED_DB</c> (default the root database; empty: not set), and
+    /// <paramref name="expectedHost"/> is <c>EXPECTED_HOST</c> (default 127.0.0.1; empty: not set). <paramref name="env"/>
+    /// is the script's other settings (it may override ROOT_MONGO_URI).
     /// </summary>
     public ScriptResult Run(string script, string rootDb, IDictionary<string, string>? env = null, bool apply = true, string? expectedDb = null, string? expectedHost = null)
     {
         var all = new Dictionary<string, string>(env ?? new Dictionary<string, string>());
-        all.TryAdd("SNAPSHOT_DIR", "/work/snapshot");
-        all["ROOT_MONGO_URI"] = RootUri;
+        all.TryAdd("ROOT_MONGO_URI", RootUri);
         all["ROOT_DB"] = rootDb;
         if (apply)
         {
@@ -103,14 +111,15 @@ public sealed class MongoshFixture : IDisposable
             args.Add($"{key}={value}");
         }
 
-        args.AddRange([_container, "mongosh", "--nodb", "--quiet", "--file", "/work/db-scripts/" + script]);
+        var path = script.StartsWith('/') ? script : "/work/db-scripts/" + script;
+        args.AddRange([_container, "mongosh", "--nodb", "--quiet", "--file", path]);
         return Docker([.. args]);
     }
 
-    /// <summary>Puts a text file into the container (for a script's input file) and returns its path there.</summary>
-    public string PutFile(string content)
+    /// <summary>Puts a text file into the container (a seed file, or a script variant) and returns its path there.</summary>
+    public string PutFile(string content, string extension = ".json")
     {
-        var local = Path.Combine(Path.GetTempPath(), "db-scripts-" + Guid.NewGuid().ToString("N") + ".txt");
+        var local = Path.Combine(Path.GetTempPath(), "db-scripts-" + Guid.NewGuid().ToString("N") + extension);
         File.WriteAllText(local, content);
         try
         {
@@ -124,11 +133,18 @@ public sealed class MongoshFixture : IDisposable
         }
     }
 
+    /// <summary>A copy of a script with its text changed (for example other merge rules), put into the container once.</summary>
+    public string Variant(string script, Func<string, string> change)
+    {
+        var text = change(ScriptText(script));
+        return _variants.GetOrAdd(text, t => PutFile(t, ".js"));
+    }
+
     public void Dispose()
     {
         try
         {
-            Docker("rm", "-f", _container);
+            Docker("rm", "-f", "-v", _container);
         }
         catch (InvalidOperationException)
         {

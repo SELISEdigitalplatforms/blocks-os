@@ -10,8 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Api.Tests.Data;
 
 /// <summary>
-/// <c>AiCompletionUrl</c> and <c>ChatGptTemperature</c> may be kept per area (<c>tools/SecretsMerge/per-area-readers.json</c>
-/// allows it for data and localization): then the secret document has <c>Areas:Data:*</c> and <c>Areas:Localization:*</c>
+/// <c>AiCompletionUrl</c> and <c>ChatGptTemperature</c> may be kept per area (the per-area readers list in
+/// <c>db-scripts/seed-root.js</c> allows it for data and localization): then the secret document has <c>Areas:Data:*</c> and <c>Areas:Localization:*</c>
 /// and no root key. data's regex assistant must read data's view, as localization's assistant reads localization's (design
 /// §7.6), or it gets no URL and fails.
 /// </summary>

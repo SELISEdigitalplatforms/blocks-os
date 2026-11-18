@@ -19,27 +19,24 @@ Hosts per environment (the os host in the steps below is the one of that environ
 
 (Confirm against the ingress files devops supplies; the table follows the hosts in the old repos' settings and tests.)
 
-## Tools
+## Database setup
 
-Run by someone with database access. **Connection strings go in environment variables only, never in a command line,
-an argument or a file**: the scripts run as `mongosh --nodb --file <script>` and open `ROOT_MONGO_URI`/`ROOT_DB`
-themselves.
+Two mongosh scripts in `db-scripts/`, run by someone with database access (details and the seed file formats:
+`db-scripts/README.md`):
 
-| Tool | What | Where |
-|---|---|---|
-| `SecretsMerge write`, `check` | writes / compares the secret document `blocks-secret-os-net-react` | `tools/SecretsMerge` |
-| `db-scripts/allowlist-twins.js` | adds the `api/<area>/` twins to `IdentityConfigurations.AllowedApis` | mongosh |
-| `db-scripts/health-ping-rows.js` | health-ping row; `DISABLE_OLD_SERVICES=true` / `ENABLE_OLD_SERVICES=true` | mongosh |
-| `db-scripts/localization-permissions.js` | inserts missing `blocks-localization::*` rows per tenant (insert only) | mongosh |
-| `db-scripts/preflight.js` | read-only: lists what is missing | mongosh |
-| `db-scripts/reverse.js` | the exact undo of an apply run, from its `CHANGE` lines (`CHANGES_FILE`) | mongosh |
-| `tools/alias-table` | per old host alias table from today's ingress files | `dotnet run` |
+| Script | What |
+|---|---|
+| `db-scripts/seed-root.js` | the root database: `AllowedApis` entries, health-ping rows (and, later, `healthChecksOff`), managed services, and the secret document `blocks-secret-os-net-react`, merged inside the database from the five old ones |
+| `db-scripts/seed-tenant-permissions.js` | inserts the missing permission rows into every tenant (insert only) |
 
-All mongosh scripts:
+The seed files are prepared per environment from exports of the root collections (`IdentityConfigurations`,
+`BlocksServicesHealthConfigurations`, `BlocksManagedServices`) and kept in `db-scripts/seed/`, which git ignores. They
+are never committed. **Connection strings go in environment variables only, never in a command line, an argument or a
+file**: the scripts run as `mongosh --nodb --file <script>` and open `ROOT_MONGO_URI`/`ROOT_DB` themselves.
 
     read -rs -p "ROOT_MONGO_URI: " ROOT_MONGO_URI && export ROOT_MONGO_URI    # or: export ROOT_MONGO_URI="$(cat /run/secrets/<name>)"
-    export ROOT_DB=<root database> SNAPSHOT_DIR=server/tests/Api.Tests/Parity/snapshot
-    mongosh --nodb --quiet --file db-scripts/preflight.js
+    export ROOT_DB=<root database> SEED_FILE=db-scripts/seed/<env>-root.json
+    mongosh --nodb --quiet --file db-scripts/seed-root.js
 
 Read the connection string from a prompt or a secret file, never write it as `ROOT_MONGO_URI=mongodb://user:pass@... cmd`
 on the command line: that puts the credentials in the shell history and in the process list (`ps`) for anyone on the machine.
@@ -48,24 +45,22 @@ on the command line: that puts the credentials in the shell history and in the p
   you mean to change>` and `EXPECTED_HOST=<a host of ROOT_MONGO_URI>`; a value that does not match is refused. The
   database name alone cannot tell dev from stg from prod (the same name may exist on each); the host does. Always do a
   dry run first and read it.
-- Every change is printed as a `CHANGE {json}` line (`applied` true or false): twin added, row inserted (with `_id`),
-  health row switched on or off (by `ServiceName`). Keep the output of each environment with the change: `reverse.js` reads
-  those lines (`CHANGES_FILE=<file>`) and undoes exactly them: removes the twins added, deletes the permission rows
-  inserted (by database and `_id`), deletes the inserted health row, and re-enables exactly the health rows that were
-  switched off. It is a dry run by default too. `ENABLE_OLD_SERVICES=true` is the blunt version (all five old rows on);
-  `reverse.js` is the exact one.
-- `localization-permissions.js` only inserts. It never edits an existing row (roles, archived flags and edited
+- Each item is printed on one line (`would add`, `added`, `already there`, `refused`, ...) followed by a totals line; any
+  refusal exits 1. A second run reports everything as `already there`. Keep the output of each apply run in
+  `db-scripts/output/` (ignored by git): it names every row and entry that was added or switched off.
+- Everything the scripts add is additive and the old services ignore it, so there is no undo script. To take something
+  back, remove it by hand by the names the saved output lists.
+- `seed-tenant-permissions.js` only inserts. It never edits an existing row (roles, archived flags and edited
   descriptions stay) and it refuses tenants on another cluster unless `SKIP_TENANTS=<ids>` lists them (run it against
   that cluster instead).
 
 ## Preconditions (checklist, per environment; all ticked before step 1)
 
 - [ ] All build-out steps of design §6.1 done and deployed to this environment; tests and endpoint parity green.
-- [ ] Secret document `blocks-secret-os-net-react` written and `SecretsMerge check` exits 0 in this environment.
-- [ ] Allow-list twins added (`allowlist-twins.js` with `APPLY=true`, exit 0; old entries kept; the document's `_id`
-      is in its output; there is exactly one `IdentityConfigurations` document).
-- [ ] Health-ping row for `blocks-os-net-react` added (`health-ping-rows.js`).
-- [ ] Localization permissions seeded (`localization-permissions.js`); tenants on other clusters done there or listed.
+- [ ] `seed-root.js` applied in this environment (exit 0): the secret document `blocks-secret-os-net-react` written, the
+      `api/<area>/` entries of the seed file in `IdentityConfigurations.AllowedApis` (old entries kept; there is exactly
+      one `IdentityConfigurations` document), the health-ping row for `blocks-os-net-react` added.
+- [ ] Tenant permissions seeded (`seed-tenant-permissions.js`, exit 0); tenants on other clusters done there or listed.
 - [ ] **OIDC redirect URI checked:** the new console's exact redirect URI (os host, the console's callback path, as the
       built console sends it) is registered on the os OIDC client (`BLOCKS_OS_CLIENT_ID`). Confirm in the IAM client
       configuration, not by assuming the old os callback is the same.
@@ -77,9 +72,13 @@ on the command line: that puts the credentials in the shell history and in the p
 - [ ] `UserRateLimitPerSecond` on the Api set to the sum of today's five services' values.
 - [ ] The database user of the secret's `DatabaseConnectionString` may create and write `blocks_logic_scheduler`
       (Hangfire's database, created on the scheduler worker's first start; `docs/devops-handoff.md`, Scheduler.Worker).
-- [ ] `preflight.js` prints `preflight clean` (exit 0). **Run it again just before step 3.**
-- [ ] Alias tables generated from today's ingress files and reviewed; devops has the handoff.
-- [ ] The compatibility gate (Task 28, design §11.1) passed in stg: required before prod step 3.
+- [ ] A dry run of both scripts changes nothing: `seed-root.js` ends with `0 would change, ... 0 refused` (the secret
+      document `already there (matches a fresh merge)`) and `seed-tenant-permissions.js` with `0 rows would be added`.
+      Read-only, in the root database: `KeyValueStores` has the entry `actions`, and `LmtArchiveRestoreConfigurations`
+      has a document (Api startup fails without it). **Do the dry runs again just before step 3.**
+- [ ] Alias tables for the old hosts written from the route tables in `docs/devops-handoff.md`, checked against today's
+      ingress files and reviewed; devops has the handoff.
+- [ ] Compatibility checked by testing in dev and stg (design §11.1, `docs/compatibility.md`): required before prod step 3.
 - [ ] Old logic Api heartbeat checker: the hotfix below is deployed to the old logic repo (logged in
       `docs/hotfix-log.md`), or the team has decided to keep the checker until step 7.2.
 
@@ -163,7 +162,7 @@ on the command line: that puts the credentials in the shell history and in the p
      client pings every interval I; a checker's deadline for a monitor is its last ping (or its own start) plus I plus
      the monitor's grace. When the pings move away from a running checker, its last ping was at most I ago, so its
      deadline is at most G away: if it still runs G later, it raises a false "No ping" (with alert mails). Read G just
-     before 3c: `preflight.js` prints it (`INFO heartbeat-grace`), or, read-only, in the root database:
+     before 3c, read-only, in the root database:
 
          db.MonitorConfigurations.aggregate([{ $match: { IsActive: true, MonitorConfigurationType: 1 } },
            { $group: { _id: null, monitors: { $sum: 1 }, shortestGrace: { $min: "$GracePeriodInSeconds" } } }])
@@ -205,12 +204,15 @@ on the command line: that puts the credentials in the shell history and in the p
    aliased) until the team decides to shut them down. Do not stop them now. (The old monitor Api and worker are already at 0, step 3c.)
 6. **Old deploys off.** Disable the old repos' automatic deploys (manual, per the team).
 7. **When the team decides** to shut the old services down, in this order:
-   1. run `SecretsMerge check` **before** the old pods stop (secret changes made to the old documents while they ran must
-      be in the new one);
+   1. run `seed-root.js` (a dry run) **before** the old pods stop: it compares the secret document with a fresh merge of
+      the old ones and names every key that drifted. Secret changes made to the old documents while they ran must be in
+      the new one: copy them by hand, or run it with `REPLACE_SECRET_DOCUMENT=true` and `APPLY=true` (keys left to a
+      person, the manual ones, are kept);
    2. stop the old Api pods **(devops)**, and redirect the old console hosts: `/app/*` to `<os host>/app/go/<area>/*`;
-   3. only after the pods are down, set `DISABLE_OLD_SERVICES=true` and run `health-ping-rows.js` with `APPLY=true` (old
-      health rows off, not deleted; each is named in the output; keep the output for `reverse.js`). A row switched off
-      while its pod still runs hides a real outage;
+   3. only after the pods are down, list the old services in the seed file's `healthChecksOff` (`blocks-os`,
+      `blocks-data`, `blocks-logic`, `blocks-localization`, `blocks-monitor-api`) and run `seed-root.js` with `APPLY=true`
+      (old health rows off, not deleted; each is named in the output; keep it in `db-scripts/output/`). A row switched
+      off while its pod still runs hides a real outage;
    4. keep the aliases. The permanent ones (paths outside systems store) must never be removed: logic webhooks
       (`/api/Workflow/Webhook*`), data zip download (`/api/objects/download-zip`), localization UILM files and
       `/api/Language/Gets`, `/api/Module/Gets`, monitor `/api/Health/Ping/{id}`, `/ping`, SES. Function and proxy URLs go
@@ -267,12 +269,12 @@ no path is ever left without an owner. Do these in order.
    SES event to confirm it still arrives.
 5. **Secrets:** any secret changed only in `blocks-secret-os-net-react` since switch-over (the list kept above) is copied
    back into the old document(s) by hand; the old documents were never written to by the new service.
-6. **Health rows:** if `DISABLE_OLD_SERVICES` was run, undo exactly that with `reverse.js` on the saved output (or
-   `ENABLE_OLD_SERVICES=true` for all five old rows), with `APPLY=true`. Set the new row to `HealthCheckEnabled=false` if
-   its alerts are unwanted.
-7. Data, queues, Redis keys and permission strings keep their names, so nothing is migrated back. The allow-list twins,
-   the health row and the added permission rows stay (or `reverse.js` removes them from the saved output): the old
-   services ignore them. Messages the new workers handled are gone from the queues, and documents they wrote are in the
+6. **Health rows:** if the old rows were switched off (`healthChecksOff`), switch exactly the rows that run's saved
+   output names back on, by hand: `db.BlocksServicesHealthConfigurations.updateMany({ ServiceName: { $in: [<names>] } },
+   { $set: { HealthCheckEnabled: true } })`. Set the new row to `HealthCheckEnabled=false` if its alerts are unwanted.
+7. Data, queues, Redis keys and permission strings keep their names, so nothing is migrated back. The allow-list entries,
+   the health row and the added permission rows stay (or are removed by hand, by the names the saved output lists): the
+   old services ignore them. Messages the new workers handled are gone from the queues, and documents they wrote are in the
    shared collections where the old services read them; check any scheduled work that ran on the new side once (jobs
    are not repeated by the old scheduler automatically).
 
@@ -282,8 +284,8 @@ no path is ever left without an owner. Do these in order.
 - Follow-ups for the team: remove the five old secret documents; optional clean-up of `MonitorConfigurations` ping URLs,
   workflow nodes' `ApiBaseUrl`, vault `AllowedCorsOrigins`; remove non-permanent aliases when no caller remains.
 - IAM's `TenantPermissionPropagator` writes `Type` and `PermissionSeverity` as strings, while its typed queries filter on
-  ints. `localization-permissions.js` writes the ints Genesis reads; settle in IAM which form is right.
+  ints. `seed-tenant-permissions.js` writes the ints Genesis reads; settle in IAM which form is right.
 - Confirm the root tenant's `DBName` per environment (the scripts work from `Tenants`, including the root tenant, on the
   root's server).
-- Only organisation `default` permission rows are seeded; tenants with other organisations get no
+- The permission rows prepared so far are for organisation `default` only; tenants with other organisations get no
   `blocks-localization::*` rows for them.
