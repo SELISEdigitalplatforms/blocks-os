@@ -184,6 +184,42 @@ public class SecretMergeTests(MongoshFixture mongo)
     }
 
     [Fact]
+    public void Shipped_rules_resolve_the_keys_that_differ_between_the_old_documents()
+    {
+        // The keys whose values differed between the five old documents in dev (fake values here): the console's
+        // FrontendRuntime values come from os (one console on the os host), the LMT client secret from os (only os's
+        // managed-service code reads it), the notification receiver from localization (only localization reads it).
+        var root = NewRoot();
+        Seed.Sources(mongo.Client, root,
+            ("os", Doc(
+                ("FrontendRuntime", Doc(("BLOCKS_OIDC_CLIENT_ID", "os-oidc"), ("BLOCKS_API_BASE_URL", "os-api"), ("BLOCKS_CNAME_BASE_URL", "os-cname"))),
+                ("AZURE_CLIENT_SECRET_LMT", "os-lmt"))),
+            ("data", Doc(
+                ("FrontendRuntime", Doc(("BLOCKS_OIDC_CLIENT_ID", "data-oidc"), ("BLOCKS_API_BASE_URL", "data-api"), ("BLOCKS_GRAPHQL_PUBLIC_URL", "gql"))),
+                ("AZURE_CLIENT_SECRET_LMT", "data-lmt"),
+                ("BlocksAppNotificationReceiver", "data-receiver"))),
+            ("localization", Doc(
+                ("FrontendRuntime", Doc(("BLOCKS_OIDC_CLIENT_ID", "loc-oidc"))),
+                ("BlocksAppNotificationReceiver", "language-import-export"))),
+            ("monitor", Doc(("AZURE_CLIENT_SECRET_LMT", "monitor-lmt"))));
+
+        var result = Run(root);
+
+        result.ExitCode.Should().Be(0, result.Output);
+        var stored = Seed.StoredSecret(mongo.Client, root);
+        stored["FrontendRuntime:BLOCKS_OIDC_CLIENT_ID"].Should().Be("os-oidc");
+        stored["FrontendRuntime:BLOCKS_API_BASE_URL"].Should().Be("os-api");
+        stored["FrontendRuntime:BLOCKS_CNAME_BASE_URL"].Should().Be("os-cname");
+        stored["FrontendRuntime:BLOCKS_GRAPHQL_PUBLIC_URL"].Should().Be("gql", "a key only one document has is kept, whatever the rule");
+        stored["AZURE_CLIENT_SECRET_LMT"].Should().Be("os-lmt");
+        stored["BlocksAppNotificationReceiver"].Should().Be("language-import-export");
+        ReportLine.For(result, "FrontendRuntime:BLOCKS_OIDC_CLIENT_ID").Status.Should().Be("TakenFrom");
+        ReportLine.For(result, "AZURE_CLIENT_SECRET_LMT").Status.Should().Be("TakenFrom");
+        ReportLine.For(result, "BlocksAppNotificationReceiver").Status.Should().Be("TakenFrom");
+        ReportLine.For(result, "FrontendRuntime:BLOCKS_GRAPHQL_PUBLIC_URL").Status.Should().Be("Single");
+    }
+
+    [Fact]
     public void Longest_prefix_wins()
     {
         var root = NewRoot();

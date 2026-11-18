@@ -55,7 +55,16 @@ const fs = require('fs');
 // ---- Secret merge rules (key names and choices only, never values) ----
 // RESOLUTIONS: a key, or a key prefix ('FrontendRuntime' covers 'FrontendRuntime:*'; the longest prefix wins), mapped to
 // an area ('os', 'data', 'logic', 'localization', 'monitor': take that area's value), 'per-area' or 'manual'.
-const RESOLUTIONS = {};
+const RESOLUTIONS = {
+  // One console now, served from the os host (RuntimeConfigRewriter writes the FrontendRuntime section into its
+  // runtime-config.js): the os console's values are the ones that match its host (OIDC client and GitHub OAuth app
+  // registered for the os host, API base and app URL). Applies only to FrontendRuntime keys whose values differ.
+  FrontendRuntime: 'os',
+  // Read only by os's managed-service code (Identifier ServiceManagement), which provisions LMT.
+  AZURE_CLIENT_SECRET_LMT: 'os',
+  // Read only by localization's NotificationService (the import/export notification receiver).
+  BlocksAppNotificationReceiver: 'localization',
+};
 // PER_AREA_READERS: the keys 'per-area' may be used for, and the areas whose code reads them through its own area view.
 // DownloadFilesControllerUrl is deliberately not here: it is read from the root configuration.
 const PER_AREA_READERS = {
