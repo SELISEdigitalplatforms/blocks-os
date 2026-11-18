@@ -14,9 +14,17 @@ public static class FrontendRuntimeValues
     /// </summary>
     public const string DefaultAllowedServices = "blocks-iam,blocks-agents,blocks-utilities,blocks-release,blocks-studio";
 
+    /// <summary>The five areas served by this app; the switcher never lists them (they are reached through the launcher).</summary>
+    private static readonly HashSet<string> _mergedAreas = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "blocks-os", "blocks-data", "blocks-logic", "blocks-localization", "blocks-monitor",
+    };
+
     /// <summary>
     /// <c>BLOCKS_ALLOWED_SERVICES</c>: the configured value (<c>FrontendRuntime:BLOCKS_ALLOWED_SERVICES</c>, or its
-    /// environment variable, as the rewriter reads it) when set, else <see cref="DefaultAllowedServices"/>.
+    /// environment variable, as the rewriter reads it) without the five areas, else <see cref="DefaultAllowedServices"/>.
+    /// The secret document is merged from the old consoles' documents, whose value names the five areas; listed, they would
+    /// send the switcher to the old hosts.
     /// </summary>
     public static string? AllowedServices(IConfiguration configuration)
     {
@@ -25,7 +33,15 @@ public static class FrontendRuntimeValues
         var value = Environment.GetEnvironmentVariable($"FrontendRuntime__{key}") is { Length: > 0 } fromEnv
             ? fromEnv
             : configuration.GetSection("FrontendRuntime")[key];
-        return string.IsNullOrWhiteSpace(value) ? DefaultAllowedServices : value.Trim();
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return DefaultAllowedServices;
+        }
+
+        var external = value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Where(id => !_mergedAreas.Contains(id))
+            .ToList();
+        return external.Count == 0 ? DefaultAllowedServices : string.Join(',', external);
     }
 
     /// <summary>The configured deprecation date, trimmed, or <c>null</c> when it is unset or blank.</summary>

@@ -35,6 +35,32 @@ public sealed class AllowedServicesTests
     }
 
     [Fact]
+    public void The_five_areas_are_left_out_of_a_configured_value()
+    {
+        // The value merged from the old consoles' secret documents (dev): it names the five areas, which would send the
+        // switcher to their old hosts. They are one app now, reached through the shell's launcher.
+        const string merged = "blocks-os,blocks-iam,blocks-logic,blocks-data,blocks-localization,blocks-monitor,"
+                              + "blocks-release,blocks-studio,blocks-utilities,blocks-agents";
+
+        FrontendRuntimeValues.AllowedServices(Config(("FrontendRuntime:BLOCKS_ALLOWED_SERVICES", merged)))
+            .Should().Be("blocks-iam,blocks-release,blocks-studio,blocks-utilities,blocks-agents");
+    }
+
+    [Fact]
+    public void Area_names_are_matched_ignoring_case_and_spaces()
+    {
+        FrontendRuntimeValues.AllowedServices(Config(("FrontendRuntime:BLOCKS_ALLOWED_SERVICES", " Blocks-Data , blocks-iam ,BLOCKS-OS")))
+            .Should().Be("blocks-iam");
+    }
+
+    [Fact]
+    public void A_value_naming_only_the_five_areas_falls_back_to_the_default()
+    {
+        FrontendRuntimeValues.AllowedServices(Config(("FrontendRuntime:BLOCKS_ALLOWED_SERVICES", "blocks-os,blocks-data")))
+            .Should().Be(FrontendRuntimeValues.DefaultAllowedServices);
+    }
+
+    [Fact]
     public async Task The_rewriter_fills_the_token_in_the_shipped_runtime_config_with_the_default()
     {
         var wwwroot = Directory.CreateTempSubdirectory("allowed-services").FullName;
