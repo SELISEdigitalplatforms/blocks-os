@@ -135,8 +135,9 @@ jobs:
         id: images
         run: echo "images=$(jq -c . .github/images.json)" >> "$GITHUB_OUTPUT"
 
-  # Pull-request checks, gated by the RUN_TESTS flag. Backend and frontend run as parallel jobs, and the frontend is
-  # split into shards: in one job the whole run took about 70 minutes, now the slowest job (backend) takes about 25.
+  # Pull-request checks, gated by the RUN_TESTS flag. Backend, frontend and tools run as parallel jobs, and the
+  # frontend is split into shards: in one job the whole run took about 70 minutes, now the slowest job (backend) takes
+  # about 25.
   pr-backend:
     if: github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
     needs: [initialization]
@@ -203,20 +204,44 @@ jobs:
       - name: Run frontend tests (shard ${{ matrix.shard }} of 4)
         run: npm --prefix client test -- --shard=${{ matrix.shard }}/4
 
+  # The switch-over tools (tools/Tools.slnx) and the database scripts' tests, apart from the application solution.
+  # SecretsMerge.Tests starts a mongod through EphemeralMongo (it downloads the binary); DbScripts.Tests runs each
+  # mongosh script in a mongo:8 container on the runner's Docker. Neither needs a service container.
+  pr-tools:
+    if: github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
+    needs: [initialization]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: ${{ needs.initialization.outputs.dotnet_version }}
+
+      - name: Run switch-over tool tests
+        run: dotnet test tools/Tools.slnx -c Release
+
+      - name: Run database script tests
+        run: dotnet test db-scripts/tests/DbScripts.Tests -c Release
+
   # One status that is green only when every check above is green (the check name pull requests already know).
   pr-checks:
     if: always() && github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
-    needs: [initialization, pr-backend, pr-frontend]
+    needs: [initialization, pr-backend, pr-frontend, pr-tools]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Backend and every frontend shard passed
+      - name: Backend, every frontend shard and the tools passed
         env:
           BACKEND: ${{ needs.pr-backend.result }}
           FRONTEND: ${{ needs.pr-frontend.result }}
+          TOOLS: ${{ needs.pr-tools.result }}
         run: |
-          echo "backend: $BACKEND, frontend: $FRONTEND"
-          test "$BACKEND" = success && test "$FRONTEND" = success
+          echo "backend: $BACKEND, frontend: $FRONTEND, tools: $TOOLS"
+          test "$BACKEND" = success && test "$FRONTEND" = success && test "$TOOLS" = success
 
   # Build and push one image per row of .github/images.json
   build:
