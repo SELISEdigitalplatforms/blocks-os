@@ -1,0 +1,46 @@
+{
+  "area": "monitor",
+  "recordedFrom": "Derived from the old code (not captured from a running host): blocks-monitor a01fd4f6 (cut-off 2026-11-16) server/Api/Program.cs, Api/Middleware/SecurityHeadersMiddleware.cs and HealthController, Genesis 4.6.4 pipeline.",
+  "endpoint": {
+    "method": "GET",
+    "path": "/api/monitor/Health/Ping/pipeline-parity-probe",
+    "status": 200,
+    "note": "Anonymous (no [ProtectedEndPoint]); external probes call it."
+  },
+  "headers": {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    "Pragma": "no-cache",
+    "Content-Security-Policy": "*"
+  },
+  "headersAlsoOn": [ "/api/monitor/health/databases" ],
+  "unknownPath": {
+    "path": "/api/monitor/NoSuchController/NoSuchAction",
+    "oldStatus": 200,
+    "status": 404,
+    "note": "Old monitor answered unknown paths with the console HTML (MapFallback). Design §7.4: 404 in every area (accepted difference, §11.1)."
+  },
+  "errorBody": {
+    "method": "GET",
+    "path": "/api/monitor/Monitor/GetMonitorList?projectKey=pipeline-parity",
+    "status": 401,
+    "body": "",
+    "wwwAuthenticate": "Bearer",
+    "note": "A protected endpoint without a token: Genesis JwtBearer challenge, empty body."
+  },
+  "wrongVerb": {
+    "method": "POST",
+    "path": "/api/monitor/Health/Ping/pipeline-parity-probe",
+    "oldStatus": 200,
+    "status": 405,
+    "note": "Old monitor answered a wrong verb on an API route with the console HTML (MapFallback, any method). Accepted difference (design §7.4, Blocks.Hosting SpaShell): 405."
+  },
+  "formLimit": {
+    "multipartBodyLengthLimit": 15728640,
+    "note": "Old Program.cs: Configure<FormOptions>(MultipartBodyLengthLimit = 15 * 1024 * 1024). No monitor endpoint reads a form or file, so there is no path to post to; the limit is applied with UseAreaFormLimits(Areas.Monitor, MonitorArea.FormLimitBytes)."
+  }
+}

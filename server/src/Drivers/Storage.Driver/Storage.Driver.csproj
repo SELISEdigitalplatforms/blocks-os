@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Storage part of SeliseBlocks.Driver.OS: the surface of SeliseBlocks.StorageDriver.OS 4.2.0. Bundled in
+       Driver.OS's lib/ by the umbrella project Blocks.Driver; not packed on its own. -->
+  <PropertyGroup>
+    <Version>5.0.0</Version>
+    <RootNamespace>StorageDriver</RootNamespace>
+    <!-- The assembly keeps the identity of StorageDriver.OS 4.2.0 (Storage.Driver), at a higher version, so one name
+         resolves to 5.0.0. -->
+    <AssemblyName>Storage.Driver</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <!-- A removed or renamed public member is a build error (PublicAPI.Shipped.txt). -->
+    <WarningsAsErrors>$(WarningsAsErrors);RS0016;RS0017;RS0022;RS0036;RS0037</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.S3" />
+    <PackageReference Include="Azure.Storage.Blobs" />
+    <PackageReference Include="FluentValidation" />
+    <PackageReference Include="SSH.NET" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="All" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+    <!-- Private: users of this project reference Storage.DomainService themselves for its types. -->
+    <ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" PrivateAssets="All" />
+  </ItemGroup>
+
+</Project>

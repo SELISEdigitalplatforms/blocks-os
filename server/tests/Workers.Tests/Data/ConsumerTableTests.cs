@@ -1,0 +1,105 @@
+using System.Diagnostics;
+using Blocks.Genesis;
+using Blocks.Hosting.Background;
+using DataGateway.DomainService.Models.Events;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Storage.DomainService.Storage;
+
+namespace Workers.Tests.DataHost;
+
+/// <summary>
+/// Data.Worker equals the old data worker where it ever ran: its three consumers, its two queues (§9.1), its Genesis
+/// name, its hosted services. <c>MigrationCompletionEvent</c> is not consumed (never ran: the old worker bound neither
+/// queue it is sent on).
+/// </summary>
+public class ConsumerTableTests
+{
+    public static readonly string[] ConsumedMessages = ["SchemaExportEvent", "SchemaImportEvent", "CreateDefaultDirectoryEvent"];
+
+    // Names verbatim.
+    private static readonly string[] Queues = ["blocks_uds_import_export_listener", "blocks_storage_listener"];
+
+    private static readonly BlocksSecret Rabbit = new() { MessageConnectionString = "amqp://guest:guest@localhost:5672" };
+    private static readonly BlocksSecret Azure = new() { MessageConnectionString = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKey=y" };
+
+    [Fact]
+    public void Genesis_service_name_is_unchanged()
+    {
+        Data.Worker.Program.ServiceName.Should().Be("blocks-data-worker");
+    }
+
+    [Fact]
+    public void Consumer_table_is_the_three_consumers_that_ran_and_not_the_migration_completion_one()
+    {
+        using var built = WorkerHostFactory.BuildFor<Data.Worker.Program>();
+
+        var routes = new RoutingTable(built.Services).Routes;
+
+        routes.Keys.Should().BeEquivalentTo(ConsumedMessages);
+        routes.Should().HaveCount(3).And.NotContainKey(nameof(MigrationCompletionEvent));
+    }
+
+    [Fact]
+    public void RabbitMq_binds_exactly_the_two_queues()
+    {
+        using var built = WorkerHostFactory.BuildFor<Data.Worker.Program>(messageConnectionString: Rabbit.MessageConnectionString);
+        var config = built.MessageConfiguration;
+
+        config.AzureServiceBusConfiguration.Should().BeNull();
+        config.RabbitMqConfiguration!.ConsumerSubscriptions.Select(s => s.QueueName).Should().BeEquivalentTo(Queues);
+    }
+
+    [Fact]
+    public void AzureServiceBus_binds_exactly_the_two_queues_and_no_topic()
+    {
+        using var built = WorkerHostFactory.BuildFor<Data.Worker.Program>(messageConnectionString: Azure.MessageConnectionString);
+        var config = built.MessageConfiguration;
+
+        config.RabbitMqConfiguration.Should().BeNull();
+        config.AzureServiceBusConfiguration!.Queues.Should().BeEquivalentTo(Queues);
+        (config.AzureServiceBusConfiguration.Topics ?? []).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Hosted_services_are_exactly_the_old_ones()
+    {
+        using var built = WorkerHostFactory.BuildFor<Data.Worker.Program>();
+
+        // The ping and the two off-by-default migration jobs, in the old registration order; the notification worker
+        // comes from AddBlocksNotifications (Genesis) via RegisterSchemaServices.
+        built.HostedServiceTypes.Select(t => t!.FullName).Should().Equal(
+            typeof(PeriodicPingBackgroundService).FullName,
+            typeof(Data.Worker.Jobs.DataSourceSecretMigrationJob).FullName,
+            typeof(Data.Worker.Jobs.StorageConfigMigrationJob).FullName,
+            "Blocks.Genesis.Notifications.NotificationWorker");
+    }
+
+    [Fact]
+    public void Every_consumer_resolves_from_the_hosts_registrations()
+    {
+        using var built = WorkerHostFactory.BuildFor<Data.Worker.Program>();
+
+        var services = new ServiceCollection();
+        foreach (var descriptor in built.Services.Where(d => d.ServiceType != typeof(IHostedService)))
+        {
+            ((ICollection<ServiceDescriptor>)services).Add(descriptor);
+        }
+
+        services.AddSingleton<IBlocksSecret>(built.Secret);
+        services.AddSingleton(new ActivitySource("Workers.Tests")); // registered by Genesis
+
+        var consumerTypes = built.Services
+            .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
+            .Select(d => d.ServiceType)
+            .ToList();
+        consumerTypes.Select(t => t.GetGenericArguments()[0]).Should().BeEquivalentTo(
+            [typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent)]);
+
+        foreach (var consumerType in consumerTypes)
+        {
+            ConsumerResolver.ResolveFakingMissing(services, consumerType).Should().NotBeNull(consumerType.ToString());
+        }
+    }
+}

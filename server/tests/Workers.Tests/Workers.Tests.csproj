@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="EphemeralMongo" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Moq" />
+    <PackageReference Include="Testcontainers.RabbitMq" />
+    <PackageReference Include="Testcontainers.Redis" />
+    <!-- Scheduler tests compare the shared Mongo storage with the old in-memory storage. -->
+    <PackageReference Include="Hangfire.MemoryStorage" />
+    <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Blocks.TestSupport" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Monitor worker tests build the real health checker on these fakes (shared with Monitor.DomainService.Tests). -->
+    <Compile Include="..\Monitor.DomainService.Tests\Utilities\MongoMocks.cs" Link="Monitor\Utilities\MongoMocks.cs" />
+    <Compile Include="..\Monitor.DomainService.Tests\Utilities\PassThroughMonitorDataAccess.cs" Link="Monitor\Utilities\PassThroughMonitorDataAccess.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- JSON bodies serialized with the old (cut-off) message types; see messages/README.txt. -->
+    <None Update="messages\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Logic.Worker's 9 messages, written by the cut-off logic types (cc53d938); see messages/logic/README.txt. -->
+    <None Update="messages\logic\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Blocks.TestSupport\Blocks.TestSupport.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Data.Worker\Data.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Os.Worker\Os.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Localization.Worker\Localization.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Lmt.ManagedService.Worker\Lmt.ManagedService.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Lmt.ArchiveRestore.Worker\Lmt.ArchiveRestore.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Monitor.Worker\Monitor.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Logic.Worker\Logic.Worker.csproj" />
+    <!-- FakeRedisDatabase for the moved ActionStartGuardTests; CapturingLogger and the mail secret doubles for the MailBoxSync tests. -->
+    <ProjectReference Include="..\Logic.TestSupport\Logic.TestSupport.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Scheduler.Worker\Scheduler.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\MailBoxSync.Worker\MailBoxSync.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />
+    <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
+    <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,31 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <RootNamespace>Logic.Worker</RootNamespace>
+    <UserSecretsId>dotnet-Worker-d76f990a-b305-46d4-9d8a-6be392ee733f</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\DomainServices\Workflow.DomainService\Workflow.DomainService.csproj" />
+    <ProjectReference Include="..\..\..\DomainServices\Functions.DomainService\Functions.DomainService.csproj" />
+    <ProjectReference Include="..\..\..\DomainServices\Mail.DomainService\Mail.DomainService.csproj" />
+    <ProjectReference Include="..\..\..\DomainServices\Scheduler.DomainService\Scheduler.DomainService.csproj" />
+    <ProjectReference Include="..\..\..\DomainServices\Notification.DomainService\Notification.DomainService.csproj" />
+    <ProjectReference Include="..\..\..\DomainServices\Proxy.DomainService\Proxy.DomainService.csproj" />
+    <ProjectReference Include="..\..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" />
+    <!-- os's Identifier replaced logic's copy (Task 19): the workflow import's tenant slug reads the project from it. -->
+    <ProjectReference Include="..\..\..\DomainServices\Identifier.DomainService\Identifier.DomainService.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />
+    <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
+    <ProjectReference Include="..\..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Workers.Tests" />
+  </ItemGroup>
+</Project>

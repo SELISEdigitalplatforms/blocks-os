@@ -1,0 +1,212 @@
+[
+  {
+    "area": "monitor",
+    "method": "DELETE",
+    "template": "api/Health/DeleteHealth",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/HealthController.cs (HealthController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Health/Ping/{itemId}",
+    "anonymous": true,
+    "source": "blocks-monitor/server/Api/Controllers/HealthController.cs (HealthController)"
+  },
+  {
+    "area": "monitor",
+    "method": "POST",
+    "template": "api/Health/SaveHealth",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/HealthController.cs (HealthController)"
+  },
+  {
+    "area": "monitor",
+    "method": "POST",
+    "template": "api/Health/UpdateHealth",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/HealthController.cs (HealthController)"
+  },
+  {
+    "area": "monitor",
+    "method": "POST",
+    "template": "api/Monitor/DeleteAlertRecipient",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "DELETE",
+    "template": "api/Monitor/DeleteMonitor",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/ExportUptimeReport",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/GetAlertRecipients",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/GetAlertRecipientSuggestions",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/GetIncidentList",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/GetMonitorById",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/GetMonitorDetails",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/GetMonitorDownTime",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/GetMonitorList",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/GetMonitorListByRepoId",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/GetMonitorResponseTime",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/IsExternalServiceConfigured",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/repo-details",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/reports",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "api/Monitor/repos-list",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "POST",
+    "template": "api/Monitor/SaveAlertRecipient",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "POST",
+    "template": "api/Monitor/SaveMonitor",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "POST",
+    "template": "api/Monitor/UpdateMonitor",
+    "anonymous": false,
+    "source": "blocks-monitor/server/Api/Controllers/MonitorController.cs (MonitorController)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "health/databases",
+    "anonymous": true,
+    "source": "blocks-monitor/server/Api/Program.cs: app.Map(\u0022/health/databases\u0022, ...)"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "health/live",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-monitor/server/Api/Program.cs"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "health/ready",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-monitor/server/Api/Program.cs"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "ping",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-monitor/server/Api/Program.cs"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "swagger",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-monitor/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "swagger/index.html",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-monitor/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  },
+  {
+    "area": "monitor",
+    "method": "GET",
+    "template": "swagger/v1/swagger.json",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-monitor/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  }
+]

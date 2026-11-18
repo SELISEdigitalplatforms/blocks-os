@@ -1,0 +1,44 @@
+{
+  "area": "data",
+  "recordedFrom": "Derived from the old code (not captured from a running host): blocks-data cc09fab2 (cut-off 2026-11-16) server/Api/Program.cs, Middleware/SecurityHeadersMiddleware.cs, Genesis 4.6.4 pipeline.",
+  "endpoint": {
+    "method": "GET",
+    "path": "/api/data/schemas",
+    "status": 401,
+    "note": "Every data endpoint but the gateway itself needs a grant; the response headers are the same on a challenge."
+  },
+  "headers": {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    "Pragma": "no-cache",
+    "Content-Security-Policy": "*"
+  },
+  "unknownPath": {
+    "path": "/api/data/NoSuchController/NoSuchAction",
+    "oldStatus": 200,
+    "status": 404,
+    "note": "Old data answered unknown /api paths outside the gateway with the console HTML (MapFallback); under /api/gateway/{entity} it answered a 404 problem body. Design 7.4: 404 in every area."
+  },
+  "errorBody": {
+    "method": "GET",
+    "path": "/api/data/schemas",
+    "status": 401,
+    "body": "",
+    "wwwAuthenticate": "Bearer",
+    "note": "A protected endpoint without a token: Genesis JwtBearer challenge, empty body."
+  },
+  "wrongVerb": {
+    "method": "POST",
+    "path": "/api/data/gateway-options",
+    "status": 405,
+    "note": "Old data answered a wrong verb outside the gateway with the console HTML; 405 now (design 7.4)."
+  },
+  "formLimit": {
+    "multipartBodyLengthLimit": 15728640,
+    "note": "Old data Program.cs: MultipartBodyLengthLimit = 15 MB for every form (applied here with UseAreaFormLimits(Areas.Data, DataArea.FormLimitBytes)). data's only form-binding endpoint, Files/UploadFileToLocalStorage, carries its own [RequestFormLimits]/[RequestSizeLimit] of 101 MiB, so there is no path to probe the 15 MB area limit with; DataPipelineTests checks the upload limit metadata and that the 15 MB area limit does not apply to the upload."
+  }
+}

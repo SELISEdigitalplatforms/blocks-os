@@ -1,0 +1,58 @@
+[
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "api/gateway",
+    "anonymous": true,
+    "source": "blocks-data/server/Api/Program.cs: app.MapDataGatewayGraphQL(\"/api/gateway\") (DataGateway.GraphQL, HotChocolate MapGraphQL, so GET and POST)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/gateway",
+    "anonymous": true,
+    "source": "blocks-data/server/Api/Program.cs: app.MapDataGatewayGraphQL(\"/api/gateway\") (DataGateway.GraphQL, HotChocolate MapGraphQL, so GET and POST)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "health/live",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-data/server/Api/Program.cs"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "health/ready",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-data/server/Api/Program.cs"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "ping",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-data/server/Api/Program.cs"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "swagger",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-data/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "swagger/index.html",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-data/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  },
+  {
+    "area": "data",
+    "method": "GET",
+    "template": "swagger/v1/swagger.json",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-data/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  }
+]

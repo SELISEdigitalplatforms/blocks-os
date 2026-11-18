@@ -1,0 +1,23 @@
+# blocks-os-net-react-api (stg). CI (update-gitops-central.yml) overwrites image.repository and image.tag.
+# Chart keys other than image.* follow the usual Selise service chart; devops to confirm on copy.
+replicaCount: 2
+
+image:
+  repository: stg-blocks-os-net-react-api  # replaced by CI with <registry>/stg-blocks-os-net-react-api
+  tag: "latest"  # replaced by CI with the commit SHA
+
+# The environment the host reads appsettings.<env>.json by (appsettings.stg.json where the host has one). The image
+# defaults to Production, and there is no appsettings.Production.json. Both names: the Api and Genesis read
+# ASPNETCORE_ENVIRONMENT, the workers' generic host DOTNET_ENVIRONMENT. Keep any other env entries of the old service.
+env:
+  - name: ASPNETCORE_ENVIRONMENT
+    value: "stg"
+  - name: DOTNET_ENVIRONMENT
+    value: "stg"
+
+service:
+  port: 5000
+
+# No ingress until switch-over (Task 27).
+ingress:
+  enabled: false

@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <RootNamespace>Localization.Worker</RootNamespace>
+    <UserSecretsId>dotnet-Worker-d76f990a-b305-46d4-9d8a-6be392ee733f</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\DomainServices\Localization.DomainService\Localization.DomainService.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Blocks.Distributed\Blocks.Distributed.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />
+    <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
+    <ProjectReference Include="..\..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- One source for the Api and this worker: the Azure OpenAI cap over IDistributedSemaphore (design §8). -->
+    <Compile Include="..\..\Api\Composition\Localization\DistributedAssistantConcurrencyGate.cs" Link="DistributedAssistantConcurrencyGate.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Workers.Tests" />
+  </ItemGroup>
+</Project>

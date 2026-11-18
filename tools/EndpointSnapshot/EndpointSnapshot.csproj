@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>EndpointSnapshot</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Hand-written endpoints that are not on controllers; copied next to the tool and merged into its output. -->
+    <None Include="extras\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="extras" />
+  </ItemGroup>
+</Project>

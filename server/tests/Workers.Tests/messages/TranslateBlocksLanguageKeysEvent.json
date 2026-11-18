@@ -1,0 +1,11 @@
+{
+  "MessageCoRelationId": "value-MessageCoRelationId",
+  "ProjectKey": "value-ProjectKey",
+  "DefaultLanguage": "value-DefaultLanguage",
+  "KeyIds": [
+    "value-KeyIds0",
+    "value-KeyIds1"
+  ],
+  "OperationId": "value-OperationId",
+  "BatchCount": 8
+}

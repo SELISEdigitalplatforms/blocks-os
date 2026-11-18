@@ -1,0 +1,63 @@
+import * as React from "react";
+import * as SwitchPrimitive from "@radix-ui/react-switch";
+import { cn } from "@/lib/utils";
+import { cva, type VariantProps } from "class-variance-authority";
+const switchVariants = cva(
+  "relative shrink-0 cursor-pointer rounded-full border border-solid transition-colors duration-200",
+  {
+    variants: {
+      size: {
+        sm: "h-4 w-8",
+        md: "h-6 w-11",
+        lg: "h-[24px] w-[44px]",
+      },
+    },
+    defaultVariants: {
+      size: "md",
+    },
+  },
+);
+const switchThumbVariants = cva(
+  "block cursor-pointer rounded-full transition-transform duration-200 will-change-transform",
+  {
+    variants: {
+      size: {
+        sm: "size-3 translate-x-px data-[state=checked]:translate-x-[17px]", // 12px thumb
+        md: "size-5 translate-x-px data-[state=checked]:translate-x-[23px]", // 20px thumb
+        lg: "size-[20px] translate-x-px data-[state=checked]:translate-x-[23px]", // 20px thumb
+      },
+    },
+    defaultVariants: {
+      size: "md",
+    },
+  },
+);
+const Switch = React.forwardRef<
+  React.ElementRef<typeof SwitchPrimitive.Root>,
+  React.ComponentPropsWithoutRef<typeof SwitchPrimitive.Root> & VariantProps<typeof switchVariants>
+>(({ className, size, ...props }, ref) => (
+  <SwitchPrimitive.Root
+    ref={ref}
+    className={cn(
+      switchVariants({ size }),
+      "border-neutral-300 bg-neutral-200 data-[state=checked]:border-blocks-primary-500 data-[state=checked]:bg-blocks-primary-500",
+      "disabled:pointer-events-none disabled:cursor-not-allowed",
+      "disabled:border-neutral-200 disabled:bg-neutral-100",
+      "disabled:data-[state=checked]:border-slate-300 disabled:data-[state=checked]:bg-slate-300",
+      "group",
+      className,
+    )}
+    {...props}
+  >
+    <SwitchPrimitive.Thumb
+      className={cn(
+        switchThumbVariants({ size }),
+        "bg-white shadow-xs",
+        // A ring rather than a lighter fill: on the pale disabled track a near-white thumb vanished.
+        "group-data-disabled:shadow-none group-data-disabled:ring-1 group-data-disabled:ring-neutral-300",
+      )}
+    />
+  </SwitchPrimitive.Root>
+));
+Switch.displayName = SwitchPrimitive.Root.displayName;
+export { Switch };

@@ -1,0 +1,45 @@
+import "@seliseblocks/genesis-os/lib";
+import "./i18n";
+import "@/styles/globals.css";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { RouterProvider } from "react-router/dom";
+import { NuqsAdapter } from "nuqs/adapters/react-router/v8";
+import { Toaster } from "./components/ui-kits/toaster/toaster";
+import { TooltipProvider } from "./components/ui-kits/tooltip/tooltip";
+import QueryProvider from "./providers/query-provider";
+import { SERVICE_NAME } from "@/constants/service.constant";
+import { router } from "./router";
+import { BlocksAppLayout, ThemeProvider } from "@seliseblocks/genesis-os/providers";
+import { RollbarProvider } from "@seliseblocks/genesis-os/observability";
+import { captureDeepLink } from "@/lib/deep-link";
+
+// Before the router mounts: the guards redirect straight away and drop the query string.
+captureDeepLink(window.location);
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <RollbarProvider service={SERVICE_NAME}>
+      <QueryProvider>
+        <ThemeProvider>
+          <NuqsAdapter>
+            <TooltipProvider>
+              <BlocksAppLayout
+                config={{
+                  name: SERVICE_NAME,
+                  appLogoUrl: {
+                    dark: "/blocks-logos/os_dark_mode.svg",
+                    light: "/blocks-logos/os_light_mode.svg",
+                  },
+                }}
+              >
+                <RouterProvider router={router} />
+              </BlocksAppLayout>
+              <Toaster />
+            </TooltipProvider>
+          </NuqsAdapter>
+        </ThemeProvider>
+      </QueryProvider>
+    </RollbarProvider>
+  </StrictMode>,
+);

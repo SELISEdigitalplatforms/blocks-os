@@ -1,0 +1,13 @@
+{
+  "Id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+  "TenantId": "value-TenantId",
+  "ConfigName": "value-ConfigName",
+  "UserIds": [
+    "value-UserIds0"
+  ],
+  "RootUserIds": [
+    "value-RootUserIds0"
+  ],
+  "Payload": "value-Payload",
+  "SentAt": "2026-11-16T10:06:00Z"
+}

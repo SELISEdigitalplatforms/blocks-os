@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>Api</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <!-- Swagger reads SwaggerOptions:XmlCommentsFilePath (Api.xml) from the output folder. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FluentValidation.AspNetCore" />
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+    <PackageReference Include="SeliseBlocks.ConfigurationDriver" />
+    <PackageReference Include="SeliseBlocks.ReleaseDriver.OS" />
+  </ItemGroup>
+
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\DomainServices\Cloud.DomainService\Cloud.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Configuration.DomainService\Configuration.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\DataGateway.DomainService\DataGateway.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Identifier.DomainService\Identifier.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Functions.DomainService\Functions.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Workflow.DomainService\Workflow.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Proxy.DomainService\Proxy.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Scheduler.DomainService\Scheduler.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Mail.DomainService\Mail.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Notification.DomainService\Notification.DomainService.csproj" />
+    <ProjectReference Include="..\..\Drivers\Observability.Driver\Observability.Driver.csproj" />
+    <ProjectReference Include="..\..\Drivers\Eurolm.Driver\Eurolm.Driver.csproj" />
+    <ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Localization.DomainService\Localization.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Monitor.DomainService\Monitor.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" />
+    <ProjectReference Include="..\..\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />
+    <ProjectReference Include="..\..\Shared\DataGateway.GraphQL\DataGateway.GraphQL.csproj" />
+    <ProjectReference Include="..\..\Shared\DataGateway.Rest\DataGateway.Rest.csproj" />
+    <ProjectReference Include="..\..\Shared\Blocks.Distributed\Blocks.Distributed.csproj" />
+    <ProjectReference Include="..\..\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />
+    <ProjectReference Include="..\..\Shared\Blocks.Lmt\Blocks.Lmt.csproj" />
+    <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the drivers depend on. -->
+    <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Api.Tests" />
+  </ItemGroup>
+</Project>

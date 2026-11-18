@@ -1,0 +1,10 @@
+{
+  "isOwner": false,
+  "peoples": null,
+  "totalCount": 0,
+  "peoplesTotalCount": 0,
+  "errors": {
+    "no_projects": "No projects are shared with user"
+  },
+  "isSuccess": false
+}

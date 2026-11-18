@@ -1,0 +1,27 @@
+{
+  "SubjectDataContext": {
+    "value-SubjectDataContextKey": "value-SubjectDataContextValue"
+  },
+  "To": [
+    "value-To0"
+  ],
+  "Bcc": [
+    "value-Bcc0"
+  ],
+  "Cc": [
+    "value-Cc0"
+  ],
+  "Purpose": "value-Purpose",
+  "Language": "value-Language",
+  "ReplyTo": [
+    "value-ReplyTo0"
+  ],
+  "Attachments": [
+    "value-Attachments0"
+  ],
+  "BodyDataContext": {
+    "value-BodyDataContextKey": "value-BodyDataContextValue"
+  },
+  "SendPhoneNumberAsEmail": true,
+  "CorrelationId": "value-CorrelationId"
+}

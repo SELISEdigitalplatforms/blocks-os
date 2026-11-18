@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <!-- A helper library for the logic test projects, not a test project: dotnet test must not try to run it. -->
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Moq" />
+    <PackageReference Include="xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Blocks.TestSupport\Blocks.TestSupport.csproj" />
+    <ProjectReference Include="..\..\src\DomainServices\Mail.DomainService\Mail.DomainService.csproj" />
+    <ProjectReference Include="..\..\src\DomainServices\Workflow.DomainService\Workflow.DomainService.csproj" />
+    <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,415 @@
+[
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Assistant/GetTranslationSuggestion",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/AssistantController.cs (AssistantController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Config/GetCloudWebHook",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/ConfigController.cs (ConfigController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Config/GetWebHook",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/ConfigController.cs (ConfigController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Config/GetWebHookForCurrentTenant",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/ConfigController.cs (ConfigController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Config/SaveWebHook",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/ConfigController.cs (ConfigController)"
+  },
+  {
+    "area": "localization",
+    "method": "DELETE",
+    "template": "api/Glossary/Delete",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/GlossaryController.cs (GlossaryController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Glossary/Get",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/GlossaryController.cs (GlossaryController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Glossary/GetByIds",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/GlossaryController.cs (GlossaryController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Glossary/Gets",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/GlossaryController.cs (GlossaryController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Glossary/GetSuggestedGlossaries",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/GlossarySuggestionController.cs (GlossarySuggestionController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Glossary/Match",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/GlossaryMatchController.cs (GlossaryMatchController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Glossary/Migrate",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/GlossaryMigrationController.cs (GlossaryMigrationController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Glossary/Save",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/GlossaryController.cs (GlossaryController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Glossary/Usage",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/GlossaryController.cs (GlossaryController)"
+  },
+  {
+    "area": "localization",
+    "method": "DELETE",
+    "template": "api/Key/Delete",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/DeleteCollections",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "DELETE",
+    "template": "api/Key/DeleteKeys",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/DeleteKeys",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/EnforceUniqueness",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/GenerateUilmFile",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Key/Get",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Key/GetCloudUilmFile",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Key/GetDuplicateSummary",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Key/GetLanguageFileGenerationHistory",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Key/GetLocalizationTimeline",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/Gets",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/GetsByKeyNames",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Key/GetTimeline",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Key/GetTimelineByOperationId",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Key/GetUilmExportedFiles",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Key/GetUilmFile",
+    "anonymous": true,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Key/GetUilmManifest",
+    "anonymous": true,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/RollBack",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/RunUilmMaintenance",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/Save",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/SaveKeys",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/TranslateAll",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/TranslateKey",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/TranslateKeys",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/UilmExport",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/UilmImport",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "DELETE",
+    "template": "api/Language/Delete",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/LanguageController.cs (LanguageController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Language/GetCloudsLanguages",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/LanguageController.cs (LanguageController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Language/GetLanguagesForCurrentTenant",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/LanguageController.cs (LanguageController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Language/Gets",
+    "anonymous": true,
+    "source": "blocks-localization/server/Api/Controllers/LanguageController.cs (LanguageController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Language/Save",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/LanguageController.cs (LanguageController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Language/SetDefault",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/LanguageController.cs (LanguageController)"
+  },
+  {
+    "area": "localization",
+    "method": "DELETE",
+    "template": "api/Module/Delete",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/ModuleController.cs (ModuleController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Module/GetCloudsModules",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/ModuleController.cs (ModuleController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Module/GetModulesForCurrentTenant",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/ModuleController.cs (ModuleController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Module/Gets",
+    "anonymous": true,
+    "source": "blocks-localization/server/Api/Controllers/ModuleController.cs (ModuleController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Module/Save",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/ModuleController.cs (ModuleController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Module/TagGlossary",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/ModuleController.cs (ModuleController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "health/live",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-localization/server/Api/Program.cs"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "health/ready",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-localization/server/Api/Program.cs"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "ping",
+    "anonymous": true,
+    "source": "Genesis ApplicationConfigurations.ConfigureMicroserviceMiddleware, called by blocks-localization/server/Api/Program.cs"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "swagger",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-localization/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "swagger/index.html",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-localization/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "swagger/v1/swagger.json",
+    "anonymous": true,
+    "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-localization/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  }
+]

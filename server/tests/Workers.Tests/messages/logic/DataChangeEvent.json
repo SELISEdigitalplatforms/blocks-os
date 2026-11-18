@@ -1,0 +1,23 @@
+{
+  "CollectionName": "value-CollectionName",
+  "SchemaName": "value-SchemaName",
+  "Operation": 1,
+  "Data": [
+    {
+      "value-Data0Key": "object-Data0Value"
+    }
+  ],
+  "UpdatedDocuments": [
+    {
+      "DocumentId": "value-DocumentId",
+      "UpdatedFields": [
+        {
+          "FieldName": "value-FieldName",
+          "OldValue": "value-OldValue",
+          "NewValue": "value-NewValue"
+        }
+      ]
+    }
+  ],
+  "Timestamp": "2026-11-16T10:09:00Z"
+}

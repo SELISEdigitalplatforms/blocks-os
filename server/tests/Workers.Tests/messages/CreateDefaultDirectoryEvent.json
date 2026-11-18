@@ -1,0 +1,6 @@
+{
+  "ItemId": "item-1",
+  "ConfigurationName": "Azure",
+  "StorageStrategy": "AzureBlob",
+  "ProjectKey": "project-3"
+}

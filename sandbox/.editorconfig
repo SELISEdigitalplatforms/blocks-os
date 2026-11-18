@@ -1,0 +1,19 @@
+# The runner's delta on top of the repository's .editorconfig.
+#
+# Deliberately NOT `root = true`: everything the rest of blocks-logic is written to — charset,
+# indentation, the naming rules, the analyzer severities — cascades down from /.editorconfig and
+# is not repeated here. This file holds only what is specific to this subtree, so the two can
+# never drift apart the way a copied-and-edited duplicate does.
+
+[*.cs]
+# The runner is written block-scoped throughout, and its projects build with
+# TreatWarningsAsErrors (see src/Directory.Build.props), so this makes a file-scoped declaration
+# fail the build here rather than drift in unnoticed. It is scoped to this directory on purpose:
+# nine files elsewhere in the repository are file-scoped, and flagging them is a separate
+# decision from how the runner is written.
+csharp_style_namespace_declarations = block_scoped:warning
+
+# The runner's private fields and constants were written to blocks-logic's naming rules, which the repository's root
+# .editorconfig (IDE1006 = warning) flags (116 hits). Under TreatWarningsAsErrors that would fail the build, so the
+# rule is a suggestion for the sandbox only. The rest of the repository keeps the root's warning.
+dotnet_diagnostic.IDE1006.severity = suggestion

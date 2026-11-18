@@ -1,0 +1,88 @@
+<Solution>
+  <Folder Name="/src/DomainServices/">
+    <Project Path="src/DomainServices/Cloud.DomainService/Cloud.DomainService.csproj" />
+    <Project Path="src/DomainServices/DataGateway.DomainService/DataGateway.DomainService.csproj" />
+    <Project Path="src/DomainServices/Configuration.DomainService/Configuration.DomainService.csproj" />
+    <Project Path="src/DomainServices/Identifier.DomainService/Identifier.DomainService.csproj" />
+    <Project Path="src/DomainServices/Localization.DomainService/Localization.DomainService.csproj" />
+    <Project Path="src/DomainServices/Monitor.DomainService/Monitor.DomainService.csproj" />
+    <Project Path="src/DomainServices/Storage.DomainService/Storage.DomainService.csproj" />
+  </Folder>
+  <Folder Name="/src/Drivers/">
+    <Project Path="src/Drivers/Blocks.Driver/Blocks.Driver.csproj" />
+    <Project Path="src/Drivers/Eurolm.Driver/Eurolm.Driver.csproj" />
+    <Project Path="src/Drivers/Observability.Driver/Observability.Driver.csproj" />
+    <Project Path="src/Drivers/Storage.Driver/Storage.Driver.csproj" />
+
+    <Project Path="src/DomainServices/Functions.DomainService/Functions.DomainService.csproj" />
+    <Project Path="src/DomainServices/Mail.DomainService/Mail.DomainService.csproj" />
+    <Project Path="src/DomainServices/Notification.DomainService/Notification.DomainService.csproj" />
+    <Project Path="src/DomainServices/Proxy.DomainService/Proxy.DomainService.csproj" />
+    <Project Path="src/DomainServices/Scheduler.DomainService/Scheduler.DomainService.csproj" />
+    <Project Path="src/DomainServices/Workflow.DomainService/Workflow.DomainService.csproj" />
+  </Folder>
+  <Folder Name="/src/Hosts/">
+    <Project Path="src/Hosts/Api/Api.csproj" />
+  </Folder>
+  <Folder Name="/src/Hosts/Workers/">
+    <Project Path="src/Hosts/Workers/Data.Worker/Data.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Lmt.ArchiveRestore.Worker/Lmt.ArchiveRestore.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Lmt.ManagedService.Worker/Lmt.ManagedService.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Localization.Worker/Localization.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Logic.Worker/Logic.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/MailBoxSync.Worker/MailBoxSync.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Monitor.Worker/Monitor.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Os.Worker/Os.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Scheduler.Worker/Scheduler.Worker.csproj" />
+  </Folder>
+  <Folder Name="/src/Shared/">
+    <Project Path="src/Shared/Blocks.DataAccess/Blocks.DataAccess.csproj" />
+    <Project Path="src/Shared/Blocks.Distributed/Blocks.Distributed.csproj" />
+    <Project Path="src/Shared/Blocks.Hosting/Blocks.Hosting.csproj" />
+    <Project Path="src/Shared/Blocks.Lmt/Blocks.Lmt.csproj" />
+    <Project Path="src/Shared/Blocks.Notifications/Blocks.Notifications.csproj" />
+    <Project Path="src/Shared/Blocks.Secrets/Blocks.Secrets.csproj" />
+    <Project Path="src/Shared/DataGateway.GraphQL/DataGateway.GraphQL.csproj" />
+    <Project Path="src/Shared/DataGateway.Rest/DataGateway.Rest.csproj" />
+
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Api.Tests/Api.Tests.csproj" />
+    <Project Path="tests/Blocks.TestSupport/Blocks.TestSupport.csproj" />
+    <Project Path="tests/Cloud.DomainService.Tests/Cloud.DomainService.Tests.csproj" />
+    <Project Path="tests/Configuration.DomainService.Tests/Configuration.DomainService.Tests.csproj" />
+    <Project Path="tests/DataGateway.DomainService.Tests/DataGateway.DomainService.Tests.csproj" />
+    <Project Path="tests/Drivers.Tests/Drivers.Tests.csproj" />
+    <Project Path="tests/Identifier.DomainService.Tests/Identifier.DomainService.Tests.csproj" />
+    <Project Path="tests/Localization.DomainService.Tests/Localization.DomainService.Tests.csproj" />
+    <Project Path="tests/Monitor.DomainService.Tests/Monitor.DomainService.Tests.csproj" />
+    <Project Path="tests/Storage.DomainService.Tests/Storage.DomainService.Tests.csproj" />
+
+    <Project Path="tests/Workflow.DomainService.Tests/Workflow.DomainService.Tests.csproj" />
+    <Project Path="tests/Functions.DomainService.Tests/Functions.DomainService.Tests.csproj" />
+    <Project Path="tests/Mail.DomainService.Tests/Mail.DomainService.Tests.csproj" />
+    <Project Path="tests/Notification.DomainService.Tests/Notification.DomainService.Tests.csproj" />
+    <Project Path="tests/Proxy.DomainService.Tests/Proxy.DomainService.Tests.csproj" />
+    <Project Path="tests/Scheduler.DomainService.Tests/Scheduler.DomainService.Tests.csproj" />
+    <Project Path="tests/Logic.TestSupport/Logic.TestSupport.csproj" />
+    <Project Path="tests/Shared.Tests/Shared.Tests.csproj" />
+    <Project Path="tests/Workers.Tests/Workers.Tests.csproj" />
+  </Folder>
+  <Folder Name="/sandbox/">
+    <Project Path="../sandbox/src/Blocks.FunctionRunner.Contracts/Blocks.FunctionRunner.Contracts.csproj" />
+    <Project Path="../sandbox/src/Blocks.FunctionRunner/Blocks.FunctionRunner.csproj" />
+    <Project Path="../sandbox/src/Blocks.FunctionRunner.Cli/Blocks.FunctionRunner.Cli.csproj" />
+    <Project Path="../sandbox/src/Blocks.FunctionRunner.Tests/Blocks.FunctionRunner.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="../tools/alias-table.Tests/AliasTable.Tests.csproj" />
+    <Project Path="../tools/alias-table/AliasTable.csproj" />
+    <Project Path="../tools/env-setup.Tests/EnvSetup.Tests.csproj" />
+    <Project Path="../tools/EndpointSnapshot/EndpointSnapshot.csproj" />
+    <Project Path="../tools/EndpointSnapshot.Tests/EndpointSnapshot.Tests.csproj" />
+    <Project Path="../tools/SecretsMerge/SecretsMerge.csproj" />
+    <Project Path="../tools/SecretsMerge.Tests/SecretsMerge.Tests.csproj" />
+    <Project Path="../tools/CompatReplay/CompatReplay.csproj" />
+    <Project Path="../tools/CompatReplay.Tests/CompatReplay.Tests.csproj" />
+  </Folder>
+</Solution>

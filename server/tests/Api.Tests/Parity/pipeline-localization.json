@@ -1,0 +1,54 @@
+{
+  "area": "localization",
+  "recordedFrom": "Derived from the old code (not captured from a running host): blocks-localization 4e776e76 (cut-off 2026-11-16) server/Api/Program.cs, Middleware/SecurityHeadersMiddleware.cs, Controllers, Genesis 4.6.4 pipeline.",
+  "endpoint": {
+    "method": "GET",
+    "path": "/api/localization/Language/Gets",
+    "status": 200
+  },
+  "headers": {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    "Pragma": "no-cache",
+    "Content-Security-Policy": "*"
+  },
+  "unknownPath": {
+    "path": "/api/localization/NoSuchController/NoSuchAction",
+    "oldStatus": 200,
+    "status": 404,
+    "note": "Old localization answered unknown /api paths with the SPA shell (MapFallback). Design 7.4: 404 in every area (accepted difference, 11.1)."
+  },
+  "errorBody": {
+    "method": "GET",
+    "path": "/api/localization/Config/GetWebHookForCurrentTenant",
+    "status": 401,
+    "body": "",
+    "wwwAuthenticate": "Bearer",
+    "note": "An [Authorize] endpoint without a token: Genesis JwtBearer challenge, empty body."
+  },
+  "wrongVerb": {
+    "method": "POST",
+    "path": "/api/localization/Language/Gets",
+    "oldStatus": 200,
+    "status": 405,
+    "note": "Old localization answered a wrong verb on an API route with the SPA shell (MapFallback, any method). Accepted difference (design 7.4): 405."
+  },
+  "formLimit": {
+    "path": "/api/localization/Key/Save",
+    "field": "file",
+    "multipartBodyLengthLimit": 15728640,
+    "overLimitStatus": 400,
+    "overLimitContentType": "application/problem+json",
+    "overLimitKeys": [
+      "type",
+      "title",
+      "status",
+      "errors"
+    ],
+    "note": "Old localization Program.cs: MultipartBodyLengthLimit = 15 MB for every form. No localization endpoint binds a form, so any POST route serves as the probe: Genesis reads the form while validating the tenant, and an over-limit body fails there with the framework's 400 problem+json (same Kestrel/MVC behaviour as the old host)."
+  }
+}

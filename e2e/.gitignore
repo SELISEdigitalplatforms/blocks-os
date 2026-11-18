@@ -1,0 +1,25 @@
+node_modules/
+/test-results/
+/playwright-report/
+/blob-report/
+/.playwright/
+/.playwright-cli/
+/snapshots/
+
+# Spec Kit (local — run: npm run spec-kit:init)
+/.specify/
+/specs/
+/.cursor/
+
+/fixtures/*.json
+/fixtures/.run.lock
+
+# Local secrets — never commit real credentials
+.env.e2e
+!.env.e2e.example
+
+.rtk/
+.specify/
+
+# Two-replica suite: the per-run token-signing key (playwright.replicas.config.ts)
+/.replicas-run/
