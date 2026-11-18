@@ -41,5 +41,23 @@ public static class LegacyAreaRoutes
         { "GET", "/api/Monitor/GetMonitorList", Areas.Monitor },
         // The heartbeat ping is GET only: another method stays on os.
         { "POST", "/api/Health/Ping/42", Areas.Os },
+        // logic (every legacy route of logic's is checked in LegacyRouteCoverageTests; these are examples).
+        { "POST", "/api/Workflow/GetAll", Areas.Logic },
+        { "GET", "/api/Functions/Get", Areas.Logic },
+        { "GET", "/api/fn/42/any/path", Areas.Logic },
+        { "DELETE", "/api/proxy/gateway/slug/any/path", Areas.Logic },
+        { "GET", "/api/Notifier/GetNotifications", Areas.Logic },
+        { "POST", "/api/Scheduler/CreateSchedule", Areas.Logic },
+        { "GET", "/api/Deployment/GetReposList", Areas.Logic },
+        // The notification hub at the old path, as @seliseblocks/genesis-os opens it (capital N) and negotiates.
+        { "GET", "/api/NotificationHub", Areas.Logic },
+        { "POST", "/api/notificationHub/negotiate", Areas.Logic },
+        // logic's copies of other areas' routes: the owning area keeps the legacy path (LegacyOsRouteResolver rules).
+        { "GET", "/api/Monitor/GetIncidentList", Areas.Monitor },
+        { "GET", "/api/Health/Ping/43", Areas.Monitor },
+        { "POST", "/api/Health/UpdateHealth", Areas.Monitor },
+        // logic routes os also serves stay on os, as on the old os host (the old logic host reaches logic's through its alias).
+        { "GET", "/api/Project/Get", Areas.Os },
+        { "POST", "/api/People/Gets", Areas.Os },
     };
 }

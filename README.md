@@ -5,7 +5,7 @@ Single repository for the Blocks OS services: one .NET 10 backend and one React 
 ## Layout
 
 - `server/` : .NET solution (`server/Blocks.slnx`) and shared build files (`Directory.Build.props`, `Directory.Packages.props`, `Directory.Build.targets`).
-- `import/<repo>/` : frozen copy of each source repo at the cut-off (see `docs/import.md`). Code is folded out of here in later tasks.
+- The five source repos were imported at the cut-off and folded in; `import/` was removed in Task 26 (read it from git, see `docs/import.md`).
 - `tools/import.sh` : the script that made the copy.
 - `docs/` : import record and `hotfix-log.md` (hotfixes ported by hand after the cut-off).
 

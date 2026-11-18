@@ -45,6 +45,9 @@ alias rewrites the path to the owning area's prefix; this table supersedes any "
 Every route is the area's snapshot (`server/tests/Api.Tests/Parity/snapshot/<area>.json`); keep the `Host` header (Genesis
 matches the tenant by domain) and allow WebSocket upgrades.
 
+This table is the summary from Phase 1 to 4. The generated per-environment tables, the logic and mailbox hosts and the
+full rules are in "Switch-over: what devops applies" below; where the two differ, that section wins.
+
 | Old host | Old path | Forward to (os host, merged Api) | Lifetime |
 |---|---|---|---|
 | data (`dev-data.blocksdevelopers.com`, `stg-data.blocksdevelopers.com`, `data.seliseblocks.com`) | `/api/<route>` for every route of `data.json`, including `/api/gateway` and `/api/gateway/**` | `/api/data/<route>` | until every caller uses the os host |
@@ -53,8 +56,10 @@ matches the tenant by domain) and allow WebSocket upgrades.
 | localization | `GET /api/Key/GetUilmFile`, `GET /api/Key/GetUilmManifest`, `GET /api/Language/Gets`, `GET /api/Module/Gets` (anonymous) | `/api/localization/<same path>` | **permanent** (external sites, apps and plugins call them) |
 | monitor | `/api/<route>` for every route of `monitor.json` | `/api/monitor/<route>` | until every caller uses the os host |
 | monitor | `GET /api/Health/Ping/{id}` (anonymous heartbeat ping) | `/api/monitor/Health/Ping/{id}` | **permanent** (customers' cron jobs and agents call it) |
-| logic | added in Phase 5 | | |
-| every old host | `/ping`, `/health/live`, `/health/ready`, `/swagger*` | served by the Api at the same paths | no alias needed |
+| logic | `/api/<route>` for every route of `logic.json`, including `/api/fn/**`, `/api/proxy/gateway/**` and the WebSocket hub `/api/NotificationHub` (any casing) | `/api/logic/<route>` (hub: `/api/logic/notificationHub`, WebSocket upgrade allowed) | until every caller uses the os host; `/api/fn/**`, `/api/proxy/gateway/**` and webhooks `/api/Workflow/Webhook/**` are **permanent** (tenants' clients and third parties call them) |
+| logic mailbox (MailBoxSyncService host) | `POST /SesEvents/Receive` (Amazon SNS) | `/logic/SesEvents/Receive` (outside `/api`, no tenant) | **permanent** while the SNS subscription points at it |
+| every old host | `/ping` | `/ping` (the Api serves it, same path) | **permanent** alias on every old host: seeded outbound monitors (`MonitorConfigurations`) call `https://{data,logic,localization,monitor}.<domain>/ping` (see "Permanent aliases") |
+| every old host | `/health/live`, `/health/ready`, `/swagger*` | the same path (the Api serves them for the whole service) | same path kept in the host's alias table; not permanent |
 
 The same request sizes, buffering and timeouts as the os host (next section) apply to these aliases.
 
@@ -120,7 +125,7 @@ rewrite and only its upstream changes.
 | Old data console host / service-to-service URLs on the data host | per-path alias on the old data host: `/api/<route>` to `/api/data/<route>` for every route of `server/tests/Api.Tests/Parity/snapshot/data.json`; WebSocket upgrade allowed. `/api/gateway` to `/api/data/gateway` |
 | Calls the data console makes to os (`/api/Log/*`, `/api/Notification/Save`, `/api/Storage/Gets`) | the merged console calls `/api/os/...` itself (`api.os`), so it needs no alias. The OLD data console, still on the old data host, keeps calling `/api/Log/*`: alias `/api/Log/*` and the other os paths of that console to `/api/os/<path>` (or send them to the os host, where the legacy os rewrite resolves them) |
 | Data console SignalR | `@seliseblocks/genesis-os` 4.5 builds the hub URL itself as `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub` (WebSocket, no negotiation), and the data module only listens to its window events. Until logic folds in (Phase 5), `BLOCKS_LOGIC_BASE_URL` stays on the old logic host. Once it does, `BLOCKS_LOGIC_BASE_URL` is the os host and the Api's legacy rewrite sends `/api/NotificationHub` to logic (see "Legacy os-host paths"); no ingress map is needed |
-| `/ping`, `/health/live`, `/health/ready`, `/swagger*` | served once by the Api at the same paths; no alias needed |
+| `/ping`, `/health/live`, `/health/ready`, `/swagger*` | served once by the Api at the same paths; on the old data host the alias table keeps the path, and `/ping` is a **permanent** alias (seeded outbound monitors call it) |
 
 What the Api accepts (so the alias table can be checked against it): every data route at `/api/data/...`; the GraphQL
 endpoint at `POST|GET /api/data/gateway`; REST at `/api/data/gateway/{entity}`, `/api/data/gateway/{entity}/{id}`,
@@ -142,7 +147,7 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 
 **Hosts per environment.** The console and the Api are on each environment's os host (dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`, prod `os.seliseblocks.com`); the old data hosts (`dev-data.blocksdevelopers.com`, `stg-data.blocksdevelopers.com`, `data.seliseblocks.com`) get the per-path alias above. `FrontendRuntime:BLOCKS_DATA_BASE_URL` is the os host of the environment: the console opens `${BLOCKS_DATA_BASE_URL}/swagger/index.html` from its API-docs buttons, and the Api serves Swagger at `/swagger`, so a `BLOCKS_DATA_BASE_URL` still on the old data host sends users to the old Swagger.
 
-**Carried to Phase 5.** `DownloadFilesControllerUrl` and `NotificationServiceUrl` (`Areas:Data:*` in the Api appsettings, and the Data.Worker's own appsettings) still point at the old logic hosts (`https://<env>-logic.../api/Files/DownloadFile`, `/api/Notifier/SendSecretNotification`). Repoint them to `/api/logic/...` when logic folds in.
+**Carried to Phase 5 (still open after logic folded in).** `DownloadFilesControllerUrl` is read from the root configuration by `SftpStorageService` (not per area, and `tools/SecretsMerge` forces one root value). It is at the root of `appsettings.dev.json` and `appsettings.stg.json` (and in the Data.Worker's own appsettings), where it points at the old logic host's `https://<env>-logic.../api/Files/DownloadFile`. That is a data route, so the logic-host alias does not carry it. Repoint it to the new public path of that data route on the os host: `https://<env>-os.../api/data/files/DownloadFile` (prod: `https://os.seliseblocks.com/api/data/files/DownloadFile`). `NotificationServiceUrl` (`Areas:Data:*`, and the Data.Worker's appsettings) still points at the old logic host's `/api/Notifier/SendSecretNotification`; repoint it to `/api/logic/Notifier/SendSecretNotification`.
 
 **Keys the merged secret document must carry, or the appsettings must default** (all read by data code; a missing one is the code's default):
 
@@ -152,7 +157,7 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 | `DataGateway:Rest`, `DataGateway:Rest:EntityViewCache` | secret document or appsettings | REST limits and the entity view cache |
 | `DataGateway:MaxPageSize`, `DataGateway:SchemaVersionPollSeconds` | secret document or appsettings | |
 | `VerioSystemSettings:ApiKey`, `:BaseUri` | secret document | Data.Worker and the Api |
-| `ChatGptEncryptedSecret`, `ChatGptEncryptionKey`, `AiCompletionUrl`, `ChatGptTemperature` | Key Vault / secret document | the regex assistant |
+| `ChatGptEncryptedSecret`, `ChatGptEncryptionKey`, `AiCompletionUrl`, `ChatGptTemperature` | Key Vault / secret document | the regex assistant. `AiCompletionUrl` and `ChatGptTemperature` may be kept per area (`Areas:Data:*`, `Areas:Localization:*`) when data's and localization's old values differ: the regex assistant reads data's view, localization's assistant reads localization's |
 | `FrontendRuntime:BLOCKS_GRAPHQL_PUBLIC_URL`, `:BLOCKS_DATA_IMPORT_SAMPLE_FILE` | secret document | filled into `runtime-config.js` |
 | `Csp:ExtraFrameSrc`, `Csp:ExtraMediaSrc` | Api `appsettings.<env>.json` (set), override per environment with `Csp__ExtraFrameSrc` / `Csp__ExtraMediaSrc` | **required for file previews**: the storage console's PDF iframe and video/audio players load the pre-signed storage URL itself, and `frame-src`/`media-src` allow only `'self'` plus these (no `blob:`). The files set the storage host the old consoles allowed (`https://blocksdev.blob.core.windows.net`, from `Csp:ExtraConnectSrc`/`ExtraImgSrc`); `appsettings.stg.json` and `appsettings.prod.json` set both to `""` (only base and dev carry the dev storage host). **Switch-over blocker:** set `Csp__ExtraFrameSrc` and `Csp__ExtraMediaSrc` to the real storage origin per environment (stg, prod, a tenant's own S3/Azure/GCS account); without it, file previews are blank |
 
@@ -175,13 +180,28 @@ need. Differences from the old consoles, accepted:
 to `/api/monitor/Health/Ping/{id}` (see the alias table). Pings land in the shared Redis heartbeat store, so any Api replica
 can take them.
 
-### Heartbeat checks run on one side only at ping switch-over
+### Monitor checks run where the pings land, in one step
 
-The heartbeat checker ("No ping received" incidents) runs in Monitor.Worker under a Redis leader lease. At the moment the
-ping URL moves to the new Api (alias or DNS), scale the old monitor service to 0, or turn its health loop off, **at the same
-time**. Otherwise each side checks against the pings only it sees: each raises false "No ping" incidents, the other side's
-pings resolve them, and they come back on the next check. There is no unique index on open incidents (changes to the shared
-collection are additive only), so the two services can also both insert an open incident for one outage.
+Monitor.Worker runs the outbound monitor scheduler and the heartbeat checker ("No ping received" incidents) under one
+Redis leader lease. The old side runs them in two deployments: the old monitor Api (heartbeat checker) and the old
+monitor worker `blocks-monitor-worker` (outbound scheduler, a heartbeat checker, the config-update consumer). The checker
+must run on the side that receives the pings, and only there. So the monitor ping route moves in its own step,
+`docs/rollout.md` 3c, not with the other areas in 3b: retarget `monitor/v4/*` and add the monitor host's alias table and
+console redirect, then at once scale both old monitor deployments to 0 and start Monitor.Worker. Rollback step 2 does
+the reverse in one step (stop Monitor.Worker, start the old monitor Api and worker, switch the monitor route and alias
+back). The time bound is the **shortest grace period** of the active heartbeat monitors (not interval plus grace):
+when the pings leave a running checker, its deadline for a monitor is at most that monitor's grace away, so a checker
+that runs longer than that without pings raises false "No ping" incidents with alert mails. `tools/env-setup/preflight.js`
+prints the shortest grace (`INFO heartbeat-grace`). When the switch cannot finish inside it, the rollout gives a
+checkers-first order (stop the running checkers, move the routes, start the other side): no false incident, but pings
+fail for those minutes. Two running sides would also ping every outbound monitor twice. There is no unique index on open incidents (changes to the shared collection are additive only), so two
+services can also both insert an open incident for one outage. If the gateway cannot retarget monitor on its own, do 3b
+and 3c in one change window with the checkers-first order.
+
+The old **logic** Api pods run a third heartbeat checker, from `SeliseBlocks.MonitorDriver.OS` 4.1.0
+(`RegisterBlocksObservabilityServices()` adds `HealthCheckBackgroundWorker`; no setting turns it off). It never receives a
+ping, so it raises false "No ping" incidents today already. The rollout preconditions give a one-line hotfix for the
+old logic repo, deployed before step 1; without it, it runs until the old logic Api pods stop (rollout step 7.2).
 
 ### Operational notes
 
@@ -195,3 +215,449 @@ collection are additive only), so the two services can also both insert an open 
 `IHttpHelperServices` and `IMonitorQueueManager` gained public members (`MakeHttpRequest` with a `CancellationToken`;
 `IMonitorQueueManager.Clear`). This breaks only external code that implements these interfaces; callers are not affected.
 State it in the release notes.
+
+## Logic (Phase 5, stage B1)
+
+### Quarantine container and bucket for logic's storage callers
+
+Logic's old storage providers created only the tenant container (Azure) or used the tenant bucket (S3). Logic now goes through the one provider
+implementation in `Storage.DomainService/Providers` (the one data uses), which also creates a private quarantine target next to the tenant's:
+- Azure: the container `<tenant>-quarantine` (created with `PublicAccessType.None`, on first use). The storage account's key or SAS must be allowed to create containers.
+- S3 and S3-compatible: the bucket `<tenant bucket>-quarantine` is created with `CreateBucket` when it does not exist. The access key logic uses for the tenant's
+  `Default` storage configuration needs the `s3:CreateBucket` permission (and `s3:PutBucketPublicAccessBlock` where the provider code sets it). Before this change logic
+  callers (Functions build artifacts, the Certificate upload) needed no such permission. A key without it fails the first call of a tenant with a storage error, which
+  Functions turn into the image path (no artifact URL); the Certificate upload answers `storage_configuration_not_found`/a storage error.
+- SFTP: nothing is created.
+Grant the permission before the logic area is switched over, or pre-create the quarantine bucket per tenant.
+
+### Logic notification throttle across replicas
+
+The built-in notification throttle (`BuiltInNotification:ThrottleSeconds`, default 300) now holds across processes through a Redis key
+`blocks:notification-throttle:<tenant>|<name>|<key>` (SET NX with the window as expiry; the Redis wait is bounded to 1 s). Without Redis, or when Redis does not answer, each
+process keeps its own window (so two replicas can each send once per window).
+
+### Monitor routes of logic (decision for B2)
+
+Logic's `GetMonitorResponseTime` returns an empty answer for every range, as monitor's does: `MonitorPingRepoService` and its `MonitorPingLogs` read are removed (design 9.2) and nothing has written
+`MonitorPingLogs` since ping logs were cut. Logic's eight `api/Monitor/*` routes (GetIncidentList, GetMonitorById, GetMonitorDetails, GetMonitorDownTime, GetMonitorList, GetMonitorListByRepoId,
+GetMonitorResponseTime, IsExternalServiceConfigured) are served by monitor's controller at the same paths; logic's `IMonitorObservabilityService` facade was not moved (it only forwarded to those services).
+
+### Logic area in the Api (Phase 5, stage B2)
+
+- **Old os-host paths several areas serve** (`LegacyOsRouteResolver`): the area named by the path wins (`/api/Monitor/*` stays
+  monitor's), and logic yields to the one other area whose services its copy wraps (`/api/Health/*` to monitor, `/api/Language/Gets`
+  to localization), as these paths resolved before logic folded in. The monitor console called these on `BLOCKS_MONITOR_BASE_URL`;
+  no console calls logic's copies. Old logic-host callers reach logic's copies through the logic alias (`/api/logic/...`).
+  Logic routes os also serves (Project, People, Service, Notification, Mail and Certificate reads) stay on os on the os host.
+- **Request sizes on the logic alias and the os host:** `/api/logic/Workflow/Webhook/**` and `/api/logic/Workflow/webhook-test/**` at least
+  51 MiB with request buffering off; other logic paths 50 MiB (form values 5 MiB); `POST /csp-report` small.
+- **SES:** SNS posts are now signature-checked; a post that fails is answered 400 and nothing is fetched. The SNS subscription itself does
+  not change. The Api fetches SNS signing certificates from `sns.<region>.amazonaws.com` (egress to it must be allowed) and confirms
+  subscriptions only to `*.amazonaws.com`.
+- **SES topic allow-list (`Ses:AllowedTopicArns`).** The signature proves only that AWS SNS sent a message: any AWS account
+  can subscribe `/logic/SesEvents/Receive` to its own topic and then post SES-shaped events for any `X-Tenant-Id`. Set
+  `Ses:AllowedTopicArns` (secret document or environment, `Ses__AllowedTopicArns__0=arn:aws:sns:<region>:<account>:<topic>`,
+  or one value with ARNs separated by commas; `Areas:Logic:Ses:AllowedTopicArns` also works) to the topic(s) of today's SNS
+  subscription: a confirmation or notification from any other topic is answered 400 and nothing is fetched, confirmed or
+  recorded. Empty or unset allows every topic, as the old receiver did. Set it before rollout step 2, then send the test
+  SES event. The receiver reads the list once, at startup (the processor is a singleton): after changing it, restart
+  the Api pods (rolling restart) and send a test SES event again.
+- **Hub:** genesis-os opens `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub?x-blocks-key=...` over WebSocket without negotiation and with the
+  host cookie; on the os host that is same-origin, so no Authorization header is needed.
+
+### Logic Identifier reads keep logic's behaviour
+
+Project/Get, Project/Gets, People/Gets and Service/GetAll for logic are served by `Api/Composition/Logic` readers, not by os's services, so live logic clients get what they got before
+(see docs/decisions-phase5-b1.md).
+
+## Logic.Worker (Task 21)
+
+- Image `blocks-os-net-react-logic-worker` (`deploy/Dockerfile.logic-worker`, row `logic-worker` in `.github/images.json`),
+  values files at 0 replicas in `deploy/gitops/<cluster>/blocks-os-net-react-logic-worker.values.yaml`. No HTTP host: no
+  service, no ingress. Genesis service name `blocks-logic-worker`, unchanged, so logs, traces and health-ping rows keep their name.
+- The image carries `tzdata` (and `icu-libs`): workflow schedule triggers and date steps resolve IANA time zones. The build
+  fails if `/usr/share/zoneinfo` is missing.
+- It consumes the old logic worker's 27 queues and the topic `blocks_migration_topic1` (RabbitMQ: 28 subscriptions; the 17
+  `blocks_logic_workflow_node_execute_listener[_00.._15]` queues stay last). The schedule registry queue
+  `blcoks_logic_scheduler_job_registry_listener` is Scheduler.Worker's. While the old `blocks-logic-worker` still runs, the two
+  are competing consumers of the same queues; both must use the same Mongo and Redis, because an action event is started
+  once per workflow and function by a Redis lock and a stored record keyed on the event id (`logic:action-start:*`,
+  the Functions event start lock). Several replicas are safe for the same reason.
+- It needs the shared Redis (Functions streams and locks, the action start locks) and reads only `blocks-secret-os-net-react`;
+  logic keys that differ from other areas go under `Areas:Logic:*`.
+- **Known behaviour, unchanged: `WorkflowImportConsumer` is not redelivery-safe**, as in the old logic worker. Each delivery
+  of a `WorkflowImportEvent` imports the file again and creates its workflows with new ids, so a message the broker
+  redelivers (consumer crash or timeout after the import wrote, or the old and new worker both seeing it during overlap)
+  leaves duplicate workflows in the tenant. Nothing changed here, so clients see what they saw before. Follow-up: a Redis
+  done-key per event (`docs/follow-ups.md`).
+
+## Scheduler.Worker (Task 22)
+
+Image `blocks-os-net-react-scheduler-worker` (`deploy/Dockerfile.scheduler-worker`), Genesis service name
+`blocks-logic-scheduler-worker` (unchanged), values files at 0 replicas in all three clusters.
+
+- **Storage:** Hangfire on Mongo (`Hangfire.Mongo` 1.16.1), database `blocks_logic_scheduler` on the cluster of the
+  secret's `DatabaseConnectionString` (the root cluster). It is created on first start; nothing to seed.
+  **How it is created (checked):** MongoDB creates a database on its first write. At startup `SchedulerHangfireStorage.Create`
+  builds the `MongoStorage`, whose migration (strategy Migrate, under Hangfire.Mongo's own lock, so several replicas may
+  start together) creates the `hangfire.*` collections and their indexes; the occurrence claims add `scheduler.occurrences`
+  with its TTL index. So the user of the secret's `DatabaseConnectionString` needs `readWrite` on `blocks_logic_scheduler`
+  (insert, update, remove, find, createCollection, createIndex, and changeStream for the Watch strategy; the built-in
+  `readWrite` role has them all). A user with `readWriteAnyDatabase` (as one that creates tenant databases usually has)
+  needs nothing more. If the grant is missing, the worker's start fails with an `Unauthorized` (code 13) Mongo error in
+  its log and the pod restarts (CrashLoopBackOff); no schedule fires. **Before rollout step 4, check it** as that user:
+  `db.getSiblingDB("admin").runCommand({ connectionStatus: 1, showPrivileges: true })` lists a privilege on
+  `blocks_logic_scheduler` (or on every database, `db: ""`) with those actions; otherwise grant
+  `db.getSiblingDB("admin").grantRolesToUser("<user>", [{ role: "readWrite", db: "blocks_logic_scheduler" }])`. Or start
+  the scheduler worker at one replica in stg and watch it start. All its
+  collections are `hangfire.*`. The old scheduler kept its jobs in memory and wrote nothing to Mongo, so this database
+  is new and the old services never read or write it. One more collection, `scheduler.occurrences`, holds a claim
+  per fired occurrence (TTL index, 6 h) so a job Hangfire requeues never sends twice.
+- **Shutdown:** Hangfire waits up to 45 s for a running fire (webhook calls time out at 30 s) and the host up to
+  60 s. The values files set the pod's `terminationGracePeriodSeconds` to 90 (the other workers 60: the host's 30 s
+  shutdown timeout); keep it on copy.
+- **Queued jobs:** change streams (`Watch`) when the cluster is a replica set or mongos, polling every 2 s otherwise.
+- **Redis:** every schedule apply takes the lock `blocks:lock:scheduler:schedule:{tenantId}:{scheduleId}` through
+  Genesis' cache connection. If Redis is down the apply does nothing and the message is retried by the queue; the
+  startup reseed retries (2 s up to 60 s between attempts) and never stops the pod.
+- **Replicas:** safe at more than one replica. At switch-over (design §10.2 step 4) stop the old
+  `blocks-logic-scheduler-worker` **before** scaling this one up: the old one fires from its own in-memory copy, so
+  running both would fire every schedule twice. Rollback: scale this one to 0 first, then start the old one.
+- **Misfires:** an occurrence missed while no replica ran is skipped, not fired late (`MisfireHandlingMode.Ignorable`),
+  and a run that starts more than `Scheduler:MaxStartDelay` (default 5 min) after its occurrence is skipped too.
+  `Scheduler:WorkerCount` (default 10) is the number of Hangfire workers per replica.
+- **Alert to set up (late skip):** a skipped late run is logged as a Warning, EventId 2201
+  `SchedulerOccurrenceSkippedLate`, with the stable message `Scheduler occurrence skipped, started late: ...`
+  (fields `RecurringJobId`, `Occurrence`, `DelaySeconds`). That occurrence never fired. Alert when it appears at all
+  (page on more than a few in 10 min): it means the workers are saturated or the replicas were down. Raise
+  `Scheduler:WorkerCount` or replicas, or `Scheduler:MaxStartDelay`, before the burst grows.
+- **Time zones:** the image must have `tzdata` (it does: `apk add icu-libs tzdata`). If `Asia/Dhaka` does not resolve
+  at startup, the worker logs an Error and refuses to reseed, add or remove any job, so a bad image cannot wipe the
+  non-UTC schedules. The Api image has `tzdata` too (schedule zones are validated there).
+- **Reconcile:** one replica (Redis lease `scheduler:reconcile`, key `blocks:lock:leader:scheduler:reconcile`) reapplies every schedule every 5 min
+  (`Scheduler:Reconcile:Interval`), because Genesis acks a registry message even when its consumer failed. A consumer
+  retries for about 1 min first.
+- **Tenants:** a disabled or removed tenant's jobs are removed and never fire.
+
+## MailBoxSync.Worker (Task 23)
+
+Image `blocks-os-net-react-mailboxsync-worker` (`deploy/Dockerfile.mailboxsync-worker`). Genesis service name
+`blocks-logic-mailboxsync`, unchanged from the old MailBoxSyncService. Secret document `blocks-secret-os-net-react`
+(area `logic`).
+
+No HTTP port, no service, no ingress. The old `SesEvents/Receive` endpoint moves to the Api's logic area
+(`/logic/SesEvents/Receive`, outside `/api`, not `/api/logic/...`, with the SES alias of design §10.2 step 2), not to
+this worker. Replicas: 0 until switch-over, any number afterwards.
+
+- **Precondition for stopping the old service.** The old MailBoxSyncService also hosts the SES webhook. Do not stop it
+  until the Api's `/logic/SesEvents/Receive` endpoint and its old-host alias are live and one SES event has been
+  confirmed to arrive there.
+- **Scale-out.** Each mailbox is synced under a Redis lock `blocks:lock:mailboxsync:{tenantId}:{configId}`. The ttl
+  is 5 min and the lock is extended every minute. While Redis is down, every mailbox is skipped (nothing syncs
+  unlocked) and the next 30 s tick retries. A pass whose lock cannot be extended stops before its next message.
+- **Same behaviour as today for clients.**
+  - A mail already stored for the tenant (same `MessageId`) is not stored again, whichever mailbox it arrives in.
+    This is the old service's check, unchanged.
+  - A mail delivered to two mailboxes of one tenant is stored once and fires one email trigger, as before.
+  - Mail the old service stored before switch-over is not stored or triggered again.
+  - The plan's per-mailbox dedup was dropped for this parity (controller ruling, 2026-11-17).
+- **Index, created by the worker.** The first time it syncs a tenant that has inbound mailboxes, the worker creates
+  the partial unique index `MessageId_1_inbound_unique` (`{MessageId: 1}`, `partialFilterExpression {IsInbound: true}`)
+  in that tenant's `MailBoxEntitys`.
+  - It is additive only: no row is changed or deleted.
+  - If a tenant already has one mail stored twice as inbound, MongoDB refuses the build. The worker logs one Warning
+    (`... index ... is not created there ...`) and syncs that tenant without the index.
+  - An identical index under another name is left alone, with one Warning.
+  - SES outgoing status rows (`IsInbound: false`) are outside the index.
+  - Any other refusal of the build (a permission error, code 13, say) is treated the same way: one Warning, synced
+    without the index.
+  - A skipped tenant (any of the above) is remembered only for the life of the process: it is rescanned at every
+    process start, with one new Warning per tenant per process. It is not retried within a process.
+  - Nothing to seed. An operator can list the affected tenants from those Warnings.
+  - **The first pass builds each tenant's index inline**, so a large tenant delays its first sync until the build
+    ends. To avoid that, pre-create the index before switch-over, per tenant database (same name and options as the
+    worker, so it is left alone):
+
+    ```js
+    db.MailBoxEntitys.createIndex(
+      { MessageId: 1 },
+      { name: "MessageId_1_inbound_unique", unique: true, partialFilterExpression: { IsInbound: true } })
+    ```
+- **Switch-over order (step 4): stop the old MailBoxSyncService first, then start this worker.** If both run for a
+  while:
+  - Both check the whole tenant before inserting, so normally neither adds a copy.
+  - In a true race, the second insert fails on the index with a duplicate-key error. The new worker ignores it. The
+    old service logs it as an Error and moves on at its next poll.
+  - Where the index exists, no mail is stored twice and no trigger fires twice. The cost is Error noise in the old
+    service's logs.
+  - Tenants without the index (skipped because of existing duplicates, or because of an index-option conflict, or
+    another refusal) keep the old race risk: a true race there can store a mail twice.
+  - Keep the overlap at zero. If overlap happens, list the Warning tenants (those without the index) and check them
+    for duplicates.
+
+## Logic console and sandbox (Task 24)
+
+The logic pages live in the one console now, at the old logic console's paths under the environment route:
+`/app/:itemId/workflow`, `/schedule`, `/functions`, `/proxy` (a side-nav group "Logic"; the old `/open-in-os/actions` URL redirects to os's Actions page). No path
+collides with os, data, localization or monitor (a test pins it), so no area segment is added.
+
+### Calls the console makes
+
+| Call | Goes to |
+|---|---|
+| workflow, schedule, functions, proxy, actions, mail, language, secret lists | `/api/logic/<old path after /api>` (area client `api.logic`) |
+| notification configurations of the workflow node | `/api/os/Notification/Gets` |
+| schema list of the data nodes | `/api/data/schemas` |
+| organizations, roles, permissions, client credentials | `BLOCKS_IAM_BASE_URL` + the old `/api/...` path (unchanged) |
+| agents list | `BLOCKS_AGENTS_BASE_URL` + `/api/agents/queries` (unchanged) |
+
+The logic area is served at `/api/logic/...` once the Api has it (Phase 5); until then these calls answer 404 on the merged
+host. `BLOCKS_IAM_BASE_URL` and `BLOCKS_AGENTS_BASE_URL` must be set in `runtime-config.js` (they were the old logic console's
+keys too). The notification hub (`/api/NotificationHub`) is genesis-os' and unchanged here; the Api routes it to logic.
+
+The webhook trigger node shows `<console origin>/api/logic/Workflow/webhook/...` (the old console showed `<origin>/api/...`).
+The public gateway paths a tenant's client calls (`/logic/v4/proxy/gateway/...`, `/logic/v4/fn/...`) are unchanged.
+
+### Monaco
+
+Monaco is bundled (one setup for data and logic: `client/app/lib/monaco-bundled.ts`) and loaded with the pages that have a code
+editor. The old console served Monaco's AMD build from `/monaco/vs`; that path is gone, and so is the `monaco-editor` 0.55.1 pin
+(the console has one version, 0.52). Its workers (`editor`, `json`, `ts`) are same-origin files under `/assets`; no CDN and no
+`blob:` worker is used, so the Content-Security-Policy needs nothing new. `@xyflow/react` (the workflow canvas) and Monaco load
+only when a logic page that uses them opens.
+
+### Sandbox (function runner)
+
+`sandbox/` is `import/blocks-logic/sandbox` as it was: it deploys to its own VM with `sandbox/deploy.sh`, is in `.dockerignore`
+and in no image. Its four projects are in `server/Blocks.slnx` (folder `/sandbox/`), so CI builds and tests them with the rest.
+`sandbox/src/Directory.Build.props` and `Directory.Packages.props` stay its own (stricter analyzers, its own package pins). One
+change: IDE1006 (naming rule violations) is a warning there, not an error (`WarningsNotAsErrors`): the repository's merged root
+`.editorconfig` sets it explicitly, which flags the runner's private-field names (392 warnings; blocks-logic's did not). The
+logic domain tests (Functions) reference `sandbox/src/Blocks.FunctionRunner.Contracts` (pinned by
+`RunnerContractsReferenceTests`), so nothing points into `import/blocks-logic/sandbox` any more.
+
+## Switch-over: what devops applies
+
+Everything an ingress, gateway or DNS needs at switch-over (design §7.2, §10.2). The order of steps is in
+`docs/rollout.md`; every step there marked "devops" is described here. Do this per environment (dev, stg, prod).
+Today's ingress definitions came from devops and are not in the repo, so the real tables are **generated from them**:
+
+    dotnet run --project tools/alias-table -- --ingress <folder with kubectl get ingress -o yaml files> \
+      --snapshot server/tests/Api.Tests/Parity/snapshot --out <out>
+
+(input formats and rules: `tools/alias-table/README.md`). The run writes `<host>.alias-table.yaml` for each old host and
+`os-host-ingress-settings.yaml`; it stops, writing nothing, when an ingress path has no owner in the endpoint snapshot.
+Attach the output of each environment to the change.
+
+### Alias table per old host
+
+Aliases are applied **per path**, not as one blanket rule. **A host's table takes precedence over the general advice
+"forward `/api/*` unchanged"** that applies to the os host: on an old data, logic, localization or monitor host, only the
+paths in its table are sent to blocks-os-net-react, each to the target in the table. Each rule: requests whose path starts with `pathPrefix` go to
+blocks-os-net-react (`blocks-os-net-react-api`) at `target` (the prefix is replaced), the `Host` header **kept**
+(Genesis finds the tenant by host, and os's cookie middleware uses the host name), WebSocket upgrade allowed where
+`webSocket: true`. `permanent: true` rules stay after the old services are shut down. **The alias ingress keeps at least the old host's
+annotations** (body size, read and send timeouts, buffering, WebSocket): each `<host>.alias-table.yaml` has an
+`ingressSettings` block with what that host's old ingress had, and a `warnings` block when the ingress used
+`rewrite-target` or `use-regex` (then the table was read literally and must be checked by hand).
+
+The hosts: data, logic, localization, monitor, and the mailbox host (logic's MailBoxSyncService; its ingress `/` rule
+expands to the MailBoxSyncService routes in the snapshot and generation fails if no SES rule results). The os host needs no
+alias table: see "Legacy os-host paths" above. Reference inputs for the paths the design already knows are in
+`tools/alias-table/examples/`, and their output follows below; regenerate from the real ingress files and use those for
+the change.
+
+Rules the tool applies (so devops can check its output):
+
+- `/api/<x>` on an old host goes to `/api/<area>/<x>` where the area is the service the ingress rule's backend names
+  (`blocks-os` is os, `blocks-logic` logic, ...); the snapshot must agree, else generation stops. With no recognisable
+  backend: the host's own service first, then os, then the one other service that has it. Example: `/api/Log/GetLogs` on the data host goes to
+  `/api/os/Log/GetLogs`, `/api/gateway` on the data host to `/api/data/gateway`.
+- SignalR outside `/api` (`/NotificationHub` on the data host) goes to `/api/logic/notificationHub` with WebSocket.
+- `/ping`, `/health/live`, `/health/ready`, `/swagger*` keep their path (the Api serves them for the whole service).
+- Mailbox host `/SesEvents/Receive` goes to `/logic/SesEvents/Receive` (permanent, **applied first**, rollout step 2).
+- Monitor `/health/databases` goes to `/api/monitor/health/databases`.
+- The path `/` on a console host is the console, not an alias.
+- The logic console host also gets `/api/NotificationHub` (capital N, what `@seliseblocks/genesis-os` connects to) and
+  `/api/notificationHub`, both with WebSocket, since nginx matches paths case-sensitively.
+
+### Permanent aliases
+
+Outside systems store these paths and cannot be migrated, so their aliases are never removed, even after the old
+services and consoles are gone:
+
+| Path (old host) | Why |
+|---|---|
+| `/api/Workflow/Webhook*` (logic host) | webhook URLs saved in other systems are built from the logic console's own host |
+| `/api/objects/download-zip*` (data host) | download links of the zip ticket |
+| `/api/Key/GetUilmFile`, `/api/Key/GetCloudUilmFile`, `/api/Key/GetUilmManifest` (localization host) | UILM files fetched by client apps |
+| `/api/Language/Gets`, `/api/Module/Gets` (localization host) | called by client apps on the localization host |
+| `/api/Health/Ping/{id}` (monitor host) | outbound monitors saved in other systems |
+| `/ping` (every old host) | seeded outbound monitors (`MonitorConfigurations`) call `https://{data,logic,localization,monitor,os}.<domain>/ping` |
+| `/SesEvents/Receive` (mailbox host) | AWS SNS subscription |
+
+**All of these stay permanent**: never remove them. Function and proxy URLs go through the gateway (`/logic/v4/fn`,
+`/logic/v4/proxy`), whose mapping only retargets.
+
+### os host ingress settings
+
+The os host now serves what five hosts served, so its ingress needs the **largest** value of each setting of the five old
+hosts (from today's ingress definitions; `os-host-ingress-settings.yaml` computes the largest and adds the floors
+below). Floors, whatever the old files say:
+
+| Setting (nginx) | At least | Why |
+|---|---|---|
+| `proxy-body-size` | **105,906,176 bytes** (101 MiB) | data uploads. The Api enforces its own smaller limits per route (REST 10 MiB, the rest of `/api/data` 15 MiB, os 15 MB, logic webhook 51 MiB), so the ingress limit is the largest |
+| `proxy-read-timeout`, `proxy-send-timeout` | the largest of the five old hosts, and at least **3600 s** | the data zip stream and uploads; logic's SSE `Functions/StreamRun` |
+| `proxy-request-buffering` | `off` | data uploads (101 MiB) and the logic webhook (51 MiB) are streamed to the Api, not spooled by nginx. The local test proxy (`deploy/replicas/nginx.conf`) buffers request bodies on purpose; production ingress keeps this `off` |
+| `proxy-buffering` | `off` | `GET /api/data/objects/download-zip` streams; SSE and long polling |
+| WebSocket / SSE | upgrade allowed (`Upgrade` and `Connection` headers kept) | `@seliseblocks/genesis-os` connects to `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub` and needs a WebSocket upgrade |
+| `Host` header | kept, not rewritten | tenant by host |
+
+Also on the os host: all of `/api/*` to the Api, including `/api/NotificationHub` with WebSocket (no path rules to
+other services: the Api's legacy rewrite routes `/api/<path>` to the area that serves it), everything else to the same
+service (console). The tool lists, in `osHostRulesToOtherServices`, any os-host rule outside `/api` that points at
+another service today (for example `/NotificationHub` to logic): decide each by hand. No ingress `add_header` for `Content-Security-Policy`, `Cache-Control` or `ETag` on `/api/*`: a function or
+proxy response's own headers must reach the caller unchanged.
+
+### Gateway retarget
+
+Order matters (see `docs/rollout.md` step 3). The os host still points at the old os service until its ingress moves,
+and the old os service has no `/api/<area>/` routes, so:
+
+1. **First**, on the os host add prefix rules `/api/os/`, `/api/data/`, `/api/logic/`, `/api/localization/` and
+   `/api/monitor/` pointing at `blocks-os-net-react-api` (everything else on the os host stays on the old os service).
+   Call one route per area on the os host and confirm each is answered by the new Api.
+2. **Only then** retarget the gateway: `api.domain.com/<area>/v4/*` to the os host's `/api/<area>/*`, for `<area>` in
+   `os`, `data`, `logic`, `localization`, **except** `<area>/v4/Health/Ping*`, which keeps going to the old host until
+   step 3; add the old data, logic and localization hosts' alias tables, with their `step: 3c` rules (`/api/Health/Ping`)
+   pointing at the host's old backend for now.
+3. **Monitor and every heartbeat ping path in one step** (`docs/rollout.md` 3c, with its table of ping path forms):
+   retarget `monitor/v4/*` and the four `<area>/v4/Health/Ping*` exceptions, apply the monitor host's alias table and
+   the other hosts' `step: 3c` rules, add `/api/Health/Ping` on the os host to the Api, redirect the monitor console
+   host; then the old monitor Api **and** worker to 0 and the new Monitor.Worker started (or the checkers-first order),
+   so the heartbeat checker always runs where the pings land. Rollback step 2 moves all of them back.
+
+**Does the gateway reach each old service through its host's ingress, or its k8s service directly? Either works.**
+Devops, please still record which one it is, per environment. When the gateway goes through the old host's ingress,
+that ingress sent some `/api/<x>` paths to another service: the os host `/api/Key/*` to localization, and the old data
+console called os paths on its own host (`/api/Log/*`, `/api/Notification/*`, `/api/Storage/Gets`, `/api/captcha/*`,
+`/api/ApiEndpointConfig/*`). After the retarget these become `/api/<area>/<x>` (`/api/os/Key/Gets`,
+`/api/data/Log/GetLogs`). The Api's fallback mirrors the old hosts' default rule, the one the alias tool applies to a
+path with no named backend (`LegacyOsRouteResolver`, gateway paths), the same for every host and every environment:
+
+- a path the area itself serves, for any method, is never moved: area routes always win;
+- otherwise `/api/<x>` goes to os when os serves it for the method, else to the one other area that does (logic yields
+  to one other area, as for an old os-host path); an `<x>` that names an area resolves like the old os-host path;
+- nothing changes when no area, or more than one, serves it (404 as before).
+
+So nothing in this repository has to list the old ingress rules, and there is nothing to add for devops. When the
+gateway reached the k8s service directly, such paths answered 404 before and now answer from their owning area, under
+that area's own authentication and tenant checks. `server/tests/Api.Tests/Routing/GatewayCrossServiceCoverageTests` runs
+every snapshot route through every other area's gateway path and checks that no route an area serves is changed. The
+compatibility corpus has an `entry:gateway` row, tagged `gateway-via:<host>`, for each route reached that way.
+
+Public URLs and request and response bodies are unchanged for clients. Prod: only after the compatibility gate of design
+§11.1 passed in stg. The os host per environment: dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`,
+prod `os.seliseblocks.com` (confirm with the ingress files).
+
+### Order (summary; the full runbook with rollback is `docs/rollout.md`)
+
+1. SES alias on the mailbox host, then confirm an SES event reaches the new Api.
+2. Prefix rules `/api/<area>/` on the os host and one request per area; then the gateway retarget and the alias tables
+   for os, data, logic and localization; then monitor in one step: its gateway route, alias table and console redirect,
+   the old monitor Api and worker scaled to 0, the new Monitor.Worker started (back to back).
+3. Os host ingress to blocks-os-net-react with the settings above (the old os Api pod stops).
+4. Old data, logic, localization Api pods keep running behind their aliases until the team decides.
+5. Later, when the team decides: old console hosts redirect `/app/*` to `<os host>/app/go/<area>/*`.
+
+### Data setup scripts (run by someone with database access, not devops)
+
+`tools/allowlist-twins.js`, `tools/env-setup/health-ping-rows.js`, `tools/env-setup/localization-permissions.js`,
+`tools/env-setup/preflight.js`: mongosh scripts run as `mongosh --nodb --file` with the connection string in the
+environment (`ROOT_MONGO_URI`, `ROOT_DB`), never in a command line. Idempotent, dry run by default (`APPLY=true` plus
+`EXPECTED_DB=<root database>` to write); the preflight is read-only. Their use and order are in `docs/rollout.md`.
+Switch-over waits for `preflight clean`, run again just before the gateway step.
+
+### Reference tables (generated from `tools/alias-table/examples/`, not from real ingress files)
+
+These show the shape and the rules at work. Real tables come from today's ingress files, per environment. `ws` = WebSocket
+upgrade, `perm` = permanent. Each generated rule also has a `step`: every monitor row and every `/api/Health/Ping` row is
+`3c` (they move with the heartbeat checker, `docs/rollout.md` 3c), the rest `3b`. Under a blanket `/api` rule the tool
+adds `/api/Health/Ping` as its own `3c` rule: on the data host to `/api/data/Health/Ping`, on the localization host to
+`/api/localization/Health/Ping`, on the logic host to `/api/logic/Health/Ping` (not listed below).
+
+| Old host | Path prefix | Target | ws | perm |
+|---|---|---|---|---|
+| data | `/api` | `/api/data` | | |
+| data | `/api/Log` | `/api/os/Log` | | |
+| data | `/api/Notification/Save` | `/api/os/Notification/Save` | | |
+| data | `/api/gateway` | `/api/data/gateway` | | |
+| data | `/NotificationHub` | `/api/logic/notificationHub` | yes | |
+| data | `/api/objects/download-zip` | `/api/data/objects/download-zip` | | yes |
+| data | `/ping` | `/ping` | | yes |
+| logic | `/api` | `/api/logic` | | |
+| logic | `/api/notificationHub` | `/api/logic/notificationHub` | yes | |
+| logic | `/api/NotificationHub` (added by the tool) | `/api/logic/NotificationHub` | yes | |
+| logic | `/api/Workflow/Webhook` | `/api/logic/Workflow/Webhook` | | yes |
+| logic | `/ping` | `/ping` | | yes |
+| logic | `/csp-report` | `/csp-report` | | |
+| mailbox (logic) | `/SesEvents/Receive` | `/logic/SesEvents/Receive` | | yes |
+| mailbox (logic) | `/ping` | `/ping` | | yes |
+| localization | `/api` | `/api/localization` | | |
+| localization | `/api/Key/GetUilmFile`, `/api/Key/GetCloudUilmFile`, `/api/Key/GetUilmManifest` | same under `/api/localization` | | yes |
+| localization | `/api/Language/Gets`, `/api/Module/Gets` | same under `/api/localization` | | yes |
+| localization | `/ping` | `/ping` | | yes |
+| monitor | `/api` | `/api/monitor` | | |
+| monitor | `/health/databases` | `/api/monitor/health/databases` | | |
+| monitor | `/api/Health/Ping` | `/api/monitor/Health/Ping` | | yes |
+| monitor | `/ping` | `/ping` | | yes |
+
+**logic's `/csp-report`** (a non-`/api` snapshot path) maps to `/csp-report`: the merged Api serves `POST /csp-report` at
+the root (Task 20, `server/src/Hosts/Api/Composition/Logic/CspReportEndpoint.cs`), as the old logic host did. The alias
+is the `/csp-report` row above (generated by `tools/alias-table`).
+
+## Azure Service Bus: topic subscriptions nobody consumes
+
+On Azure Service Bus, Genesis creates a subscription `<topic>_sub_<service name>` for every topic a host declares. The
+Api declares the topics its areas publish to, as each old Api did: `blocks_migration_topic` (os) and
+`blocks_migration_topic1` (logic). So the Api, service name `blocks-os-net-react`, gets
+`blocks_migration_topic_sub_blocks-os-net-react` and `blocks_migration_topic1_sub_blocks-os-net-react`, and no host
+consumes them (the workers keep their own Genesis names and subscriptions). Every migration message also lands there
+and stays until the subscription's message TTL (7 days by default) expires it. The old os and logic Apis did the same
+under their own service names, so this is one more copy, not a new kind of backlog. Messages are small and rare
+(one per migration). Kept as it is, because the send side is unchanged for the old services (rollout "While the old
+services run"). Devops, after switch-over:
+
+- watch the size of these two subscriptions (alert if one nears the namespace's size quota), or set a short TTL on them;
+- once the old os and logic Api pods are stopped (rollout step 7.2), the old Apis' own unconsumed subscriptions of these
+  topics may be deleted;
+- do not delete the workers' subscriptions (`..._sub_blocks-os-worker`, `..._sub_blocks-logic-worker` and so on): those
+  are consumed.
+
+RabbitMQ has no such copy: the Api declares queues and binds no consumer.
+
+## Long jobs on redelivery (design §9.2, checked)
+
+The broker redelivers a message only when its consumer crashed or the pod was killed before the ack (Genesis renews the
+lock while a consumer runs), as with the old workers. Each long job was checked for what a second delivery does. None
+repeats paid work, so no job lock was added; the notification or webhook at the end of a job can be sent twice, as before.
+
+| Job (consumer) | A second delivery | Outcome |
+|---|---|---|
+| localization translate-all (`TranslateAllEventConsumer`, paid AI) | `ChangeAll` translates only the values still missing; values the first run saved are not sent to the AI again. The completion notification, webhook and `localization.translation.completed` action are sent again | no repeated paid calls; duplicate completion signals, as before |
+| localization UILM import/export (`UilmImportEventConsumer`, `UilmExportEventConsumer`) | the import writes keys under the per-tenant unique indexes it ensures first, so it updates rather than duplicates; the export writes the same file again | no duplicates; completion sent again |
+| data schema import (`SchemaImportEventConsumer`) | schemas, access policies and validations are bulk upserts; the change-log rows are inserted again and the notification sent again | data unchanged; duplicate change-log rows, as before |
+| data schema export (`SchemaExportEventConsumer`) | uploads the same file to the same `FileId` again | idempotent; notification sent again |
+| LMT archive restore (`ArchiveRestoreConsumer`) | `TryBeginProcessingAsync` claims the request with one conditional update (not in progress, not finished): a duplicate delivery loses and does nothing. A pod killed mid-restore leaves the request `InProgress`, so it is not resumed; ask for the restore again | never runs twice; an interrupted restore is requested again, as before |
+| logic workflow import (`WorkflowImportConsumer`) | imports again with new ids | known, unchanged (Logic.Worker section; follow-up in `docs/follow-ups.md`) |
+
+## Compatibility replay inputs (stg gate)
+
+`tools/CompatReplay` replays a request corpus against an old service and the new one and compares the answers
+(`docs/compatibility.md`, `tools/CompatReplay/README.md`). To build the corpus from real usage, devops supplies stg and
+prod gateway and ingress access logs, one file per client project where possible: nginx or ingress-nginx combined
+lines, plain `METHOD /path` lines, or JSON lines with a method and a path field. Only method and path are read (query
+strings, headers, bodies and addresses are dropped), so logs may be pre-filtered to those two fields. For the run itself
+the team needs a dedicated compatibility tenant on stg and its tenant key in an environment variable on the machine that
+runs the tool.

@@ -1,0 +1,44 @@
+{
+  "data": {
+    "tenantSlug": "dENC1",
+    "name": "Name t-own",
+    "applications": [
+      {
+        "domain": "app.example.com",
+        "cookieDomain": ".example.com",
+        "isDomainVerified": true,
+        "domainType": 3
+      },
+      {
+        "domain": "iam.platform.example",
+        "cookieDomain": ".platform.example",
+        "isDomainVerified": true,
+        "domainType": 1
+      },
+      {
+        "domain": "studio.platform.example",
+        "cookieDomain": ".platform.example",
+        "isDomainVerified": true,
+        "domainType": 1
+      }
+    ],
+    "isProduction": false,
+    "tenantId": "t-own",
+    "tenantGroupId": "g-1",
+    "isDomainVerified": true,
+    "cookieDomain": null,
+    "isCookieEnable": false,
+    "environment": "dev",
+    "isDisabled": false,
+    "customDomain": null,
+    "itemId": "p-t-own",
+    "createdDate": "2026-01-01T00:00:00Z",
+    "lastUpdatedDate": "0001-01-01T00:00:00",
+    "createdBy": "u-1",
+    "language": null,
+    "lastUpdatedBy": "2026-03",
+    "organizationId": "default",
+    "tags": []
+  },
+  "errors": null
+}

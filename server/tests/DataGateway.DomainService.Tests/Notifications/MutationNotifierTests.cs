@@ -24,13 +24,13 @@ public class MutationNotifierTests : IDisposable
     private readonly Mock<IBuiltInNotificationSender> _sender = new();
     private readonly Mock<IKeyValueStore> _store = new();
     private readonly TestClock _time = new();
-    private readonly List<BuiltInNotification> _sent = [];
+    private readonly List<BuiltInPayloadNotification> _sent = [];
     private readonly MutationNotifier _notifier;
 
     public MutationNotifierTests()
     {
         BlocksTestContext.Set(userId: "actor-1", organizationId: "org-9", tenantId: "tenant-1");
-        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInNotification>())).Callback<BuiltInNotification>(_sent.Add).ReturnsAsync(true);
+        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInPayloadNotification>())).Callback<BuiltInPayloadNotification>(_sent.Add).ReturnsAsync(true);
         Config(Watched());
         _notifier = new MutationNotifier(_sender.Object, _store.Object, NullLogger<MutationNotifier>.Instance, _time);
     }
@@ -142,7 +142,7 @@ public class MutationNotifierTests : IDisposable
     [Fact]
     public async Task ASenderFailure_NeverReachesTheWrite()
     {
-        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInNotification>())).ThrowsAsync(new InvalidOperationException("boom"));
+        _sender.Setup(s => s.SendAsync(It.IsAny<BuiltInPayloadNotification>())).ThrowsAsync(new InvalidOperationException("boom"));
 
         var act = () => _notifier.NotifyRecordsChangedAsync("Person", RecordChangeKind.Insert, "a", 1);
 

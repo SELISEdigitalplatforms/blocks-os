@@ -1,5 +1,4 @@
 .git
-import/
 client/node_modules
 client/dist
 e2e/
@@ -9,3 +8,11 @@ e2e/
 **/TestResults
 **/Secret.json
 **/*.user
+
+# The function runner. It deploys to its own VM via sandbox/deploy.sh and is never built into an image.
+sandbox
+
+# Agent scratch (test temp folders, logs) and agent worktrees (.claude/worktrees)
+.superpowers/
+.worktrees/
+.claude/

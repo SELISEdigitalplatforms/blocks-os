@@ -34,7 +34,7 @@ public class CreateDefaultDirectoryEventConsumer : IConsumer<CreateDefaultDirect
     {
         if (_notifier is null) return;
         var context = BlocksContext.GetContext();
-        await _notifier.SendAsync(new BuiltInNotification(
+        await _notifier.SendAsync(new BuiltInPayloadNotification(
             context?.TenantId ?? string.Empty,
             "data-storage-directories-failed",
             BuiltInNotificationSender.Recipients(context?.UserId),

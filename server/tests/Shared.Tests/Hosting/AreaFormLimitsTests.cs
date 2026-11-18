@@ -43,6 +43,15 @@ namespace Shared.Tests.Hosting.FormLimits
             return field?.Length ?? 0;
         }
 
+        /// <summary>Shaped like logic's <c>CertificateController.UploadCertificate</c>: an action limit below its area's.</summary>
+        [HttpPost("~/api/logic/certificate")]
+        [RequestFormLimits(MultipartBodyLengthLimit = 15 * 1024 * 1024)]
+        public long Certificate(IFormFile? file)
+        {
+            probe.Reached.Enqueue("logic-certificate");
+            return file?.Length ?? 0;
+        }
+
         [HttpPost("~/api/data/big-upload")]
         [RequestFormLimits(MultipartBodyLengthLimit = 101 * 1024 * 1024)]
         public long BigUpload(IFormFile? file)
@@ -258,6 +267,24 @@ namespace Shared.Tests.Hosting
 
             merged.Status.Should().Be(HttpStatusCode.OK);
             Reached(_merged).Should().Equal("data-big");
+        }
+
+        /// <summary>
+        /// An action's own limit below its area's (logic's certificate upload, 15 MB in a 50 MiB area) is enforced
+        /// whether or not Genesis read the form first. When Genesis's read fails on the action limit, MVC's
+        /// <c>RequestFormLimitsFilter</c> sees no form yet and would put a fresh form feature over the half-read body:
+        /// the file would then bind as missing (200, "file is required") instead of 400.
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task An_action_limit_below_the_area_limit_is_enforced_even_after_Genesis_read_the_form(bool tenantInHeader)
+        {
+            var merged = await PostAsync(_merged, "/api/logic/certificate", File(16 * Mb), tenantInHeader);
+
+            merged.Status.Should().Be(HttpStatusCode.BadRequest);
+            merged.Body!.Value.GetProperty("errors").GetRawText().Should().Contain("Multipart body length limit 15728640 exceeded");
+            Reached(_merged).Should().BeEmpty();
         }
 
         [Fact]

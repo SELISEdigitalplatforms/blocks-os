@@ -1,4 +1,3 @@
-using EphemeralMongo;
 using MongoDB.Driver;
 
 namespace Workers.Tests.DataHost.Infrastructure;
@@ -10,7 +9,7 @@ namespace Workers.Tests.DataHost.Infrastructure;
 /// </summary>
 public sealed class MongoFixture : IDisposable
 {
-    private readonly IMongoRunner? _runner;
+    private readonly EphemeralMongoServer? _runner;
     public IMongoClient Client { get; }
 
     public MongoFixture()
@@ -22,12 +21,8 @@ public sealed class MongoFixture : IDisposable
             return;
         }
 
-        var options = new MongoRunnerOptions
-        {
-            UseSingleNodeReplicaSet = false,
-        };
-
-        _runner = MongoRunner.Run(options);
+        // Small cache and journal; its data folder is removed on dispose (or at a later start if the host was killed).
+        _runner = EphemeralMongoServer.Start();
         Client = new MongoClient(_runner.ConnectionString);
     }
 

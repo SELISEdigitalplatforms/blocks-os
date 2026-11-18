@@ -1,0 +1,6 @@
+# Reference input, not a real ingress: the logic mailbox host.
+host: mail.example.com
+area: logic
+paths:
+  - /SesEvents/Receive
+  - /ping

@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using Blocks.Genesis;
-using EphemeralMongo;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -23,7 +22,7 @@ namespace Blocks.TestSupport;
 /// </summary>
 public sealed class MongoIntegrationFixture : IDisposable
 {
-    private static readonly Lazy<(string Uri, IMongoRunner? Runner)> Server = new(StartServer);
+    private static readonly Lazy<(string Uri, EphemeralMongoServer? Runner)> Server = new(StartServer);
 
     /// <summary>
     /// One mongod for the whole test process (EphemeralMongo), unless <c>BLOCKS_TEST_MONGO_URI</c> points at a
@@ -31,7 +30,7 @@ public sealed class MongoIntegrationFixture : IDisposable
     /// </summary>
     public static string ConnectionString => Server.Value.Uri;
 
-    private static (string, IMongoRunner?) StartServer()
+    private static (string, EphemeralMongoServer?) StartServer()
     {
         var uri = Environment.GetEnvironmentVariable("BLOCKS_TEST_MONGO_URI");
         if (!string.IsNullOrWhiteSpace(uri))
@@ -39,7 +38,8 @@ public sealed class MongoIntegrationFixture : IDisposable
             return (uri, null);
         }
 
-        var runner = MongoRunner.Run(new MongoRunnerOptions { UseSingleNodeReplicaSet = false });
+        // Small cache and journal; the data folder is deleted when the process exits.
+        var runner = EphemeralMongoServer.Start();
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
             try { runner.Dispose(); } catch { /* best effort teardown */ }

@@ -34,6 +34,12 @@ export const captureDeepLink = (location: Pick<Location, "pathname" | "search">)
   if (path) safeStorage()?.setItem(STORAGE_KEY, path);
 };
 
+/** Holds an environment-relative path for the next environment the user opens (the launcher's chosen area). */
+export const rememberDeepLink = (path: string): void => {
+  const clean = sanitizeDeepLinkPath(path);
+  if (clean) safeStorage()?.setItem(STORAGE_KEY, clean);
+};
+
 /** Reads and forgets the pending path, so it is applied to one environment only. */
 export const consumeDeepLink = (): string | null => {
   const storage = safeStorage();

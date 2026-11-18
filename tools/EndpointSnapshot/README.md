@@ -6,6 +6,9 @@ removed from the merged Api (`api/<area>/<route>`; SES stays `logic/SesEvents/Re
     dotnet run --project tools/EndpointSnapshot -- import server/tests/Api.Tests/Parity/snapshot
     dotnet test tools/EndpointSnapshot.Tests
 
+`import/` was removed in Task 26; to run the tool again, extract the cut-off first
+(`git archive 001db596 import | tar -x -C <dir>`) and pass `<dir>/import`.
+
 Output: `<area>.json`, an array of `{ area, method, template, anonymous, source }` (camelCase, sorted by template then
 method). `template` is the route as served today, no leading slash, constraints kept verbatim
 (`api/gateway/{entity:schemaName}/{itemId}`).

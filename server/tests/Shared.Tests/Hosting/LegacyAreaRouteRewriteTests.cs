@@ -59,6 +59,17 @@ public sealed class LegacyAreaRouteRewriteTests : IAsyncLifetime
         Map(HttpMethods.Get, "api/monitor/{tenant}/Reports");
         // an old controller named like its area (monitor's MonitorController): /api/Monitor/GetMonitorList
         Map(HttpMethods.Get, "api/monitor/Monitor/GetMonitorList");
+        // logic's copies of other areas' routes (its MonitorController, HealthController and LanguageController)
+        Map(HttpMethods.Get, "api/logic/Monitor/GetMonitorList");
+        Map(HttpMethods.Get, "api/logic/Monitor/LogicOnly");
+        Map(HttpMethods.Get, "api/monitor/Health/Ping/{id}");
+        Map(HttpMethods.Get, "api/logic/Health/Ping/{id}");
+        Map(HttpMethods.Get, "api/localization/Language/Gets");
+        Map(HttpMethods.Get, "api/logic/Language/Gets");
+        // three non-os areas: logic yields, but two remain
+        Map(HttpMethods.Get, "api/data/Triple/Get");
+        Map(HttpMethods.Get, "api/monitor/Triple/Get");
+        Map(HttpMethods.Get, "api/logic/Triple/Get");
         Map(HttpMethods.Get, "api/logic/fn/{name}/{version?}");
         _app.Map("api/logic/Any/Thing", EchoPath);
 
@@ -87,6 +98,13 @@ public sealed class LegacyAreaRouteRewriteTests : IAsyncLifetime
     [InlineData("PUT", "/api/Any/Thing", "/api/logic/Any/Thing")] // endpoint without a method
     [InlineData("GET", "/api/Monitor/GetMonitorList", "/api/monitor/Monitor/GetMonitorList")] // controller named like its area
     [InlineData("GET", "/api/monitor/GetMonitorList", "/api/monitor/monitor/GetMonitorList")] // the same, any casing
+    // logic serves it too: the area the path names wins
+    [InlineData("GET", "/api/MONITOR/GetMonitorList", "/api/monitor/MONITOR/GetMonitorList")]
+    // only logic serves it under the area-named old controller
+    [InlineData("GET", "/api/Monitor/LogicOnly", "/api/logic/Monitor/LogicOnly")]
+    // logic and one other non-os area: logic yields to the other
+    [InlineData("GET", "/api/Health/Ping/7", "/api/monitor/Health/Ping/7")]
+    [InlineData("GET", "/api/Language/Gets", "/api/localization/Language/Gets")]
     public async Task A_legacy_path_goes_to_the_area_that_serves_it(string method, string path, string expected)
     {
         using var response = await SendAsync(method, path);
@@ -98,6 +116,7 @@ public sealed class LegacyAreaRouteRewriteTests : IAsyncLifetime
     [Theory]
     [InlineData("GET", "/api/NoSuch/Thing", "/api/os/NoSuch/Thing")] // unknown
     [InlineData("GET", "/api/Twin/Get", "/api/os/Twin/Get")] // two non-os areas: ambiguous
+    [InlineData("GET", "/api/Triple/Get", "/api/os/Triple/Get")] // logic yields, two remain: ambiguous
     [InlineData("GET", "/api/Key/Get/abc", "/api/os/Key/Get/abc")] // constraint fails
     [InlineData("DELETE", "/api/Key/Gets", "/api/os/Key/Gets")] // no area serves the method
     [InlineData("GET", "/api/fn/a/b/c", "/api/os/fn/a/b/c")] // too many segments
@@ -130,8 +149,8 @@ public sealed class LegacyAreaRouteRewriteTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("/api/os/Key/Gets")]
-    [InlineData("/api/data/Key/Gets")]
+    // (/api/os/Key/Gets and /api/data/Key/Gets go to localization: gateway paths, see GatewayCrossServiceRewriteTests)
+    [InlineData("/api/data/NoSuch/Thing")]
     [InlineData("/api/Monitor/NoSuchAction")]
     [InlineData("/api/monitor/Reports")] // api/monitor/{tenant}/Reports must not claim it (tenant = "monitor")
     public async Task An_area_path_the_area_does_not_serve_stays_put_and_404s(string path)
@@ -185,7 +204,8 @@ public sealed class LegacyAreaRouteRewriteTests : IAsyncLifetime
     [InlineData("GET", "/api/Key/Gets", new[] { Areas.Localization })]
     [InlineData("GET", "/api/NoSuch/Thing", new string[0])]
     [InlineData("GET", "/api/data/gateway", new string[0])] // not a legacy path
-    [InlineData("GET", "/api/Monitor/GetMonitorList", new[] { Areas.Monitor })] // area-named old controller
+    [InlineData("GET", "/api/Monitor/GetMonitorList", new[] { Areas.Logic, Areas.Monitor })] // area-named old controller, logic's copy too
+    [InlineData("GET", "/api/Health/Ping/7", new[] { Areas.Logic, Areas.Monitor })]
     public void Areas_serving_lists_every_area_with_a_matching_endpoint(string method, string path, string[] expected)
     {
         var resolver = _app.Services.GetRequiredService<LegacyOsRouteResolver>();

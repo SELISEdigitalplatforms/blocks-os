@@ -37,6 +37,12 @@ env:
   # ========================================
   LOAD_CUSTOM_VARS: "true" # Load shared config from .github/variables/vars.env
 
+# Least privilege for the GITHUB_TOKEN: read the repository. The two jobs that call reusable workflows get exactly what
+# those declare at the pinned ref (GitHub rejects the run when a called job asks for more than its caller grants):
+# .github/called-workflow-permissions.json, checked by Workers.Tests/Deploy/CalledWorkflowPermissionsTests.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.ref_name }}
   cancel-in-progress: true
@@ -135,6 +141,19 @@ jobs:
     if: github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
     needs: [initialization]
     runs-on: ubuntu-latest
+    # The full backend + sandbox + frontend run takes about 70 minutes on ubuntu-latest.
+    timeout-minutes: 120
+    # The sandbox runner's Redis-backed tests skip without a Redis; this one lets them run.
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -145,7 +164,18 @@ jobs:
           dotnet-version: ${{ needs.initialization.outputs.dotnet_version }}
 
       - name: Run backend tests
+        env:
+          TEST_REDIS: localhost:6379
         run: dotnet test server/Blocks.slnx -c Release
+
+      # The sandbox runtime (the code that runs inside the function container) has plain node:test tests.
+      - name: Setup Node 24 (sandbox runtime tests)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+
+      - name: Run sandbox runtime tests
+        run: node --test sandbox/runtime-image/runtime/*.test.mjs
 
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -161,6 +191,10 @@ jobs:
   # Build and push one image per row of .github/images.json
   build:
     needs: [initialization]
+    # build-push.yml (job build-and-push) declares contents: read, id-token: write.
+    permissions:
+      contents: read
+      id-token: write
     if: |
       github.event_name == 'push' &&
       always() &&
@@ -188,6 +222,9 @@ jobs:
   # Update GitOps repository (values file: <cluster>/<service>-<type>.values.yaml)
   update-gitops:
     needs: [initialization, build]
+    # update-gitops-central.yml (job update-gitops) declares contents: write.
+    permissions:
+      contents: write
     if: |
       github.event_name == 'push' &&
       always() &&

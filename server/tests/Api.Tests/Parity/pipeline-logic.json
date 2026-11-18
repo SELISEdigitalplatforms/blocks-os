@@ -1,0 +1,44 @@
+{
+  "area": "logic",
+  "recordedFrom": "Derived from the old code (not captured from a running host): blocks-logic cc53d938 (cut-off 2026-11-16) server/Api/Program.cs, Api/Security/SecurityHeaders.cs (Apply: on /api only nosniff and HSTS, each only if absent), Api/Controllers/HealthController.cs, CertificateController.cs, Genesis 4.6.4 pipeline.",
+  "endpoint": {
+    "method": "GET",
+    "path": "/api/logic/Health/Ping/pipeline-parity-probe",
+    "status": 200,
+    "note": "Anonymous (no [ProtectedEndPoint]): the heartbeat a monitored service calls. Logic's /api headers are nosniff and HSTS only; no X-Frame-Options, Referrer-Policy or Cache-Control are added on /api (so a function's or proxy's own headers survive, see Logic/LogicAreaTests)."
+  },
+  "headers": {
+    "X-Content-Type-Options": "nosniff",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+  },
+  "unknownPath": {
+    "path": "/api/logic/NoSuchController/NoSuchAction",
+    "oldStatus": 404,
+    "status": 404,
+    "note": "Old logic answered unknown /api paths 404 (SpaShell served the console only outside /api)."
+  },
+  "errorBody": {
+    "method": "GET",
+    "path": "/api/logic/Notifier/GetNotifications",
+    "status": 401,
+    "body": "",
+    "wwwAuthenticate": "Bearer",
+    "note": "A protected endpoint without a token: Genesis JwtBearer challenge, empty body."
+  },
+  "wrongVerb": {
+    "method": "POST",
+    "path": "/api/logic/Health/Ping/pipeline-parity-probe",
+    "oldStatus": 405,
+    "status": 405,
+    "note": "Endpoint routing answers a wrong verb on a route with 405, on the old logic host as now."
+  },
+  "formLimit": {
+    "path": "/api/logic/Certificate/UploadCertificate?isThirdParty=false",
+    "field": "certificate",
+    "multipartBodyLengthLimit": 15728640,
+    "overLimitStatus": 400,
+    "overLimitContentType": "application/problem+json",
+    "overLimitKeys": [ "type", "title", "status", "errors" ],
+    "note": "Old Program.cs raised the global multipart limit to 50 MiB (value 5 MiB) for webhooks and kept 15 MB on the certificate upload ([RequestFormLimits]). The area limit is applied with UseAreaFormLimits(Areas.Logic, LogicArea.FormLimitBytes, LogicArea.FormValueLimitBytes); the webhooks' own 50 MiB attribute is covered by Logic/LogicAreaTests (a 40 MiB webhook is accepted)."
+  }
+}

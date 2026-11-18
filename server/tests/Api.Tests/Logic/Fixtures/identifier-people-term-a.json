@@ -1,0 +1,122 @@
+{
+  "isOwner": true,
+  "peoples": [
+    {
+      "peopleDetails": {
+        "salutation": "Mx",
+        "firstName": "Olivia",
+        "lastName": "Owner",
+        "email": "owner@x.com",
+        "profileImageUrl": "https://img/u-1",
+        "userId": "u-1",
+        "allowResendActivation": false
+      },
+      "sharedEnviroments": [
+        {
+          "itemId": "r1",
+          "tenantId": "t-own",
+          "isInvitationSent": true,
+          "isInvitationConfirmed": true,
+          "isCreator": true,
+          "enviroment": "dev"
+        }
+      ]
+    },
+    {
+      "peopleDetails": {
+        "salutation": "Mx",
+        "firstName": "Al",
+        "lastName": "Ng",
+        "email": "al@x.com",
+        "profileImageUrl": "https://img/u-2",
+        "userId": "u-2",
+        "allowResendActivation": false
+      },
+      "sharedEnviroments": [
+        {
+          "itemId": "r2",
+          "tenantId": "t-own",
+          "isInvitationSent": true,
+          "isInvitationConfirmed": true,
+          "isCreator": false,
+          "enviroment": "dev"
+        },
+        {
+          "itemId": "r6",
+          "tenantId": "t-own2",
+          "isInvitationSent": true,
+          "isInvitationConfirmed": true,
+          "isCreator": false,
+          "enviroment": "stg"
+        }
+      ]
+    },
+    {
+      "peopleDetails": {
+        "salutation": "Mx",
+        "firstName": "Carol",
+        "lastName": "Dent",
+        "email": "carol@corp.io",
+        "profileImageUrl": "https://img/u-3",
+        "userId": "u-3",
+        "allowResendActivation": true
+      },
+      "sharedEnviroments": [
+        {
+          "itemId": "r3",
+          "tenantId": "t-own",
+          "isInvitationSent": true,
+          "isInvitationConfirmed": false,
+          "isCreator": false,
+          "enviroment": "dev"
+        }
+      ]
+    },
+    {
+      "peopleDetails": {
+        "salutation": "Mx",
+        "firstName": "Dana",
+        "lastName": "Alvarez",
+        "email": "dana@corp.io",
+        "profileImageUrl": "https://img/u-4",
+        "userId": "u-4",
+        "allowResendActivation": true
+      },
+      "sharedEnviroments": [
+        {
+          "itemId": "r4",
+          "tenantId": "t-own",
+          "isInvitationSent": true,
+          "isInvitationConfirmed": true,
+          "isCreator": false,
+          "enviroment": "dev"
+        }
+      ]
+    },
+    {
+      "peopleDetails": {
+        "salutation": "Mx",
+        "firstName": "Fay",
+        "lastName": "Lee",
+        "email": "f.lee@x.com",
+        "profileImageUrl": "https://img/u-6",
+        "userId": "u-6",
+        "allowResendActivation": true
+      },
+      "sharedEnviroments": [
+        {
+          "itemId": "r7",
+          "tenantId": "t-own2",
+          "isInvitationSent": true,
+          "isInvitationConfirmed": true,
+          "isCreator": false,
+          "enviroment": "stg"
+        }
+      ]
+    }
+  ],
+  "totalCount": 6,
+  "peoplesTotalCount": 5,
+  "errors": null,
+  "isSuccess": true
+}

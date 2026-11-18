@@ -12,6 +12,8 @@ public static class ApiStartup
         {
             // data: the date GraphQL is deprecated since (DataGateway:GraphQL:DeprecatedSince), trimmed; null when unset.
             ["__BLOCKS_GRAPHQL_DEPRECATED_SINCE__"] = Api.Composition.Data.FrontendRuntimeValues.GraphQLDeprecatedSince,
+            // shell: genesis's header switcher shows only the external apps (the areas have the console's own launcher).
+            ["__BLOCKS_ALLOWED_SERVICES__"] = Api.Composition.Data.FrontendRuntimeValues.AllowedServices,
         };
 
     /// <summary>

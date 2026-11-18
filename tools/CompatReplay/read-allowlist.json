@@ -1,0 +1,939 @@
+{
+  "reviewed": "2026-11-17",
+  "how": "Each read: the controller action and the service method it calls were read in server/src or import/ and no write, publish or send was found. Everything else, including names that sound like reads, is treated as a write.",
+  "reads": [
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/files/GetFiles",
+      "review": "FileManagementService.GetMultipleUrlsForDownloadFilesAsync: builds download URLs, no write"
+    },
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/files/get-files",
+      "review": "FileManagementService.GetMultipleUrlsForDownloadFilesAsync: builds download URLs, no write"
+    },
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/files/GetFilesInfo",
+      "review": "FileManagementService.GetFilesInfoAsync: reads file info"
+    },
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/files/get-files-info",
+      "review": "FileManagementService.GetFilesInfoAsync: reads file info"
+    },
+    {
+      "area": "localization",
+      "method": "POST",
+      "template": "api/Key/Gets",
+      "review": "KeyManagementService.GetKeysAsync: reads keys"
+    },
+    {
+      "area": "localization",
+      "method": "POST",
+      "template": "api/Key/GetsByKeyNames",
+      "review": "KeyManagementService.GetKeysByKeyNamesAsync / KeyRepository: reads keys"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Functions/GetAll",
+      "review": "FunctionService.GetAllAsync: reads functions and their summaries"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/People/Gets",
+      "review": "PeopleService.GetPeoplesAsync / PeopleRepository: reads people"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Scheduler/GetScheduleExecution",
+      "review": "ScheduleExecutionQueryService.GetScheduleExecutionAsync: query only"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Scheduler/GetScheduleExecutions",
+      "review": "ScheduleExecutionQueryService.GetScheduleExecutionsAsync: query only"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Scheduler/GetSchedules",
+      "review": "ScheduleService.GetSchedulesAsync: query only"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Scheduler/PreviewScheduleRuns",
+      "review": "ScheduleService.PreviewScheduleRunsAsync: computes run times, no write"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Storage/GetFiles",
+      "review": "FileManagementService/StorageDriverService.GetMultipleUrlsForDownloadFileAsync: builds download URLs, no write"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Workflow/GetAll",
+      "review": "WorkflowService.GetAllAsync: reads workflows"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Workflow/GetVersions",
+      "review": "WorkflowVersionService.GetWorkflowVersionsAsync: reads versions"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Workflow/GetWorkflowByVersion",
+      "review": "WorkflowService.GetWorkflowByVersionAsync: reads a snapshot"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/ApiEndpointConfig/GetList",
+      "review": "ApiEndpointConfigService.GetListAsync / ApiEndpointConfigRepository: reads"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Log/GetLogs",
+      "review": "LogService.GetLogsAsync: reads logs"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Log/GetLogsByDate",
+      "review": "LogService.GetLogsByDateAsync: reads logs"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/LogAndTraceRestore/GetRestoredLogs",
+      "review": "LogTraceRestoreService.GetRestoredLogsAsync / LogTraceRestoreResultRepository: reads"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/LogAndTraceRestore/GetRestoredLogsByTrace",
+      "review": "LogTraceRestoreService.GetRestoredLogsByTraceAsync: reads"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/LogAndTraceRestore/GetRestoredTraces",
+      "review": "LogTraceRestoreService.GetRestoredTracesAsync: reads"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/People/Gets",
+      "review": "PeopleService.GetPeoplesAsync / PeopleRepository: reads people"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Trace/GetTraces",
+      "review": "TraceService.GetTracesAsync: reads traces"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Trace/GetOperationalAnalytics",
+      "review": "TraceService.GetOperationalAnalytics / TraceRepository: aggregation read"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Trace/GetServiceAnalytics",
+      "review": "TraceService.GetServiceAnalytics / TraceRepository: aggregation read"
+    }
+  ],
+  "excluded": [
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/files/GetPreSignedUrlForUpload",
+      "reason": "creates file-version records"
+    },
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/files/get-pre-signed-url-for-upload",
+      "reason": "creates file-version records"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Storage/GetPreSignedUrlForUpload",
+      "reason": "creates file-version records"
+    },
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/data-validations",
+      "reason": "CreateDataValidation"
+    },
+    {
+      "area": "data",
+      "method": "POST",
+      "template": "api/schema-exchange/export",
+      "reason": "starts an export that writes a file and sends a notification"
+    },
+    {
+      "area": "localization",
+      "method": "POST",
+      "template": "api/Key/UilmExport",
+      "reason": "SendUilmExportEvent publishes an event"
+    },
+    {
+      "area": "localization",
+      "method": "POST",
+      "template": "api/Assistant/GetTranslationSuggestion",
+      "reason": "calls the AI service (cost) and applies module context; not reviewed as a pure read"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Functions/ImportPreview",
+      "reason": "needs a real import file; not reviewed"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Functions/Test",
+      "reason": "executes the function"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Notifier/push-test",
+      "reason": "sends a push"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Proxies/import/preview",
+      "reason": "needs a real import file; not reviewed"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Proxies/openapi/preview",
+      "reason": "fetches an external URL; not reviewed"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Proxies/test",
+      "reason": "calls the target service"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Workflow/TriggerListener",
+      "reason": "triggers a workflow"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/LogAndTraceRestore/DownloadJson",
+      "reason": "builds a large download from the restore store; not reviewed to the end"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/LogAndTraceRestore/DownloadParquet",
+      "reason": "builds a large download from the restore store; not reviewed to the end"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Migration/Verify",
+      "reason": "verifies and consumes a migration OTP"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/PlatformDataAccess/BulkValidation",
+      "reason": "writes validations (WriteValidationAsync)"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Webhooks/Test",
+      "reason": "sends a webhook"
+    },
+    {
+      "area": "logic",
+      "method": "POST",
+      "template": "api/Service/GetAll",
+      "reason": "writes a secret-read audit row per referenced connection string (ResolveConnectionStringAsync -> ISecretService.GetValueAsync)"
+    },
+    {
+      "area": "os",
+      "method": "POST",
+      "template": "api/Service/GetAll",
+      "reason": "writes a secret-read audit row per referenced connection string (ResolveConnectionStringAsync -> ISecretService.GetValueAsync)"
+    }
+  ],
+  "deniedGets": [
+    {
+      "area": "os",
+      "template": "api/Integration/GetRequest",
+      "reason": "IntegrationConnectService.GetRequestAsync claims the connect request (TryClaimAsync, FindOneAndUpdate)"
+    },
+    {
+      "area": "os",
+      "template": "api/Secrets/value",
+      "reason": "SecretService.ReadValueAsync writes an audit row and returns the plaintext secret"
+    },
+    {
+      "area": "os",
+      "template": "api/DataGateway/GetConfig",
+      "reason": "GetDataGatewayConfigurationAsync -> EnsureRootAsync creates the root config and sets secrets when missing"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/Export",
+      "reason": "ExportAsync records an export audit event (RecordAsync -> InsertAsync)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Proxies/{proxyId}/export",
+      "reason": "conservative: name collision in scan"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Health/Ping/{itemId}",
+      "reason": "HandlePingEventAsync writes a heartbeat and may open or update incidents"
+    },
+    {
+      "area": "data",
+      "template": "api/objects/download-zip",
+      "reason": "takes a download ticket (StringGetDeleteAsync) and streams a zip"
+    },
+    {
+      "area": "logic",
+      "template": "api/Deployment/GetUser",
+      "reason": "calls the git host with a stored OAuth token (SendAsync)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/GetPendingDeploy",
+      "reason": "GetPendingAsync can create a test build"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/repos-list",
+      "reason": "calls the external release driver with stored OAuth tokens (same calls as os Release/GetReposList)"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/repo-details",
+      "reason": "calls the external release driver with stored OAuth tokens (same calls as os Release/GetReposList)"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/reports",
+      "reason": "calls the external release driver with stored OAuth tokens (same calls as os Release/GetReposList)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notifier/push-web-config",
+      "reason": "TenantSecretReader -> ISecretService.GetValueAsync writes a secret-read audit row and returns the web push config"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetTimeline",
+      "reason": "creates a unique index on first use (schema change on shared data)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetTimelineByOperationId",
+      "reason": "creates a unique index on first use (schema change on shared data)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetUilmExportedFiles",
+      "reason": "creates a unique index on first use (schema change on shared data)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetDuplicateSummary",
+      "reason": "creates a unique index on first use (schema change on shared data)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetLocalizationTimeline",
+      "reason": "creates a unique index on first use (schema change on shared data)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Proxies",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync)"
+    },
+    {
+      "area": "data",
+      "template": "api/gateway/{entity:schemaName}",
+      "reason": "conservative: the scan cannot resolve the action (route built from a constant); data gateway entity read"
+    },
+    {
+      "area": "data",
+      "template": "api/gateway/{entity:schemaName}/{itemId}",
+      "reason": "conservative: the scan cannot resolve the action (route built from a constant); data gateway entity read"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/GetQueueStatus",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/GetRun",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/GetRuns",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/GetVersions",
+      "reason": "creates a unique index on first use (schema change on shared data) (FunctionVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Mail/GetMailBoxMails",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Monitor/GetMonitorDownTime",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Monitor/GetMonitorList",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Monitor/GetMonitorResponseTime",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notifier/GetUnreadNotificationsBySubscriptionFilter",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Proxies/{proxyId}",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Proxies/{proxyId}/executions",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Proxies/{proxyId}/executions/{executionId}",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Workflow/Get",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Workflow/GetExecution",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Workflow/GetExecutionLogs",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Workflow/LastSuccessfullExecution",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/fn/runs/{runId}",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/fn/runs/{runId}/result",
+      "reason": "creates a unique index on first use (schema change on shared data) (ProxyRepository.EnsureIndexesAsync, ProxyVersionRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Integration/CheckReadiness",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Integration/GetTemplate",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Integration/GetTemplates",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/Get",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetMailBoxMail",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetMailBoxMailAttachment",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetMailBoxMailAttachmentFile",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetMailBoxMailSource",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetTemplate",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/Gets",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/People/GetMyAccess",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Project/Get",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Project/GetAsset",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Project/GetProjectStatus",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Project/Gets",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Secrets/dependents",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Secrets/get",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/Secrets/gets",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/captcha/get/{id}",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "os",
+      "template": "api/captcha/list",
+      "reason": "creates a unique index on first use (schema change on shared data) (SecretRepository.EnsureIndexesAsync reached from the action)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/Get",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Language/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Mail/GetMailBoxMail",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Mail/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Monitor/GetIncidentList",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Monitor/GetMonitorDetails",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notification/Get",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notification/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notifier/devices/all",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Notifier/push-status",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Project/Get",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Project/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Secret/GetAll",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Storage/GetFile",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Template/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Actions/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetMailBoxMails",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Mail/GetTemplates",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Notification/Get",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Secrets/tags",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Storage/Get",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Storage/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (reaches a unique index in the scan)"
+    },
+    {
+      "area": "os",
+      "template": "api/Webhooks/Gets",
+      "reason": "conservative: name collision in scan; flagged after the phase 5 merge (logic area and the Common split in server/src), review before the stg run (write-like call in the scan)"
+    },
+    {
+      "area": "data",
+      "template": "api/directory/get-directory",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: audit only: writes an append-only audit row (AuditAsync writes a file-access audit row)"
+    },
+    {
+      "area": "data",
+      "template": "api/files/DownloadFile",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, IntegrationRequestRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/files/GetFile",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/files/GetFileVersions",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: audit only: writes an append-only audit row (AuthorizeAsync writes a file-access audit row)"
+    },
+    {
+      "area": "data",
+      "template": "api/files/download-file",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, IntegrationRequestRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/files/get-file",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/files/get-file-versions",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: audit only: writes an append-only audit row (AuthorizeAsync writes a file-access audit row)"
+    },
+    {
+      "area": "data",
+      "template": "api/graph-log/analytics",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: ProxyRepository.cs, ProxyVersionRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/graph-log/history",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: ProxyRepository.cs, ProxyVersionRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: in-process data source client cache (EnqueueRetire, TryUpdate), no store write"
+    },
+    {
+      "area": "data",
+      "template": "api/mock-data",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: SecretRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: false positive: MockDataService.GetMockData fills a local dictionary (collectionToSchemaNameMap.Add); no store write"
+    },
+    {
+      "area": "data",
+      "template": "api/objects/get-access-policies",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: index only: EnsurePolicyIndexesAsync creates missing non-unique indexes; no data written"
+    },
+    {
+      "area": "data",
+      "template": "api/objects/get-objects",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/objects/get-shared-objects",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/objects/get-trash",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/objects/search-objects",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "data",
+      "template": "api/schemas/aggregation",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before the merge: SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog (LiveSchemaCatalog.GetLiveSchemaIdsAsync reads the version and snapshot stores); no store write"
+    },
+    {
+      "area": "localization",
+      "template": "api/Glossary/GetSuggestedGlossaries",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: ProxyRepository.cs, ProxyVersionRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "localization",
+      "template": "api/Glossary/Gets",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: Gets -> GetGlossariesAsync -> GetAllAsync -> EnsureIndexesAsync)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Language/GetLanguagesForCurrentTenant",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: GetLanguagesForCurrentTenant -> GetLanguagesAsync -> GetDatabase -> EnsureStarted; GetLanguagesForCurrentTenant -> GetLanguagesAsync -> GetDatabase -> EnsureUniqueNameIndexStarted)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Language/Gets",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: Gets -> GetLanguagesAsync -> GetDatabase -> EnsureStarted; Gets -> GetLanguagesAsync -> GetDatabase -> EnsureUniqueNameIndexStarted)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Module/GetModulesForCurrentTenant",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: GetModulesForCurrentTenant -> GetModulesAsync -> GetAllAsync -> EnsureIndexesAsync)"
+    },
+    {
+      "area": "localization",
+      "template": "api/Module/Gets",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: Gets -> GetModulesAsync -> GetAllAsync -> EnsureIndexesAsync)"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/GetAlertRecipientSuggestions",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: GetAlertRecipientSuggestions -> GetSuggestionsAsync -> GetAsync -> CreateFromPem; GetAlertRecipientSuggestions -> GetSuggestionsAsync -> GetAsync -> EnqueueRetire; GetAlertRecipientSuggestions -> GetSuggestionsAsync -> GetAsync -> EnsureStateAsync)"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/GetAlertRecipients",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (write-like calls: GetAlertRecipients -> GetAsync -> Assemble -> SetFieldsPolicies; GetAlertRecipients -> GetAsync -> Assemble -> TryAdd; GetAlertRecipients -> GetAsync -> CacheAsync -> AddStringValueAsync)"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/GetIncidentList",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/GetMonitorDetails",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs, SecretRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/GetMonitorDownTime",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: ProxyRepository.cs, ProxyVersionRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/GetMonitorResponseTime",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: ProxyRepository.cs, ProxyVersionRepository.cs; creates a unique index on first use (schema change on shared data))"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetCloudUilmFile",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches UilmStoredFileRepository.MarkLiveAsync (UpdateManyAsync) and a unique index by name: IntegrationRequestRepository.cs, FunctionVersionRepository.cs, ProxyRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before: WriteAsync writes the HTTP response body"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetUilmFile",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: IntegrationRequestRepository.cs, FunctionVersionRepository.cs, ProxyRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before: WriteAsync writes the HTTP response body"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/GetUilmManifest",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: IntegrationRequestRepository.cs, FunctionVersionRepository.cs, ProxyRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before: WriteAsync writes the HTTP response body"
+    },
+    {
+      "area": "monitor",
+      "template": "api/Monitor/ExportUptimeReport",
+      "reason": "conservative: name collision in scan; flagged when the scan moved to server/src (Task 26), review before the stg run (reaches a unique index by name: FunctionVersionRepository.cs, ProxyRepository.cs, ProxyVersionRepository.cs; creates a unique index on first use (schema change on shared data)); reviewed before: UptimeReportExcelRenderer renders a workbook into a MemoryStream; no store write"
+    }
+  ],
+  "getReviewedSafe": [
+    {
+      "area": "localization",
+      "template": "api/Config/GetWebHookForCurrentTenant",
+      "reason": "in-process cache (TryRemove), no store write"
+    },
+    {
+      "area": "localization",
+      "template": "api/Key/Get",
+      "reason": "in-process cache (TryUpdate, TryRemove, CompareExchange sweep), no store write"
+    },
+    {
+      "area": "os",
+      "template": "api/Domain/SetupGuide",
+      "reason": "false positive: RelativeRecordName builds a string"
+    },
+    {
+      "area": "os",
+      "template": "api/Secrets/audit",
+      "reason": "reads the audit log (GetAuditLogsAsync); no write; creates indexes lazily on first use (schema change on shared data) (SecretAuditRepository.EnsureIndexesAsync)"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/GetAuditLog",
+      "reason": "false positive: SandboxOutputParser.Consume (private) clips and parses one output line into the in-memory SandboxOutput; no store write"
+    },
+    {
+      "area": "logic",
+      "template": "api/Functions/GetEventSettings",
+      "reason": "false positive: SandboxOutputParser.Consume (private) clips and parses one output line into the in-memory SandboxOutput; no store write"
+    },
+    {
+      "area": "logic",
+      "template": "api/Proxies/{proxyId}/versions",
+      "reason": "false positive: EnsureIndexesAsync is reached only by name (a same-named GetAsync/GetAllAsync/GetCollectionAsync of another repository); the type-resolved reach of the action finds no EnsureIndexes call"
+    },
+    {
+      "area": "logic",
+      "template": "api/Workflow/GetExecutions",
+      "reason": "creates indexes lazily on first use (schema change on shared data) (WorkflowExecutionRepository.EnsureIndexesAsync)"
+    },
+    {
+      "area": "os",
+      "template": "api/PushSettings/Get",
+      "reason": "false positive: EnsureIndexesAsync is reached only by name (a same-named GetAsync/GetAllAsync/GetCollectionAsync of another repository); the type-resolved reach of the action finds no EnsureIndexes call"
+    },
+    {
+      "area": "os",
+      "template": "api/UserPreference/Get",
+      "reason": "false positive: EnsureIndexesAsync is reached only by name (a same-named GetAsync/GetAllAsync/GetCollectionAsync of another repository); the type-resolved reach of the action finds no EnsureIndexes call"
+    },
+    {
+      "area": "os",
+      "template": "api/Webhooks/Get",
+      "reason": "false positive: EnsureIndexesAsync is reached only by name (a same-named GetAsync/GetAllAsync/GetCollectionAsync of another repository); the type-resolved reach of the action finds no EnsureIndexes call"
+    },
+    {
+      "area": "data",
+      "template": "api/gateway",
+      "reason": "GraphQL over GET executes queries only; mutations over GET are refused by the server"
+    },
+    {
+      "area": "data",
+      "template": "api/schemas",
+      "reason": "SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog (LiveSchemaCatalog.GetLiveSchemaIdsAsync reads the version and snapshot stores); no store write"
+    },
+    {
+      "area": "data",
+      "template": "api/schemas/get-by-id",
+      "reason": "SchemaDefinitionService.MarkLiveAsync sets IsLive on the response from the live-schema catalog (LiveSchemaCatalog.GetLiveSchemaIdsAsync reads the version and snapshot stores); no store write"
+    },
+    {
+      "area": "data",
+      "template": "api/schemas/reference-targets",
+      "reason": "false positive: ReadRecord reads a record"
+    }
+  ]
+}

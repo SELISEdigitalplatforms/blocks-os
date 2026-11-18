@@ -76,7 +76,55 @@ public static class AreaFormLimits
                 + "ApplicationConfigurations.ConfigureMiddleware(app), ahead of Genesis's TenantValidationMiddleware.");
         }
 
-        features.Set<IFormFeature>(new FormFeature(context.Request, options));
+        features.Set<IFormFeature>(new AreaFormFeature(context.Request, options));
+    }
+
+    /// <summary>
+    /// The area's form feature. Once a read has failed (over a limit), it keeps failing the same way and reports a form
+    /// as present, so MVC's <c>RequestFormLimitsFilter</c> (which sets a fresh feature when no form has been read yet)
+    /// does not put a new reader over the half-read body: the action's own limit then answers 400, as without the
+    /// earlier read, instead of a file that binds as missing.
+    /// </summary>
+    private sealed class AreaFormFeature(HttpRequest request, FormOptions options) : IFormFeature
+    {
+        private readonly FormFeature _inner = new(request, options);
+        private System.Runtime.ExceptionServices.ExceptionDispatchInfo? _failure;
+
+        public bool HasFormContentType => _inner.HasFormContentType;
+
+        public IFormCollection? Form
+        {
+            get => _failure is null ? _inner.Form : FormCollection.Empty;
+            set => _inner.Form = value;
+        }
+
+        public IFormCollection ReadForm()
+        {
+            _failure?.Throw();
+            try
+            {
+                return _inner.ReadForm();
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException)
+            {
+                _failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+                throw;
+            }
+        }
+
+        public async Task<IFormCollection> ReadFormAsync(CancellationToken cancellationToken)
+        {
+            _failure?.Throw();
+            try
+            {
+                return await _inner.ReadFormAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException)
+            {
+                _failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+                throw;
+            }
+        }
     }
 
     private static FormOptions FromAttribute(RequestFormLimitsAttribute a) => new()

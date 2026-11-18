@@ -1,0 +1,57 @@
+{
+  "Payload": "value-Payload",
+  "ItemId": "value-ItemId",
+  "CreatedDate": "2026-11-16T10:11:00Z",
+  "LastUpdatedDate": "2026-11-16T10:15:00Z",
+  "CreatedBy": "value-CreatedBy",
+  "Language": "value-Language",
+  "LastUpdatedBy": "value-LastUpdatedBy",
+  "OrganizationId": "value-OrganizationId",
+  "Tags": [
+    "value-Tags0"
+  ],
+  "Create": {
+    "Roles": [
+      "value-Roles0"
+    ],
+    "UserIds": [
+      "value-UserIds0"
+    ],
+    "Permissions": [
+      "value-Permissions0"
+    ]
+  },
+  "Read": {
+    "Roles": [
+      "value-Roles0"
+    ],
+    "UserIds": [
+      "value-UserIds0"
+    ],
+    "Permissions": [
+      "value-Permissions0"
+    ]
+  },
+  "Update": {
+    "Roles": [
+      "value-Roles0"
+    ],
+    "UserIds": [
+      "value-UserIds0"
+    ],
+    "Permissions": [
+      "value-Permissions0"
+    ]
+  },
+  "Delete": {
+    "Roles": [
+      "value-Roles0"
+    ],
+    "UserIds": [
+      "value-UserIds0"
+    ],
+    "Permissions": [
+      "value-Permissions0"
+    ]
+  }
+}

@@ -30,6 +30,7 @@ public class HostSecretTests
                 { "Localization", new BsonDocument { { "LocalizationOnly", "localization-value" } } },
                 { "Monitor", new BsonDocument { { "MonitorOnly", "monitor-value" } } },
                 { "Data", new BsonDocument { { "DataOnly", "data-value" } } },
+                { "Logic", new BsonDocument { { "LogicOnly", "logic-value" } } },
             } } } },
         });
 
@@ -52,10 +53,13 @@ public class HostSecretTests
         "Localization.Worker" => WorkerHostFactory.BuildFor<Localization.Worker.Program>(SeedAllDocuments),
         "Monitor.Worker" => WorkerHostFactory.BuildFor<Monitor.Worker.Program>(SeedAllDocuments),
         "Data.Worker" => WorkerHostFactory.BuildFor<Data.Worker.Program>(SeedAllDocuments),
+        "Logic.Worker" => WorkerHostFactory.BuildFor<Logic.Worker.Program>(SeedAllDocuments),
+        "Scheduler.Worker" => WorkerHostFactory.BuildFor<Scheduler.Worker.Program>(SeedAllDocuments),
+        "MailBoxSync.Worker" => WorkerHostFactory.BuildFor<MailBoxSync.Worker.Program>(SeedAllDocuments),
         _ => throw new ArgumentOutOfRangeException(nameof(host), host, "Add the host's Program here."),
     };
 
-    // The Api row is added when the Api branch merges.
+    // The Api row is Api.Tests/HostSecretTests (it builds the Api by its real Program); its Every_host_has_a_row checks all ten.
     [Theory]
     [InlineData("Os.Worker")]
     [InlineData("Lmt.ManagedService.Worker")]
@@ -63,6 +67,9 @@ public class HostSecretTests
     [InlineData("Localization.Worker")]
     [InlineData("Monitor.Worker")]
     [InlineData("Data.Worker")]
+    [InlineData("Logic.Worker")]
+    [InlineData("Scheduler.Worker")]
+    [InlineData("MailBoxSync.Worker")]
     public void Loads_only_service_document(string host)
     {
         using var built = Build(host);
@@ -70,12 +77,15 @@ public class HostSecretTests
 
         configuration["Marker"].Should().Be("service");
         // A worker lifts its own area's values to the top level, and only its own.
-        string[] areaKeys = ["OsOnly", "LocalizationOnly", "MonitorOnly", "DataOnly"];
+        string[] areaKeys = ["OsOnly", "LocalizationOnly", "MonitorOnly", "DataOnly", "LogicOnly"];
         var (own, value) = host switch
         {
             "Localization.Worker" => ("LocalizationOnly", "localization-value"),
             "Monitor.Worker" => ("MonitorOnly", "monitor-value"),
             "Data.Worker" => ("DataOnly", "data-value"),
+            "Logic.Worker" => ("LogicOnly", "logic-value"),
+            "Scheduler.Worker" => ("LogicOnly", "logic-value"),
+            "MailBoxSync.Worker" => ("LogicOnly", "logic-value"),
             _ => ("OsOnly", "os-value"),
         };
         configuration[own].Should().Be(value, "a worker lifts its own area's values to the top level");
@@ -92,6 +102,30 @@ public class HostSecretTests
         configuration.AsEnumerable().Select(e => e.Key)
             .Where(k => k.StartsWith("Old:", StringComparison.Ordinal))
             .Should().BeEmpty();
+    }
+
+    /// <summary>Every worker host of the solution (each project under src/Hosts/Workers) has a row above.</summary>
+    [Fact]
+    public void Every_worker_host_has_a_row()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "server", "Blocks.slnx")))
+        {
+            root = root.Parent;
+        }
+
+        root.Should().NotBeNull("the test runs from inside the repository");
+        var hosts = Directory.GetDirectories(Path.Combine(root!.FullName, "server", "src", "Hosts", "Workers"))
+            .Where(d => Directory.GetFiles(d, "*.csproj").Length > 0)
+            .Select(Path.GetFileName)
+            .ToList();
+        var rows = typeof(HostSecretTests).GetMethod(nameof(Loads_only_service_document))!
+            .GetCustomAttributes(typeof(InlineDataAttribute), false).Cast<InlineDataAttribute>()
+            .Select(a => (string)a.GetData(null!).Single()[0])
+            .ToList();
+
+        hosts.Should().HaveCount(9, "os, the two Lmt hosts, data, localization, monitor, logic, scheduler and mailboxsync");
+        rows.Should().BeEquivalentTo(hosts);
     }
 
     [Fact]

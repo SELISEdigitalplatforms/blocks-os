@@ -23,7 +23,7 @@ public class BuiltInNotificationSenderTests : IDisposable
 
     public void Dispose() => BlocksTestContext.Clear();
 
-    private static BuiltInNotification Message(IReadOnlyList<string>? users = null, string? organizationId = null, bool includeActor = true) =>
+    private static BuiltInPayloadNotification Message(IReadOnlyList<string>? users = null, string? organizationId = null, bool includeActor = true) =>
         new("tenant-1", "data-test", users ?? ["user-1"], new { @event = "data-test", title = "t" },
             OrganizationId: organizationId, IncludeImpersonatedActor: includeActor);
 

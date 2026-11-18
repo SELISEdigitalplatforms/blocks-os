@@ -139,8 +139,22 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         _signingCertificate = CreateSigningCertificate();
 
+        // The service document, with the HostSecretTests markers (a root marker and one value per area), and the five
+        // old documents (KeyValueStores and the legacy Secrets collection), each with a marker the Api must never load.
+        var serviceDocument = new BsonDocument(SecretDocumentValue)
+        {
+            { HostSecretMarkers.ServiceMarkerKey, HostSecretMarkers.ServiceMarkerValue },
+            { "Areas", HostSecretMarkers.AreaValues },
+        };
         await RootDatabase.GetCollection<BsonDocument>("KeyValueStores").InsertOneAsync(
-            new BsonDocument { { "Key", ServiceSecretDocument.Key }, { "Value", SecretDocumentValue } });
+            new BsonDocument { { "Key", ServiceSecretDocument.Key }, { "Value", serviceDocument } });
+        foreach (var name in HostSecretMarkers.OldDocuments)
+        {
+            await RootDatabase.GetCollection<BsonDocument>("KeyValueStores").InsertOneAsync(
+                new BsonDocument { { "Key", name }, { "Value", new BsonDocument { { HostSecretMarkers.OldMarkerPrefix + name, "x" } } } });
+            await RootDatabase.GetCollection<BsonDocument>("Secrets").InsertOneAsync(
+                new BsonDocument { { "SecretKey", name }, { "KeyPairs", new BsonDocument { { HostSecretMarkers.OldMarkerPrefix + name, "x" } } } });
+        }
 
         await RootDatabase.GetCollection<BsonDocument>("Tenants").InsertOneAsync(new BsonDocument
         {
@@ -314,6 +328,15 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 typeof(IAuthorizationHandler),
                 sp => new TestUserPassesProtectedEndPoint((IAuthorizationHandler)ActivatorUtilities.CreateInstance(sp, genesisType)),
                 genesisHandler.Lifetime));
+
+            // Services a logic test may answer for while it runs (TestOverrides.Use), and the SES receiver's outbound
+            // clients, which only ever reach RecordingHandler (never the network).
+            TestOverrides.Wrap<Functions.DomainService.Services.IFunctionInvocationService>(services);
+            TestOverrides.Wrap<DomainService.Notification.INotificationService>(services);
+            services.AddHttpClient(Mail.DomainService.Ses.SnsEventProcessor.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => RecordingHandler.Instance);
+            services.AddHttpClient(Mail.DomainService.Ses.HttpSnsCertificateSource.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => RecordingHandler.Instance);
         });
     }
 
@@ -342,15 +365,20 @@ public sealed class ApiCollection : ICollectionFixture<ApiFactory>
     public const string Name = "Api";
 }
 
-/// <summary>Registers a stub <see cref="IReleaseDriverService"/> instead of the real release driver.</summary>
+/// <summary>
+/// Registers a stub <see cref="IReleaseDriverService"/> instead of the real release driver: one shared mock
+/// (<see cref="Driver"/>), so a test can set up what the driver answers and see what it was asked (and must reset it).
+/// </summary>
 public sealed class FakeReleaseDriverRegistration : IReleaseDriverRegistration
 {
+    public static Mock<IReleaseDriverService> Driver { get; } = new();
+
     public int Calls { get; private set; }
 
     public Task RegisterAsync(IServiceCollection services, VaultType vaultType)
     {
         Calls++;
-        services.AddScoped(_ => new Mock<IReleaseDriverService>().Object);
+        services.AddScoped(_ => Driver.Object);
         return Task.CompletedTask;
     }
 }

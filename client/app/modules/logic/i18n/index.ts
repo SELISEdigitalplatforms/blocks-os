@@ -1,0 +1,22 @@
+import { registerTranslations } from "@seliseblocks/genesis-os";
+import functions from "@/modules/logic/i18n/logic.functions.en.json";
+import functionsComponents from "@/modules/logic/i18n/logic.functions.components.en.json";
+import proxy from "@/modules/logic/i18n/logic.proxy.en.json";
+import proxyComponents from "@/modules/logic/i18n/logic.proxy.components.en.json";
+import scheduler from "@/modules/logic/i18n/logic.scheduler.en.json";
+import shared from "@/modules/logic/i18n/logic.shared.en.json";
+import workflow from "@/modules/logic/i18n/logic.workflow.en.json";
+import workflowNodesGuides from "@/modules/logic/i18n/logic.workflow.nodes.guides.en.json";
+import workflowNodesInspector from "@/modules/logic/i18n/logic.workflow.nodes.inspector.en.json";
+import workflowNodesSchemas from "@/modules/logic/i18n/logic.workflow.nodes.schemas.en.json";
+
+registerTranslations("logic.functions", functions);
+registerTranslations("logic.functions.components", functionsComponents);
+registerTranslations("logic.proxy", proxy);
+registerTranslations("logic.proxy.components", proxyComponents);
+registerTranslations("logic.scheduler", scheduler);
+registerTranslations("logic.shared", shared);
+registerTranslations("logic.workflow", workflow);
+registerTranslations("logic.workflow.nodes.guides", workflowNodesGuides);
+registerTranslations("logic.workflow.nodes.inspector", workflowNodesInspector);
+registerTranslations("logic.workflow.nodes.schemas", workflowNodesSchemas);

@@ -1,0 +1,17 @@
+{
+  "Type": 1,
+  "Mail": {
+    "ItemId": "value-ItemId",
+    "MessageId": "value-MessageId",
+    "MailServerConfigurationId": "value-MailServerConfigurationId",
+    "Subject": "value-Subject",
+    "From": "value-From",
+    "To": "value-To",
+    "Body": "value-Body",
+    "Status": "Delivered",
+    "Error": "value-Error",
+    "Date": "2026-11-16T10:04:00Z",
+    "RawMime": "value-RawMime",
+    "IsInbound": true
+  }
+}

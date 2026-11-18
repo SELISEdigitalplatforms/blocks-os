@@ -36,6 +36,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
 using Blocks.TestSupport;
 

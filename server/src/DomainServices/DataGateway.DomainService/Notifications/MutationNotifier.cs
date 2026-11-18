@@ -82,7 +82,7 @@ public sealed class MutationNotifier : IMutationNotifier
             if (string.IsNullOrWhiteSpace(tenantId) || !await IsEnabledAsync(tenantId)) return;
 
             var kindName = KindName(kind);
-            await _sender.SendAsync(new BuiltInNotification(
+            await _sender.SendAsync(new BuiltInPayloadNotification(
                 tenantId,
                 ChangedName,
                 [],
@@ -114,7 +114,7 @@ public sealed class MutationNotifier : IMutationNotifier
         try
         {
             var context = BlocksContext.GetContext();
-            await _sender.SendAsync(new BuiltInNotification(
+            await _sender.SendAsync(new BuiltInPayloadNotification(
                 context?.TenantId ?? string.Empty,
                 BulkProgressName,
                 BuiltInNotificationSender.Recipients(context?.UserId),

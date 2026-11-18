@@ -59,7 +59,16 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
 
 EXPOSE 5000
 
-RUN apk add --no-cache icu-libs
+# The union of the old Api images' packages (os, data, localization: icu-libs; logic: + tzdata; monitor: + wget,
+# ttf-liberation, tzdata). tzdata backs TimeZoneInfo (IANA ids such as Asia/Dhaka; the uptime report writes dates in the
+# browser's zone); Alpine ships without it. ttf-liberation: PDFsharp has no built-in fonts, so the monitor uptime report
+# PDF (Monitor/ExportUptimeReport) needs a TrueType face on disk or it throws at the first glyph (ReportFontResolver
+# looks for LiberationSans-Regular.ttf under /usr/share/fonts). wget: the health check below.
+RUN apk add --no-cache icu-libs tzdata wget ttf-liberation
+# The build fails if the zone database or the report's font is missing from the image.
+RUN test -f /usr/share/zoneinfo/Asia/Dhaka \
+    && find /usr/share/fonts -name LiberationSans-Regular.ttf | grep -q . \
+    && find /usr/share/fonts -name LiberationSans-Bold.ttf | grep -q .
 
 COPY --from=publish /app/publish .
 RUN chown -R app:app /app

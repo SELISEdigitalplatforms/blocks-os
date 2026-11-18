@@ -25,6 +25,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Hosts\Api\Api.csproj" />
     <ProjectReference Include="..\Blocks.TestSupport\Blocks.TestSupport.csproj" />
+    <!-- The moved logic Api tests use its helpers (CapturingLogger, WebhookRequests, ...). -->
+    <ProjectReference Include="..\Logic.TestSupport\Logic.TestSupport.csproj" />
     <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
     <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
   </ItemGroup>
@@ -34,10 +36,13 @@
     <Compile Include="..\Monitor.DomainService.Tests\Utilities\PassThroughMonitorDataAccess.cs" Link="Monitor\Utilities\PassThroughMonitorDataAccess.cs" />
     <Compile Include="..\Monitor.DomainService.Tests\Utilities\AlertMailTestDoubles.cs" Link="Monitor\Utilities\AlertMailTestDoubles.cs" />
     <Compile Include="..\Monitor.DomainService.Tests\Utilities\FakeSmtpServer.cs" Link="Monitor\Utilities\FakeSmtpServer.cs" />
+    <!-- logic's push web-config tests (moved from the logic XUnitTest) use the push test kit. -->
+    <Compile Include="..\Notification.DomainService.Tests\Push\PushTestKit.cs" Link="Logic\Notification\PushTestKit.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Parity\**\*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="config-keys.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Logic\Fixtures\*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="TestData\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

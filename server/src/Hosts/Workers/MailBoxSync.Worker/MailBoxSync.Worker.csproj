@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <RootNamespace>MailBoxSync.Worker</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\DomainServices\Mail.DomainService\Mail.DomainService.csproj" />
+    <!-- LogicConstants.GetMessageConfiguration: the old MailBoxSyncService's message configuration, unchanged. -->
+    <ProjectReference Include="..\..\..\DomainServices\Workflow.DomainService\Workflow.DomainService.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Blocks.Distributed\Blocks.Distributed.csproj" />
+    <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
+    <ProjectReference Include="..\..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Workers.Tests" />
+  </ItemGroup>
+</Project>
