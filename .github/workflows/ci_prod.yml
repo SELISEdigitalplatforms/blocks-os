@@ -141,7 +141,8 @@ jobs:
     if: github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
     needs: [initialization]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The full backend + sandbox + frontend run takes about 70 minutes on ubuntu-latest.
+    timeout-minutes: 120
     # The sandbox runner's Redis-backed tests skip without a Redis; this one lets them run.
     services:
       redis:
