@@ -30,14 +30,14 @@ run, 35/35 on a fresh stack on `feat/task-26-parity` (`5af343f6`), stands.
 | No endpoint removed: every (method, route) of the cut-off snapshot at `api/<area>/<route>`; SES at `logic/SesEvents/Receive` | `Api.Tests` `EndpointParityTests.Area_matches_snapshot` (os, data, logic, localization, monitor), `Total_endpoints_equal_the_sum_of_the_snapshots_less_documented_merges`, `No_duplicate_method_and_template` | all 7 passed (trx of the solution run): the five areas match their cut-off snapshots, total = sum of the snapshots less the 24 documented host-level merges, no duplicate (method, template) |
 | `<area>` is exactly one of `os`, `data`, `logic`, `localization`, `monitor` | `Shared.Tests` `AreaRouteConventionTests` (no-area controller throws, ledger Task 3); `Api.Tests` `LegacyOsRouteRewriteTests`, `LegacyRouteCoverageTests` | passed in the solution run (see Step 3) |
 | Host `os.seliseblocks.com`; console reuses os's OIDC client | `docs/rollout.md` hosts table (prod `os.seliseblocks.com`); `grep BLOCKS_OIDC_CLIENT_ID client/app` | the console uses os's own client id token (`BLOCKS_OIDC_CLIENT_ID`, `refresh-oidc-session.ts`), unchanged os console code (ledger Task 8: `lib/http/http-client.ts` byte-identical); its value comes from os's `FrontendRuntime` (§7.5). Redirect URI check is a rollout precondition (devops) |
-| Public `api.domain.com/<area>/v4/...` URLs and bodies unchanged | gateway retarget only (`docs/devops-handoff.md` "Gateway retarget"); `tools/alias-table.Tests` (65); `tools/CompatReplay.Tests` (256); `Api.Tests` `PipelineParityTests`, `PackagedParityTests`, `IdentifierParityTests`, `DedupeParityTests` | tools green (Step 3). The live proof is the stg compatibility gate (devops, below) |
+| Public `api.domain.com/<area>/v4/...` URLs and bodies unchanged | gateway retarget only (`docs/devops-handoff.md` "Gateway retarget"); `Api.Tests` `PipelineParityTests`, `PackagedParityTests`, `IdentifierParityTests`, `DedupeParityTests`, `GatewayCrossServiceCoverageTests` | green (Step 3). The live proof is compatibility testing in dev and stg (team, below) |
 | Queue/topic names, message class names, Mongo databases/collections, Redis keys, permission strings unchanged | `Workers.Tests` `ConsumerTableTests` (os), `LogicConsumerTableTests`, `MonitorConsumerTableTests`, `SchedulerConsumerTableTests`, `MessageCompatTests`, `DataMessageCompatTests`, `LogicMessageCompatTests`, `MonitorMessageCompatTests`, `SchedulerMessageCompatTests`; `grep` | `blcoks_logic_scheduler_job_registry_listener` in `SchedulerConstants.cs` and `Scheduler.Worker/Program.cs`; `eurolm_*` in `Localization.DomainService/Shared/Utilities/Constants.cs`; `PermissionService = "blocks-localization"` (literal); `blocks-os::` in 35 files, `blocks-logic::` in 16 |
 | Api Genesis service name `blocks-os-net-react`; workers keep their names; images named as planned | `grep -rnE 'serviceName\|ServiceName' server/src/Hosts --include=Program.cs` | Api `const string serviceName = "blocks-os-net-react"`; workers `blocks-os-worker`, `blocks-data-worker`, `blocks-logic-worker`, `blocks-localization-worker`, `blocks-monitor-worker`, `blocks-logic-scheduler-worker`, `blocks-logic-mailboxsync`, `blocks-lmt-managedservice-worker`, `blocks-os-lmt-cold-archive-restore-worker` (today's names, ledger Tasks 7, 13, 15, 17, 21–23) |
 | Domain services and shared libraries as listed | `ls server/src/DomainServices server/src/Shared` | the 13 `<Name>.DomainService` projects; `Blocks.Hosting`, `Blocks.Distributed`, `Blocks.DataAccess`, `Blocks.Notifications`, `Blocks.Secrets`, `Blocks.Lmt` (+ `DataGateway.GraphQL`, `DataGateway.Rest` per design §5). The temporary `Logic.*` homes of Phase 5 are gone |
 | One driver package `SeliseBlocks.Driver.OS` 5.0.0; Storage surface = `StorageDriver.OS` 4.2.0; Secrets separate; no dependency on Distributed/Notifications/Hosting; old driver packages get no new version | `Drivers.Tests`: `StoragePublicApiTests`, `LocalizationPublicApiTests`, `MonitorPublicApiTests`, `PackageDependencyTests`, `DriverRegistrationTests`, `NoStorageDriverPackageTests`; `Blocks.Driver.csproj` | `PackageId SeliseBlocks.Driver.OS`, `Version 5.0.0`; `SeliseBlocks.Secrets.OS` 4.2.0 from `Blocks.Secrets`. Ledger rulings (Task 11, driver layout): umbrella `Blocks.Driver` bundles `Storage.Driver`, `Eurolm.Driver`, `Observability.Driver` with their old assembly names |
-| One secret document `blocks-secret-os-net-react`; every host loads only it; no host reads the five old documents; no tool or log prints a value | `Api.Tests` `HostSecretTests` (10 rows: Api + 9 workers, Task 26 `f9264c50`), `Workers.Tests` `HostSecretTests`, `Shared.Tests` `ServiceSecretDocumentTests`; `SecretsMerge.Tests` `OutputTests`; `grep -rnE '"blocks-secret-(os\|data\|logic\|localization\|monitor)"' server/src` | grep: 0 hits; `ServiceSecretDocument.Key = "blocks-secret-os-net-react"`; `AddServiceSecretDocument` called by all 10 host `Program`s |
-| One version per NuGet package (central management); one `package.json` and lockfile for the client | `server/Directory.Packages.props` (`ManagePackageVersionsCentrally` true, 57 `PackageVersion`, no duplicates); `tools/Directory.Packages.props` and `db-scripts/tests/Directory.Packages.props` import it; `git grep '<PackageReference [^>]*Version='` (0 inline versions); `git ls-files \| grep package.json` | client: one `client/package.json` + `client/package-lock.json`. `e2e/` has its own (Playwright), as planned. `sandbox/src/Directory.Packages.props` is a second central file (transitive pinning on); every package it shares with server has the same version (`Drivers.Tests` `CentralPackageVersionTests`). Finding F2 (Genesis 4.5.7 and Hosting 10.0.0 vs server 4.6.4 and 9.0.2) resolved by alignment, see Findings |
-| No schema change breaks the old services (additive only) | `Workers.Tests` `InboundMailIndexTests` (partial unique index, duplicate fallback), `Monitor` `AtomicIncidentTests` (upsert, no new index), `SchedulerStorageTests` (own Hangfire database), `db-scripts/tests/DbScripts.Tests` (insert-only permissions, twins added, old entries kept) | passed (Step 3) |
+| One secret document `blocks-secret-os-net-react`; every host loads only it; no host reads the five old documents; no tool or log prints a value | `Api.Tests` `HostSecretTests` (10 rows: Api + 9 workers, Task 26 `f9264c50`), `Workers.Tests` `HostSecretTests`, `Shared.Tests` `ServiceSecretDocumentTests`; `DbScripts.Tests` `SecretMergeTests` (no value in the output of `seed-root.js`); `grep -rnE '"blocks-secret-(os\|data\|logic\|localization\|monitor)"' server/src` | grep: 0 hits; `ServiceSecretDocument.Key = "blocks-secret-os-net-react"`; `AddServiceSecretDocument` called by all 10 host `Program`s |
+| One version per NuGet package (central management); one `package.json` and lockfile for the client | `server/Directory.Packages.props` (`ManagePackageVersionsCentrally` true, 57 `PackageVersion`, no duplicates); `db-scripts/tests/Directory.Packages.props` imports it; `git grep '<PackageReference [^>]*Version='` (0 inline versions); `git ls-files \| grep package.json` | client: one `client/package.json` + `client/package-lock.json`. `e2e/` has its own (Playwright), as planned. `sandbox/src/Directory.Packages.props` is a second central file (transitive pinning on); every package it shares with server has the same version (`Drivers.Tests` `CentralPackageVersionTests`). Finding F2 (Genesis 4.5.7 and Hosting 10.0.0 vs server 4.6.4 and 9.0.2) resolved by alignment, see Findings |
+| No schema change breaks the old services (additive only) | `Workers.Tests` `InboundMailIndexTests` (partial unique index, duplicate fallback), `Monitor` `AtomicIncidentTests` (upsert, no new index), `SchedulerStorageTests` (own Hangfire database), `db-scripts/tests/DbScripts.Tests` (insert-only permissions, `AllowedApis` added with `$addToSet` and old entries kept, an existing health row never changed) | passed (Step 3) |
 | Cut-off 2026-11-16 SHAs | `docs/import.md` | os `2405f4c1`, data `cc09fab2`, logic `cc53d938`, localization `4e776e76`, monitor `a01fd4f6`; `import/` deleted in `29586c9c` (`git log --diff-filter=D -- import`; `test -d import` → absent) |
 | Ingress and gateway changes applied by devops; no task changes them | `docs/devops-handoff.md`; `deploy/gitops/` holds this repo's values files only (ledger Task 9 ruling: no commit to `l0-yml-argo-helm`) | no ingress or gateway file of another repo changed |
 | Only main gitops pipelines (`ci-dev`, `ci-stg`, `ci_prod`) at switch-over | `ls .github/workflows`; actionlint | `ci-dev.yml`, `ci-stg.yml`, `ci_prod.yml`, plus `replicas-e2e.yml` (manual `workflow_dispatch`, test-only, deploys nothing) |
@@ -48,17 +48,17 @@ Test names are classes (C# `Class`, client `file.test.ts`, e2e `spec`). "Green" 
 
 | § | What | Tasks | Tests | Status |
 |---|---|---|---|---|
-| 5 | Target layout | 1, 5–24 | build of `server/Blocks.slnx` (67 projects); `Api.Tests` `ServiceProviderTests`, `HostTests`; `ls` of `Hosts/`, `DomainServices/`, `Shared/`, `Drivers/`, `client/`, `e2e/`, `sandbox/`, `deploy/`, `tools/`, `docs/` | green. Ruling (ledger, Task 8): os console code stays at `client/app/*`, not `modules/os` |
+| 5 | Target layout | 1, 5–24 | build of `server/Blocks.slnx` (67 projects); `Api.Tests` `ServiceProviderTests`, `HostTests`; `ls` of `Hosts/`, `DomainServices/`, `Shared/`, `Drivers/`, `client/`, `e2e/`, `sandbox/`, `deploy/`, `db-scripts/`, `docs/` | green. Ruling (ledger, Task 8): os console code stays at `client/app/*`, not `modules/os` |
 | 6.1 | Order of the fold | phases 0–5 | per-phase PRs #1, #2, #3 merged into `dev`; per-area counts (ledger Task 26): os 2792, data 3779, logic 4968, localization 2409, monitor 825 = cut-off | green |
 | 6.2 | Renames | 5, 10, 15, 16, 18 | build; message/queue names: `MessageCompatTests` (+ data, logic, monitor, scheduler); `StoragePublicApiTests` (Storage keeps its namespaces); `MailBoxSyncPollerTests` (renamed class) | green |
 | 6.3 | Duplicates | 5, 10, 18, 19, 20 | `IdentifierParityTests`, `DedupeParityTests`, `PackagedParityTests` (logic `Deployment/*` on `IReleaseDriverService` 4.0.5), `SenderParityTests`, `SenderThrottleTests`, `SenderPublishFailureTests`, `AddBlocksDataAccessOnceTests`, `BlocksDataAccessKeepHiddenTests`, `LogicSchemasTests`, `KeepHiddenSetTests` | green |
 | 6.4 | Build | 1, 9 | one `Directory.Packages.props` (Step 1), one `.editorconfig`; every Dockerfile has `icu-libs` and `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false` (`grep`, 10/10), `tzdata` in Api, logic, scheduler; `LogicWorkerDeployTests`, `SchedulerGuardTests` | green; sandbox pins aligned (F2 resolved, `CentralPackageVersionTests`) |
 | 6.5 | Published packages | 11, 15, 16 | `Drivers.Tests` (`StoragePublicApiTests`, `LocalizationPublicApiTests`, `MonitorPublicApiTests`, `PackageDependencyTests`, `DriverRegistrationTests`, `NoStorageDriverPackageTests`) | green |
-| 7.1 | Routes | 3, 6, 12, 15, 16, 20, 26 | `EndpointParityTests`, `AreaRouteConventionTests`, `LegacyOsRouteRewriteTests`, `LegacyAreaRouteRewriteTests`, `LegacyRouteCoverageTests`, `DataGatewayRestRouteTests`, `HubTests`, `SesTests`, `SnsEventProcessorTests`, `AllowedApisTwinsTests` | green. Swagger: one document per area at `/swagger/<area>/swagger.json`, v1 kept with every area, area tags, unique operation ids: `SwaggerDocumentTests` (Finding F1 resolved, see Findings) |
-| 7.2 | How callers reach it | 3, 6, 27 | `LegacyOsTests`, `LegacyOsRouteRewriteTests`, `LegacyRouteCoverageTests`, `HostCookieTests`; `tools/alias-table.Tests` (`AliasTableGeneratorTests`, `AliasTableReviewTests`, `IngressInputTests`, `CliTests`) | green; the real alias tables wait for today's ingress files (devops) |
+| 7.1 | Routes | 3, 6, 12, 15, 16, 20, 26 | `EndpointParityTests`, `AreaRouteConventionTests`, `LegacyOsRouteRewriteTests`, `LegacyAreaRouteRewriteTests`, `LegacyRouteCoverageTests`, `DataGatewayRestRouteTests`, `HubTests`, `SesTests`, `SnsEventProcessorTests`, `DbScripts.Tests` `SeedRootTests` (`AllowedApis`) | green. Swagger: one document per area at `/swagger/<area>/swagger.json`, v1 kept with every area, area tags, unique operation ids: `SwaggerDocumentTests` (Finding F1 resolved, see Findings) |
+| 7.2 | How callers reach it | 3, 6, 27 | `LegacyOsTests`, `LegacyOsRouteRewriteTests`, `LegacyRouteCoverageTests`, `HostCookieTests` | green; devops writes the real alias tables from today's ingress files and the route tables in `docs/devops-handoff.md` |
 | 7.3 | Startup | 3, 6, 12, 15, 16, 20 | `ApiStartupTests`, `ServiceProviderTests`, `HostSecretTests`, `ApiMessagingTests` (Api binds no consumer), `HostTests` (tenant validation covers controllers, hub, GraphQL), `LogicAreaTests` (`Workflow:ExecutionLogs` collections), `db-scripts/tests/DbScripts.Tests` (health-ping row) | green |
 | 7.4 | Per-area HTTP behaviour | 3, 6, 12, 15, 16, 20, 26 | `AreaHeadersTests`, `AreaFormLimitsTests`, `PipelineParityTests`, `SpaFallbackTests`, `SpaFallbackGuardTests`, `ForwardedHeadersSetupTests`, `HostCookieTests`, `CspReportEndpointTests`, `WebhookRequestLimitsTests`, `LocalUploadRequestLimitTests`, `RuntimeConfigRewriterTests`, `LocalizationAreaTests` (Brotli/Gzip), `GraphQLDeprecationHeaderTests`, `ContentSecurityPolicyTests`; e2e `replicas/limits.spec.ts` (real Kestrel, Task 26) | green. The rate-limit item (`UserRateLimitPerSecond` = sum of the five) is a deployment value with no test: rollout precondition |
-| 7.5 | Secret document | 3, 3b | `ServiceSecretDocumentTests`, `HostSecretTests` (Api + Workers), `AreaConfigurationTests`; `SecretsMerge.Tests` (`SecretsMergerTests`, `SourceReaderTests`, `DocumentWriterTests`, `OutputTests`) | green; `SecretsMerge write`/`check` per environment are devops/DB-owner runs |
+| 7.5 | Secret document | 3, 3b | `ServiceSecretDocumentTests`, `HostSecretTests` (Api + Workers), `AreaConfigurationTests`; `DbScripts.Tests` `SecretMergeTests` (the merge in `db-scripts/seed-root.js`: reading, rules, writing, output) | green; `seed-root.js` runs per environment are DB-owner runs |
 | 7.6 | Settings from appsettings | 6, 12, 15, 16, 20 | `ConfigParityTests` (appsettings-only pass incl. Development), `AreaConfigurationTests` | green |
 | 8.1 | Frontend stack | 8 | `client/package.json`: React ^19.2.8, TypeScript ~5.7, Vite ~6.4.3, Tailwind ^4.3.3, react-router ^8, TanStack Query ^5, zustand ^5, nuqs ^2.9, genesis-os ^4.5, Vitest ^4.1.5, MSW ^2; `@xyflow/react` and Monaco lazy (ledger Task 24); client typecheck | typecheck exit 0 |
 | 8.2 | Layout | 8, 14, 15, 17, 24 | `lib/http-client.test.ts`, `lib/http/legacy-urls.test.ts` (unmocked URLs), `lib/runtime-env.test.ts`, `modules/*/nav.test.ts` | green |
@@ -68,11 +68,11 @@ Test names are classes (C# `Class`, client `file.test.ts`, e2e `spec`). "Green" 
 | 9.1 | The nine worker hosts | 7, 13, 15, 17, 21–23 | `ConsumerTableTests` (os) and the logic/monitor/scheduler tables, `WorkerMessageConfigurationTests`, `LmtConsumerRegistrationTests`, `LmtWorkerHostTests`, `MailBoxSyncHostTests`, `MonitorHostProgramTests`, `Workers.Tests` `HostSecretTests`, `MessageCompatTests` | green |
 | 9.2 | Scale-safe hosts | 4, 16, 17, 21–23, 26 | `Shared.Tests` `DistributedLockTests`, `LeaderLeaseTests`, `LeaderLeaseSafetyTests`, `DistributedSemaphoreTests`, `ClusterSignalTests`, `RedisOutageTests`; `HeartbeatTests`, `CrossProcessHeartbeatTests`, `MonitorLeaderServiceTests`, `HeartbeatConfigSignalTests`; `HangfireScaleOutTests`, `HangfireOccurrenceTests`, `ScheduleApplyTests`, `ScheduleWriteFenceTests`, `SchedulerReseedRetryTests`; `MailBoxSyncLockTests`, `MailBoxSyncRedisOutageTests`, `InboundMailIndexTests`; `DistributedAssistantConcurrencyGateTests`, `SenderThrottleTests`; `LmtRabbitMqQueueTests`; `BlocksActionIdempotenceTests`; e2e `replicas/concurrency.spec.ts` (state-based, Task 26) | green. Ruling (ledger Task 23): mailbox dedup stays tenant-wide as today (index `{MessageId}` partial `IsInbound`), not per mailbox |
 | 10.1 | Cut-off and build-out | 1 | `docs/import.md` (five SHAs), `tools/import.sh` (removed after the import, in git history); `import/` deleted (`29586c9c`, counts reconciled in `9de6cedc`); `docs/hotfix-log.md` | done; no test applies (record) |
-| 10.2 | Switch-over | 27 | `docs/rollout.md` (steps, rollback, preconditions); `db-scripts/tests/DbScripts.Tests` `ReverseTests`, `HostGuardTests`; prod Api at 0 replicas until switch-over (`e9c76fb`) | tool tests green; the switch-over itself is devops/team |
-| 10.3 | Data to set up | 27 | `db-scripts/tests/DbScripts.Tests` (`AllowedApisTwinsTests`, `HealthPingRowsTests`, `LocalizationPermissionsTests`, `PreflightTests`, `HostGuardTests`, `ReverseTests`: the scripts and the read-only `preflight.js` against a `mongo:8` container) | green; stg/prod runs are DB-owner items |
+| 10.2 | Switch-over | 27 | `docs/rollout.md` (steps, rollback, preconditions); `db-scripts/tests/DbScripts.Tests` `HostGuardTests`; prod Api at 0 replicas until switch-over (`e9c76fb`) | script tests green; the switch-over itself is devops/team |
+| 10.3 | Data to set up | 27 | `db-scripts/tests/DbScripts.Tests` (`SeedRootTests`, `SecretMergeTests`, `SeedTenantPermissionsTests`, `HostGuardTests`: `seed-root.js` and `seed-tenant-permissions.js` against a `mongo:8` container) | green; stg/prod runs are DB-owner items |
 | 10.4 | Hotfixes | — | `docs/hotfix-log.md` | process only, no test possible (F3) |
 | 11 | Testing | 2, 26, each task | `EndpointParityTests`; host tests above; parity tests above; scale tests above; route coverage; two-replica e2e `e2e/replicas/*.spec.ts` 35/35 (local compose, Task 26) | green; "e2e against dev, all five areas, two replicas" not run (needs a dev deploy and dev-IAM credentials; open item) |
-| 11.1 | Live-client compatibility gate | 28 | `tools/CompatReplay.Tests` (`ComparerTests`, `ReplayTests`, `CorpusBuilderTests`, `BuildCorpusScanTests`, `GetWriteScanTests`, `GetWriteScannerReceiverTests`, `AccessLogImporterTests`, `AcceptedDifferencesFileTests`, `RouteExtractorTests`) | tool green; the stg run is the gate (devops/team) |
+| 11.1 | Live-client compatibility gate | 28 | checked by testing in dev and stg (`docs/compatibility.md`); Task 28's replay tool was removed | the dev and stg testing is the gate (team) |
 
 ### Findings
 
@@ -134,8 +134,8 @@ Test names are classes (C# `Class`, client `file.test.ts`, e2e `spec`). "Green" 
   `cd client && npx vitest run --maxWorkers=2 app/modules/logic/routes.test.tsx` passed (7/7 each); `npm run type-check`
   exit 0.
 - Sections whose tests pass here but whose final proof needs an environment (not findings, they are in the checklist):
-  §7.2 real alias tables, §7.5 `SecretsMerge check`, §10.2/§10.3 preflight and switch-over, §8.5/§11 e2e against dev,
-  §11.1 stg compatibility gate.
+  §7.2 real alias tables, §7.5/§10.3 the `seed-root.js` and `seed-tenant-permissions.js` runs, §10.2 switch-over,
+  §8.5/§11 e2e against dev, §11.1 compatibility testing in dev and stg.
 
 ## Step 3: tasks, commits and runs
 
@@ -223,8 +223,10 @@ appears in the trx results (checked by name).
 **2. Every `tools/*Tests` project, alone.** `dotnet test tools/<project> -m:3 --disable-build-servers` → each exit 0:
 `AliasTable.Tests` 65/65, `CompatReplay.Tests` 256/256, `EndpointSnapshot.Tests` 16/16, `EnvSetup.Tests` 55/55 (mongosh
 through a `mongo:8` container), `SecretsMerge.Tests` 36/36. (They are also in `Blocks.slnx`, so run 1 counts them too.)
-Since then the tools left `Blocks.slnx`: `EnvSetup.Tests` is `db-scripts/tests/DbScripts.Tests`, the other tools are in
-`tools/Tools.slnx` (CI job `pr-tools`), and `EndpointSnapshot` was removed (the parity snapshot is final).
+Since then the tools left `Blocks.slnx` and were later removed: `EnvSetup.Tests` became
+`db-scripts/tests/DbScripts.Tests` (CI job `pr-db-scripts`), the secret merge moved into `db-scripts/seed-root.js` (its
+tests with it), `EndpointSnapshot` was removed (the parity snapshot is final), and compatibility is checked by testing in
+dev and stg.
 
 **3. Client.** `npm --prefix client test -- --maxWorkers=2` → exit 1: **1,222 files, 13,270 tests: 13,265 passed,
 1 failed, 4 skipped.** The failure is `app/modules/logic/routes.test.tsx` › "schedule list row opens the schedule's
@@ -243,24 +245,20 @@ Task 26 fix round).
 
 ### Not run from here (devops / database owner)
 
-No stg access and no credentials here, and none may be entered. Exact commands, from `docs/rollout.md` ("Tools") and
-`tools/SecretsMerge/Cli.cs`:
+No stg access and no credentials here, and none may be entered. Exact commands, from `docs/rollout.md` ("Database
+setup") and `db-scripts/README.md` (connection string from a prompt or a secret file, never on the command line; seed
+files in `db-scripts/seed/`, never in git):
 
-- **`SecretsMerge check` in stg** (connection string from a prompt or a secret file, never on the command line):
-
-      read -rs -p "SECRETS_MERGE_MONGO: " SECRETS_MERGE_MONGO && export SECRETS_MERGE_MONGO
-      export SECRETS_MERGE_ROOT_DB=<root database>
-      dotnet run --project tools/SecretsMerge -- check
-
-  Exit 0 = clean; 1 = drift, unresolved keys or missing document; 2 = usage or connection. Prints key names only.
-
-- **`preflight.js` in stg** (read-only):
+- **Dry runs in stg:**
 
       read -rs -p "ROOT_MONGO_URI: " ROOT_MONGO_URI && export ROOT_MONGO_URI
-      export ROOT_DB=<root database> SNAPSHOT_DIR=server/tests/Api.Tests/Parity/snapshot
-      mongosh --nodb --quiet --file db-scripts/preflight.js
+      export ROOT_DB=<root database>
+      SEED_FILE=db-scripts/seed/stg-root.json mongosh --nodb --quiet --file db-scripts/seed-root.js
+      SEED_FILE=db-scripts/seed/stg-tenant-permissions.json mongosh --nodb --quiet --file db-scripts/seed-tenant-permissions.js
 
-  Must print `preflight clean` (exit 0), and again just before rollout step 3.
+  After the apply runs (`APPLY=true EXPECTED_DB=<root database> EXPECTED_HOST=<host>`), the dry runs must change
+  nothing (`seed-root: 0 would change, ... 0 refused`, `0 rows would be added`), and again just before rollout step 3.
+  Key names only are printed for the secret document.
 
 ## Final review fixes
 
@@ -314,8 +312,7 @@ One list; details live in [follow-ups](follow-ups.md), [devops handoff](devops-h
       org/repo admin adds the repo secrets and grants the org secrets (ledger, after PR #2), then re-runs `ci-dev`.
 - [ ] **CSP storage hosts in stg/prod.** Set `Csp__ExtraFrameSrc` and `Csp__ExtraMediaSrc` to the real storage origin
       per environment; stg/prod files carry `""`, so file previews are blank until set ([devops handoff](devops-handoff.md), data section, switch-over blocker).
-- [ ] **CompatReplay denials review.** A person reviews the 55 conservative GET denials (23 + 32) before the stg run
-      ([follow-ups](follow-ups.md), owner to assign).
+- [ ] **Compatibility testing writes to a test tenant only** ([follow-ups](follow-ups.md), owner to assign).
 - [ ] **e2e suites need dev-IAM credentials.** The os/data/logic/localization/monitor UI suites have not run against the
       new host ([follow-ups](follow-ups.md), owner to assign).
 - [ ] **Full-real-image replicas run.** The manual `replicas-e2e.yml` workflow (real image per worker) has never run
@@ -327,10 +324,10 @@ One list; details live in [follow-ups](follow-ups.md), [devops handoff](devops-h
       `BLOCKS_LOCALIZATION_BASE_URL` to the os host (the Api's legacy rewrite routes the paths to logic and
       localization), or keep them on the old hosts with those paths in their alias tables and WebSocket allowed
       ([devops handoff](devops-handoff.md): "Legacy os-host paths", "Logic area in the Api", "Permanent aliases").
-- [ ] **`SecretsMerge write` then `check` clean** in each environment (commands above).
-- [ ] **`preflight.js` clean** in each environment, again before step 3 (commands above).
-- [ ] **stg compatibility gate** (design §11.1): zero unexpected differences and every live client suite green before
-      prod step 3 ([compatibility](compatibility.md) checklist).
+- [ ] **`seed-root.js` and `seed-tenant-permissions.js` applied**, then dry runs that change nothing, in each
+      environment, again before step 3 (commands above).
+- [ ] **Compatibility testing in dev and stg** (design §11.1): zero unexpected differences and every live client suite
+      green before prod step 3 ([compatibility](compatibility.md) checklist).
 - [ ] **Ingress files and alias tables** from today's ingress definitions; gateway retarget; os-host ingress floors
       ([devops handoff](devops-handoff.md), "Switch-over: what devops applies"). `DownloadFilesControllerUrl` and data's
       `NotificationServiceUrl` repointed ([devops handoff](devops-handoff.md), data section).
@@ -338,7 +335,7 @@ One list; details live in [follow-ups](follow-ups.md), [devops handoff](devops-h
       in-cluster callers ([in-cluster callers](in-cluster-callers.md)), `UserRateLimitPerSecond` = sum of the five.
 - [ ] **Hotfix in the OLD logic repo** so the old logic Api pods stop running `HealthCheckBackgroundWorker`, deployed
       before rollout step 3c and logged in `docs/hotfix-log.md` (code in [rollout](rollout.md), step 3c).
-- [ ] **`preflight.js` shortest grace.** Run `preflight.js` and note the shortest heartbeat grace before step 3c.
+- [ ] **Shortest heartbeat grace.** Read it with the query in [rollout](rollout.md) step 3c before step 3c.
 - [ ] **`AlertServiceUrl` and `/api/Health`.** Record `AlertServiceUrl` and any os-ingress `/api/Health` rule (rollout precondition).
 - [ ] **`Ses:AllowedTopicArns` set in stg and prod** (the SES receiver's SNS topic allow-list; [devops handoff](devops-handoff.md)).
 - [x] **F4: fix the flaky client test** `modules/logic/routes.test.tsx`: done (test-only, 20/20 runs; see Findings).
