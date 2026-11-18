@@ -1,7 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 
-namespace EnvSetup.Tests;
+namespace DbScripts.Tests;
 
 /// <summary>The EXPECTED_HOST check of lib.js guardWrites: exact host match, port only for non-SRV URIs.</summary>
 [Collection("Mongosh")]
@@ -9,7 +9,7 @@ public class HostGuardTests(MongoshFixture mongo)
 {
     private ScriptResult Guard(string uri, string expectedHost)
     {
-        var script = "const lib = require('/work/tools/env-setup/lib.js');\n"
+        var script = "const lib = require('/work/db-scripts/lib.js');\n"
             + "lib.guardWrites({ name: 'x', apply: true, expected: 'x', expectedHost: " + JsonSerializer.Serialize(expectedHost)
             + ", rootUri: " + JsonSerializer.Serialize(uri) + " });\nprint('GUARD-OK');";
         var remote = mongo.PutFile(script);

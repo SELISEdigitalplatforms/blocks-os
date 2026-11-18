@@ -3,7 +3,7 @@
 // Idempotent: an existing row is left as it is, so an interval an operator tuned stays. Dry run by default.
 //
 //   ROOT_MONGO_URI=... ROOT_DB=... [APPLY=true EXPECTED_DB=<root db>] \
-//     mongosh --nodb --quiet --file tools/env-setup/health-ping-rows.js
+//     mongosh --nodb --quiet --file db-scripts/health-ping-rows.js
 //
 // Settings (environment, besides ROOT_MONGO_URI, ROOT_DB, APPLY, EXPECTED_DB):
 //   DISABLE_OLD_SERVICES=true  set HealthCheckEnabled=false on the old Api rows (blocks-os, blocks-data, blocks-logic,

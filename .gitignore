@@ -46,3 +46,6 @@ appsettings.*.local.json
 
 # Console build output (written by client build)
 server/src/Hosts/Api/wwwroot/
+
+# Output of the database scripts (CHANGE lines kept for reverse.js); stays local
+db-scripts/output/

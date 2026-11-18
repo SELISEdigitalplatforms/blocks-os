@@ -152,9 +152,9 @@ namespace Api.Tests.Localization.Controllers
         public void PermissionSeed_ContainsTheMaintenanceEndpoint()
         {
             var directory = new DirectoryInfo(AppContext.BaseDirectory);
-            while (directory != null && !File.Exists(Path.Combine(directory.FullName, "seed", "localization-permissions.upsert.json")))
+            while (directory != null && !File.Exists(Path.Combine(directory.FullName, "db-scripts", "localization-permissions.seed.json")))
                 directory = directory.Parent;
-            var path = Path.Combine(directory!.FullName, "seed", "localization-permissions.upsert.json");
+            var path = Path.Combine(directory!.FullName, "db-scripts", "localization-permissions.seed.json");
             using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
 
             var entry = document.RootElement.EnumerateArray()

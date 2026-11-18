@@ -494,7 +494,7 @@ namespace Api.Tests.Localization.Controllers
         [Fact]
         public void PermissionSeed_ContainsTheMigrateEndpoint()
         {
-            var path = Path.Combine(FindServerDirectory(), "seed", "localization-permissions.upsert.json");
+            var path = Path.Combine(FindDbScriptsDirectory(), "localization-permissions.seed.json");
             using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
 
             var entry = document.RootElement.EnumerateArray()
@@ -504,12 +504,12 @@ namespace Api.Tests.Localization.Controllers
             entry.GetProperty("ResourceGroup").GetString().Should().Be("localization");
         }
 
-        private static string FindServerDirectory()
+        private static string FindDbScriptsDirectory()
         {
             var directory = new DirectoryInfo(AppContext.BaseDirectory);
-            while (directory != null && !File.Exists(Path.Combine(directory.FullName, "seed", "localization-permissions.upsert.json")))
+            while (directory != null && !File.Exists(Path.Combine(directory.FullName, "db-scripts", "localization-permissions.seed.json")))
                 directory = directory.Parent;
-            return directory?.FullName ?? throw new DirectoryNotFoundException("server/seed not found");
+            return directory != null ? Path.Combine(directory.FullName, "db-scripts") : throw new DirectoryNotFoundException("db-scripts not found");
         }
 
         #endregion

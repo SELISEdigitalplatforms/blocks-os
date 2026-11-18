@@ -3,7 +3,7 @@ using FluentAssertions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
-namespace EnvSetup.Tests;
+namespace DbScripts.Tests;
 
 internal static class Records
 {
@@ -17,7 +17,7 @@ internal static class Records
 [Collection("Mongosh")]
 public class HealthPingRowsTests(MongoshFixture mongo)
 {
-    private const string Script = "env-setup/health-ping-rows.js";
+    private const string Script = "health-ping-rows.js";
 
     private static FilterDefinition<BsonDocument> ByName(string name) => Builders<BsonDocument>.Filter.Eq("ServiceName", name);
 
@@ -164,7 +164,7 @@ public class HealthPingRowsTests(MongoshFixture mongo)
 [Collection("Mongosh")]
 public class LocalizationPermissionsTests(MongoshFixture mongo)
 {
-    private const string Script = "env-setup/localization-permissions.js";
+    private const string Script = "localization-permissions.js";
     private static readonly BsonDocument LocalizationRows = new("Resource", new BsonDocument("$regex", "^blocks-localization::"));
 
     private static IMongoCollection<BsonDocument> Permissions(MongoshFixture m, string db) => Seed.Collection(m.Client, db, "Permissions");
@@ -372,7 +372,7 @@ public class LocalizationPermissionsTests(MongoshFixture mongo)
 [Collection("Mongosh")]
 public class PreflightTests(MongoshFixture mongo)
 {
-    private const string Script = "env-setup/preflight.js";
+    private const string Script = "preflight.js";
 
     private ScriptResult Preflight(string root, IDictionary<string, string>? env = null) => mongo.Run(Script, root, env, apply: false);
 

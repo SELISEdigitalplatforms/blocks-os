@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using MongoDB.Driver;
 
-namespace EnvSetup.Tests;
+namespace DbScripts.Tests;
 
 /// <summary>
 /// A throwaway <c>mongo</c> container for the whole run. The scripts are mongosh scripts and mongosh is not installed
@@ -12,7 +12,7 @@ namespace EnvSetup.Tests;
 public sealed class MongoshFixture : IDisposable
 {
     private const string Image = "mongo:8";
-    private readonly string _container = "env-setup-tests-" + Guid.NewGuid().ToString("N")[..12];
+    private readonly string _container = "db-scripts-tests-" + Guid.NewGuid().ToString("N")[..12];
 
     public MongoshFixture()
     {
@@ -38,11 +38,17 @@ public sealed class MongoshFixture : IDisposable
             Thread.Sleep(500);
         }
 
-        // The tools folder (scripts, seed file) and the endpoint snapshot, as the scripts find them next to themselves.
+        // The scripts and the seed file (db-scripts/*.js, *.json, not the tests folder), side by side as the scripts expect,
+        // and the endpoint snapshot.
         var root = RepoRoot();
-        Docker("exec", _container, "mkdir", "-p", "/work/tools").ThrowIfFailed();
-        Docker("cp", Path.Combine(root, "tools", "env-setup"), _container + ":/work/tools/env-setup").ThrowIfFailed();
-        Docker("cp", Path.Combine(root, "tools", "allowlist-twins.js"), _container + ":/work/tools/allowlist-twins.js").ThrowIfFailed();
+        Docker("exec", _container, "mkdir", "-p", "/work/db-scripts").ThrowIfFailed();
+        var scripts = Directory.EnumerateFiles(Path.Combine(root, "db-scripts"))
+            .Where(f => f.EndsWith(".js", StringComparison.Ordinal) || f.EndsWith(".json", StringComparison.Ordinal));
+        foreach (var file in scripts)
+        {
+            Docker("cp", file, _container + ":/work/db-scripts/" + Path.GetFileName(file)).ThrowIfFailed();
+        }
+
         Docker("cp", Path.Combine(root, "server", "tests", "Api.Tests", "Parity", "snapshot"), _container + ":/work/snapshot").ThrowIfFailed();
     }
 
@@ -53,7 +59,7 @@ public sealed class MongoshFixture : IDisposable
     public static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "tools", "import.sh")))
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "db-scripts", "lib.js")))
         {
             dir = dir.Parent;
         }
@@ -64,7 +70,7 @@ public sealed class MongoshFixture : IDisposable
     public const string RootUri = "mongodb://127.0.0.1:27017";
 
     /// <summary>
-    /// Runs <c>tools/&lt;script&gt;</c> as <c>mongosh --nodb --file</c> (no connection string in the arguments; the script
+    /// Runs <c>db-scripts/&lt;script&gt;</c> as <c>mongosh --nodb --file</c> (no connection string in the arguments; the script
     /// opens <c>ROOT_MONGO_URI</c> from its environment, with <c>ROOT_DB</c>). <paramref name="apply"/> sets
     /// <c>APPLY=true</c>; <paramref name="expectedDb"/> is <c>EXPECTED_DB</c> (default the root database; empty: not set).
     /// <paramref name="env"/> is the script's other settings.
@@ -97,14 +103,14 @@ public sealed class MongoshFixture : IDisposable
             args.Add($"{key}={value}");
         }
 
-        args.AddRange([_container, "mongosh", "--nodb", "--quiet", "--file", "/work/tools/" + script]);
+        args.AddRange([_container, "mongosh", "--nodb", "--quiet", "--file", "/work/db-scripts/" + script]);
         return Docker([.. args]);
     }
 
     /// <summary>Puts a text file into the container (for a script's input file) and returns its path there.</summary>
     public string PutFile(string content)
     {
-        var local = Path.Combine(Path.GetTempPath(), "env-setup-" + Guid.NewGuid().ToString("N") + ".txt");
+        var local = Path.Combine(Path.GetTempPath(), "db-scripts-" + Guid.NewGuid().ToString("N") + ".txt");
         File.WriteAllText(local, content);
         try
         {

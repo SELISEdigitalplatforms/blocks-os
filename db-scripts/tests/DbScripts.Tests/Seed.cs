@@ -1,7 +1,7 @@
 using MongoDB.Bson;
 using MongoDB.Driver;
 
-namespace EnvSetup.Tests;
+namespace DbScripts.Tests;
 
 /// <summary>Documents in the shapes Genesis, IAM and the Lmt library read, for the scripts to find or add to.</summary>
 public static class Seed
@@ -84,7 +84,7 @@ public static class Seed
 
     public static List<BsonDocument> LocalizationPermissionRows()
     {
-        var file = Path.Combine(MongoshFixture.RepoRoot(), "tools", "env-setup", "localization-permissions.seed.json");
+        var file = Path.Combine(MongoshFixture.RepoRoot(), "db-scripts", "localization-permissions.seed.json");
         return BsonDocument.Parse("{ \"rows\": " + File.ReadAllText(file) + " }")["rows"].AsBsonArray.Select(v => v.AsBsonDocument).ToList();
     }
 

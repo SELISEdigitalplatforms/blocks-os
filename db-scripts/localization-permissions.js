@@ -1,5 +1,5 @@
-// Seeds the 30 blocks-localization::* permission rows (localization-permissions.seed.json, the old repo's
-// server/seed/localization-permissions.upsert.json) into every enabled tenant's Permissions collection (design §10.3).
+// Seeds the 30 blocks-localization::* permission rows (localization-permissions.seed.json, a copy of the old
+// blocks-localization repo's permission seed) into every enabled tenant's Permissions collection (design §10.3).
 // The permission names keep the literal 'blocks-localization'; nothing is renamed.
 //
 // INSERT ONLY. A row that exists (found by _id, else by Resource + OrganizationId) is never touched: not its Roles, not
@@ -14,7 +14,7 @@
 // with a summary of failed tenants and exits 1 if any failed.
 //
 //   ROOT_MONGO_URI=... ROOT_DB=... [APPLY=true EXPECTED_DB=<root db>] [TENANT_IDS=a,b] [SKIP_TENANTS=x,y] \
-//     mongosh --nodb --quiet --file tools/env-setup/localization-permissions.js
+//     mongosh --nodb --quiet --file db-scripts/localization-permissions.js
 //
 // Dry run by default. Every row inserted is printed as one `CHANGE {json}` line (applied true or false) with the tenant,
 // its database and the row's _id, for a reverse script. PERMISSIONS_FILE overrides the seed file.
