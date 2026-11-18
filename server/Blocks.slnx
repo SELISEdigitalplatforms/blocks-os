@@ -74,15 +74,4 @@
     <Project Path="../sandbox/src/Blocks.FunctionRunner.Cli/Blocks.FunctionRunner.Cli.csproj" />
     <Project Path="../sandbox/src/Blocks.FunctionRunner.Tests/Blocks.FunctionRunner.Tests.csproj" />
   </Folder>
-  <Folder Name="/tools/">
-    <Project Path="../tools/alias-table.Tests/AliasTable.Tests.csproj" />
-    <Project Path="../tools/alias-table/AliasTable.csproj" />
-    <Project Path="../tools/env-setup.Tests/EnvSetup.Tests.csproj" />
-    <Project Path="../tools/EndpointSnapshot/EndpointSnapshot.csproj" />
-    <Project Path="../tools/EndpointSnapshot.Tests/EndpointSnapshot.Tests.csproj" />
-    <Project Path="../tools/SecretsMerge/SecretsMerge.csproj" />
-    <Project Path="../tools/SecretsMerge.Tests/SecretsMerge.Tests.csproj" />
-    <Project Path="../tools/CompatReplay/CompatReplay.csproj" />
-    <Project Path="../tools/CompatReplay.Tests/CompatReplay.Tests.csproj" />
-  </Folder>
 </Solution>

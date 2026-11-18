@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace AliasTable;
 
-/// <summary>Reads the five <c>&lt;area&gt;.json</c> files written by <c>tools/EndpointSnapshot</c>.</summary>
+/// <summary>Reads the five <c>&lt;area&gt;.json</c> files of the parity snapshot (<c>server/tests/Api.Tests/Parity/snapshot</c>).</summary>
 public static class SnapshotReader
 {
     public static readonly IReadOnlyList<string> Areas = ["os", "data", "logic", "localization", "monitor"];
@@ -18,7 +18,7 @@ public static class SnapshotReader
             var file = Path.Combine(dir, area + ".json");
             if (!File.Exists(file))
             {
-                throw new AliasTableException($"Snapshot file '{file}' not found; run tools/EndpointSnapshot first.");
+                throw new AliasTableException($"Snapshot file '{file}' not found; pass the parity snapshot folder (server/tests/Api.Tests/Parity/snapshot).");
             }
 
             var rows = JsonSerializer.Deserialize<List<Row>>(File.ReadAllText(file), _json)

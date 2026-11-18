@@ -1,0 +1,15 @@
+<Solution>
+  <!-- Switch-over helpers and their tests, apart from the application (server/Blocks.slnx). Remove after the prod switch-over. -->
+  <Folder Name="/alias-table/">
+    <Project Path="alias-table/AliasTable.csproj" />
+    <Project Path="alias-table.Tests/AliasTable.Tests.csproj" />
+  </Folder>
+  <Folder Name="/CompatReplay/">
+    <Project Path="CompatReplay/CompatReplay.csproj" />
+    <Project Path="CompatReplay.Tests/CompatReplay.Tests.csproj" />
+  </Folder>
+  <Folder Name="/SecretsMerge/">
+    <Project Path="SecretsMerge/SecretsMerge.csproj" />
+    <Project Path="SecretsMerge.Tests/SecretsMerge.Tests.csproj" />
+  </Folder>
+</Solution>
