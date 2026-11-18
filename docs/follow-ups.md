@@ -48,10 +48,12 @@ Every tile of `APP_SWITCHER_DATA` calls IAM `/api/idp/initiate` with that app's 
 filter is the runtime key `BLOCKS_ALLOWED_SERVICES` (a comma list of service ids such as `blocks-agents`).
 
 **Why it matters here.** The merged console is one app: os, data, logic, localization and monitor are routes, not hosts.
-A tile for them should navigate inside the app (no IAM call, no reload). Until genesis can do that, the console has its own
-launcher for the five areas (`client/app/shell/app-launcher.tsx`), fixed in the bottom-right corner so it does not cover
-the header controls. `BLOCKS_ALLOWED_SERVICES` defaults (in the Api, `FrontendRuntimeValues.AllowedServices`) to the external apps, so
-genesis's switcher shows only those. Two grid buttons exist, in two places, which is the cost of the workaround.
+A tile for them should navigate inside the app (no IAM call, no reload). The five areas are reached through the
+environment's left menu (Data, Logic, Localization, Monitor groups next to os's pages); the floating launcher that also
+listed them was removed as redundant. `BLOCKS_ALLOWED_SERVICES` must list only the external apps so genesis's switcher
+does not send the five areas to their old hosts: the Api defaults to them when the key is empty
+(`FrontendRuntimeValues.AllowedServices`), and the merged secret document's value (copied from the old consoles, which
+name the five areas) is set to them by hand in each environment.
 
 **Proposal.**
 1. `AppSwitcher` (and the headers that render it) accepts `items`: entries with `to` (an in-app path, followed with the
@@ -61,8 +63,7 @@ genesis's switcher shows only those. Two grid buttons exist, in two places, whic
    that do not apply.
 3. A way to place the switcher: either a header slot or `hideAppSwitcher`, so the host can render it where it wants.
 
-**When it lands.** Delete `client/app/shell/app-launcher.tsx`, pass the five area entries to the header, and drop the
-`BLOCKS_ALLOWED_SERVICES` default from the Api.
+**When it lands.** Pass the five area entries to the header, and drop the `BLOCKS_ALLOWED_SERVICES` default from the Api.
 
 Note: `blocks-iam` is in the Api default for forward compatibility; genesis 4.5 has no IAM tile in `APP_SWITCHER_DATA`, so
 IAM is in the console itself, not a separate app: the side-nav group "Identity Access" of an environment, at
