@@ -1,6 +1,7 @@
 # Import record
 
-The five source repos were copied (tracked files of `dev`) into `import/<repo>/` by `tools/import.sh`.
+The five source repos were copied (tracked files of `dev`) into `import/<repo>/` by a one-off script, `tools/import.sh`
+(removed once the import was done; it is in git history before the clean-up).
 Later hotfixes are hand-ported and logged in `docs/hotfix-log.md`.
 
 `import/` was deleted in Task 26, once everything in it had moved or was accounted for in `docs/test-exclusions.md`.

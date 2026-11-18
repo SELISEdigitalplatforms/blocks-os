@@ -3,7 +3,7 @@ using FluentAssertions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
-namespace EnvSetup.Tests;
+namespace DbScripts.Tests;
 
 [Collection("Mongosh")]
 public class AllowedApisTwinsTests(MongoshFixture mongo)

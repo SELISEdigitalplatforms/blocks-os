@@ -3,7 +3,7 @@
 // Run it again just before step 3 of docs/rollout.md.
 //
 //   ROOT_MONGO_URI=... ROOT_DB=... SNAPSHOT_DIR=server/tests/Api.Tests/Parity/snapshot [SKIP_TENANTS=x,y] [TENANT_IDS=a,b] \
-//     mongosh --nodb --quiet --file tools/env-setup/preflight.js
+//     mongosh --nodb --quiet --file db-scripts/preflight.js
 //
 // Checks, in the root database:
 //   secret-document                  KeyValueStores entry blocks-secret-os-net-react (and secret-key: required key names in it)
@@ -57,7 +57,7 @@ try {
   }
 
   if (!db.getCollection('BlocksServicesHealthConfigurations').findOne({ ServiceName: lib.NEW_SERVICE })) {
-    report('health-ping-row', "BlocksServicesHealthConfigurations has no row with ServiceName '" + lib.NEW_SERVICE + "'; run env-setup/health-ping-rows.js");
+    report('health-ping-row', "BlocksServicesHealthConfigurations has no row with ServiceName '" + lib.NEW_SERVICE + "'; run db-scripts/health-ping-rows.js");
   }
 
   if (!keyValues.findOne({ Key: 'actions' })) {
@@ -115,7 +115,7 @@ try {
       const permissions = tenantDb.getCollection('Permissions');
       const absent = seed.filter((row) => !permissions.findOne({ $or: [{ _id: row._id }, { Resource: row.Resource, OrganizationId: row.OrganizationId }] }, { _id: 1 }));
       if (absent.length > 0) {
-        report('localization-permissions', 'tenant ' + label + ' lacks ' + absent.length + ' of ' + seed.length + ' blocks-localization rows; run env-setup/localization-permissions.js');
+        report('localization-permissions', 'tenant ' + label + ' lacks ' + absent.length + ' of ' + seed.length + ' blocks-localization rows; run db-scripts/localization-permissions.js');
       }
     } catch (error) {
       report('localization-permissions', 'tenant ' + label + ' could not be checked: ' + String(error.message).split('\n')[0]);

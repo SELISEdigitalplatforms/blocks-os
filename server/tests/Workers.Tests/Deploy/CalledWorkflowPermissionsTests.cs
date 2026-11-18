@@ -9,7 +9,7 @@ namespace Workers.Tests.Deploy;
 /// any step when a called job asks for more (<c>id-token: write</c> for the image push, <c>contents: write</c> for the
 /// values update). Each calling job must grant exactly what the called workflow declares at its pinned ref: no less (the
 /// run fails), no more (least privilege). The declared needs are a committed snapshot
-/// (<c>.github/called-workflow-permissions.json</c>, read with <c>tools/called-workflow-permissions.sh</c>), so the test
+/// (<c>.github/called-workflow-permissions.json</c>, read with <c>.github/scripts/called-workflow-permissions.sh</c>), so the test
 /// needs no network; a new or changed pin without a snapshot entry fails it.
 /// </summary>
 public sealed class CalledWorkflowPermissionsTests

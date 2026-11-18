@@ -11,12 +11,12 @@
 // Idempotent. Dry run by default.
 //
 //   ROOT_MONGO_URI=... ROOT_DB=... SNAPSHOT_DIR=server/tests/Api.Tests/Parity/snapshot \
-//     [APPLY=true EXPECTED_DB=<root db>] mongosh --nodb --quiet --file tools/allowlist-twins.js
+//     [APPLY=true EXPECTED_DB=<root db>] mongosh --nodb --quiet --file db-scripts/allowlist-twins.js
 //
 // Every change is printed as one `CHANGE {json}` line (applied true or false), for a reverse script.
 'use strict';
 
-const lib = require(__dirname + '/env-setup/lib.js');
+const lib = require(__dirname + '/lib.js');
 
 try {
   if (!process.env.ROOT_MONGO_URI || !process.env.ROOT_DB) {

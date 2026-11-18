@@ -1,5 +1,5 @@
 'use strict';
-// Shared by tools/allowlist-twins.js and tools/env-setup/*.js (mongosh scripts, run per environment).
+// Shared by the db-scripts/*.js scripts (mongosh scripts, run per environment).
 // Scripts run as `mongosh --nodb --file <script>` and open the root database from the environment, so no connection
 // string appears in a command line:
 //   ROOT_MONGO_URI   connection string of the root database's server
@@ -96,7 +96,7 @@ function changeLine(session, record) {
 }
 
 function snapshotDir() {
-  return process.env.SNAPSHOT_DIR || (__dirname + '/../../server/tests/Api.Tests/Parity/snapshot');
+  return process.env.SNAPSHOT_DIR || (__dirname + '/../server/tests/Api.Tests/Parity/snapshot');
 }
 
 /** Every endpoint of the parity snapshot: [{ area, method, template }]. */

@@ -1,0 +1,4 @@
+<Project>
+  <!-- Same reason as Directory.Build.props: reuse the one central package version list under server/. -->
+  <Import Project="$(MSBuildThisFileDirectory)..\..\server\Directory.Packages.props" />
+</Project>

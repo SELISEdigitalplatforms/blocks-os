@@ -191,7 +191,7 @@ console redirect, then at once scale both old monitor deployments to 0 and start
 the reverse in one step (stop Monitor.Worker, start the old monitor Api and worker, switch the monitor route and alias
 back). The time bound is the **shortest grace period** of the active heartbeat monitors (not interval plus grace):
 when the pings leave a running checker, its deadline for a monitor is at most that monitor's grace away, so a checker
-that runs longer than that without pings raises false "No ping" incidents with alert mails. `tools/env-setup/preflight.js`
+that runs longer than that without pings raises false "No ping" incidents with alert mails. `db-scripts/preflight.js`
 prints the shortest grace (`INFO heartbeat-grace`). When the switch cannot finish inside it, the rollout gives a
 checkers-first order (stop the running checkers, move the routes, start the other side): no false incident, but pings
 fail for those minutes. Two running sides would also ping every outbound monitor twice. There is no unique index on open incidents (changes to the shared collection are additive only), so two
@@ -573,8 +573,8 @@ prod `os.seliseblocks.com` (confirm with the ingress files).
 
 ### Data setup scripts (run by someone with database access, not devops)
 
-`tools/allowlist-twins.js`, `tools/env-setup/health-ping-rows.js`, `tools/env-setup/localization-permissions.js`,
-`tools/env-setup/preflight.js`: mongosh scripts run as `mongosh --nodb --file` with the connection string in the
+`db-scripts/allowlist-twins.js`, `db-scripts/health-ping-rows.js`, `db-scripts/localization-permissions.js`,
+`db-scripts/preflight.js` (`db-scripts/README.md`): mongosh scripts run as `mongosh --nodb --file` with the connection string in the
 environment (`ROOT_MONGO_URI`, `ROOT_DB`), never in a command line. Idempotent, dry run by default (`APPLY=true` plus
 `EXPECTED_DB=<root database>` to write); the preflight is read-only. Their use and order are in `docs/rollout.md`.
 Switch-over waits for `preflight clean`, run again just before the gateway step.

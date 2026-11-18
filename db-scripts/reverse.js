@@ -11,7 +11,7 @@
 // This is the exact undo for `DISABLE_OLD_SERVICES`; `ENABLE_OLD_SERVICES` is the blunt "all five old rows on".
 //
 //   ROOT_MONGO_URI=... ROOT_DB=... CHANGES_FILE=changes.txt [APPLY=true EXPECTED_DB=<root db> EXPECTED_HOST=<host>] \
-//     mongosh --nodb --quiet --file tools/env-setup/reverse.js
+//     mongosh --nodb --quiet --file db-scripts/reverse.js
 //
 // Each undone change is printed as one `REVERSE {json}` line.
 'use strict';

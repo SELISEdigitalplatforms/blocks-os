@@ -2,13 +2,13 @@ using FluentAssertions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
-namespace EnvSetup.Tests;
+namespace DbScripts.Tests;
 
 /// <summary>reverse.js undoes exactly what the CHANGE lines of an apply run say, and nothing else.</summary>
 [Collection("Mongosh")]
 public class ReverseTests(MongoshFixture mongo)
 {
-    private const string Script = "env-setup/reverse.js";
+    private const string Script = "reverse.js";
 
     private static string ChangeLines(ScriptResult result)
         => string.Join('\n', result.Output.Split('\n').Where(l => l.StartsWith("CHANGE ", StringComparison.Ordinal)));
@@ -41,8 +41,8 @@ public class ReverseTests(MongoshFixture mongo)
         var rows = Seed.Collection(mongo.Client, root, "BlocksServicesHealthConfigurations");
         rows.UpdateOne(new BsonDocument("ServiceName", "blocks-data"), Builders<BsonDocument>.Update.Set("HealthCheckEnabled", false)); // off before we started
         var original = Seed.Dump(mongo.Client, root);
-        var insert = mongo.Run("env-setup/health-ping-rows.js", root);
-        var disable = mongo.Run("env-setup/health-ping-rows.js", root, new Dictionary<string, string> { ["DISABLE_OLD_SERVICES"] = "true" });
+        var insert = mongo.Run("health-ping-rows.js", root);
+        var disable = mongo.Run("health-ping-rows.js", root, new Dictionary<string, string> { ["DISABLE_OLD_SERVICES"] = "true" });
         insert.ExitCode.Should().Be(0, insert.Output);
         disable.ExitCode.Should().Be(0, disable.Output);
 
@@ -64,7 +64,7 @@ public class ReverseTests(MongoshFixture mongo)
         var existing = Seed.LocalizationPermissionRows()[3];
         Seed.Collection(mongo.Client, b, "Permissions").InsertOne(existing);
         var original = Seed.Dump(mongo.Client, a) + "\n" + Seed.Dump(mongo.Client, b);
-        var applied = mongo.Run("env-setup/localization-permissions.js", root);
+        var applied = mongo.Run("localization-permissions.js", root);
         applied.ExitCode.Should().Be(0, applied.Output);
 
         var result = Reverse(root, ChangeLines(applied));
@@ -79,7 +79,7 @@ public class ReverseTests(MongoshFixture mongo)
         var root = MongoshFixture.NewDatabaseName();
         Seed.Tenant(mongo.Client, root, "a", MongoshFixture.NewDatabaseName());
 
-        var applied = mongo.Run("env-setup/localization-permissions.js", root);
+        var applied = mongo.Run("localization-permissions.js", root);
 
         applied.ExitCode.Should().Be(0, applied.Output);
         var lines = ChangeLines(applied);

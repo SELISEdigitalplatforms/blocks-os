@@ -28,18 +28,18 @@ themselves.
 | Tool | What | Where |
 |---|---|---|
 | `SecretsMerge write`, `check` | writes / compares the secret document `blocks-secret-os-net-react` | `tools/SecretsMerge` |
-| `tools/allowlist-twins.js` | adds the `api/<area>/` twins to `IdentityConfigurations.AllowedApis` | mongosh |
-| `tools/env-setup/health-ping-rows.js` | health-ping row; `DISABLE_OLD_SERVICES=true` / `ENABLE_OLD_SERVICES=true` | mongosh |
-| `tools/env-setup/localization-permissions.js` | inserts missing `blocks-localization::*` rows per tenant (insert only) | mongosh |
-| `tools/env-setup/preflight.js` | read-only: lists what is missing | mongosh |
-| `tools/env-setup/reverse.js` | the exact undo of an apply run, from its `CHANGE` lines (`CHANGES_FILE`) | mongosh |
+| `db-scripts/allowlist-twins.js` | adds the `api/<area>/` twins to `IdentityConfigurations.AllowedApis` | mongosh |
+| `db-scripts/health-ping-rows.js` | health-ping row; `DISABLE_OLD_SERVICES=true` / `ENABLE_OLD_SERVICES=true` | mongosh |
+| `db-scripts/localization-permissions.js` | inserts missing `blocks-localization::*` rows per tenant (insert only) | mongosh |
+| `db-scripts/preflight.js` | read-only: lists what is missing | mongosh |
+| `db-scripts/reverse.js` | the exact undo of an apply run, from its `CHANGE` lines (`CHANGES_FILE`) | mongosh |
 | `tools/alias-table` | per old host alias table from today's ingress files | `dotnet run` |
 
 All mongosh scripts:
 
     read -rs -p "ROOT_MONGO_URI: " ROOT_MONGO_URI && export ROOT_MONGO_URI    # or: export ROOT_MONGO_URI="$(cat /run/secrets/<name>)"
     export ROOT_DB=<root database> SNAPSHOT_DIR=server/tests/Api.Tests/Parity/snapshot
-    mongosh --nodb --quiet --file tools/env-setup/preflight.js
+    mongosh --nodb --quiet --file db-scripts/preflight.js
 
 Read the connection string from a prompt or a secret file, never write it as `ROOT_MONGO_URI=mongodb://user:pass@... cmd`
 on the command line: that puts the credentials in the shell history and in the process list (`ps`) for anyone on the machine.
