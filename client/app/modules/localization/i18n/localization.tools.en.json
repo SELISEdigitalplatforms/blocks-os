@@ -165,7 +165,6 @@
   "TIMELINE.REVERT": "Revert",
   "TIMELINE.REVERTED": "Timeline reverted successfully!",
   "WORDPRESS_PLUGIN_GUIDE.INSTRUCTION": "Create a connection there, then copy its one-time credentials into the plugin.",
-  "WORDPRESS_PLUGIN_GUIDE.OPEN_FAILED": "Could not open Integrations in Blocks OS.",
   "WORDPRESS_PLUGIN_GUIDE.OPEN_INTEGRATIONS": "Open Integrations in Blocks OS",
   "WORDPRESS_PLUGIN_GUIDE.SUBTITLE": "Connect your WordPress site to Blocks Localization from Integrations in Blocks OS.",
   "WORDPRESS_PLUGIN_GUIDE.TITLE": "WordPress Plugin Guide",

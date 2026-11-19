@@ -3,34 +3,15 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { WordPressPluginGuide } from "./wordpress-plugin-guide";
 
-const { redirect } = vi.hoisted(() => ({
-  redirect: vi.fn().mockResolvedValue("https://os.example.test/secret-management/integration"),
-}));
-const { projectStore } = vi.hoisted(() => ({
-  projectStore: { selectedProject: { itemId: "project id" } },
-}));
-vi.mock("@/modules/localization/services/wordpress-plugin.service", () => ({
-  fetchBlocksOsRedirectUrl: redirect,
-}));
-vi.mock("@/hooks/use-toast", () => ({ showErrorToast: vi.fn() }));
+const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
+vi.mock("react-router", () => ({ useNavigate: () => navigate }));
 vi.mock("@seliseblocks/genesis-os", async () => ({
   ...(await import("@/modules/localization/test-utils/i18n-mock")).i18nMock,
-  useProjectStore: () => projectStore,
+  useScopedPath: () => (path: string) => `/app/project-id/${path}`,
 }));
 
-it("opens Integrations in Blocks OS", async () => {
+it("opens Integrations in the same app", () => {
   render(<WordPressPluginGuide />);
   fireEvent.click(screen.getByRole("button", { name: "Open Integrations in Blocks OS" }));
-  await vi.waitFor(() =>
-    expect(redirect).toHaveBeenCalledWith("/app/project%20id/secret-management/integration"),
-  );
-});
-
-it("is disabled when no project is selected", () => {
-  projectStore.selectedProject = undefined as never;
-  render(<WordPressPluginGuide />);
-  expect(
-    screen.getByRole("button", { name: "Open Integrations in Blocks OS" }).hasAttribute("disabled"),
-  ).toBe(true);
-  projectStore.selectedProject = { itemId: "project id" };
+  expect(navigate).toHaveBeenCalledWith("/app/project-id/secret-management/integration");
 });

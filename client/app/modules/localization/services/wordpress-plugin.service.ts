@@ -1,5 +1,4 @@
 import { externalClient } from "@/lib/http-client";
-import { getRuntimeEnv } from "@/lib/runtime-env";
 
 export interface IamClientCredential {
   name: string;
@@ -15,32 +14,6 @@ export interface IamClientCredential {
 
 export const fetchIamClientCredentials = async (): Promise<IamClientCredential[]> => {
   return externalClient("iam").get<IamClientCredential[]>("/api/auth/client-credentials");
-};
-
-export const fetchBlocksOsRedirectUrl = async (forwardedTo: string): Promise<string> => {
-  const blocksKey = getRuntimeEnv("BLOCKS_X_BLOCKS_KEY");
-  const clientId = getRuntimeEnv("BLOCKS_OS_CLIENT_ID");
-  const redirectUri = getRuntimeEnv("BLOCKS_OS_CALLBACK_URL");
-
-  if (!blocksKey || !clientId || !redirectUri) {
-    throw new Error("Blocks OS redirect configuration is incomplete");
-  }
-
-  const params = new URLSearchParams({
-    "x-blocks-key": blocksKey,
-    clientId,
-    redirectUri,
-    forwardedTo,
-  });
-  const response = await externalClient("iam").get<{ redirect_uri?: string }>(
-    `/api/idp/initiate?${params.toString()}`,
-  );
-
-  if (!response.redirect_uri) {
-    throw new Error("IAM did not return a Blocks OS redirect URL");
-  }
-
-  return response.redirect_uri;
 };
 
 const normalizeRole = (role: string) => role.toLowerCase().replaceAll("-", "_");
