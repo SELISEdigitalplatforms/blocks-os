@@ -17,7 +17,6 @@ describe("monitorMenuGroup", () => {
     expect(entries).toEqual([
       ["monitor__monitor", "Monitor", "/app/monitor/monitor"],
       ["monitor__alert-recipients", "Alert recipients", "/app/monitor/alert-recipients"],
-      ["monitor__repos", "Repos", "/app/monitor/repos"],
     ]);
   });
 });

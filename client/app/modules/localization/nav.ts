@@ -1,5 +1,5 @@
 import { tStatic } from "@seliseblocks/genesis-os/i18n";
-import { BookText, Blocks, Cog, FileText, Languages, Puzzle } from "lucide-react";
+import { BookText, Blocks, Cog, FileText, Languages } from "lucide-react";
 import type { Menu } from "@/models/menu-models";
 import "./i18n";
 
@@ -52,15 +52,6 @@ const localizationMenus: Menu[] = [
     },
     path: "/app/services/extension-guides",
     icon: FileText,
-  },
-  {
-    type: "menu",
-    id: "service-localization__wordpress-plugin-guide",
-    get name() {
-      return text("NAVIGATION.WORDPRESS_PLUGIN_GUIDE");
-    },
-    path: "/app/services/wordpress-plugin-guide",
-    icon: Puzzle,
   },
 ];
 

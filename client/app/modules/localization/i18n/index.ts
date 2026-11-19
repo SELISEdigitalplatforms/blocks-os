@@ -8,7 +8,7 @@
 //   localization.language-table  pages/language-table, components/language-table-toolbar
 //   localization.modules         pages/modules, modals/{new-module,edit-module,delete-module-modal,new-language,edit-route}
 //   localization.shared          shared components, page layout, hooks, lib, constants, routes, navigation
-//   localization.tools           pages/{configure,export-history,extension-guides,wordpress-plugin-guide,timeline,
+//   localization.tools           pages/{configure,export-history,extension-guides,timeline,
 //                                localization-timeline,activity-log}, components/import-language-file, modals/export-key
 import { registerTranslations } from "@seliseblocks/genesis-os/i18n";
 import glossary from "./localization.glossary.en.json";
