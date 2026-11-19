@@ -1217,7 +1217,7 @@ describe("action/iamUser v2 (logic#424)", () => {
   const OPERATION_DEFAULTS = {
     organizationId: "", userId: "", email: "", firstName: "", lastName: "", userName: "", phoneNumber: "", language: "",
     roles: [], sendActivationMail: true, notifyUser: true, reason: "", searchName: "", searchEmail: "",
-    accountStates: [], filterRoles: [], page: 0, pageSize: 10, roleMode: "add",
+    accountStates: [], filterRoles: [], page: 0, pageSize: 10,
   };
 
   it("H1/H2: a v2-only action schema with the §6 defaults and a blank base URL", () => {
@@ -1306,7 +1306,7 @@ describe("action/iamUser v2 (logic#424)", () => {
     expect(row("activateUser", "reason")).toMatchObject({ required: true, info: "At least 3 characters after trimming." });
     expect(rowKeys("deactivateUser")).toEqual(["userId"]);
     expect(rowKeys("getUser")).toEqual(["userId", "organizationId"]);
-    expect(rowKeys("assignRoles")).toEqual(["userId", "organizationId", "roleMode", "roles", "notifyUser"]);
+    expect(rowKeys("assignRoles")).toEqual(["userId", "organizationId", "roles", "notifyUser"]);
     expect(rowKeys("revokeAccess")).toEqual(["userId", "organizationId", "notifyUser"]);
     expect(rowKeys("unknown")).toEqual([]);
 
@@ -1339,12 +1339,6 @@ describe("action/iamUser v2 (logic#424)", () => {
     for (const operation of ["createUser", "assignRoles"]) {
       for (const r of flat(rowsOf(operation))) expect(r.comment).toBeUndefined();
     }
-    const roleMode = row("assignRoles", "roleMode") as Row & { options: { value: string; label: string }[] };
-    expect(roleMode).toMatchObject({ kind: "enum", required: true, defaultValue: "add" });
-    expect(roleMode.options).toEqual([
-      { value: "add", label: "Add to existing" },
-      { value: "replace", label: "Replace all" },
-    ]);
     expect(row("assignRoles", "roles").required).toBe(true);
     expect(row("createUser", "roles").required).toBe(false);
   });
@@ -1400,9 +1394,9 @@ describe("action/iamUser v2 (logic#424)", () => {
     expect(screen.getByText(/manage your project's users from a workflow/)).toBeTruthy();
     expect(screen.getByText(/Blocks Authentication acts as the user or client/)).toBeTruthy();
     expect(screen.getByText(/uses the organization's default member roles/)).toBeTruthy();
-    expect(screen.getByText(/Replace removes every role you did not select/)).toBeTruthy();
-    expect(screen.getByText(/also needs the `iam::users` permission/)).toBeTruthy();
+    expect(screen.getByText(/Assign Roles sets the user's roles in the organization to exactly the roles you choose/)).toBeTruthy();
+    expect(screen.queryByText(/Replace removes every role you did not select/)).toBeNull();
+    expect(screen.queryByText(/A change someone else makes between the two can be lost/)).toBeNull();
     expect(screen.getByText(/can start itself in a loop/)).toBeTruthy();
-    expect(screen.getByText(/A change someone else makes between the two can be lost/)).toBeTruthy();
   });
 });

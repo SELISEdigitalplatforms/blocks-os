@@ -19,8 +19,8 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
     /// IAM User action (v2 only): creates, updates, activates, deactivates, reads, assigns roles to and
     /// revokes access of the run's own project's IAM users through blocks-iam's user API.
     /// <list type="bullet">
-    /// <item>Each input item is one IAM call (two for Assign Roles › Add, plus one organization-settings read
-    /// per run for a blank-organization Create), sent one at a time. Get Users emits one item per user.</item>
+    /// <item>Each input item is one IAM call (plus one organization-settings read per run for a
+    /// blank-organization Create), sent one at a time. Get Users emits one item per user.</item>
     /// <item>Every call carries a bearer token (Client Credential or the run's delegated token) and goes to the
     /// node's <c>ApiBaseUrl</c> (stamped by the editor from <c>BLOCKS_IAM_BASE_URL</c>), or the server setting
     /// <c>IamBaseUrl</c> when that is blank, through the <see cref="HttpClientName"/> client, which follows no
@@ -266,9 +266,6 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
                     if (fields.Reason.Length < 3) throw Invalid("reason", "Reason must be at least 3 characters.");
                     break;
                 case IamUserOperation.AssignRoles:
-                    fields.RoleMode = Text(p.RoleMode, item, context);
-                    if (fields.RoleMode is not ("add" or "replace"))
-                        throw Invalid("roleMode", "Role mode must resolve to add or replace.");
                     fields.Roles = ResolveList(p.Roles, RolesKey, "Roles", item, context);
                     fields.NotifyUser = ResolveBool(p.NotifyUser, NotifyUserKey, NotifyUserLabel, item, context);
                     if (fields.Roles.Count == 0) throw Invalid(RolesKey, "Select at least one role.");
@@ -532,8 +529,8 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             return new List<NodeOutputItem> { OutputItem(run, item, ToBson(data)) };
         }
 
-        /// <summary>GET users/{id}: null is not found, <c>{}</c> is out of scope (an error for Get User only).</summary>
-        private async Task<(int Status, JsonObject Data)> ReadUserAsync(IamRun run, IamFields fields, bool emptyIsOutOfScope = true)
+        /// <summary>GET users/{id}: null is not found, <c>{}</c> is out of scope.</summary>
+        private async Task<(int Status, JsonObject Data)> ReadUserAsync(IamRun run, IamFields fields)
         {
             var path = $"{UsersPath}/{Uri.EscapeDataString(fields.UserId)}";
             if (fields.OrganizationId.Length > 0)
@@ -543,7 +540,7 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             var root = ReadSuccessBody(response, mutating: false);
             if (root["data"] is not JsonObject data)
                 throw new IamItemException(new IamFailure("user_not_found", "IAM found no user with this ID.", response.Status));
-            if (data.Count == 0 && emptyIsOutOfScope)
+            if (data.Count == 0)
                 throw new IamItemException(new IamFailure("user_not_in_scope",
                     "The user is not in this organization, or the token cannot see it.", response.Status));
             return (response.Status, data);
@@ -617,48 +614,25 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
         }
 
         /// <summary>
-        /// Replace: exactly the selected roles. Add: read the user's roles in the organization, then write the
-        /// union (current order, then new), or nothing when the union equals the current set.
+        /// Sends the given roles to IAM's users/access, which replaces the user's roles in the organization
+        /// with exactly these (as IAM's own role assignment does).
         /// </summary>
         private async Task<List<NodeOutputItem>> AssignRolesAsync(IamRun run, WorkflowItemExecutionEntity item, IamFields fields)
         {
-            var roles = fields.Roles;
-            var status = 0;
-            var changed = true;
-
-            if (fields.RoleMode == "add")
+            var body = new JsonObject
             {
-                var (readStatus, data) = await ReadUserAsync(run, fields, emptyIsOutOfScope: false);
-                var current = (data[RolesKey] as JsonArray ?? new JsonArray())
-                    .Select(role => role is JsonValue value && value.TryGetValue<string>(out var slug) ? slug : null)
-                    .OfType<string>()
-                    .Distinct(StringComparer.Ordinal)
-                    .ToList();
-                roles = current.Concat(fields.Roles.Where(role => !current.Contains(role, StringComparer.Ordinal))).ToList();
-                changed = roles.Count != current.Count;
-                status = readStatus;
-            }
+                [UserIdKey] = fields.UserId,
+                [RolesKey] = ToJsonArray(fields.Roles),
+                ["permissions"] = new JsonArray(),
+            };
+            AddIfSet(body, OrganizationIdKey, fields.OrganizationId);
+            body[NotifyUserKey] = fields.NotifyUser;
 
-            if (changed)
-            {
-                var body = new JsonObject
-                {
-                    [UserIdKey] = fields.UserId,
-                    [RolesKey] = ToJsonArray(roles),
-                    ["permissions"] = new JsonArray(),
-                };
-                AddIfSet(body, OrganizationIdKey, fields.OrganizationId);
-                body[NotifyUserKey] = fields.NotifyUser;
+            var response = await SendAsync(run, HttpMethod.Post, $"{UsersPath}/access", body, mutating: true);
+            ReadSuccessBody(response, mutating: true);
 
-                var response = await SendAsync(run, HttpMethod.Post, $"{UsersPath}/access", body, mutating: true);
-                ReadSuccessBody(response, mutating: true);
-                status = response.Status;
-            }
-
-            var output = Success(run, fields.UserId, fields, status);
-            output["roleMode"] = fields.RoleMode;
-            output[RolesKey] = new BsonArray(roles);
-            output["changed"] = changed;
+            var output = Success(run, fields.UserId, fields, response.Status);
+            output[RolesKey] = new BsonArray(fields.Roles);
             return new List<NodeOutputItem> { OutputItem(run, item, output) };
         }
 
@@ -959,7 +933,6 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             public string Reason { get; set; } = string.Empty;
             public string SearchName { get; set; } = string.Empty;
             public string SearchEmail { get; set; } = string.Empty;
-            public string RoleMode { get; set; } = string.Empty;
             public List<string> Roles { get; set; } = new();
             public List<string> AccountStates { get; set; } = new();
             public List<string> FilterRoles { get; set; } = new();

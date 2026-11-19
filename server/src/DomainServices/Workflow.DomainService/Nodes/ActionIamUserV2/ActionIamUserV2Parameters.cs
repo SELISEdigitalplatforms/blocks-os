@@ -94,7 +94,7 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
         /// <summary>Whole number, 1 to 100; default 10.</summary>
         public JToken? PageSize { get; set; }
 
-        /// <summary><c>add</c> or <c>replace</c> after resolving; Assign Roles only.</summary>
-        public string RoleMode { get; set; } = "add";
+        // Assign Roles always replaces the user's roles (IAM's users/access does that). Nodes saved with the
+        // old `roleMode` key still load: unknown keys are ignored.
     }
 }

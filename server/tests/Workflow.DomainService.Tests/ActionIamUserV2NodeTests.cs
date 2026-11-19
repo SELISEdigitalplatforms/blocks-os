@@ -428,79 +428,42 @@ namespace Workflow.DomainService.Tests
         }
 
         [Fact]
-        public async Task AssignRoles_Add_ReadsThenWritesTheUnion()
-        {
-            _iam.Enqueue(HttpStatusCode.OK, """{"data":{"roles":["viewer","editor"]}}""");
-            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
-
-            var result = await Run(Params("assignRoles", new BsonDocument
-            {
-                { "userId", "u1" }, { "organizationId", "org1" }, { "roleMode", "add" }, { "roles", new BsonArray { "editor", "approver" } },
-            }));
-
-            _iam.Requests.Select(r => r.Uri).Should().Equal(
-                $"{BaseUrl}/api/iam/users/u1?organizationId=org1", $"{BaseUrl}/api/iam/users/access");
-            _iam.Requests[1].Body.Should().Be(
-                """{"userId":"u1","roles":["viewer","editor","approver"],"permissions":[],"organizationId":"org1","notifyUser":true}""");
-            var output = SingleOutput(result);
-            output["roleMode"].AsString.Should().Be("add");
-            output["roles"].AsBsonArray.Select(r => r.AsString).Should().Equal("viewer", "editor", "approver");
-            output["changed"].AsBoolean.Should().BeTrue();
-        }
-
-        [Fact]
-        public async Task AssignRoles_Add_WhenNothingIsNew_SendsNoWrite()
-        {
-            _iam.Enqueue(HttpStatusCode.OK, """{"data":{"roles":["viewer","editor"]}}""");
-
-            var result = await Run(Params("assignRoles", new BsonDocument { { "userId", "u1" }, { "roles", new BsonArray { "viewer" } } }));
-
-            _iam.Requests.Should().ContainSingle().Which.Uri.Should().Be($"{BaseUrl}/api/iam/users/u1");
-            var output = SingleOutput(result);
-            output["changed"].AsBoolean.Should().BeFalse();
-            output["roles"].AsBsonArray.Select(r => r.AsString).Should().Equal("viewer", "editor");
-            output["httpStatus"].AsInt32.Should().Be(200);
-        }
-
-        [Fact]
-        public async Task AssignRoles_Add_UserNotFound_FailsWithoutWriting()
-        {
-            _iam.Enqueue(HttpStatusCode.OK, """{"data":null}""");
-
-            var result = await Run(Params("assignRoles", new BsonDocument { { "userId", "u1" }, { "roles", new BsonArray { "viewer" } } }));
-
-            _iam.Requests.Should().ContainSingle();
-            AssertError(SingleOutput(result), "user_not_found");
-        }
-
-        [Fact]
-        public async Task AssignRoles_Add_EmptyDataMeansNoCurrentRoles()
-        {
-            _iam.Enqueue(HttpStatusCode.OK, """{"data":{}}""");
-            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
-
-            var result = await Run(Params("assignRoles", new BsonDocument { { "userId", "u1" }, { "roles", new BsonArray { "viewer" } } }));
-
-            Body(_iam.Requests[1])["roles"]!.ToObject<string[]>().Should().Equal("viewer");
-            SingleOutput(result)["changed"].AsBoolean.Should().BeTrue();
-        }
-
-        [Fact]
-        public async Task AssignRoles_Replace_SendsExactlyTheSelectedRoles_WithoutRead()
+        public async Task AssignRoles_SendsExactlyTheSelectedRoles_WithoutRead()
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
 
             var result = await Run(Params("assignRoles", new BsonDocument
             {
-                { "userId", "u1" }, { "roleMode", "replace" }, { "roles", new BsonArray { "approver" } }, { "notifyUser", false },
+                { "userId", "u1" }, { "organizationId", "org1" }, { "roles", new BsonArray { "editor", "approver" } }, { "notifyUser", false },
             }));
 
             var request = _iam.Requests.Single();
             request.Uri.Should().Be($"{BaseUrl}/api/iam/users/access");
-            request.Body.Should().Be("""{"userId":"u1","roles":["approver"],"permissions":[],"notifyUser":false}""");
+            request.Body.Should().Be(
+                """{"userId":"u1","roles":["editor","approver"],"permissions":[],"organizationId":"org1","notifyUser":false}""");
             var output = SingleOutput(result);
-            output["roleMode"].AsString.Should().Be("replace");
-            output["changed"].AsBoolean.Should().BeTrue();
+            output["roles"].AsBsonArray.Select(r => r.AsString).Should().Equal("editor", "approver");
+            output["httpStatus"].AsInt32.Should().Be(200);
+            output.Contains("roleMode").Should().BeFalse();
+            output.Contains("changed").Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData("add")]
+        [InlineData("replace")]
+        [InlineData("merge")]
+        public async Task AssignRoles_IgnoresARoleModeSavedByOlderNodes(string roleMode)
+        {
+            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
+
+            await Run(Params("assignRoles", new BsonDocument
+            {
+                { "userId", "u1" }, { "roleMode", roleMode }, { "roles", new BsonArray { "approver" } },
+            }));
+
+            var request = _iam.Requests.Single();
+            request.Uri.Should().Be($"{BaseUrl}/api/iam/users/access");
+            request.Body.Should().Be("""{"userId":"u1","roles":["approver"],"permissions":[],"notifyUser":true}""");
         }
 
         // ---- enum keys (H19, C1, C13) ------------------------------------------------------------------
@@ -927,20 +890,6 @@ namespace Workflow.DomainService.Tests
         }
 
         [Fact]
-        public async Task Timeout_OnAddsRead_IsIamTimeout_WithoutOutcomeUnknown_AndNoWrite()
-        {
-            _clientTimeout = TimeSpan.FromMilliseconds(100);
-            _iam.EnqueueHang();
-
-            var result = await Run(Params("assignRoles", new BsonDocument { { "userId", "u1" }, { "roles", new BsonArray { "viewer" } } }));
-
-            _iam.Requests.Should().ContainSingle();
-            var output = SingleOutput(result);
-            AssertError(output, "iam_timeout");
-            output.Contains("outcomeUnknown").Should().BeFalse();
-        }
-
-        [Fact]
         public async Task SlowBody_CountsAgainstTheSameTimeout()
         {
             _clientTimeout = TimeSpan.FromMilliseconds(150);
@@ -1114,8 +1063,6 @@ namespace Workflow.DomainService.Tests
             { "createUser", new BsonDocument("email", " "), "email" },
             { "activateUser", new BsonDocument { { "userId", "u1" }, { "reason", " ok " } }, "reason" },
             { "assignRoles", new BsonDocument { { "userId", "u1" }, { "roles", new BsonArray { " " } } }, "roles" },
-            { "assignRoles", new BsonDocument { { "userId", "u1" }, { "roleMode", "merge" }, { "roles", new BsonArray { "a" } } }, "roleMode" },
-            { "assignRoles", new BsonDocument { { "userId", "u1" }, { "roleMode", "" }, { "roles", new BsonArray { "a" } } }, "roleMode" },
             { "getUsers", new BsonDocument("page", -1), "page" },
             { "getUsers", new BsonDocument("pageSize", 0), "pageSize" },
             { "getUsers", new BsonDocument("pageSize", 101), "pageSize" },
@@ -1169,8 +1116,8 @@ namespace Workflow.DomainService.Tests
 
             await Run(Params("assignRoles", new BsonDocument
             {
-                { "userId", "u1" }, { "roleMode", "{{ $json.mode }}" }, { "roles", "{{ $json.roles }}" },
-            }), new BsonDocument { { "mode", "replace" }, { "roles", new BsonArray { "editor", "approver" } } });
+                { "userId", "u1" }, { "roles", "{{ $json.roles }}" },
+            }), new BsonDocument("roles", new BsonArray { "editor", "approver" }));
 
             Body(_iam.Requests.Single())["roles"]!.ToObject<string[]>().Should().Equal("editor", "approver");
         }
@@ -1182,7 +1129,7 @@ namespace Workflow.DomainService.Tests
 
             await Run(Params("assignRoles", new BsonDocument
             {
-                { "userId", "u1" }, { "roleMode", "replace" }, { "roles", """["{{ $json.r }}","viewer", 7, 2.5]""" },
+                { "userId", "u1" }, { "roles", """["{{ $json.r }}","viewer", 7, 2.5]""" },
             }), new BsonDocument("r", "editor"));
 
             Body(_iam.Requests.Single())["roles"]!.ToObject<string[]>().Should().Equal("editor", "viewer", "7", "2.5");

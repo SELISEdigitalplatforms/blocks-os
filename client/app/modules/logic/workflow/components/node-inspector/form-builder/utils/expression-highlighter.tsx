@@ -1,80 +1,40 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { SecretPicker } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/secret-picker";
-import { WorkflowNode } from "@/modules/logic/workflow/models/node.model";
 import { useWorkflow } from "@/modules/logic/workflow/hooks/use-workflow";
+import { isResolvableExpression, tokenizeExpressions } from "@/modules/logic/workflow/utils/workflow-expression";
 
-const validateExpression = (content: string, nodes: WorkflowNode[]): boolean => {
-  // Check if it's the workflow variable format
-  if (/^VAR\.[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(content)) {
-    return true;
-  }
+const VALID_TOKEN_CLASSES =
+  "text-green-700 dark:text-green-300 bg-green-500/10 dark:bg-green-500/25 shadow-[inset_0_0_0_1px_rgba(34,197,94,0.55)] rounded-sm";
+const INVALID_TOKEN_CLASSES =
+  "text-red-700 dark:text-red-300 bg-red-500/10 dark:bg-red-500/25 shadow-[inset_0_0_0_1px_rgba(239,68,68,0.55)] rounded-sm";
 
-  // Check if it's the simple json.input format
-  if (/^json\.input(?:(?:\.[a-zA-Z0-9_]+|\[\d+\]|\["[^"]+"\]|\['[^']+'\])*)$/.test(content)) {
-    return true;
-  }
-
-  // Check if it's the simple json.output format
-  if (/^json\.output(?:(?:\.[a-zA-Z0-9_]+|\[\d+\]|\["[^"]+"\]|\['[^']+'\])*)$/.test(content)) {
-    return true;
-  }
-
-  // Check if it's the node format for json.input
-  const nodeInputMatch = content.match(
-    /^node\["([^"]+)"\]\.json\.input(?:(?:\.[a-zA-Z0-9_]+|\[\d+\]|\["[^"]+"\]|\['[^']+'\])*)$/,
-  );
-  if (nodeInputMatch) {
-    const nodeName = nodeInputMatch[1];
-    return nodes.some(
-      (n) => n.name === nodeName || n.data?.name === nodeName || n.data?.label === nodeName,
-    );
-  }
-
-  // Check if it's the node format for json.output
-  const nodeMatch = content.match(
-    /^node\["([^"]+)"\]\.json\.output(?:(?:\.[a-zA-Z0-9_]+|\[\d+\]|\["[^"]+"\]|\['[^']+'\])*)$/,
-  );
-  if (nodeMatch) {
-    const nodeName = nodeMatch[1];
-    return nodes.some(
-      (n) => n.name === nodeName || n.data?.name === nodeName || n.data?.label === nodeName,
-    );
-  }
-
-  return false;
-};
-
+/**
+ * Plain spans between tokens and one coloured span per token (the server's token rules, see
+ * workflow-expression.ts). The text is never altered, so the backdrop lines up with the control.
+ */
 const renderHighlightedText = (
   text: string,
-  nodes: WorkflowNode[],
+  nodeNames: ReadonlySet<string>,
   isMultiline: boolean,
 ): React.ReactNode => {
   if (!text) return null;
 
-  const regex = /({{\$.*?}})/g;
-  const parts = text.split(regex);
-
-  const rendered = parts.map((part, index) => {
-    if (part.startsWith("{{$") && part.endsWith("}}")) {
-      const content = part.slice(3, -2);
-      const isValid = validateExpression(content, nodes);
-
-      return (
-        <span
-          key={index}
-          className={
-            isValid
-              ? "text-green-700 dark:text-green-300 bg-green-500/10 dark:bg-green-500/25 shadow-[inset_0_0_0_1px_rgba(34,197,94,0.55)] rounded-sm"
-              : "text-red-700 dark:text-red-300 bg-red-500/10 dark:bg-red-500/25 shadow-[inset_0_0_0_1px_rgba(239,68,68,0.55)] rounded-sm"
-          }
-        >
-          {part}
-        </span>
-      );
-    }
-    return <span key={index}>{part}</span>;
-  });
+  const rendered: React.ReactNode[] = [];
+  let cursor = 0;
+  for (const token of tokenizeExpressions(text)) {
+    if (token.start > cursor) rendered.push(<span key={`t${cursor}`}>{text.slice(cursor, token.start)}</span>);
+    rendered.push(
+      <span
+        key={`e${token.start}`}
+        className={isResolvableExpression(token, nodeNames) ? VALID_TOKEN_CLASSES : INVALID_TOKEN_CLASSES}
+      >
+        {token.raw}
+      </span>,
+    );
+    cursor = token.end;
+  }
+  if (cursor < text.length) rendered.push(<span key={`t${cursor}`}>{text.slice(cursor)}</span>);
 
   // A trailing newline is collapsed by block layout but not by the textarea, which would
   // put the backdrop one line short. Pad it back.
@@ -257,6 +217,8 @@ export const ExpressionHighlighter = ({
   wrapperClassName?: string;
 }) => {
   const { nodes } = useWorkflow();
+  // `$node["…"]` matches a node's `name` exactly, as the server's ancestor map does.
+  const nodeNames = useMemo(() => new Set(nodes.map((node) => node.name)), [nodes]);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const controlRef = useRef<Control | null>(null);
   const picker = activePicker(variablePicker, children.props);
@@ -391,9 +353,9 @@ export const ExpressionHighlighter = ({
         aria-hidden="true"
       >
         {isMultiline ? (
-          renderHighlightedText(value, nodes, true)
+          renderHighlightedText(value, nodeNames, true)
         ) : (
-          <span className="flex-none">{renderHighlightedText(value, nodes, false)}</span>
+          <span className="flex-none">{renderHighlightedText(value, nodeNames, false)}</span>
         )}
       </div>
       {enhancedChild}
