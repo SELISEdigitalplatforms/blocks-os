@@ -36,12 +36,6 @@ vi.mock("@/modules/localization/pages/modules/module-table/module-table", () => 
 vi.mock("@/modules/localization/pages/modules/module-details/module-details", () => ({
   ModuleDetails: () => <div>ModuleDetails</div>,
 }));
-vi.mock(
-  "@/modules/localization/pages/wordpress-plugin-guide/wordpress-plugin-guide",
-  () => ({
-    WordPressPluginGuide: () => <div>WordPressPluginGuide</div>,
-  }),
-);
 
 describe("layout/localization-page-layout", () => {
   it.each([
@@ -54,7 +48,6 @@ describe("layout/localization-page-layout", () => {
     ["LocalizationExportHistoryPage", "ExportHistory"],
     ["LocalizationLogsPage", "LanguageLogs"],
     ["LocalizationGlossaryPage", "GlossaryTable"],
-    ["LocalizationWordPressPluginGuidePage", "WordPressPluginGuide"],
   ])("%s should render its page content", (pageName, expected) => {
     const Page = (pages as Record<string, React.FC>)[pageName];
     render(<Page />);

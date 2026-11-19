@@ -556,11 +556,6 @@
   },
   {
     "area": "localization",
-    "old": "/app/:itemId/services/wordpress-plugin-guide",
-    "new": "/app/:itemId/services/wordpress-plugin-guide"
-  },
-  {
-    "area": "localization",
     "old": "/app/:itemId/services/modules",
     "new": "/app/:itemId/services/modules"
   },
@@ -658,21 +653,6 @@
     "area": "monitor",
     "old": "/app/:itemId/alert-recipients",
     "new": "/app/:itemId/monitor/alert-recipients"
-  },
-  {
-    "area": "monitor",
-    "old": "/app/:itemId/repos",
-    "new": "/app/:itemId/monitor/repos"
-  },
-  {
-    "area": "monitor",
-    "old": "/app/:itemId/repo/:repoId",
-    "new": "/app/:itemId/monitor/repo/:repoId"
-  },
-  {
-    "area": "monitor",
-    "old": "/app/:itemId/repos/:repoId",
-    "new": "/app/:itemId/monitor/repos/:repoId"
   },
   {
     "area": "logic",

@@ -10,7 +10,6 @@ import { LanguageTable } from "@/modules/localization/pages/language-table/langu
 import { ModuleTable } from "@/modules/localization/pages/modules/module-table/module-table";
 import { ModuleDetails } from "@/modules/localization/pages/modules/module-details/module-details";
 import { ExtensionGuides } from "@/modules/localization/pages/extension-guides/extension-guides";
-import { WordPressPluginGuide } from "@/modules/localization/pages/wordpress-plugin-guide/wordpress-plugin-guide";
 
 function LocalizationPageLayout({ children }: { children: React.ReactNode }) {
   return <div className="h-full w-full min-w-0 p-6">{children}</div>;
@@ -101,14 +100,6 @@ export function LocalizationExtensionGuidesPage() {
   return (
     <LocalizationPageLayout>
       <ExtensionGuides />
-    </LocalizationPageLayout>
-  );
-}
-
-export function LocalizationWordPressPluginGuidePage() {
-  return (
-    <LocalizationPageLayout>
-      <WordPressPluginGuide />
     </LocalizationPageLayout>
   );
 }

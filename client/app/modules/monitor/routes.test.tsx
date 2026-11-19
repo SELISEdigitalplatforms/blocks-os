@@ -82,19 +82,6 @@ vi.mock("@/modules/monitor/hooks/use-alerts", async (importOriginal) => {
     }),
   };
 });
-vi.mock("@/modules/monitor/hooks/use-repos", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/modules/monitor/hooks/use-repos")>();
-  return {
-    ...actual,
-    useGetRepoDetails: () => ({
-      data: { data: { repo: { itemId: "r-1", repoName: "org/payments-api" }, build: [] } },
-      isLoading: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    }),
-  };
-});
 vi.mock("@/modules/monitor/hooks/use-alert-recipients", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/modules/monitor/hooks/use-alert-recipients")>();
@@ -136,11 +123,6 @@ vi.mock("@/modules/monitor/components/monitor/form/add-monitor-form", () => ({
 vi.mock("@/modules/monitor/components/monitor/form/edit-monitor-form", () => ({
   EditSingleMonitorForm: () => null,
 }));
-vi.mock("@/modules/monitor/components/repos/repo-deployment-logs-tab", () => ({
-  RepoDeploymentLogsTab: () => null,
-}));
-vi.mock("@/modules/monitor/components/repos/sast-tab", () => ({ SastTab: () => null }));
-vi.mock("@/modules/monitor/components/repos/sca-tab", () => ({ ScaTab: () => null }));
 
 type Route = RouteObject & { children?: Route[] };
 
@@ -233,19 +215,6 @@ describe("monitor routes: each section's internal link resolves through the real
     expect(
       await screen.findByRole("heading", { level: 1, name: "Alert recipients" }),
     ).toBeVisible();
-    expect(screen.queryByTestId("catch-all")).not.toBeInTheDocument();
-  });
-
-  it("repos list row opens the repo's details page", async () => {
-    const router = renderAt(`${ENV}/repos`);
-    await userEvent.click(await screen.findByText("payments-api"));
-
-    const href = await landedAt(router, `${ENV}/repos`);
-    // The list links to the old console's singular `repo/:repoId`; `repos/:repoId` is its alias.
-    expect(href).toBe(`${ENV}/repo/r-1`);
-    expect(branch(href)).toEqual(["/app", ":itemId", "monitor", "repo/:repoId"]);
-    expect(await screen.findByTestId("repo-details-page")).toBeVisible();
-    expect(screen.getByRole("heading", { level: 1, name: "payments-api" })).toBeVisible();
     expect(screen.queryByTestId("catch-all")).not.toBeInTheDocument();
   });
 

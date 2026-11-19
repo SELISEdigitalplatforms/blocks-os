@@ -163,19 +163,5 @@
   "TIMELINE.DIFFERENCE_TITLE": "Language Difference",
   "TIMELINE.NO_CHANGES_PUBLISHED": "No changes published.",
   "TIMELINE.REVERT": "Revert",
-  "TIMELINE.REVERTED": "Timeline reverted successfully!",
-  "WORDPRESS_PLUGIN_GUIDE.INSTRUCTION": "Create a connection there, then copy its one-time credentials into the plugin.",
-  "WORDPRESS_PLUGIN_GUIDE.OPEN_INTEGRATIONS": "Open Integrations",
-  "WORDPRESS_PLUGIN_GUIDE.SUBTITLE": "Connect your WordPress site to Blocks Localization from Integrations.",
-  "WORDPRESS_PLUGIN_GUIDE.TITLE": "WordPress Plugin Guide",
-  "WORDPRESS_PLUGIN_GUIDE_STEPS.STEP_1_DESCRIPTION": "In Blocks OS, create a new role called <b>wp-user</b> and assign the necessary permissions for the Blocks Localization WordPress plugin to function correctly. <roles>Go to Roles management<icon/></roles>",
-  "WORDPRESS_PLUGIN_GUIDE_STEPS.STEP_1_TITLE": "Create wp-user role with permissions",
-  "WORDPRESS_PLUGIN_GUIDE_STEPS.STEP_2_DESCRIPTION": "Create client credentials in Blocks OS and assign the <b>wp-user</b> role to it. This Client ID and Client Secret will be used to authenticate your WordPress instance. <credentials>Go to Create Credentials<icon/></credentials>",
-  "WORDPRESS_PLUGIN_GUIDE_STEPS.STEP_2_TITLE": "Create client credentials",
-  "WORDPRESS_PLUGIN_GUIDE_STEPS.STEP_3_BLOCKS_KEY": "<b>X-Blocks-Key</b> - Found in your Blocks Localization project settings",
-  "WORDPRESS_PLUGIN_GUIDE_STEPS.STEP_3_CLIENT_ID": "<b>Client Id</b> - From the client credentials you created in Blocks OS",
-  "WORDPRESS_PLUGIN_GUIDE_STEPS.STEP_3_CLIENT_SECRET": "<b>Client Secret</b> - From the client credentials you created in Blocks OS",
-  "WORDPRESS_PLUGIN_GUIDE_STEPS.STEP_3_INTRO": "To integrate Blocks Localization with WordPress, you need the following credentials:",
-  "WORDPRESS_PLUGIN_GUIDE_STEPS.STEP_3_ORIGIN": "<b>Origin</b> - The Blocks Localization application origin shown in Setup Status",
-  "WORDPRESS_PLUGIN_GUIDE_STEPS.STEP_3_TITLE": "Collect required credentials"
+  "TIMELINE.REVERTED": "Timeline reverted successfully!"
 }

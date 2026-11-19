@@ -72,7 +72,6 @@ describe("monitor module mount", () => {
     expect((await matchedPaths("/app/env-1/monitor/alert-recipients")).at(-1)).toBe(
       "alert-recipients",
     );
-    expect((await matchedPaths("/app/env-1/monitor/repos/r-1")).at(-1)).toBe("repos/:repoId");
     expect((await matchedPaths("/app/env-1/monitor/dashboard")).at(-1)).toBe("dashboard");
   }, 60_000);
 
