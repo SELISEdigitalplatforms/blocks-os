@@ -1,4 +1,4 @@
-import { ExternalLink, Puzzle } from "lucide-react";
+import { ArrowRight, Puzzle } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useScopedPath } from "@seliseblocks/genesis-os";
 import { useT } from "@seliseblocks/genesis-os/i18n";
@@ -31,7 +31,7 @@ export const WordPressPluginGuide = () => {
           {t("WORDPRESS_PLUGIN_GUIDE.INSTRUCTION")}
         </p>
         <Button className="mt-4" onClick={openIntegrations}>
-          <ExternalLink className="mr-2 h-4 w-4" />
+          <ArrowRight className="mr-2 h-4 w-4" />
           {t("WORDPRESS_PLUGIN_GUIDE.OPEN_INTEGRATIONS")}
         </Button>
       </Card>

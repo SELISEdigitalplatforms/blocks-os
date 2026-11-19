@@ -12,6 +12,6 @@ vi.mock("@seliseblocks/genesis-os", async () => ({
 
 it("opens Integrations in the same app", () => {
   render(<WordPressPluginGuide />);
-  fireEvent.click(screen.getByRole("button", { name: "Open Integrations in Blocks OS" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open Integrations" }));
   expect(navigate).toHaveBeenCalledWith("/app/project-id/secret-management/integration");
 });
