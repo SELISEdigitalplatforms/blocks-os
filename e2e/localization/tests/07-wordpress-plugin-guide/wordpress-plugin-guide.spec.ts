@@ -14,9 +14,9 @@ test.describe("WordPress Plugin Guide", () => {
       await guides.expectPageLoaded();
     });
 
-    await test.step("Open Integrations hands over to Blocks OS", async () => {
+    await test.step("Open Integrations navigates to Integrations", async () => {
       await guides.expectOpenIntegrationsEnabled();
-      await guides.openIntegrationsInBlocksOs();
+      await guides.openIntegrations();
     });
   });
 });

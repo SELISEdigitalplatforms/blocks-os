@@ -1,7 +1,7 @@
 import { type Page, type Locator, expect } from "@playwright/test";
 
-// The guide was simplified in c76e9b5: WordPress credentials are now managed from Integrations in
-// Blocks OS, so the page only explains that and links there.
+// The guide was simplified in c76e9b5: WordPress credentials are now managed from Integrations,
+// which is part of this app, so the page only explains that and links there.
 export class WordPressPluginGuidePage {
   readonly page: Page;
 
@@ -15,13 +15,13 @@ export class WordPressPluginGuidePage {
 
     this.heading = page.getByRole("heading", { name: "WordPress Plugin Guide" });
     this.subtitle = page.getByText(
-      "Connect your WordPress site to Blocks Localization from Integrations in Blocks OS.",
+      "Connect your WordPress site to Blocks Localization from Integrations.",
     );
     this.instructions = page.getByText(
       "Create a connection there, then copy its one-time credentials into the plugin.",
     );
     this.openIntegrationsButton = page.getByRole("button", {
-      name: "Open Integrations in Blocks OS",
+      name: "Open Integrations",
     });
   }
 
@@ -35,8 +35,8 @@ export class WordPressPluginGuidePage {
     await expect(this.openIntegrationsButton).toBeEnabled({ timeout: 10_000 });
   }
 
-  /** The button hands over to the project's Integrations page in Blocks OS. */
-  async openIntegrationsInBlocksOs() {
+  /** The button navigates to the project's Integrations page in the same app. */
+  async openIntegrations() {
     await this.openIntegrationsButton.click();
     await expect(this.page).toHaveURL(/\/secret-management\/integration/, { timeout: 30_000 });
   }
