@@ -44,12 +44,31 @@ describe("service-swagger", () => {
         BLOCKS_OS_BASE_URL: "https://dev-os.blocksdevelopers.com:5000",
       };
       expect(getServiceSwaggerUrl("blocks-os")).toBe(
-        "https://dev-os-546.blocksdevelopers.com/swagger/index.html",
+        "https://dev-os-546.blocksdevelopers.com/swagger/index.html?urls.primaryName=os",
       );
     });
   });
 
   describe("getServiceSwaggerUrl", () => {
+    it.each(["blocks-data", "blocks-logic", "blocks-localization", "blocks-monitor"])(
+      "opens this app's own Swagger UI on the area document for %s, even with an old host base url",
+      (service) => {
+        restoreOrigin = stubOrigin("https://dev-os.blocksdevelopers.com/api-settings");
+        const area = service.replace("blocks-", "");
+        (window as BlocksWindow).__BLOCKS_ENV__ = {
+          [`BLOCKS_${area.toUpperCase()}_BASE_URL`]: `https://dev-${area}.blocksdevelopers.com`,
+        };
+        expect(getServiceSwaggerUrl(service, `https://dev-${area}.blocksdevelopers.com/`)).toBe(
+          `https://dev-os.blocksdevelopers.com/swagger/index.html?urls.primaryName=${area}`,
+        );
+      },
+    );
+
+    it("keeps an external service on its own host", () => {
+      (window as BlocksWindow).__BLOCKS_ENV__ = { BLOCKS_IAM_BASE_URL: "https://dev-iam.env" };
+      expect(getServiceSwaggerUrl("blocks-iam")).toBe("https://dev-iam.env/swagger/index.html");
+    });
+
     it("appends the swagger path when a base url resolves", () => {
       expect(getServiceSwaggerUrl("iam", "https://iam.example.com")).toBe(
         "https://iam.example.com/swagger/index.html",

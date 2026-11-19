@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui-kits/dropdown-menu/dropdown-menu";
 import { useOsSecretManagementUrl } from "@/modules/data/hooks/use-scoped-path";
-import { getRuntimeEnv } from "@/lib/runtime-env";
+import { getAreaSwaggerUrl } from "@/lib/area-swagger";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { BookOpen, Download, FolderInput, MoreVertical, Settings } from "lucide-react";
 import { ReactNode, useState } from "react";
@@ -44,7 +44,7 @@ export const DataGatewayUtilities = () => {
       label: t("DATA_GATEWAY_UTILITIES.API_DOCS"),
       icon: <BookOpen className="h-4 w-4" />,
       onClick: () =>
-        window.open(`${getRuntimeEnv("BLOCKS_DATA_BASE_URL")}/swagger/index.html`, "_blank"),
+        window.open(getAreaSwaggerUrl("data"), "_blank"),
     },
     {
       label: t("DATA_GATEWAY_UTILITIES.IMPORT"),

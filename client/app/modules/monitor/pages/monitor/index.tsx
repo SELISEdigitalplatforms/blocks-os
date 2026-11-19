@@ -18,7 +18,7 @@ import { MonitorModal } from "@/modules/monitor/components/monitor/modal/monitor
 import { ExportReportDialog } from "@/modules/monitor/components/monitor/export/export-report-dialog";
 import { type MonitorTabKey, MONITOR_TABS } from "@/modules/monitor/constants/monitor.constant";
 import { useGetHealthMonitorList } from "@/modules/monitor/hooks/use-alerts";
-import { getRuntimeEnv } from "@seliseblocks/genesis-os/lib";
+import { getAreaSwaggerUrl } from "@/lib/area-swagger";
 import { useProjectStore } from "@seliseblocks/genesis-os/store";
 import { BookOpen, Download, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -81,7 +81,7 @@ const MonitorPage = () => {
           <p className="text-sm text-muted-foreground">{t("MONITOR_PAGE.DESCRIPTION")}</p>
         </div>
         <a
-          href={getRuntimeEnv("BLOCKS_MONITOR_BASE_URL") + "/swagger/index.html"}
+          href={getAreaSwaggerUrl("monitor")}
           target="_blank"
           rel="noopener noreferrer"
         >
