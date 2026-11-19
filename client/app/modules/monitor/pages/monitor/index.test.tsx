@@ -14,14 +14,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@seliseblocks/genesis-os/store", () => ({
   useProjectStore: () => ({ selectedProject: { tenantId: "proj-1" } }),
 }));
-// getRuntimeEnv falls through to `import.meta.env`, which is not injected into
-// the externalized blocks-kit dependency under vitest (it throws). The page
-// only uses it to prefix the API-docs URL, so resolve it to an empty string;
-// the assertion below expects the bare "/swagger/index.html" path.
-vi.mock("@seliseblocks/genesis-os/lib", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@seliseblocks/genesis-os/lib")>();
-  return { ...actual, getRuntimeEnv: () => "" };
-});
 vi.mock("@/modules/monitor/hooks/use-alerts", () => ({
   useGetHealthMonitorList: () => h.healthData,
 }));
@@ -69,7 +61,10 @@ describe("MonitorPage", () => {
     expect(screen.getAllByText("My monitors").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Blocks services").length).toBeGreaterThan(0);
     const docsLink = screen.getByRole("link", { name: /API Docs/ });
-    expect(docsLink).toHaveAttribute("href", "/swagger/index.html");
+    // The Api's own Swagger UI (same origin as the console) on the monitor document.
+    expect(docsLink.getAttribute("href")).toBe(
+      `${window.location.origin}/swagger/index.html?urls.primaryName=monitor`,
+    );
   });
 
   it("passes fetched monitors down to the AlertsList", () => {

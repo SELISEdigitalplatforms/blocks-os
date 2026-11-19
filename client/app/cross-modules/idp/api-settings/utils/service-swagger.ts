@@ -1,3 +1,4 @@
+import { getAreaSwaggerUrl, isApiArea } from "@/lib/area-swagger";
 import { getRuntimeEnv, RuntimeKey } from "@/lib/runtime-env";
 
 /**
@@ -42,8 +43,15 @@ export const getServiceBaseUrl = (service: string, baseUrl?: string): string => 
   return trimTrailingSlash(getRuntimeEnv(`BLOCKS_${name}_BASE_URL` as RuntimeKey));
 };
 
-/** Swagger UI URL for a service, or "" when its base URL cannot be resolved. */
+/**
+ * Swagger UI URL for a service, or "" when its base URL cannot be resolved. The five areas this
+ * app's Api serves (os, data, logic, localization, monitor) open its own Swagger UI on the area's
+ * document, whatever base URL the endpoint carries (it can still name the old service host).
+ */
 export const getServiceSwaggerUrl = (service: string, baseUrl?: string): string => {
+  const area = service.trim().toLowerCase().replace(/^blocks[-_]/, "");
+  if (isApiArea(area)) return getAreaSwaggerUrl(area);
+
   const base = getServiceBaseUrl(service, baseUrl);
   return base ? `${base}/swagger/index.html` : "";
 };

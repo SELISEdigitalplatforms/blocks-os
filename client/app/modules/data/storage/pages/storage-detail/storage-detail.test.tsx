@@ -342,7 +342,7 @@ describe("StorageDetail", () => {
     await user.click(screen.getByRole("button", { name: "API Docs" }));
 
     expect(openSpy).toHaveBeenCalledWith(
-      expect.stringMatching(/\/swagger\/index\.html$/),
+      expect.stringMatching(/\/swagger\/index\.html\?urls\.primaryName=data$/),
       "_blank",
     );
     openSpy.mockRestore();
