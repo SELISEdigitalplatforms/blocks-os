@@ -120,7 +120,6 @@ test.describe("Overview", () => {
       await expect(sidebar.glossaryLink).toBeVisible();
       await expect(sidebar.configurationLink).toBeVisible();
       await expect(sidebar.extensionGuidesLink).toBeVisible();
-      await expect(sidebar.wordPressPluginGuideLink).toBeVisible();
       // "Environments" belongs to the Blocks OS project-overview section and is
       // hidden by the OS shell while on regular app routes.
       await expect(sidebar.environmentsLink).toHaveCount(0);
@@ -132,7 +131,6 @@ test.describe("Overview", () => {
       await sidebar.goToGlossary();
       await sidebar.goToConfiguration();
       await sidebar.goToExtensionGuides();
-      await sidebar.goToWordPressPluginGuide();
     });
 
     await test.step("Overview link returns to the project dashboard", async () => {

@@ -1,5 +1,5 @@
 import { tStatic } from "@seliseblocks/genesis-os/i18n";
-import { Activity, FolderGit2, Mail } from "lucide-react";
+import { Activity, Mail } from "lucide-react";
 import type { Menu } from "@/models/menu-models";
 import "./i18n";
 
@@ -25,15 +25,6 @@ const monitorMenus: Menu[] = [
     },
     path: "/app/monitor/alert-recipients",
     icon: Mail,
-  },
-  {
-    id: "monitor__repos",
-    type: "menu",
-    get name() {
-      return text("NAVIGATION_MENUS.REPOS");
-    },
-    path: "/app/monitor/repos",
-    icon: FolderGit2,
   },
 ];
 

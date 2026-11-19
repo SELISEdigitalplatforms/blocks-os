@@ -13,12 +13,11 @@ const lastCall = () => {
 };
 
 const services = async () => {
-  const [{ alertsService }, { alertRecipientsService }, { reposService }] = await Promise.all([
+  const [{ alertsService }, { alertRecipientsService }] = await Promise.all([
     import("@/modules/monitor/services/alerts.service"),
     import("@/modules/monitor/services/alert-recipients.service"),
-    import("@/modules/monitor/services/repos.service"),
   ]);
-  return { alertsService, alertRecipientsService, reposService };
+  return { alertsService, alertRecipientsService };
 };
 
 describe("monitor service calls go to /api/monitor/<old path>", () => {
@@ -200,20 +199,6 @@ describe("monitor service calls go to /api/monitor/<old path>", () => {
       call: (s) => s.alertRecipientsService.deleteAlertRecipient({} as never),
       method: "POST",
       path: "/api/monitor/Monitor/DeleteAlertRecipient",
-    },
-    {
-      name: "repos.getRepoDetails",
-      call: (s) => s.reposService.getRepoDetails("r-1", { pageNumber: 2, pageSize: 3 }),
-      method: "GET",
-      path: "/api/monitor/Monitor/repo-details",
-      query: { repoId: "r-1", pageNumber: "2", pageSize: "3" },
-    },
-    {
-      name: "repos.getReport",
-      call: (s) => s.reposService.getReport("b-1", "sast" as never),
-      method: "GET",
-      path: "/api/monitor/Monitor/reports",
-      query: { buildId: "b-1", type: "sast" },
     },
   ];
 
