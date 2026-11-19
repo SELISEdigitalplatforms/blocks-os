@@ -71,7 +71,6 @@ const iamUserParameters = (
   filterRoles: [],
   page: 0,
   pageSize: 10,
-  roleMode: "add",
   // Stamped as the editor's transform would (BLOCKS_IAM_BASE_URL), so the server's `IamBaseUrl`
   // fallback isn't needed.
   apiBaseUrl,

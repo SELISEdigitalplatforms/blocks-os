@@ -15,9 +15,8 @@ using Xunit.Abstractions;
 namespace Workflow.DomainService.Tests
 {
     /// <summary>
-    /// IAM User §5 harness (C20): a 200-item Assign Roles › Add run (two IAM calls per item, the heaviest
-    /// operation) against an IAM stub that answers at once, 5 warm-up runs then 30 measured runs. Pass: the
-    /// run-average node overhead per item (run time ÷ 200) has p95 ≤ 50 ms. Runs only with BLOCKS_PERF_TESTS=1:
+    /// IAM User §5 harness (C20): a 200-item Assign Roles run (one IAM call per item) against an IAM stub
+    /// that answers at once, 5 warm-up runs then 30 measured runs. Pass: the run-average node overhead per item (run time ÷ 200) has p95 ≤ 50 ms. Runs only with BLOCKS_PERF_TESTS=1:
     /// BLOCKS_PERF_TESTS=1 dotnet test server/XUnitTest/XUnitTest.csproj -c Release
     /// --filter "FullyQualifiedName~ActionIamUserV2PerformanceTests" --logger "console;verbosity=detailed"
     /// </summary>
@@ -35,7 +34,6 @@ namespace Workflow.DomainService.Tests
             { "operation", "assignRoles" },
             { "userId", "{{ $json.id }}" },
             { "organizationId", "org1" },
-            { "roleMode", "add" },
             { "roles", "{{ $json.roles }}" },
         };
 
@@ -56,16 +54,15 @@ namespace Workflow.DomainService.Tests
             },
         }).ToList();
 
-        /// <summary>Answers the read with one role and the write with success, without any delay.</summary>
+        /// <summary>Answers every call with success, without any delay.</summary>
         private sealed class ImmediateIam : HttpMessageHandler
         {
-            private static readonly byte[] Read = Encoding.UTF8.GetBytes("""{"data":{"roles":["viewer"]}}""");
             private static readonly byte[] Write = Encoding.UTF8.GetBytes("""{"isSuccess":true}""");
 
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
                 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
-                    Content = new ByteArrayContent(request.Method == HttpMethod.Get ? Read : Write),
+                    Content = new ByteArrayContent(Write),
                 });
         }
 
@@ -119,7 +116,7 @@ namespace Workflow.DomainService.Tests
             var sorted = samples.OrderBy(x => x).ToList();
             var p50 = Percentile(sorted, 0.50);
             var p95 = Percentile(sorted, 0.95);
-            output.WriteLine($"IAM User assignRoles/add n={Items}: per-item overhead p50={p50:F4} ms, p95={p95:F4} ms ({sorted.Count} runs)");
+            output.WriteLine($"IAM User assignRoles n={Items}: per-item overhead p50={p50:F4} ms, p95={p95:F4} ms ({sorted.Count} runs)");
             p95.Should().BeLessThanOrEqualTo(BudgetMsPerItem);
         }
     }

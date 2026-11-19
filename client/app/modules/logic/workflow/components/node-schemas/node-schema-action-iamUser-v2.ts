@@ -61,7 +61,6 @@ export const iamUserOperationDefaults = (): Record<string, unknown> => ({
   filterRoles: [],
   page: 0,
   pageSize: 10,
-  roleMode: "add",
 });
 
 /**
@@ -181,16 +180,7 @@ export const iamUserRows = (
       return [
         userIdRow(),
         organizationRow(),
-        {
-          key: "roleMode",
-          kind: "enum",
-          defaultValue: "add",
-          required: true,
-          options: [
-            { value: "add", label: text("ROLE_MODE_ADD") },
-            { value: "replace", label: text("ROLE_MODE_REPLACE") },
-          ],
-        },
+        // IAM replaces the user's roles with exactly these.
         roleRow("roles", "roles", true),
         notifyRow("NOTIFY_USER_ASSIGN_INFO"),
       ];

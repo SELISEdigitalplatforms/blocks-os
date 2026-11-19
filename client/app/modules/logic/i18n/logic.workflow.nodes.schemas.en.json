@@ -89,8 +89,6 @@
   "NODE_SCHEMA_ACTION_IAM_USER_V2.REASON_INFO": "At least 3 characters after trimming.",
   "NODE_SCHEMA_ACTION_IAM_USER_V2.REVOKE_ACCESS": "Revoke Access",
   "NODE_SCHEMA_ACTION_IAM_USER_V2.ROLES_INFO": "Roles are listed for the organization when your account can see it. Pick from the list, type a role slug and press Enter, or use fx for an expression that resolves to a list.",
-  "NODE_SCHEMA_ACTION_IAM_USER_V2.ROLE_MODE_ADD": "Add to existing",
-  "NODE_SCHEMA_ACTION_IAM_USER_V2.ROLE_MODE_REPLACE": "Replace all",
   "NODE_SCHEMA_ACTION_IAM_USER_V2.SEND_ACTIVATION_MAIL_INFO": "For a new account only: send the activation email.",
   "NODE_SCHEMA_ACTION_IAM_USER_V2.UPDATE_TEXT_INFO": "Blank keeps the current value. This node cannot clear a field.",
   "NODE_SCHEMA_ACTION_IAM_USER_V2.UPDATE_USER": "Update User",
