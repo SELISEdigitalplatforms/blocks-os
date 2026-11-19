@@ -1394,9 +1394,9 @@ describe("action/iamUser v2 (logic#424)", () => {
     expect(screen.getByText(/manage your project's users from a workflow/)).toBeTruthy();
     expect(screen.getByText(/Blocks Authentication acts as the user or client/)).toBeTruthy();
     expect(screen.getByText(/uses the organization's default member roles/)).toBeTruthy();
-    expect(screen.getByText(/Replace removes every role you did not select/)).toBeTruthy();
-    expect(screen.getByText(/also needs the `iam::users` permission/)).toBeTruthy();
+    expect(screen.getByText(/Assign Roles sets the user's roles in the organization to exactly the roles you choose/)).toBeTruthy();
+    expect(screen.queryByText(/Replace removes every role you did not select/)).toBeNull();
+    expect(screen.queryByText(/A change someone else makes between the two can be lost/)).toBeNull();
     expect(screen.getByText(/can start itself in a loop/)).toBeTruthy();
-    expect(screen.getByText(/A change someone else makes between the two can be lost/)).toBeTruthy();
   });
 });
