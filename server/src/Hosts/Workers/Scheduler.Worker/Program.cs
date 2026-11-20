@@ -5,6 +5,8 @@ using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Workers;
 using Blocks.Notifications;
+using Blocks.Secrets;
+using Proxy.DomainService;
 using Scheduler.DomainService.Utils;
 
 namespace Scheduler.Worker;
@@ -46,6 +48,10 @@ public sealed class Program : IWorkerHost
                 services.AddBuiltInNotificationSender();
                 services.AddBlocksNotifications();
                 services.AddSchedulerServices();
+                // {{$VAR.name}} in webhook headers / payload is resolved at fire time: the scoped ISecretService
+                // (AddBlocksSecrets) behind the resolver Proxy and Workflow already use.
+                services.AddBlocksSecrets();
+                services.AddProxyVariableResolver();
                 // Hangfire's storage lives on the root cluster, in its own database.
                 services.AddSchedulerWorkerServices(secret.DatabaseConnectionString);
 

@@ -1,7 +1,11 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Blocks.Genesis;
 using Microsoft.Extensions.Logging;
+using Proxy.DomainService.Services;
+using Proxy.DomainService.Utils;
 using Scheduler.DomainService.Models;
 using Scheduler.DomainService.Repositories;
 using Scheduler.DomainService.Utils;
@@ -23,6 +27,7 @@ namespace Scheduler.DomainService.Services
         private readonly IScheduleExecutionRecorder _recorder;
         private readonly TimeProvider _timeProvider;
         private readonly HttpClient _httpClient;
+        private readonly IProxyVariableResolver? _variableResolver;
 
         public SchedulePublisherService(
             ILogger<SchedulePublisherService> logger,
@@ -30,7 +35,8 @@ namespace Scheduler.DomainService.Services
             IMessageClient messageClient,
             ITenants tenants,
             IScheduleExecutionRecorder? recorder = null,
-            TimeProvider? timeProvider = null)
+            TimeProvider? timeProvider = null,
+            IProxyVariableResolver? variableResolver = null)
         {
             _logger = logger;
             _scheduleDataContext = scheduleDataContext;
@@ -38,8 +44,24 @@ namespace Scheduler.DomainService.Services
             _tenants = tenants;
             _recorder = recorder ?? NullScheduleExecutionRecorder.Instance;
             _timeProvider = timeProvider ?? TimeProvider.System;
+            _variableResolver = variableResolver;
             _httpClient = CreateHttpClient();
         }
+
+        private static readonly Action<ILogger, string, int, Exception?> _logVariablesUnresolved =
+            LoggerMessage.Define<string, int>(LogLevel.Warning, new EventId(0, "ScheduleVariablesUnresolved"),
+                "Schedule {ItemId} not sent: {Count} configuration variable(s) could not be resolved.");
+
+        private static readonly Action<ILogger, string, string, Exception?> _logVariableResolveFailed =
+            LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(0, "ScheduleVariableResolveFailed"),
+                "Schedule {ItemId} not sent: resolving its configuration variables failed ({ErrorType}).");
+
+        private static readonly Action<ILogger, string, int, long, Exception?> _logVariablesResolved =
+            LoggerMessage.Define<string, int, long>(LogLevel.Information, new EventId(0, "ScheduleVariablesResolved"),
+                "Schedule {ItemId} resolved {Count} configuration variable(s) in {VariableResolutionMs} ms.");
+
+        /// <summary>How long the <c>{{$VAR.name}}</c> resolve may take before the fire is recorded as failed.</summary>
+        internal TimeSpan VariableResolutionTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
         /// <summary>The webhook call's timeout; Hangfire's shutdown timeout must be longer.</summary>
         public static readonly TimeSpan WebhookTimeout = TimeSpan.FromSeconds(30);
@@ -117,13 +139,23 @@ namespace Scheduler.DomainService.Services
                 return;
             }
 
+            // {{$VAR.name}} tokens are resolved first; when any cannot be, nothing is sent (no partial request).
+            var prepared = await PrepareWebhookAsync(schedule, tenantId, webhook).ConfigureAwait(false);
+            if (prepared.Error is not null)
+            {
+                var now = UtcNow();
+                await RecordAsync(schedule, tenantId, now, now, 422, prepared.Error).ConfigureAwait(false);
+                return;
+            }
+
+            var secrets = prepared.Secrets;
             var firedUtc = UtcNow();
             int status;
             string? body;
 
             try
             {
-                using var request = BuildWebhookRequest(webhook, schedule.Payload ?? string.Empty);
+                using var request = BuildWebhookRequest(webhook, prepared.Headers, prepared.Payload);
 
                 firedUtc = UtcNow();
                 using var response = await _httpClient.SendAsync(request);
@@ -136,7 +168,7 @@ namespace Scheduler.DomainService.Services
             {
                 _logger.LogWarning(
                     "Webhook delivery for schedule {ItemId} to host {Host} failed: {ErrorMessage}.",
-                    schedule.ItemId, WebhookHost(webhook.Url), ex.Message);
+                    schedule.ItemId, WebhookHost(webhook.Url), ProxySecretRedactor.MaskText(ex.Message, secrets));
                 status = 502;
                 body = $"Network error: {ex.Message}";
             }
@@ -153,7 +185,7 @@ namespace Scheduler.DomainService.Services
                 _logger.LogWarning(
                     "Webhook delivery for schedule {ItemId} to host {Host} was cancelled.",
                     schedule.ItemId, WebhookHost(webhook.Url));
-                await RecordAsync(schedule, tenantId, firedUtc, UtcNow(), 503, "Cancelled: the scheduler was stopping.");
+                await RecordAsync(schedule, tenantId, firedUtc, UtcNow(), 503, "Cancelled: the scheduler was stopping.", secrets);
                 throw;
             }
             catch (Exception ex)
@@ -166,11 +198,101 @@ namespace Scheduler.DomainService.Services
             }
 
             // The body was read inside the try (before this point), so the finish time covers it.
-            await RecordAsync(schedule, tenantId, firedUtc, UtcNow(), status, body);
+            await RecordAsync(schedule, tenantId, firedUtc, UtcNow(), status, body, secrets);
+        }
+
+        /// <summary>The headers and payload to send, with every <c>{{$VAR.name}}</c> resolved, or why they cannot be.</summary>
+        private sealed record PreparedWebhook(
+            IReadOnlyList<KeyValuePair<string, string>> Headers,
+            string Payload,
+            IReadOnlyList<string> Secrets,
+            string? Error = null)
+        {
+            public static PreparedWebhook Failed(string error) => new([], string.Empty, [], error);
+        }
+
+        /// <summary>
+        /// Resolves the configuration variables in the header values and in the payload's JSON string values, once
+        /// per fire, for this schedule's tenant only. A schedule without tokens comes back exactly as stored and makes
+        /// no secret-store call. Errors name variables or headers only, never a value.
+        /// </summary>
+        private async Task<PreparedWebhook> PrepareWebhookAsync(Schedule schedule, string tenantId, WebhookConfiguration webhook)
+        {
+            var headers = (webhook.Headers ?? Enumerable.Empty<KeyValuePair<string, string>>()).ToList();
+            var payload = schedule.Payload ?? string.Empty;
+
+            System.Text.Json.Nodes.JsonNode? payloadRoot;
+            try
+            {
+                payloadRoot = ScheduleVarRefs.ParsePayloadWithRefs(payload);
+            }
+            catch (JsonException)
+            {
+                return PreparedWebhook.Failed("Payload references configuration variables but is not valid JSON.");
+            }
+
+            var names = ScheduleVarRefs.HeaderNames(headers)
+                .Concat(payloadRoot is null ? [] : ScheduleVarRefs.PayloadNames(payloadRoot))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (names.Count == 0)
+            {
+                return new PreparedWebhook(headers, payload, []);
+            }
+
+            if (_variableResolver is null)
+            {
+                return PreparedWebhook.Failed("No configuration variable resolver is available.");
+            }
+
+            IReadOnlyDictionary<string, string> values;
+            var stopwatch = Stopwatch.StartNew();
+            try
+            {
+                using var timeout = new CancellationTokenSource(VariableResolutionTimeout);
+                values = await _variableResolver.ResolveAsync(names, tenantId, ct: timeout.Token).ConfigureAwait(false);
+            }
+            catch (ProxyVariableResolutionException ex)
+            {
+                _logVariablesUnresolved(_logger, schedule.ItemId, ex.Names.Count, null);
+                return PreparedWebhook.Failed($"Could not resolve configuration variable(s): {string.Join(", ", ex.Names)}");
+            }
+#pragma warning disable CA1031 // Any failure (vault, DI, the timeout) means "not resolved": the fire is recorded, never retried.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                _logVariableResolveFailed(_logger, schedule.ItemId, ex.GetType().Name, null);
+                return PreparedWebhook.Failed("Could not resolve configuration variables.");
+            }
+
+            _logVariablesResolved(_logger, schedule.ItemId, names.Count, stopwatch.ElapsedMilliseconds, null);
+
+            var resolvedHeaders = new List<KeyValuePair<string, string>>(headers.Count);
+            foreach (var header in headers)
+            {
+                if (!ProxyVarRef.ContainsRef(header.Value))
+                {
+                    resolvedHeaders.Add(header);
+                    continue;
+                }
+
+                var value = ProxyVarRef.Substitute(header.Value, values);
+                if (value.AsSpan().IndexOfAny('\r', '\n') >= 0)
+                {
+                    return PreparedWebhook.Failed($"Header '{header.Key}' resolved to an invalid value.");
+                }
+
+                resolvedHeaders.Add(KeyValuePair.Create(header.Key, value));
+            }
+
+            var resolvedPayload = payloadRoot is null ? payload : ScheduleVarRefs.SubstitutePayload(payloadRoot, values);
+            var secrets = values.Values.Where(v => !string.IsNullOrEmpty(v)).Distinct(StringComparer.Ordinal).ToList();
+            return new PreparedWebhook(resolvedHeaders, resolvedPayload, secrets);
         }
 
         /// <summary>The webhook call: JSON payload, the configured headers (Content-Type excepted) and the signature.</summary>
-        private static HttpRequestMessage BuildWebhookRequest(WebhookConfiguration webhook, string payload)
+        private static HttpRequestMessage BuildWebhookRequest(
+            WebhookConfiguration webhook, IEnumerable<KeyValuePair<string, string>> headers, string payload)
         {
             var request = new HttpRequestMessage(new HttpMethod(webhook.Method), webhook.Url);
 
@@ -180,7 +302,7 @@ namespace Scheduler.DomainService.Services
             }
 
             // Content-Type is set on the StringContent itself; ignore any incoming copy.
-            foreach (var header in (webhook.Headers ?? Enumerable.Empty<KeyValuePair<string, string>>()).Where(h => !h.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)))
+            foreach (var header in headers.Where(h => !h.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)))
             {
                 request.Headers.TryAddWithoutValidation(header.Key, header.Value);
             }
@@ -276,7 +398,9 @@ namespace Scheduler.DomainService.Services
         /// schedules are never recorded. Never throws: the snapshot is built in its own try, and the recorder
         /// swallows its own failures.
         /// </summary>
-        private async Task RecordAsync(Schedule schedule, string tenantId, DateTime firedUtc, DateTime finishedUtc, int status, string? body)
+        private async Task RecordAsync(
+            Schedule schedule, string tenantId, DateTime firedUtc, DateTime finishedUtc, int status, string? body,
+            IReadOnlyList<string>? secrets = null)
         {
             if (schedule.Kind != ScheduleKind.Application)
             {
@@ -294,7 +418,8 @@ namespace Scheduler.DomainService.Services
             }
 
             var response = new Dictionary<string, object> { [ScheduleExecution.ResponseStatusKey] = status };
-            var limited = LimitBody(body);
+            // A webhook may echo what it was sent: every resolved variable value is masked before it is stored.
+            var limited = LimitBody(secrets is { Count: > 0 } ? ProxySecretRedactor.MaskText(body, secrets) : body);
             if (limited is not null)
             {
                 response[ScheduleExecution.ResponseBodyKey] = limited;

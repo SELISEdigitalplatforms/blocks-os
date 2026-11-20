@@ -118,6 +118,7 @@
   "SCHEDULE_FORM.HEADERS": "Headers",
   "SCHEDULE_FORM.HEADER_KEY": "Header Key",
   "SCHEDULE_FORM.HEADER_VALUE": "Header Value",
+  "SCHEDULE_FORM.HEADER_VALUE_ROW": "Header {{value}} value",
   "SCHEDULE_FORM.METHOD": "Method",
   "SCHEDULE_FORM.PAYLOAD": "Payload",
   "SCHEDULE_FORM.SAVE_CHANGES": "Save Changes",
