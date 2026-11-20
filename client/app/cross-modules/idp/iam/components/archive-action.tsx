@@ -257,11 +257,13 @@ const ArchiveActionConfirm = ({ entity, name, archive, isPending, itemId }: Arch
       const dictionary =
         normalizeArchiveErrors(error) ?? (isErrorWithErrors(error) ? error.errors : undefined);
 
-      // An empty dictionary counts as absent. The HTTP client attaches `errors: {}` to a transport
-      // failure, and a plain `??` would keep it, leaving getErrorMessage to answer with its generic
-      // "Something went wrong." instead of the archive-specific copy.
+      // A transport failure counts as no dictionary, so the user reads the archive-specific copy
+      // rather than the browser's "Failed to fetch" (or getErrorMessage's generic "Something went
+      // wrong."). genesis-os before 4.5.1 attached `errors: {}` to it; from 4.5.1 it attaches
+      // `{ general, message }`, both the thrown error's text. Server rejections are keyed by
+      // category (forbidden, ItemId, ...), so neither shape matches them.
       const errors =
-        dictionary && Object.keys(dictionary).length > 0
+        dictionary && !isTransportFailure(dictionary)
           ? dictionary
           : t("ARCHIVE_ACTION.ARCHIVE_FAILED");
 
@@ -377,6 +379,18 @@ const ArchiveActionConfirm = ({ entity, name, archive, isPending, itemId }: Arch
  * Picks the variant for the row. Split so the blocked variant never mounts the impact queries or
  * the dialog it has no use for.
  */
+/** The `errors` the HTTP client attaches to a request that never got a response (see the catch below). */
+const isTransportFailure = (dictionary: Record<string, string | string[]>): boolean => {
+  const keys = Object.keys(dictionary);
+  if (keys.length === 0) return true;
+  return (
+    keys.length === 2 &&
+    keys.includes("general") &&
+    keys.includes("message") &&
+    dictionary.general === dictionary.message
+  );
+};
+
 export const ArchiveAction = (props: ArchiveActionProps) =>
   props.disabledReason ? (
     <ArchiveActionBlocked entity={props.entity} name={props.name} reason={props.disabledReason} />
