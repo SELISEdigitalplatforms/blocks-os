@@ -1,10 +1,10 @@
-import { getRuntimeEnv } from "@/lib/runtime-env";
+import { getMergedAreaBaseUrl } from "@seliseblocks/genesis-os/lib";
 
 const trimTrailingSlash = (value: string) => value.replace(/\/$/, "");
 
-/** Notifier endpoints of the logic service; the host is read when a request is made. */
+/** Notifier endpoints of the logic area (BLOCKS_LOGIC_BASE_URL while set, else the os host); read per request. */
 const logicNotifier = (path: string) =>
-  `${trimTrailingSlash(getRuntimeEnv("BLOCKS_LOGIC_BASE_URL"))}/api/Notifier/${path}`;
+  `${trimTrailingSlash(getMergedAreaBaseUrl("BLOCKS_LOGIC_BASE_URL"))}/api/Notifier/${path}`;
 
 export const NOTIFICATION_ENDPOINTS = {
   GET_NOTIFICATIONS: `/api/Notifier/GetNotifications`,

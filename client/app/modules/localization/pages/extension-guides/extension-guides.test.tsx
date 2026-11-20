@@ -17,6 +17,10 @@ const { getRuntimeEnvMock } = vi.hoisted(() => ({
 vi.mock("@/lib/runtime-env", () => ({
   getRuntimeEnv: getRuntimeEnvMock,
 }));
+// The localization area base comes from genesis-os; here it reads the same mocked runtime values.
+vi.mock("@seliseblocks/genesis-os/lib", () => ({
+  getMergedAreaBaseUrl: (key: string) => getRuntimeEnvMock(key),
+}));
 
 describe("ExtensionGuides", () => {
   beforeEach(() => {

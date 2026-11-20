@@ -12,6 +12,9 @@ vi.mock("@/lib/http/http-client", () => mockHttpClientFactory());
 vi.mock("@/lib/runtime-env", () => ({
   getRuntimeEnv: vi.fn(() => "https://logic.test"),
 }));
+vi.mock("@seliseblocks/genesis-os/lib", () => ({
+  getMergedAreaBaseUrl: vi.fn(() => "https://logic.test"),
+}));
 
 const baseKeyRequest = {
   projectKey: "pk",

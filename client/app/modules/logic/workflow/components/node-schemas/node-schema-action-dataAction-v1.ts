@@ -1,5 +1,5 @@
 import React from "react";
-import { getRuntimeEnv, useProjectStore, tStatic } from "@seliseblocks/genesis-os";
+import { getMergedAreaBaseUrl, useProjectStore, tStatic } from "@seliseblocks/genesis-os";
 import { NodeGuideActionDataActionV1 } from "@/modules/logic/workflow/components/node-guides";
 import { NodeSchemaDefinition } from "@/modules/logic/workflow/components/node-schemas/node-schema.type";
 import type { WorkflowStore } from "@/modules/logic/workflow/store";
@@ -248,7 +248,7 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
       ...node,
       parameters: {
         ...node.parameters,
-        apiBaseUrl: getRuntimeEnv("BLOCKS_DATA_BASE_URL") || "",
+        apiBaseUrl: getMergedAreaBaseUrl("BLOCKS_DATA_BASE_URL"),
         projectShortKey: selectedProject?.tenantSlug ?? "",
       },
     };
