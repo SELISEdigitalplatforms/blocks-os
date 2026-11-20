@@ -30,7 +30,7 @@
 //   RESTORE_FROM        name of a backup collection written by an earlier APPLY run: puts every backed-up document back
 //                       (dry run unless APPLY=true)
 //
-//   mongosh --nodb --quiet --file db-scripts/retire-hosts.js
+//   ./run.sh <env> retire   (or: mongosh --nodb --quiet --file retire-hosts.js)
 //
 // Before the first write the touched documents are copied whole to HostRetirement_backup_<UTC stamp> in ROOT_DB; the
 // name is printed. Each field is changed only while it still holds the value read (compare-and-set).

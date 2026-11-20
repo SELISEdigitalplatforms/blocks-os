@@ -17,35 +17,35 @@ with ids shortened).
 - The os host of the environment is deployed and answers `GET https://<os host>/ping` (the scripts check this).
 - You are on the VPN and have `mongosh` 2.x (or Docker with `mongo:7`).
 
+## Layout
+
+    host-retirement/
+      env/dev.env, env/stg.env, env/prod.env   non-secret settings per environment (ROOT_DB, EXPECTED_DB, HOST_MAP)
+      run.sh                                   runs a script for one environment
+      retire-hosts.js, repoint-monitor-urls.js
+      output/                                  run logs (not in git)
+
+The env files never hold a secret: the connection string and the database host are typed at run.sh's prompts.
+`stg.env` and `prod.env` hold `<placeholders>` until their host names are filled in; run.sh refuses while one is left.
+
 ## Run
 
-The connection string comes from a prompt, never from a command line or a file:
-
-    read -rs -p "ROOT_MONGO_URI: " ROOT_MONGO_URI && export ROOT_MONGO_URI
-    export ROOT_DB=BlocksRootDb
-    # one old=new pair per retired host; stg/prod use their own host names
-    export HOST_MAP="dev-logic.blocksdevelopers.com=dev-os.blocksdevelopers.com,dev-localization.blocksdevelopers.com=dev-os.blocksdevelopers.com,dev-data.blocksdevelopers.com=dev-os.blocksdevelopers.com,dev-monitor.blocksdevelopers.com=dev-os.blocksdevelopers.com"
-
-    # 1. dry run: prints what it would change, writes nothing
-    mongosh --nodb --quiet --file retire-hosts.js
-    mongosh --nodb --quiet --file repoint-monitor-urls.js
-
-    # 2. apply: needs EXPECTED_DB and EXPECTED_HOST matching the connection, else refused
-    APPLY=true EXPECTED_DB=BlocksRootDb EXPECTED_HOST=<a host of ROOT_MONGO_URI> \
-      mongosh --nodb --quiet --file retire-hosts.js | tee retire-hosts-<env>.txt
-    APPLY=true EXPECTED_DB=BlocksRootDb EXPECTED_HOST=<a host of ROOT_MONGO_URI> \
-      mongosh --nodb --quiet --file repoint-monitor-urls.js | tee repoint-monitor-<env>.txt
-
+    ./run.sh dev retire                 # 1. dry run: prints what it would change, writes nothing
+    ./run.sh dev monitor
+    ./run.sh dev retire apply           # 2. apply: asks for the database host (EXPECTED_HOST)
+    ./run.sh dev monitor apply          #    on stg/prod it also asks you to type the environment name
     # 3. restart or redeploy the apps whose documents changed (they read their configuration at start-up)
 
-With Docker instead of a local mongosh, from the folder holding the scripts:
+run.sh asks for the connection string (hidden) unless `ROOT_MONGO_URI` is already exported, uses a local `mongosh` 2.x
+or else Docker (`mongo:7`), and saves the output to `output/<env>-<script>-<stamp>.txt`. Keep that file: it names every
+changed field and the backup collection.
 
-    docker run --rm -it --network host -v "$PWD":/s:ro -e ROOT_MONGO_URI -e ROOT_DB -e HOST_MAP \
-      -e APPLY -e EXPECTED_DB -e EXPECTED_HOST mongo:7 mongosh --nodb --quiet --file /s/retire-hosts.js
-
-Other settings: `SECRET_KEYS` (comma separated, replaces the six default documents), `SKIP_HOST_CHECK=true`
-(retire-hosts.js; skip the os-host check, not recommended), `RETIRED_CHECKS=repoint` (repoint-monitor-urls.js; repoint
+Optional settings, exported before run.sh: `SECRET_KEYS` (comma separated, replaces the six default documents),
+`SKIP_HOST_CHECK=true` (retire; skip the os-host check, not recommended), `RETIRED_CHECKS=repoint` (monitor; repoint
 the retired-host uptime checks instead of switching them off).
+
+Without run.sh: export `ROOT_MONGO_URI`, the env file's settings, and for a write `APPLY=true` and `EXPECTED_HOST`, then
+`mongosh --nodb --quiet --file retire-hosts.js`.
 
 ## Output
 
@@ -58,8 +58,8 @@ Exit 0 when nothing was refused, 1 otherwise. A field is changed only while it s
 Every apply copies the documents it touches, whole, to a backup collection in `ROOT_DB` before writing, and prints its
 name (`backup: HostRetirement_backup_<UTC stamp>` or `MonitorRepoint_backup_<UTC stamp>`). To put them back:
 
-    RESTORE_FROM=HostRetirement_backup_<stamp> mongosh --nodb --quiet --file retire-hosts.js            # dry run
-    APPLY=true EXPECTED_DB=BlocksRootDb EXPECTED_HOST=<host> RESTORE_FROM=HostRetirement_backup_<stamp> \
-      mongosh --nodb --quiet --file retire-hosts.js
+    ./run.sh dev retire restore HostRetirement_backup_<stamp>          # dry run
+    ./run.sh dev retire restore HostRetirement_backup_<stamp> apply
+    ./run.sh dev monitor restore MonitorRepoint_backup_<stamp> apply
 
-(`repoint-monitor-urls.js` the same with its `MonitorRepoint_backup_<stamp>`.) Restart the apps again afterwards.
+Restart the apps again afterwards.

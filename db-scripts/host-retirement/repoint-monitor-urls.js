@@ -24,7 +24,7 @@
 //   ROOT_MONGO_URI, ROOT_DB, HOST_MAP, SECRET_KEYS, APPLY, EXPECTED_DB, EXPECTED_HOST, RESTORE_FROM: as in retire-hosts.js
 //   RETIRED_CHECKS      off (default) | repoint
 //
-//   mongosh --nodb --quiet --file db-scripts/repoint-monitor-urls.js
+//   ./run.sh <env> monitor   (or: mongosh --nodb --quiet --file repoint-monitor-urls.js)
 //
 // Backup, compare-and-set, output and exit code as in retire-hosts.js (backup collection MonitorRepoint_backup_<stamp>).
 // Values are not printed except monitor URLs, which carry no secret (ids are shortened).
