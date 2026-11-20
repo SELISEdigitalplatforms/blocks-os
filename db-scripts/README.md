@@ -1,12 +1,13 @@
 # db-scripts
 
-Database setup for each environment (dev, stg, prod): two mongosh scripts, run by someone with database access. The
+Database setup for each environment (dev, stg, prod): mongosh scripts, run by someone with database access. The
 switch-over steps around them are in `docs/rollout.md`.
 
 | Script | What it does |
 |---|---|
 | `seed-root.js` | Sets up the root database: `AllowedApis` entries, health-ping rows, managed services, and the secret document `blocks-secret-os-net-react` (merged inside the database from the five old secret documents). |
 | `seed-tenant-permissions.js` | Inserts the missing permission rows into every tenant's `Permissions` (insert only). |
+| `retire-hosts.js`, `repoint-monitor-urls.js` | Point the stored configuration at the os host instead of the retired logic, localization, data and monitor hosts. See [host-retirement.md](host-retirement.md). |
 
 Only the scripts are in git. **Seed files and exports never are.**
 
