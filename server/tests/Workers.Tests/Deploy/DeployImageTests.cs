@@ -50,19 +50,10 @@ public sealed partial class DeployImageTests
         dockerfile.Should().Contain("test -f /usr/share/zoneinfo/Asia/Dhaka");
     }
 
-    [Fact]
-    public void The_replicas_workflow_checks_the_font_inside_the_built_Api_image()
-    {
-        var workflow = Read(".github/workflows/replicas-e2e.yml");
-
-        workflow.Should().Contain("blocks-os-net-react-api:replicas -c 'find /usr/share/fonts -name LiberationSans-Regular.ttf | grep -q .'");
-    }
-
     [Theory]
     [InlineData("ci-dev.yml")]
     [InlineData("ci-stg.yml")]
     [InlineData("ci_prod.yml")]
-    [InlineData("replicas-e2e.yml")]
     public void Every_workflow_limits_the_token_to_reading_the_repository(string workflow)
     {
         // Top level, so every job (and every called workflow) gets at most contents: read unless a job widens it.

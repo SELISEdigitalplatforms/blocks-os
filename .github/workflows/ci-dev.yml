@@ -130,7 +130,7 @@ jobs:
       # The image list lives in one place. To add an image (a later worker), add ONE line to
       # .github/images.json: { "type": "<service type>", "dockerfile": "deploy/Dockerfile.<name>" }.
       # The image is then blocks-os-net-react-<type> and the gitops values file is
-      # <service>-<type>.values.yaml (add it under deploy/gitops/ and to l0-yml-argo-helm first).
+      # <service>-<type>.values.yaml (add it to l0-yml-argo-helm first).
       - name: Load image list
         id: images
         run: echo "images=$(jq -c . .github/images.json)" >> "$GITHUB_OUTPUT"

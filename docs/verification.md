@@ -5,6 +5,10 @@ Plan: `vaultS/projects/blocks-os-net-react/plans/2026-11-16-blocks-os-net-react.
 Design: `vaultS/projects/blocks-os-net-react/specs/2026-11-16-blocks-os-net-react-design.md` (§5–§11.1). The
 controller's ledger (`progress.md` in the SDD folder) holds every ruling; where a ruling overrides the plan it is named.
 
+**2026-11-22:** `deploy/gitops/` (values files, now only in `l0-yml-argo-helm`) and the two-replica suite
+(`deploy/replicas/`, `deploy/compose.replicas*`, `e2e/replicas/`, `replicas-e2e.yml`) were removed from the repo.
+Rows below that cite them record what was checked on 2026-11-18.
+
 Every line below names the command or test that proves it and a summary of its output. Logs of the runs are not
 committed (they were in the worktree's ignored `.superpowers/logs/`).
 
@@ -315,9 +319,6 @@ One list; details live in [follow-ups](follow-ups.md), [devops handoff](devops-h
 - [ ] **Compatibility testing writes to a test tenant only** ([follow-ups](follow-ups.md), owner to assign).
 - [ ] **e2e suites need dev-IAM credentials.** The os/data/logic/localization/monitor UI suites have not run against the
       new host ([follow-ups](follow-ups.md), owner to assign).
-- [ ] **Full-real-image replicas run.** The manual `replicas-e2e.yml` workflow (real image per worker) has never run
-      (Task 26 used compose-only worker images except Os.Worker).
-- [ ] **N3: replicas workflow runner.** The runner's disk and memory for `replicas-e2e.yml` are unverified.
 - [ ] **Logic hub and `Language/Gets` client base URLs.** genesis-os builds these URLs itself: the hub at
       `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub` (WebSocket) and `/api/Key/GetUilmFile` and `/api/Language/Gets` on
       the localization origin (its i18n `baseUrl`). Per environment, set `FrontendRuntime` `BLOCKS_LOGIC_BASE_URL` and

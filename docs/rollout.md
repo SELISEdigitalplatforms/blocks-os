@@ -111,7 +111,7 @@ on the command line: that puts the credentials in the shell history and in the p
 
 ## Switch-over
 
-1. **Deploy** blocks-os-net-react: Api up, all nine workers at 0 replicas. (gitops files are in `deploy/gitops/`.)
+1. **Deploy** blocks-os-net-react: Api up, all nine workers at 0 replicas. (values files in `l0-yml-argo-helm`; rules in `docs/devops-handoff.md`.)
 2. **SES alias first. (devops)** On the mailbox host add `/SesEvents/Receive` to `/logic/SesEvents/Receive`
    (SNS subscription unchanged). Send a test SES event and confirm it reaches the new Api, so no event is lost when
    MailBoxSyncService stops in step 4.

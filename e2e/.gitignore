@@ -20,6 +20,3 @@ node_modules/
 
 .rtk/
 .specify/
-
-# Two-replica suite: the per-run token-signing key (playwright.replicas.config.ts)
-/.replicas-run/
