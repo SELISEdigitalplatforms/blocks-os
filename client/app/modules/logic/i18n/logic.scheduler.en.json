@@ -177,6 +177,7 @@
   "UTILS.NAME_IS_REQUIRED": "Name is required",
   "UTILS.NAME_TOO_LONG": "Name cannot exceed 100 characters",
   "UTILS.PAYLOAD_MUST_BE_VALID": "Payload must be valid JSON",
+  "UTILS.PAYLOAD_VARIABLE_NEEDS_QUOTES": "Put each {{token}} inside double quotes, e.g. \"key\": \"{{token}}\"",
   "UTILS.TIMEZONE_IS_REQUIRED": "Timezone is required",
   "UTILS.TIME_ZONE_IS_NOT": "Time zone is not recognised",
   "UTILS.WEBHOOK_URL_IS_REQUIRED": "Webhook URL is required",

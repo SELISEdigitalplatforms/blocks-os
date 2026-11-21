@@ -48,6 +48,7 @@ import { UTC } from "@/modules/logic/scheduler/utils/timezone";
 import { TimezoneSelect } from "@/modules/logic/scheduler/components/timezone-select";
 import { ScheduleNextRuns } from "@/modules/logic/scheduler/components/schedule-next-runs";
 import { SecretPickerSlot } from "@/modules/logic/scheduler/components/schedule-form/secret-picker-slot";
+import { payloadTokenInsert } from "@/modules/logic/scheduler/utils/payload-var-token";
 import {
   CRON_PRESETS,
   scheduleFormDefaultValues,
@@ -205,12 +206,14 @@ export const ScheduleForm = ({
   };
 
   // A payload pick goes in at the editor's selection (or the end, if it was never focused); the
-  // editor's own onChange then updates the form.
+  // editor's own onChange then updates the form. The server resolves a token only inside a JSON
+  // string, so outside one the token goes in already quoted.
   const pickPayload = (token: string) => {
     const editor = payloadEditorRef.current;
     const model = editor?.getModel();
     if (!editor || !model) {
-      form.setValue("payload", `${form.getValues("payload") ?? ""}${token}`, {
+      const current = form.getValues("payload") ?? "";
+      form.setValue("payload", `${current}${payloadTokenInsert(current, current.length, token)}`, {
         shouldDirty: true,
         shouldValidate: true,
       });
@@ -223,7 +226,9 @@ export const ScheduleForm = ({
       endLineNumber: end.lineNumber,
       endColumn: end.column,
     };
-    editor.executeEdits("secret-picker", [{ range, text: token, forceMoveMarkers: true }]);
+    const offset = model.getOffsetAt({ lineNumber: range.startLineNumber, column: range.startColumn });
+    const text = payloadTokenInsert(model.getValue(), offset, token);
+    editor.executeEdits("secret-picker", [{ range, text, forceMoveMarkers: true }]);
     editor.focus();
   };
 

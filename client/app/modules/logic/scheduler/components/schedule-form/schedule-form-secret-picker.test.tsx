@@ -113,13 +113,45 @@ describe("ScheduleForm secret variables", () => {
     await waitFor(() => expect(document.activeElement).toBe(input));
   });
 
-  it("puts the token in the payload", async () => {
+  it("puts the token in the payload, quoted when it is outside a JSON string", async () => {
     const user = userEvent.setup();
     renderEdit();
 
     await pick(user, picker("Payload"));
 
-    expect((screen.getByTestId("mock-monaco-editor") as HTMLTextAreaElement).value).toBe(`{"key":""}${TOKEN}`);
+    expect((screen.getByTestId("mock-monaco-editor") as HTMLTextAreaElement).value).toBe(`{"key":""}"${TOKEN}"`);
+  });
+
+  it("asks for quotes when a token is written bare in the payload", async () => {
+    const user = userEvent.setup();
+    const update = vi.spyOn(scheduleService, "updateSchedule");
+    renderEdit();
+
+    const editor = screen.getByTestId("mock-monaco-editor");
+    await user.clear(editor);
+    await user.click(editor);
+    await user.paste(`{"pp": ${TOKEN}}`);
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+
+    expect(
+      await screen.findByText('Put each {{$VAR.name}} inside double quotes, e.g. "key": "{{$VAR.name}}"'),
+    ).toBeTruthy();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("saves a payload whose token is quoted", async () => {
+    const user = userEvent.setup();
+    const update = vi.spyOn(scheduleService, "updateSchedule").mockResolvedValue({ isSuccess: true, itemId: "sched-1" });
+    renderEdit();
+
+    const editor = screen.getByTestId("mock-monaco-editor");
+    await user.clear(editor);
+    await user.click(editor);
+    await user.paste(`{"pp": "${TOKEN}"}`);
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][0].payload).toBe(`{"pp": "${TOKEN}"}`);
   });
 
   it("saves the token text, never a value", async () => {
