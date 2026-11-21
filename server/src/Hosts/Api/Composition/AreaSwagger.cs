@@ -26,7 +26,7 @@ public static class AreaSwagger
     public static IServiceCollection AddAreaSwaggerDocuments(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        var title = configuration["SwaggerOptions:Title"] ?? "blocks-os-net-react";
+        var title = configuration["SwaggerOptions:Title"] ?? "Blocks OS Latest";
         var version = configuration["SwaggerOptions:Version"] ?? "v1";
 
         services.AddSingleton<AreaOperationIds>();
@@ -34,7 +34,8 @@ public static class AreaSwagger
         {
             foreach (var area in DocumentOrder)
             {
-                options.SwaggerDoc(area, new OpenApiInfo { Title = $"{title} ({area})", Version = version });
+                // Every document has the one product title; the UI's definition list names the area.
+                options.SwaggerDoc(area, new OpenApiInfo { Title = title, Version = version });
             }
 
             // Area documents hold their area; any other document (Genesis's v1) keeps whatever it included before.
