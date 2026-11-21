@@ -273,7 +273,7 @@ Project/Get, Project/Gets, People/Gets and Service/GetAll for logic are served b
 ## Logic.Worker (Task 21)
 
 - Image `blocks-os-net-react-logic-worker` (`deploy/Dockerfile.logic-worker`, row `logic-worker` in `.github/images.json`),
-  values files at 0 replicas in `deploy/gitops/<cluster>/blocks-os-net-react-logic-worker.values.yaml`. No HTTP host: no
+  values file `<cluster>/blocks-os-net-react-logic-worker.values.yaml` in `l0-yml-argo-helm`. No HTTP host: no
   service, no ingress. Genesis service name `blocks-logic-worker`, unchanged, so logs, traces and health-ping rows keep their name.
 - The image carries `tzdata` (and `icu-libs`): workflow schedule triggers and date steps resolve IANA time zones. The build
   fails if `/usr/share/zoneinfo` is missing.
@@ -315,7 +315,7 @@ Image `blocks-os-net-react-scheduler-worker` (`deploy/Dockerfile.scheduler-worke
   per fired occurrence (TTL index, 6 h) so a job Hangfire requeues never sends twice.
 - **Shutdown:** Hangfire waits up to 45 s for a running fire (webhook calls time out at 30 s) and the host up to
   60 s. The values files set the pod's `terminationGracePeriodSeconds` to 90 (the other workers 60: the host's 30 s
-  shutdown timeout); keep it on copy.
+  shutdown timeout); keep it in the values files.
 - **Queued jobs:** change streams (`Watch`) when the cluster is a replica set or mongos, polling every 2 s otherwise.
 - **Redis:** every schedule apply takes the lock `blocks:lock:scheduler:schedule:{tenantId}:{scheduleId}` through
   Genesis' cache connection. If Redis is down the apply does nothing and the message is retried by the queue; the
@@ -436,6 +436,28 @@ change: IDE1006 (naming rule violations) is a warning there, not an error (`Warn
 logic domain tests (Functions) reference `sandbox/src/Blocks.FunctionRunner.Contracts` (pinned by
 `RunnerContractsReferenceTests`), so nothing points into `import/blocks-logic/sandbox` any more.
 
+## Helm values files (in `l0-yml-argo-helm`)
+
+The values files live only in `SELISEdigitalplatforms/l0-yml-argo-helm`, one per image and cluster:
+`aks-blocks-{dev,stg,prod}/blocks-os-net-react-<type>.values.yaml`, `<type>` being `api` or a worker type from
+`.github/images.json`. The CI gitops job (`update-gitops-central.yml`) fails if the file is missing, and sets only
+`image.repository` and `image.tag`. Container name is `<env>-blocks-os-net-react-<type>`. Adding an image: one line
+in `.github/images.json` and its values file in the three clusters of `l0-yml-argo-helm`.
+
+### Environment, secrets and shutdown (set in every file)
+
+| Key | Where | Value | Why |
+|---|---|---|---|
+| `env: ASPNETCORE_ENVIRONMENT`, `env: DOTNET_ENVIRONMENT` | every file | `dev`, `stg`, `prod` (the cluster's) | the host loads `appsettings.<env>.json`. The images default to `Production`, and there is no `appsettings.Production.json`: without it the Api starts on `appsettings.json` alone (no `FrontendRuntime`, IAM domains, root tenant, per-area URLs). The Api and Genesis read `ASPNETCORE_ENVIRONMENT`, the workers' generic host `DOTNET_ENVIRONMENT`, so both are set |
+| `terminationGracePeriodSeconds` | scheduler worker | 90 | Hangfire waits up to 45 s for a running fire and the host up to 60 s |
+| `terminationGracePeriodSeconds` | other workers | 60 | the generic host's 30 s shutdown timeout for in-flight work; Kubernetes' default 30 s would kill the pod at the same moment |
+| `terminationGracePeriodSeconds` | Api | not set: Kubernetes' default 30 s | the Api's host shutdown timeout is the default 30 s, so Kestrel stops waiting for in-flight requests after 30 s whatever the grace period; a longer grace buys nothing unless that timeout is raised too. Ordinary requests end well within it (uploads are capped at 101 MiB, webhooks at 51 MiB). The only longer requests are streams: `GET /api/data/objects/download-zip` (a zip built on the fly) and logic's SSE `Functions/StreamRun`, which may run for minutes, longer than any reasonable grace; a client that loses one retries, as with the old data and logic Apis, whose values files are not in this repository (devops: if the old `blocks-os`, `blocks-data` or `blocks-logic` values set a grace period, keep the largest here and raise `HostOptions.ShutdownTimeout` to match) |
+| `BLOCKS_VAULT_TYPE` | Api and every worker | as on the old services today | which vault Genesis reads (`docs/rollout.md` preconditions) |
+| `UserRateLimitPerSecond` | Api | the sum of the five old services' values | one shared per-user budget (`docs/rollout.md` preconditions) |
+
+`env` is written as a list of `name`/`value` pairs; if the chart uses another key form, convert it and keep the
+values. Keep the other `env` entries the old `blocks-os` values files carry (vault, rate limit).
+
 ## Switch-over: what devops applies
 
 Everything an ingress, gateway or DNS needs at switch-over (design §7.2, §10.2). The order of steps is in
@@ -503,7 +525,7 @@ hosts (from today's ingress definitions), and at least the floors below, whateve
 |---|---|---|
 | `proxy-body-size` | **105,906,176 bytes** (101 MiB) | data uploads. The Api enforces its own smaller limits per route (REST 10 MiB, the rest of `/api/data` 15 MiB, os 15 MB, logic webhook 51 MiB), so the ingress limit is the largest |
 | `proxy-read-timeout`, `proxy-send-timeout` | the largest of the five old hosts, and at least **3600 s** | the data zip stream and uploads; logic's SSE `Functions/StreamRun` |
-| `proxy-request-buffering` | `off` | data uploads (101 MiB) and the logic webhook (51 MiB) are streamed to the Api, not spooled by nginx. The local test proxy (`deploy/replicas/nginx.conf`) buffers request bodies on purpose; production ingress keeps this `off` |
+| `proxy-request-buffering` | `off` | data uploads (101 MiB) and the logic webhook (51 MiB) are streamed to the Api, not spooled by nginx. |
 | `proxy-buffering` | `off` | `GET /api/data/objects/download-zip` streams; SSE and long polling |
 | WebSocket / SSE | upgrade allowed (`Upgrade` and `Connection` headers kept) | `@seliseblocks/genesis-os` connects to `${BLOCKS_LOGIC_BASE_URL}/api/NotificationHub` and needs a WebSocket upgrade |
 | `Host` header | kept, not rewritten | tenant by host |

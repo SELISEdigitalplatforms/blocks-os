@@ -26,18 +26,15 @@ Open items found in review that are not blocking the merge.
 - **Owner: _(to assign)_. The existing e2e suites need dev-IAM credentials.** Every UI suite in `e2e/` (os, data,
   localization, logic, monitor) signs in through the external dev-IAM OIDC login with `E2E_USERNAME`/`E2E_PASSWORD`
   (`e2e/support/login-helper.ts`), and the "API" specs (`logic/05-api`, `localization/08-uilm-storage`) reuse that
-  session, so none of them runs against a local stack or in CI without a real account. Task 26's two-replica suite
-  (`e2e/playwright.replicas.config.ts`) mints its own tokens instead and stubs IAM's session calls. To decide: give
-  the feature suites the same minted-token login for local runs, or a dedicated test account in a secret store for CI.
+  session, so none of them runs against a local stack or in CI without a real account. To decide: a minted-token
+  login for local runs (as `Api.Tests`' `ApiFactory` does), or a dedicated test account in a secret store for CI.
 
 ## Monitor uptime report PDF in the real Api image
 
-The Api image's build fails without Liberation Sans and `Asia/Dhaka` (`deploy/Dockerfile.api`), and the replicas
-workflow checks the font in the built image. No test calls `GET /api/monitor/Monitor/ExportUptimeReport` inside the real
-image, so a missing glyph or another PdfSharp runtime dependency would still show only at run time. Follow-up: in the
-two-replica e2e (`e2e/replicas`, real images), seed one monitor through the Api, call `ExportUptimeReport` and expect
-`application/pdf` with a `%PDF` body. Not done in the final review rounds: it needs a seeded monitor and the full
-ten-image run (about 15 minutes, manual workflow).
+The Api image's build fails without Liberation Sans and `Asia/Dhaka` (`deploy/Dockerfile.api`). No test calls `GET /api/monitor/Monitor/ExportUptimeReport` inside the real
+image, so a missing glyph or another PdfSharp runtime dependency would still show only at run time. Follow-up: against
+the real Api image, seed one monitor through the Api, call `ExportUptimeReport` and expect `application/pdf` with a
+`%PDF` body. Not done: it needs a seeded monitor and a running image.
 
 ## Upstream proposal: genesis `AppSwitcher` with in-app items and a hide list
 

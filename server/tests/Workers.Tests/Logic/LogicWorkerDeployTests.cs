@@ -6,7 +6,7 @@ namespace Workers.Tests.LogicHost;
 
 /// <summary>
 /// Deploy files of Logic.Worker: its own Dockerfile (with tzdata, since workflow schedule and date nodes resolve IANA
-/// time zones, as the old logic worker image did), an images.json row, and a values file per cluster at 0 replicas.
+/// time zones, as the old logic worker image did) and an images.json row.
 /// </summary>
 public partial class LogicWorkerDeployTests
 {
@@ -52,34 +52,6 @@ public partial class LogicWorkerDeployTests
         dockerfile.Should().Contain("test -f /usr/share/zoneinfo/Asia/Dhaka");
     }
 
-    [Theory]
-    [InlineData("aks-blocks-dev")]
-    [InlineData("aks-blocks-stg")]
-    [InlineData("aks-blocks-prod")]
-    public void Values_file_per_cluster_keeps_the_worker_at_0_replicas_without_service_or_ingress(string cluster)
-    {
-        var values = Read($"deploy/gitops/{cluster}/blocks-os-net-react-{Type}.values.yaml");
-
-        Replicas().Match(values).Groups["count"].Value.Should().Be("0");
-        values.Should().Contain("service:\n  enabled: false");
-        values.Should().Contain("ingress:\n  enabled: false");
-        values.Should().Contain($"repository: {cluster["aks-blocks-".Length..]}-blocks-os-net-react-{Type}");
-    }
-
-    [Fact]
-    public void Gitops_readme_lists_the_three_values_files()
-    {
-        var readme = Read("deploy/gitops/README.md");
-
-        foreach (var cluster in new[] { "aks-blocks-dev", "aks-blocks-stg", "aks-blocks-prod" })
-        {
-            readme.Should().Contain($"| {cluster} | blocks-os-net-react-{Type}.values.yaml | 0 |");
-        }
-    }
-
     [GeneratedRegex(@"apk add --no-cache (?<packages>[^\r\n]+)")]
     private static partial Regex ApkAdd();
-
-    [GeneratedRegex(@"(?m)^replicaCount:\s*(?<count>\d+)")]
-    private static partial Regex Replicas();
 }
