@@ -26,7 +26,7 @@ const algorithmLabel = (value: number) =>
   getSigningAlgorithms().find((a) => a.value === value)?.label ?? "—";
 
 /** What a configured entry can do; the page owns the dialogs and mutations behind each one. */
-export type ExternalIdpEntryActions = {
+type ExternalIdpEntryActions = {
   onToggleActive: (provider: ThirdPartyJwtProvider) => void;
   isTogglingActive: boolean;
   onOpen: (provider: ThirdPartyJwtProvider) => void;
@@ -67,106 +67,110 @@ function ProviderEntry({
   const { t } = useT(I18N_MODULE);
 
   return (
-    <li className="space-y-3 rounded-md border p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <ProviderLogo provider={type} size="inline" />
-          <span className="text-sm font-semibold">{externalIdpLabel(provider.providerName)}</span>
-          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{provider.key}</code>
-          {!provider.isActive && <Badge variant="secondary">{t("CERTIFICATES.INACTIVE")}</Badge>}
+    <li>
+      <div className="space-y-3 rounded-md border p-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <ProviderLogo provider={type} size="inline" />
+            <span className="break-all text-sm font-semibold">
+              {externalIdpLabel(provider.providerName)}
+            </span>
+            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{provider.key}</code>
+            {!provider.isActive && <Badge variant="secondary">{t("CERTIFICATES.INACTIVE")}</Badge>}
+          </div>
+          <div className="flex flex-wrap gap-1">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8"
+              aria-label={t("CERTIFICATES.MAP_JWT_CLAIM_FOR", { key: provider.key })}
+              onClick={() => onMapClaims(provider)}
+            >
+              <Waypoints className="mr-2 h-4 w-4" />
+              {t("CERTIFICATES.MAP_JWT_CLAIM")}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8"
+              aria-label={t("CERTIFICATES.VIEW_DETAILS_FOR", { key: provider.key })}
+              onClick={() => onOpen(provider)}
+            >
+              {t("common:DETAILS")}
+              <ChevronRight className="ml-1 h-4 w-4" />
+            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className={cn(
+                    "h-8 w-8",
+                    provider.isActive
+                      ? "text-emerald-600 hover:text-destructive"
+                      : "text-muted-foreground hover:text-emerald-600",
+                  )}
+                  aria-label={
+                    provider.isActive
+                      ? t("CERTIFICATES.DISABLE_KEY", { key: provider.key })
+                      : t("CERTIFICATES.ENABLE_KEY", { key: provider.key })
+                  }
+                  disabled={isTogglingActive}
+                  onClick={() => onToggleActive(provider)}
+                >
+                  {provider.isActive ? (
+                    <Power className="h-4 w-4" />
+                  ) : (
+                    <PowerOff className="h-4 w-4" />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {provider.isActive ? t("CERTIFICATES.DISABLE") : t("CERTIFICATES.ENABLE")}
+              </TooltipContent>
+            </Tooltip>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-8 w-8"
+              aria-label={t("CERTIFICATES.EDIT_KEY", { key: provider.key })}
+              onClick={() => onEdit(provider)}
+            >
+              <Pencil className="h-4 w-4" />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-8 w-8"
+              aria-label={t("CERTIFICATES.DELETE_KEY", { key: provider.key })}
+              onClick={() => onDelete(provider)}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-1">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8"
-            aria-label={t("CERTIFICATES.MAP_JWT_CLAIM_FOR", { key: provider.key })}
-            onClick={() => onMapClaims(provider)}
-          >
-            <Waypoints className="mr-2 h-4 w-4" />
-            {t("CERTIFICATES.MAP_JWT_CLAIM")}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-8"
-            aria-label={t("CERTIFICATES.VIEW_DETAILS_FOR", { key: provider.key })}
-            onClick={() => onOpen(provider)}
-          >
-            {t("common:DETAILS")}
-            <ChevronRight className="ml-1 h-4 w-4" />
-          </Button>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                size="icon"
-                variant="ghost"
-                className={cn(
-                  "h-8 w-8",
-                  provider.isActive
-                    ? "text-emerald-600 hover:text-destructive"
-                    : "text-muted-foreground hover:text-emerald-600",
-                )}
-                aria-label={
-                  provider.isActive
-                    ? t("CERTIFICATES.DISABLE_KEY", { key: provider.key })
-                    : t("CERTIFICATES.ENABLE_KEY", { key: provider.key })
-                }
-                disabled={isTogglingActive}
-                onClick={() => onToggleActive(provider)}
-              >
-                {provider.isActive ? (
-                  <Power className="h-4 w-4" />
-                ) : (
-                  <PowerOff className="h-4 w-4" />
-                )}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {provider.isActive ? t("CERTIFICATES.DISABLE") : t("CERTIFICATES.ENABLE")}
-            </TooltipContent>
-          </Tooltip>
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-8 w-8"
-            aria-label={t("CERTIFICATES.EDIT_KEY", { key: provider.key })}
-            onClick={() => onEdit(provider)}
-          >
-            <Pencil className="h-4 w-4" />
-          </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-8 w-8"
-            aria-label={t("CERTIFICATES.DELETE_KEY", { key: provider.key })}
-            onClick={() => onDelete(provider)}
-          >
-            <Trash2 className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Detail label={t("CERTIFICATES.ISSUER")} value={provider.issuer} />
-        <Detail
-          label={t("CERTIFICATES.AUDIENCE")}
-          value={
-            provider.audiences?.length
-              ? provider.audiences.join(", ")
-              : t("CERTIFICATES.AUDIENCE_ANY")
-          }
-          muted={!provider.audiences?.length}
-        />
-        <Detail
-          label={t("CERTIFICATES.ALGORITHM")}
-          value={provider.algorithms?.map(algorithmLabel).join(", ") || "—"}
-        />
-        <Detail label={t("CERTIFICATES.KEY_SOURCE")} value={keySourceLabel(provider)} />
-        <Detail
-          label={t("CERTIFICATES.USER_ID_CLAIM")}
-          value={provider.claimsMapping?.userId || "—"}
-        />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Detail label={t("CERTIFICATES.ISSUER")} value={provider.issuer} />
+          <Detail
+            label={t("CERTIFICATES.AUDIENCE")}
+            value={
+              provider.audiences?.length
+                ? provider.audiences.join(", ")
+                : t("CERTIFICATES.AUDIENCE_ANY")
+            }
+            muted={!provider.audiences?.length}
+          />
+          <Detail
+            label={t("CERTIFICATES.ALGORITHM")}
+            value={provider.algorithms?.map(algorithmLabel).join(", ") || "—"}
+          />
+          <Detail label={t("CERTIFICATES.KEY_SOURCE")} value={keySourceLabel(provider)} />
+          <Detail
+            label={t("CERTIFICATES.USER_ID_CLAIM")}
+            value={provider.claimsMapping?.userId || "—"}
+          />
+        </div>
       </div>
     </li>
   );

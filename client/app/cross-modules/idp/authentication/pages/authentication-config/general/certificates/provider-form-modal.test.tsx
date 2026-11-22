@@ -536,6 +536,26 @@ describe("ProviderFormModal provider choice", () => {
     expect(providerTrigger().textContent).toBe("Auth0");
   });
 
+  it("saves the preset type's stored name when the add is submitted untouched (Example 2)", async () => {
+    render(
+      <ProviderFormModal
+        open
+        onOpenChange={vi.fn()}
+        existing={null}
+        projectKey="tenant-1"
+        presetProviderName="Auth0"
+      />,
+    );
+
+    await chooseFromSelect(/signing algorithm/i, "HS256");
+    await userEvent.type(screen.getByLabelText(/^Key/), "auth0-web");
+    await userEvent.type(screen.getByLabelText(/Signing secret/), "the-secret");
+    await userEvent.click(screen.getByRole("button", { name: "Add provider" }));
+
+    await waitFor(() => expect(h.saveProvider).toHaveBeenCalledTimes(1));
+    expect(h.saveProvider.mock.calls[0][0].providerName).toBe("Auth0");
+  }, 15000);
+
   it("ignores the preset when editing", async () => {
     render(
       <ProviderFormModal

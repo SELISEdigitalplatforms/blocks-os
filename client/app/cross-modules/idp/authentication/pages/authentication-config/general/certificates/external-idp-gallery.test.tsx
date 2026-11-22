@@ -157,7 +157,10 @@ describe("ExternalIdpGallery", () => {
       "Others",
       "Others",
     ]);
-    for (const li of items) expect(li.querySelector("img")).toBeNull();
+    for (const li of items) {
+      expect(li.querySelector("img")).toBeNull();
+      expect(li.querySelector('[aria-hidden="true"].bg-muted svg')).toBeTruthy();
+    }
   });
 
   it("folds and unfolds a card's list from its count pill (H5)", async () => {

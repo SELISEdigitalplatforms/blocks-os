@@ -132,7 +132,10 @@ export type ExternalIdpId = "keycloak" | "okta" | "auth0" | "azure" | "others";
 /** One supported external IdP type, as the External IdP gallery, form and details view show it. */
 export interface ExternalIdp {
   id: ExternalIdpId;
-  /** The value stored as `providerName`. Never shown; `label` is. */
+  /**
+   * The value stored as `providerName`. Toasts and the API integration card show it as stored;
+   * headings, entry rows and the dropdown show `label`.
+   */
   name: string;
   label: string;
   description: string;
