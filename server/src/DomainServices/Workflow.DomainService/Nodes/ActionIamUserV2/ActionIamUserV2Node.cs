@@ -7,7 +7,6 @@ using System.Text.Json.Nodes;
 using Blocks.Genesis.Entities.Logic;
 using Microsoft.Extensions.Configuration;
 using MongoDB.Bson;
-using Newtonsoft.Json.Linq;
 using Workflow.DomainService.Entities;
 using Workflow.DomainService.Logging;
 using Workflow.DomainService.Nodes.ActionHttpRequestV1;
@@ -19,8 +18,10 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
     /// IAM User action (v2 only): creates, updates, activates, deactivates, reads, assigns roles to and
     /// revokes access of the run's own project's IAM users through blocks-iam's user API.
     /// <list type="bullet">
-    /// <item>Each input item is one IAM call (plus one organization-settings read per run for a
-    /// blank-organization Create), sent one at a time. Get Users emits one item per user.</item>
+    /// <item>Each input item is one IAM call, sent one at a time. Get Users emits one item per user.</item>
+    /// <item>The request is the node's <c>payload</c>: IAM's own request for the operation, filled in per item
+    /// as a JSON template and sent as it is (blank text and nulls left out). IAM validates it; the node only
+    /// checks the user ID that goes in the URL.</item>
     /// <item>Every call carries a bearer token (Client Credential or the run's delegated token) and goes to IAM's
     /// base URL from server configuration (<c>IamBaseUrl</c>, else <c>FrontendRuntime:BLOCKS_IAM_BASE_URL</c>;
     /// never the node's saved <c>ApiBaseUrl</c>), through the <see cref="HttpClientName"/> client, which follows no
@@ -56,33 +57,31 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
         private const string ErrorsKey = "errors";
         private const string OrganizationIdKey = "organizationId";
         private const string UserIdKey = "userId";
+        private const string ItemIdKey = "itemId";
         private const string RolesKey = "roles";
-        private const string NotifyUserKey = "notifyUser";
         private const string HttpStatusKey = "httpStatus";
         private const string OperationKey = "operation";
         private const string EmailKey = "email";
         private const string PageKey = "page";
         private const string PageSizeKey = "pageSize";
-        private const string AccountStatesKey = "accountStates";
-        private const string NotifyUserLabel = "Notify user";
+        private const string SortKey = "sort";
         private const string IamErrorCode = "iam_error";
         private const string UnreachableCode = "iam_unreachable";
         private const string UnreachableMessage = "IAM could not be reached.";
         private const string TimeoutMessage = "IAM did not answer within 30 seconds.";
         private const string UsersPath = "users";
         private const int MaxUserIdLength = 128;
-        private const int MaxPageSize = 100;
         private const int MaxErrorEntries = 10;
         private const int MaxErrorLength = 300;
+
+        /// <summary>The error item's message when the payload is not a JSON object after filling in values.</summary>
+        public const string InvalidPayloadMessage = "The request payload is not a valid JSON object after filling in values.";
 
         private const string TokenUnavailableMessage =
             "Client credential token could not be obtained (missing or inactive credential, unreadable secret, or token request refused).";
 
         private static readonly HashSet<string> ReservedUserIds =
             new(StringComparer.OrdinalIgnoreCase) { "create", "activate", "deactivate", "access", "revoke-access" };
-
-        private static readonly HashSet<string> AccountStateNames =
-            new(StringComparer.Ordinal) { "Active", "PendingVerification", "Suspended", "Deactivated", "LockedOut" };
 
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IClientCredentialTokenService _clientCredentialTokenService;
@@ -162,16 +161,18 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             try
             {
                 EnsureConfigured(run);
-                var fields = ResolveFields(run, inputItem);
+                var payload = ResolvePayload(run, inputItem);
+                // Checked before the token, so a bad URL ID never costs a token request.
+                var pathUserId = PathUserId(run.Parameters.Operation, payload);
                 await EnsureTokenAsync(run);
 
                 return run.Parameters.Operation switch
                 {
-                    IamUserOperation.GetUsers => await GetUsersAsync(run, inputItem, fields),
-                    IamUserOperation.GetUser => await GetUserAsync(run, inputItem, fields),
-                    IamUserOperation.CreateUser => await CreateUserAsync(run, inputItem, fields),
-                    IamUserOperation.AssignRoles => await AssignRolesAsync(run, inputItem, fields),
-                    _ => await SimpleMutationAsync(run, inputItem, fields),
+                    IamUserOperation.GetUsers => await GetUsersAsync(run, inputItem, payload),
+                    IamUserOperation.GetUser => await GetUserAsync(run, inputItem, payload, pathUserId!),
+                    IamUserOperation.CreateUser => await CreateUserAsync(run, inputItem, payload),
+                    IamUserOperation.AssignRoles => await AssignRolesAsync(run, inputItem, payload),
+                    _ => await SimpleMutationAsync(run, inputItem, payload, pathUserId),
                 };
             }
             catch (Exception ex) when (ex is not (IamItemException or OperationCanceledException))
@@ -181,7 +182,7 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             }
         }
 
-        // ---- configuration and fields -----------------------------------------------------------------
+        // ---- configuration and payload ----------------------------------------------------------------
 
         /// <summary>
         /// IAM's base URL from server configuration only: the <see cref="BaseUrlSetting"/> setting, or
@@ -218,202 +219,88 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
                 throw new IamItemException(new IamFailure("invalid_configuration", BaseUrlNotConfiguredMessage));
         }
 
-        /// <summary>Resolves only the keys the operation uses, then applies the field rules (C5, C23).</summary>
-        private IamFields ResolveFields(IamRun run, WorkflowItemExecutionEntity item)
-        {
-            var p = run.Parameters;
-            var context = run.Context;
-            var fields = new IamFields { OrganizationId = Text(p.OrganizationId, item, context) };
-
-            switch (p.Operation)
-            {
-                case IamUserOperation.GetUsers:
-                    fields.SearchName = Text(p.SearchName, item, context);
-                    fields.SearchEmail = Text(p.SearchEmail, item, context);
-                    fields.AccountStates = ResolveList(p.AccountStates, AccountStatesKey, "Account states", item, context);
-                    fields.FilterRoles = ResolveList(p.FilterRoles, "filterRoles", "Roles filter", item, context);
-                    fields.Page = ResolveInt(p.Page, PageKey, "Page", 0, item, context);
-                    fields.PageSize = ResolveInt(p.PageSize, PageSizeKey, "Page size", 10, item, context);
-                    ValidateGetUsers(fields);
-                    break;
-                case IamUserOperation.CreateUser:
-                    ResolveCreate(p, fields, item, context);
-                    break;
-                default:
-                    fields.UserId = Text(p.UserId, item, context);
-                    ValidateUserId(fields.UserId);
-                    ResolveSingleUser(p, fields, item, context);
-                    break;
-            }
-
-            return fields;
-        }
-
-        private void ResolveCreate(ActionIamUserV2Parameters p, IamFields fields, WorkflowItemExecutionEntity item, NodeExecutionContext context)
-        {
-            fields.Email = Text(p.Email, item, context);
-            fields.FirstName = Text(p.FirstName, item, context);
-            fields.LastName = Text(p.LastName, item, context);
-            fields.UserName = Text(p.UserName, item, context);
-            fields.PhoneNumber = Text(p.PhoneNumber, item, context);
-            fields.Language = Text(p.Language, item, context);
-            fields.Roles = ResolveList(p.Roles, RolesKey, "Roles", item, context);
-            fields.SendMail = ResolveBool(p.SendActivationMail, "sendActivationMail", "Send activation mail", item, context);
-            fields.NotifyUser = ResolveBool(p.NotifyUser, NotifyUserKey, NotifyUserLabel, item, context);
-            if (fields.Email.Length == 0) throw Invalid(EmailKey, "Email is required.");
-        }
-
-        private void ResolveSingleUser(ActionIamUserV2Parameters p, IamFields fields, WorkflowItemExecutionEntity item, NodeExecutionContext context)
-        {
-            switch (p.Operation)
-            {
-                case IamUserOperation.UpdateUser:
-                    fields.FirstName = Text(p.FirstName, item, context);
-                    fields.LastName = Text(p.LastName, item, context);
-                    fields.PhoneNumber = Text(p.PhoneNumber, item, context);
-                    fields.Language = Text(p.Language, item, context);
-                    break;
-                case IamUserOperation.ActivateUser:
-                    fields.Reason = Text(p.Reason, item, context);
-                    if (fields.Reason.Length < 3) throw Invalid("reason", "Reason must be at least 3 characters.");
-                    break;
-                case IamUserOperation.AssignRoles:
-                    fields.Roles = ResolveList(p.Roles, RolesKey, "Roles", item, context);
-                    fields.NotifyUser = ResolveBool(p.NotifyUser, NotifyUserKey, NotifyUserLabel, item, context);
-                    if (fields.Roles.Count == 0) throw Invalid(RolesKey, "Select at least one role.");
-                    break;
-                case IamUserOperation.RevokeAccess:
-                    fields.NotifyUser = ResolveBool(p.NotifyUser, NotifyUserKey, NotifyUserLabel, item, context);
-                    break;
-                default:
-                    break; // Get User and Deactivate use only the user and organization.
-            }
-        }
-
-        private static void ValidateUserId(string userId)
-        {
-            if (userId.Length == 0) throw Invalid(UserIdKey, "User ID is required.");
-            if (userId.Length > MaxUserIdLength) throw Invalid(UserIdKey, "User ID must be 128 characters or fewer.");
-            if (ReservedUserIds.Contains(userId)) throw Invalid(UserIdKey, "User ID cannot be an IAM route name.");
-            // "." and ".." would be collapsed into another IAM route by the URL (Q1: A).
-            if (userId.All(c => c == '.')) throw Invalid(UserIdKey, "User ID cannot be made only of dots.");
-        }
-
-        private static void ValidateGetUsers(IamFields fields)
-        {
-            if (fields.AccountStates.Exists(state => !AccountStateNames.Contains(state)))
-                throw Invalid(AccountStatesKey, "Account states must be Active, PendingVerification, Suspended, Deactivated or LockedOut.");
-            if (fields.Page < 0) throw Invalid(PageKey, "Page must be 0 or more.");
-            if (fields.PageSize is < 1 or > MaxPageSize) throw Invalid(PageSizeKey, "Page size must be between 1 and 100.");
-        }
-
-        private string Text(string? raw, WorkflowItemExecutionEntity item, NodeExecutionContext context)
-            => string.IsNullOrWhiteSpace(raw) ? string.Empty : (parseExpression<string>(raw, item, context) ?? string.Empty).Trim();
-
         /// <summary>
-        /// A literal-or-expression key (§6 A22): a JSON string is filled as a JSON template and parsed (text that
-        /// is not JSON stays text); null, a blank string or a missing path is null (the default). The caller
-        /// checks the type and fails the field without its value.
+        /// The item's request: the payload template filled in for this item and parsed. Blank text and nulls (an
+        /// empty row, or an expression that found nothing) are left out at every level, and text is trimmed.
+        /// A blank payload is <c>{}</c>; anything that is not a JSON object fails the item without its text.
         /// </summary>
-        private JToken? ResolveToken(JToken? raw, WorkflowItemExecutionEntity item, NodeExecutionContext context)
+        private JsonObject ResolvePayload(IamRun run, WorkflowItemExecutionEntity item)
         {
-            if (raw is null || raw.Type is JTokenType.Null or JTokenType.Undefined) return null;
-            if (raw.Type != JTokenType.String) return raw;
+            var template = run.Parameters.Payload;
+            if (string.IsNullOrWhiteSpace(template)) return new JsonObject();
 
-            var text = (string?)raw;
-            if (string.IsNullOrWhiteSpace(text)) return null;
-            var filled = ResolveJsonTemplate(text, item, context);
-            if (string.IsNullOrWhiteSpace(filled)) return null;
-
-            JToken token;
+            var filled = ResolveJsonTemplate(template, item, run.Context);
             try
             {
-                token = ParseJsonToken(filled);
+                if (JsonNode.Parse(filled) is JsonObject parsed && Clean(parsed) is JsonObject payload) return payload;
             }
-            catch (Newtonsoft.Json.JsonException)
+            catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
             {
-                // Not JSON: plain text such as FALSE or 5 still counts as a switch or number; anything else
-                // fails the type check of its kind.
-                token = new JValue(filled.Trim());
+                // Not JSON, or a key given twice; never the text, which holds request values.
             }
 
-            var blank = token.Type == JTokenType.Null
-                        || (token.Type == JTokenType.String && string.IsNullOrWhiteSpace((string?)token));
-            return blank ? null : token;
+            throw new IamItemException(new IamFailure("invalid_payload", InvalidPayloadMessage));
         }
 
-        private List<string> ResolveList(JToken? raw, string key, string label, WorkflowItemExecutionEntity item, NodeExecutionContext context)
+        /// <summary>A detached copy without blank text or nulls; text trimmed. Null when nothing is left of a value.</summary>
+        private static JsonNode? Clean(JsonNode? node)
         {
-            var message = $"{label} must resolve to a list of text.";
-            var token = ResolveToken(raw, item, context);
-            if (token is null) return new List<string>();
-            if (token is not JArray array
-                || array.Any(entry => entry.Type is not (JTokenType.String or JTokenType.Integer or JTokenType.Float)))
-                throw Invalid(key, message);
-
-            return array
-                .Select(entry => ((string?)entry ?? string.Empty).Trim())
-                .Where(value => value.Length > 0)
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
-        }
-
-        private bool ResolveBool(JToken? raw, string key, string label, WorkflowItemExecutionEntity item, NodeExecutionContext context)
-        {
-            var message = $"{label} must resolve to true or false.";
-            var token = ResolveToken(raw, item, context);
-            if (token is null) return true; // both switches default to on
-            if (token.Type == JTokenType.Boolean) return (bool)token;
-            if (token.Type == JTokenType.String && bool.TryParse(((string?)token ?? string.Empty).Trim(), out var parsed))
-                return parsed;
-            throw Invalid(key, message);
-        }
-
-        private int ResolveInt(JToken? raw, string key, string label, int defaultValue, WorkflowItemExecutionEntity item, NodeExecutionContext context)
-        {
-            var message = $"{label} must resolve to a whole number.";
-            var token = ResolveToken(raw, item, context);
-            if (token is null) return defaultValue;
-            return TryReadInt(token, out var value) ? value : throw Invalid(key, message);
-        }
-
-        private static bool TryReadInt(JToken token, out int value)
-        {
-            value = 0;
-            switch (token.Type)
+            switch (node)
             {
-                case JTokenType.Integer:
-                    var whole = (decimal)token;
-                    if (whole is < int.MinValue or > int.MaxValue) return false;
-                    value = (int)whole;
-                    return true;
-                case JTokenType.Float:
-                    var number = (double)token;
-                    if (!double.IsInteger(number) || number is < int.MinValue or > int.MaxValue) return false;
-                    value = (int)number;
-                    return true;
-                case JTokenType.String:
-                    return int.TryParse(((string?)token ?? string.Empty).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+                case null:
+                    return null;
+                case JsonObject obj:
+                    var cleanObject = new JsonObject();
+                    foreach (var (key, value) in obj)
+                    {
+                        if (Clean(value) is { } kept) cleanObject[key] = kept;
+                    }
+                    return cleanObject;
+                case JsonArray array:
+                    return new JsonArray(array.Select(Clean).Where(entry => entry is not null).ToArray());
                 default:
-                    return false;
+                    if (node.GetValueKind() == JsonValueKind.Null) return null;
+                    if (node.GetValueKind() != JsonValueKind.String) return node.DeepClone();
+                    var text = node.GetValue<string>().Trim();
+                    return text.Length == 0 ? null : JsonValue.Create(text);
             }
         }
 
-        /// <summary>Parses one JSON value, keeping date-like strings as text and refusing trailing content.</summary>
-        private static JToken ParseJsonToken(string text)
+        /// <summary>
+        /// The user ID that goes in the request URL (Get User's <c>userId</c>, Update User's <c>itemId</c>),
+        /// checked so it can only name a user; null for the other operations, whose IDs IAM checks in the body.
+        /// </summary>
+        private static string? PathUserId(IamUserOperation operation, JsonObject payload)
         {
-            using var reader = new Newtonsoft.Json.JsonTextReader(new StringReader(text))
+            var key = operation switch
             {
-                DateParseHandling = Newtonsoft.Json.DateParseHandling.None,
+                IamUserOperation.GetUser => UserIdKey,
+                IamUserOperation.UpdateUser => ItemIdKey,
+                _ => null,
             };
-            var token = JToken.ReadFrom(reader);
-            while (reader.Read())
-            {
-                if (reader.TokenType != Newtonsoft.Json.JsonToken.Comment)
-                    throw new Newtonsoft.Json.JsonReaderException("Unexpected content after the value.");
-            }
-            return token;
+            if (key is null) return null;
+
+            var userId = TextOf(payload, key);
+            if (userId.Length == 0) throw Invalid(key, "User ID is required.");
+            if (userId.Length > MaxUserIdLength) throw Invalid(key, "User ID must be 128 characters or fewer.");
+            if (ReservedUserIds.Contains(userId)) throw Invalid(key, "User ID cannot be an IAM route name.");
+            // "." and ".." would be collapsed into another IAM route by the URL (Q1: A).
+            if (userId.All(c => c == '.')) throw Invalid(key, "User ID cannot be made only of dots.");
+            return userId;
         }
+
+        /// <summary>A payload value as text: a string, or a number's JSON text; empty for anything else.</summary>
+        private static string TextOf(JsonObject payload, string key) => payload[key] switch
+        {
+            JsonValue value when value.GetValueKind() == JsonValueKind.String => value.GetValue<string>(),
+            JsonValue value when value.GetValueKind() == JsonValueKind.Number => value.ToJsonString(),
+            _ => string.Empty,
+        };
+
+        private static int IntOf(JsonObject payload, string key, int fallback)
+            => payload[key] is JsonValue value && value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<int>(out var number)
+                ? number
+                : fallback;
 
         // ---- tokens -----------------------------------------------------------------------------------
 
@@ -490,25 +377,15 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
 
         // ---- operations -------------------------------------------------------------------------------
 
-        private async Task<List<NodeOutputItem>> GetUsersAsync(IamRun run, WorkflowItemExecutionEntity item, IamFields fields)
+        private async Task<List<NodeOutputItem>> GetUsersAsync(IamRun run, WorkflowItemExecutionEntity item, JsonObject payload)
         {
-            var filter = new JsonObject();
-            AddIfSet(filter, "name", fields.SearchName);
-            AddIfSet(filter, EmailKey, fields.SearchEmail);
-            filter[AccountStatesKey] = ToJsonArray(fields.AccountStates);
-            filter[RolesKey] = ToJsonArray(fields.FilterRoles);
-            filter["organizationIds"] = fields.OrganizationId.Length > 0
-                ? ToJsonArray(new[] { fields.OrganizationId })
-                : new JsonArray();
-            var body = new JsonObject
-            {
-                [PageKey] = fields.Page,
-                [PageSizeKey] = fields.PageSize,
-                ["sort"] = new JsonObject { ["property"] = "CreatedDate", ["isDescending"] = true },
-                ["filter"] = filter,
-            };
+            // IAM pages users by a sort; newest first unless the payload says otherwise.
+            if (!payload.ContainsKey(SortKey))
+                payload[SortKey] = new JsonObject { ["property"] = "CreatedDate", ["isDescending"] = true };
+            var page = IntOf(payload, PageKey, 0);
+            var pageSize = IntOf(payload, PageSizeKey, 10);
 
-            var response = await SendAsync(run, HttpMethod.Post, UsersPath, body, mutating: false);
+            var response = await SendAsync(run, HttpMethod.Post, UsersPath, payload, mutating: false);
             var root = ReadSuccessBody(response, mutating: false);
             var totalCount = root["totalCount"] is JsonValue total && total.TryGetValue<long>(out var count) ? count : 0L;
             var users = root["data"] as JsonArray ?? new JsonArray();
@@ -520,8 +397,8 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
                     { OperationKey, OperationName(run) },
                     { "users", new BsonArray() },
                     { "totalCount", totalCount },
-                    { PageKey, fields.Page },
-                    { PageSizeKey, fields.PageSize },
+                    { PageKey, page },
+                    { PageSizeKey, pageSize },
                 };
                 return new List<NodeOutputItem> { OutputItem(run, item, empty) };
             }
@@ -529,24 +406,19 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             return users.Select(user =>
             {
                 var document = user is JsonObject ? ToBson(user) : new BsonDocument("value", ToBsonValue(user));
-                document["_page"] = fields.Page;
+                document["_page"] = page;
                 document["_totalCount"] = totalCount;
                 return OutputItem(run, item, document);
             }).ToList();
         }
 
-        private async Task<List<NodeOutputItem>> GetUserAsync(IamRun run, WorkflowItemExecutionEntity item, IamFields fields)
+        /// <summary>GET users/{userId}, with the payload's organizationId as the query. Null is not found, <c>{}</c> is out of scope.</summary>
+        private async Task<List<NodeOutputItem>> GetUserAsync(IamRun run, WorkflowItemExecutionEntity item, JsonObject payload, string userId)
         {
-            var (_, data) = await ReadUserAsync(run, fields);
-            return new List<NodeOutputItem> { OutputItem(run, item, ToBson(data)) };
-        }
-
-        /// <summary>GET users/{id}: null is not found, <c>{}</c> is out of scope.</summary>
-        private async Task<(int Status, JsonObject Data)> ReadUserAsync(IamRun run, IamFields fields)
-        {
-            var path = $"{UsersPath}/{Uri.EscapeDataString(fields.UserId)}";
-            if (fields.OrganizationId.Length > 0)
-                path += $"?organizationId={Uri.EscapeDataString(fields.OrganizationId)}";
+            var path = $"{UsersPath}/{Uri.EscapeDataString(userId)}";
+            var organizationId = TextOf(payload, OrganizationIdKey);
+            if (organizationId.Length > 0)
+                path += $"?organizationId={Uri.EscapeDataString(organizationId)}";
 
             var response = await SendAsync(run, HttpMethod.Get, path, body: null, mutating: false);
             var root = ReadSuccessBody(response, mutating: false);
@@ -555,127 +427,57 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             if (data.Count == 0)
                 throw new IamItemException(new IamFailure("user_not_in_scope",
                     "The user is not in this organization, or the token cannot see it.", response.Status));
-            return (response.Status, data);
+            return new List<NodeOutputItem> { OutputItem(run, item, ToBson(data)) };
         }
 
-        private async Task<List<NodeOutputItem>> CreateUserAsync(IamRun run, WorkflowItemExecutionEntity item, IamFields fields)
+        private async Task<List<NodeOutputItem>> CreateUserAsync(IamRun run, WorkflowItemExecutionEntity item, JsonObject payload)
         {
-            if (fields.OrganizationId.Length == 0)
-                await EnsureSingleOrgAsync(run);
-
-            var body = new JsonObject { [EmailKey] = fields.Email };
-            AddIfSet(body, "firstName", fields.FirstName);
-            AddIfSet(body, "lastName", fields.LastName);
-            AddIfSet(body, "userName", fields.UserName);
-            AddIfSet(body, "phoneNumber", fields.PhoneNumber);
-            AddIfSet(body, "language", fields.Language);
-            body[RolesKey] = ToJsonArray(fields.Roles);
-            body["permissions"] = new JsonArray();
-            AddIfSet(body, OrganizationIdKey, fields.OrganizationId);
-            body["sendMail"] = fields.SendMail;
-            body[NotifyUserKey] = fields.NotifyUser;
-
-            var response = await SendAsync(run, HttpMethod.Post, $"{UsersPath}/create", body, mutating: true);
+            var response = await SendAsync(run, HttpMethod.Post, $"{UsersPath}/create", payload, mutating: true);
             var root = ReadSuccessBody(response, mutating: true);
             var userId = root["itemId"] is JsonValue id && id.TryGetValue<string>(out var text) ? text : string.Empty;
 
-            var output = Success(run, userId, fields, response.Status);
-            output[EmailKey] = fields.Email;
-            return new List<NodeOutputItem> { OutputItem(run, item, output) };
-        }
-
-        /// <summary>Update, Activate, Deactivate and Revoke Access: one POST, a success item.</summary>
-        private async Task<List<NodeOutputItem>> SimpleMutationAsync(IamRun run, WorkflowItemExecutionEntity item, IamFields fields)
-        {
-            var (path, body) = run.Parameters.Operation switch
-            {
-                IamUserOperation.UpdateUser => ($"{UsersPath}/{Uri.EscapeDataString(fields.UserId)}", UpdateBody(fields)),
-                IamUserOperation.ActivateUser => ($"{UsersPath}/activate",
-                    new JsonObject { [UserIdKey] = fields.UserId, ["reason"] = fields.Reason }),
-                IamUserOperation.DeactivateUser => ($"{UsersPath}/deactivate", new JsonObject { [UserIdKey] = fields.UserId }),
-                _ => ($"{UsersPath}/revoke-access", RevokeBody(fields)),
-            };
-
-            var response = await SendAsync(run, HttpMethod.Post, path, body, mutating: true);
-            ReadSuccessBody(response, mutating: true);
-            return new List<NodeOutputItem> { OutputItem(run, item, Success(run, fields.UserId, fields, response.Status)) };
-        }
-
-        /// <summary>
-        /// Only non-blank fields: blank keeps the current value (never "", null, roles, permissions or MFA).
-        /// The node's userId also goes in the body as itemId: IAM's model validation requires it there before
-        /// the controller copies the route id over it, so a body without it is a 400.
-        /// </summary>
-        private static JsonObject UpdateBody(IamFields fields)
-        {
-            var body = new JsonObject { ["itemId"] = fields.UserId };
-            AddIfSet(body, OrganizationIdKey, fields.OrganizationId);
-            AddIfSet(body, "firstName", fields.FirstName);
-            AddIfSet(body, "lastName", fields.LastName);
-            AddIfSet(body, "phoneNumber", fields.PhoneNumber);
-            AddIfSet(body, "language", fields.Language);
-            return body;
-        }
-
-        private static JsonObject RevokeBody(IamFields fields)
-        {
-            var body = new JsonObject { [UserIdKey] = fields.UserId };
-            AddIfSet(body, OrganizationIdKey, fields.OrganizationId);
-            body[NotifyUserKey] = fields.NotifyUser;
-            return body;
-        }
-
-        /// <summary>
-        /// Sends the given roles to IAM's users/access, which replaces the user's roles in the organization
-        /// with exactly these (as IAM's own role assignment does).
-        /// </summary>
-        private async Task<List<NodeOutputItem>> AssignRolesAsync(IamRun run, WorkflowItemExecutionEntity item, IamFields fields)
-        {
-            var body = new JsonObject
-            {
-                [UserIdKey] = fields.UserId,
-                [RolesKey] = ToJsonArray(fields.Roles),
-                ["permissions"] = new JsonArray(),
-            };
-            AddIfSet(body, OrganizationIdKey, fields.OrganizationId);
-            body[NotifyUserKey] = fields.NotifyUser;
-
-            var response = await SendAsync(run, HttpMethod.Post, $"{UsersPath}/access", body, mutating: true);
-            ReadSuccessBody(response, mutating: true);
-
-            var output = Success(run, fields.UserId, fields, response.Status);
-            output[RolesKey] = new BsonArray(fields.Roles);
+            var output = Success(run, userId, payload, response.Status);
+            output[EmailKey] = TextOf(payload, EmailKey);
             return new List<NodeOutputItem> { OutputItem(run, item, output) };
         }
 
         /// <summary>
-        /// Create with a blank organization (A19): read the multi-org setting once per run with the same token.
-        /// Multi-org fails the item; a failed read fails it and every later one in the run.
+        /// Update, Activate, Deactivate and Revoke Access: one POST of the payload, a success item. Update's
+        /// URL names the user by the payload's itemId (<paramref name="pathUserId"/>).
         /// </summary>
-        private async Task EnsureSingleOrgAsync(IamRun run)
+        private async Task<List<NodeOutputItem>> SimpleMutationAsync(
+            IamRun run, WorkflowItemExecutionEntity item, JsonObject payload, string? pathUserId)
         {
-            if (run.OrgConfigFailure is not null) throw new IamItemException(run.OrgConfigFailure);
-            run.MultiOrg ??= await ReadMultiOrgAsync(run);
-            if (run.MultiOrg == true)
+            var path = run.Parameters.Operation switch
             {
-                const string message = "Organization is required to create a user when multi-org is enabled.";
-                throw Invalid(OrganizationIdKey, message);
-            }
+                IamUserOperation.UpdateUser => $"{UsersPath}/{Uri.EscapeDataString(pathUserId!)}",
+                IamUserOperation.ActivateUser => $"{UsersPath}/activate",
+                IamUserOperation.DeactivateUser => $"{UsersPath}/deactivate",
+                _ => $"{UsersPath}/revoke-access",
+            };
+
+            var response = await SendAsync(run, HttpMethod.Post, path, payload, mutating: true);
+            ReadSuccessBody(response, mutating: true);
+            var userId = pathUserId ?? TextOf(payload, UserIdKey);
+            return new List<NodeOutputItem> { OutputItem(run, item, Success(run, userId, payload, response.Status)) };
         }
 
-        private async Task<bool> ReadMultiOrgAsync(IamRun run)
+        /// <summary>
+        /// Sends the payload to IAM's users/access, which replaces the user's roles in the organization with
+        /// exactly these (as IAM's own role assignment does).
+        /// </summary>
+        private async Task<List<NodeOutputItem>> AssignRolesAsync(IamRun run, WorkflowItemExecutionEntity item, JsonObject payload)
         {
-            try
-            {
-                var response = await SendAsync(run, HttpMethod.Get, "organizations/config/admin", body: null, mutating: false);
-                var root = ReadSuccessBody(response, mutating: false);
-                return root["isMultiOrgEnabled"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled) && enabled;
-            }
-            catch (IamItemException ex) when (ex.Failure.Code != "token_unavailable")
-            {
-                run.OrgConfigFailure = new IamFailure(IamErrorCode, "Could not read the organization settings.", ex.Failure.HttpStatus);
-                throw new IamItemException(run.OrgConfigFailure);
-            }
+            var response = await SendAsync(run, HttpMethod.Post, $"{UsersPath}/access", payload, mutating: true);
+            ReadSuccessBody(response, mutating: true);
+
+            var output = Success(run, TextOf(payload, UserIdKey), payload, response.Status);
+            var roles = payload[RolesKey] as JsonArray ?? new JsonArray();
+            output[RolesKey] = new BsonArray(roles
+                .OfType<JsonValue>()
+                .Where(role => role.GetValueKind() == JsonValueKind.String)
+                .Select(role => role.GetValue<string>()));
+            return new List<NodeOutputItem> { OutputItem(run, item, output) };
         }
 
         // ---- HTTP -------------------------------------------------------------------------------------
@@ -839,12 +641,12 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
 
         // ---- output -----------------------------------------------------------------------------------
 
-        private static BsonDocument Success(IamRun run, string userId, IamFields fields, int status) => new()
+        private static BsonDocument Success(IamRun run, string userId, JsonObject payload, int status) => new()
         {
             { OperationKey, OperationName(run) },
             { "status", "success" },
             { UserIdKey, userId },
-            { OrganizationIdKey, fields.OrganizationId },
+            { OrganizationIdKey, TextOf(payload, OrganizationIdKey) },
             { HttpStatusKey, status },
         };
 
@@ -888,14 +690,6 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
         private static BsonValue ToBsonValue(JsonNode? node)
             => node is null ? BsonNull.Value : BsonDocument.Parse($"{{\"v\":{node.ToJsonString()}}}")["v"];
 
-        private static JsonArray ToJsonArray(IEnumerable<string> values)
-            => new(values.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
-
-        private static void AddIfSet(JsonObject body, string key, string value)
-        {
-            if (value.Length > 0) body[key] = value;
-        }
-
         private static BsonDocument ErrorsOf(string key, string message) => new() { { key, message } };
 
         private static IamItemException Invalid(string key, string message)
@@ -915,7 +709,7 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
 
         // ---- per-run state ----------------------------------------------------------------------------
 
-        /// <summary>One run's state: token, organization setting and request numbering. Never shared.</summary>
+        /// <summary>One run's state: token and request numbering. Never shared.</summary>
         private sealed class IamRun(NodeExecutionContext context, ActionIamUserV2Parameters parameters, PerItemRequestLog requestLog, string? baseUrl)
         {
             public NodeExecutionContext Context { get; } = context;
@@ -927,31 +721,6 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             public string? Token { get; set; }
             public IamFailure? TokenFailure { get; set; }
             public bool RefreshUsed { get; set; }
-            public bool? MultiOrg { get; set; }
-            public IamFailure? OrgConfigFailure { get; set; }
-        }
-
-        /// <summary>One item's resolved values (text trimmed, lists cleaned).</summary>
-        private sealed class IamFields
-        {
-            public string OrganizationId { get; set; } = string.Empty;
-            public string UserId { get; set; } = string.Empty;
-            public string Email { get; set; } = string.Empty;
-            public string FirstName { get; set; } = string.Empty;
-            public string LastName { get; set; } = string.Empty;
-            public string UserName { get; set; } = string.Empty;
-            public string PhoneNumber { get; set; } = string.Empty;
-            public string Language { get; set; } = string.Empty;
-            public string Reason { get; set; } = string.Empty;
-            public string SearchName { get; set; } = string.Empty;
-            public string SearchEmail { get; set; } = string.Empty;
-            public List<string> Roles { get; set; } = new();
-            public List<string> AccountStates { get; set; } = new();
-            public List<string> FilterRoles { get; set; } = new();
-            public bool SendMail { get; set; } = true;
-            public bool NotifyUser { get; set; } = true;
-            public int Page { get; set; }
-            public int PageSize { get; set; } = 10;
         }
 
         private sealed record IamResponse(int Status, string Body);

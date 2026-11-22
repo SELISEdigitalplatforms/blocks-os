@@ -66,6 +66,12 @@ namespace Workflow.DomainService.Tests
             return new ActionIamUserV2Node(factory.Object, _ccTokens.Object, _auth.Object, configuration);
         }
 
+        private static readonly HashSet<string> NodeKeys = new() { "authenticationType", "clientId", "operation", "apiBaseUrl", "payload" };
+
+        /// <summary>
+        /// The node's parameters. Keys of <paramref name="extra"/> that are not node keys become the payload, a JSON
+        /// object of literals (a text value with <c>{{…}}</c> is filled in as text).
+        /// </summary>
         private static BsonDocument Params(string operation, BsonDocument? extra = null)
         {
             var parameters = new BsonDocument
@@ -74,9 +80,21 @@ namespace Workflow.DomainService.Tests
                 { "clientId", ClientId },
                 { "operation", operation },
             };
-            if (extra is not null) parameters.Merge(extra, overwriteExistingElements: true);
+            if (extra is null) return parameters;
+
+            var payload = new BsonDocument();
+            foreach (var element in extra)
+            {
+                if (NodeKeys.Contains(element.Name)) parameters[element.Name] = element.Value;
+                else payload[element.Name] = element.Value;
+            }
+            if (payload.ElementCount > 0 && !extra.Contains("payload"))
+                parameters["payload"] = payload.ToJson(new MongoDB.Bson.IO.JsonWriterSettings { OutputMode = MongoDB.Bson.IO.JsonOutputMode.RelaxedExtendedJson });
             return parameters;
         }
+
+        /// <summary>The node's parameters with this payload template text.</summary>
+        private static BsonDocument Params(string operation, string payload) => Params(operation, new BsonDocument("payload", payload));
 
         private static WorkflowItemExecutionEntity Item(int index, BsonDocument? output = null) => new()
         {
@@ -147,15 +165,20 @@ namespace Workflow.DomainService.Tests
         // ---- requests per operation (H4–H12, C12, C15) -------------------------------------------------
 
         [Fact]
-        public async Task CreateUser_SendsTheExampleBody_ToIamWithBearerAndTenant_AndEmitsSuccess()
+        public async Task CreateUser_SendsThePayload_ToIamWithBearerAndTenant_AndEmitsSuccess()
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true,"itemId":"u1"}""");
-            var parameters = Params("createUser", new BsonDocument
-            {
-                { "email", "{{$json.email}}" },
-                { "roles", new BsonArray { "editor" } },
-                { "organizationId", "org1" },
-            });
+            var parameters = Params("createUser", """
+                {
+                  "organizationId": "org1",
+                  "email": "{{$json.email}}",
+                  "firstName": "",
+                  "roles": ["editor"],
+                  "permissions": [],
+                  "sendMail": true,
+                  "notifyUser": false
+                }
+                """);
 
             var result = await Run(parameters, new BsonDocument("email", "a@x.io"));
 
@@ -165,7 +188,8 @@ namespace Workflow.DomainService.Tests
             request.Uri.Should().Be($"{BaseUrl}/api/iam/users/create");
             request.Authorization.Should().Be($"Bearer {Token}");
             request.BlocksKey.Should().Be(Tenant);
-            request.Body.Should().Be("""{"email":"a@x.io","roles":["editor"],"permissions":[],"organizationId":"org1","sendMail":true,"notifyUser":true}""");
+            // As written, in order, without the blank firstName.
+            request.Body.Should().Be("""{"organizationId":"org1","email":"a@x.io","roles":["editor"],"permissions":[],"sendMail":true,"notifyUser":false}""");
             var output = SingleOutput(result);
             output.Should().BeEquivalentTo(new BsonDocument
             {
@@ -178,106 +202,30 @@ namespace Workflow.DomainService.Tests
         }
 
         [Fact]
-        public async Task CreateUser_SendsOptionalFieldsAndToggles_OnlyWhenSet()
+        public async Task CreateUser_BlankOrganization_IsLeftOut_AndIamDecides()
         {
-            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true,"itemId":"u2"}""");
-            var parameters = Params("createUser", new BsonDocument
-            {
-                { "email", " b@x.io " }, { "firstName", "Ann" }, { "lastName", "Lee" }, { "userName", "ann" },
-                { "phoneNumber", "+100" }, { "language", "en" }, { "organizationId", "org1" },
-                { "sendActivationMail", false }, { "notifyUser", "FALSE" },
-            });
-
-            await Run(parameters);
-
-            Body(_iam.Requests.Single()).Should().BeEquivalentTo(JObject.Parse("""
-                {"email":"b@x.io","firstName":"Ann","lastName":"Lee","userName":"ann","phoneNumber":"+100","language":"en",
-                 "roles":[],"permissions":[],"organizationId":"org1","sendMail":false,"notifyUser":false}
-                """));
-        }
-
-        [Fact]
-        public async Task CreateUser_BlankOrganization_SingleOrg_ReadsTheSettingOncePerRun_AndSendsNoOrganization()
-        {
-            _iam.Enqueue(HttpStatusCode.OK, """{"isMultiOrgEnabled":false}""");
             _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true,"itemId":"u1"}""");
-            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true,"itemId":"u2"}""");
 
-            var result = await Run(Params("createUser", new BsonDocument("email", "{{$json.email}}")),
-                new BsonDocument("email", "a@x.io"), new BsonDocument("email", "b@x.io"));
+            var result = await Run(Params("createUser", new BsonDocument { { "organizationId", " " }, { "email", "a@x.io" } }));
 
-            _iam.Requests.Select(r => r.Uri).Should().Equal(
-                $"{BaseUrl}/api/iam/organizations/config/admin", $"{BaseUrl}/api/iam/users/create", $"{BaseUrl}/api/iam/users/create");
-            _iam.Requests[0].Method.Should().Be(HttpMethod.Get);
-            _iam.Requests[0].Authorization.Should().Be($"Bearer {Token}");
-            Body(_iam.Requests[1]).ContainsKey("organizationId").Should().BeFalse();
+            _iam.Requests.Should().ContainSingle().Which.Uri.Should().Be($"{BaseUrl}/api/iam/users/create");
+            Body(_iam.Requests[0]).ContainsKey("organizationId").Should().BeFalse();
             Output(result)["organizationId"].AsString.Should().BeEmpty();
-            _ccTokens.Verify(s => s.GetTokenAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Once);
         }
 
         [Fact]
-        public async Task CreateUser_BlankOrganization_MultiOrg_FailsTheItem_WithoutCreating()
-        {
-            _iam.Enqueue(HttpStatusCode.OK, """{"isMultiOrgEnabled":true}""");
-
-            var result = await Run(Params("createUser", new BsonDocument("email", "a@x.io")), new BsonDocument(), new BsonDocument());
-
-            _iam.Requests.Should().ContainSingle(); // the setting is read once, nothing is created
-            result.IsSuccess.Should().BeTrue();
-            foreach (var item in result.OutputItems)
-            {
-                var output = item.Data.Output.AsBsonDocument;
-                AssertError(output, "validation_failed", "organizationId");
-                output["message"].AsString.Should().Be("Organization is required to create a user when multi-org is enabled.");
-            }
-        }
-
-        [Fact]
-        public async Task CreateUser_OrganizationSettingReadFails_FailsEveryCreate_ReusingTheFailure()
-        {
-            _iam.Enqueue(HttpStatusCode.InternalServerError, "boom");
-
-            var result = await Run(Params("createUser", new BsonDocument("email", "a@x.io")), new BsonDocument(), new BsonDocument());
-
-            _iam.Requests.Should().ContainSingle();
-            foreach (var item in result.OutputItems)
-            {
-                var output = item.Data.Output.AsBsonDocument;
-                AssertError(output, "iam_error");
-                output["message"].AsString.Should().Be("Could not read the organization settings.");
-                output["httpStatus"].AsInt32.Should().Be(500);
-                output.Contains("outcomeUnknown").Should().BeFalse();
-            }
-        }
-
-        [Fact]
-        public async Task CreateUser_OrganizationSettingTimesOut_IsAnIamErrorWithoutOutcomeUnknown()
-        {
-            _clientTimeout = TimeSpan.FromMilliseconds(100);
-            _iam.EnqueueHang();
-
-            var result = await Run(Params("createUser", new BsonDocument("email", "a@x.io")));
-
-            var output = SingleOutput(result);
-            AssertError(output, "iam_error");
-            output.Contains("httpStatus").Should().BeFalse();
-            output.Contains("outcomeUnknown").Should().BeFalse();
-        }
-
-        [Fact]
-        public async Task UpdateUser_WithOnlyFirstName_SendsTheItemIdAndOnlyFirstName()
+        public async Task UpdateUser_NamesTheUserByItemId_InTheUrl_AndSendsThePayload()
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
 
             var result = await Run(Params("updateUser", new BsonDocument
             {
-                { "userId", "u/1" }, { "firstName", "E2E" }, { "lastName", " " }, { "phoneNumber", "" },
-                { "roles", new BsonArray { "admin" } }, { "email", "x@y.z" },
+                { "itemId", "u/1" }, { "organizationId", "" }, { "firstName", "E2E" }, { "lastName", " " }, { "phoneNumber", "" },
             }));
 
             var request = _iam.Requests.Single();
             request.Uri.Should().Be($"{BaseUrl}/api/iam/users/u%2F1");
-            // The id goes in the body as itemId too: IAM validates it there before copying the route id over it.
+            // Blank fields are left out, so IAM keeps their current values.
             request.Body.Should().Be("""{"itemId":"u/1","firstName":"E2E"}""");
             SingleOutput(result).Should().BeEquivalentTo(new BsonDocument
             {
@@ -286,24 +234,11 @@ namespace Workflow.DomainService.Tests
             });
         }
 
-        [Fact]
-        public async Task UpdateUser_SendsTheOrganization_WhenSet()
-        {
-            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
-
-            await Run(Params("updateUser", new BsonDocument
-            {
-                { "userId", "u1" }, { "organizationId", "org1" }, { "lastName", "Lee" }, { "language", "en" }, { "phoneNumber", "1" },
-            }));
-
-            _iam.Requests.Single().Body.Should().Be("""{"itemId":"u1","organizationId":"org1","lastName":"Lee","phoneNumber":"1","language":"en"}""");
-        }
-
         [Theory]
         [InlineData("activateUser", "/api/iam/users/activate", """{"userId":"u1","reason":"back from leave"}""")]
-        [InlineData("deactivateUser", "/api/iam/users/deactivate", """{"userId":"u1"}""")]
-        [InlineData("revokeAccess", "/api/iam/users/revoke-access", """{"userId":"u1","notifyUser":true}""")]
-        public async Task SingleUserMutations_PostTheirBody_ToTheirRoute(string operation, string path, string body)
+        [InlineData("deactivateUser", "/api/iam/users/deactivate", """{"userId":"u1","reason":"back from leave"}""")]
+        [InlineData("revokeAccess", "/api/iam/users/revoke-access", """{"userId":"u1","reason":"back from leave"}""")]
+        public async Task SingleUserMutations_PostThePayload_ToTheirRoute(string operation, string path, string body)
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true,"errors":{}}""");
 
@@ -320,26 +255,23 @@ namespace Workflow.DomainService.Tests
         }
 
         [Fact]
-        public async Task RevokeAccess_SendsOrganizationAndNotify()
-        {
-            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
-
-            await Run(Params("revokeAccess", new BsonDocument { { "userId", "u1" }, { "organizationId", "org1" }, { "notifyUser", false } }));
-
-            _iam.Requests.Single().Body.Should().Be("""{"userId":"u1","organizationId":"org1","notifyUser":false}""");
-        }
-
-        [Fact]
-        public async Task GetUsers_EmitsOneItemPerUser_WithPageAndTotal_AndSendsFiltersPagingSortAndOrganization()
+        public async Task GetUsers_SendsThePayload_WithTheDefaultSort_AndEmitsOneItemPerUser()
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"data":[{"itemId":"u1","email":"a@x.io"},{"itemId":"u2"}],"totalCount":42,"errors":null}""");
 
-            var result = await Run(Params("getUsers", new BsonDocument
-            {
-                { "organizationId", "org1" }, { "searchName", "ann" }, { "searchEmail", "" },
-                { "accountStates", new BsonArray { "Active", "LockedOut" } }, { "filterRoles", new BsonArray { "viewer", "viewer", " " } },
-                { "page", 2 }, { "pageSize", 5 },
-            }));
+            var result = await Run(Params("getUsers", """
+                {
+                  "filter": {
+                    "name": "ann",
+                    "email": "",
+                    "accountStates": ["Active", "LockedOut"],
+                    "roles": ["viewer", " "],
+                    "organizationIds": ["org1"]
+                  },
+                  "page": 2,
+                  "pageSize": 5
+                }
+                """));
 
             var request = _iam.Requests.Single();
             request.Uri.Should().Be($"{BaseUrl}/api/iam/users");
@@ -356,16 +288,23 @@ namespace Workflow.DomainService.Tests
         }
 
         [Fact]
-        public async Task GetUsers_BlankOrganization_SendsEmptyOrganizationIds_AndDefaults()
+        public async Task GetUsers_KeepsTheSortOfThePayload()
+        {
+            _iam.Enqueue(HttpStatusCode.OK, """{"data":[],"totalCount":0}""");
+
+            await Run(Params("getUsers", """{"sort":{"property":"Email","isDescending":false}}"""));
+
+            _iam.Requests.Single().Body.Should().Be("""{"sort":{"property":"Email","isDescending":false}}""");
+        }
+
+        [Fact]
+        public async Task GetUsers_BlankPayload_SendsOnlyTheSort_AndTheSummaryUsesPage0Size10()
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"data":[],"totalCount":0}""");
 
             var result = await Run(Params("getUsers"));
 
-            Body(_iam.Requests.Single()).Should().BeEquivalentTo(JObject.Parse("""
-                {"page":0,"pageSize":10,"sort":{"property":"CreatedDate","isDescending":true},
-                 "filter":{"accountStates":[],"roles":[],"organizationIds":[]}}
-                """));
+            _iam.Requests.Single().Body.Should().Be("""{"sort":{"property":"CreatedDate","isDescending":true}}""");
             SingleOutput(result).Should().BeEquivalentTo(new BsonDocument
             {
                 { "operation", "getUsers" }, { "users", new BsonArray() }, { "totalCount", 0L }, { "page", 0 }, { "pageSize", 10 },
@@ -390,7 +329,7 @@ namespace Workflow.DomainService.Tests
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"data":[],"totalCount":0,"errors":{"OrganizationIds":"OrganizationIds_Required_For_Role_Filter"}}""");
 
-            var result = await Run(Params("getUsers", new BsonDocument("filterRoles", new BsonArray { "e2e-viewer" })));
+            var result = await Run(Params("getUsers", """{"filter":{"roles":["e2e-viewer"]}}"""));
 
             var output = SingleOutput(result);
             AssertError(output, "iam_error");
@@ -430,42 +369,24 @@ namespace Workflow.DomainService.Tests
         }
 
         [Fact]
-        public async Task AssignRoles_SendsExactlyTheSelectedRoles_WithoutRead()
+        public async Task AssignRoles_SendsThePayload_AndOutputsItsRoles()
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
 
             var result = await Run(Params("assignRoles", new BsonDocument
             {
-                { "userId", "u1" }, { "organizationId", "org1" }, { "roles", new BsonArray { "editor", "approver" } }, { "notifyUser", false },
+                { "userId", "u1" }, { "organizationId", "org1" }, { "roles", new BsonArray { "editor", "approver" } },
+                { "permissions", new BsonArray() }, { "notifyUser", false },
             }));
 
             var request = _iam.Requests.Single();
             request.Uri.Should().Be($"{BaseUrl}/api/iam/users/access");
             request.Body.Should().Be(
-                """{"userId":"u1","roles":["editor","approver"],"permissions":[],"organizationId":"org1","notifyUser":false}""");
+                """{"userId":"u1","organizationId":"org1","roles":["editor","approver"],"permissions":[],"notifyUser":false}""");
             var output = SingleOutput(result);
             output["roles"].AsBsonArray.Select(r => r.AsString).Should().Equal("editor", "approver");
+            output["organizationId"].AsString.Should().Be("org1");
             output["httpStatus"].AsInt32.Should().Be(200);
-            output.Contains("roleMode").Should().BeFalse();
-            output.Contains("changed").Should().BeFalse();
-        }
-
-        [Theory]
-        [InlineData("add")]
-        [InlineData("replace")]
-        [InlineData("merge")]
-        public async Task AssignRoles_IgnoresARoleModeSavedByOlderNodes(string roleMode)
-        {
-            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
-
-            await Run(Params("assignRoles", new BsonDocument
-            {
-                { "userId", "u1" }, { "roleMode", roleMode }, { "roles", new BsonArray { "approver" } },
-            }));
-
-            var request = _iam.Requests.Single();
-            request.Uri.Should().Be($"{BaseUrl}/api/iam/users/access");
-            request.Body.Should().Be("""{"userId":"u1","roles":["approver"],"permissions":[],"notifyUser":true}""");
         }
 
         // ---- enum keys (H19, C1, C13) ------------------------------------------------------------------
@@ -739,16 +660,16 @@ namespace Workflow.DomainService.Tests
         [Fact]
         public async Task Token_IsRequestedOncePerRun_AndNeverWhenEveryItemFailsValidation()
         {
-            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
-            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
+            _iam.Enqueue(HttpStatusCode.OK, """{"data":{"itemId":"u1"}}""");
+            _iam.Enqueue(HttpStatusCode.OK, """{"data":{"itemId":"u3"}}""");
 
-            await Run(Params("deactivateUser", new BsonDocument("userId", "{{$json.id}}")),
+            await Run(Params("getUser", new BsonDocument("userId", "{{$json.id}}")),
                 new BsonDocument("id", "u1"), new BsonDocument("id", ""), new BsonDocument("id", "u3"));
             _ccTokens.Verify(s => s.GetTokenAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Once);
             _iam.Requests.Should().HaveCount(2);
 
             _ccTokens.Invocations.Clear();
-            await Run(Params("deactivateUser", new BsonDocument("userId", "")), new BsonDocument(), new BsonDocument());
+            await Run(Params("getUser", new BsonDocument("userId", "")), new BsonDocument(), new BsonDocument());
             AssertNoTokenRequested();
         }
 
@@ -1058,34 +979,29 @@ namespace Workflow.DomainService.Tests
             Output(result, 1)["value"].IsBsonNull.Should().BeTrue();
         }
 
-        // ---- field rules (C5, Q1) ----------------------------------------------------------------------
+        // ---- the user ID in the URL (C5, Q1) -----------------------------------------------------------
 
-        public static TheoryData<string, BsonDocument, string> InvalidFields() => new()
+        public static TheoryData<string, BsonDocument, string> InvalidPathUserIds() => new()
         {
             { "getUser", new BsonDocument("userId", " "), "userId" },
+            { "getUser", new BsonDocument(), "userId" },
+            { "getUser", new BsonDocument("userId", new BsonArray { "u1" }), "userId" },
             { "getUser", new BsonDocument("userId", new string('u', 129)), "userId" },
-            { "updateUser", new BsonDocument("userId", "create"), "userId" },
-            { "updateUser", new BsonDocument("userId", "Activate"), "userId" },
+            { "updateUser", new BsonDocument("itemId", "create"), "itemId" },
+            { "updateUser", new BsonDocument("itemId", "Activate"), "itemId" },
+            { "updateUser", new BsonDocument("userId", "u1"), "itemId" },
             { "getUser", new BsonDocument("userId", "DEACTIVATE"), "userId" },
             { "getUser", new BsonDocument("userId", "access"), "userId" },
             { "getUser", new BsonDocument("userId", "revoke-access"), "userId" },
-            { "updateUser", new BsonDocument("userId", "."), "userId" },
-            { "getUser", new BsonDocument("userId", ".."), "userId" },
-            { "revokeAccess", new BsonDocument("userId", " ... "), "userId" },
-            { "createUser", new BsonDocument("email", " "), "email" },
-            { "activateUser", new BsonDocument { { "userId", "u1" }, { "reason", " ok " } }, "reason" },
-            { "assignRoles", new BsonDocument { { "userId", "u1" }, { "roles", new BsonArray { " " } } }, "roles" },
-            { "getUsers", new BsonDocument("page", -1), "page" },
-            { "getUsers", new BsonDocument("pageSize", 0), "pageSize" },
-            { "getUsers", new BsonDocument("pageSize", 101), "pageSize" },
-            { "getUsers", new BsonDocument("accountStates", new BsonArray { "Bogus" }), "accountStates" },
+            { "updateUser", new BsonDocument("itemId", "."), "itemId" },
+            { "getUser", new BsonDocument("userId", " .. "), "userId" },
         };
 
         [Theory]
-        [MemberData(nameof(InvalidFields))]
-        public async Task FieldRules_FailTheItem_NamingTheField_WithoutTokenOrHttp(string operation, BsonDocument fields, string key)
+        [MemberData(nameof(InvalidPathUserIds))]
+        public async Task PathUserId_FailsTheItem_NamingTheKey_WithoutTokenOrHttp(string operation, BsonDocument fields, string key)
         {
-            var result = await Run(Params(operation, fields));
+            var result = await Run(Params(operation, new BsonDocument("payload", fields.ToJson())));
 
             var output = SingleOutput(result);
             AssertError(output, "validation_failed", key);
@@ -1095,18 +1011,34 @@ namespace Workflow.DomainService.Tests
             AssertNoTokenRequested();
         }
 
+        [Theory]
+        [InlineData("createUser", """{"email":" "}""")]
+        [InlineData("activateUser", """{"userId":"u1","reason":"ok"}""")]
+        [InlineData("assignRoles", """{"userId":"u1","roles":[" "]}""")]
+        [InlineData("deactivateUser", """{"userId":"create"}""")]
+        [InlineData("getUsers", """{"page":-1,"pageSize":101,"filter":{"accountStates":["Bogus"]}}""")]
+        public async Task BodyValues_AreNotChecked_IamDecides(string operation, string payload)
+        {
+            _iam.Enqueue(HttpStatusCode.BadRequest, """{"errors":{"Field":"Invalid"}}""");
+
+            var result = await Run(Params(operation, payload));
+
+            _iam.Requests.Should().ContainSingle();
+            var output = SingleOutput(result);
+            AssertError(output, "iam_bad_request");
+            output["errors"]["Field"].AsString.Should().Be("Invalid");
+        }
+
         [Fact]
         public async Task ValidationFailure_DoesNotStopTheNextItem()
         {
-            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
+            _iam.Enqueue(HttpStatusCode.OK, """{"data":{"itemId":"u1"}}""");
 
-            var result = await Run(Params("activateUser", new BsonDocument { { "userId", "u1" }, { "reason", "{{$json.reason}}" } }),
-                new BsonDocument("reason", "ok"), new BsonDocument("reason", "e2e run"));
+            var result = await Run(Params("getUser", new BsonDocument("userId", "{{$json.id}}")),
+                new BsonDocument("id", "create"), new BsonDocument("id", "u1"));
 
-            var first = Output(result, 0);
-            AssertError(first, "validation_failed", "reason");
-            first["message"].AsString.Should().Be("Reason must be at least 3 characters.");
-            Output(result, 1)["status"].AsString.Should().Be("success");
+            AssertError(Output(result, 0), "validation_failed", "userId");
+            Output(result, 1)["itemId"].AsString.Should().Be("u1");
         }
 
         [Fact]
@@ -1119,107 +1051,112 @@ namespace Workflow.DomainService.Tests
             _iam.Requests.Should().ContainSingle();
         }
 
-        // ---- literal or expression keys (H21, C21, C23) ------------------------------------------------
+        // ---- the payload template (H21, C21, C23) ------------------------------------------------------
 
         [Fact]
-        public async Task ListExpression_ResolvesToTheStoredArray_PerItem()
+        public async Task BareListExpression_IsFilledInAsTheStoredArray_PerItem()
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
+            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
 
-            await Run(Params("assignRoles", new BsonDocument
-            {
-                { "userId", "u1" }, { "roles", "{{ $json.roles }}" },
-            }), new BsonDocument("roles", new BsonArray { "editor", "approver" }));
+            await Run(Params("assignRoles", """{"userId": "u1", "roles": {{ $json.roles }}}"""),
+                new BsonDocument("roles", new BsonArray { "editor", "approver" }), new BsonDocument("roles", new BsonArray { "viewer" }));
 
-            Body(_iam.Requests.Single())["roles"]!.ToObject<string[]>().Should().Equal("editor", "approver");
+            Body(_iam.Requests[0])["roles"]!.ToObject<string[]>().Should().Equal("editor", "approver");
+            Body(_iam.Requests[1])["roles"]!.ToObject<string[]>().Should().Equal("viewer");
         }
 
         [Fact]
-        public async Task ListTemplate_MixesExpressionsAndLiterals_AndNumbersBecomeText()
+        public async Task ListEntries_MixExpressionsAndLiterals_AndBlankEntriesAreLeftOut()
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
 
-            await Run(Params("assignRoles", new BsonDocument
-            {
-                { "userId", "u1" }, { "roles", """["{{ $json.r }}","viewer", 7, 2.5]""" },
-            }), new BsonDocument("r", "editor"));
+            await Run(Params("assignRoles", """{"userId": "u1", "roles": ["{{ $json.r }}", "viewer", "{{ $json.missing }}"]}"""),
+                new BsonDocument("r", "editor"));
 
-            Body(_iam.Requests.Single())["roles"]!.ToObject<string[]>().Should().Equal("editor", "viewer", "7", "2.5");
+            Body(_iam.Requests.Single())["roles"]!.ToObject<string[]>().Should().Equal("editor", "viewer");
         }
 
         [Fact]
-        public async Task BoolAndIntTextForms_AreAccepted()
+        public async Task BareSwitchAndNumberExpressions_KeepTheirType_AndQuotedOnesAreText()
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"data":[],"totalCount":0}""");
             _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
 
-            await Run(Params("getUsers", new BsonDocument { { "page", "3" }, { "pageSize", "{{ $json.size }}" } }), new BsonDocument("size", 20.0));
-            await Run(Params("revokeAccess", new BsonDocument { { "userId", "u1" }, { "notifyUser", "{{ $json.n }}" } }), new BsonDocument("n", "False"));
+            await Run(Params("getUsers", """{"page": {{ $json.p }}, "pageSize": {{ $json.size }}, "filter": {"name": "{{ $json.p }}"}}"""),
+                new BsonDocument { { "p", 3 }, { "size", 20.0 } });
+            await Run(Params("revokeAccess", """{"userId": "{{ $json.id }}", "notifyUser": {{ $json.n }}}"""),
+                new BsonDocument { { "id", 42 }, { "n", false } });
 
             var getUsers = Body(_iam.Requests[0]);
+            getUsers["page"]!.Type.Should().Be(JTokenType.Integer);
             getUsers["page"]!.Value<int>().Should().Be(3);
-            getUsers["pageSize"]!.Value<int>().Should().Be(20);
-            Body(_iam.Requests[1])["notifyUser"]!.Value<bool>().Should().BeFalse();
+            getUsers["pageSize"]!.Value<double>().Should().Be(20);
+            getUsers["filter"]!["name"]!.Type.Should().Be(JTokenType.String);
+            var revoke = Body(_iam.Requests[1]);
+            revoke["userId"]!.Value<string>().Should().Be("42");
+            revoke["notifyUser"]!.Type.Should().Be(JTokenType.Boolean);
+            revoke["notifyUser"]!.Value<bool>().Should().BeFalse();
         }
 
         [Fact]
-        public async Task NullBlankAndMissingPaths_FallBackToTheDefaults()
+        public async Task TextValues_AreEscaped_SoAValueCannotAddKeys()
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true,"itemId":"u1"}""");
 
-            await Run(Params("createUser", new BsonDocument
-            {
-                { "email", "a@x.io" }, { "organizationId", "org1" }, { "roles", BsonNull.Value },
-                { "sendActivationMail", "  " }, { "notifyUser", "{{ $json.missing }}" },
-            }));
+            await Run(Params("createUser", """{"email": "{{ $json.email }}"}"""),
+                new BsonDocument("email", "a@x.io\", \"roles\": [\"admin\"]"));
 
             var body = Body(_iam.Requests.Single());
-            body["roles"]!.ToObject<string[]>().Should().BeEmpty();
-            body["sendMail"]!.Value<bool>().Should().BeTrue();
-            body["notifyUser"]!.Value<bool>().Should().BeTrue();
+            body.Properties().Select(p => p.Name).Should().Equal("email");
+            body["email"]!.Value<string>().Should().Be("a@x.io\", \"roles\": [\"admin\"]");
         }
 
-        public static TheoryData<string, BsonDocument, BsonDocument, string> WrongTypes() => new()
+        [Fact]
+        public async Task MissingValuesAndNulls_AreLeftOut_AtEveryLevel()
         {
-            { "createUser", new BsonDocument { { "email", "a@x.io" }, { "sendActivationMail", "{{ $json.x }}" } }, new BsonDocument("x", "maybe"), "sendActivationMail" },
-            { "createUser", new BsonDocument { { "email", "a@x.io" }, { "roles", "{{ $json.x }}" } }, new BsonDocument("x", "editor"), "roles" },
-            { "createUser", new BsonDocument { { "email", "a@x.io" }, { "roles", "[\"a\", {\"b\":1}]" } }, new BsonDocument(), "roles" },
-            { "createUser", new BsonDocument { { "email", "a@x.io" }, { "roles", "[not json" } }, new BsonDocument(), "roles" },
-            { "createUser", new BsonDocument { { "email", "a@x.io" }, { "roles", "[\"a\"] trailing" } }, new BsonDocument(), "roles" },
-            { "createUser", new BsonDocument { { "email", "a@x.io" }, { "notifyUser", 1 } }, new BsonDocument(), "notifyUser" },
-            { "getUsers", new BsonDocument("page", "{{ $json.x }}"), new BsonDocument("x", 1.5), "page" },
-            { "getUsers", new BsonDocument("pageSize", "ten"), new BsonDocument(), "pageSize" },
-            { "getUsers", new BsonDocument("pageSize", "{{ $json.x }}"), new BsonDocument("x", 3_000_000_000L), "pageSize" },
-            { "getUsers", new BsonDocument("page", "{{ $json.x }}"), new BsonDocument("x", 1e12), "page" },
-            { "getUsers", new BsonDocument("page", true), new BsonDocument(), "page" },
-            { "getUsers", new BsonDocument("accountStates", new BsonDocument("a", 1)), new BsonDocument(), "accountStates" },
-        };
+            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true,"itemId":"u1"}""");
+
+            await Run(Params("createUser", """
+                {"email": "a@x.io", "organizationId": null, "roles": {{ $json.missing }}, "sendMail": {{ $json.missing }},
+                 "nested": {"a": "", "b": null, "c": " x "}}
+                """));
+
+            _iam.Requests.Single().Body.Should().Be("""{"email":"a@x.io","nested":{"c":"x"}}""");
+        }
 
         [Theory]
-        [MemberData(nameof(WrongTypes))]
-        public async Task WrongTypedOrInvalidExpressions_FailTheField_WithoutEchoingTheValue(
-            string operation, BsonDocument fields, BsonDocument input, string key)
+        [InlineData("[1, 2]")]
+        [InlineData("\"text\"")]
+        [InlineData("{\"email\": ")]
+        [InlineData("{\"email\": \"a\"} trailing")]
+        [InlineData("{\"email\": \"a\", \"email\": \"b\"}")]
+        [InlineData("{\"roles\": {{ $json.roles }} oops}")]
+        public async Task PayloadThatIsNotAJsonObject_FailsTheItem_WithoutItsText_TokenOrHttp(string payload)
         {
-            var result = await Run(Params(operation, fields), input);
+            var result = await Run(Params("createUser", payload), new BsonDocument("roles", new BsonArray { "secret-role" }));
 
             var output = SingleOutput(result);
-            AssertError(output, "validation_failed", key);
-            output.ToJson().Should().NotContain("maybe").And.NotContain("not json").And.NotContain("ten\"");
+            AssertError(output, "invalid_payload");
+            output["message"].AsString.Should().Be(ActionIamUserV2Node.InvalidPayloadMessage);
+            output.ToJson().Should().NotContain("secret-role").And.NotContain("email");
             _iam.Requests.Should().BeEmpty();
             AssertNoTokenRequested();
         }
 
-        [Fact]
-        public async Task IrrelevantKeys_AreNotResolved()
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("  ")]
+        public async Task BlankPayload_SendsAnEmptyBody(string? payload)
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
+            var parameters = Params("deactivateUser");
+            if (payload is not null) parameters["payload"] = payload;
 
-            var result = await Run(Params("deactivateUser", new BsonDocument
-            {
-                { "userId", "u1" }, { "roles", "[broken" }, { "page", "x" }, { "sendActivationMail", "maybe" },
-            }));
+            await Run(parameters);
 
-            SingleOutput(result)["status"].AsString.Should().Be("success");
+            _iam.Requests.Single().Body.Should().Be("{}");
         }
 
         // ---- items, cancellation, logs (C11, C18, H14) -------------------------------------------------

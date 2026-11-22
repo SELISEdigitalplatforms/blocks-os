@@ -56,16 +56,16 @@ export interface SearchOptionsPage {
   totalCount: number;
 }
 
-/** What a `json-fields` row edits: text, a list of text, a switch, a whole number or one of `options`. */
+/** What a `json-fields` row edits: text, a list of text (chips), a switch, a whole number or one of `options`. */
 export type JsonFieldKind = "text" | "list" | "bool" | "int" | "enum";
 
 /**
- * One row of a `json-fields` block. It reads and writes the parameter `data[key]`. Its mode comes from
- * the stored value's JSON type: a string in a list, bool or int row (or a non-option string in an enum
- * row) is an `fx` expression.
+ * One row of a `json-fields` block. It reads and writes `key` of the block's payload (inside its group's
+ * object when it is in a group). Its mode comes from the saved value's JSON type: a string in a list,
+ * bool or int row (or a non-option string in an enum row) is an `fx` expression.
  */
 export interface JsonFieldRow {
-  /** Parameter key the row reads and writes. */
+  /** Payload key the row reads and writes. */
   key: string;
   /** Shown key; default `key`. */
   label?: string;
@@ -79,21 +79,11 @@ export interface JsonFieldRow {
    */
   optional?: boolean;
   info?: string;
-  /** `list` (picker) or `enum` (required for enum). */
+  /** `enum` only (required). */
   options?: SelectOption[];
-  /** `list` only: server-side search and paging for the picker. */
-  searchOptions?: (
-    request: SearchOptionsRequest,
-    data: Record<string, unknown>,
-    config: FieldProps["config"],
-  ) => Promise<SearchOptionsPage>;
-  /** `list` only: parameter keys whose change clears the picker's loaded pages. */
-  optionsDependencies?: string[];
-  /** `list` only: Enter on typed text that matches no option adds that text. */
-  allowCustom?: boolean;
 }
 
-/** Rows shown nested under `"group": { … }`. Display only: its rows are flat parameter keys. */
+/** Rows nested under `"group": { … }`: the group is an object of the payload. */
 export interface JsonFieldGroup {
   group: string;
   info?: string;
