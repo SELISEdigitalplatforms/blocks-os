@@ -80,7 +80,7 @@ What devops must prepare outside this repo for each folded-in area. One section 
 
 ### Keys the merged secret document must carry
 
-The Api and Localization.Worker read only the document `blocks-secret-os-net-react` (collection `KeyValueStores`).
+The Api and the worker (localization part) read only the document `blocks-secret-os-net-react` (collection `KeyValueStores`).
 These localization keys are not in any appsettings file and must be copied into it from `blocks-secret-localization`
 (top level, or under `Areas:Localization:<key>`; a value under `Areas:Localization` is lifted to the top level for the
 worker and seen first by the Api's localization area):
@@ -147,7 +147,7 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 
 **Hosts per environment.** The console and the Api are on each environment's os host (dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`, prod `os.seliseblocks.com`); the old data hosts (`dev-data.blocksdevelopers.com`, `stg-data.blocksdevelopers.com`, `data.seliseblocks.com`) get the per-path alias above. `FrontendRuntime:BLOCKS_DATA_BASE_URL` is the os host of the environment: the console opens `${BLOCKS_DATA_BASE_URL}/swagger/index.html` from its API-docs buttons, and the Api serves Swagger at `/swagger`, so a `BLOCKS_DATA_BASE_URL` still on the old data host sends users to the old Swagger.
 
-**Carried to Phase 5 (still open after logic folded in).** `DownloadFilesControllerUrl` is read from the root configuration by `SftpStorageService` (not per area, and the secret merge in `db-scripts/seed-root.js` forces one root value). It is at the root of `appsettings.dev.json` and `appsettings.stg.json` (and in the Data.Worker's own appsettings), where it points at the old logic host's `https://<env>-logic.../api/Files/DownloadFile`. That is a data route, so the logic-host alias does not carry it. Repoint it to the new public path of that data route on the os host: `https://<env>-os.../api/data/files/DownloadFile` (prod: `https://os.seliseblocks.com/api/data/files/DownloadFile`). `NotificationServiceUrl` (`Areas:Data:*`, and the Data.Worker's appsettings) still points at the old logic host's `/api/Notifier/SendSecretNotification`; repoint it to `/api/logic/Notifier/SendSecretNotification`.
+**Carried to Phase 5 (still open after logic folded in).** `DownloadFilesControllerUrl` is read from the root configuration by `SftpStorageService` (not per area, and the secret merge in `db-scripts/seed-root.js` forces one root value). It is at the root of `appsettings.dev.json` and `appsettings.stg.json` (and in the worker's own appsettings), where it points at the old logic host's `https://<env>-logic.../api/Files/DownloadFile`. That is a data route, so the logic-host alias does not carry it. Repoint it to the new public path of that data route on the os host: `https://<env>-os.../api/data/files/DownloadFile` (prod: `https://os.seliseblocks.com/api/data/files/DownloadFile`). `NotificationServiceUrl` (`Areas:Data:*`, and the worker's appsettings) still points at the old logic host's `/api/Notifier/SendSecretNotification`; repoint it to `/api/logic/Notifier/SendSecretNotification`.
 
 **Keys the merged secret document must carry, or the appsettings must default** (all read by data code; a missing one is the code's default):
 
@@ -156,7 +156,7 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 | `DataGateway:GraphQL:DeprecatedSince`, `:SunsetDate`, `:MigrationGuideUrl` | secret document or appsettings | when unset, no `Deprecation`/`Sunset`/`Link` headers and an empty `__BLOCKS_GRAPHQL_DEPRECATED_SINCE__` |
 | `DataGateway:Rest`, `DataGateway:Rest:EntityViewCache` | secret document or appsettings | REST limits and the entity view cache |
 | `DataGateway:MaxPageSize`, `DataGateway:SchemaVersionPollSeconds` | secret document or appsettings | |
-| `VerioSystemSettings:ApiKey`, `:BaseUri` | secret document | Data.Worker and the Api |
+| `VerioSystemSettings:ApiKey`, `:BaseUri` | secret document | the worker (data part) and the Api |
 | `ChatGptEncryptedSecret`, `ChatGptEncryptionKey`, `AiCompletionUrl`, `ChatGptTemperature` | Key Vault / secret document | the regex assistant. `AiCompletionUrl` and `ChatGptTemperature` may be kept per area (`Areas:Data:*`, `Areas:Localization:*`) when data's and localization's old values differ: the regex assistant reads data's view, localization's assistant reads localization's |
 | `FrontendRuntime:BLOCKS_GRAPHQL_PUBLIC_URL`, `:BLOCKS_DATA_IMPORT_SAMPLE_FILE` | secret document | filled into `runtime-config.js` |
 | `Csp:ExtraFrameSrc`, `Csp:ExtraMediaSrc` | Api `appsettings.<env>.json` (set), override per environment with `Csp__ExtraFrameSrc` / `Csp__ExtraMediaSrc` | **required for file previews**: the storage console's PDF iframe and video/audio players load the pre-signed storage URL itself, and `frame-src`/`media-src` allow only `'self'` plus these (no `blob:`). The files set the storage host the old consoles allowed (`https://blocksdev.blob.core.windows.net`, from `Csp:ExtraConnectSrc`/`ExtraImgSrc`); `appsettings.stg.json` and `appsettings.prod.json` set both to `""` (only base and dev carry the dev storage host). **Switch-over blocker:** set `Csp__ExtraFrameSrc` and `Csp__ExtraMediaSrc` to the real storage origin per environment (stg, prod, a tenant's own S3/Azure/GCS account); without it, file previews are blank |
@@ -182,13 +182,13 @@ can take them.
 
 ### Monitor checks run where the pings land, in one step
 
-Monitor.Worker runs the outbound monitor scheduler and the heartbeat checker ("No ping received" incidents) under one
+The worker's monitor part (`Worker__Modules=monitor` while it runs alone) runs the outbound monitor scheduler and the heartbeat checker ("No ping received" incidents) under one
 Redis leader lease. The old side runs them in two deployments: the old monitor Api (heartbeat checker) and the old
 monitor worker `blocks-monitor-worker` (outbound scheduler, a heartbeat checker, the config-update consumer). The checker
 must run on the side that receives the pings, and only there. So the monitor ping route moves in its own step,
 `docs/rollout.md` 3c, not with the other areas in 3b: retarget `monitor/v4/*` and add the monitor host's alias table and
-console redirect, then at once scale both old monitor deployments to 0 and start Monitor.Worker. Rollback step 2 does
-the reverse in one step (stop Monitor.Worker, start the old monitor Api and worker, switch the monitor route and alias
+console redirect, then at once scale both old monitor deployments to 0 and start the worker with `Worker__Modules=monitor`. Rollback step 2 does
+the reverse in one step (stop that worker, start the old monitor Api and worker, switch the monitor route and alias
 back). The time bound is the **shortest grace period** of the active heartbeat monitors (not interval plus grace):
 when the pings leave a running checker, its deadline for a monitor is at most that monitor's grace away, so a checker
 that runs longer than that without pings raises false "No ping" incidents with alert mails. `docs/rollout.md` 3c has
@@ -207,7 +207,7 @@ old logic repo, deployed before step 1; without it, it runs until the old logic 
 
 - A slow SMTP server or notification service holds one health worker for the length of the call. During a mass outage
   (many heartbeats missing at once) the alerts queue behind the workers (10 per leader), so the last alerts go out late.
-- Monitor.Worker needs the shared Redis (leader lease, heartbeat store, `monitor:config-changed` signal); without Redis no
+- The worker's monitor part needs the shared Redis (leader lease, heartbeat store, `monitor:config-changed` signal); without Redis no
   heartbeat is checked (no false incidents either).
 
 ### Package note (SeliseBlocks.Driver.OS, Monitor part)
@@ -270,16 +270,60 @@ GetMonitorResponseTime, IsExternalServiceConfigured) are served by monitor's con
 Project/Get, Project/Gets, People/Gets and Service/GetAll for logic are served by `Api/Composition/Logic` readers, not by os's services, so live logic clients get what they got before
 (see docs/decisions-phase5-b1.md).
 
-## Logic.Worker (Task 21)
+## Worker hosts: two instead of nine (2026-11-22)
 
-- Image `blocks-os-net-react-logic-worker` (`deploy/Dockerfile.logic-worker`, row `logic-worker` in `.github/images.json`),
-  values file `<cluster>/blocks-os-net-react-logic-worker.values.yaml` in `l0-yml-argo-helm`. No HTTP host: no
-  service, no ingress. Genesis service name `blocks-logic-worker`, unchanged, so logs, traces and health-ping rows keep their name.
+Nine worker deployments become two. The Api is unchanged. Design: `vaultS/projects/blocks-os-net-react/specs/2026-11-22-two-workers-design.md`.
+
+| Host | Genesis service name | Image (row in `.github/images.json`) | Values file (`l0-yml-argo-helm`, per cluster) | Grace | Replaces |
+|---|---|---|---|---|---|
+| `Worker` | `blocks-os-net-react-worker` | `worker` | `blocks-os-net-react-worker.values.yaml` | 90 s | os, data, localization, logic, scheduler, mailboxsync and monitor workers |
+| `Lmt.Worker` | `blocks-os-net-react-lmt-worker` | `lmt-worker` | `blocks-os-net-react-lmt-worker.values.yaml` | 60 s | LMT managed-service and LMT archive-restore workers |
+
+Images go from 10 to 3 (`api`, `worker`, `lmt-worker`). Neither host has an HTTP port, service or ingress.
+
+- **`Worker__Modules`** (setting `Worker:Modules`, environment variable `Worker__Modules`): comma list of
+  `os,data,localization,logic,scheduler,mailboxsync,monitor`. Empty or missing runs every part. Only the listed parts
+  are registered and only their queues and subscriptions are bound. An unknown name fails startup. The rollout uses it:
+  step 3c starts the worker with `Worker__Modules=monitor`, step 4 removes it so every part runs, rollback sets it back
+  to `monitor` before stopping (`docs/rollout.md`). If one part ever needs its own resources, run the same image a second
+  time with that part only.
+- **Genesis service names:** the rule that workers keep their old Genesis names is dropped; seven names cannot share one
+  process. Logs, traces and health pings now carry `blocks-os-net-react-worker` / `blocks-os-net-react-lmt-worker`. Log
+  category per part is unchanged, so logs can still be filtered by part. **Dashboards and alerts that filter on the old
+  worker service names must be updated.**
+- **Health pings:** the Genesis health ping reads `BlocksServicesHealthConfigurations` by service name, so each new name
+  needs a health row (`db-scripts/README.md`). The old workers' rows (`blocks-data-worker`, `blocks-localization-worker`
+  and so on) get no more pings once the old workers stop and would raise "No ping" incidents: switch them off
+  (`healthChecksOff`) when the old workers stop and back on in a rollback.
+- **LMT managed service:** if logs are shipped over the bus (`ServiceBusConnectionString` set), the two new service names
+  need their LMT managed-service registration (`BlocksManagedServices`, topic `lmt-<service name>`), as the Api has today.
+- **Resources:** start at the sum of today's seven worker requests minus a margin, then tune from dev metrics.
+- **Replicas:** every part is safe with several replicas (monitor leader lease in Redis, Hangfire distributed locks plus a
+  Redis lock per schedule, a Redis lock per mailbox, idempotent data migration jobs).
+- **Service Bus subscriptions:** see "Azure Service Bus" below.
+- **Before merging the PR that changes `.github/images.json`,** devops adds both values files to `aks-blocks-{dev,stg,prod}`
+  (the gitops job fails without them). The new deployments start at 0 replicas.
+- **Switch, stg and prod:** follow `docs/rollout.md`. The old monitor worker stops in step 3c (its health row,
+  `blocks-monitor-worker`, is switched off then) and the new worker already runs with `Worker__Modules=monitor`; step 4
+  stops the remaining old workers (scheduler first), switches off their health rows, removes `Worker__Modules`
+  (restart) and starts the LMT worker.
+- **Switch, dev only (all nine are stopped together):** stop all nine old deployments, the scheduler first, and check no
+  pod is left (two schedulers or two monitor checkers must never run together); switch off the old health rows in the
+  same step; start the worker and the LMT worker (messages published in between wait in their queues); check each part's
+  health ping and one message per queue family (workflow, webhook, schedule fire, localization translate, mail,
+  monitor check, LMT restore). Then remove the nine old values files and, on Service Bus, the old workers' subscriptions.
+
+The sections below describe what each part does. Their queue names, time zones, storage and shutdown facts hold for the
+merged worker; the old per-worker images, values files and Genesis names are gone.
+
+## Logic part of the worker (Task 21)
+
+- Runs in `blocks-os-net-react-worker` (`Worker__Modules` includes `logic`; deploy facts above). No HTTP host.
 - The image carries `tzdata` (and `icu-libs`): workflow schedule triggers and date steps resolve IANA time zones. The build
   fails if `/usr/share/zoneinfo` is missing.
 - It consumes the old logic worker's 27 queues and the topic `blocks_migration_topic1` (RabbitMQ: 28 subscriptions; the 17
   `blocks_logic_workflow_node_execute_listener[_00.._15]` queues stay last). The schedule registry queue
-  `blcoks_logic_scheduler_job_registry_listener` is Scheduler.Worker's. While the old `blocks-logic-worker` still runs, the two
+  `blcoks_logic_scheduler_job_registry_listener` is the scheduler part's. While the old `blocks-logic-worker` still runs, the two
   are competing consumers of the same queues; both must use the same Mongo and Redis, because an action event is started
   once per workflow and function by a Redis lock and a stored record keyed on the event id (`logic:action-start:*`,
   the Functions event start lock). Several replicas are safe for the same reason.
@@ -291,10 +335,10 @@ Project/Get, Project/Gets, People/Gets and Service/GetAll for logic are served b
   leaves duplicate workflows in the tenant. Nothing changed here, so clients see what they saw before. Follow-up: a Redis
   done-key per event (`docs/follow-ups.md`).
 
-## Scheduler.Worker (Task 22)
+## Scheduler part of the worker (Task 22)
 
-Image `blocks-os-net-react-scheduler-worker` (`deploy/Dockerfile.scheduler-worker`), Genesis service name
-`blocks-logic-scheduler-worker` (unchanged), values files at 0 replicas in all three clusters.
+Runs in `blocks-os-net-react-worker` (`Worker__Modules` includes `scheduler`); its values files are at 0 replicas in all
+three clusters until switch-over. The old Genesis name was `blocks-logic-scheduler-worker`.
 
 - **Storage:** Hangfire on Mongo (`Hangfire.Mongo` 1.16.1), database `blocks_logic_scheduler` on the cluster of the
   secret's `DatabaseConnectionString` (the root cluster). It is created on first start; nothing to seed.
@@ -309,13 +353,13 @@ Image `blocks-os-net-react-scheduler-worker` (`deploy/Dockerfile.scheduler-worke
   `db.getSiblingDB("admin").runCommand({ connectionStatus: 1, showPrivileges: true })` lists a privilege on
   `blocks_logic_scheduler` (or on every database, `db: ""`) with those actions; otherwise grant
   `db.getSiblingDB("admin").grantRolesToUser("<user>", [{ role: "readWrite", db: "blocks_logic_scheduler" }])`. Or start
-  the scheduler worker at one replica in stg and watch it start. All its
+  the worker at one replica in stg and watch it start. All its
   collections are `hangfire.*`. The old scheduler kept its jobs in memory and wrote nothing to Mongo, so this database
   is new and the old services never read or write it. One more collection, `scheduler.occurrences`, holds a claim
   per fired occurrence (TTL index, 6 h) so a job Hangfire requeues never sends twice.
 - **Shutdown:** Hangfire waits up to 45 s for a running fire (webhook calls time out at 30 s) and the host up to
-  60 s. The values files set the pod's `terminationGracePeriodSeconds` to 90 (the other workers 60: the host's 30 s
-  shutdown timeout); keep it in the values files.
+  60 s. The worker's values files set the pod's `terminationGracePeriodSeconds` to 90 (the LMT worker 60); keep it in the
+  values files.
 - **Queued jobs:** change streams (`Watch`) when the cluster is a replica set or mongos, polling every 2 s otherwise.
 - **Redis:** every schedule apply takes the lock `blocks:lock:scheduler:schedule:{tenantId}:{scheduleId}` through
   Genesis' cache connection. If Redis is down the apply does nothing and the message is retried by the queue; the
@@ -339,11 +383,10 @@ Image `blocks-os-net-react-scheduler-worker` (`deploy/Dockerfile.scheduler-worke
   retries for about 1 min first.
 - **Tenants:** a disabled or removed tenant's jobs are removed and never fire.
 
-## MailBoxSync.Worker (Task 23)
+## MailBoxSync part of the worker (Task 23)
 
-Image `blocks-os-net-react-mailboxsync-worker` (`deploy/Dockerfile.mailboxsync-worker`). Genesis service name
-`blocks-logic-mailboxsync`, unchanged from the old MailBoxSyncService. Secret document `blocks-secret-os-net-react`
-(area `logic`).
+Runs in `blocks-os-net-react-worker` (`Worker__Modules` includes `mailboxsync`). The old Genesis name was
+`blocks-logic-mailboxsync`. Secret document `blocks-secret-os-net-react` (area `logic`).
 
 No HTTP port, no service, no ingress. The old `SesEvents/Receive` endpoint moves to the Api's logic area
 (`/logic/SesEvents/Receive`, outside `/api`, not `/api/logic/...`, with the SES alias of design §10.2 step 2), not to
@@ -439,8 +482,8 @@ logic domain tests (Functions) reference `sandbox/src/Blocks.FunctionRunner.Cont
 ## Helm values files (in `l0-yml-argo-helm`)
 
 The values files live only in `SELISEdigitalplatforms/l0-yml-argo-helm`, one per image and cluster:
-`aks-blocks-{dev,stg,prod}/blocks-os-net-react-<type>.values.yaml`, `<type>` being `api` or a worker type from
-`.github/images.json`. The CI gitops job (`update-gitops-central.yml`) fails if the file is missing, and sets only
+`aks-blocks-{dev,stg,prod}/blocks-os-net-react-<type>.values.yaml`, `<type>` being `api`, `worker` or `lmt-worker`
+(`.github/images.json`). The CI gitops job (`update-gitops-central.yml`) fails if the file is missing, and sets only
 `image.repository` and `image.tag`. Container name is `<env>-blocks-os-net-react-<type>`. Adding an image: one line
 in `.github/images.json` and its values file in the three clusters of `l0-yml-argo-helm`.
 
@@ -449,10 +492,11 @@ in `.github/images.json` and its values file in the three clusters of `l0-yml-ar
 | Key | Where | Value | Why |
 |---|---|---|---|
 | `env: ASPNETCORE_ENVIRONMENT`, `env: DOTNET_ENVIRONMENT` | every file | `dev`, `stg`, `prod` (the cluster's) | the host loads `appsettings.<env>.json`. The images default to `Production`, and there is no `appsettings.Production.json`: without it the Api starts on `appsettings.json` alone (no `FrontendRuntime`, IAM domains, root tenant, per-area URLs). The Api and Genesis read `ASPNETCORE_ENVIRONMENT`, the workers' generic host `DOTNET_ENVIRONMENT`, so both are set |
-| `terminationGracePeriodSeconds` | scheduler worker | 90 | Hangfire waits up to 45 s for a running fire and the host up to 60 s |
-| `terminationGracePeriodSeconds` | other workers | 60 | the generic host's 30 s shutdown timeout for in-flight work; Kubernetes' default 30 s would kill the pod at the same moment |
+| `terminationGracePeriodSeconds` | `blocks-os-net-react-worker` | 90 | the scheduler part: Hangfire waits up to 45 s for a running fire and the host up to 60 s |
+| `terminationGracePeriodSeconds` | `blocks-os-net-react-lmt-worker` | 60 | the generic host's 30 s shutdown timeout for in-flight work; Kubernetes' default 30 s would kill the pod at the same moment |
+| `env: Worker__Modules` | `blocks-os-net-react-worker` | unset (all parts); `monitor` only during rollout step 3c | which parts run (see "Worker hosts: two instead of nine") |
 | `terminationGracePeriodSeconds` | Api | not set: Kubernetes' default 30 s | the Api's host shutdown timeout is the default 30 s, so Kestrel stops waiting for in-flight requests after 30 s whatever the grace period; a longer grace buys nothing unless that timeout is raised too. Ordinary requests end well within it (uploads are capped at 101 MiB, webhooks at 51 MiB). The only longer requests are streams: `GET /api/data/objects/download-zip` (a zip built on the fly) and logic's SSE `Functions/StreamRun`, which may run for minutes, longer than any reasonable grace; a client that loses one retries, as with the old data and logic Apis, whose values files are not in this repository (devops: if the old `blocks-os`, `blocks-data` or `blocks-logic` values set a grace period, keep the largest here and raise `HostOptions.ShutdownTimeout` to match) |
-| `BLOCKS_VAULT_TYPE` | Api and every worker | as on the old services today | which vault Genesis reads (`docs/rollout.md` preconditions) |
+| `BLOCKS_VAULT_TYPE` | Api and both workers | as on the old services today | which vault Genesis reads (`docs/rollout.md` preconditions) |
 | `UserRateLimitPerSecond` | Api | the sum of the five old services' values | one shared per-user budget (`docs/rollout.md` preconditions) |
 
 `env` is written as a list of `name`/`value` pairs; if the chart uses another key form, convert it and keep the
@@ -551,7 +595,7 @@ and the old os service has no `/api/<area>/` routes, so:
 3. **Monitor and every heartbeat ping path in one step** (`docs/rollout.md` 3c, with its table of ping path forms):
    retarget `monitor/v4/*` and the four `<area>/v4/Health/Ping*` exceptions, apply the monitor host's alias table and
    the other hosts' `step: 3c` rules, add `/api/Health/Ping` on the os host to the Api, redirect the monitor console
-   host; then the old monitor Api **and** worker to 0 and the new Monitor.Worker started (or the checkers-first order),
+   host; then the old monitor Api **and** worker to 0 and the new worker started with `Worker__Modules=monitor` (or the checkers-first order),
    so the heartbeat checker always runs where the pings land. Rollback step 2 moves all of them back.
 
 **Does the gateway reach each old service through its host's ingress, or its k8s service directly? Either works.**
@@ -582,7 +626,7 @@ prod `os.seliseblocks.com` (confirm with the ingress files).
 1. SES alias on the mailbox host, then confirm an SES event reaches the new Api.
 2. Prefix rules `/api/<area>/` on the os host and one request per area; then the gateway retarget and the alias tables
    for os, data, logic and localization; then monitor in one step: its gateway route, alias table and console redirect,
-   the old monitor Api and worker scaled to 0, the new Monitor.Worker started (back to back).
+   the old monitor Api and worker scaled to 0, the new worker started with `Worker__Modules=monitor` (back to back).
 3. Os host ingress to blocks-os-net-react with the settings above (the old os Api pod stops).
 4. Old data, logic, localization Api pods keep running behind their aliases until the team decides.
 5. Later, when the team decides: old console hosts redirect `/app/*` to `<os host>/app/go/<area>/*`.
@@ -640,7 +684,7 @@ On Azure Service Bus, Genesis creates a subscription `<topic>_sub_<service name>
 Api declares the topics its areas publish to, as each old Api did: `blocks_migration_topic` (os) and
 `blocks_migration_topic1` (logic). So the Api, service name `blocks-os-net-react`, gets
 `blocks_migration_topic_sub_blocks-os-net-react` and `blocks_migration_topic1_sub_blocks-os-net-react`, and no host
-consumes them (the workers keep their own Genesis names and subscriptions). Every migration message also lands there
+consumes them. Every migration message also lands there
 and stays until the subscription's message TTL (7 days by default) expires it. The old os and logic Apis did the same
 under their own service names, so this is one more copy, not a new kind of backlog. Messages are small and rare
 (one per migration). Kept as it is, because the send side is unchanged for the old services (rollout "While the old
@@ -649,8 +693,17 @@ services run"). Devops, after switch-over:
 - watch the size of these two subscriptions (alert if one nears the namespace's size quota), or set a short TTL on them;
 - once the old os and logic Api pods are stopped (rollout step 7.2), the old Apis' own unconsumed subscriptions of these
   topics may be deleted;
-- do not delete the workers' subscriptions (`..._sub_blocks-os-worker`, `..._sub_blocks-logic-worker` and so on): those
-  are consumed.
+- do not delete the new worker's subscriptions (`<topic>_sub_blocks-os-net-react-worker`): those are consumed.
+
+**Worker subscriptions (two workers).** The merged worker's service name is new, so it gets its own subscriptions, for
+example `blocks_migration_topic_sub_blocks-os-net-react-worker` (os part), next to the old workers' `..._sub_blocks-os-worker`,
+`..._sub_blocks-logic-worker` and so on. While both exist every migration message lands in both.
+- Create the new subscription before rollout step 4 (or accept that completions published during the switch are not seen
+  by the new worker).
+- Delete (or purge) the old workers' subscriptions when the old workers stop.
+- Rollback: purge the old subscription before restarting the old os worker, so it does not replay completions the new
+  worker handled.
+RabbitMQ is not affected: queues are shared by name.
 
 RabbitMQ has no such copy: the Api declares queues and binds no consumer.
 
@@ -667,7 +720,7 @@ repeats paid work, so no job lock was added; the notification or webhook at the 
 | data schema import (`SchemaImportEventConsumer`) | schemas, access policies and validations are bulk upserts; the change-log rows are inserted again and the notification sent again | data unchanged; duplicate change-log rows, as before |
 | data schema export (`SchemaExportEventConsumer`) | uploads the same file to the same `FileId` again | idempotent; notification sent again |
 | LMT archive restore (`ArchiveRestoreConsumer`) | `TryBeginProcessingAsync` claims the request with one conditional update (not in progress, not finished): a duplicate delivery loses and does nothing. A pod killed mid-restore leaves the request `InProgress`, so it is not resumed; ask for the restore again | never runs twice; an interrupted restore is requested again, as before |
-| logic workflow import (`WorkflowImportConsumer`) | imports again with new ids | known, unchanged (Logic.Worker section; follow-up in `docs/follow-ups.md`) |
+| logic workflow import (`WorkflowImportConsumer`) | imports again with new ids | known, unchanged (logic part section; follow-up in `docs/follow-ups.md`) |
 
 ## Compatibility testing (dev, stg)
 
