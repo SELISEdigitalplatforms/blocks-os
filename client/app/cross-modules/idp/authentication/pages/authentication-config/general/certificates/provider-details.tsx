@@ -3,7 +3,10 @@ import { Badge } from "@/components/ui-kits/badge/badge";
 import { showSuccessToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
-import { providers as providerCatalogue } from "@blocks-idp/authentication/constants/authentication.constant";
+import {
+  externalIdpLabel,
+  findExternalIdp,
+} from "@blocks-idp/authentication/constants/authentication.constant";
 import {
   certificateExpiry,
   keySourceLabel,
@@ -11,15 +14,13 @@ import {
   type ThirdPartyJwtProvider,
 } from "@/cross-modules/identifier/models/third-party-jwt-provider.model";
 import { ApiIntegrationCard } from "./api-integration-card";
+import { ProviderLogo } from "./provider-logo";
 import { useT } from "@seliseblocks/genesis-os";
 
 const KEY_NOT_MAPPED = "PROVIDER_DETAILS.NOT_MAPPED";
 
 const algorithmLabel = (value: number) =>
   getSigningAlgorithms().find((a) => a.value === value)?.label ?? "—";
-
-const providerIcon = (name: string) =>
-  providerCatalogue.find((p) => p.name.toLowerCase() === name?.toLowerCase())?.icon;
 
 function Detail({
   label,
@@ -160,7 +161,6 @@ export function ProviderDetails({
   onMapClaims,
 }: Readonly<ProviderDetailsProps>) {
   const { t } = useT("os.idp.auth");
-  const icon = providerIcon(provider.providerName);
   const mapping = provider.claimsMapping;
 
   return (
@@ -174,14 +174,10 @@ export function ProviderDetails({
         <CardContent className="space-y-5 pt-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-2">
-              {icon ? (
-                <img src={icon} alt="" width={20} height={20} className="h-5 w-5 object-contain" />
-              ) : (
-                <div className="flex h-5 w-5 items-center justify-center rounded-full bg-blue-600">
-                  <div className="h-2 w-2 rounded-full bg-white" />
-                </div>
-              )}
-              <span className="text-base font-semibold">{provider.providerName}</span>
+              <ProviderLogo provider={findExternalIdp(provider.providerName)} size="inline" />
+              <span className="text-base font-semibold">
+                {externalIdpLabel(provider.providerName)}
+              </span>
               <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
                 {provider.key}
               </code>

@@ -127,10 +127,108 @@ export const GRANT_TYPES_OPTIONS: { id: GRANT_TYPES; label: string; value: strin
 //   },
 // ];
 
-export const providers = [
-  { id: "keycloak", name: "Keycloak", icon: "/assets/images/keycloak_icon.png" },
-  { id: "okta", name: "Okta", icon: "/assets/images/okta_symbol.png" },
-  { id: "auth0", name: "Auth0", icon: "/assets/images/auth0.png" },
-  { id: "azure", name: "Azure", icon: "/assets/images/azure.png" },
-  { id: "others", name: "Others", icon: "" },
+export type ExternalIdpId = "keycloak" | "okta" | "auth0" | "azure" | "others";
+
+/** One supported external IdP type, as the External IdP gallery, form and details view show it. */
+export interface ExternalIdp {
+  id: ExternalIdpId;
+  /** The value stored as `providerName`. Never shown; `label` is. */
+  name: string;
+  label: string;
+  description: string;
+  /** Logo under `client/public`, used unchanged through `<img src>`; empty means the fallback icon. */
+  imageSrc: string;
+  /** The logo is a black mark, so it sits on a white backing that stays white in dark mode. */
+  lightTile: boolean;
+}
+
+/**
+ * The external IdP catalogue, in gallery order. Brand names are literal and not translated; labels
+ * and descriptions that are ordinary text are read-time getters, like the other lists in this file.
+ */
+export const providers: readonly ExternalIdp[] = [
+  {
+    id: "keycloak",
+    name: "Keycloak",
+    label: "Keycloak",
+    get description() {
+      return tStatic(MODULE, "AUTHENTICATION_CONSTANT.EXTERNAL_IDP_KEYCLOAK_DESCRIPTION");
+    },
+    imageSrc: "/assets/images/keycloak-icon-color.svg",
+    lightTile: false,
+  },
+  {
+    id: "okta",
+    name: "Okta",
+    label: "Okta",
+    get description() {
+      return tStatic(MODULE, "AUTHENTICATION_CONSTANT.EXTERNAL_IDP_OKTA_DESCRIPTION");
+    },
+    imageSrc: "/assets/images/okta_symbol.png",
+    lightTile: true,
+  },
+  {
+    id: "auth0",
+    name: "Auth0",
+    label: "Auth0",
+    get description() {
+      return tStatic(MODULE, "AUTHENTICATION_CONSTANT.EXTERNAL_IDP_AUTH0_DESCRIPTION");
+    },
+    imageSrc: "/assets/images/auth0.png",
+    lightTile: true,
+  },
+  {
+    id: "azure",
+    name: "Azure",
+    label: "Microsoft Entra ID (Azure AD)",
+    get description() {
+      return tStatic(MODULE, "AUTHENTICATION_CONSTANT.EXTERNAL_IDP_AZURE_DESCRIPTION");
+    },
+    imageSrc: "/assets/images/azure.png",
+    lightTile: false,
+  },
+  {
+    id: "others",
+    name: "Others",
+    get label() {
+      return tStatic(MODULE, "PROVIDER_FORM_MODAL.PROVIDER_OTHERS");
+    },
+    get description() {
+      return tStatic(MODULE, "AUTHENTICATION_CONSTANT.EXTERNAL_IDP_OTHERS_DESCRIPTION");
+    },
+    imageSrc: "",
+    lightTile: false,
+  },
 ];
+
+/** The catalogue entry whose stored name matches `name`, ignoring case. */
+export const findExternalIdp = (name: string | null | undefined): ExternalIdp | undefined => {
+  const wanted = name?.toLowerCase();
+  return wanted ? providers.find((p) => p.name.toLowerCase() === wanted) : undefined;
+};
+
+/**
+ * The name to show for a stored `providerName`: the catalogue label on a match, "Others" for a
+ * blank name, and any other stored string exactly as stored.
+ */
+export const externalIdpLabel = (name: string | null | undefined): string => {
+  const match = findExternalIdp(name);
+  if (match) return match.label;
+  if (!name?.trim()) return providers.find((p) => p.id === "others")?.label ?? "";
+  return name;
+};
+
+/**
+ * Groups providers under their catalogue type, keeping the input order within each type. A name
+ * outside the catalogue (or a blank one) goes under "others"; every type is present, empty or not.
+ */
+export const groupByCatalogue = <T extends { providerName: string }>(
+  list: readonly T[],
+): Record<ExternalIdpId, T[]> => {
+  const groups = Object.fromEntries(providers.map((p) => [p.id, [] as T[]])) as Record<
+    ExternalIdpId,
+    T[]
+  >;
+  for (const item of list) groups[findExternalIdp(item.providerName)?.id ?? "others"].push(item);
+  return groups;
+};
