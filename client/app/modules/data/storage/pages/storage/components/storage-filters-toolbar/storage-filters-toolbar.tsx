@@ -80,7 +80,7 @@ export function StorageFiltersToolbar({
         <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={onAddConfiguration}>
             <Plus className="mr-2 h-4 w-4" />
-            {t("STORAGE_FILTERS_TOOLBAR.CONFIGURE_IN_BLOCKS_OS")}
+            {t("STORAGE_FILTERS_TOOLBAR.ADD_CONFIGURATION")}
           </DropdownMenuItem>
           {/* <DropdownMenuItem onClick={onConnectStorage}>
             <Plus className="mr-2 h-4 w-4" />
