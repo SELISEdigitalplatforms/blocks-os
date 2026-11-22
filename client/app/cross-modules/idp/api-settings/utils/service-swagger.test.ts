@@ -51,15 +51,16 @@ describe("service-swagger", () => {
 
   describe("getServiceSwaggerUrl", () => {
     it.each(["blocks-data", "blocks-logic", "blocks-localization", "blocks-monitor"])(
-      "opens this app's own Swagger UI on the area document for %s, even with an old host base url",
+      "opens the public gateway's Swagger UI on the area document for %s, even with an old host base url",
       (service) => {
         restoreOrigin = stubOrigin("https://dev-os.blocksdevelopers.com/api-settings");
         const area = service.replace("blocks-", "");
         (window as BlocksWindow).__BLOCKS_ENV__ = {
+          BLOCKS_PUBLIC_API_BASE_URL: "https://dev-api.blocksdevelopers.com",
           [`BLOCKS_${area.toUpperCase()}_BASE_URL`]: `https://dev-${area}.blocksdevelopers.com`,
         };
         expect(getServiceSwaggerUrl(service, `https://dev-${area}.blocksdevelopers.com/`)).toBe(
-          `https://dev-os.blocksdevelopers.com/swagger/index.html?urls.primaryName=${area}`,
+          `https://dev-api.blocksdevelopers.com/${area}/v4/swagger/index.html?urls.primaryName=${area}`,
         );
       },
     );
