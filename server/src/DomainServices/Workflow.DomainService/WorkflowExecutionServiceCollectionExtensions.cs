@@ -49,7 +49,6 @@ namespace Workflow.DomainService
             // register business services
             services.AddSingleton<IValidator<WorkflowUpdateSettingsRequestDto>, WorkflowUpdateSettingsValidator>();
             services.AddSingleton<IWorkflowService, WorkflowService>();
-            services.TryAddSingleton<IWorkflowImportTenantSlugResolver, NullWorkflowImportTenantSlugResolver>();
             services.AddSingleton<IWorkflowImportService, WorkflowImportService>();
             services.AddSingleton<WorkflowExecutionStores>();
             services.AddSingleton<WorkflowTriggerAccess>();

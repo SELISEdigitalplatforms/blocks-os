@@ -1,4 +1,5 @@
 import { Workflow } from "@/modules/logic/workflow/models/workflow.model";
+import { stripDataActionLegacyKeys } from "@/modules/logic/workflow/utils/data-action-upgrade";
 
 /**
  * Shape of a workflow export file. It is EXACTLY the workflow definition — no
@@ -50,7 +51,10 @@ const pickNode = (node: Record<string, unknown>): WorkflowExportNode => {
     type: String(node.type ?? ""),
     version: String(node.version ?? ""),
     position,
-    parameters: isPlainObject(node.parameters) ? node.parameters : {},
+    // A Data Action node's old `projectShortKey` / `apiBaseUrl` are not exported.
+    parameters: isPlainObject(node.parameters)
+      ? (stripDataActionLegacyKeys({ type: node.type, parameters: node.parameters }).parameters ?? {})
+      : {},
     settings: isPlainObject(node.settings) ? node.settings : {},
     // KEPT verbatim (remapped on import). `undefined` is normalised to `null`.
     pinData: Array.isArray(node.pinData) ? node.pinData : null,

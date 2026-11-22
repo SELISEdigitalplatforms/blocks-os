@@ -756,8 +756,8 @@ describe("data action v1", () => {
     expect(result).toMatchObject({
       collectionName: "c",
       schemaName: "S",
-      projectShortKey: "slug-1",
     });
+    expect("projectShortKey" in result).toBe(false);
     // No schema id present, so getSchemaDetails is not called.
     expect(getSchemaDetails).not.toHaveBeenCalled();
   });
@@ -814,13 +814,12 @@ describe("data action v1", () => {
     expect(f.hidden({ actionType: "updateData" })).toBe(false);
   });
 
-  it("transform injects the slug and no api base (the server owns the gateway URL)", () => {
+  it("transform stamps neither slug nor api base (the server owns both)", () => {
     const node = { id: "n", parameters: {} } as never;
-    const out = NodeSchemaActionDataActionV1.transform?.(node) as AnyRec;
-    const params = out.parameters as AnyRec;
-    expect(params.projectShortKey).toBe("slug-1");
-    expect("apiBaseUrl" in params).toBe(false);
-    expect("apiBaseUrl" in (NodeSchemaActionDataActionV1.defaults.parameters as AnyRec)).toBe(false);
+    expect(NodeSchemaActionDataActionV1.transform?.(node)).toBe(node);
+    const defaults = NodeSchemaActionDataActionV1.defaults.parameters as AnyRec;
+    expect("apiBaseUrl" in defaults).toBe(false);
+    expect("projectShortKey" in defaults).toBe(false);
   });
 });
 

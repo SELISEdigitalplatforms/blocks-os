@@ -60,6 +60,7 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
             NodeExecutionContext context,
             ActionDataV1Parameters? nodeparameters)
         {
+            ArgumentNullException.ThrowIfNull(context);
             var parameters = nodeparameters ?? new ActionDataV1Parameters();
             var outputItems = new List<NodeOutputItem>();
 

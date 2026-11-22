@@ -24,7 +24,6 @@ namespace Workflow.DomainService.Tests
         private readonly Mock<IStorageDriverService> _storage = new();
         private readonly Mock<IWorkflowRepository> _repository = new();
         private readonly Mock<IWorkflowNotificationService> _notifications = new();
-        private readonly Mock<IWorkflowImportTenantSlugResolver> _slug = new();
         private readonly Mock<IHttpClientFactory> _httpFactory = new();
         private readonly WorkflowImportService _sut;
         private StubHandler? _handler;
@@ -32,7 +31,6 @@ namespace Workflow.DomainService.Tests
         public WorkflowImportServiceTests()
         {
             TestBlocksContext.Set("tenant-abc", "user-abc");
-            _slug.Setup(s => s.ResolveAsync(It.IsAny<string>())).ReturnsAsync("dslug");
             _notifications.Setup(n => n.NotifyImportAsync(
                     It.IsAny<List<string>>(),
                     It.IsAny<string>(),
@@ -48,7 +46,6 @@ namespace Workflow.DomainService.Tests
                 _httpFactory.Object,
                 _repository.Object,
                 _notifications.Object,
-                _slug.Object,
                 NullLogger<WorkflowImportService>.Instance);
         }
 

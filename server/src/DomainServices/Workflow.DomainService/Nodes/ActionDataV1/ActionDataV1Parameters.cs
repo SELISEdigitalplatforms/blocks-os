@@ -21,15 +21,6 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
         public string SchemaName { get; set; } = string.Empty;
 
         /// <summary>
-        /// The project/tenant key
-        /// </summary>
-
-        /// <summary>
-        /// The project short key (slug) for UDS API calls
-        /// </summary>
-        public string ProjectShortKey { get; set; } = string.Empty;
-
-        /// <summary>
         /// Authentication type: "clientCredential" or "blocksAuthentication"
         /// </summary>
         public string AuthenticationType { get; set; } = string.Empty;

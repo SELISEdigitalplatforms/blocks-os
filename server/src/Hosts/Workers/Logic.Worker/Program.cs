@@ -66,9 +66,6 @@ public sealed class Program : IWorkerHost
             .ConfigureAppConfiguration((_, builder) => builder.AddServiceSecretDocument(secret, Areas.Logic))
             .ConfigureServices((context, services) =>
             {
-                // First hosted service: a host without the slug reader's dependencies stops at start, before any
-                // consumer runs (registration order is start order).
-                services.AddHostedService<WorkflowImportSlugResolverCheck>();
                 services.AddHttpClient();
                 services.AddVerioSystemSettings();
                 services.AddHostedService<PeriodicPingBackgroundService>();
@@ -84,12 +81,6 @@ public sealed class Program : IWorkerHost
                 #endregion
 
                 #region Workflow
-                // The import's tenant slug, from the root project store, read with old logic's rule (IsDisabled: false).
-                // Genesis's ConfigureWorker supplies both services; a host without them fails here instead of silently
-                // importing with no slug (NullWorkflowImportTenantSlugResolver).
-                services.AddSingleton<IWorkflowImportTenantSlugResolver>(sp => new ProjectTenantSlugResolver(
-                    sp.GetRequiredService<IDbContextProvider>(),
-                    sp.GetRequiredService<IBlocksSecret>()));
                 services.AddWorkflowExecutionEngine();
                 // The Proxy action node resolves IProxyGatewayService here in the worker; AddBlocksSecrets supplies the
                 // ISecretService its variable resolver needs for {{$VAR.name}} tokens in a proxy's headers and query.
