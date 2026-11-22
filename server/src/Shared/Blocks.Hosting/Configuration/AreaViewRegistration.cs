@@ -18,7 +18,14 @@ public static class AreaViewRegistration
     /// registrations stay as they are, because Genesis's routing table ignores factories. Descriptors that were already
     /// in <paramref name="services"/> are left alone, and <c>register</c> sees the real collection, so <c>TryAdd</c> and
     /// framework registrations such as <c>AddHttpClient</c> behave as if called directly (a scratch collection copied over
-    /// would duplicate the HttpClient factory plumbing). An optional <paramref name="implementationFilter"/> limits
+    /// would duplicate the HttpClient factory plumbing).
+    /// <para>
+    /// Limitations: factory and instance registrations added by <paramref name="register"/> are not rewritten; one that
+    /// resolves <see cref="IConfiguration"/> from the provider gets the root configuration, so register it with the view
+    /// explicitly. The kept <c>IConsumer&lt;T&gt;</c> and <see cref="IHostedService"/> type registrations whose
+    /// constructors take <see cref="IConfiguration"/> also get the root configuration, not the area view.
+    /// </para>
+    /// An optional <paramref name="implementationFilter"/> limits
     /// which implementation types are rewritten.
     /// </summary>
     public static IServiceCollection AddWithAreaView(
