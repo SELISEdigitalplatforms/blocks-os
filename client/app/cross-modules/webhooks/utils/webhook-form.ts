@@ -10,7 +10,33 @@ import type { ISaveWebhookPayload, IWebhook } from "../models/webhook.model";
 const text = (key: string, values?: Record<string, string | number>) =>
   tStatic(WEBHOOKS_I18N_MODULE, key, values);
 
-const HTTPS_PREFIX = "https://";
+/** Shown in front of the URL field. The field holds only what comes after it. */
+export const HTTPS_PREFIX = "https://";
+
+const LEADING_HTTPS = /^(?:https:\/\/|\/)+/i;
+const ANY_SCHEME = /^[a-z][a-z\d+.-]*:\/\//i;
+
+/**
+ * What the URL field keeps: the URL without its leading "https://" (also when pasted or typed twice) or stray
+ * leading slashes, since the prefix is shown in front of the field and added back on save. Another scheme
+ * (http://) is kept, so the check can refuse it instead of silently turning it into https.
+ */
+export const stripHttpsPrefix = (value: string) => value.trimStart().replace(LEADING_HTTPS, "");
+
+/** True when pasted text is a whole URL (it has a scheme), so it should replace the field, not join it. */
+export const hasUrlScheme = (value: string) => ANY_SCHEME.test(value.trim());
+
+/** The full URL sent to the server. */
+export const toFullUrl = (value: string) => HTTPS_PREFIX + stripHttpsPrefix(value.trim());
+
+const isValidHttpsUrl = (value: string) => {
+  if (/\s/.test(value)) return false;
+  try {
+    return new URL(HTTPS_PREFIX + value).hostname.length > 0;
+  } catch {
+    return false;
+  }
+};
 
 /** Create needs a secret of at least 32 characters; edit may leave it empty to keep the old one. */
 export const createWebhookFormSchema = (isEdit: boolean) =>
@@ -19,10 +45,16 @@ export const createWebhookFormSchema = (isEdit: boolean) =>
     url: z
       .string()
       .trim()
-      .refine(
-        (value) => value.toLowerCase().startsWith(HTTPS_PREFIX),
-        text("FORM.URL_MUST_BE_HTTPS"),
-      ),
+      .superRefine((value, ctx) => {
+        const rest = stripHttpsPrefix(value);
+        if (rest.length === 0) {
+          ctx.addIssue({ code: "custom", message: text("FORM.URL_REQUIRED") });
+        } else if (hasUrlScheme(rest)) {
+          ctx.addIssue({ code: "custom", message: text("FORM.URL_MUST_BE_HTTPS") });
+        } else if (!isValidHttpsUrl(rest)) {
+          ctx.addIssue({ code: "custom", message: text("FORM.URL_INVALID") });
+        }
+      }),
     secret: z.string().superRefine((value, ctx) => {
       if (value.length === 0) {
         if (!isEdit) ctx.addIssue({ code: "custom", message: text("FORM.SECRET_REQUIRED") });
@@ -49,7 +81,7 @@ export const emptyWebhookForm: WebhookFormValues = {
   actions: [],
 };
 
-/** The secret is never loaded back: the API does not send it. */
+/** The secret is never loaded back: the API does not send it. The URL is loaded without "https://". */
 export const toWebhookFormValues = (
   webhook: IWebhook | null | undefined,
   allowedActions: readonly string[],
@@ -57,7 +89,7 @@ export const toWebhookFormValues = (
   webhook
     ? {
         name: webhook.name,
-        url: webhook.url,
+        url: stripHttpsPrefix(webhook.url),
         secret: "",
         isActive: webhook.isActive,
         actions: webhook.actions.filter((name) => allowedActions.includes(name)),
@@ -75,12 +107,14 @@ export const toSavePayload = (
 ): ISaveWebhookPayload => ({
   ...(webhook ? { id: webhook.id } : {}),
   name: values.name.trim(),
-  url: values.url.trim(),
+  url: toFullUrl(values.url),
   ...(values.secret ? { secret: values.secret } : {}),
   isActive: values.isActive,
   actions: [
     ...values.actions,
-    ...(webhook?.actions ?? []).filter((name) => !allowedActions.includes(name) && !values.actions.includes(name)),
+    ...(webhook?.actions ?? []).filter(
+      (name) => !allowedActions.includes(name) && !values.actions.includes(name),
+    ),
   ],
 });
 

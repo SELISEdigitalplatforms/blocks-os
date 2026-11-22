@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
+import { Info, Loader2 } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Button } from "@/components/ui-kits/button/button";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
@@ -26,6 +26,7 @@ import { Input } from "@/components/ui-kits/input/input";
 import { Switch } from "@/components/ui-kits/switch/switch";
 import { useGetActions } from "@/cross-modules/actions/hooks/use-actions";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
 import { WEBHOOK_ERROR_CODES, WEBHOOKS_I18N_MODULE } from "../constants/webhooks.constant";
 import { useSaveWebhook } from "../hooks/use-webhooks";
 import type { IWebhook } from "../models/webhook.model";
@@ -34,10 +35,16 @@ import {
   createWebhookFormSchema,
   emptyWebhookForm,
   fieldErrorForCode,
+  hasUrlScheme,
+  HTTPS_PREFIX,
+  stripHttpsPrefix,
   toSavePayload,
   toWebhookFormValues,
   type WebhookFormValues,
 } from "../utils/webhook-form";
+
+/** Red star after a required field's label. Drawn by CSS, so the label's accessible name stays the same. */
+const REQUIRED_LABEL = "after:ml-0.5 after:text-destructive after:content-['*']";
 
 interface WebhookFormDialogProps {
   open: boolean;
@@ -122,9 +129,9 @@ export function WebhookFormDialog({
               name="name"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t("FORM.NAME")}</FormLabel>
+                  <FormLabel className={REQUIRED_LABEL}>{t("FORM.NAME")}</FormLabel>
                   <FormControl>
-                    <Input autoComplete="off" {...field} disabled={isPending} />
+                    <Input autoComplete="off" aria-required {...field} disabled={isPending} />
                   </FormControl>
                   <FormDescription>{t("FORM.NAME_HINT")}</FormDescription>
                   <FormMessage />
@@ -134,18 +141,45 @@ export function WebhookFormDialog({
             <FormField
               control={form.control}
               name="url"
-              render={({ field }) => (
+              render={({ field, fieldState }) => (
                 <FormItem>
-                  <FormLabel>{t("FORM.URL")}</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="url"
-                      autoComplete="off"
-                      placeholder={t("FORM.URL_PLACEHOLDER")}
-                      {...field}
-                      disabled={isPending}
-                    />
-                  </FormControl>
+                  <FormLabel className={REQUIRED_LABEL}>{t("FORM.URL")}</FormLabel>
+                  <div
+                    className={cn(
+                      "flex h-10 w-full overflow-hidden rounded-md border border-input bg-background ring-offset-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
+                      fieldState.error && "border-destructive",
+                      isPending && "cursor-not-allowed opacity-50",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className="flex select-none items-center border-r border-input bg-muted px-3 text-sm text-muted-foreground"
+                    >
+                      {HTTPS_PREFIX}
+                    </span>
+                    <FormControl>
+                      <Input
+                        type="text"
+                        inputMode="url"
+                        autoComplete="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        aria-required
+                        placeholder={t("FORM.URL_PLACEHOLDER")}
+                        className="h-full rounded-none border-0 focus-visible:ring-0 focus-visible:ring-offset-0 disabled:opacity-100"
+                        {...field}
+                        onChange={(event) => field.onChange(stripHttpsPrefix(event.target.value))}
+                        onPaste={(event) => {
+                          // A pasted full URL replaces the field instead of joining the text already in it.
+                          const pasted = event.clipboardData.getData("text/plain");
+                          if (!hasUrlScheme(pasted)) return;
+                          event.preventDefault();
+                          field.onChange(stripHttpsPrefix(pasted.trim()));
+                        }}
+                        disabled={isPending}
+                      />
+                    </FormControl>
+                  </div>
                   <FormDescription>{t("FORM.URL_HINT")}</FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -156,10 +190,13 @@ export function WebhookFormDialog({
               name="secret"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t(isEdit ? "FORM.NEW_SECRET" : "FORM.SECRET")}</FormLabel>
+                  <FormLabel className={cn(!isEdit && REQUIRED_LABEL)}>
+                    {t(isEdit ? "FORM.NEW_SECRET" : "FORM.SECRET")}
+                  </FormLabel>
                   <FormControl>
                     <Input
                       type="password"
+                      aria-required={!isEdit}
                       autoComplete="new-password"
                       spellCheck={false}
                       {...field}
@@ -176,20 +213,25 @@ export function WebhookFormDialog({
             <FormField
               control={form.control}
               name="actions"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t("FORM.ACTIONS")}</FormLabel>
-                  <FormDescription>{t("FORM.ACTIONS_HINT")}</FormDescription>
-                  <ActionChoices
-                    choices={choices}
-                    selected={field.value}
-                    isLoading={isLoadingActions}
-                    disabled={isPending}
-                    onChange={field.onChange}
-                  />
-                  <FormMessage />
-                </FormItem>
-              )}
+              render={({ field, fieldState }) => {
+                // With nothing to pick, the notice box says it all: no hint, no "choose one" error under it.
+                const noChoices = !isLoadingActions && choices.length === 0;
+                return (
+                  <FormItem>
+                    <FormLabel className={REQUIRED_LABEL}>{t("FORM.ACTIONS")}</FormLabel>
+                    {!noChoices && <FormDescription>{t("FORM.ACTIONS_HINT")}</FormDescription>}
+                    <ActionChoices
+                      choices={choices}
+                      selected={field.value}
+                      isLoading={isLoadingActions}
+                      disabled={isPending}
+                      invalid={!!fieldState.error}
+                      onChange={field.onChange}
+                    />
+                    {!noChoices && <FormMessage />}
+                  </FormItem>
+                );
+              }}
             />
             <FormField
               control={form.control}
@@ -233,6 +275,7 @@ interface ActionChoicesProps {
   selected: string[];
   isLoading: boolean;
   disabled: boolean;
+  invalid: boolean;
   onChange: (names: string[]) => void;
 }
 
@@ -241,13 +284,34 @@ function ActionChoices({
   selected,
   isLoading,
   disabled,
+  invalid,
   onChange,
 }: Readonly<ActionChoicesProps>) {
   const { t } = useT(WEBHOOKS_I18N_MODULE);
 
   if (isLoading) return <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />;
   if (choices.length === 0) {
-    return <p className="text-sm text-muted-foreground">{t("FORM.NO_ACTIONS_AVAILABLE")}</p>;
+    return (
+      <div
+        role="status"
+        className={cn(
+          "flex items-start gap-3 rounded-md border border-dashed border-border bg-muted/40 p-3",
+          invalid && "border-destructive bg-destructive/5",
+        )}
+      >
+        <Info
+          aria-hidden
+          className={cn(
+            "mt-0.5 h-4 w-4 shrink-0 text-muted-foreground",
+            invalid && "text-destructive",
+          )}
+        />
+        <div className="flex flex-col gap-0.5 text-sm">
+          <span className="font-medium text-high-emphasis">{t("FORM.NO_ACTIONS_TITLE")}</span>
+          <span className="text-muted-foreground">{t("FORM.NO_ACTIONS_AVAILABLE")}</span>
+        </div>
+      </div>
+    );
   }
 
   const toggle = (name: string, checked: boolean) =>
