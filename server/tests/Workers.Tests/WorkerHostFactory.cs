@@ -49,6 +49,7 @@ public sealed class BuiltWorkerHost(IHost host, IServiceCollection services, Blo
 /// Builds a worker's host the way its <c>Program</c> does, minus the vault bootstrap: the secret points at the
 /// test Mongo, where the document <c>blocks-secret-os-net-react</c> is seeded. <c>modules</c>, when given, is the
 /// <c>Worker:Modules</c> value (the composed <c>Worker</c> host runs only those parts; unset runs all).
+/// <c>genesisWorkers</c>, when given, registers services where Genesis's <c>ConfigureWorker</c> would (last).
 /// </summary>
 public static class WorkerHostFactory
 {
@@ -57,7 +58,8 @@ public static class WorkerHostFactory
     public static BuiltWorkerHost BuildFor<TProgram>(
         Action<IMongoDatabase>? seed = null,
         string messageConnectionString = RabbitConnection,
-        string? modules = null)
+        string? modules = null,
+        Action<IServiceCollection>? genesisWorkers = null)
         where TProgram : IWorkerHost
     {
         var databaseName = "db_" + Guid.NewGuid().ToString("N");
@@ -90,7 +92,11 @@ public static class WorkerHostFactory
 
         IServiceCollection? captured = null;
         MessageConfiguration? messageConfiguration = null;
-        var builder = TProgram.CreateHostBuilder([], secret, (_, config) => messageConfiguration = config);
+        var builder = TProgram.CreateHostBuilder([], secret, (services, config) =>
+        {
+            messageConfiguration = config;
+            genesisWorkers?.Invoke(services);
+        });
         if (modules is not null)
         {
             // Last source, as an environment variable (Worker__Modules) would be in production.

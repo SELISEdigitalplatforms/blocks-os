@@ -222,18 +222,60 @@ public class RouterTests
     [Fact]
     public async Task Host_does_not_start_without_the_source_queue()
     {
-        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "monitor");
+        // The Genesis services ConfigureWorker would register (the hosted services are built before any starts) are
+        // recursive mocks, added as the start asks for them; a recording worker stands in for its message workers.
+        var genesis = new List<Type>();
+        for (var attempt = 0; ; attempt++)
+        {
+            var genesisWorker = new RecordingWorker();
+            using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "monitor", genesisWorkers: services =>
+            {
+                foreach (var type in genesis)
+                {
+                    var mock = (Moq.Mock)Activator.CreateInstance(typeof(Moq.Mock<>).MakeGenericType(type))!;
+                    mock.DefaultValue = Moq.DefaultValue.Mock;
+                    services.AddSingleton(type, mock.Object);
+                }
 
-        built.Services.First(d => d.ServiceType == typeof(IHostedService)).ImplementationType.Should().Be(typeof(SourceQueueCheck),
-            "the check starts before every other hosted service, Genesis's message workers included");
-        built.Services.Single(d => d.ServiceType == typeof(ISourceQueue)).ImplementationType.Should().Be(typeof(UnavailableSourceQueue));
+                services.AddSingleton<IHostedService>(genesisWorker);
+            });
 
-        var check = new SourceQueueCheck(new UnavailableSourceQueue());
-        var act = () => check.StartAsync(CancellationToken.None);
-        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Be(
-            "Worker needs SeliseBlocks.Genesis.OS with MessageContext.Queue (PR blocks-genesis-net#213); see Task 5c");
+            built.Services.First(d => d.ServiceType == typeof(IHostedService)).ImplementationType.Should().Be(typeof(SourceQueueCheck),
+                "the check starts before every other hosted service, Genesis's message workers included");
+            built.Services.Single(d => d.ServiceType == typeof(ISourceQueue)).ImplementationType.Should().Be(typeof(UnavailableSourceQueue));
+
+            var thrown = await built.Host.Invoking(h => h.StartAsync()).Should().ThrowAsync<InvalidOperationException>();
+            const string missing = "Unable to resolve service for type '";
+            var message = thrown.Which.Message;
+            if (message.StartsWith(missing, StringComparison.Ordinal) && attempt < 20)
+            {
+                var name = message[missing.Length..message.IndexOf('\'', missing.Length)];
+                var type = AppDomain.CurrentDomain.GetAssemblies().Where(a => a.GetName().Name == "Blocks.Genesis")
+                    .SelectMany(a => a.GetTypes()).Single(t => t.FullName == name && t.IsInterface);
+                genesis.Add(type);
+                continue;
+            }
+
+            message.Should().Be("Worker needs SeliseBlocks.Genesis.OS with MessageContext.Queue (PR blocks-genesis-net#213); see Task 5c");
+            genesisWorker.Started.Should().BeFalse("no message worker may take messages it cannot route");
+            break;
+        }
 
         await new SourceQueueCheck(new FakeSourceQueue()).Invoking(c => c.StartAsync(CancellationToken.None)).Should().NotThrowAsync();
+    }
+
+    /// <summary>Stands in for a Genesis message worker, which <c>ConfigureWorker</c> registers after the parts.</summary>
+    private sealed class RecordingWorker : IHostedService
+    {
+        public bool Started { get; private set; }
+
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            Started = true;
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     [Fact]

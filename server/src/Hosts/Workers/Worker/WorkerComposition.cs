@@ -118,18 +118,24 @@ public static class WorkerComposition
 
     /// <summary>
     /// Domain services that several parts register (each rewritten to read its own area view), by the assembly of the
-    /// implementation, and the part whose registration is kept: the last registration would otherwise win for every part.
+    /// implementation, and the part whose registration is kept: otherwise the last registration (or, with <c>TryAdd</c>,
+    /// the first) would win for every part.
     /// <list type="bullet">
     /// <item><c>Identifier.DomainService</c> (os and logic both call <c>AddApplicationServices</c>):
     /// <c>IProjectManagementService</c>, <c>IProjectRepository</c>, <c>IDomainManagementService</c>,
     /// <c>IServiceManagement</c>, <c>IMigrationService</c>, <c>IPeopleInvitationMessenger</c>. Identifier is os's: its
     /// keys (<c>KbtclIdentifier</c>, <c>IamDomain</c>, <c>RootTenantId</c>, <c>NotificationServiceUrl</c>, the LMT Azure
     /// settings, ...) are read through os's view, as in the old os worker; logic's uses of them get the same instances.</item>
+    /// <item><c>Blocks.Notifications</c>: <c>IBuiltInNotificationSender</c>, registered with <c>TryAdd</c> by os, data,
+    /// scheduler, mailboxsync and logic ("the one sender" per process, with one in-process throttle). The first part's
+    /// (os's) stays; its only key, <c>BuiltInNotification:ThrottleSeconds</c>, is not kept per area, so every view reads
+    /// the same value.</item>
     /// </list>
     /// </summary>
     internal static IReadOnlyDictionary<string, string> SharedServiceOwners { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["Identifier.DomainService"] = "os",
+        ["Blocks.Notifications"] = "os",
     };
 
     /// <summary>

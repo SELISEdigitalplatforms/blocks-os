@@ -159,40 +159,37 @@ public class WorkerCompositionTests
         new RoutingTable(built.Services).Routes.Keys.Should().BeEquivalentTo(consumers.Select(g => g.Key));
     }
 
+    /// <summary>
+    /// Each part, composed alone the way the merged host composes it, against the merged container: per service type the
+    /// part resolves, the merged container must resolve the same thing (implementation type, and for registrations
+    /// rewritten to an area view, the area; factories by their registration site). A part that registers with TryAdd
+    /// after another part would otherwise silently get the other part's implementation or view. Allowed: what
+    /// <see cref="WorkerComposition.SharedServiceOwners"/> gives to the owning part.
+    /// </summary>
     [Fact]
     public void No_service_has_two_implementations_across_parts()
     {
-        var services = new ServiceCollection();
-        var registrations = Compose(services);
-        var kept = new HashSet<ServiceDescriptor>(services, ReferenceEqualityComparer.Instance);
+        var merged = new ServiceCollection();
+        var mergedRegistrations = Compose(merged, WorkerComposition.Parts);
+        var mergedRewrites = Rewrites(mergedRegistrations);
+        var mergedEffective = Effective(merged);
 
         var problems = new List<string>();
-        // What each part resolves when alone: its last type registration per service type.
-        var effective = registrations
-            .SelectMany(r => r.Registered
-                .Where(d => !d.IsKeyedService && d.ImplementationType is not null && !IsIntendedEnumerable(d.ServiceType))
-                .GroupBy(d => d.ServiceType)
-                .Select(g => (r.Part, ServiceType: g.Key, Implementation: g.Last().ImplementationType!)))
-            .GroupBy(x => x.ServiceType);
-        foreach (var service in effective)
+        foreach (var part in WorkerComposition.Parts)
         {
-            if (service.Select(x => x.Implementation).Distinct().Count() > 1)
+            var alone = new ServiceCollection();
+            var aloneRewrites = Rewrites(Compose(alone, [part]));
+            foreach (var (serviceType, descriptor) in Effective(alone))
             {
-                problems.Add($"{service.Key}: {string.Join(", ", service.Select(x => $"{x.Part.Module} {x.Implementation.Name}"))}");
-            }
-        }
+                if (IsIntendedEnumerable(serviceType) || IsComposedPerHost(serviceType))
+                    continue;
 
-        // The same implementation registered by parts of different areas, each rewritten to read its own view: the last
-        // one would win for every part, unless the composition kept only the owner's.
-        var rewritten = registrations
-            .SelectMany(r => r.RewrittenWithView.Select(pair => (r.Part, Registered: pair.Key, Replacement: pair.Value)))
-            .GroupBy(x => x.Registered.ServiceType);
-        foreach (var service in rewritten)
-        {
-            var areas = service.Where(x => kept.Contains(x.Replacement)).Select(x => (x.Part.Module, x.Part.Area)).Distinct().ToList();
-            if (areas.Select(a => a.Area).Distinct().Count() > 1)
-            {
-                problems.Add($"{service.Key}: area views of {string.Join(", ", areas.Select(a => $"{a.Module} ({a.Area})"))}");
+                var expected = Identity(descriptor, aloneRewrites);
+                var actual = mergedEffective.TryGetValue(serviceType, out var mergedDescriptor) ? Identity(mergedDescriptor, mergedRewrites) : "nothing";
+                if (expected == actual || IsOwnersRegistration(mergedDescriptor, mergedRewrites) || Equivalent.Contains((serviceType, expected, actual)))
+                    continue;
+
+                problems.Add($"{part.Module} {serviceType}: alone {expected}, merged {actual}");
             }
         }
 
@@ -331,7 +328,9 @@ public class WorkerCompositionTests
         || (serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(IConsumer<>));
 
     /// <summary>Every part composed into a fresh collection (registrations only; nothing is resolved).</summary>
-    private static IReadOnlyList<PartRegistrations> Compose(IServiceCollection services)
+    private static IReadOnlyList<PartRegistrations> Compose(IServiceCollection services) => Compose(services, WorkerComposition.Parts);
+
+    private static IReadOnlyList<PartRegistrations> Compose(IServiceCollection services, IReadOnlyList<IWorkerPart> parts)
     {
         var root = new ConfigurationBuilder().AddInMemoryCollection().Build();
         var secret = new BlocksSecret
@@ -340,8 +339,46 @@ public class WorkerCompositionTests
             DatabaseConnectionString = "mongodb://localhost:27017",
             CacheConnectionString = "127.0.0.1:6399,abortConnect=false",
         };
-        return WorkerComposition.AddServices(services, WorkerComposition.Parts, new AreaConfiguration(root), secret);
+        return WorkerComposition.AddServices(services, parts, new AreaConfiguration(root), secret);
     }
+
+    /// <summary>The factory descriptors AddWithAreaView put in, each to its implementation type and the part that registered it.</summary>
+    private static Dictionary<ServiceDescriptor, (Type Implementation, IWorkerPart Part)> Rewrites(IReadOnlyList<PartRegistrations> registrations) =>
+        registrations
+            .SelectMany(r => r.RewrittenWithView.Select(pair => (Replacement: pair.Value, Implementation: pair.Key.ImplementationType!, r.Part)))
+            .ToDictionary(x => x.Replacement, x => (x.Implementation, x.Part), (IEqualityComparer<ServiceDescriptor>)ReferenceEqualityComparer.Instance);
+
+    /// <summary>What the container resolves per (non-keyed) service type: the last registration.</summary>
+    private static Dictionary<Type, ServiceDescriptor> Effective(IServiceCollection services) =>
+        services.Where(d => !d.IsKeyedService).GroupBy(d => d.ServiceType).ToDictionary(g => g.Key, g => g.Last());
+
+    private static string Identity(ServiceDescriptor descriptor, Dictionary<ServiceDescriptor, (Type Implementation, IWorkerPart Part)> rewrites) =>
+        rewrites.TryGetValue(descriptor, out var rewrite) ? $"{rewrite.Implementation.FullName} with the {rewrite.Part.Area} view"
+        : descriptor.ImplementationType is { } type ? type.FullName!
+        : descriptor.ImplementationInstance is { } instance ? $"an instance of {instance.GetType().FullName}"
+        : $"the factory {descriptor.ImplementationFactory!.Method.DeclaringType?.FullName}.{descriptor.ImplementationFactory.Method.Name}";
+
+    private static bool IsOwnersRegistration(ServiceDescriptor? descriptor, Dictionary<ServiceDescriptor, (Type Implementation, IWorkerPart Part)> rewrites) =>
+        descriptor is not null
+        && rewrites.TryGetValue(descriptor, out var rewrite)
+        && WorkerComposition.SharedServiceOwners.TryGetValue(rewrite.Implementation.Assembly.GetName().Name!, out var owner)
+        && rewrite.Part.Module == owner;
+
+    /// <summary>
+    /// Different implementation types that do the same thing, so the part resolving the other one is fine:
+    /// monitor's <c>BlocksContextPrincipalAccessor</c> is a line-for-line copy of Blocks.DataAccess's, and
+    /// <c>AddMonitorDataAccess</c> skips its own when another part has registered the data-access resolver (by design).
+    /// </summary>
+    private static readonly HashSet<(Type, string, string)> Equivalent =
+    [
+        (typeof(Blocks.Genesis.DataAccess.IAccessPrincipalAccessor),
+            "Monitor.DomainService.Shared.DataAccess.BlocksContextPrincipalAccessor", "Blocks.DataAccess.BlocksContextPrincipalAccessor"),
+    ];
+
+    /// <summary>Registered by the composition per host, not by a part: they differ with the selected parts by design.</summary>
+    private static bool IsComposedPerHost(Type serviceType) =>
+        serviceType == typeof(ISourceQueue)
+        || (serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(QueueRoutes<>));
 
     private static Action<IMongoDatabase> SeedAreas(params (string Area, string Key, string Value)[] values) => database =>
     {
