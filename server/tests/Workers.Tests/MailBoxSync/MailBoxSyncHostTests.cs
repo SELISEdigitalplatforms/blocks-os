@@ -65,9 +65,14 @@ public class MailBoxSyncHostTests
         }
         else
         {
+            // The part still lists the old service's queues and topic, but only to declare them: on Service Bus the merge
+            // leaves out what no selected part consumes (Genesis would start a processor on each), so alone it binds none.
+            var part = new MailBoxSync.Worker.MailBoxSyncWorkerPart().CreateMessageConfiguration(secret);
+            part.AzureServiceBusConfiguration!.Queues.Should().Equal(expected.AzureServiceBusConfiguration!.Queues);
+            part.AzureServiceBusConfiguration.Topics.Should().Equal(expected.AzureServiceBusConfiguration.Topics);
             actual.RabbitMqConfiguration.Should().BeNull();
-            actual.AzureServiceBusConfiguration!.Queues.Should().Equal(expected.AzureServiceBusConfiguration!.Queues);
-            actual.AzureServiceBusConfiguration.Topics.Should().Equal(expected.AzureServiceBusConfiguration.Topics);
+            actual.AzureServiceBusConfiguration!.Queues.Should().BeEmpty();
+            actual.AzureServiceBusConfiguration.Topics.Should().BeEmpty();
         }
     }
 

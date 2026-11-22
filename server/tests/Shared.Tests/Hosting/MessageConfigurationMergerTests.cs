@@ -82,4 +82,29 @@ public class MessageConfigurationMergerTests
         merged.AzureServiceBusConfiguration.Topics.Should().BeEquivalentTo(["topic"]);
         merged.RabbitMqConfiguration!.MessageTtlSeconds.Should().Be(77);
     }
+
+    [Fact]
+    public void Merge_leaves_out_service_bus_queues_and_topics_that_every_part_only_declares()
+    {
+        // As mailboxsync, which binds logic's queues and topic only to declare them.
+        var declaring = Bus(5, ["logic_queue", "own_queue"], ["logic_topic"]);
+        var other = Bus(5, ["other_queue"], []);
+
+        var merged = MessageConfigurationMerger.Merge([(declaring, Set("logic_queue", "logic_topic")), (other, _none)], 0);
+
+        merged.AzureServiceBusConfiguration!.Queues.Should().Equal("own_queue", "other_queue");
+        merged.AzureServiceBusConfiguration.Topics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Merge_keeps_a_service_bus_queue_another_part_consumes()
+    {
+        var declaring = Bus(5, ["logic_queue"], ["logic_topic"]);
+        var logic = Bus(40, ["logic_queue"], ["logic_topic"]);
+
+        var merged = MessageConfigurationMerger.Merge([(declaring, Set("logic_queue", "logic_topic")), (logic, _none)], 1);
+
+        merged.AzureServiceBusConfiguration!.Queues.Should().Equal("logic_queue");
+        merged.AzureServiceBusConfiguration.Topics.Should().Equal("logic_topic");
+    }
 }

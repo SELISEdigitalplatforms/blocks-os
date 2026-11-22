@@ -8,7 +8,9 @@ public static class MessageConfigurationMerger
     /// <summary>
     /// RabbitMQ subscriptions keep part order and are de-duplicated by queue name: the first part that consumes a queue
     /// (does not list it in its declare-only set) decides its settings; a queue no part consumes is declared only.
-    /// Service Bus queues and topics are unioned. Numeric settings, <c>Connection</c>, <c>ServiceName</c> and the
+    /// Service Bus queues and topics are unioned, keeping only those some part consumes (does not list in its declare-only
+    /// set): Genesis starts a processor for every Service Bus entity it is given, and a process must not take messages
+    /// for a part that only declares them (mailboxsync and logic's queues). Numeric settings, <c>Connection</c>, <c>ServiceName</c> and the
     /// RabbitMQ message TTL come from <c>parts[processSettingsFrom]</c>.
     /// </summary>
     public static MessageConfiguration Merge(
@@ -83,8 +85,8 @@ public static class MessageConfigurationMerger
         var source = process.AzureServiceBusConfiguration ?? buses[0]!;
         return new AzureServiceBusConfiguration
         {
-            Queues = [.. buses.SelectMany(b => b!.Queues ?? []).Distinct(StringComparer.OrdinalIgnoreCase)],
-            Topics = [.. buses.SelectMany(b => b!.Topics ?? []).Distinct(StringComparer.OrdinalIgnoreCase)],
+            Queues = Consumed(parts, b => b.Queues),
+            Topics = Consumed(parts, b => b.Topics),
             QueueMaxSizeInMegabytes = source.QueueMaxSizeInMegabytes,
             QueueMaxDeliveryCount = source.QueueMaxDeliveryCount,
             QueuePrefetchCount = source.QueuePrefetchCount,
@@ -98,5 +100,16 @@ public static class MessageConfigurationMerger
             MaxMessageProcessingTimeInMinutes = source.MaxMessageProcessingTimeInMinutes,
             MessageLockRenewalIntervalSeconds = source.MessageLockRenewalIntervalSeconds,
         };
+    }
+
+    /// <summary>The entities the parts list, in part order and once each, that at least one part does not only declare.</summary>
+    private static List<string> Consumed(
+        IReadOnlyList<(MessageConfiguration Configuration, IReadOnlySet<string> DeclareOnly)> parts,
+        Func<AzureServiceBusConfiguration, IEnumerable<string>?> entities)
+    {
+        var listed = parts.Select(p => (Names: p.Configuration.AzureServiceBusConfiguration is { } bus ? entities(bus) ?? [] : [], p.DeclareOnly)).ToList();
+        var consumed = new HashSet<string>(
+            listed.SelectMany(p => p.Names.Where(name => !p.DeclareOnly.Contains(name))), StringComparer.OrdinalIgnoreCase);
+        return [.. listed.SelectMany(p => p.Names).Distinct(StringComparer.OrdinalIgnoreCase).Where(consumed.Contains)];
     }
 }
