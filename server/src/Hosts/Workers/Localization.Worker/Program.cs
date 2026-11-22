@@ -1,19 +1,11 @@
-using Api.Composition.Localization;
-using Blocks.Distributed;
 using Blocks.Genesis;
-using Blocks.Hosting.Background;
 using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Workers;
-using Localization.DomainService.Services;
 using Localization.DomainService.Services.UilmStorage;
-using Localization.DomainService.Shared;
 using Localization.DomainService.Shared.Entities;
-using Localization.DomainService.Shared.Events;
 using Localization.DomainService.Shared.Utilities;
 using Localization.Worker.Consumers;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using LocalizationConstants = Localization.DomainService.Utilities.Constants;
 
 namespace Localization.Worker;
 
@@ -37,7 +29,7 @@ public sealed class Program : IWorkerHost
     }
 
     public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret) =>
-        LocalizationConstants.GetMessageConfiguration(secret.MessageConnectionString);
+        new LocalizationWorkerPart().CreateMessageConfiguration(secret);
 
     public static IHostBuilder CreateHostBuilder(
         string[] args, IBlocksSecret secret, Action<IServiceCollection, MessageConfiguration>? workerSetup = null) =>
@@ -45,31 +37,18 @@ public sealed class Program : IWorkerHost
 
     /// <param name="localizationSecret">The secret read at startup; tests pass none (a fake the services never read).</param>
     public static IHostBuilder CreateHostBuilder(
-        string[] args, IBlocksSecret secret, Action<IServiceCollection, MessageConfiguration>? workerSetup, ILocalizationSecret? localizationSecret) =>
-        Host.CreateDefaultBuilder(args)
+        string[] args, IBlocksSecret secret, Action<IServiceCollection, MessageConfiguration>? workerSetup, ILocalizationSecret? localizationSecret)
+    {
+        var part = new LocalizationWorkerPart(localizationSecret);
+        return Host.CreateDefaultBuilder(args)
             .ConfigureAppConfiguration((_, builder) => builder.AddServiceSecretDocument(secret, Areas.Localization))
-            .ConfigureServices(services =>
+            .ConfigureServices((context, services) =>
             {
-                services.AddHttpClient();
-                services.AddVerioSystemSettings();
-
-                services.AddHostedService<PeriodicPingBackgroundService>();
-
-                // The Azure OpenAI cap is shared with the Api and every other replica.
-                services.AddBlocksDistributed();
-                services.TryAddSingleton<IAssistantConcurrencyGate, DistributedAssistantConcurrencyGate>();
-                services.AddLocalizationServices(localizationSecret ?? new LocalizationSecret());
-
-                services.AddSingleton<IConsumer<GenerateUilmFilesEvent>, GenerateUilmFilesConsumer>();
-                services.AddSingleton<IConsumer<TranslateAllEvent>, TranslateAllEventConsumer>();
-                services.AddSingleton<IConsumer<TranslateBlocksLanguageKeyEvent>, TranslateBlocksLanguageKeyEventConsumer>();
-                services.AddSingleton<IConsumer<TranslateBlocksLanguageKeysEvent>, TranslateBlocksLanguageKeysEventConsumer>();
-                services.AddSingleton<IConsumer<UilmImportEvent>, UilmImportEventConsumer>();
-                services.AddSingleton<IConsumer<UilmExportEvent>, UilmExportEventConsumer>();
-                services.AddSingleton<IConsumer<EnvironmentDataMigrationEvent>, EuroLMEnvironmentDataMigrationEventConsumer>();
-                services.AddSingleton<IConsumer<RecheckGlossaryViolationsEvent>, RecheckGlossaryViolationsEventConsumer>();
+                part.AddServices(services, context.Configuration, secret);
+                // PublishScheduleCommand is shared with the logic worker: here the UILM maintenance handler takes it.
                 services.AddSingleton<IConsumer<PublishScheduleCommand>, UilmMaintenanceConsumer>();
 
-                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, CreateMessageConfiguration(secret));
+                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, part.CreateMessageConfiguration(secret));
             });
+    }
 }

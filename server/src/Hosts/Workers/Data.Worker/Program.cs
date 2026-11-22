@@ -1,16 +1,9 @@
 using Blocks.Genesis;
-using Blocks.Hosting.Background;
 using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Workers;
-using Data.Worker.Consumers.Schemas;
-using Data.Worker.Jobs;
-using DataGateway.DomainService;
 using DataGateway.DomainService.Models.Constants;
-using DataGateway.DomainService.Models.Events;
 using DataGateway.DomainService.Services;
-using Storage.DomainService.Storage;
-using Storage.DomainService.Utilities;
 
 namespace Data.Worker;
 
@@ -37,7 +30,7 @@ public sealed class Program : IWorkerHost
     }
 
     public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret) =>
-        GraphQlConstant.GetMessageConfiguration(secret.MessageConnectionString);
+        new DataWorkerPart().CreateMessageConfiguration(secret);
 
     public static IHostBuilder CreateHostBuilder(
         string[] args, IBlocksSecret secret, Action<IServiceCollection, MessageConfiguration>? workerSetup = null) =>
@@ -47,40 +40,20 @@ public sealed class Program : IWorkerHost
         string[] args,
         IBlocksSecret secret,
         Action<IServiceCollection, MessageConfiguration>? workerSetup,
-        ICloudBuildSecret? cloudBuildSecret) =>
-        Host.CreateDefaultBuilder(args)
+        ICloudBuildSecret? cloudBuildSecret)
+    {
+        var part = new DataWorkerPart(cloudBuildSecret);
+        return Host.CreateDefaultBuilder(args)
             .ConfigureAppConfiguration((_, builder) =>
             {
                 ApplicationConfigurations.ConfigureWorkerEnv(builder, args);
                 builder.AddServiceSecretDocument(secret, Areas.Data);
             })
-            .ConfigureServices(services =>
+            .ConfigureServices((context, services) =>
             {
-                services.AddHttpClient();
-                services.AddVerioSystemSettings();
+                part.AddServices(services, context.Configuration, secret);
 
-                services.AddHostedService<PeriodicPingBackgroundService>();
-
-                // DSC secret migration job (data SPEC1 §3.6): off unless DataSourceSecretMigration__Mode is set.
-                services.AddSingleton<IDscMigrationDatabases, DscMigrationDatabases>();
-                services.AddSingleton<IDscMigrationRedis, DscMigrationRedis>();
-                services.AddHostedService<DataSourceSecretMigrationJob>();
-
-                // Storage-config migration job (StorageConfigurations to KeyValueStores + SecretStore): off unless
-                // StorageConfigMigration__Mode is set. Same lock/tenant infrastructure as the DSC job.
-                services.AddSingleton<IStorageConfigMigrationDatabases, StorageConfigMigrationDatabases>();
-                services.AddSingleton<StorageConfigMigrationVerifier>();
-                services.AddSingleton<StorageConfigMigrationTargets>();
-                services.AddHostedService<StorageConfigMigrationJob>();
-
-                services.AddSingleton<IConsumer<SchemaExportEvent>, SchemaExportEventConsumer>();
-                services.AddSingleton<IConsumer<SchemaImportEvent>, SchemaImportEventConsumer>();
-                services.AddSingleton<IConsumer<CreateDefaultDirectoryEvent>, CreateDefaultDirectoryEventConsumer>();
-                // Read from the vault by Main (tests build the host without a vault: an empty instance).
-                services.AddSingleton(cloudBuildSecret ?? new DataGateway.DomainService.Entities.CloudBuildSecret());
-                services.AddStorageDomainServices();
-                services.RegisterSchemaServices();
-
-                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, CreateMessageConfiguration(secret));
+                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, part.CreateMessageConfiguration(secret));
             });
+    }
 }

@@ -1,16 +1,7 @@
-﻿using Blocks.DataAccess;
-using Blocks.Distributed;
 using Blocks.Genesis;
-using Blocks.Genesis.Notifications;
 using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Workers;
-using Blocks.Secrets;
-using Mail.DomainService.MailboxSync;
-using Mail.DomainService.Mails.Office365;
-using Mail.DomainService.Mails.Strategies;
-using Mail.DomainService.Shared.Utilities;
-using Workflow.DomainService.Utils;
 
 namespace MailBoxSync.Worker;
 
@@ -32,12 +23,11 @@ public sealed class Program : IWorkerHost
         await CreateHostBuilder(args, secret).Build().RunAsync();
     }
 
+    private static readonly MailBoxSyncWorkerPart Part = new();
+
     /// <summary>The old service's message configuration, verbatim: it only sends (the email trigger), it consumes nothing.</summary>
-    public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret)
-    {
-        ArgumentNullException.ThrowIfNull(secret);
-        return LogicConstants.GetMessageConfiguration(secret.MessageConnectionString);
-    }
+    public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret) =>
+        Part.CreateMessageConfiguration(secret);
 
     /// <summary>
     /// What production hands the message configuration to: Genesis <c>ConfigureServices</c>, as the old service did,
@@ -50,37 +40,10 @@ public sealed class Program : IWorkerHost
         string[] args, IBlocksSecret secret, Action<IServiceCollection, MessageConfiguration>? workerSetup = null) =>
         Host.CreateDefaultBuilder(args)
             .ConfigureAppConfiguration((_, builder) => builder.AddServiceSecretDocument(secret, Areas.Logic))
-            .ConfigureServices(services =>
+            .ConfigureServices((context, services) =>
             {
-                services.AddHttpClient();
-                services.AddSingleton<IMailBoxSyncService, MailBoxSyncService>();
-                services.AddSingleton<IMailBoxSyncRepository, MailBoxSyncRepository>();
-                services.AddSingleton<IImapClientFactory, MailKitImapClientFactory>();
+                Part.AddServices(services, context.Configuration, secret);
 
-                // Inbound strategies. A provider with no poller here is refused by the registry before anything
-                // connects, rather than by a provider check.
-                services.AddSingleton<IInboundMailPoller, AmazonSesImapPoller>();
-                services.AddSingleton<IInboundMailPoller, ZohoImapPoller>();
-                services.AddSingleton<IInboundMailPoller, GmailImapPoller>();
-                services.AddSingleton<IInboundMailPoller, Office365GraphInboxPoller>();
-
-                // Office 365 inbound reads through Graph with a client-credentials token, whose secret lives in
-                // Blocks Secrets. The token provider opens its own scope for the scoped ISecretService.
-                services.AddBlocksSecrets();
-                services.AddBlocksDataAccessOnce();
-                // The built-in notification sender (AddBlocksDataAccessOnce) publishes through genesis.
-                services.AddBlocksNotifications();
-                services.RegisterOffice365TokenServices();
-                services.AddHttpClient(Office365GraphInboxSessionFactory.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(100));
-                services.AddSingleton<IOffice365GraphInboxSessionFactory, Office365GraphInboxSessionFactory>();
-                services.AddSingleton<IInboundMailPollerRegistry, InboundMailPollerRegistry>();
-
-                // Scale-out (design §9.2): one Redis lock per mailbox, so replicas never sync one mailbox at once, and
-                // the partial unique index that turns a duplicate-insert race into a caught, ignored duplicate key.
-                services.AddBlocksDistributed();
-                services.AddSingleton<IInboundMailIndex, InboundMailIndex>();
-                services.AddHostedService<MailBoxSyncPoller>();
-
-                (workerSetup ?? GenesisSetup)(services, CreateMessageConfiguration(secret));
+                (workerSetup ?? GenesisSetup)(services, Part.CreateMessageConfiguration(secret));
             });
 }

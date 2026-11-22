@@ -1,33 +1,10 @@
-﻿using Blocks.DataAccess;
 using Blocks.Genesis;
-using Blocks.Genesis.Notifications;
-using Blocks.Hosting.Background;
 using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Workers;
-using Blocks.Secrets;
-using DomainService.Notification.Push;
-using Functions.DomainService.Nodes;
-using Functions.DomainService.Utils;
-using Identifier.DomainService.Shared;
 using Logic.Worker.Consumers.Actions;
-using Logic.Worker.Consumers.Mail;
 using Logic.Worker.Consumers.Workflow;
-using Mail.DomainService.Mails;
-using Blocks.Extension.DependencyInjection;
-using Mail.DomainService.Shared.Utilities;
-using Proxy.DomainService;
 using Scheduler.DomainService.Models;
-using Scheduler.DomainService.Utils;
-using Storage.DomainService.Utilities;
-using Workflow.DomainService;
-using Workflow.DomainService.Actions;
-using Workflow.DomainService.Events;
-using Workflow.DomainService.Import;
-using Workflow.DomainService.Nodes;
-using Workflow.DomainService.Nodes.TriggerDataV1;
-using Workflow.DomainService.Tracing;
-using Workflow.DomainService.Utils;
 
 namespace Logic.Worker;
 
@@ -50,15 +27,14 @@ public sealed class Program : IWorkerHost
         await CreateHostBuilder(args, secret).Build().RunAsync();
     }
 
+    private static readonly LogicWorkerPart Part = new();
+
     /// <summary>
     /// The old worker's queues and topic, verbatim, with their prefetch and parallel settings: everything logic's Api and
     /// MailBoxSyncService send except the schedule registry queue, which Scheduler.Worker consumes.
     /// </summary>
-    public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret)
-    {
-        ArgumentNullException.ThrowIfNull(secret);
-        return LogicConstants.GetWorkerMessageConfiguration(secret.MessageConnectionString);
-    }
+    public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret) =>
+        Part.CreateMessageConfiguration(secret);
 
     public static IHostBuilder CreateHostBuilder(
         string[] args, IBlocksSecret secret, Action<IServiceCollection, MessageConfiguration>? workerSetup = null) =>
@@ -66,54 +42,11 @@ public sealed class Program : IWorkerHost
             .ConfigureAppConfiguration((_, builder) => builder.AddServiceSecretDocument(secret, Areas.Logic))
             .ConfigureServices((context, services) =>
             {
-                services.AddHttpClient();
-                services.AddVerioSystemSettings();
-                services.AddHostedService<PeriodicPingBackgroundService>();
-
-                #region Mail
-                services.AddSingleton<IConsumer<SendMail>, SendConsumer>();
-                services.AddSingleton<ISendMailService, SendMailService>();
-                services.AddSingleton<SmtpClientProvider>();
-                services.AddSingleton<MicrosoftSmtpClient>();
-                services.AddSingleton<MailKitSmtpClient>();
-                // The outbound senders are idempotent registrations: AddApplicationServices does not add a second set.
-                services.RegisterAllMailApplicationServices();
-                #endregion
-
-                #region Workflow
-                services.AddWorkflowExecutionEngine();
-                // The Proxy action node resolves IProxyGatewayService here in the worker; AddBlocksSecrets supplies the
-                // ISecretService its variable resolver needs for {{$VAR.name}} tokens in a proxy's headers and query.
-                services.AddBlocksSecrets();
-                // Was AddLogicDataAccess: the Genesis resolver behind the one data-access wrapper, and the built-in
-                // notification sender (it publishes through Genesis, so AddBlocksNotifications below is needed too).
-                services.AddBlocksDataAccessOnce();
-                services.AddProxyServices();
-                services.AddSingleton(_ => new NodeQueueLanes());
-                services.AddSingleton<IConsumer<AddExcuationNodeEvent>, AddExcuationNodeConsumer>();
-                services.AddSingleton<IConsumer<WorkflowImportEvent>, WorkflowImportConsumer>();
-                services.AddSingleton<IConsumer<DataChangeEvent>, DataTriggerConsumer>();
-                // The Action trigger: one consumer for both logic action queues (workflows and functions).
+                Part.AddServices(services, context.Configuration, secret);
+                // BlocksAction and PublishScheduleCommand are shared types: here the logic handlers take them.
                 services.AddSingleton<IConsumer<BlocksAction>, BlocksActionConsumer>();
-                services.AddSingleton<IConsumer<EmailTriggerEvent>, EmailTriggerConsumer>();
                 services.AddSingleton<IConsumer<PublishScheduleCommand>, SchedulerTriggerConsumer>();
-                services.AddSingleton<IConsumer<ErrorTriggerEvent>, ErrorTriggerConsumer>();
-                #endregion
 
-                // Mobile push: Genesis senders queue PushRequested; this worker renders and sends it through FCM.
-                services.AddSingleton<IConsumer<PushRequested>, PushRequestedConsumer>();
-                services.AddBlocksNotifications();
-                services.AddApplicationServices();
-                // IScheduleService only (WorkflowService needs it). Hangfire and the schedule registry run in Scheduler.Worker.
-                services.AddSchedulerServices();
-                services.AddFunctionsServices(context.Configuration);
-                services.AddFunctionsWorkerServices();
-                services.AddSingleton<INodeExecutor, ActionFunctionNode>();
-                services.AddStorageDomainServices();
-                services.RegisterBlocksStorageServices();
-
-                // Before Genesis sets up tracing, so it runs ahead of Genesis's exporter (see TraceTagSanitizer).
-                TraceTagSanitizer.AddFirst(services);
-                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, CreateMessageConfiguration(secret));
+                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, Part.CreateMessageConfiguration(secret));
             });
 }

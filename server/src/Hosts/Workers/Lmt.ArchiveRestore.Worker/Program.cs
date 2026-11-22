@@ -3,8 +3,6 @@ using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Workers;
 using Blocks.Lmt.Repositories.ColdRestore;
-using Blocks.Lmt.Utilities;
-using Lmt.ArchiveRestore.Worker.Consumers;
 
 namespace Lmt.ArchiveRestore.Worker;
 
@@ -27,18 +25,18 @@ public sealed class Program : IWorkerHost
         await host.RunAsync();
     }
 
+    private static readonly LmtArchiveRestoreWorkerPart Part = new();
+
     public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret) =>
-        Constants.GetMessageConfiguration(secret.MessageConnectionString);
+        Part.CreateMessageConfiguration(secret);
 
     public static IHostBuilder CreateHostBuilder(
         string[] args, IBlocksSecret secret, Action<IServiceCollection, MessageConfiguration>? workerSetup = null) =>
         Host.CreateDefaultBuilder(args)
             .ConfigureAppConfiguration((_, builder) => builder.AddServiceSecretDocument(secret, Areas.Os))
-            .ConfigureServices(services =>
+            .ConfigureServices((context, services) =>
             {
-                services.AddHttpClient();
-                services.AddCloudLmtServices();
-                services.AddLmtConsumers();
-                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, CreateMessageConfiguration(secret));
+                Part.AddServices(services, context.Configuration, secret);
+                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, Part.CreateMessageConfiguration(secret));
             });
 }
