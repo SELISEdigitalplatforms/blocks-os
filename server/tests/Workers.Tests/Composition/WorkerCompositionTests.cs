@@ -84,6 +84,9 @@ public class WorkerCompositionTests
         var expected = MessageConfigurationMerger.Merge(
             [.. parts.Select(p => (p.CreateMessageConfiguration(built.Secret), p.DeclareOnlyQueues))],
             parts.Count - 1);
+        // On RabbitMQ every consumed subscription runs in parallel; each part's lane keeps its own queues serial.
+        if (expected.RabbitMqConfiguration is { } rabbit)
+            rabbit.ConsumerSubscriptions = [.. rabbit.ConsumerSubscriptions.Select(s => s.IsDeclareOnly ? s : PartLaneTests.Parallel(s))];
         built.MessageConfiguration.Should().BeEquivalentTo(expected);
     }
 
@@ -339,7 +342,7 @@ public class WorkerCompositionTests
             DatabaseConnectionString = "mongodb://localhost:27017",
             CacheConnectionString = "127.0.0.1:6399,abortConnect=false",
         };
-        return WorkerComposition.AddServices(services, parts, new AreaConfiguration(root), secret);
+        return WorkerComposition.AddServices(services, parts, new AreaConfiguration(root), secret).Parts;
     }
 
     /// <summary>The factory descriptors AddWithAreaView put in, each to its implementation type and the part that registered it.</summary>
@@ -378,6 +381,7 @@ public class WorkerCompositionTests
     /// <summary>Registered by the composition per host, not by a part: they differ with the selected parts by design.</summary>
     private static bool IsComposedPerHost(Type serviceType) =>
         serviceType == typeof(ISourceQueue)
+        || serviceType == typeof(PartLanes)
         || (serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(QueueRoutes<>));
 
     private static Action<IMongoDatabase> SeedAreas(params (string Area, string Key, string Value)[] values) => database =>

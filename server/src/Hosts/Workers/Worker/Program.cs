@@ -33,9 +33,12 @@ public sealed class Program : IWorkerHost
         await Build(args, secret, workerSetup: null, cloudBuildSecret, localizationSecret).Build().RunAsync();
     }
 
-    /// <summary>Every part's subscriptions, merged (what the host binds when <c>Worker:Modules</c> is unset).</summary>
+    /// <summary>
+    /// Every part's subscriptions, merged (what the host binds when <c>Worker:Modules</c> is unset: several parts have
+    /// handlers, so on RabbitMQ the parts run side by side, each in its own lane).
+    /// </summary>
     public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret) =>
-        WorkerComposition.CreateMessageConfiguration(WorkerComposition.Parts, secret);
+        WorkerComposition.CreateMessageConfiguration(WorkerComposition.Parts, secret, partLanes: true);
 
     public static IHostBuilder CreateHostBuilder(
         string[] args, IBlocksSecret secret, Action<IServiceCollection, MessageConfiguration>? workerSetup = null) =>
@@ -62,9 +65,9 @@ public sealed class Program : IWorkerHost
                 var parts = WorkerComposition.Select(WorkerComposition.Create(cloudBuildSecret, localizationSecret), modules);
                 var areas = new AreaConfiguration(context.Configuration);
 
-                WorkerComposition.AddServices(services, parts, areas, secret);
+                var composed = WorkerComposition.AddServices(services, parts, areas, secret);
 
                 // Last: Genesis builds its routing table from the services registered so far.
-                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, WorkerComposition.CreateMessageConfiguration(parts, secret));
+                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, composed.MessageConfiguration);
             });
 }

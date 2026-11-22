@@ -10,13 +10,22 @@ public sealed record PartHandler(Type MessageType, Type Handler);
 /// <summary>
 /// What one part registered in the merged container: its descriptors as the part added them (before
 /// <c>AddWithAreaView</c> rewrote any), the ones that were rewritten to read the part's area view (each to the factory
-/// descriptor that replaced it), and its handlers.
+/// descriptor that replaced it), its handlers, and the handlers' type registrations as the part added them (each keyed
+/// by the factory descriptor that took its place, see <see cref="QueueRouting.TakeHandlers"/>).
 /// </summary>
 public sealed record PartRegistrations(
     IWorkerPart Part,
     IReadOnlyList<ServiceDescriptor> Registered,
     IReadOnlyDictionary<ServiceDescriptor, ServiceDescriptor> RewrittenWithView,
-    IReadOnlyList<PartHandler> Handlers);
+    IReadOnlyList<PartHandler> Handlers,
+    IReadOnlyDictionary<ServiceDescriptor, ServiceDescriptor> TakenHandlers);
+
+/// <summary>
+/// What the composition registered: each part's registrations, whether messages go through routers (more than one
+/// selected part has handlers), and the message configuration to hand to Genesis.
+/// </summary>
+public sealed record WorkerRegistrations(
+    IReadOnlyList<PartRegistrations> Parts, bool Routed, Blocks.Genesis.MessageConfiguration MessageConfiguration);
 
 /// <summary>
 /// Puts a <see cref="QueueRouter{T}"/> in front of every message type the merged worker consumes (Task 5 addendum A).
@@ -33,7 +42,9 @@ internal static class QueueRouting
     /// separate worker, which lifted its area, gave them). The four shared handlers and the gated heavy consumers'
     /// <c>GatedConsumer</c> are taken the same way (the heavy consumers' inner consumers are factories already).
     /// </summary>
-    public static IReadOnlyList<PartHandler> TakeHandlers(IServiceCollection services, IReadOnlySet<ServiceDescriptor> before, IConfiguration view)
+    public static IReadOnlyList<PartHandler> TakeHandlers(
+        IServiceCollection services, IReadOnlySet<ServiceDescriptor> before, IConfiguration view,
+        IDictionary<ServiceDescriptor, ServiceDescriptor> taken)
     {
         var handlers = new List<PartHandler>();
         for (var index = 0; index < services.Count; index++)
@@ -50,10 +61,38 @@ internal static class QueueRouting
             object[] arguments = TakesConfiguration(implementation) ? [view] : [];
             services[index] = new ServiceDescriptor(
                 serviceType, sp => ActivatorUtilities.CreateInstance(sp, implementation, arguments), descriptor.Lifetime);
+            taken[services[index]] = descriptor;
             handlers.AddRange(messageTypes.Select(t => new PartHandler(t, serviceType)));
         }
 
         return handlers;
+    }
+
+    /// <summary>
+    /// More than one part has handlers: a message type or a queue may then be shared, so every message goes through a
+    /// router. With at most one, nothing needs routing by source queue (ruling R12).
+    /// </summary>
+    public static bool NeedsRouters(IReadOnlyList<PartRegistrations> registrations) =>
+        registrations.Count(r => r.Handlers.Count > 0) > 1;
+
+    /// <summary>
+    /// Puts back the handlers' type registrations exactly as the parts added them (in place of the factories
+    /// <see cref="TakeHandlers"/> left), so Genesis's RoutingTable routes each type straight to its consumer, as in the old
+    /// host. Used when <see cref="NeedsRouters"/> is false: no router, lane or <see cref="SourceQueueCheck"/>.
+    /// </summary>
+    public static void RestoreHandlers(IServiceCollection services, IReadOnlyList<PartRegistrations> registrations)
+    {
+        foreach (var (replacement, original) in registrations.SelectMany(r => r.TakenHandlers))
+        {
+            for (var index = 0; index < services.Count; index++)
+            {
+                if (ReferenceEquals(services[index], replacement))
+                {
+                    services[index] = original;
+                    break;
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -78,12 +117,16 @@ internal static class QueueRouting
 
     /// <summary>
     /// Registers one <see cref="QueueRouter{T}"/> (a type registration, so the RoutingTable sees it) and its
-    /// <see cref="QueueRoutes{T}"/> per message type name. Fails when two parts would handle one type from the same
-    /// queue, or when two parts handle different CLR types of one name that has no wire type
-    /// (<see cref="WireMessages"/>). Returns the number of routers.
+    /// <see cref="QueueRoutes{T}"/> per message type name, and the <paramref name="lanes"/> the routers share. Fails when
+    /// two parts would handle one type from the same queue, or when two parts handle different CLR types of one name that
+    /// has no wire type (<see cref="WireMessages"/>). Returns the number of routers.
     /// </summary>
-    public static int AddRouters(IServiceCollection services, IReadOnlyList<(IWorkerPart Part, IReadOnlySet<string> Queues, IReadOnlyList<PartHandler> Handlers)> parts)
+    public static int AddRouters(
+        IServiceCollection services,
+        IReadOnlyList<(IWorkerPart Part, IReadOnlySet<string> Queues, IReadOnlyList<PartHandler> Handlers)> parts,
+        PartLanes lanes)
     {
+        ArgumentNullException.ThrowIfNull(lanes);
         var byName = parts
             .SelectMany(p => p.Handlers.Select(handler => (p.Part, p.Queues, Handler: handler)))
             .GroupBy(h => h.Handler.MessageType.Name, StringComparer.Ordinal)
@@ -115,6 +158,7 @@ internal static class QueueRouting
 
         if (byName.Count > 0)
         {
+            services.AddSingleton(lanes);
             services.TryAddSingleton<ISourceQueue, UnavailableSourceQueue>();
             // First, so it starts (and stops the host) before any other hosted service, Genesis's message workers included.
             services.Insert(0, ServiceDescriptor.Singleton<IHostedService, SourceQueueCheck>());

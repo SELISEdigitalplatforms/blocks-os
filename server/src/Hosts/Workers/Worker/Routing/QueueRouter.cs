@@ -7,12 +7,16 @@ namespace Worker.Routing;
 /// <summary>
 /// The merged worker's only consumer of <typeparamref name="T"/> (Genesis allows one per type name): sends each message to
 /// the handler of the part that binds the queue it came from, as the separate workers did by consuming only their own
-/// queues (design §3, Task 5 addendum A). No source queue, a queue no selected part handles the type from, or a handler
-/// that is not registered: logged as a warning and dropped, as Genesis does for a type with no consumer.
+/// queues (design §3, Task 5 addendum A). On RabbitMQ a message from a queue that was not natively parallel first waits for
+/// its part's lane (<see cref="PartLanes"/>). A queue no selected part handles the type from, or a handler that is not
+/// registered: logged as a warning and dropped, as Genesis does for a type with no consumer. No source queue at all: logged
+/// as an error (after Task 5c every message carries one) and dropped.
 /// </summary>
 public sealed class QueueRouter<T>(
-    IServiceProvider services, ISourceQueue source, ILogger<QueueRouter<T>> logger, QueueRoutes<T> routes) : IConsumer<T>
+    IServiceProvider services, ISourceQueue source, ILogger<QueueRouter<T>> logger, QueueRoutes<T> routes, PartLanes? lanes = null) : IConsumer<T>
 {
+    private readonly PartLanes _lanes = lanes ?? PartLanes.None;
+
     public Task Consume(T context)
     {
         var queue = source.Current;
@@ -35,6 +39,25 @@ public sealed class QueueRouter<T>(
             return Task.CompletedTask;
         }
 
+        var lane = _lanes.For(route.Module, queue);
+        return lane is null ? Dispatch(handler, route, context) : InLane(lane, handler, route, context);
+    }
+
+    private static async Task InLane(SemaphoreSlim lane, object handler, QueueRoute route, T context)
+    {
+        await lane.WaitAsync();
+        try
+        {
+            await Dispatch(handler, route, context);
+        }
+        finally
+        {
+            lane.Release();
+        }
+    }
+
+    private static Task Dispatch(object handler, QueueRoute route, T context)
+    {
         if (route.MessageType == typeof(T))
             return ((IConsumer<T>)handler).Consume(context);
 
@@ -47,7 +70,7 @@ public sealed class QueueRouter<T>(
 
 internal static partial class QueueRouterLog
 {
-    [LoggerMessage(Level = LogLevel.Warning, Message = "{MessageType} dropped: the queue it came from is unknown")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "{MessageType} dropped: the queue it came from is unknown")]
     public static partial void NoQueue(ILogger logger, string messageType);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{MessageType} from {Queue} dropped: no part in this process handles it from that queue")]

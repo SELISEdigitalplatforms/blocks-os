@@ -21,8 +21,10 @@ namespace Worker;
 /// <summary>
 /// The seven parts of the composed worker (design §1, §2, §4) and how they are put into one process: the parts named in
 /// <c>Worker:Modules</c>, each registered with its area's configuration view, and one message configuration merged from
-/// theirs. Every consumed message type goes through one <see cref="QueueRouter{T}"/>, which sends each message to the
-/// handler of the part that binds the queue it came from (design §3, Task 5).
+/// theirs. When more than one selected part has handlers, every consumed message type goes through one
+/// <see cref="QueueRouter{T}"/>, which sends each message to the handler of the part that binds the queue it came from
+/// (design §3, Task 5), and on RabbitMQ each part's serial queues share one lane (<see cref="PartLanes"/>, ruling R11).
+/// With at most one, the part's consumers are registered as its old host registered them (ruling R12).
 /// </summary>
 public static class WorkerComposition
 {
@@ -59,9 +61,18 @@ public static class WorkerComposition
 
     /// <summary>
     /// The selected parts' subscriptions in one configuration. Process-wide settings (Service Bus prefetch and
-    /// concurrency, the connection) are logic's when logic runs, else the first part's (design §1).
+    /// concurrency, the connection) are logic's when logic runs, else the first part's (design §1). With
+    /// <paramref name="partLanes"/> (the host routes), every consumed RabbitMQ subscription runs in parallel and the
+    /// parts' lanes keep each part's own serial queues one message at a time (<see cref="PartLanes.RunSideBySide"/>).
     /// </summary>
-    public static MessageConfiguration CreateMessageConfiguration(IReadOnlyList<IWorkerPart> parts, IBlocksSecret secret)
+    public static MessageConfiguration CreateMessageConfiguration(IReadOnlyList<IWorkerPart> parts, IBlocksSecret secret, bool partLanes)
+    {
+        var merged = Merge(parts, secret);
+        return partLanes ? PartLanes.RunSideBySide(merged) : merged;
+    }
+
+    /// <summary>The parts' message configurations merged as they are, before <see cref="PartLanes.RunSideBySide"/>.</summary>
+    private static MessageConfiguration Merge(IReadOnlyList<IWorkerPart> parts, IBlocksSecret secret)
     {
         ArgumentNullException.ThrowIfNull(parts);
         ArgumentNullException.ThrowIfNull(secret);
@@ -75,11 +86,13 @@ public static class WorkerComposition
     /// <summary>
     /// Registers each part through <see cref="AreaViewRegistration.AddWithAreaView"/> with its area's view, re-registers
     /// the part's factory registrations that would otherwise read the root configuration (see
-    /// <see cref="UseAreaViewForFactories"/>), and takes its message handlers out as factories; then puts one
-    /// <see cref="QueueRouter{T}"/> in front of each consumed message type (<see cref="QueueRouting"/>). Returns what each
-    /// part registered, for the composition checks.
+    /// <see cref="UseAreaViewForFactories"/>), and takes its message handlers out as factories. Then, when more than one
+    /// part has handlers, puts one <see cref="QueueRouter{T}"/> in front of each consumed message type
+    /// (<see cref="QueueRouting"/>) with the parts' lanes (<see cref="PartLanes"/>: on for RabbitMQ, none for Service Bus);
+    /// otherwise puts the handlers' type registrations back as the part added them (no router, lane or source queue
+    /// check). Returns what each part registered, for the composition checks, and the message configuration for Genesis.
     /// </summary>
-    public static IReadOnlyList<PartRegistrations> AddServices(IServiceCollection services, IReadOnlyList<IWorkerPart> parts, AreaConfiguration areas, IBlocksSecret secret)
+    public static WorkerRegistrations AddServices(IServiceCollection services, IReadOnlyList<IWorkerPart> parts, AreaConfiguration areas, IBlocksSecret secret)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(parts);
@@ -107,13 +120,27 @@ public static class WorkerComposition
             }
 
             UseAreaViewForFactories(services, part, view);
-            var handlers = QueueRouting.TakeHandlers(services, before, view);
-            registrations.Add(new PartRegistrations(part, registered, rewritten, handlers));
+            var taken = new Dictionary<ServiceDescriptor, ServiceDescriptor>(ReferenceEqualityComparer.Instance);
+            var handlers = QueueRouting.TakeHandlers(services, before, view, taken);
+            registrations.Add(new PartRegistrations(part, registered, rewritten, handlers, taken));
         }
 
         KeepOwnersViews(services, registrations);
-        QueueRouting.AddRouters(services, [.. registrations.Select(r => (r.Part, QueueRouting.ConsumedQueues(r.Part, secret), r.Handlers))]);
-        return registrations;
+
+        var routed = QueueRouting.NeedsRouters(registrations);
+        if (routed)
+        {
+            QueueRouting.AddRouters(
+                services,
+                [.. registrations.Select(r => (r.Part, QueueRouting.ConsumedQueues(r.Part, secret), r.Handlers))],
+                PartLanes.For(Merge(parts, secret)));
+        }
+        else
+        {
+            QueueRouting.RestoreHandlers(services, registrations);
+        }
+
+        return new WorkerRegistrations(registrations, routed, CreateMessageConfiguration(parts, secret, partLanes: routed));
     }
 
     /// <summary>

@@ -102,10 +102,9 @@ public class MonitorConsumerTableTests
         services.AddSingleton<MonitorLeaderService>();
 
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = false, ValidateScopes = true });
-        // The type's router, and behind it the old consumer for every monitor queue.
-        provider.GetRequiredService<IConsumer<MonitorConfigurationUpdateQueue>>().Should().BeOfType<global::Worker.Routing.QueueRouter<MonitorConfigurationUpdateQueue>>();
-        built.RoutedHandlers[nameof(MonitorConfigurationUpdateQueue)].Values.Distinct().Should().Equal(typeof(MonitorConfigurationUpdateConsumer));
-        provider.GetRequiredService<MonitorConfigurationUpdateConsumer>().Should().NotBeNull();
+        // Monitor alone is the only consuming part: its consumer is registered directly, as in the old worker (no router).
+        provider.GetRequiredService<IConsumer<MonitorConfigurationUpdateQueue>>().Should().BeOfType<MonitorConfigurationUpdateConsumer>();
+        built.RoutedHandlers.Should().BeEmpty();
         provider.GetRequiredService<MonitorLeaderService>().Should().NotBeNull();
     }
 }

@@ -115,10 +115,10 @@ public class LogicConsumerTableTests
         var registered = built.Services
             .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
             .ToList();
-        registered.Should().HaveCount(9, "one consumer (its router) per message type, as in the old worker");
-        // Behind each router, every queue goes to the old worker's consumer for the type.
-        built.RoutedHandlers.Should().HaveCount(9);
-        built.RoutedHandlers.ToDictionary(r => r.Key, r => r.Value.Values.Distinct().Single().FullName)
+        registered.Should().HaveCount(9, "one consumer per message type, as in the old worker");
+        // Logic alone is the only consuming part: each type goes straight to the old worker's consumer (no router).
+        built.RoutedHandlers.Should().BeEmpty();
+        registered.ToDictionary(d => d.ServiceType.GetGenericArguments()[0].Name, d => d.ImplementationType!.FullName)
             .Should().BeEquivalentTo(Consumers);
     }
 

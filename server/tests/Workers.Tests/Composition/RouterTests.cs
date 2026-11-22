@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Identifier.DomainService.Dtos;
 using Os.Worker.Consumers.Migration;
 using Os.Worker.Consumers.Webhooks;
+using Worker;
 using Worker.Routing;
 using LocalizationMigrationEvent = Localization.DomainService.Shared.Events.EnvironmentDataMigrationEvent;
 
@@ -145,7 +146,8 @@ public class RouterTests
         await router.Consume(new TestMessage("one"));
 
         provider.GetRequiredService<HandlerA>().Received.Should().BeEmpty();
-        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning && e.Message.Contains(nameof(TestMessage), StringComparison.Ordinal));
+        // After Task 5c every message carries its queue: none means the adapter is broken.
+        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error && e.Message.Contains(nameof(TestMessage), StringComparison.Ordinal));
     }
 
     [Fact]
@@ -165,7 +167,8 @@ public class RouterTests
     [Fact]
     public async Task Handler_of_a_disabled_module_is_logged_and_dropped()
     {
-        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "os");
+        // Two consuming parts, so the host routes; logic is not one of them.
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "os,monitor");
         var source = new FakeSourceQueue { Current = "blocks_logic_action_workflow_listener" };
         var logger = new RecordingLogger<QueueRouter<BlocksAction>>();
         var router = new QueueRouter<BlocksAction>(built.Host.Services, source, logger, Routes<BlocksAction>(built));
@@ -228,7 +231,7 @@ public class RouterTests
         for (var attempt = 0; ; attempt++)
         {
             var genesisWorker = new RecordingWorker();
-            using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "monitor", genesisWorkers: services =>
+            using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "scheduler,monitor", genesisWorkers: services =>
             {
                 foreach (var type in genesis)
                 {
@@ -285,6 +288,71 @@ public class RouterTests
 
         built.Services.Should().NotContain(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(SourceQueueCheck));
     }
+
+    [Fact]
+    public void All_modules_start_with_the_source_queue_check()
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>();
+
+        built.Services.First(d => d.ServiceType == typeof(IHostedService)).ImplementationType.Should().Be(typeof(SourceQueueCheck));
+    }
+
+    public static TheoryData<string> OneConsumingPart => new([.. WorkerComposition.Modules, "mailboxsync,monitor"]);
+
+    /// <summary>
+    /// At most one selected part has handlers (ruling R12): nothing needs routing by source queue, so the host registers
+    /// the part's consumers as the old host did, with no router, lane or source queue check, and starts before Task 5c.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(OneConsumingPart))]
+    public void Host_with_one_consuming_part_routes_directly_and_needs_no_source_queue(string modules)
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: modules);
+
+        built.Services.Should().NotContain(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(SourceQueueCheck));
+        built.Services.Should().NotContain(d => d.ServiceType == typeof(ISourceQueue) || d.ServiceType == typeof(PartLanes));
+        built.Services.Should().NotContain(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(QueueRoutes<>));
+        built.Services.Should().NotContain(d => d.ImplementationType != null && d.ImplementationType.IsGenericType
+            && d.ImplementationType.GetGenericTypeDefinition() == typeof(QueueRouter<>));
+        built.MessageConfiguration.RabbitMqConfiguration!.ConsumerSubscriptions.Where(s => s.ParallelProcessing)
+            .Should().OnlyContain(s => s.PrefetchCount == 8, "only logic's node queues run in parallel, as in the old hosts");
+        var routes = () => new RoutingTable(built.Services);
+        routes.Should().NotThrow();
+    }
+
+    [Fact]
+    public void Monitor_alone_takes_its_queue_straight_to_the_old_consumer()
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "monitor");
+
+        built.Services.Should().ContainSingle(d => d.ServiceType == typeof(IConsumer<global::Monitor.DomainService.Shared.Entity.MonitorConfigurationUpdateQueue>))
+            .Which.ImplementationType.Should().Be(typeof(global::Monitor.Worker.Consumers.MonitorConfigurationUpdateConsumer));
+        new RoutingTable(built.Services).Routes[nameof(global::Monitor.DomainService.Shared.Entity.MonitorConfigurationUpdateQueue)].ConsumerType
+            .Should().Be(typeof(IConsumer<global::Monitor.DomainService.Shared.Entity.MonitorConfigurationUpdateQueue>));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modules))]
+    public void Part_alone_registers_its_consumers_as_it_does_itself(string module)
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: module);
+        var part = WorkerComposition.Parts.Single(p => p.Module == module);
+        var own = new ServiceCollection();
+        part.AddServices(own, new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), built.Secret);
+
+        Consumers(built.Services).Should().BeEquivalentTo(Consumers(own), module);
+    }
+
+    public static TheoryData<string> Modules => new(WorkerComposition.Modules);
+
+    /// <summary>Type registrations Genesis's RoutingTable reads: those whose implementation consumes a message type.</summary>
+    private static List<(Type ServiceType, Type Implementation, ServiceLifetime Lifetime)> Consumers(IServiceCollection services) =>
+    [
+        .. services
+            .Where(d => !d.IsKeyedService && d.ImplementationType is { } type && type.GetInterfaces()
+                .Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IConsumer<>)))
+            .Select(d => (d.ServiceType, d.ImplementationType!, d.Lifetime)),
+    ];
 
     internal static QueueRoutes<T> Routes<T>(BuiltWorkerHost built) => built.Host.Services.GetRequiredService<QueueRoutes<T>>();
 
