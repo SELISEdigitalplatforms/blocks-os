@@ -8,11 +8,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui-kits/dropdown-menu/dropdown-menu";
-import { useOsSecretManagementUrl } from "@/modules/data/hooks/use-scoped-path";
+import { useDataGatewayPath } from "@/modules/data/hooks/use-scoped-path";
 import { getAreaSwaggerUrl } from "@/lib/area-swagger";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { BookOpen, Download, FolderInput, MoreVertical, Settings } from "lucide-react";
 import { ReactNode, useState } from "react";
+import { useNavigate } from "react-router";
 
 import ExportSchemaModal from "@/modules/data/data-gateway/components/export-schema/export-schema-modal";
 import ImportSchemaModal from "@/modules/data/data-gateway/components/import-schema-modal";
@@ -26,14 +27,15 @@ type Utility = {
 
 /**
  * The things you do *to* the gateway rather than places you go: docs, moving
- * schemas in and out, and configuring the data source.
+ * schemas in and out, and opening the data source configuration.
  *
  * Navigation left this component in the revamp — Playground and Analytics were
  * buttons here and are section tabs now, so a destination has exactly one home.
  */
 export const DataGatewayUtilities = () => {
   const { t } = useT("data.gateway.schema");
-  const osConfigUrl = useOsSecretManagementUrl("data-gateway");
+  const navigate = useNavigate();
+  const dataGatewayPath = useDataGatewayPath();
   const projectKey = useProjectStore().selectedProject?.tenantId || "";
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -63,8 +65,8 @@ export const DataGatewayUtilities = () => {
     {
       label: t("DATA_GATEWAY_UTILITIES.CONFIGURE"),
       icon: <Settings className="h-4 w-4" />,
-      // The data source is configured in Blocks OS (secret management), in its own tab.
-      onClick: () => window.open(osConfigUrl, "_blank"),
+      // The data source, collection naming and analytics are configured on the gateway's own page.
+      onClick: () => navigate(`${dataGatewayPath}/configuration`),
     },
   ];
 

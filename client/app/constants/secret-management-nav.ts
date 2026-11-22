@@ -3,14 +3,12 @@ import {
   Bell,
   BrainCircuit,
   Building2,
-  Database,
   Fingerprint,
   Globe,
   KeyRound,
   Layers,
   Link2,
   Mail,
-  Network,
   Plug,
   ShieldAlert,
   ShieldCheck,
@@ -194,28 +192,6 @@ export const SECRET_MANAGEMENT_NAV_GROUPS: NavGroup[] = [
       return navText("SECRET_MANAGEMENT_NAV.INTELLIGENCE");
     },
     items: [
-      {
-        id: "storage",
-        get label() {
-          return navText("SECRET_MANAGEMENT_NAV.STORAGE");
-        },
-        value: "storage",
-        icon: Database,
-        get desc() {
-          return navText("SECRET_MANAGEMENT_NAV.FILE_AND_OBJECT_STORAGE");
-        },
-      },
-      {
-        id: "data-gateway",
-        get label() {
-          return navText("SECRET_MANAGEMENT_NAV.DATA_GATEWAY");
-        },
-        value: "data-gateway",
-        icon: Network,
-        get desc() {
-          return navText("SECRET_MANAGEMENT_NAV.PER_PROJECT_DATA_SOURCE_CONFIGURATION");
-        },
-      },
       {
         id: "actions",
         get label() {

@@ -70,6 +70,7 @@ namespace Workflow.DomainService.Logging
         public const string DataToken = "node.data.token";
         public const string DataTokenFailed = "node.data.tokenFailed";
         public const string DataFinished = "node.data.finished";
+        public const string DataNotConfigured = "node.data.notConfigured";
         public const string MailFinished = "node.mail.finished";
         public const string NotificationFinished = "node.notification.finished";
         public const string NotificationRateLimit = "node.notification.rateLimit";

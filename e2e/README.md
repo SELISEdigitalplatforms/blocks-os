@@ -89,6 +89,12 @@ through the external dev-IAM OIDC login with `E2E_USERNAME` / `E2E_PASSWORD` (`s
 "API" specs (`logic/05-api`, `localization/08-uilm-storage`) reuse that signed-in session. None of them can run
 against a local stack as written.
 
+### Other suite folders
+
+`data/`, `logic/` and `localization/` each have their own `playwright.config.ts` and account, and run separately:
+`npx playwright test -c <folder>/playwright.config.ts` (or `npm run test:logic`, `npm run test:localization`). See each
+folder's README.
+
 ### Target: a running Api
 
 The suite never starts the app. It targets a live Api (the console is served from its wwwroot) at

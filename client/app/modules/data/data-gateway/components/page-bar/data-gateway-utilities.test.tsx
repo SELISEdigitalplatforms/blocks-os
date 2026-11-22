@@ -14,7 +14,7 @@ vi.mock("@seliseblocks/genesis-os", async () => ({
   useProjectStore: () => ({ selectedProject: { tenantId: "t1" } }),
 }));
 vi.mock("@/modules/data/hooks/use-scoped-path", () => ({
-  useOsSecretManagementUrl: () => "http://os/app/p-1/secret-management/data-gateway",
+  useDataGatewayPath: () => "/app/p-1/data-gateway",
 }));
 vi.mock("@/lib/runtime-env", () => ({
   getRuntimeEnv: (key: string) =>
@@ -75,18 +75,15 @@ describe("DataGatewayUtilities", () => {
     openSpy.mockRestore();
   });
 
-  it("opens the Blocks OS data-gateway config page in a new tab from Configure", async () => {
+  it("opens the gateway's own configuration page from Configure", async () => {
     const user = userEvent.setup();
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
     renderUtilities();
 
     await user.click(utilityButton(/Configure/));
 
-    expect(openSpy).toHaveBeenCalledWith(
-      "http://os/app/p-1/secret-management/data-gateway",
-      "_blank",
-    );
-    expect(navigateMock).not.toHaveBeenCalled();
+    expect(navigateMock).toHaveBeenCalledWith("/app/p-1/data-gateway/configuration");
+    expect(openSpy).not.toHaveBeenCalled();
     openSpy.mockRestore();
   });
 

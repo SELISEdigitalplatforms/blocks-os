@@ -172,12 +172,12 @@
   {
     "area": "os",
     "old": "/app/:itemId/secret-management/storage",
-    "new": "/app/:itemId/secret-management/storage"
+    "new": "/app/:itemId/storage"
   },
   {
     "area": "os",
     "old": "/app/:itemId/secret-management/data-gateway",
-    "new": "/app/:itemId/secret-management/data-gateway"
+    "new": "/app/:itemId/data-gateway/configuration"
   },
   {
     "area": "os",

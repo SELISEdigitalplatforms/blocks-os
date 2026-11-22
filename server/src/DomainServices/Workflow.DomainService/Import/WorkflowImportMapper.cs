@@ -209,7 +209,11 @@ namespace Workflow.DomainService.Import
             };
         }
 
-        public static void RewriteProjectIdentity(IEnumerable<NodeEntity> nodes, string tenantId, string? tenantSlug)
+        /// <summary>
+        /// Points imported nodes at the importing project: <c>projectKey</c> becomes its tenant id and a sendMail template
+        /// gets its suffix. Data Action nodes lose the project short key older exports carried; nothing reads it.
+        /// </summary>
+        public static void RewriteProjectIdentity(IEnumerable<NodeEntity> nodes, string tenantId)
         {
             foreach (var node in nodes)
             {
@@ -228,17 +232,13 @@ namespace Workflow.DomainService.Import
                     parameters["ProjectKey"] = tenantId;
                 }
 
-                if (!string.IsNullOrEmpty(tenantSlug))
+                if (type.Equals("dataAction", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (HasElement(parameters, "projectShortKey"))
-                    {
-                        parameters["projectShortKey"] = tenantSlug;
-                    }
-
-                    if (HasElement(parameters, "ProjectShortKey"))
-                    {
-                        parameters["ProjectShortKey"] = tenantSlug;
-                    }
+                    // Also drops the gateway URL older Data Action nodes saved; the server owns it now.
+                    parameters.Remove("projectShortKey");
+                    parameters.Remove("ProjectShortKey");
+                    parameters.Remove("apiBaseUrl");
+                    parameters.Remove("ApiBaseUrl");
                 }
 
                 if (type.Equals("sendMail", StringComparison.OrdinalIgnoreCase)

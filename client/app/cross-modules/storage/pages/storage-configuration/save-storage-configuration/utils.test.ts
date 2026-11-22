@@ -78,6 +78,34 @@ describe("storageConfigurationFormSchema", () => {
     }
   });
 
+  it("rejects an empty SFTP port instead of saving it as 0", () => {
+    const result = storageConfigurationFormSchema.safeParse({
+      ...base,
+      storageStrategy: "SftpStorage",
+      userName: "user",
+      password: "secret",
+      remoteBasePath: "/files",
+      port: "  ",
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.map((i) => i.message)).toContain("Port is required");
+    }
+  });
+
+  it("leaves an empty port as null for a provider that has none", () => {
+    const result = storageConfigurationFormSchema.safeParse({
+      ...base,
+      storageStrategy: "AWS",
+      secretKey: "sk",
+      accessKey: "ak",
+      cloudStorageRegionEndPoint: "eu",
+      port: "",
+    });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.port).toBeNull();
+  });
+
   it("requires access/secret/host for the S3Compatible strategy", () => {
     const result = storageConfigurationFormSchema.safeParse({
       ...base,

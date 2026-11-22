@@ -282,7 +282,7 @@ no path is ever left without an owner. Do these in order.
 
 - Hotfixes go to blocks-os-net-react only (`docs/hotfix-log.md`).
 - Follow-ups for the team: remove the five old secret documents; optional clean-up of `MonitorConfigurations` ping URLs,
-  workflow nodes' `ApiBaseUrl`, vault `AllowedCorsOrigins`; remove non-permanent aliases when no caller remains.
+  workflow nodes' `ApiBaseUrl` (AI Agent, IAM User; Data Action ignores it), vault `AllowedCorsOrigins`; remove non-permanent aliases when no caller remains.
 - IAM's `TenantPermissionPropagator` writes `Type` and `PermissionSeverity` as strings, while its typed queries filter on
   ints. `seed-tenant-permissions.js` writes the ints Genesis reads; settle in IAM which form is right.
 - Confirm the root tenant's `DBName` per environment (the scripts work from `Tenants`, including the root tenant, on the

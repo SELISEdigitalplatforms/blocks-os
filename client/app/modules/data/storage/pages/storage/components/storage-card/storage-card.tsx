@@ -9,7 +9,7 @@ import {
 } from "@/components/ui-kits/dropdown-menu/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { StorageStrategyType } from "@/modules/data/storage/models/storage.model";
-import { Info, MoreVertical, PackageOpen } from "lucide-react";
+import { Info, MoreVertical, PackageOpen, Pencil } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
 // TODO: Uncomment when status feature is implemented
@@ -31,6 +31,8 @@ type StorageCardProps = {
   data: StorageCardData;
   onClick?: (id: string) => void;
   onViewDetails?: (id: string) => void;
+  /** Edit the configuration's upload and verification settings. */
+  onEdit?: (id: string) => void;
   onRemove?: (id: string) => void;
   onDisconnect?: (id: string) => void;
 };
@@ -48,6 +50,7 @@ export const StorageCard = ({
   data,
   onClick,
   onViewDetails,
+  onEdit,
   // onRemove,
   // _onDisconnect, // TODO: Uncomment when status feature is implemented
 }: StorageCardProps) => {
@@ -65,6 +68,11 @@ export const StorageCard = ({
     if (onViewDetails) {
       onViewDetails(data.id);
     }
+  };
+
+  const handleEdit = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onEdit?.(data.id);
   };
 
   // const handleRemoveOrDisconnect = (e: React.MouseEvent) => {
@@ -162,6 +170,12 @@ export const StorageCard = ({
               <Info className="mr-2 h-4 w-4" />
               {t("STORAGE_CARD.VIEW_DETAILS")}
             </DropdownMenuItem>
+            {onEdit && (
+              <DropdownMenuItem onClick={handleEdit} className="cursor-pointer">
+                <Pencil className="mr-2 h-4 w-4" />
+                {t("common:EDIT")}
+              </DropdownMenuItem>
+            )}
             {/* <DropdownMenuItem
               onClick={handleRemoveOrDisconnect}
               className="cursor-pointer text-destructive focus:bg-destructive/10 focus:text-destructive"

@@ -156,17 +156,15 @@ public class LogicConsumerTableTests
         using var built = WorkerHostFactory.BuildFor<Logic.Worker.Program>();
 
         // As the old host: the periodic ping, ProxyStatsFlushService (AddProxyServices: the proxy node's traffic counters,
-        // flushed with an atomic $inc), NotificationWorker (AddBlocksNotifications, Genesis) and AddFunctionsWorkerServices' 9;
-        // plus the new start-up check of the import's slug reader (no work of its own).
+        // flushed with an atomic $inc), NotificationWorker (AddBlocksNotifications, Genesis) and AddFunctionsWorkerServices' 9.
         built.HostedServiceTypes.Select(t => t!.FullName).Should().BeEquivalentTo(
         [
-            "Logic.Worker.Consumers.Workflow.WorkflowImportSlugResolverCheck",
             typeof(PeriodicPingBackgroundService).FullName,
             "Proxy.DomainService.Services.ProxyStatsFlushService",
             "Blocks.Genesis.Notifications.NotificationWorker",
             .. FunctionsHostedServices,
         ]);
-        built.HostedServiceTypes.Should().HaveCount(13, "each hosted service once");
+        built.HostedServiceTypes.Should().HaveCount(12, "each hosted service once");
         built.HostedServiceTypes.Select(t => t!.FullName).Where(n => n!.StartsWith("Functions.", StringComparison.Ordinal))
             .Should().HaveCount(9);
     }
