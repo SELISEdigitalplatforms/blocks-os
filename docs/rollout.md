@@ -177,7 +177,9 @@ on the command line: that puts the credentials in the shell history and in the p
         host to the new console: pings now land in the new Api (Redis), and the old checkers still run;
      2. scale the **old monitor Api to 0** and the **old monitor worker to 0** (both), and check that neither has a pod
         (`kubectl -n <ns> get pods -l app=<old-monitor-api>` and `-l app=<old-monitor-worker>` print nothing);
-     3. **start the new worker with `Worker__Modules=monitor`** (only its monitor part runs; the other parts wait for step 4). It reads the pings that
+     3. **switch off the old monitor worker's health row** (`blocks-monitor-worker` in `healthChecksOff`, `db-scripts/README.md`)
+        right after 3c.2 confirms it has no pod, so it raises no "No ping" incident between now and step 4; then
+        **start the new worker with `Worker__Modules=monitor`** (only its monitor part runs; the other parts wait for step 4). It reads the pings that
         arrived since 3c.1 from Redis and counts from its start.
 
      **Checkers first (no false incident), whenever G is shorter than the switch takes:** do 3c.2 (stop both old monitor
@@ -193,8 +195,8 @@ on the command line: that puts the credentials in the shell history and in the p
    (`Workers.Tests/ReverseMessageCompatTests` checks that every member of each cut-off message type is still sent, with
    the same JSON kind), but keep this window short: go on to step 4 the same day.
 4. **Workers.** Stop the old workers that still run (all but the old monitor worker, which stopped in 3c) and
-   MailBoxSyncService. Switch off the old workers' health rows (`healthChecksOff`) in the same step, once their pods
-   are down, so they raise no "No ping" incidents (`db-scripts/README.md`; keep the output). On Azure Service Bus, the
+   MailBoxSyncService. Switch off the other old workers' health rows (`healthChecksOff`; `blocks-monitor-worker` was
+   switched off in 3c) in the same step, once their pods are down, so they raise no "No ping" incidents (`db-scripts/README.md`; keep the output). On Azure Service Bus, the
    new worker's `<topic>_sub_blocks-os-net-react-worker` subscriptions exist before this step; the old workers'
    subscriptions are deleted or purged when they stop. Stop the old scheduler fully first and **check it**
    before starting any new worker: (1) the old scheduler deployment has 0 replicas and no pod, for example
@@ -238,14 +240,15 @@ no path is ever left without an owner. Do these in order.
 
 1. **Start the old services, with the aliases still in place.**
    - Set `Worker__Modules=monitor` on the new worker (restart it) before stopping it, so only its monitor part runs and the scheduler stops first; stop the LMT worker. Step 2 stops the worker itself.
-   - Switch the old workers' health rows back on (see "Health rows" below).
+   - Switch the other old workers' health rows back on (see "Health rows" below); `blocks-monitor-worker`'s goes back on with its restart in step 2.
    - On Azure Service Bus, purge the old os worker's `blocks_migration_topic_sub_blocks-os-worker` subscription before starting it, so it does not replay completions the new worker handled.
    - Start the old workers except the old monitor worker (step 2), the old scheduler last (after checking nothing else consumes its queue).
    - **Start MailBoxSyncService (old).** The SES alias on the mailbox host stays until step 4.
    - Start the old os Api pod; restart the old data, logic and localization Api pods.
 2. **Monitor in one step: pings and checker move back together.** Do these back to back, in this order:
    1. stop the new worker (still with `Worker__Modules=monitor`) and check it has no pod (no checker runs now; pings still land in the new Api);
-   2. scale the old monitor Api and the old monitor worker back up (both were stopped in 3c) and check them by their own
+   2. scale the old monitor Api and the old monitor worker back up (both were stopped in 3c), switch the `blocks-monitor-worker`
+      health row back on (as in "Health rows" below), and check them by their own
       pod or service address (`/ping`, `GET /api/Health/Ping/<any id>`); they load the monitors and start their checkers;
    3. **(devops)** move **every** ping path back (the table in 3b, last column): `monitor/v4/*` back to the old monitor,
       the `<area>/v4/Health/Ping*` exceptions back to the old hosts, the monitor host's alias table removed, the other

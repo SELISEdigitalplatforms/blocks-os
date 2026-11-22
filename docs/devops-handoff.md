@@ -303,7 +303,11 @@ Images go from 10 to 3 (`api`, `worker`, `lmt-worker`). Neither host has an HTTP
 - **Service Bus subscriptions:** see "Azure Service Bus" below.
 - **Before merging the PR that changes `.github/images.json`,** devops adds both values files to `aks-blocks-{dev,stg,prod}`
   (the gitops job fails without them). The new deployments start at 0 replicas.
-- **Switch (dev now; stg and prod at rollout step 4):** stop all nine old deployments, the scheduler first, and check no
+- **Switch, stg and prod:** follow `docs/rollout.md`. The old monitor worker stops in step 3c (its health row,
+  `blocks-monitor-worker`, is switched off then) and the new worker already runs with `Worker__Modules=monitor`; step 4
+  stops the remaining old workers (scheduler first), switches off their health rows, removes `Worker__Modules`
+  (restart) and starts the LMT worker.
+- **Switch, dev only (all nine are stopped together):** stop all nine old deployments, the scheduler first, and check no
   pod is left (two schedulers or two monitor checkers must never run together); switch off the old health rows in the
   same step; start the worker and the LMT worker (messages published in between wait in their queues); check each part's
   health ping and one message per queue family (workflow, webhook, schedule fire, localization translate, mail,
