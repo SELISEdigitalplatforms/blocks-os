@@ -1,16 +1,8 @@
-using Blocks.Distributed;
 using Blocks.Genesis;
-using Blocks.Hosting.Background;
 using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Workers;
-using Blocks.Secrets;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Monitor.DomainService;
-using Monitor.DomainService.Health;
-using Monitor.DomainService.Shared.Entity;
 using Monitor.DomainService.Shared.Utilities;
-using Monitor.Worker.Consumers;
 
 namespace Monitor.Worker;
 
@@ -31,37 +23,20 @@ public sealed class Program : IWorkerHost
         await CreateHostBuilder(args, secret).Build().RunAsync();
     }
 
+    private static readonly MonitorWorkerPart Part = new();
+
     /// <summary>The old worker's queue, verbatim: <c>blocks_alert_monitor_config_update_listener</c>.</summary>
-    public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret)
-    {
-        ArgumentNullException.ThrowIfNull(secret);
-        return MonitorConstants.GetWorkerMessageConfiguration(secret.MessageConnectionString);
-    }
+    public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret) =>
+        Part.CreateMessageConfiguration(secret);
 
     public static IHostBuilder CreateHostBuilder(
         string[] args, IBlocksSecret secret, Action<IServiceCollection, MessageConfiguration>? workerSetup = null) =>
         Host.CreateDefaultBuilder(args)
             .ConfigureAppConfiguration((_, builder) => builder.AddServiceSecretDocument(secret, Areas.Monitor))
-            .ConfigureServices(services =>
+            .ConfigureServices((context, services) =>
             {
-                services.AddHttpClient();
-                services.AddVerioSystemSettings();
+                Part.AddServices(services, context.Configuration, secret);
 
-                services.AddHostedService<PeriodicPingBackgroundService>();
-
-                // Heartbeats in Redis, so a ping the Api took is seen here; before AddMonitorServices, whose
-                // in-memory store is only a fallback.
-                services.TryAddSingleton<IHeartbeatStore, RedisHeartbeatStore>();
-                services.AddMonitorServices();
-                // Alert mail reads root mail-configuration passwords from Blocks Secrets (blocks-monitor#253).
-                services.AddBlocksSecrets();
-
-                // Only the lease holder runs the scheduler and the health-check loop; any replica takes the queue
-                // message and signals the leader.
-                services.AddBlocksDistributed();
-                services.AddHostedService<MonitorLeaderService>();
-                services.AddSingleton<IConsumer<MonitorConfigurationUpdateQueue>, MonitorConfigurationUpdateConsumer>();
-
-                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, CreateMessageConfiguration(secret));
+                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, Part.CreateMessageConfiguration(secret));
             });
 }

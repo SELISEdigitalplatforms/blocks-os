@@ -18,16 +18,18 @@ public sealed class Program : IWorkerHost
         await CreateHostBuilder(args, secret).Build().RunAsync();
     }
 
-    public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret) => new();
+    private static readonly LmtManagedServiceWorkerPart Part = new();
+
+    public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret) =>
+        Part.CreateMessageConfiguration(secret);
 
     public static IHostBuilder CreateHostBuilder(
         string[] args, IBlocksSecret secret, Action<IServiceCollection, MessageConfiguration>? workerSetup = null) =>
         Host.CreateDefaultBuilder(args)
             .ConfigureAppConfiguration((_, builder) => builder.AddServiceSecretDocument(secret, Areas.Os))
-            .ConfigureServices(services =>
+            .ConfigureServices((context, services) =>
             {
-                services.AddHttpClient();
-                services.AddHostedService<LmtWorker>();
-                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, CreateMessageConfiguration(secret));
+                Part.AddServices(services, context.Configuration, secret);
+                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, Part.CreateMessageConfiguration(secret));
             });
 }

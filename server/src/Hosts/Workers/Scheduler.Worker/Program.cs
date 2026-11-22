@@ -1,13 +1,7 @@
-using Blocks.DataAccess;
 using Blocks.Genesis;
-using Blocks.Genesis.Notifications;
 using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Workers;
-using Blocks.Notifications;
-using Blocks.Secrets;
-using Proxy.DomainService;
-using Scheduler.DomainService.Utils;
 
 namespace Scheduler.Worker;
 
@@ -30,32 +24,21 @@ public sealed class Program : IWorkerHost
         await CreateHostBuilder(args, secret).Build().RunAsync();
     }
 
+    private static readonly SchedulerWorkerPart Part = new();
+
     /// <summary>The old worker's queue, verbatim: <c>blcoks_logic_scheduler_job_registry_listener</c>, one at a time.</summary>
-    public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret)
-    {
-        ArgumentNullException.ThrowIfNull(secret);
-        return SchedulerConstants.GetSchedulerMessageConfiguration(secret.MessageConnectionString);
-    }
+    public static MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret) =>
+        Part.CreateMessageConfiguration(secret);
 
     public static IHostBuilder CreateHostBuilder(
         string[] args, IBlocksSecret secret, Action<IServiceCollection, MessageConfiguration>? workerSetup = null) =>
         Host.CreateDefaultBuilder(args)
             .ConfigureAppConfiguration((_, builder) => builder.AddServiceSecretDocument(secret, Areas.Logic))
-            .ConfigureServices(services =>
+            .ConfigureServices((context, services) =>
             {
-                services.AddBlocksDataAccessOnce();
-                // The one built-in notification sender (os, data and logic forms); it publishes through Genesis.
-                services.AddBuiltInNotificationSender();
-                services.AddBlocksNotifications();
-                services.AddSchedulerServices();
-                // {{$VAR.name}} in webhook headers / payload is resolved at fire time: the scoped ISecretService
-                // (AddBlocksSecrets) behind the resolver Proxy and Workflow already use.
-                services.AddBlocksSecrets();
-                services.AddProxyVariableResolver();
-                // Hangfire's storage lives on the root cluster, in its own database.
-                services.AddSchedulerWorkerServices(secret.DatabaseConnectionString);
+                Part.AddServices(services, context.Configuration, secret);
 
                 // Last: Genesis builds its routing table from the services registered so far.
-                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, CreateMessageConfiguration(secret));
+                (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, Part.CreateMessageConfiguration(secret));
             });
 }
