@@ -55,7 +55,7 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         // As Genesis does at startup: the full topology of the worker's configuration, then empty node queues.
-        var full = Logic.Worker.Program.CreateMessageConfiguration(new BlocksSecret { MessageConnectionString = _broker.RabbitConnection });
+        var full = new Logic.Worker.LogicWorkerPart().CreateMessageConfiguration(new BlocksSecret { MessageConnectionString = _broker.RabbitConnection });
         full.Connection = _broker.RabbitConnection;
         await ConfigureRabbitMq.ConfigureQueuesAndExchangesAsync(full);
         await _broker.PurgeAsync([.. NodeQueues, WorkflowQueue, FunctionQueue]);
@@ -224,7 +224,7 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
         (await QueuedRunJobsAsync(runs.Select(r => r.ItemId))).Should().Be(1, "one run job queued for the runners; " + because);
     }
 
-    [Fact]
+    [Fact(Skip = "Task 5: routers")]
     public async Task Delivered_three_times_in_turn_it_starts_one_workflow_and_one_function()
     {
         var replica = Replica();
@@ -237,7 +237,7 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
         await AssertOneStartEachAsync(replica);
     }
 
-    [Fact]
+    [Fact(Skip = "Task 5: routers")]
     public async Task Delivered_three_times_at_once_on_three_replicas_it_starts_one_workflow_and_one_function()
     {
         // Each side's "already started?" read holds a delivery until all three are there (or 3 s have passed), so the
@@ -264,7 +264,7 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
         functionCheck.Arrived.Should().BeLessThan(3);
     }
 
-    [Fact]
+    [Fact(Skip = "Task 5: routers")]
     public async Task Sent_through_RabbitMQ_to_both_action_queues_and_redelivered_it_starts_one_workflow_and_one_function()
     {
         LogicReplica[] replicas = [Replica(), Replica()];

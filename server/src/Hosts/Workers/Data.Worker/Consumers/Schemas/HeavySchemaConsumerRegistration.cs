@@ -10,7 +10,7 @@ public static class HeavySchemaConsumerRegistration
 
     /// <summary>
     /// Registers the schema import/export consumers behind a per-kind <see cref="HeavyJobGate"/>. Replaces the two plain
-    /// <c>AddSingleton&lt;IConsumer&lt;Schema...Event&gt;&gt;</c> lines in Program.
+    /// <c>AddSingleton&lt;IConsumer&lt;Schema...Event&gt;&gt;</c> lines (called by <see cref="DataWorkerPart"/>).
     /// </summary>
     public static IServiceCollection AddHeavySchemaConsumers(this IServiceCollection services) => services
         .AddGatedConsumer<SchemaImportEvent, SchemaImportEventConsumer>("SchemaImport")

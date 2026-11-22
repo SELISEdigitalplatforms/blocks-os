@@ -32,7 +32,8 @@ public sealed class BuiltWorkerHost(IHost host, IServiceCollection services, Blo
 
 /// <summary>
 /// Builds a worker's host the way its <c>Program</c> does, minus the vault bootstrap: the secret points at the
-/// test Mongo, where the document <c>blocks-secret-os-net-react</c> is seeded.
+/// test Mongo, where the document <c>blocks-secret-os-net-react</c> is seeded. <c>modules</c>, when given, is the
+/// <c>Worker:Modules</c> value (the composed <c>Worker</c> host runs only those parts; unset runs all).
 /// </summary>
 public static class WorkerHostFactory
 {
@@ -40,7 +41,8 @@ public static class WorkerHostFactory
 
     public static BuiltWorkerHost BuildFor<TProgram>(
         Action<IMongoDatabase>? seed = null,
-        string messageConnectionString = RabbitConnection)
+        string messageConnectionString = RabbitConnection,
+        string? modules = null)
         where TProgram : IWorkerHost
     {
         var databaseName = "db_" + Guid.NewGuid().ToString("N");
@@ -73,7 +75,15 @@ public static class WorkerHostFactory
 
         IServiceCollection? captured = null;
         MessageConfiguration? messageConfiguration = null;
-        var host = TProgram.CreateHostBuilder([], secret, (_, config) => messageConfiguration = config)
+        var builder = TProgram.CreateHostBuilder([], secret, (_, config) => messageConfiguration = config);
+        if (modules is not null)
+        {
+            // Last source, as an environment variable (Worker__Modules) would be in production.
+            builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?> { [WorkerModules.SectionKey] = modules }));
+        }
+
+        var host = builder
             .ConfigureServices(services => captured = services)
             .Build();
         return new BuiltWorkerHost(host, captured!, secret, messageConfiguration!);

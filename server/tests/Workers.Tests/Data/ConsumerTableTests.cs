@@ -25,15 +25,16 @@ public class ConsumerTableTests
     private static readonly BlocksSecret Azure = new() { MessageConnectionString = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKey=y" };
 
     [Fact]
-    public void Genesis_service_name_is_unchanged()
+    public void Genesis_service_name_is_the_composed_workers()
     {
-        Data.Worker.Program.ServiceName.Should().Be("blocks-data-worker");
+        // The part runs in the composed worker now (design §5): one name for the process.
+        global::Worker.Program.ServiceName.Should().Be("blocks-os-net-react-worker");
     }
 
     [Fact]
     public void Consumer_table_is_the_three_consumers_that_ran_and_not_the_migration_completion_one()
     {
-        using var built = WorkerHostFactory.BuildFor<Data.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "data");
 
         var routes = new RoutingTable(built.Services).Routes;
 
@@ -44,7 +45,7 @@ public class ConsumerTableTests
     [Fact]
     public void RabbitMq_binds_exactly_the_two_queues()
     {
-        using var built = WorkerHostFactory.BuildFor<Data.Worker.Program>(messageConnectionString: Rabbit.MessageConnectionString);
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Rabbit.MessageConnectionString, modules: "data");
         var config = built.MessageConfiguration;
 
         config.AzureServiceBusConfiguration.Should().BeNull();
@@ -54,7 +55,7 @@ public class ConsumerTableTests
     [Fact]
     public void AzureServiceBus_binds_exactly_the_two_queues_and_no_topic()
     {
-        using var built = WorkerHostFactory.BuildFor<Data.Worker.Program>(messageConnectionString: Azure.MessageConnectionString);
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Azure.MessageConnectionString, modules: "data");
         var config = built.MessageConfiguration;
 
         config.RabbitMqConfiguration.Should().BeNull();
@@ -65,7 +66,7 @@ public class ConsumerTableTests
     [Fact]
     public void Hosted_services_are_exactly_the_old_ones()
     {
-        using var built = WorkerHostFactory.BuildFor<Data.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "data");
 
         // The ping and the two off-by-default migration jobs, in the old registration order; the notification worker
         // comes from AddBlocksNotifications (Genesis) via RegisterSchemaServices.
@@ -79,7 +80,7 @@ public class ConsumerTableTests
     [Fact]
     public void Every_consumer_resolves_from_the_hosts_registrations()
     {
-        using var built = WorkerHostFactory.BuildFor<Data.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "data");
 
         var services = new ServiceCollection();
         foreach (var descriptor in built.Services.Where(d => d.ServiceType != typeof(IHostedService)))

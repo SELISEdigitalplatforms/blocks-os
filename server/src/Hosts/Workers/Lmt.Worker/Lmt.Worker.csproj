@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <RootNamespace>Lmt.Worker</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The two LMT parts (design §1): each old LMT worker project is a library now. -->
+    <ProjectReference Include="..\Lmt.ManagedService.Worker\Lmt.ManagedService.Worker.csproj" />
+    <ProjectReference Include="..\Lmt.ArchiveRestore.Worker\Lmt.ArchiveRestore.Worker.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Workers.Tests" />
+  </ItemGroup>
+</Project>

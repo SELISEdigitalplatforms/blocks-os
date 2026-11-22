@@ -57,16 +57,12 @@ public sealed class LogicWorkerPart : IWorkerPart
     }
 
     /// <summary>
-    /// The migration completion topic: bound by the old worker, but it registers no consumer for
-    /// <c>MigrationCompletionEvent</c> (the os worker consumes that, from its own topic queue).
-    /// <c>blocks_mail_status_listener</c> carries <c>MailSentEvent</c>, which no part registers a consumer for either; it is
-    /// kept out of this set (treated as consumed) because the old worker bound it deliberately and nothing shows it is
-    /// consumed elsewhere.
+    /// None. The migration completion topic queue (<c>blocks_migration_topic1</c>) carries <c>MigrationCompletionEvent</c>,
+    /// which this part has no consumer for (the os part consumes it from its own topic queue), but the old worker drained
+    /// it, so it stays consumed: declared only, it would fill up. <c>blocks_mail_status_listener</c> carries
+    /// <c>MailSentEvent</c>, which no part registers a consumer for either; the old worker bound it deliberately.
     /// </summary>
-    public IReadOnlySet<string> DeclareOnlyQueues { get; } = new HashSet<string>(StringComparer.Ordinal)
-    {
-        LogicConstants.MigrationCompletionTopic,
-    };
+    public IReadOnlySet<string> DeclareOnlyQueues { get; } = new HashSet<string>(StringComparer.Ordinal);
 
     public void AddServices(IServiceCollection services, IConfiguration areaConfiguration, IBlocksSecret secret)
     {

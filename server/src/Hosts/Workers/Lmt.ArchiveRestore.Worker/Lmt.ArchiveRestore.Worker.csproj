@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
 
   <PropertyGroup>
+    <!-- A part of the composed Worker / Lmt.Worker host (design §1), no longer a host of its own. -->
+    <OutputType>Library</OutputType>
     <RootNamespace>Lmt.ArchiveRestore.Worker</RootNamespace>
-    <UserSecretsId>dotnet-LmtColdArchiveRestoreWorker-7b3e4f1a-2c5d-4a8e-9f6b-1d3c5e7a9b2f</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

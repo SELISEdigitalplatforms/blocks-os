@@ -27,15 +27,16 @@ public class SchedulerConsumerTableTests
     private const string Azure = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKey=y";
 
     [Fact]
-    public void Genesis_service_name_is_unchanged()
+    public void Genesis_service_name_is_the_composed_workers()
     {
-        Scheduler.Worker.Program.ServiceName.Should().Be("blocks-logic-scheduler-worker");
+        // The part runs in the composed worker now (design §5): one name for the process.
+        global::Worker.Program.ServiceName.Should().Be("blocks-os-net-react-worker");
     }
 
     [Fact]
     public void Consumer_table_is_the_two_registry_consumers()
     {
-        using var built = WorkerHostFactory.BuildFor<Scheduler.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "scheduler");
 
         new RoutingTable(built.Services).Routes.Keys.Should().BeEquivalentTo(ConsumedMessages);
     }
@@ -43,7 +44,7 @@ public class SchedulerConsumerTableTests
     [Fact]
     public void RabbitMq_binds_exactly_the_registry_queue_one_message_at_a_time()
     {
-        using var built = WorkerHostFactory.BuildFor<Scheduler.Worker.Program>(messageConnectionString: Rabbit);
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Rabbit, modules: "scheduler");
         var config = built.MessageConfiguration;
 
         config.AzureServiceBusConfiguration.Should().BeNull();
@@ -55,7 +56,7 @@ public class SchedulerConsumerTableTests
     [Fact]
     public void AzureServiceBus_binds_exactly_the_registry_queue_one_message_at_a_time()
     {
-        using var built = WorkerHostFactory.BuildFor<Scheduler.Worker.Program>(messageConnectionString: Azure);
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Azure, modules: "scheduler");
         var config = built.MessageConfiguration;
 
         config.RabbitMqConfiguration.Should().BeNull();
@@ -67,7 +68,7 @@ public class SchedulerConsumerTableTests
     [Fact]
     public void Hosted_services_are_the_hangfire_server_the_reseed_the_reconcile_and_the_notification_worker()
     {
-        using var built = WorkerHostFactory.BuildFor<Scheduler.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "scheduler");
 
         // As in the old host (AddHangfireServer, the startup reseed, NotificationWorker from AddBlocksNotifications), plus
         // the leader-only periodic reconcile.
@@ -89,7 +90,7 @@ public class SchedulerConsumerTableTests
     [Fact]
     public void Every_consumer_resolves_on_shared_mongo_storage_and_the_redis_lock()
     {
-        using var built = WorkerHostFactory.BuildFor<Scheduler.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "scheduler");
         var services = new ServiceCollection();
         foreach (var descriptor in built.Services.Where(d => d.ServiceType != typeof(IHostedService)))
         {

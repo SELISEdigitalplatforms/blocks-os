@@ -61,13 +61,11 @@ public sealed class LocalizationWorkerPart : IWorkerPart
         services.TryAddSingleton<IAssistantConcurrencyGate, DistributedAssistantConcurrencyGate>();
         services.AddLocalizationServices(_localizationSecret ?? new LocalizationSecret());
 
-        services.AddSingleton<IConsumer<GenerateUilmFilesEvent>, GenerateUilmFilesConsumer>();
-        services.AddSingleton<IConsumer<TranslateAllEvent>, TranslateAllEventConsumer>();
+        // UILM generation, translate-all, import, export and environment data migration: at most
+        // Worker:HeavyJobs:<kind>:Max of each at once in this process (design §1).
+        services.AddHeavyLocalizationConsumers();
         services.AddSingleton<IConsumer<TranslateBlocksLanguageKeyEvent>, TranslateBlocksLanguageKeyEventConsumer>();
         services.AddSingleton<IConsumer<TranslateBlocksLanguageKeysEvent>, TranslateBlocksLanguageKeysEventConsumer>();
-        services.AddSingleton<IConsumer<UilmImportEvent>, UilmImportEventConsumer>();
-        services.AddSingleton<IConsumer<UilmExportEvent>, UilmExportEventConsumer>();
-        services.AddSingleton<IConsumer<EnvironmentDataMigrationEvent>, EuroLMEnvironmentDataMigrationEventConsumer>();
         services.AddSingleton<IConsumer<RecheckGlossaryViolationsEvent>, RecheckGlossaryViolationsEventConsumer>();
         // PublishScheduleCommand is shared with the logic worker: the host adds IConsumer<PublishScheduleCommand> for this handler.
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<UilmMaintenanceConsumer>(sp));

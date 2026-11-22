@@ -21,15 +21,16 @@ public class MonitorConsumerTableTests
     private const string Azure = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKey=y";
 
     [Fact]
-    public void Genesis_service_name_is_unchanged()
+    public void Genesis_service_name_is_the_composed_workers()
     {
-        Monitor.Worker.Program.ServiceName.Should().Be("blocks-monitor-worker");
+        // The part runs in the composed worker now (design §5): one name for the process.
+        global::Worker.Program.ServiceName.Should().Be("blocks-os-net-react-worker");
     }
 
     [Fact]
     public void Consumer_table_is_the_one_consumer_of_the_old_worker()
     {
-        using var built = WorkerHostFactory.BuildFor<Monitor.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "monitor");
 
         var routes = new RoutingTable(built.Services).Routes;
 
@@ -39,7 +40,7 @@ public class MonitorConsumerTableTests
     [Fact]
     public void RabbitMq_binds_exactly_the_config_update_queue()
     {
-        using var built = WorkerHostFactory.BuildFor<Monitor.Worker.Program>(messageConnectionString: Rabbit);
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Rabbit, modules: "monitor");
         var config = built.MessageConfiguration;
 
         config.AzureServiceBusConfiguration.Should().BeNull();
@@ -49,7 +50,7 @@ public class MonitorConsumerTableTests
     [Fact]
     public void AzureServiceBus_binds_exactly_the_config_update_queue()
     {
-        using var built = WorkerHostFactory.BuildFor<Monitor.Worker.Program>(messageConnectionString: Azure);
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Azure, modules: "monitor");
         var config = built.MessageConfiguration;
 
         config.RabbitMqConfiguration.Should().BeNull();
@@ -60,7 +61,7 @@ public class MonitorConsumerTableTests
     [Fact]
     public void Hosted_services_are_exactly_the_periodic_ping_and_the_leader_service()
     {
-        using var built = WorkerHostFactory.BuildFor<Monitor.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "monitor");
 
         // No unleased loop: neither the old MonitorSchedulerBackgroundWorker nor HealthCheckBackgroundWorker.
         built.HostedServiceTypes.Should().Equal(typeof(PeriodicPingBackgroundService), typeof(MonitorLeaderService));
@@ -69,7 +70,7 @@ public class MonitorConsumerTableTests
     [Fact]
     public void Heartbeats_and_the_lease_are_shared_through_Redis()
     {
-        using var built = WorkerHostFactory.BuildFor<Monitor.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "monitor");
 
         built.Services.Should().Contain(d => d.ServiceType == typeof(IHeartbeatStore) && d.ImplementationType == typeof(RedisHeartbeatStore));
         built.Services.Should().ContainSingle(d => d.ServiceType == typeof(IHeartbeatStore));
@@ -80,7 +81,7 @@ public class MonitorConsumerTableTests
     [Fact]
     public void Every_consumer_and_the_leader_service_resolve_from_the_hosts_registrations()
     {
-        using var built = WorkerHostFactory.BuildFor<Monitor.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "monitor");
 
         var services = new ServiceCollection();
         foreach (var descriptor in built.Services.Where(d => d.ServiceType != typeof(IHostedService)))

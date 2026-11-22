@@ -62,7 +62,7 @@ public sealed class LogicBrokerCollection : ICollectionFixture<LogicBrokerFixtur
 }
 
 /// <summary>
-/// One Logic.Worker "replica": the host's own registrations (as <c>Logic.Worker.Program</c> builds them), on a real
+/// One Logic.Worker "replica": the host's own registrations (as the composed worker builds them with only the logic module), on a real
 /// Genesis <see cref="RedisClient"/>, the shared test Mongo database and a real Genesis <see cref="RabbitMessageClient"/>.
 /// What else Genesis's <c>ConfigureWorker</c> would register (delegation grants, the notification publisher, ...) is a
 /// recursive mock: none of it takes part in the dedupe. <see cref="Dispatcher"/> is Genesis's own <see cref="Consumer"/>,
@@ -97,7 +97,7 @@ internal sealed class LogicReplica : IAsyncDisposable
         LogicBrokerFixture broker, IDbContextProvider database, IKeyValueStore keyValues,
         RaceGate? workflowCheck = null, RaceGate? functionCheck = null)
     {
-        var built = WorkerHostFactory.BuildFor<Logic.Worker.Program>(messageConnectionString: broker.RabbitConnection);
+        var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: broker.RabbitConnection, modules: "logic");
         var secret = built.Secret;
         secret.CacheConnectionString = broker.RedisConnection;
 
@@ -113,7 +113,7 @@ internal sealed class LogicReplica : IAsyncDisposable
         // What Genesis ConfigureServices registers, for real where the dedupe depends on it.
         var activitySource = new ActivitySource("Workers.Tests.Logic");
         var redis = new RedisClient(secret, activitySource);
-        var messages = Logic.Worker.Program.CreateMessageConfiguration(secret);
+        var messages = new Logic.Worker.LogicWorkerPart().CreateMessageConfiguration(secret);
         messages.Connection = broker.RabbitConnection;
         services.AddSingleton<IBlocksSecret>(secret);
         services.AddSingleton(activitySource);

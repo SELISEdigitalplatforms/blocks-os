@@ -42,15 +42,11 @@ public sealed class OsWorkerPart : IWorkerPart
                     IdentifierConstants.GetMessageConfiguration(secret.MessageConnectionString))));
 
     /// <summary>
-    /// Both queues are bound by the old os worker, which has no consumer for what is sent on them:
-    /// <c>DataCleanupRequest</c> (Api's data-cleanup endpoint) and Identifier's <c>EnvironmentDataMigrationEvent</c> to the
-    /// generic migration queue (the Localization worker consumes that type on its own queue, not this one).
+    /// None. The data-cleanup and generic migration queues carry what the old os worker had no consumer for
+    /// (<c>DataCleanupRequest</c>; Identifier's <c>EnvironmentDataMigrationEvent</c>, which the localization part consumes on
+    /// its own queue), but the old worker drained them, so they stay consumed: declared only, they would fill up.
     /// </summary>
-    public IReadOnlySet<string> DeclareOnlyQueues { get; } = new HashSet<string>(StringComparer.Ordinal)
-    {
-        IdentifierConstants.DataCleanupQueue,
-        IdentifierConstants.GenericMigrationQueue,
-    };
+    public IReadOnlySet<string> DeclareOnlyQueues { get; } = new HashSet<string>(StringComparer.Ordinal);
 
     public void AddServices(IServiceCollection services, IConfiguration areaConfiguration, IBlocksSecret secret)
     {

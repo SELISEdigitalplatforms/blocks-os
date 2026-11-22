@@ -11,7 +11,7 @@ public static class HeavyConsumerRegistration
 
     /// <summary>
     /// Registers the five heavy localization consumers behind a per-kind <see cref="HeavyJobGate"/>. Replaces the plain
-    /// <c>AddSingleton&lt;IConsumer&lt;...&gt;&gt;</c> lines for these five in Program.
+    /// <c>AddSingleton&lt;IConsumer&lt;...&gt;&gt;</c> lines for these five (called by <see cref="LocalizationWorkerPart"/>).
     /// </summary>
     public static IServiceCollection AddHeavyLocalizationConsumers(this IServiceCollection services) => services
         .AddGatedConsumer<GenerateUilmFilesEvent, GenerateUilmFilesConsumer>("GenerateUilmFiles")

@@ -64,8 +64,8 @@ public sealed class DataWorkerPart : IWorkerPart
         services.AddSingleton<StorageConfigMigrationTargets>();
         services.AddHostedService<StorageConfigMigrationJob>();
 
-        services.AddSingleton<IConsumer<SchemaExportEvent>, SchemaExportEventConsumer>();
-        services.AddSingleton<IConsumer<SchemaImportEvent>, SchemaImportEventConsumer>();
+        // Schema export and import: at most Worker:HeavyJobs:<kind>:Max of each at once in this process (design §1).
+        services.AddHeavySchemaConsumers();
         services.AddSingleton<IConsumer<CreateDefaultDirectoryEvent>, CreateDefaultDirectoryEventConsumer>();
         // Read from the vault by Main (tests build the host without a vault: an empty instance).
         services.AddSingleton(_cloudBuildSecret ?? new CloudBuildSecret());

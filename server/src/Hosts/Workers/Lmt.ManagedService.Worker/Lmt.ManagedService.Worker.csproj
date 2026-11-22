@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
 
   <PropertyGroup>
+    <!-- A part of the composed Worker / Lmt.Worker host (design §1), no longer a host of its own. -->
+    <OutputType>Library</OutputType>
     <RootNamespace>Lmt.ManagedService.Worker</RootNamespace>
-    <UserSecretsId>dotnet-LmtManagedServiceWorker-63a901c1-ddab-4963-9520-aabff23cc706</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

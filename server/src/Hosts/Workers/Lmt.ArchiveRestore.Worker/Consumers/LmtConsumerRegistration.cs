@@ -14,7 +14,7 @@ namespace Lmt.ArchiveRestore.Worker.Consumers
     /// Genesis builds its routing table from these registrations and dispatches on the message type
     /// <em>name</em> - the queue a message arrived on is never consulted. So this list, not the
     /// queue list in Constants, is what decides which code runs. It lives here rather than inline in
-    /// Program.cs so the map can be asserted in tests; see LmtConsumerRegistrationTests.
+    /// the host so the map can be asserted in tests; see LmtConsumerRegistrationTests.
     /// </para>
     /// </summary>
     public static class LmtConsumerRegistration
