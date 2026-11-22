@@ -14,14 +14,15 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Monitor.Worker;
 using Os.Worker;
 using Scheduler.Worker;
+using Worker.Routing;
 
 namespace Worker;
 
 /// <summary>
 /// The seven parts of the composed worker (design §1, §2, §4) and how they are put into one process: the parts named in
 /// <c>Worker:Modules</c>, each registered with its area's configuration view, and one message configuration merged from
-/// theirs. The shared message types (<c>BlocksAction</c>, <c>PublishScheduleCommand</c>) get no <c>IConsumer</c> here:
-/// two parts handle each, and Genesis allows one consumer per type (routers follow).
+/// theirs. Every consumed message type goes through one <see cref="QueueRouter{T}"/>, which sends each message to the
+/// handler of the part that binds the queue it came from (design §3, Task 5).
 /// </summary>
 public static class WorkerComposition
 {
@@ -72,21 +73,86 @@ public static class WorkerComposition
     }
 
     /// <summary>
-    /// Registers each part through <see cref="AreaViewRegistration.AddWithAreaView"/> with its area's view, then
-    /// re-registers the part's factory registrations that would otherwise read the root configuration (see
-    /// <see cref="UseAreaViewForFactories"/>).
+    /// Registers each part through <see cref="AreaViewRegistration.AddWithAreaView"/> with its area's view, re-registers
+    /// the part's factory registrations that would otherwise read the root configuration (see
+    /// <see cref="UseAreaViewForFactories"/>), and takes its message handlers out as factories; then puts one
+    /// <see cref="QueueRouter{T}"/> in front of each consumed message type (<see cref="QueueRouting"/>). Returns what each
+    /// part registered, for the composition checks.
     /// </summary>
-    public static void AddServices(IServiceCollection services, IReadOnlyList<IWorkerPart> parts, AreaConfiguration areas, IBlocksSecret secret)
+    public static IReadOnlyList<PartRegistrations> AddServices(IServiceCollection services, IReadOnlyList<IWorkerPart> parts, AreaConfiguration areas, IBlocksSecret secret)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(parts);
         ArgumentNullException.ThrowIfNull(areas);
+        ArgumentNullException.ThrowIfNull(secret);
 
+        var registrations = new List<PartRegistrations>();
         foreach (var part in parts)
         {
             var view = areas.For(part.Area);
-            services.AddWithAreaView(view, s => part.AddServices(s, view, secret));
+            var before = new HashSet<ServiceDescriptor>(services, ReferenceEqualityComparer.Instance);
+            IReadOnlyList<ServiceDescriptor> registered = [];
+            services.AddWithAreaView(view, s =>
+            {
+                part.AddServices(s, view, secret);
+                registered = [.. s.Where(d => !before.Contains(d))];
+            });
+            // AddWithAreaView replaces descriptors in place, so the part's descriptors now line up with what it registered.
+            var added = services.Where(d => !before.Contains(d)).ToList();
+            var rewritten = new Dictionary<ServiceDescriptor, ServiceDescriptor>(ReferenceEqualityComparer.Instance);
+            for (var index = 0; index < registered.Count; index++)
+            {
+                if (!ReferenceEquals(registered[index], added[index]))
+                    rewritten[registered[index]] = added[index];
+            }
+
             UseAreaViewForFactories(services, part, view);
+            var handlers = QueueRouting.TakeHandlers(services, before, view);
+            registrations.Add(new PartRegistrations(part, registered, rewritten, handlers));
+        }
+
+        KeepOwnersViews(services, registrations);
+        QueueRouting.AddRouters(services, [.. registrations.Select(r => (r.Part, QueueRouting.ConsumedQueues(r.Part, secret), r.Handlers))]);
+        return registrations;
+    }
+
+    /// <summary>
+    /// Domain services that several parts register (each rewritten to read its own area view), by the assembly of the
+    /// implementation, and the part whose registration is kept: the last registration would otherwise win for every part.
+    /// <list type="bullet">
+    /// <item><c>Identifier.DomainService</c> (os and logic both call <c>AddApplicationServices</c>):
+    /// <c>IProjectManagementService</c>, <c>IProjectRepository</c>, <c>IDomainManagementService</c>,
+    /// <c>IServiceManagement</c>, <c>IMigrationService</c>, <c>IPeopleInvitationMessenger</c>. Identifier is os's: its
+    /// keys (<c>KbtclIdentifier</c>, <c>IamDomain</c>, <c>RootTenantId</c>, <c>NotificationServiceUrl</c>, the LMT Azure
+    /// settings, ...) are read through os's view, as in the old os worker; logic's uses of them get the same instances.</item>
+    /// </list>
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string> SharedServiceOwners { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["Identifier.DomainService"] = "os",
+    };
+
+    /// <summary>
+    /// For each service type that parts of different areas registered with the same implementation and that was
+    /// rewritten to read each part's view, keeps only the owning part's registration (<see cref="SharedServiceOwners"/>).
+    /// A clash with no owner listed is left as it is; <c>No_service_has_two_implementations_across_parts</c> fails on it.
+    /// </summary>
+    private static void KeepOwnersViews(IServiceCollection services, IReadOnlyList<PartRegistrations> registrations)
+    {
+        var clashes = registrations
+            .SelectMany(r => r.RewrittenWithView.Select(pair => (r.Part, Registered: pair.Key, Replacement: pair.Value)))
+            .GroupBy(x => x.Registered.ServiceType)
+            .Where(g => g.Select(x => x.Part.Area).Distinct(StringComparer.Ordinal).Count() > 1);
+        foreach (var clash in clashes)
+        {
+            var assembly = clash.First().Registered.ImplementationType!.Assembly.GetName().Name!;
+            if (!SharedServiceOwners.TryGetValue(assembly, out var owner) || !clash.Any(x => x.Part.Module == owner))
+                continue;
+
+            foreach (var (_, _, replacement) in clash.Where(x => x.Part.Module != owner))
+            {
+                services.Remove(replacement);
+            }
         }
     }
 

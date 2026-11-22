@@ -4,6 +4,7 @@ using System.Reflection;
 using Blocks.Genesis;
 using Functions.DomainService.Repositories;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -110,6 +111,11 @@ internal sealed class LogicReplica : IAsyncDisposable
         var errors = new ErrorLog();
         services.AddLogging(b => b.AddProvider(errors));
 
+        // Genesis does not tell the router the source queue yet (Task 5c): both logic action queues go to the same
+        // BlocksActionConsumer, so every delivery here is taken as from the workflow queue.
+        services.Replace(ServiceDescriptor.Singleton<global::Worker.Routing.ISourceQueue>(
+            new global::Workers.Tests.Composition.FakeSourceQueue { Current = "blocks_logic_action_workflow_listener" }));
+
         // What Genesis ConfigureServices registers, for real where the dedupe depends on it.
         var activitySource = new ActivitySource("Workers.Tests.Logic");
         var redis = new RedisClient(secret, activitySource);
@@ -144,6 +150,8 @@ internal sealed class LogicReplica : IAsyncDisposable
         services.AddSingleton<Consumer>();
 
         FakeMissingGenesisServices(services, typeof(IConsumer<BlocksAction>));
+        // The router resolves its handler per message: the handler's Genesis services too.
+        FakeMissingGenesisServices(services, typeof(Logic.Worker.Consumers.Actions.BlocksActionConsumer));
         return new LogicReplica(built, services.BuildServiceProvider(), redis, errors);
     }
 

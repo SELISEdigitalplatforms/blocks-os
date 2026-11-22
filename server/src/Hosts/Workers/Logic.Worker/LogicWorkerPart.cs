@@ -37,8 +37,8 @@ namespace Logic.Worker;
 /// result, retry and sweep services. The registrations are the old logic worker's (import/blocks-logic/server/Worker at
 /// the cut-off), moved onto the merged domain services: logic's Identifier and DataAccess copies are os's Identifier and
 /// Blocks.DataAccess now (Task 19). <c>BlocksAction</c> is handled by <see cref="BlocksActionConsumer"/> and
-/// <c>PublishScheduleCommand</c> by <see cref="SchedulerTriggerConsumer"/>; the host adds the
-/// <c>IConsumer&lt;...&gt;</c> registrations itself (the types are shared with other workers).
+/// <c>PublishScheduleCommand</c> by <see cref="SchedulerTriggerConsumer"/>; both type names are shared with other
+/// workers, and the composed worker routes them by source queue.
 /// </summary>
 public sealed class LogicWorkerPart : IWorkerPart
 {
@@ -94,11 +94,11 @@ public sealed class LogicWorkerPart : IWorkerPart
         services.AddSingleton<IConsumer<WorkflowImportEvent>, WorkflowImportConsumer>();
         services.AddSingleton<IConsumer<DataChangeEvent>, DataTriggerConsumer>();
         // The Action trigger: one consumer for both logic action queues (workflows and functions).
-        // BlocksAction is shared with the os worker: the host adds IConsumer<BlocksAction> for this handler.
-        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<BlocksActionConsumer>(sp));
+        // BlocksAction is shared with the os worker: the composed worker routes this part's action queues to it.
+        services.AddSingleton<IConsumer<BlocksAction>, BlocksActionConsumer>();
         services.AddSingleton<IConsumer<EmailTriggerEvent>, EmailTriggerConsumer>();
-        // PublishScheduleCommand is shared with the localization worker: the host adds IConsumer<PublishScheduleCommand>.
-        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<SchedulerTriggerConsumer>(sp));
+        // The PublishScheduleCommand name is shared with the localization worker: routed by source queue in the composed worker.
+        services.AddSingleton<IConsumer<PublishScheduleCommand>, SchedulerTriggerConsumer>();
         services.AddSingleton<IConsumer<ErrorTriggerEvent>, ErrorTriggerConsumer>();
         #endregion
 

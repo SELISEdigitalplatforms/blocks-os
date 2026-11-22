@@ -26,8 +26,8 @@ namespace Os.Worker;
 
 /// <summary>
 /// The os worker's share of a worker process: Identifier, Configuration (notification propagation, email templates)
-/// and webhook consumers. <c>BlocksAction</c> is handled by <see cref="WebhookActionConsumer"/>; the host that wants
-/// it routed adds <c>IConsumer&lt;BlocksAction&gt;</c> itself (the type is shared with the logic worker).
+/// and webhook consumers. <c>BlocksAction</c> (shared with the logic worker) is handled by
+/// <see cref="WebhookActionConsumer"/> from the webhook action queue; the composed worker routes it by source queue.
 /// </summary>
 public sealed class OsWorkerPart : IWorkerPart
 {
@@ -87,9 +87,9 @@ public sealed class OsWorkerPart : IWorkerPart
         #region Webhook Consumers
         // Actions with the webhook target on, fanned out to the tenant's webhooks, then one job per delivery attempt.
         services.AddActionsAndWebhooks();
-        // BlocksAction is shared with the logic worker: the host adds IConsumer<BlocksAction> for this handler. By factory, so the
-        // Genesis routing table sees one route (the host's), not two.
-        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<WebhookActionConsumer>(sp));
+        // BlocksAction is shared with the logic worker: the composed worker takes this registration out and routes the
+        // webhook action queue's copies to it (QueueRouter).
+        services.AddSingleton<IConsumer<BlocksAction>, WebhookActionConsumer>();
         services.AddSingleton<IConsumer<WebhookFanOutRetry>, WebhookFanOutRetryConsumer>();
         services.AddSingleton<IConsumer<WebhookDeliveryJob>, WebhookDeliveryJobConsumer>();
         #endregion

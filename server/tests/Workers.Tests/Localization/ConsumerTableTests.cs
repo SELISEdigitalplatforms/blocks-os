@@ -45,7 +45,7 @@ public class ConsumerTableTests
         global::Worker.Program.ServiceName.Should().Be("blocks-os-net-react-worker");
     }
 
-    [Fact(Skip = "Task 5: routers")]
+    [Fact]
     public void Consumer_table_is_the_9_consumers_of_the_old_worker()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "localization");
@@ -95,7 +95,7 @@ public class ConsumerTableTests
             .Should().Be("DistributedAssistantConcurrencyGate");
     }
 
-    [Fact(Skip = "Task 5: routers")]
+    [Fact]
     public void Every_consumer_resolves_from_the_hosts_registrations()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "localization");
@@ -117,9 +117,10 @@ public class ConsumerTableTests
             .ToList();
         consumerTypes.Should().HaveCount(9);
 
-        foreach (var consumerType in consumerTypes)
+        // Each type's router, and behind it the handler of every queue it routes.
+        foreach (var serviceType in consumerTypes.Concat(built.RoutedHandlers.Values.SelectMany(r => r.Values)).Distinct())
         {
-            ResolveFakingMissing(services, consumerType).Should().NotBeNull(consumerType.ToString());
+            ResolveFakingMissing(services, serviceType).Should().NotBeNull(serviceType.ToString());
         }
     }
 

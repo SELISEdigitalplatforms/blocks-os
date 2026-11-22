@@ -103,7 +103,7 @@ public class LogicConsumerTableTests
         global::Worker.Program.ServiceName.Should().Be("blocks-os-net-react-worker");
     }
 
-    [Fact(Skip = "Task 5: routers")]
+    [Fact]
     public void Consumer_table_is_the_9_consumers_of_the_old_worker()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "logic");
@@ -115,8 +115,10 @@ public class LogicConsumerTableTests
         var registered = built.Services
             .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
             .ToList();
-        registered.Should().HaveCount(9, "one consumer per message type, as in the old worker");
-        registered.ToDictionary(d => d.ServiceType.GetGenericArguments()[0].Name, d => d.ImplementationType!.FullName)
+        registered.Should().HaveCount(9, "one consumer (its router) per message type, as in the old worker");
+        // Behind each router, every queue goes to the old worker's consumer for the type.
+        built.RoutedHandlers.Should().HaveCount(9);
+        built.RoutedHandlers.ToDictionary(r => r.Key, r => r.Value.Values.Distinct().Single().FullName)
             .Should().BeEquivalentTo(Consumers);
     }
 
@@ -170,7 +172,7 @@ public class LogicConsumerTableTests
             .Should().HaveCount(9);
     }
 
-    [Fact(Skip = "Task 5: routers")]
+    [Fact]
     public void Every_consumer_resolves_from_the_hosts_registrations_with_only_Genesis_services_faked()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "logic");
@@ -193,9 +195,10 @@ public class LogicConsumerTableTests
         consumerTypes.Should().HaveCount(9);
 
         var faked = new List<Type>();
-        foreach (var consumerType in consumerTypes)
+        // Each type's router, and behind it the handler of every queue it routes.
+        foreach (var serviceType in consumerTypes.Concat(built.RoutedHandlers.Values.SelectMany(r => r.Values)).Distinct())
         {
-            ResolveFakingGenesis(services, consumerType, faked).Should().NotBeNull(consumerType.ToString());
+            ResolveFakingGenesis(services, serviceType, faked).Should().NotBeNull(serviceType.ToString());
         }
 
         faked.Should().OnlyContain(t => t.Assembly.GetName().Name == "Blocks.Genesis",

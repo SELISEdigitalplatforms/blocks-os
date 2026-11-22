@@ -224,7 +224,7 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
         (await QueuedRunJobsAsync(runs.Select(r => r.ItemId))).Should().Be(1, "one run job queued for the runners; " + because);
     }
 
-    [Fact(Skip = "Task 5: routers")]
+    [Fact]
     public async Task Delivered_three_times_in_turn_it_starts_one_workflow_and_one_function()
     {
         var replica = Replica();
@@ -237,7 +237,7 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
         await AssertOneStartEachAsync(replica);
     }
 
-    [Fact(Skip = "Task 5: routers")]
+    [Fact]
     public async Task Delivered_three_times_at_once_on_three_replicas_it_starts_one_workflow_and_one_function()
     {
         // Each side's "already started?" read holds a delivery until all three are there (or 3 s have passed), so the
@@ -264,7 +264,7 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
         functionCheck.Arrived.Should().BeLessThan(3);
     }
 
-    [Fact(Skip = "Task 5: routers")]
+    [Fact]
     public async Task Sent_through_RabbitMQ_to_both_action_queues_and_redelivered_it_starts_one_workflow_and_one_function()
     {
         LogicReplica[] replicas = [Replica(), Replica()];

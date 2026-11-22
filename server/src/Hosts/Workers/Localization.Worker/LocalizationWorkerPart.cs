@@ -20,8 +20,8 @@ namespace Localization.Worker;
 /// <summary>
 /// The localization worker's share of a worker process: UILM publishing, import/export, translation, environment data
 /// migration, glossary re-checks and UILM maintenance (7 queues, 9 consumers, as the old worker).
-/// <c>PublishScheduleCommand</c> is handled by <see cref="UilmMaintenanceConsumer"/>; the host that wants it routed adds
-/// <c>IConsumer&lt;PublishScheduleCommand&gt;</c> itself (the type is shared with the logic worker).
+/// <c>PublishScheduleCommand</c> is handled by <see cref="UilmMaintenanceConsumer"/> from the maintenance queue; the name is
+/// shared with the logic worker, and the composed worker routes it by source queue.
 /// </summary>
 public sealed class LocalizationWorkerPart : IWorkerPart
 {
@@ -67,7 +67,7 @@ public sealed class LocalizationWorkerPart : IWorkerPart
         services.AddSingleton<IConsumer<TranslateBlocksLanguageKeyEvent>, TranslateBlocksLanguageKeyEventConsumer>();
         services.AddSingleton<IConsumer<TranslateBlocksLanguageKeysEvent>, TranslateBlocksLanguageKeysEventConsumer>();
         services.AddSingleton<IConsumer<RecheckGlossaryViolationsEvent>, RecheckGlossaryViolationsEventConsumer>();
-        // PublishScheduleCommand is shared with the logic worker: the host adds IConsumer<PublishScheduleCommand> for this handler.
-        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<UilmMaintenanceConsumer>(sp));
+        // The PublishScheduleCommand name is shared with the logic worker: routed by source queue in the composed worker.
+        services.AddSingleton<IConsumer<PublishScheduleCommand>, UilmMaintenanceConsumer>();
     }
 }

@@ -13,19 +13,23 @@ using Moq;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Worker;
+using Worker.Routing;
+using Microsoft.Extensions.Configuration;
 
 namespace Workers.Tests.Composition;
 
 /// <summary>
 /// The two composed hosts (design §1, §2, §4, §5): <c>Worker</c> runs the parts named in <c>Worker:Modules</c> (all when
-/// unset), each with its area's configuration view; <c>Lmt.Worker</c> runs both LMT parts. Until the routers (Task 5),
-/// the composed host registers no <c>IConsumer</c> for the two shared message types.
+/// unset), each with its area's configuration view; <c>Lmt.Worker</c> runs both LMT parts. Every consumed message type
+/// goes through one <see cref="QueueRouter{T}"/> (Task 5).
 /// </summary>
 public class WorkerCompositionTests
 {
     private const string Rabbit = WorkerHostFactory.RabbitConnection;
 
     public static TheoryData<string> Modules => new(WorkerComposition.Modules);
+
+    public static TheoryData<Type> HeavyEvents => new(HeavyConsumerCapTests.EventByKind.Values);
 
     [Fact]
     public void Service_names_are_the_new_ones()
@@ -129,13 +133,131 @@ public class WorkerCompositionTests
     }
 
     [Fact]
-    public void The_shared_message_types_have_no_consumer_until_the_routers()
+    public void Full_host_builds_with_every_module()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>();
 
         var routes = new RoutingTable(built.Services).Routes;
-        routes.Should().NotContainKey(nameof(BlocksAction));
-        routes.Should().NotContainKey("PublishScheduleCommand");
+
+        routes.Should().ContainKeys(nameof(BlocksAction), "PublishScheduleCommand", "MigrationCompletionEvent", "EnvironmentDataMigrationEvent");
+        routes.Values.Should().OnlyContain(r => r.ConsumerType.IsGenericType && r.ConsumerType.GetGenericTypeDefinition() == typeof(IConsumer<>));
+    }
+
+    [Theory]
+    [InlineData("rabbit")]
+    [InlineData("azure")]
+    public void No_message_type_has_two_consumers(string broker)
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Connection(broker));
+
+        // Every IConsumer<T> registration (type, factory or instance), grouped by the name Genesis routes by.
+        var consumers = built.Services
+            .Where(d => !d.IsKeyedService && d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
+            .GroupBy(d => d.ServiceType.GetGenericArguments()[0].Name)
+            .ToList();
+        consumers.Should().OnlyContain(g => g.Count() == 1, string.Join(", ", consumers.Where(g => g.Count() > 1).Select(g => g.Key)));
+        new RoutingTable(built.Services).Routes.Keys.Should().BeEquivalentTo(consumers.Select(g => g.Key));
+    }
+
+    [Fact]
+    public void No_service_has_two_implementations_across_parts()
+    {
+        var services = new ServiceCollection();
+        var registrations = Compose(services);
+        var kept = new HashSet<ServiceDescriptor>(services, ReferenceEqualityComparer.Instance);
+
+        var problems = new List<string>();
+        // What each part resolves when alone: its last type registration per service type.
+        var effective = registrations
+            .SelectMany(r => r.Registered
+                .Where(d => !d.IsKeyedService && d.ImplementationType is not null && !IsIntendedEnumerable(d.ServiceType))
+                .GroupBy(d => d.ServiceType)
+                .Select(g => (r.Part, ServiceType: g.Key, Implementation: g.Last().ImplementationType!)))
+            .GroupBy(x => x.ServiceType);
+        foreach (var service in effective)
+        {
+            if (service.Select(x => x.Implementation).Distinct().Count() > 1)
+            {
+                problems.Add($"{service.Key}: {string.Join(", ", service.Select(x => $"{x.Part.Module} {x.Implementation.Name}"))}");
+            }
+        }
+
+        // The same implementation registered by parts of different areas, each rewritten to read its own view: the last
+        // one would win for every part, unless the composition kept only the owner's.
+        var rewritten = registrations
+            .SelectMany(r => r.RewrittenWithView.Select(pair => (r.Part, Registered: pair.Key, Replacement: pair.Value)))
+            .GroupBy(x => x.Registered.ServiceType);
+        foreach (var service in rewritten)
+        {
+            var areas = service.Where(x => kept.Contains(x.Replacement)).Select(x => (x.Part.Module, x.Part.Area)).Distinct().ToList();
+            if (areas.Select(a => a.Area).Distinct().Count() > 1)
+            {
+                problems.Add($"{service.Key}: area views of {string.Join(", ", areas.Select(a => $"{a.Module} ({a.Area})"))}");
+            }
+        }
+
+        problems.Should().BeEmpty(string.Join(Environment.NewLine, problems));
+    }
+
+    [Fact]
+    public void Identifier_services_registered_by_os_and_logic_read_os_view()
+    {
+        var services = new ServiceCollection();
+        var registrations = Compose(services);
+        var kept = new HashSet<ServiceDescriptor>(services, ReferenceEqualityComparer.Instance);
+
+        var identifier = registrations
+            .SelectMany(r => r.RewrittenWithView.Select(pair => (r.Part.Module, Registered: pair.Key, Replacement: pair.Value)))
+            .Where(x => x.Registered.ImplementationType!.Assembly.GetName().Name == "Identifier.DomainService")
+            .ToList();
+        identifier.Select(x => x.Module).Distinct().Should().BeEquivalentTo(["os", "logic"]);
+        identifier.Where(x => kept.Contains(x.Replacement)).Select(x => x.Module).Distinct().Should().Equal("os");
+    }
+
+    [Theory]
+    [InlineData("rabbit")]
+    [InlineData("azure")]
+    public void Every_old_subscription_is_bound_once(string broker)
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Connection(broker));
+
+        var union = WorkerComposition.Parts.SelectMany(p => QueueNames(p.CreateMessageConfiguration(built.Secret))).Distinct().ToList();
+        var merged = QueueNames(built.MessageConfiguration);
+
+        merged.Should().OnlyHaveUniqueItems();
+        merged.Should().BeEquivalentTo(union);
+    }
+
+    [Fact]
+    public void Mailboxsync_alone_on_service_bus_binds_no_logic_queue()
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Connection("azure"), modules: "mailboxsync");
+
+        var bus = built.MessageConfiguration.AzureServiceBusConfiguration!;
+        bus.Queues.Should().BeEmpty("mailboxsync only declares logic's queues; logic consumes them");
+        bus.Topics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Localization_alone_on_service_bus_has_no_migration_topic_subscription()
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Connection("azure"), modules: "localization");
+
+        built.MessageConfiguration.AzureServiceBusConfiguration!.Topics.Should().NotContain("blocks_migration_topic");
+    }
+
+    [Theory]
+    [MemberData(nameof(HeavyEvents))]
+    public void Heavy_events_go_through_the_router_to_their_gate(Type eventType)
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>();
+
+        var consumer = built.Services.Single(d => d.ServiceType == typeof(IConsumer<>).MakeGenericType(eventType));
+        consumer.ImplementationType.Should().Be(typeof(QueueRouter<>).MakeGenericType(eventType));
+        var routes = RoutesOf(built, eventType);
+        routes.Should().NotBeEmpty();
+        routes.Values.Should().OnlyContain(r => r.Handler.IsGenericType && r.Handler.GetGenericTypeDefinition() == typeof(GatedConsumer<,>)
+            && r.Handler.GetGenericArguments()[0] == eventType);
     }
 
     [Fact]
@@ -183,6 +305,42 @@ public class WorkerCompositionTests
             ["PublishScheduleCommand", "RunBackupCommand", "RunCleanupCommand", "RunHydrationCheckCommand", "ArchiveRestoreMessage", "ColdRestoreMessage"]);
         built.MessageConfiguration.RabbitMqConfiguration!.ConsumerSubscriptions.Select(s => s.QueueName).Should().BeEquivalentTo(
             "log_trace_backup_queue", "blocks-cold-restore-queue", "blocks-archive-restore-queue", "lmt-cleanup-queue", "lmt-hydration-check-queue");
+    }
+
+    /// <summary>The routes the host registered for <paramref name="messageType"/> (its <c>QueueRoutes&lt;T&gt;</c> singleton).</summary>
+    internal static IReadOnlyDictionary<string, QueueRoute> RoutesOf(BuiltWorkerHost built, Type messageType)
+    {
+        var instance = built.Services.Single(d => d.ServiceType == typeof(QueueRoutes<>).MakeGenericType(messageType)).ImplementationInstance!;
+        return (IReadOnlyDictionary<string, QueueRoute>)instance.GetType().GetProperty(nameof(QueueRoutes<object>.Routes))!.GetValue(instance)!;
+    }
+
+    private static string Connection(string broker) =>
+        broker == "rabbit" ? Rabbit : "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKey=y";
+
+    private static List<string> QueueNames(MessageConfiguration configuration) =>
+    [
+        .. configuration.RabbitMqConfiguration?.ConsumerSubscriptions.Select(s => s.QueueName) ?? [],
+        .. configuration.AzureServiceBusConfiguration?.Queues ?? [],
+        .. configuration.AzureServiceBusConfiguration?.Topics ?? [],
+    ];
+
+    /// <summary>Services several parts add implementations of on purpose: each one is used.</summary>
+    private static bool IsIntendedEnumerable(Type serviceType) =>
+        serviceType == typeof(IHostedService)
+        || serviceType == typeof(Mail.DomainService.Mails.Strategies.IInboundMailPoller)
+        || (serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(IConsumer<>));
+
+    /// <summary>Every part composed into a fresh collection (registrations only; nothing is resolved).</summary>
+    private static IReadOnlyList<PartRegistrations> Compose(IServiceCollection services)
+    {
+        var root = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        var secret = new BlocksSecret
+        {
+            MessageConnectionString = Rabbit,
+            DatabaseConnectionString = "mongodb://localhost:27017",
+            CacheConnectionString = "127.0.0.1:6399,abortConnect=false",
+        };
+        return WorkerComposition.AddServices(services, WorkerComposition.Parts, new AreaConfiguration(root), secret);
     }
 
     private static Action<IMongoDatabase> SeedAreas(params (string Area, string Key, string Value)[] values) => database =>

@@ -73,7 +73,8 @@ public class SchedulerConsumerTableTests
         // As in the old host (AddHangfireServer, the startup reseed, NotificationWorker from AddBlocksNotifications), plus
         // the leader-only periodic reconcile.
         // AddHangfireServer registers its hosted service through a factory: its type is the factory's return type.
-        built.Services.Where(d => d.ServiceType == typeof(IHostedService))
+        // The composed worker's SourceQueueCheck belongs to no part (RouterTests checks it).
+        built.Services.Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType != typeof(global::Worker.Routing.SourceQueueCheck))
             .Select(d => (d.ImplementationType ?? d.ImplementationFactory?.Method.ReturnType)!.FullName)
             .Should().BeEquivalentTo(
             "Hangfire.BackgroundJobServerHostedService",
