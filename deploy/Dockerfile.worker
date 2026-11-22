@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # =============================================================================
-# blocks-os-net-react Os worker (Identifier, Configuration and webhook consumers): consumers only (no HTTP host)
-# Build (from the repo root): docker build -f deploy/Dockerfile.os-worker -t blocks-os-net-react-os-worker .
+# blocks-os-net-react Worker (os, data, localization, logic, scheduler, mailboxsync and monitor consumers and
+# background services in one host): no HTTP host
+# Build (from the repo root): docker build -f deploy/Dockerfile.worker -t blocks-os-net-react-worker .
 # =============================================================================
 
 ARG DOTNET_PUBLISH_PLATFORM=linux/amd64
@@ -16,7 +17,7 @@ WORKDIR /src
 
 COPY server ./server
 
-RUN dotnet publish server/src/Hosts/Workers/Os.Worker/Os.Worker.csproj \
+RUN dotnet publish server/src/Hosts/Workers/Worker/Worker.csproj \
     -c Release \
     -o /app/publish \
     --no-self-contained \
@@ -29,8 +30,8 @@ RUN dotnet publish server/src/Hosts/Workers/Os.Worker/Os.Worker.csproj \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS final
 
 ARG BUILD_VERSION=0.0.0
-LABEL org.opencontainers.image.title="blocks-os-net-react-os-worker" \
-    org.opencontainers.image.description="blocks-os-net-react Os worker (Identifier, Configuration and webhook consumers); Genesis service name blocks-os-worker." \
+LABEL org.opencontainers.image.title="blocks-os-net-react-worker" \
+    org.opencontainers.image.description="blocks-os-net-react Worker (os, data, localization, logic, scheduler, mailboxsync and monitor workers in one host); Genesis service name blocks-os-net-react-worker." \
     org.opencontainers.image.version="${BUILD_VERSION}"
 
 WORKDIR /app
@@ -39,7 +40,10 @@ ENV DOTNET_ENVIRONMENT=Production \
     DOTNET_RUNNING_IN_CONTAINER=true \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
 
-RUN apk add --no-cache icu-libs
+# tzdata backs TimeZoneInfo (IANA ids): workflow schedule triggers and date steps resolve time zones. Alpine ships
+# without it. procps: the pgrep health check below (the old monitor worker image installed it too).
+RUN apk add --no-cache icu-libs tzdata procps
+RUN test -f /usr/share/zoneinfo/Asia/Dhaka && test -f /usr/share/zoneinfo/Europe/Zurich
 
 COPY --from=publish /app/publish .
 RUN chown -R app:app /app
@@ -49,4 +53,4 @@ USER app
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD pgrep -x dotnet || exit 1
 
-ENTRYPOINT ["dotnet", "Os.Worker.dll"]
+ENTRYPOINT ["dotnet", "Worker.dll"]
