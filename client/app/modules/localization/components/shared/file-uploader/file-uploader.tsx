@@ -43,7 +43,6 @@ type FileUploaderContextType = {
   dropzoneState: DropzoneState;
   isLOF: boolean;
   isFileTooBig: boolean;
-  // eslint-disable-next-line no-unused-vars
   removeFileFromSet: (index: number) => void;
   activeIndex: number;
   setActiveIndex: Dispatch<SetStateAction<number>>;
@@ -64,7 +63,6 @@ export const useFileUpload = () => {
 type FileUploaderProps = {
   value: File[] | null;
   reSelect?: boolean;
-  // eslint-disable-next-line no-unused-vars
   onValueChange: (value: File[] | null) => void;
   dropzoneOptions: DropzoneOptions;
   orientation?: "horizontal" | "vertical";
@@ -72,7 +70,6 @@ type FileUploaderProps = {
 
 export const FileUploader = forwardRef<
   HTMLDivElement,
-  // eslint-disable-next-line no-undef
   FileUploaderProps & React.HTMLAttributes<HTMLDivElement>
 >(
   (
@@ -182,7 +179,6 @@ export const FileUploader = forwardRef<
     });
 
     const handleKeyDown = useCallback(
-      // eslint-disable-next-line no-undef
       (e: React.KeyboardEvent<HTMLDivElement>) => {
         e.preventDefault();
         e.stopPropagation();
@@ -265,7 +261,6 @@ export const FileUploader = forwardRef<
 
 FileUploader.displayName = "FileUploader";
 
-// eslint-disable-next-line no-undef
 export const FileUploaderContent = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ children, className, ...props }, ref) => {
     const { orientation } = useFileUpload();
@@ -298,7 +293,6 @@ FileUploaderContent.displayName = "FileUploaderContent";
 
 export const FileUploaderItem = forwardRef<
   HTMLDivElement,
-  // eslint-disable-next-line no-undef
   { index: number; disabled?: boolean } & React.HTMLAttributes<HTMLDivElement>
 >(({ className, index, disabled = false, children, ...props }, ref) => {
   const { t } = useT("localization.shared");
@@ -343,7 +337,6 @@ export const FileUploaderItem = forwardRef<
 
 FileUploaderItem.displayName = "FileUploaderItem";
 
-// eslint-disable-next-line no-undef
 export const FileInput = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, children, ...props }, ref) => {
     const { dropzoneState, isFileTooBig, isLOF } = useFileUpload();

@@ -57,7 +57,6 @@ export default function VirtualKeyRows({
 
   const { t } = useT("localization.language-table");
 
-  // eslint-disable-next-line react-hooks/incompatible-library
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollElementRef.current,

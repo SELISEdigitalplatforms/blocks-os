@@ -35,7 +35,6 @@ const TIMELINE_REVERT = "TIMELINE.REVERT";
 
 const MODULE = "localization.tools";
 
-/* eslint-disable no-unused-vars */
 export interface TimelineProps {
   events: TimelineEvents[];
   leftContent?: (event: TimelineEvents) => React.ReactNode;
