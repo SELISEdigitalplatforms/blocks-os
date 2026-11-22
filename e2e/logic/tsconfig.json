@@ -1,7 +1,4 @@
 {
   "extends": "../tsconfig.json",
-  "compilerOptions": {
-    "ignoreDeprecations": "6.0"
-  },
   "include": ["**/*.ts", "../support/area-runtime-config.ts"]
 }

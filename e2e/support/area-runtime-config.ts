@@ -36,7 +36,12 @@ export function patchServedAreaBaseUrl(key: string): void {
     return;
   }
 
-  const patched = original.replace(new RegExp(`(${key}:\\s*")([^"]*)(")`, "g"), `$1${baseURL}$3`);
+  // A literal pattern over every area key; only the requested key is rewritten.
+  const patched = original.replace(
+    /\b(BLOCKS_[A-Z_]+_BASE_URL)(:\s*")([^"]*)(")/g,
+    (match, name: string, separator: string, _value: string, quote: string) =>
+      name === key ? `${name}${separator}${baseURL}${quote}` : match,
+  );
   if (patched === original) return;
 
   fs.writeFileSync(SERVED_RUNTIME_CONFIG, patched);
