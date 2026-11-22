@@ -261,30 +261,6 @@ export const navigationMenus: Menu[] = [
         type: "menu",
       },
       {
-        id: "storage",
-        get name() {
-          return navText("NAVIGATION_MENUS.STORAGE");
-        },
-        path: "/app/secret-management/storage",
-        icon: Database,
-        get desc() {
-          return navText("NAVIGATION_MENUS.FILE_AND_OBJECT_STORAGE");
-        },
-        type: "menu",
-      },
-      {
-        id: "data-gateway",
-        get name() {
-          return navText("NAVIGATION_MENUS.DATA_GATEWAY");
-        },
-        path: "/app/secret-management/data-gateway",
-        icon: Network,
-        get desc() {
-          return navText("NAVIGATION_MENUS.PER_PROJECT_DATA_SOURCE_CONFIGURATION");
-        },
-        type: "menu",
-      },
-      {
         id: "actions",
         get name() {
           return navText("NAVIGATION_MENUS.ACTIONS");

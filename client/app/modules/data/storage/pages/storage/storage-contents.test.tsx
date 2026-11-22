@@ -13,8 +13,29 @@ vi.mock("react-router", () => ({
 }));
 vi.mock("@/modules/data/hooks/use-scoped-path", () => ({
   useStoragePath: () => "/console/storage",
-  useOsSecretManagementUrl: () => "https://os.test/app/p-1/secret-management/storage",
 }));
+vi.mock("@/components/ui-kits/dialog/dialog", () => ({
+  Dialog: (props: { open: boolean; children: React.ReactNode }) =>
+    props.open ? <div data-testid="save-dialog">{props.children}</div> : null,
+}));
+vi.mock(
+  "@/cross-modules/storage/pages/storage-configuration/save-storage-configuration/save-storage-configuration",
+  () => ({
+    SaveStorageConfiguration: (props: {
+      configuration?: { name?: string; storageStrategy?: string };
+      onClose: (open: boolean) => void;
+    }) => (
+      <div>
+        <span>
+          {props.configuration
+            ? `editing ${props.configuration.name} (${props.configuration.storageStrategy})`
+            : "adding"}
+        </span>
+        <button onClick={() => props.onClose(false)}>close-dialog</button>
+      </div>
+    ),
+  }),
+);
 vi.mock("@/modules/data/storage/hooks/use-storage-configuration", () => ({
   useGetStorageConfigurations: () => ({ data: storageData, isLoading, isFetching }),
 }));
@@ -35,11 +56,12 @@ vi.mock("@/modules/data/storage/pages/storage/components/storage-filters-toolbar
   ),
 }));
 vi.mock("@/modules/data/storage/pages/storage/components/storage-card/storage-card", () => ({
-  StorageCard: (props: { data: { title?: string; id: string }; onClick: (id: string) => void; onViewDetails: (id: string) => void; onRemove: (id: string) => void }) => (
+  StorageCard: (props: { data: { title?: string; id: string }; onClick: (id: string) => void; onViewDetails: (id: string) => void; onEdit: (id: string) => void; onRemove: (id: string) => void }) => (
     <div data-testid="card">
       <span>{props.data.title}</span>
       <button onClick={() => props.onClick(props.data.id)}>open-{props.data.id}</button>
       <button onClick={() => props.onViewDetails(props.data.id)}>details-{props.data.id}</button>
+      <button onClick={() => props.onEdit(props.data.id)}>edit-{props.data.id}</button>
       <button onClick={() => props.onRemove(props.data.id)}>remove-{props.data.id}</button>
     </div>
   ),
@@ -126,15 +148,36 @@ describe("StorageContents", () => {
     expect(screen.getByText("No storage configurations found.")).toBeInTheDocument();
   });
 
-  it("opens the Blocks OS storage config page from Add Configuration", () => {
+  it("adds a configuration in place instead of opening Blocks OS", () => {
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
     render(<StorageContents />);
+    expect(screen.queryByTestId("save-dialog")).not.toBeInTheDocument();
     fireEvent.click(screen.getByText("add"));
-    expect(openSpy).toHaveBeenCalledWith(
-      "https://os.test/app/p-1/secret-management/storage",
-      "_blank",
-    );
+    expect(screen.getByTestId("save-dialog")).toHaveTextContent("adding");
+    expect(openSpy).not.toHaveBeenCalled();
     openSpy.mockRestore();
+  });
+
+  it("edits a card's configuration in the same dialog", () => {
+    render(<StorageContents />);
+    fireEvent.click(screen.getByText("edit-3"));
+    expect(screen.getByTestId("save-dialog")).toHaveTextContent("editing Beta (S3Compatible)");
+    fireEvent.click(screen.getByText("close-dialog"));
+    expect(screen.queryByTestId("save-dialog")).not.toBeInTheDocument();
+  });
+
+  it("hands an Amazon configuration to the dialog as AWS", () => {
+    render(<StorageContents />);
+    fireEvent.click(screen.getByText("edit-1"));
+    expect(screen.getByTestId("save-dialog")).toHaveTextContent("editing Alpha (AWS)");
+  });
+
+  it("starts Add empty after an Edit", () => {
+    render(<StorageContents />);
+    fireEvent.click(screen.getByText("edit-3"));
+    fireEvent.click(screen.getByText("close-dialog"));
+    fireEvent.click(screen.getByText("add"));
+    expect(screen.getByTestId("save-dialog")).toHaveTextContent("adding");
   });
 
   it("handles non-array data defensively", () => {

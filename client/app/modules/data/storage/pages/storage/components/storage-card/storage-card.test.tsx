@@ -48,4 +48,23 @@ describe("StorageCard", () => {
     await user.click(await screen.findByText("View Details"));
     expect(onViewDetails).toHaveBeenCalledWith("cfg-1");
   });
+
+  it("calls onEdit from the dropdown menu without opening the card", async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+    const onClick = vi.fn();
+    render(<StorageCard data={makeData()} onEdit={onEdit} onClick={onClick} />);
+    await user.click(screen.getByRole("button"));
+    await user.click(await screen.findByText("Edit"));
+    expect(onEdit).toHaveBeenCalledWith("cfg-1");
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("offers no Edit without an edit handler", async () => {
+    const user = userEvent.setup();
+    render(<StorageCard data={makeData()} />);
+    await user.click(screen.getByRole("button"));
+    await screen.findByText("View Details");
+    expect(screen.queryByText("Edit")).not.toBeInTheDocument();
+  });
 });
