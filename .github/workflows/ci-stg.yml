@@ -18,7 +18,7 @@ env:
   # (Different for each environment)
   # ========================================
   ENVIRONMENT: "stg" # dev, stg, uat, prod
-  CLUSTER_NAME: "aks-blocks-stg"
+  CLUSTER_NAME: "aks-blocks-dev"
 
   # ========================================
   # Quality Checks
