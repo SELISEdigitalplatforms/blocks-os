@@ -204,6 +204,8 @@ export const SaveStorageConfiguration = ({
                           <FormLabel>{t("SAVE_STORAGE_CONFIGURATION.ACCESS_KEY")}</FormLabel>
                           <FormControl>
                             <Input
+                              type="password"
+                              autoComplete="new-password"
                               placeholder={t("SAVE_STORAGE_CONFIGURATION.ENTER_ACCESS_KEY")}
                               {...field}
                               value={field.value ?? ""}
@@ -221,6 +223,8 @@ export const SaveStorageConfiguration = ({
                           <FormLabel>{t("SAVE_STORAGE_CONFIGURATION.SECRET_KEY")}</FormLabel>
                           <FormControl>
                             <Input
+                              type="password"
+                              autoComplete="new-password"
                               placeholder={t("SAVE_STORAGE_CONFIGURATION.ENTER_SECRET_KEY")}
                               {...field}
                               value={field.value ?? ""}
@@ -258,6 +262,8 @@ export const SaveStorageConfiguration = ({
                         <FormLabel>{t("SAVE_STORAGE_CONFIGURATION.CONNECTION_STRING")}</FormLabel>
                         <FormControl>
                           <Input
+                            type="password"
+                            autoComplete="new-password"
                             placeholder={t("SAVE_STORAGE_CONFIGURATION.ENTER_CONNECTION_STRING")}
                             {...field}
                             value={field.value ?? ""}
@@ -278,6 +284,8 @@ export const SaveStorageConfiguration = ({
                           <FormLabel>{t("SAVE_STORAGE_CONFIGURATION.ACCESS_KEY")}</FormLabel>
                           <FormControl>
                             <Input
+                              type="password"
+                              autoComplete="new-password"
                               placeholder={t("SAVE_STORAGE_CONFIGURATION.ENTER_ACCESS_KEY")}
                               {...field}
                               value={field.value ?? ""}
@@ -295,6 +303,8 @@ export const SaveStorageConfiguration = ({
                           <FormLabel>{t("SAVE_STORAGE_CONFIGURATION.SECRET_KEY")}</FormLabel>
                           <FormControl>
                             <Input
+                              type="password"
+                              autoComplete="new-password"
                               placeholder={t("SAVE_STORAGE_CONFIGURATION.ENTER_SECRET_KEY")}
                               {...field}
                               value={field.value ?? ""}
@@ -402,6 +412,8 @@ export const SaveStorageConfiguration = ({
                           <FormLabel>{t("SAVE_STORAGE_CONFIGURATION.PASSWORD")}</FormLabel>
                           <FormControl>
                             <Input
+                              type="password"
+                              autoComplete="new-password"
                               placeholder={t("SAVE_STORAGE_CONFIGURATION.ENTER_PASSWORD")}
                               {...field}
                               value={field.value ?? ""}

@@ -1,20 +1,17 @@
-import { useOsSecretManagementUrl } from "@/modules/data/hooks/use-scoped-path"
-import { useEffect } from "react"
-import { useT } from "@seliseblocks/genesis-os/i18n";
+import { DataGatewayContents } from "@/cross-modules/data-gateway/pages/data-gateway/data-gateway-contents"
+import { DataGatewayPageBar } from "@/modules/data/data-gateway/components/page-bar"
 
 /**
- * The data-source config lives in Blocks OS. This route stays so old bookmarks of
- * `/data-gateway/configuration` land on the OS page instead of a 404.
+ * The Data Gateway's data source, collection naming and analytics settings, in the Data Gateway
+ * itself (the gateway's Configure opens it). The old secret-management/data-gateway page redirects here.
  */
 const DataGatewayConfigurationPage = () => {
-  const { t } = useT("data.console");
-  const osUrl = useOsSecretManagementUrl("data-gateway")
-
-  useEffect(() => {
-    window.location.replace(osUrl)
-  }, [osUrl])
-
-  return <p className="p-6 text-sm text-muted-foreground">{t("DATA_GATEWAY_CONFIGURATION.OPENING_BLOCKS_OS")}</p>
+  return (
+    <main className="flex flex-col gap-4 p-6">
+      <DataGatewayPageBar />
+      <DataGatewayContents />
+    </main>
+  )
 }
 
 export default DataGatewayConfigurationPage

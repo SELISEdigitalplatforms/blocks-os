@@ -33,9 +33,13 @@ export const buildStorageConfigurationFormSchema = (isEditMode: boolean) =>
       // abort: a failed number check skips the superRefine below, as zod 3 did (its transform
       // aborted); zod 4 runs it unless the failing check aborts. Number.isInteger, not .int(),
       // because zod 4's .int() also rejects unsafe integers; zod 3's did not.
+      // An empty port means "no port" (null), not 0, so SFTP's required check below catches it;
+      // otherwise "" is coerced to 0 and saved.
       port: z
         .string()
         .trim()
+        .nullable()
+        .transform((value) => (value === "" ? null : value))
         .pipe(
           // zod 3's default messages, kept so the form reads the same after the zod 4 upgrade.
           z.coerce
@@ -44,9 +48,9 @@ export const buildStorageConfigurationFormSchema = (isEditMode: boolean) =>
               error: tStatic(I18N_MODULE, "UTILS.NUMBER_MUST_BE_GREATER_THAN"),
               abort: true,
             })
-            .transform((arg) => arg.toString()),
-        )
-        .nullable(),
+            .transform((arg) => arg.toString())
+            .nullable(),
+        ),
       userName: z.string().trim().nullable(),
       password: z.string().trim().nullable(),
       remoteBasePath: z.string().trim().nullable(),

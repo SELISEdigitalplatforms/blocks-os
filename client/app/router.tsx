@@ -11,10 +11,8 @@ import { OrganizationDisabledGate } from "@/components/organization-disabled-gat
 // import { AIModels } from "./cross-modules/ai/pages/ai-models";
 import { EmailConfigurationPage, NewCommunication } from "@/cross-modules/communication/mail";
 import { NotificationConfigurationListPage } from "@/cross-modules/communication/notification/components/notification-configuration-list";
-import { DataGatewayContents } from "@/cross-modules/data-gateway/pages/data-gateway/data-gateway-contents";
 import { AiCreditsPage } from "@/cross-modules/ai-credits/pages/ai-credits/ai-credits-page";
 import { SecretList } from "@/cross-modules/secrets/components/secret-list/secret-list";
-import { StorageContents } from "@/cross-modules/storage/pages/storage/storage-contents";
 import { ActionsPage } from "@/cross-modules/actions/pages/actions/actions-page";
 import { WebhooksPage } from "@/cross-modules/webhooks/pages/webhooks/webhooks-page";
 import { WebhookDetailsPage } from "@/cross-modules/webhooks/pages/webhook-details/webhook-details-page";
@@ -338,13 +336,15 @@ export const router = createBrowserRouter([
                       //     },
                       //   ],
                       // },
+                      // Storage and the Data Gateway are configured in the data area module now; the old
+                      // secret-management pages redirect there (../.. is /app/:itemId).
                       {
                         path: "storage",
-                        element: <StorageContents />,
+                        element: <Navigate to="../../storage" replace />,
                       },
                       {
                         path: "data-gateway",
-                        element: <DataGatewayContents />,
+                        element: <Navigate to="../../data-gateway/configuration" replace />,
                       },
                       {
                         path: "actions",
