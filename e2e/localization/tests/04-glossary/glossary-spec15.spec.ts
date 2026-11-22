@@ -29,7 +29,7 @@ const BULK_COUNT_UNAVAILABLE =
 const DE_PREFIX = "DE·";
 const ENGLISH_GLOSSARY_STRINGS = path.resolve(
   __dirname,
-  "../../../client/app/i18n/localization.glossary.en.json",
+  "../../../../client/app/modules/localization/i18n/localization.glossary.en.json",
 );
 
 const randomLetters = (length: number) =>
