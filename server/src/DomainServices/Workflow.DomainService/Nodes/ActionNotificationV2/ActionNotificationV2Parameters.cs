@@ -1,10 +1,10 @@
-namespace Workflow.DomainService.Nodes.ActionNotification
+namespace Workflow.DomainService.Nodes.ActionNotificationV2
 {
     /// <summary>
     /// Send Notification step. Every text value except the configuration name may hold <c>{{…}}</c> expressions, resolved per item.
     /// Who receives the notification and on which channels is decided by the configuration, not here.
     /// </summary>
-    public class ActionNotificationParameters
+    public class ActionNotificationV2Parameters
     {
         /// <summary>Name of a notification configuration of the workflow's project (or a built-in one). Fixed, not an expression.</summary>
         public string ConfigurationName { get; set; } = string.Empty;

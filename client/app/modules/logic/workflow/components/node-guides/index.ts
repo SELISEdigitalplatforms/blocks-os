@@ -2,7 +2,7 @@ export { NodeGuideActionAiAgentV1 } from "@/modules/logic/workflow/components/no
 export { NodeGuideActionDataActionV1 } from "@/modules/logic/workflow/components/node-guides/node-guide-action-dataAction-v1";
 export { NodeGuideActionFunction } from "@/modules/logic/workflow/components/node-guides/node-guide-action-function";
 export { NodeGuideActionHttpRequestV1 } from "@/modules/logic/workflow/components/node-guides/node-guide-action-httpRequest-v1";
-export { NodeGuideActionNotification } from "@/modules/logic/workflow/components/node-guides/node-guide-action-notification";
+export { NodeGuideActionNotificationV2 } from "@/modules/logic/workflow/components/node-guides/node-guide-action-notification-v2";
 export { NodeGuideActionIamUserV2 } from "@/modules/logic/workflow/components/node-guides/node-guide-action-iamUser-v2";
 export { NodeGuideActionProxy } from "@/modules/logic/workflow/components/node-guides/node-guide-action-proxy";
 export { NodeGuideActionSendMailV1 } from "@/modules/logic/workflow/components/node-guides/node-guide-action-sendMail-v1";

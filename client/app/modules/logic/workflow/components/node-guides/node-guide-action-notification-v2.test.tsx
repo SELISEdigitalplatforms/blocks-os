@@ -1,10 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { NodeGuideActionNotification } from "@/modules/logic/workflow/components/node-guides/node-guide-action-notification";
+import { NodeGuideActionNotificationV2 } from "@/modules/logic/workflow/components/node-guides/node-guide-action-notification-v2";
 
-describe("NodeGuideActionNotification", () => {
+describe("NodeGuideActionNotificationV2", () => {
   it("explains the fields, built-in configurations and the shared rate limit", () => {
-    render(<NodeGuideActionNotification />);
+    render(<NodeGuideActionNotificationV2 />);
 
     expect(screen.getByRole("heading", { name: "Send Notification action" })).toBeTruthy();
     expect(screen.getByText(/built-in configurations are marked/)).toBeTruthy();

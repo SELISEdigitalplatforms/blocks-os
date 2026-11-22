@@ -7,18 +7,18 @@ vi.mock("@/modules/logic/workflow/services/notification-config.service", () => (
 }));
 
 import {
-  NodeSchemaActionNotification,
+  NodeSchemaActionNotificationV2,
   clearNotificationConfigCache,
   organizationIdProps,
   userIdsProps,
-} from "@/modules/logic/workflow/components/node-schemas/node-schema-action-notification";
+} from "@/modules/logic/workflow/components/node-schemas/node-schema-action-notification-v2";
 import { INotificationConfig } from "@/modules/logic/workflow/models/notification-config";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type AnyRec = Record<string, any>;
 
 const field = (key: string): AnyRec => {
-  const found = NodeSchemaActionNotification.schema.parameters.find((f) => f.key === key);
+  const found = NodeSchemaActionNotificationV2.schema.parameters.find((f) => f.key === key);
   if (!found) throw new Error(`no field ${key}`);
   return found as AnyRec;
 };
@@ -43,7 +43,7 @@ describe("action notification v2", () => {
   });
 
   it("is a v2 action of type notification", () => {
-    expect(NodeSchemaActionNotification.schema).toMatchObject({
+    expect(NodeSchemaActionNotificationV2.schema).toMatchObject({
       type: "notification",
       category: "action",
       version: "v2",
@@ -91,7 +91,7 @@ describe("action notification v2", () => {
   });
 
   it("shows the fields in order once a configuration is picked, payload last", () => {
-    const keys = NodeSchemaActionNotification.schema.parameters.map((f) => f.key);
+    const keys = NodeSchemaActionNotificationV2.schema.parameters.map((f) => f.key);
     expect(keys).toEqual(["ConfigurationName", "OrganizationId", "UserIds", "ResponseKey", "ResponseValue", "Payload"]);
 
     for (const key of keys.slice(1)) {
@@ -149,11 +149,11 @@ describe("action notification v2", () => {
 
   it("saves the node as it is", () => {
     const node = { id: "n-1", parameters: { ConfigurationName: "x" } } as never;
-    expect(NodeSchemaActionNotification.transform?.(node)).toBe(node);
+    expect(NodeSchemaActionNotificationV2.transform?.(node)).toBe(node);
   });
 
   it("defaults to an empty title and description payload and only the saved keys", () => {
-    const parameters = NodeSchemaActionNotification.defaults.parameters as AnyRec;
+    const parameters = NodeSchemaActionNotificationV2.defaults.parameters as AnyRec;
     expect(JSON.parse(parameters.Payload)).toEqual({ title: "", description: "" });
     expect(Object.keys(parameters).sort()).toEqual(
       ["ConfigurationName", "OrganizationId", "Payload", "ResponseKey", "ResponseValue", "UserIds"],

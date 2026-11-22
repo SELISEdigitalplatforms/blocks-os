@@ -1,4 +1,4 @@
-import { NodeGuideActionNotification } from "@/modules/logic/workflow/components/node-guides";
+import { NodeGuideActionNotificationV2 } from "@/modules/logic/workflow/components/node-guides";
 import { NodeSchemaDefinition } from "@/modules/logic/workflow/components/node-schemas/node-schema.type";
 import type { AsyncFieldProps } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field.types";
 import { getQueryClient } from "@/providers/query-provider";
@@ -123,8 +123,8 @@ const fromPickedConfig =
       ? findConfig(ctx.tenantId, data.ConfigurationName).then(rules)
       : Promise.resolve({ hidden: true });
 
-export const NodeSchemaActionNotification: NodeSchemaDefinition = {
-  guide: NodeGuideActionNotification,
+export const NodeSchemaActionNotificationV2: NodeSchemaDefinition = {
+  guide: NodeGuideActionNotificationV2,
   schema: {
     type: "notification",
     category: "action",

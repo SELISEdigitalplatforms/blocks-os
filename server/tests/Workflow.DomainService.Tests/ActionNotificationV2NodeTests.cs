@@ -10,7 +10,7 @@ using MongoDB.Bson;
 using Workflow.DomainService.Entities;
 using Workflow.DomainService.Logging;
 using Workflow.DomainService.Nodes;
-using Workflow.DomainService.Nodes.ActionNotification;
+using Workflow.DomainService.Nodes.ActionNotificationV2;
 
 namespace Workflow.DomainService.Tests
 {
@@ -18,7 +18,7 @@ namespace Workflow.DomainService.Tests
     /// Send Notification step: fills expressions per item, refuses what the configuration cannot send (by its
     /// audience, scope and channels), and publishes through genesis <see cref="INotificationPublisher"/>.
     /// </summary>
-    public class ActionNotificationNodeTests
+    public class ActionNotificationV2NodeTests
     {
         private const string Tenant = "tenant-1";
         private const string Name = "order-shipped";
@@ -106,7 +106,7 @@ namespace Workflow.DomainService.Tests
                     .Callback<NotificationRequest>(Published.Add);
             }
 
-            public ActionNotificationNode Node => new(Store.Object, Publisher.Object);
+            public ActionNotificationV2Node Node => new(Store.Object, Publisher.Object);
         }
 
         private static BsonDocument OutputOf(NodeExecutionResult result, int index = 0) =>
@@ -201,7 +201,7 @@ namespace Workflow.DomainService.Tests
         public async Task A_payload_over_the_limit_is_an_error_item()
         {
             var harness = new Harness(Config());
-            var big = new string('x', ActionNotificationNode.MaxPayloadBytes);
+            var big = new string('x', ActionNotificationV2Node.MaxPayloadBytes);
 
             var result = await harness.Node.RunAsync(Context(
                 Parameters(payload: "{ \"text\": \"" + big + "\" }"),
@@ -502,7 +502,7 @@ namespace Workflow.DomainService.Tests
         public async Task ValidateConfiguration_needs_a_name(string json, bool expected)
         {
             using var document = JsonDocument.Parse(json);
-            (await ActionNotificationNode.ValidateConfigurationAsync(document)).Should().Be(expected);
+            (await ActionNotificationV2Node.ValidateConfigurationAsync(document)).Should().Be(expected);
         }
     }
 }
