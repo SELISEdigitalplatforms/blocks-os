@@ -43,8 +43,17 @@ vi.mock("@/modules/data/storage/pages/storage-detail/storage-detail", () => ({
   StorageDetail: () => <div data-testid="storage-detail" />,
 }));
 vi.mock("@/modules/data/storage/pages/storage/components/storage-details-drawer/storage-details-drawer", () => ({
-  StorageDetailsDrawer: (props: { open?: boolean; storage?: { name?: string } }) =>
-    props.open ? <div data-testid="details-drawer">{props.storage?.name}</div> : null,
+  StorageDetailsDrawer: (props: {
+    open?: boolean;
+    storage?: { name?: string };
+    onEdit?: (storage: unknown) => void;
+  }) =>
+    props.open ? (
+      <div data-testid="details-drawer">
+        {props.storage?.name}
+        <button onClick={() => props.onEdit?.(props.storage)}>drawer-edit</button>
+      </div>
+    ) : null,
 }));
 vi.mock("@/modules/data/storage/pages/storage/components/storage-filters-toolbar/storage-filters-toolbar", () => ({
   StorageFiltersToolbar: (props: { onChange: (key: string, value: string) => void; onReset: () => void; onAddConfiguration: () => void }) => (
@@ -170,6 +179,14 @@ describe("StorageContents", () => {
     render(<StorageContents />);
     fireEvent.click(screen.getByText("edit-1"));
     expect(screen.getByTestId("save-dialog")).toHaveTextContent("editing Alpha (AWS)");
+  });
+
+  it("edits from the details drawer, closing the drawer first", () => {
+    render(<StorageContents />);
+    fireEvent.click(screen.getByText("details-3"));
+    fireEvent.click(screen.getByText("drawer-edit"));
+    expect(screen.queryByTestId("details-drawer")).not.toBeInTheDocument();
+    expect(screen.getByTestId("save-dialog")).toHaveTextContent("editing Beta (S3Compatible)");
   });
 
   it("starts Add empty after an Edit", () => {
