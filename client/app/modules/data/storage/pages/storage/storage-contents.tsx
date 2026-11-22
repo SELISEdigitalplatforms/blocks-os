@@ -220,6 +220,11 @@ export function StorageContents() {
         open={detailsOpen}
         onOpenChange={setDetailsOpen}
         storage={selectedStorage}
+        // Close the drawer first: the dialog and the drawer are both modal.
+        onEdit={(storage) => {
+          setDetailsOpen(false);
+          handleEdit(storage.itemId);
+        }}
       />
     </div>
   );
