@@ -2,7 +2,7 @@ namespace Worker.Routing;
 
 /// <summary>
 /// The queue (or Service Bus topic) the message being consumed came from, while its consumer runs. The merged worker
-/// routes every message type by it (<see cref="QueueRouter{T}"/>).
+/// routes every message type by it (<see cref="QueueRouter{T}"/>) when more than one selected part has handlers.
 /// </summary>
 public interface ISourceQueue
 {

@@ -107,6 +107,29 @@ on the command line: that puts the credentials in the shell history and in the p
       handed-out ping URLs `{AlertServiceUrl}/{id}` use) and today's os ingress for an `/api/Health` rule, and notes
       them for 3c. Every ping path form in the 3b table is moved in 3c and back in rollback step 2 whatever the answer;
       the note says which ones carry traffic.
+- [ ] **Worker health rows seeded before 3c:** `blocks-os-net-react-worker` and `blocks-os-net-react-lmt-worker` rows in
+      `BlocksServicesHealthConfigurations`, each copied from this environment's `blocks-data-worker` row with a new
+      `ServiceName` and `ItemId` (`db-scripts/README.md`, "Worker health rows"). 3c starts the worker.
+- [ ] **LMT managed-service registration for both worker names:** if logs go over the bus (`ServiceBusConnectionString`
+      set), `blocks-os-net-react-worker` and `blocks-os-net-react-lmt-worker` are registered in `BlocksManagedServices`
+      (topics `lmt-blocks-os-net-react-worker`, `lmt-blocks-os-net-react-lmt-worker`), as for the Api above. Skip when it
+      is not set.
+- [ ] **No per-area Identifier keys for os or logic (read-only):** the merged worker gives logic's Identifier services
+      os's view (`WorkerComposition.SharedServiceOwners`): an `Areas:Logic:*` value for one of them would no longer be
+      read, and an `Areas:Os:*` value would now apply to logic too. Check
+      that `blocks-secret-os-net-react` has no `Areas:Os:*` or `Areas:Logic:*` key for an Identifier setting
+      (`KbtclIdentifier`, `IamDomain`, `IamCookieDomain`, `RootTenantId`, `NotificationServiceUrl`, `FrontendRuntime:*`,
+      `InvitationLifetimeInMinutes`, the LMT Azure settings). Key names only, in the root database:
+
+          const d = db.KeyValueStores.findOne({ Key: "blocks-secret-os-net-react" });
+          ["Os", "Logic"].forEach(a => print(a, Object.keys(((d.Value || {}).Areas || {})[a] || {})));
+
+      If one is listed, decide with the team before step 4 (move it to the top level, or keep os's value).
+- [ ] **Task 5c deployed (blocker for step 4 and for the dev switch):** the worker runs on the Genesis release with
+      `MessageContext.Queue` (blocks-genesis-net PR #213) with `GenesisSourceQueue` (Task 5c, `docs/follow-ups.md`).
+      Without it a worker with more than one consuming part stops at start, so step 4 (removing `Worker__Modules`) would
+      leave every part but monitor down. Steps 1 to 3c do not need it: `Worker__Modules=monitor` and the LMT worker start
+      without it (`docs/devops-handoff.md`, "Worker hosts").
 - [ ] Rollback steps below read by the people on call.
 
 ## Switch-over
@@ -179,11 +202,12 @@ on the command line: that puts the credentials in the shell history and in the p
         (`kubectl -n <ns> get pods -l app=<old-monitor-api>` and `-l app=<old-monitor-worker>` print nothing);
      3. **switch off the old monitor worker's health row** (`blocks-monitor-worker` in `healthChecksOff`, `db-scripts/README.md`)
         right after 3c.2 confirms it has no pod, so it raises no "No ping" incident between now and step 4; then
-        **start the new worker with `Worker__Modules=monitor`** (only its monitor part runs; the other parts wait for step 4). It reads the pings that
+        **start the new worker with `Worker__Modules=monitor`** (only its monitor part runs; the other parts wait for step 4; with one consuming part it starts before Task 5c). It reads the pings that
         arrived since 3c.1 from Redis and counts from its start.
 
      **Checkers first (no false incident), whenever G is shorter than the switch takes:** do 3c.2 (stop both old monitor
-     deployments, check no pod), then 3c.1 (move the routes), then 3c.3 (start the worker with `Worker__Modules=monitor`). No checker runs while
+     deployments, check no pod) and **switch off `blocks-monitor-worker`'s health row right after 3c.2** confirms it has
+     no pod, then 3c.1 (move the routes), then 3c.3 (start the worker with `Worker__Modules=monitor`). No checker runs while
      the pings move, and the new checker counts from its start, so no "No ping" is raised. The cost: heartbeat pings
      sent between 3c.2 and 3c.1 fail (the old monitor has no pod), so announce to the monitor users that pings may fail
      for those minutes; the clients' next pings succeed.
@@ -194,11 +218,12 @@ on the command line: that puts the credentials in the shell history and in the p
    Between 3b and step 4 the new Api publishes and the old workers consume. The message names and bodies are unchanged
    (`Workers.Tests/ReverseMessageCompatTests` checks that every member of each cut-off message type is still sent, with
    the same JSON kind), but keep this window short: go on to step 4 the same day.
-4. **Workers.** Stop the old workers that still run (all but the old monitor worker, which stopped in 3c) and
+4. **Workers.** **Precondition: Task 5c is deployed** (checklist above); without it the worker stops at start once
+   `Worker__Modules` is removed. Stop the old workers that still run (all but the old monitor worker, which stopped in 3c) and
    MailBoxSyncService. Switch off the other old workers' health rows (`healthChecksOff`; `blocks-monitor-worker` was
-   switched off in 3c) in the same step, once their pods are down, so they raise no "No ping" incidents (`db-scripts/README.md`; keep the output). On Azure Service Bus, the
-   new worker's `<topic>_sub_blocks-os-net-react-worker` subscriptions exist before this step; the old workers'
-   subscriptions are deleted or purged when they stop. Stop the old scheduler fully first and **check it**
+   switched off in 3c) in the same step, once their pods are down, so they raise no "No ping" incidents (`db-scripts/README.md`; keep the output). On Azure Service Bus nothing is
+   created, deleted or purged: the old and new workers share the topic subscriptions (`<topic>_sub_`, handoff "Azure
+   Service Bus: topic subscriptions"). Stop the old scheduler fully first and **check it**
    before starting any new worker: (1) the old scheduler deployment has 0 replicas and no pod, for example
    `kubectl -n <ns> get pods -l app=<old-scheduler>` prints nothing and `kubectl get deploy <old-scheduler>` shows
    0/0; (2) its queue `blcoks_logic_scheduler_job_registry_listener` has 0 consumers in the broker (Service Bus: the
@@ -241,7 +266,7 @@ no path is ever left without an owner. Do these in order.
 1. **Start the old services, with the aliases still in place.**
    - Set `Worker__Modules=monitor` on the new worker (restart it) before stopping it, so only its monitor part runs and the scheduler stops first; stop the LMT worker. Step 2 stops the worker itself.
    - Switch the other old workers' health rows back on (see "Health rows" below); `blocks-monitor-worker`'s goes back on with its restart in step 2.
-   - On Azure Service Bus, purge the old os worker's `blocks_migration_topic_sub_blocks-os-worker` subscription before starting it, so it does not replay completions the new worker handled.
+   - On Azure Service Bus nothing is purged: the old os worker reads the same subscription the new worker consumed (`blocks_migration_topic_sub_`), and what the new worker handled is gone from it.
    - Start the old workers except the old monitor worker (step 2), the old scheduler last (after checking nothing else consumes its queue).
    - **Start MailBoxSyncService (old).** The SES alias on the mailbox host stays until step 4.
    - Start the old os Api pod; restart the old data, logic and localization Api pods.

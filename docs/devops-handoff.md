@@ -281,12 +281,42 @@ Nine worker deployments become two. The Api is unchanged. Design: `vaultS/projec
 
 Images go from 10 to 3 (`api`, `worker`, `lmt-worker`). Neither host has an HTTP port, service or ingress.
 
+- **Blocker before the switch (rollout step 4, dev switch): Task 5c.** A `Worker` with more than one consuming part
+  (every part, or a `Worker__Modules` list naming two or more of os, data, localization, scheduler, monitor and logic)
+  sends each message to the part that binds the queue it came from. That needs the Genesis release with
+  `MessageContext.Queue` (blocks-genesis-net PR #213), the package bump and `GenesisSourceQueue` (Task 5c). Until then
+  such a worker stops at start with `Worker needs SeliseBlocks.Genesis.OS with MessageContext.Queue (PR
+  blocks-genesis-net#213); see Task 5c` and takes no message. `Worker__Modules=monitor` (rollout 3c and rollback), any
+  list with one consuming part (mailboxsync consumes nothing), and the LMT worker start without it: their consumers
+  are registered as in the old host.
+
 - **`Worker__Modules`** (setting `Worker:Modules`, environment variable `Worker__Modules`): comma list of
   `os,data,localization,logic,scheduler,mailboxsync,monitor`. Empty or missing runs every part. Only the listed parts
   are registered and only their queues and subscriptions are bound. An unknown name fails startup. The rollout uses it:
   step 3c starts the worker with `Worker__Modules=monitor`, step 4 removes it so every part runs, rollback sets it back
-  to `monitor` before stopping (`docs/rollout.md`). If one part ever needs its own resources, run the same image a second
-  time with that part only.
+  to `monitor` before stopping (`docs/rollout.md`). If one part ever needs its own resources, see "Concurrency" below.
+- **Concurrency (what to tune).**
+  - **RabbitMQ:** one channel for the whole process. The prefetch is logic's 8 for every queue (Genesis applies the last
+    subscription's prefetch to every consumer, and logic's node queues are last). Every consumed queue is taken in
+    parallel, and each part keeps one message at a time across its own queues (one lane per part; logic's 17 node queues
+    keep their own one-at-a-time per queue instead): parts run side by side, as the nine hosts did, and a slow job (a
+    translate-all, an import) holds up only its own part. A worker with one consuming part runs exactly as its old host
+    did.
+  - **Service Bus:** logic's settings now apply to every part's entities: queue prefetch 40, topic prefetch 10 and
+    `MaxConcurrentCalls` 40 per queue and per topic subscription. That includes the scheduler's registry queue
+    `blcoks_logic_scheduler_job_registry_listener`, which the old scheduler worker read with `MaxConcurrentCalls` 1 (one
+    registry event at a time, so two quick edits of one schedule landed in order); on Service Bus they can now run at
+    once. Messages of one part run concurrently, as in the old hosts on Service Bus (no lanes).
+  - **Heavy jobs:** `Worker__HeavyJobs__<Kind>__Max` (setting `Worker:HeavyJobs:<Kind>:Max`, default 2) caps how many jobs
+    of one kind run at once in one pod. Kinds: `TranslateAll`, `UilmImport`, `UilmExport`, `GenerateUilmFiles`,
+    `EnvironmentDataMigration`, `SchemaImport`, `SchemaExport`. It matters on Service Bus; on RabbitMQ the part's lane
+    already runs them one at a time.
+  - **Remedy when a part needs its own resources** (a heavy part starving the others, a part that crashes the pod): run
+    the same image again as a second deployment with `Worker__Modules=<part>`, and list the remaining parts in the first
+    deployment's `Worker__Modules`. A one-part deployment does not need Task 5c.
+  - **One process, one failure domain:** a background service that fails, or a queue or topic that cannot be declared,
+    now stops the whole worker (every part), not only that part's old worker. No message is lost: it stays in its queue
+    until the worker runs again. Watch the pod's restarts.
 - **Genesis service names:** the rule that workers keep their old Genesis names is dropped; seven names cannot share one
   process. Logs, traces and health pings now carry `blocks-os-net-react-worker` / `blocks-os-net-react-lmt-worker`. Log
   category per part is unchanged, so logs can still be filtered by part. **Dashboards and alerts that filter on the old
@@ -300,18 +330,21 @@ Images go from 10 to 3 (`api`, `worker`, `lmt-worker`). Neither host has an HTTP
 - **Resources:** start at the sum of today's seven worker requests minus a margin, then tune from dev metrics.
 - **Replicas:** every part is safe with several replicas (monitor leader lease in Redis, Hangfire distributed locks plus a
   Redis lock per schedule, a Redis lock per mailbox, idempotent data migration jobs).
-- **Service Bus subscriptions:** see "Azure Service Bus" below.
+- **Service Bus subscriptions:** nothing to create, delete or purge. Every topic subscription is `<topic>_sub_` (empty
+  suffix) for every host, before and after this change, so the merged worker consumes the same subscriptions the old os
+  and logic workers consumed. See "Azure Service Bus" below.
 - **Before merging the PR that changes `.github/images.json`,** devops adds both values files to `aks-blocks-{dev,stg,prod}`
   (the gitops job fails without them). The new deployments start at 0 replicas.
 - **Switch, stg and prod:** follow `docs/rollout.md`. The old monitor worker stops in step 3c (its health row,
   `blocks-monitor-worker`, is switched off then) and the new worker already runs with `Worker__Modules=monitor`; step 4
   stops the remaining old workers (scheduler first), switches off their health rows, removes `Worker__Modules`
   (restart) and starts the LMT worker.
-- **Switch, dev only (all nine are stopped together):** stop all nine old deployments, the scheduler first, and check no
+- **Switch, dev only (all nine are stopped together), only once Task 5c is deployed (above):** stop all nine old deployments, the scheduler first, and check no
   pod is left (two schedulers or two monitor checkers must never run together); switch off the old health rows in the
   same step; start the worker and the LMT worker (messages published in between wait in their queues); check each part's
   health ping and one message per queue family (workflow, webhook, schedule fire, localization translate, mail,
-  monitor check, LMT restore). Then remove the nine old values files and, on Service Bus, the old workers' subscriptions.
+  monitor check, LMT restore). Then remove the nine old values files. On Service Bus nothing is removed: the old and new
+  workers share the topic subscriptions (`<topic>_sub_`).
 
 The sections below describe what each part does. Their queue names, time zones, storage and shutdown facts hold for the
 merged worker; the old per-worker images, values files and Genesis names are gone.
@@ -678,34 +711,24 @@ upgrade, `perm` = permanent. Each rule also has a `step`: every monitor row and 
 the root (Task 20, `server/src/Hosts/Api/Composition/Logic/CspReportEndpoint.cs`), as the old logic host did. The alias
 is the `/csp-report` row above.
 
-## Azure Service Bus: topic subscriptions nobody consumes
+## Azure Service Bus: topic subscriptions
 
-On Azure Service Bus, Genesis creates a subscription `<topic>_sub_<service name>` for every topic a host declares. The
-Api declares the topics its areas publish to, as each old Api did: `blocks_migration_topic` (os) and
-`blocks_migration_topic1` (logic). So the Api, service name `blocks-os-net-react`, gets
-`blocks_migration_topic_sub_blocks-os-net-react` and `blocks_migration_topic1_sub_blocks-os-net-react`, and no host
-consumes them. Every migration message also lands there
-and stays until the subscription's message TTL (7 days by default) expires it. The old os and logic Apis did the same
-under their own service names, so this is one more copy, not a new kind of backlog. Messages are small and rare
-(one per migration). Kept as it is, because the send side is unchanged for the old services (rollout "While the old
-services run"). Devops, after switch-over:
+On Azure Service Bus, Genesis creates a subscription `<topic>_sub_<ServiceName>` for every topic a host declares, where
+`ServiceName` is `MessageConfiguration.ServiceName`. Genesis never sets it and no host in this repo sets it (old or new),
+so the suffix is empty: every host that declares a topic uses the one subscription `<topic>_sub_`, before and after the
+two-worker change. The topics here are `blocks_migration_topic` (os) and `blocks_migration_topic1` (logic).
 
-- watch the size of these two subscriptions (alert if one nears the namespace's size quota), or set a short TTL on them;
-- once the old os and logic Api pods are stopped (rollout step 7.2), the old Apis' own unconsumed subscriptions of these
-  topics may be deleted;
-- do not delete the new worker's subscriptions (`<topic>_sub_blocks-os-net-react-worker`): those are consumed.
+- The Api declares both topics, as each old Api did, and starts no processor for them. The merged worker consumes
+  `blocks_migration_topic_sub_` (os part) and `blocks_migration_topic1_sub_` (logic part): the same subscriptions the old
+  Apis declared and the old os and logic workers consumed. So no subscription is left unconsumed, and do not delete
+  these two: they are consumed.
+- The switch to two workers creates, deletes and purges nothing on Service Bus. While an old and the new worker both run,
+  they are competing consumers of one subscription (each message goes to one of them), as with queues. In a rollback the
+  old os worker reads the same subscription again; what the new worker handled is gone from it, so nothing is replayed.
+- Another Genesis service outside this repo that declares one of these topics also uses `<topic>_sub_` and competes for
+  its messages. This is pre-existing (`docs/follow-ups.md`).
 
-**Worker subscriptions (two workers).** The merged worker's service name is new, so it gets its own subscriptions, for
-example `blocks_migration_topic_sub_blocks-os-net-react-worker` (os part), next to the old workers' `..._sub_blocks-os-worker`,
-`..._sub_blocks-logic-worker` and so on. While both exist every migration message lands in both.
-- Create the new subscription before rollout step 4 (or accept that completions published during the switch are not seen
-  by the new worker).
-- Delete (or purge) the old workers' subscriptions when the old workers stop.
-- Rollback: purge the old subscription before restarting the old os worker, so it does not replay completions the new
-  worker handled.
-RabbitMQ is not affected: queues are shared by name.
-
-RabbitMQ has no such copy: the Api declares queues and binds no consumer.
+RabbitMQ is not affected: queues are shared by name, and the Api declares queues and binds no consumer.
 
 ## Long jobs on redelivery (design §9.2, checked)
 

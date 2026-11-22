@@ -2,6 +2,17 @@
 
 Open items found in review that are not blocking the merge.
 
+- **Blocker for the worker switch (rollout step 4, dev switch): Task 5c.** The merged worker routes by source queue
+  whenever more than one selected part consumes, which needs the Genesis release with `MessageContext.Queue`
+  (blocks-genesis-net PR #213): merge and release it, bump `SeliseBlocks.Genesis.OS`, and replace `UnavailableSourceQueue`
+  with `GenesisSourceQueue` (reads `MessageContext.Queue`). Until then such a worker stops at start
+  (`SourceQueueCheck`); `Worker__Modules=monitor`, other one-part lists and the LMT worker start without it.
+- **Service Bus topic subscriptions are shared across hosts (pre-existing).** Genesis names a subscription
+  `<topic>_sub_<MessageConfiguration.ServiceName>` and leaves `ServiceName` empty, and no host here sets it, so every host
+  (and any Genesis service elsewhere) that declares a topic uses `<topic>_sub_`, and those that consume it compete for its
+  messages. Consider setting `ServiceName` per host in a separate change; that would then need a subscription migration
+  (create the per-host subscriptions, switch the consumers, drain and delete the shared one).
+
 - **Sandbox VM deploy workflow not carried over.** The old logic repo deployed the sandbox runner to a VM with its own
   workflow (next to its `sandbox-ci`). Only the CI part came over (the `pr-backend` job now runs the sandbox runtime
   `node --test` tests and the Redis-backed dotnet tests). The VM deploy workflow is not in this repo and has no owner yet:

@@ -63,8 +63,9 @@ Make each by copying that environment's existing `blocks-data-worker` row (same 
 - **dev and stg** already ran `seed-root.js` (2026-11-22). Run it again with a seed file that holds only `healthRows`
   with the two new rows (and, at the switch, `healthChecksOff` with the nine old worker names: `blocks-os-worker`,
   `blocks-data-worker`, `blocks-localization-worker`, `blocks-logic-worker`, `blocks-logic-scheduler-worker`,
-  `blocks-logic-mailboxsync`, `blocks-monitor-worker`, and the two old LMT worker names as found in that
-  environment's `BlocksServicesHealthConfigurations`). The script is additive, so everything else reports `already
+  `blocks-logic-mailboxsync`, `blocks-monitor-worker`, `blocks-lmt-managedservice-worker` and
+  `blocks-os-lmt-cold-archive-restore-worker`; list only those that have a row in that environment's
+  `BlocksServicesHealthConfigurations`). The script is additive, so everything else reports `already
   there`; the secret document reports the hand-set `FrontendRuntime:BLOCKS_ALLOWED_SERVICES` as drift. Never rerun with
   `REPLACE_SECRET_DOCUMENT=true`.
 - **prod** has not run it yet: its first seed file includes the two rows (and `healthChecksOff` is added at the switch).
