@@ -135,7 +135,7 @@ class Spec15Fixtures {
       try {
         await action();
       } catch (error) {
-        console.warn(`[e2e] Cleanup could not delete ${what}:`, error);
+        console.warn("[e2e] Cleanup could not delete", `${what}:`, error);
       }
     };
     for (const key of ["global", "tagged", "keep", "bare", "both", "bulk1", "bulk2", "admin"] as const) {
@@ -389,6 +389,9 @@ test.describe("Glossary — SPEC15 edge cases", () => {
           await expect(
             translations
               .insertMenuGroup(`Insert in ${target.languageName}`)
+              // keepName is "SELISE" plus six random capital letters, so it has no regex syntax; keeping the
+              // RegExp keeps the assertion unchanged (a string name would match case-insensitively).
+              // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
               .getByRole("option", { name: new RegExp(names.keep) }),
           ).toBeVisible();
           await expect(translations.insertMenuGroup("Already used")).toHaveCount(0);
@@ -404,6 +407,9 @@ test.describe("Glossary — SPEC15 edge cases", () => {
           await expect(
             translations
               .insertMenuGroup("Already used")
+              // keepName is "SELISE" plus six random capital letters, so it has no regex syntax; keeping the
+              // RegExp keeps the assertion unchanged (a string name would match case-insensitively).
+              // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
               .getByRole("option", { name: new RegExp(names.keep) }),
           ).toHaveAttribute("aria-disabled", "true");
           await page.keyboard.press("Escape");
