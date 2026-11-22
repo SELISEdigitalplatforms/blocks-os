@@ -469,7 +469,6 @@ const TaggedKeyIssue = ({ glossaryKey, glossaryId }: Readonly<{ glossaryKey: IBl
       <TooltipContent className="max-w-sm text-left">
         <ul className="space-y-0.5">
           {getGlossaryIssueLines(violations).map((line, index) => (
-            // eslint-disable-next-line react/no-array-index-key
             <li key={`${index}-${line}`}>{line}</li>
           ))}
         </ul>
@@ -1021,7 +1020,6 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
                 <DetailField label={t("GLOSSARY_DETAILS.USAGE_EXAMPLES")}>
                   <ul className="list-disc space-y-1 pl-5 text-base text-medium-emphasis">
                     {usageExamples.map((example, index) => (
-                      // eslint-disable-next-line react/no-array-index-key
                       <li key={`${index}-${example}`} className="break-words">
                         {example}
                       </li>
