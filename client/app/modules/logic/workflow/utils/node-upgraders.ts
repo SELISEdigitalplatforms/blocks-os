@@ -6,6 +6,7 @@ import type {
 } from "@/modules/logic/workflow/models/node.model";
 import { getNodeDefinition } from "@/modules/logic/workflow/components/node-library-panel/node-definitions";
 import { upgradeClientCredentialParameters } from "@/modules/logic/workflow/utils/client-credential-upgrade";
+import { stripDataActionLegacyKeys } from "@/modules/logic/workflow/utils/data-action-upgrade";
 import { normaliseIamUserParameters } from "@/modules/logic/workflow/utils/iam-user-parameters";
 
 /** Versions a stored node may carry; anything else is read as "v1". */
@@ -81,6 +82,9 @@ const upgradeNodeShape = <T extends WorkflowNode>(node: T): T => {
  *   other definition fills a null, missing or empty handle from its template.
  * - Client Credential parameters move to the `clientId`-only shape (see upgradeClientCredentialParameters).
  * - An IAM User node's enum indexes are read as their names (see normaliseIamUserParameters).
+ * - A Data Action node loses `projectShortKey` and `apiBaseUrl` (see stripDataActionLegacyKeys).
  */
 export const upgradeNode = <T extends WorkflowNode>(node: T): T =>
-  normaliseIamUserParameters(upgradeClientCredentialParameters(upgradeNodeShape(node)));
+  stripDataActionLegacyKeys(
+    normaliseIamUserParameters(upgradeClientCredentialParameters(upgradeNodeShape(node))),
+  );

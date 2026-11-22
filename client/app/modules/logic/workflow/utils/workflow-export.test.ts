@@ -111,6 +111,19 @@ describe("buildWorkflowExport", () => {
     expect(out.nodes[0].handle).toEqual({ source: ["source"] });
   });
 
+  it("drops a Data Action node's projectShortKey and apiBaseUrl, and leaves other nodes' keys alone", () => {
+    const out = buildWorkflowExport({
+      name: "x",
+      edges: [],
+      nodes: [
+        { id: "d", type: "dataAction", parameters: { schemaName: "Task", projectShortKey: "slug", apiBaseUrl: "https://a" } },
+        { id: "i", type: "iamUser", parameters: { apiBaseUrl: "https://iam" } },
+      ],
+    } as unknown as Workflow);
+    expect(out.nodes[0].parameters).toEqual({ schemaName: "Task" });
+    expect(out.nodes[1].parameters).toEqual({ apiBaseUrl: "https://iam" });
+  });
+
   it("preserves extra xyflow edge props", () => {
     const out = buildWorkflowExport(sourceWorkflow());
     expect(out.edges[0].type).toBe("smoothstep");

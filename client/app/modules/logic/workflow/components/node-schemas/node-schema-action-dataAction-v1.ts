@@ -1,5 +1,5 @@
 import React from "react";
-import { getMergedAreaBaseUrl, useProjectStore, tStatic } from "@seliseblocks/genesis-os";
+import { tStatic } from "@seliseblocks/genesis-os";
 import { NodeGuideActionDataActionV1 } from "@/modules/logic/workflow/components/node-guides";
 import { NodeSchemaDefinition } from "@/modules/logic/workflow/components/node-schemas/node-schema.type";
 import type { WorkflowStore } from "@/modules/logic/workflow/store";
@@ -120,8 +120,6 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
           const collectionName = parts[0] || "";
           const schemaName = parts[1] || "";
           const schemaId = parts[2] || "";
-          const selectedProject = useProjectStore.getState().selectedProject;
-
           // Auto-populate schemaFields from collection schema
           if (schemaId) {
             dataService
@@ -154,7 +152,6 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
             collectionName_composite: value,
             collectionName,
             schemaName,
-            projectShortKey: selectedProject?.tenantSlug ?? "",
             filter: {},
             fieldMapping: {},
             getFields: [],
@@ -231,26 +228,15 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
       collectionName_composite: "",
       collectionName: "",
       schemaName: "",
-      projectShortKey: "",
       authenticationType: "",
       clientId: "",
       filter: {},
       fieldMapping: {},
       getFields: [],
       schemaFields: [],
-      apiBaseUrl: "",
     },
     settings: {},
   },
-  transform: (node) => {
-    const selectedProject = useProjectStore.getState().selectedProject;
-    return {
-      ...node,
-      parameters: {
-        ...node.parameters,
-        apiBaseUrl: getMergedAreaBaseUrl("BLOCKS_DATA_BASE_URL"),
-        projectShortKey: selectedProject?.tenantSlug ?? "",
-      },
-    };
-  },
+  // Nothing to stamp: the server resolves the gateway URL and the project from the run's context.
+  transform: (node) => node,
 };

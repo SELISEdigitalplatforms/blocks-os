@@ -177,8 +177,8 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
         // ---- configuration and fields -----------------------------------------------------------------
 
         /// <summary>
-        /// The node's <c>ApiBaseUrl</c>, or the <see cref="BaseUrlSetting"/> setting when that is blank (as the
-        /// Data Action node resolves its own), trimmed without a trailing '/'; null when it is not a usable
+        /// The node's <c>ApiBaseUrl</c>, or the <see cref="BaseUrlSetting"/> setting when that is blank,
+        /// trimmed without a trailing '/'; null when it is not a usable
         /// absolute URL.
         /// </summary>
         private string? ReadBaseUrl(ActionIamUserV2Parameters parameters)

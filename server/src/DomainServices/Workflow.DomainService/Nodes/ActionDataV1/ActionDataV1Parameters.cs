@@ -21,15 +21,6 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
         public string SchemaName { get; set; } = string.Empty;
 
         /// <summary>
-        /// The project/tenant key
-        /// </summary>
-
-        /// <summary>
-        /// The project short key (slug) for UDS API calls
-        /// </summary>
-        public string ProjectShortKey { get; set; } = string.Empty;
-
-        /// <summary>
         /// Authentication type: "clientCredential" or "blocksAuthentication"
         /// </summary>
         public string AuthenticationType { get; set; } = string.Empty;
@@ -66,11 +57,6 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
         /// When empty, only _id is fetched.
         /// </summary>
         public List<string>? GetFields { get; set; }
-
-        /// <summary>
-        /// Base URL for UDS API (injected via transform)
-        /// </summary>
-        public string ApiBaseUrl { get; set; } = string.Empty;
 
         public List<SchemaField>? SchemaFields { get; set; } = new List<SchemaField>();
     }
