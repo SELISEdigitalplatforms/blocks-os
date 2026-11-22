@@ -35,11 +35,20 @@ public sealed class HeavyJobGate(int max)
     }
 }
 
-/// <summary>Runs the inner consumer inside the gate of its job kind.</summary>
-public sealed class GatedConsumer<TEvent>(IConsumer<TEvent> inner, HeavyJobGate gate) : IConsumer<TEvent>
+/// <summary>The job kind a heavy consumer type belongs to (selects its keyed <see cref="HeavyJobGate"/>).</summary>
+public sealed record HeavyJobKind<TConsumer>(string Kind);
+
+/// <summary>
+/// Runs the inner consumer inside the gate of its job kind. A closed generic type (not a factory) so Genesis's
+/// RoutingTable, which reads <c>ServiceDescriptor.ImplementationType</c>, still finds the route.
+/// </summary>
+public sealed class GatedConsumer<TEvent, TConsumer>(TConsumer inner, HeavyJobKind<TConsumer> kind, IServiceProvider services) : IConsumer<TEvent>
     where TEvent : class
+    where TConsumer : class, IConsumer<TEvent>
 {
-    public Task Consume(TEvent context) => gate.RunAsync(() => inner.Consume(context));
+    private readonly HeavyJobGate _gate = services.GetRequiredKeyedService<HeavyJobGate>(kind.Kind);
+
+    public Task Consume(TEvent context) => _gate.RunAsync(() => inner.Consume(context));
 }
 
 public static class HeavyJobGateRegistration
@@ -54,9 +63,10 @@ public static class HeavyJobGateRegistration
     {
         services.TryAddKeyedSingleton(kind, (sp, _) =>
             new HeavyJobGate(sp.GetRequiredService<IConfiguration>().GetValue(HeavyJobGate.ConfigKey(kind), HeavyJobGate.DefaultMax)));
-        services.AddSingleton<TConsumer>();
-        services.AddSingleton<IConsumer<TEvent>>(sp =>
-            new GatedConsumer<TEvent>(sp.GetRequiredService<TConsumer>(), sp.GetRequiredKeyedService<HeavyJobGate>(kind)));
+        // Factory, not ImplementationType: RoutingTable would otherwise see TConsumer as a second consumer of TEvent.
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<TConsumer>(sp));
+        services.AddSingleton(new HeavyJobKind<TConsumer>(kind));
+        services.AddSingleton<IConsumer<TEvent>, GatedConsumer<TEvent, TConsumer>>();
         return services;
     }
 }

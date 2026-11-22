@@ -48,8 +48,22 @@ public class HeavyConsumerCapTests
         var services = Registrations();
 
         var descriptor = services.Single(d => d.ServiceType == typeof(IConsumer<>).MakeGenericType(eventType));
-        descriptor.ImplementationFactory.Should().NotBeNull("the consumer is built as a GatedConsumer, not directly");
+        // Genesis's RoutingTable reads ImplementationType only; a factory registration would be dropped as "No consumer found".
+        descriptor.ImplementationFactory.Should().BeNull();
+        descriptor.ImplementationType.Should().NotBeNull();
+        descriptor.ImplementationType!.Should().BeAssignableTo(typeof(IConsumer<>).MakeGenericType(eventType));
+        descriptor.ImplementationType.IsGenericType.Should().BeTrue();
+        descriptor.ImplementationType.GetGenericTypeDefinition().Should().Be(typeof(GatedConsumer<,>));
         services.Should().ContainSingle(d => d.IsKeyedService && Equals(d.ServiceKey, kind) && d.ServiceType == typeof(HeavyJobGate));
+    }
+
+    [Fact]
+    public void Genesis_routing_table_finds_a_route_for_each_heavy_event()
+    {
+        var routes = new RoutingTable(Registrations()).Routes;
+
+        foreach (var eventType in EventByKind.Values)
+            routes.Should().ContainKey(eventType.Name);
     }
 
     [Theory]
