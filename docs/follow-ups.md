@@ -29,6 +29,14 @@ Open items found in review that are not blocking the merge.
   session, so none of them runs against a local stack or in CI without a real account. To decide: a minted-token
   login for local runs (as `Api.Tests`' `ApiFactory` does), or a dedicated test account in a secret store for CI.
 
+## Worker messages: one message per action (option 2), not planned
+
+Recorded 2026-11-22 with the two-worker change (`vaultS/projects/blocks-os-net-react/specs/2026-11-22-two-workers-design.md`,
+section 3). `BlocksAction` and `PublishScheduleCommand` each have two consumers in the merged worker, so the worker picks
+the consumer by the queue a message came from (option 1, with a small Genesis change). Option 2 would have Genesis send
+one message per action to one queue. **Not planned.** Every sending service (IAM, agents, utilities, release, studio, the
+Api) would need the new Genesis and a per-environment switch, for little gain over option 1 (fewer small messages).
+
 ## Monitor uptime report PDF in the real Api image
 
 The Api image's build fails without Liberation Sans and `Asia/Dhaka` (`deploy/Dockerfile.api`). No test calls `GET /api/monitor/Monitor/ExportUptimeReport` inside the real
