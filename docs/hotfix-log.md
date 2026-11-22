@@ -4,3 +4,5 @@ Hotfixes made in the five source repos after the cut-off are ported here by hand
 
 | date | source repo | commit | change | landed in |
 |---|---|---|---|---|
+| 2026-11-22 | blocks-os | ab31ad75 (PR #771, main) | AddAsset writes the repository to every environment (fix + 8 SyncRepoResourceAsync tests) | server/src/DomainServices/Identifier.DomainService/Project/Services/, server/tests/Identifier.DomainService.Tests/ |
+| 2026-11-22 | blocks-os | dafcc43c (PR #772, dev) | E2E: secret access list with a missing user (#765 §10) | e2e/os/pages/secrets-and-configs/missing-user-765.ts, e2e/os/tests/02-secrets-and-configs/17-missing-user-lookup-765.spec.ts, e2e/features.mjs |
