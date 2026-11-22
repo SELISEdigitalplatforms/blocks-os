@@ -1,13 +1,24 @@
-import { logicApiUrl } from "@/modules/logic/constants/endpoint.constant";
+import {
+  PUBLIC_GATEWAY_PREFIX,
+  getProxyPublicHost,
+} from "@/modules/logic/proxy/constants/proxy.constant";
 import { NodeGuideTriggerWebhookV1 } from "@/modules/logic/workflow/components/node-guides";
 import { NodeSchemaDefinition } from "@/modules/logic/workflow/components/node-schemas/node-schema.type";
 import { WorkflowExecutionMode } from "@/modules/logic/workflow/models/workflow.model";
 import { iamService } from "@/modules/logic/workflow/services/iam.service";
 import { ConditionalMultiselectValue } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field.types";
-import { tStatic } from "@seliseblocks/genesis-os";
+import { tStatic, useProjectStore } from "@seliseblocks/genesis-os";
 
 const LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE = "logic.workflow.nodes.schemas";
 const NODE_SCHEMA_TRIGGER_WEBHOOK_V1_NONE = "NODE_SCHEMA_TRIGGER_WEBHOOK_V1.NONE";
+
+/**
+ * The public address a caller posts a webhook to: the project's public API host (as for proxies and
+ * functions, `getProxyPublicHost`) plus the gateway's `/logic/v4` prefix, which the gateway sends to the
+ * service's `~/api/logic/...`. Only the path when no public host is configured yet.
+ */
+const webhookBaseUrl = (): string =>
+  `${getProxyPublicHost(useProjectStore.getState().selectedProject)}${PUBLIC_GATEWAY_PREFIX}`;
 
 const AUTHORIZATION_DEPENDENCY = {
   key: "authType",
@@ -95,9 +106,9 @@ export const NodeSchemaTriggerWebhookV1: NodeSchemaDefinition = {
           const currentMode =
             data.executionMode !== undefined ? Number(data.executionMode) : config.executionMode;
           if (currentMode === WorkflowExecutionMode.Production) {
-            return `${logicApiUrl()}/Workflow/webhook/${config.workflowId}/${config.nodeId}`;
+            return `${webhookBaseUrl()}/Workflow/webhook/${config.workflowId}/${config.nodeId}`;
           }
-          return `${logicApiUrl()}/Workflow/webhook-test/${config.workflowId}/${config.nodeId}`;
+          return `${webhookBaseUrl()}/Workflow/webhook-test/${config.workflowId}/${config.nodeId}`;
         },
         copyable: true,
       },
@@ -139,9 +150,9 @@ export const NodeSchemaTriggerWebhookV1: NodeSchemaDefinition = {
           const currentMode =
             data.executionMode !== undefined ? Number(data.executionMode) : config.executionMode;
           if (currentMode === WorkflowExecutionMode.Production) {
-            return `${logicApiUrl()}/Workflow/webhook/${config.tenantId}/${config.workflowId}/${config.nodeId}`;
+            return `${webhookBaseUrl()}/Workflow/webhook/${config.tenantId}/${config.workflowId}/${config.nodeId}`;
           }
-          return `${logicApiUrl()}/Workflow/webhook-test/${config.tenantId}/${config.workflowId}/${config.nodeId}`;
+          return `${webhookBaseUrl()}/Workflow/webhook-test/${config.tenantId}/${config.workflowId}/${config.nodeId}`;
         },
         copyable: true,
       },

@@ -403,27 +403,41 @@ describe("webhook trigger v1", () => {
   it("displayValue builds the production URL without project key", () => {
     const f = fieldById(NodeSchemaTriggerWebhookV1, "webhook-url");
     const url = f.displayValue({ executionMode: 1 }, urlConfig);
-    expect(url).toContain("/Workflow/webhook/wf/nd");
+    expect(url).toMatch(/\/logic\/v4\/Workflow\/webhook\/wf\/nd$/);
     expect(url).not.toContain("/pk/");
   });
 
   it("displayValue builds the test URL without project key and falls back to config mode", () => {
     const f = fieldById(NodeSchemaTriggerWebhookV1, "webhook-url");
     const url = f.displayValue({}, urlConfig);
-    expect(url).toContain("/Workflow/webhook-test/wf/nd");
+    expect(url).toMatch(/\/logic\/v4\/Workflow\/webhook-test\/wf\/nd$/);
     expect(url).not.toContain("/pk/");
   });
 
   it("deprecated displayValue builds the production URL with project key", () => {
     const f = fieldById(NodeSchemaTriggerWebhookV1, "webhook-url-deprecated");
     const url = f.displayValue({ executionMode: 1 }, urlConfig);
-    expect(url).toContain("/Workflow/webhook/pk/wf/nd");
+    expect(url).toMatch(/\/logic\/v4\/Workflow\/webhook\/pk\/wf\/nd$/);
   });
 
   it("deprecated displayValue builds the test URL with project key and falls back to config mode", () => {
     const f = fieldById(NodeSchemaTriggerWebhookV1, "webhook-url-deprecated");
     const url = f.displayValue({}, urlConfig);
-    expect(url).toContain("/Workflow/webhook-test/pk/wf/nd");
+    expect(url).toMatch(/\/logic\/v4\/Workflow\/webhook-test\/pk\/wf\/nd$/);
+  });
+
+  it("puts the URL on the project's public API host, never the console origin", () => {
+    (useProjectStore as unknown as { setState: (s: AnyRec) => void }).setState({
+      selectedProject: { tenantId: "pk", customDomain: "app.acme.com" },
+    });
+    const f = fieldById(NodeSchemaTriggerWebhookV1, "webhook-url");
+    expect(f.displayValue({ executionMode: 1 }, urlConfig)).toBe(
+      "https://blocksapi.acme.com/logic/v4/Workflow/webhook/wf/nd",
+    );
+    const d = fieldById(NodeSchemaTriggerWebhookV1, "webhook-url-deprecated");
+    expect(d.displayValue({}, urlConfig)).toBe(
+      "https://blocksapi.acme.com/logic/v4/Workflow/webhook-test/pk/wf/nd",
+    );
   });
 
   it("transform sets the path from the node id", () => {

@@ -17,12 +17,5 @@ export const API_BASES = {
   AGENTS: "/api",
 } as const;
 
-/**
- * The logic area's absolute URL on this console's own origin (`<origin>/api/logic`): what the console shows to a person who has to
- * call it (the webhook trigger's URLs). The old logic console showed `<origin>/api`.
- */
-export const logicApiUrl = (): string =>
-  `${typeof window === "undefined" ? "" : window.location.origin}/api/logic`;
-
 /** The agents service's API root (`<BLOCKS_AGENTS_BASE_URL>/api`), saved into an AI agent node's parameters. */
 export const agentsApiUrl = (): string => `${getRuntimeEnv("BLOCKS_AGENTS_BASE_URL") || ""}/api`;
