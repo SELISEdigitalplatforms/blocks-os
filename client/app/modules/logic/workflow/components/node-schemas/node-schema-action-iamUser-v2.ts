@@ -1,4 +1,4 @@
-import { getRuntimeEnv, tStatic } from "@seliseblocks/genesis-os";
+import { tStatic } from "@seliseblocks/genesis-os";
 import { NodeGuideActionIamUserV2 } from "@/modules/logic/workflow/components/node-guides";
 import { NodeSchemaDefinition } from "@/modules/logic/workflow/components/node-schemas/node-schema.type";
 import type {
@@ -64,15 +64,14 @@ export const iamUserOperationDefaults = (): Record<string, unknown> => ({
 });
 
 /**
- * §6 defaults of the whole node. `apiBaseUrl` is stamped by `transform` from `BLOCKS_IAM_BASE_URL`, as the
- * Data Action node does with `BLOCKS_DATA_BASE_URL`; the server falls back to its `IamBaseUrl` setting.
+ * §6 defaults of the whole node. No base URL: the server takes IAM's address from its own configuration and
+ * ignores any `apiBaseUrl` an older editor saved on the node.
  */
 const iamUserDefaults = (): Record<string, unknown> => ({
   authenticationType: "clientCredential",
   clientId: "",
   operation: "getUsers",
   ...iamUserOperationDefaults(),
-  apiBaseUrl: "",
 });
 
 /**
@@ -305,14 +304,11 @@ export const NodeSchemaActionIamUserV2: NodeSchemaDefinition = {
     parameters: iamUserDefaults(),
     settings: {},
   },
-  // Copies lists, so new nodes never share the defaults' arrays, and stamps IAM's base URL.
+  // Copies lists, so new nodes never share the defaults' arrays.
   transform: (node) => ({
     ...node,
-    parameters: {
-      ...Object.fromEntries(
-        Object.entries(node.parameters ?? {}).map(([key, value]) => [key, Array.isArray(value) ? [...value] : value]),
-      ),
-      apiBaseUrl: getRuntimeEnv("BLOCKS_IAM_BASE_URL") || "",
-    },
+    parameters: Object.fromEntries(
+      Object.entries(node.parameters ?? {}).map(([key, value]) => [key, Array.isArray(value) ? [...value] : value]),
+    ),
   }),
 };

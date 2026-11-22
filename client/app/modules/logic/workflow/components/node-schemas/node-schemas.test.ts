@@ -53,7 +53,7 @@ vi.mock("@/modules/logic/proxy/services/proxy.service", () => ({
   proxyService: { getAll: getProxies, get: getProxy },
 }));
 
-import { getRuntimeEnv, useProjectStore } from "@seliseblocks/genesis-os";
+import { useProjectStore } from "@seliseblocks/genesis-os";
 import { NodeSchemasDefinition } from "@/modules/logic/workflow/components/node-schemas/node-schemas";
 import { NodeSchemaTriggerWebhookV1 } from "@/modules/logic/workflow/components/node-schemas/node-schema-trigger-webhook-v1";
 import { NodeSchemaTriggerEmailV1 } from "@/modules/logic/workflow/components/node-schemas/node-schema-trigger-email-v1";
@@ -1234,10 +1234,10 @@ describe("action/iamUser v2 (logic#424)", () => {
     accountStates: [], filterRoles: [], page: 0, pageSize: 10,
   };
 
-  it("H1/H2: a v2-only action schema with the §6 defaults and a blank base URL", () => {
+  it("H1/H2: a v2-only action schema with the §6 defaults and no base URL", () => {
     expect(schema.schema).toMatchObject({ type: "iamUser", category: "action", version: "v2", settings: [] });
     expect(schema.defaults.parameters).toEqual({
-      authenticationType: "clientCredential", clientId: "", operation: "getUsers", ...OPERATION_DEFAULTS, apiBaseUrl: "",
+      authenticationType: "clientCredential", clientId: "", operation: "getUsers", ...OPERATION_DEFAULTS,
     });
     expect(schema.guide).toBe(NodeGuideActionIamUserV2);
     expect(schema.schema.parameters.map((f) => [f.key, f.type])).toEqual([
@@ -1259,15 +1259,15 @@ describe("action/iamUser v2 (logic#424)", () => {
     );
   });
 
-  it("H1/D6: transform stamps the IAM base URL and gives each new node its own lists", () => {
+  it("H1/D6: transform saves no base URL and gives each new node its own lists", () => {
     const base = { id: "n", position: { x: 0, y: 0 }, data: {}, parameters: schema.defaults.parameters } as never;
     const a = schema.transform!(base);
     const b = schema.transform!(base);
-    const iamBaseUrl = getRuntimeEnv("BLOCKS_IAM_BASE_URL") || "";
-    expect(a.parameters).toEqual({ ...schema.defaults.parameters, apiBaseUrl: iamBaseUrl });
+    expect(a.parameters).toEqual(schema.defaults.parameters);
+    expect("apiBaseUrl" in (a.parameters as AnyRec)).toBe(false);
     expect((a.parameters as AnyRec).roles).not.toBe((b.parameters as AnyRec).roles);
     expect((a.parameters as AnyRec).roles).not.toBe(schema.defaults.parameters.roles);
-    expect(schema.transform!({ id: "x" } as never)).toEqual({ id: "x", parameters: { apiBaseUrl: iamBaseUrl } });
+    expect(schema.transform!({ id: "x" } as never)).toEqual({ id: "x", parameters: {} });
   });
 
   it("C1: authentication offers Client Credential and Blocks Authentication only, no None", () => {
