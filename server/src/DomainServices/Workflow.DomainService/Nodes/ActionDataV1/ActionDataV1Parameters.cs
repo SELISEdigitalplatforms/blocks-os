@@ -67,11 +67,6 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
         /// </summary>
         public List<string>? GetFields { get; set; }
 
-        /// <summary>
-        /// Base URL for UDS API (injected via transform)
-        /// </summary>
-        public string ApiBaseUrl { get; set; } = string.Empty;
-
         public List<SchemaField>? SchemaFields { get; set; } = new List<SchemaField>();
     }
 

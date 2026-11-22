@@ -814,12 +814,13 @@ describe("data action v1", () => {
     expect(f.hidden({ actionType: "updateData" })).toBe(false);
   });
 
-  it("transform injects tenant id, slug and api base", () => {
+  it("transform injects the slug and no api base (the server owns the gateway URL)", () => {
     const node = { id: "n", parameters: {} } as never;
     const out = NodeSchemaActionDataActionV1.transform?.(node) as AnyRec;
     const params = out.parameters as AnyRec;
     expect(params.projectShortKey).toBe("slug-1");
-    expect("apiBaseUrl" in params).toBe(true);
+    expect("apiBaseUrl" in params).toBe(false);
+    expect("apiBaseUrl" in (NodeSchemaActionDataActionV1.defaults.parameters as AnyRec)).toBe(false);
   });
 });
 

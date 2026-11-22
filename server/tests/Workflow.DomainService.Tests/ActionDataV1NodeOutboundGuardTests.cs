@@ -46,16 +46,19 @@ namespace Workflow.DomainService.Tests
             GC.SuppressFinalize(this);
         }
 
-        private ActionDataV1Node Node(WorkflowOutboundGuard? guard = null, IConfiguration? configuration = null) =>
-            new(_factory.Object, _tokens.Object, _auth.Object, configuration ?? new ConfigurationBuilder().Build(),
+        private ActionDataV1Node Node(string? publicApiBase = PublicBase, WorkflowOutboundGuard? guard = null) =>
+            new(_factory.Object, _tokens.Object, _auth.Object, Config(publicApiBase),
                 NullLogger<ActionDataV1Node>.Instance, guard ?? TestOutboundGuard.ResolvingTo());
 
-        private static BsonDocument Params(string apiBaseUrl, string authenticationType) => new()
+        private static IConfiguration Config(string? publicApiBase) => new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [ActionDataV1Node.PublicApiBaseUrlSetting] = publicApiBase })
+            .Build();
+
+        private static BsonDocument Params(string authenticationType) => new()
         {
             { "CollectionName", "Tasks" },
             { "SchemaName", "Task" },
             { "ActionType", "getData" },
-            { "ApiBaseUrl", apiBaseUrl },
             { "AuthenticationType", authenticationType },
             { "ClientId", "client-1" },
             { "ClientSecret", "s3cr3t" },
@@ -106,11 +109,11 @@ namespace Workflow.DomainService.Tests
         [InlineData(BlocksAuthenticationMode, "Bearer delegated-token")]
         public async Task Token_to_a_public_host_is_sent_through_the_guarded_client(string mode, string expected)
         {
-            var result = await Node().RunAsync(Context(Params(PublicBase, mode)));
+            var result = await Node().RunAsync(Context(Params(mode)));
 
             result.OutputItems.Should().ContainSingle().Which.Data.Output.AsBsonDocument.Contains("error").Should().BeFalse();
             var request = _handler.Requests.Should().ContainSingle().Subject;
-            request.RequestUri.Should().Be(new Uri(PublicBase + "/api/gateway"));
+            request.RequestUri.Should().Be(new Uri(PublicBase + "/data/v4/gateway"));
             request.Headers.Authorization!.ToString().Should().Be(expected);
             _factory.Verify(f => f.CreateClient(WorkflowOutboundGuard.HttpClientName), Times.Once);
         }
@@ -122,7 +125,7 @@ namespace Workflow.DomainService.Tests
         {
             var guard = TestOutboundGuard.ResolvingTo(IPAddress.Parse("10.1.2.3"));
 
-            var result = await Node(guard).RunAsync(Context(Params("https://dev-data.blocksdevelopers.com", mode)));
+            var result = await Node("https://dev-api.blocksdevelopers.com", guard).RunAsync(Context(Params(mode)));
 
             ShouldBeErrorItem(result, WorkflowOutboundBlockedException.DefaultMessage);
             _handler.Requests.Should().BeEmpty();
@@ -135,9 +138,9 @@ namespace Workflow.DomainService.Tests
         [InlineData("http://127.0.0.1:8080")]
         [InlineData("ftp://api.seliseblocks.com")]
         [InlineData("not a url")]
-        public async Task Private_or_non_http_destination_is_refused_even_without_a_token(string apiBaseUrl)
+        public async Task Private_or_non_http_destination_is_refused_even_without_a_token(string publicApiBase)
         {
-            var result = await Node().RunAsync(Context(Params(apiBaseUrl, "")));
+            var result = await Node(publicApiBase).RunAsync(Context(Params("")));
 
             ShouldBeErrorItem(result, WorkflowOutboundBlockedException.DefaultMessage);
             _handler.Requests.Should().BeEmpty();
@@ -148,7 +151,7 @@ namespace Workflow.DomainService.Tests
         {
             var guard = TestOutboundGuard.ResolvingTo(IPAddress.Parse("192.168.1.10"));
 
-            var result = await Node(guard).RunAsync(Context(Params(PublicBase, "")));
+            var result = await Node(guard: guard).RunAsync(Context(Params("")));
 
             ShouldBeErrorItem(result, WorkflowOutboundBlockedException.DefaultMessage);
             _handler.Requests.Should().BeEmpty();
@@ -157,7 +160,7 @@ namespace Workflow.DomainService.Tests
         [Fact]
         public async Task Public_host_without_a_token_is_still_called()
         {
-            var result = await Node().RunAsync(Context(Params(PublicBase, "")));
+            var result = await Node().RunAsync(Context(Params("")));
 
             result.OutputItems.Should().ContainSingle().Which.Data.Output.AsBsonDocument.Contains("error").Should().BeFalse();
             _handler.Requests.Should().ContainSingle().Which.Headers.Authorization.Should().BeNull();
@@ -168,22 +171,45 @@ namespace Workflow.DomainService.Tests
         {
             _handler = new CaptureHandler(OkBody, declaredLength: WorkflowOutboundGuard.MaxResponseBytes + 1);
 
-            var result = await Node().RunAsync(Context(Params(BlocksBase, ClientCredentialMode)));
+            var result = await Node(BlocksBase).RunAsync(Context(Params(ClientCredentialMode)));
 
             ShouldBeErrorItem(result, ResponseTooLargeException.DefaultMessage);
         }
 
-        [Fact]
-        public async Task Configured_base_url_is_used_when_the_node_has_none()
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public async Task Missing_public_api_base_url_fails_the_node_without_a_call(string? publicApiBase)
         {
-            var configuration = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?> { ["ApiBaseUrl"] = "https://dev-data.blocksdevelopers.com" })
-                .Build();
+            var result = await Node(publicApiBase).RunAsync(Context(Params(ClientCredentialMode)));
 
-            var result = await Node(configuration: configuration).RunAsync(Context(Params("", ClientCredentialMode)));
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Be(ActionDataV1Node.MissingPublicApiBaseUrlMessage);
+            _handler.Requests.Should().BeEmpty();
+            NoTokenMade();
+        }
 
-            result.OutputItems.Should().ContainSingle().Which.Data.Output.AsBsonDocument.Contains("error").Should().BeFalse();
-            _handler.Requests.Should().ContainSingle().Which.Headers.Authorization!.ToString().Should().Be("Bearer cc-token");
+        [Fact]
+        public async Task A_base_url_saved_on_the_node_is_ignored()
+        {
+            var parameters = Params(ClientCredentialMode);
+            parameters["ApiBaseUrl"] = "https://evil.example";
+
+            await Node().RunAsync(Context(parameters));
+
+            _handler.Requests.Should().ContainSingle().Which.RequestUri.Should().Be(new Uri(PublicBase + "/data/v4/gateway"));
+        }
+
+        [Theory]
+        [InlineData("https://dev-api.blocksdevelopers.com/")]
+        [InlineData(" https://dev-api.blocksdevelopers.com ")]
+        public async Task Trailing_slash_and_spaces_in_the_setting_give_one_clean_url(string publicApiBase)
+        {
+            await Node(publicApiBase).RunAsync(Context(Params(ClientCredentialMode)));
+
+            _handler.Requests.Should().ContainSingle().Which.RequestUri!.ToString()
+                .Should().Be("https://dev-api.blocksdevelopers.com/data/v4/gateway");
         }
 
         private sealed class CaptureHandler : HttpMessageHandler
