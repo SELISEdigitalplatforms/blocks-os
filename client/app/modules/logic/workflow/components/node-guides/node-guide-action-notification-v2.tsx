@@ -1,7 +1,7 @@
 import { GuideContent } from "@/modules/logic/workflow/components/node-guides/node-guide-content";
 import { useT } from "@seliseblocks/genesis-os";
 
-export const NodeGuideActionNotification = () => {
+export const NodeGuideActionNotificationV2 = () => {
   const { t } = useT("logic.workflow.nodes.guides");
   return (
     <GuideContent

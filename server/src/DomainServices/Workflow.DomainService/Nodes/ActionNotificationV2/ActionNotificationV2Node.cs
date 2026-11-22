@@ -9,7 +9,7 @@ using MongoDB.Bson;
 using Workflow.DomainService.Entities;
 using Workflow.DomainService.Logging;
 
-namespace Workflow.DomainService.Nodes.ActionNotification
+namespace Workflow.DomainService.Nodes.ActionNotificationV2
 {
     /// <summary>
     /// Send Notification: queues one Blocks notification per input item through a notification configuration
@@ -19,7 +19,7 @@ namespace Workflow.DomainService.Nodes.ActionNotification
     /// delivery is asynchronous and the output says "queued". A configuration that cannot be sent becomes an error
     /// item (the step goes on, like Send Mail); a payload that is not JSON after filling fails the step.
     /// </summary>
-    public class ActionNotificationNode : NodeExecutorBase<ActionNotificationParameters>, INodeExecutor
+    public class ActionNotificationV2Node : NodeExecutorBase<ActionNotificationV2Parameters>, INodeExecutor
     {
         /// <summary>Largest filled payload, in UTF-8 bytes.</summary>
         public const int MaxPayloadBytes = 64 * 1024;
@@ -42,7 +42,7 @@ namespace Workflow.DomainService.Nodes.ActionNotification
         private readonly IKeyValueStore _keyValueStore;
         private readonly INotificationPublisher _publisher;
 
-        public ActionNotificationNode(IKeyValueStore keyValueStore, INotificationPublisher publisher)
+        public ActionNotificationV2Node(IKeyValueStore keyValueStore, INotificationPublisher publisher)
         {
             _keyValueStore = keyValueStore;
             _publisher = publisher;
@@ -51,15 +51,15 @@ namespace Workflow.DomainService.Nodes.ActionNotification
         /// <summary>What one step shares across its items: the configuration is read once, before the first item.</summary>
         private sealed record StepState(
             NodeExecutionContext Context,
-            ActionNotificationParameters Parameters,
+            ActionNotificationV2Parameters Parameters,
             BsonDocument ParametersDocument,
             string TenantId,
             string Name,
             NotificationConfiguration Configuration);
 
-        protected override async Task<NodeExecutionResult> ExecuteAsync(NodeExecutionContext context, ActionNotificationParameters? nodeparameters)
+        protected override async Task<NodeExecutionResult> ExecuteAsync(NodeExecutionContext context, ActionNotificationV2Parameters? nodeparameters)
         {
-            var parameters = nodeparameters ?? new ActionNotificationParameters();
+            var parameters = nodeparameters ?? new ActionNotificationV2Parameters();
             var tenantId = context.TenantId ?? "";
             var parametersDocument = parameters.ToBsonDocument();
 
@@ -256,7 +256,7 @@ namespace Workflow.DomainService.Nodes.ActionNotification
         {
             try
             {
-                var config = JsonSerializer.Deserialize<ActionNotificationParameters>(parameters);
+                var config = JsonSerializer.Deserialize<ActionNotificationV2Parameters>(parameters);
                 return Task.FromResult(config != null && !string.IsNullOrWhiteSpace(config.ConfigurationName));
             }
             catch
@@ -290,7 +290,7 @@ namespace Workflow.DomainService.Nodes.ActionNotification
         }
 
         private NotificationRequest BuildRequest(
-            ActionNotificationParameters parameters, string name, string tenantId, List<string> userIds, string payload,
+            ActionNotificationV2Parameters parameters, string name, string tenantId, List<string> userIds, string payload,
             WorkflowItemExecutionEntity inputItem, NodeExecutionContext context)
         {
             var organizationId = (Resolve(parameters.OrganizationId, inputItem, context) ?? "").Trim();

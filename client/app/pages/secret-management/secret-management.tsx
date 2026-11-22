@@ -22,6 +22,7 @@ import { Outlet, useLocation, useNavigate } from "react-router";
 import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
 import { EmailOrganizationPicker } from "@blocks-communication/mail/components/email-service/email-organization-picker/email-organization-picker";
 import { ADD_WEBHOOK_QUERY_KEY } from "@/cross-modules/webhooks/constants/webhooks.constant";
+import { useGetWebhooks } from "@/cross-modules/webhooks/hooks/use-webhooks";
 
 const KEY_ADD_CONFIGURATION = "SECRET_MANAGEMENT.ADD_CONFIGURATION";
 
@@ -173,16 +174,25 @@ function SecretManagementHeaderActions({
           </Button>
         </>
       )}
-      {currentPath === "webhooks" && (
-        <Button size="sm" onClick={() => setIsAddWebhookOpen(true)}>
-          <Plus className="h-5 w-5" />
-          <span className="sr-only sm:not-sr-only sm:ml-2.5 sm:text-sm sm:whitespace-nowrap">
-            {t("SECRET_MANAGEMENT.ADD_WEBHOOK")}
-          </span>
-        </Button>
-      )}
+      {currentPath === "webhooks" && <AddWebhookHeaderButton onOpen={setIsAddWebhookOpen} />}
       {currentPath === "secret" && <CreateSecretButton />}
     </>
+  );
+}
+
+// The empty list shows its own "Add webhook" button, so the header one appears only once
+// webhooks exist. It shares the list page's query, so this adds no request.
+function AddWebhookHeaderButton({ onOpen }: Readonly<{ onOpen: (value: boolean) => void }>) {
+  const { t } = useT("os.secret-management");
+  const { data } = useGetWebhooks();
+  if (!data || data.length === 0) return null;
+  return (
+    <Button size="sm" onClick={() => onOpen(true)}>
+      <Plus className="h-5 w-5" />
+      <span className="sr-only sm:not-sr-only sm:ml-2.5 sm:text-sm sm:whitespace-nowrap">
+        {t("SECRET_MANAGEMENT.ADD_WEBHOOK")}
+      </span>
+    </Button>
   );
 }
 
