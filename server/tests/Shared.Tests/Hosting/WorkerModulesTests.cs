@@ -33,4 +33,13 @@ public class WorkerModulesTests
         var act = () => WorkerModules.Parse("foo,logic,bar", _known);
         act.Should().Throw<InvalidOperationException>().Where(e => e.Message.Contains("foo") && e.Message.Contains("bar"));
     }
+    [Theory]
+    [InlineData(",")]
+    [InlineData(" , ")]
+    [InlineData(",,")]
+    public void Parse_rejects_a_value_with_no_names(string value)
+    {
+        var act = () => WorkerModules.Parse(value, _known);
+        act.Should().Throw<InvalidOperationException>().Where(e => e.Message.Contains(WorkerModules.SectionKey));
+    }
 }

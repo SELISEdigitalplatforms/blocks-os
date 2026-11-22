@@ -107,4 +107,47 @@ public class MessageConfigurationMergerTests
         merged.AzureServiceBusConfiguration!.Queues.Should().Equal("logic_queue");
         merged.AzureServiceBusConfiguration.Topics.Should().Equal("logic_topic");
     }
+    [Fact]
+    public void Merge_does_not_count_a_natively_declare_only_subscription_as_consuming()
+    {
+        // Localization declares the migration exchange's queue only (IsDeclareOnly), without listing it in its
+        // declare-only set; os, later, consumes it with its own settings.
+        var a = new MessageConfiguration
+        {
+            RabbitMqConfiguration = new RabbitMqConfiguration
+            {
+                ConsumerSubscriptions = [ConsumerSubscription.DeclareExchangeOnly(exchangeName: "migration_topic", queueName: "migration_queue")],
+            },
+        };
+        var b = new MessageConfiguration
+        {
+            RabbitMqConfiguration = new RabbitMqConfiguration
+            {
+                ConsumerSubscriptions = [new ConsumerSubscription("migration_queue", string.Empty, 3)],
+            },
+        };
+
+        var merged = MessageConfigurationMerger.Merge([(a, _none), (b, _none)], 0);
+
+        var subscription = merged.RabbitMqConfiguration!.ConsumerSubscriptions.Should().ContainSingle().Which;
+        subscription.IsDeclareOnly.Should().BeFalse();
+        subscription.ExchangeName.Should().BeEmpty();
+        subscription.PrefetchCount.Should().Be(3);
+    }
+
+    [Fact]
+    public void Merge_keeps_a_queue_every_part_declares_natively_as_declared_only()
+    {
+        var a = new MessageConfiguration
+        {
+            RabbitMqConfiguration = new RabbitMqConfiguration
+            {
+                ConsumerSubscriptions = [ConsumerSubscription.DeclareExchangeOnly(exchangeName: "migration_topic", queueName: "migration_queue")],
+            },
+        };
+
+        var merged = MessageConfigurationMerger.Merge([(a, _none), (Rabbit(10, "own_b"), _none)], 0);
+
+        merged.RabbitMqConfiguration!.ConsumerSubscriptions.Single(s => s.QueueName == "migration_queue").IsDeclareOnly.Should().BeTrue();
+    }
 }

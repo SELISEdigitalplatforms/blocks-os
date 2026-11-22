@@ -7,7 +7,8 @@ public static class MessageConfigurationMerger
 {
     /// <summary>
     /// RabbitMQ subscriptions keep part order and are de-duplicated by queue name: the first part that consumes a queue
-    /// (does not list it in its declare-only set) decides its settings; a queue no part consumes is declared only.
+    /// (does not list it in its declare-only set, and its subscription is not <c>IsDeclareOnly</c>) decides its settings;
+    /// a queue no part consumes is declared only.
     /// Service Bus queues and topics are unioned, keeping only those some part consumes (does not list in its declare-only
     /// set): Genesis starts a processor for every Service Bus entity it is given, and a process must not take messages
     /// for a part that only declares them (mailboxsync and logic's queues). Numeric settings, <c>Connection</c>, <c>ServiceName</c> and the
@@ -52,7 +53,8 @@ public static class MessageConfigurationMerger
                 if (!chosen.ContainsKey(queue))
                     order.Add(queue);
 
-                var consumes = !declareOnly.Contains(queue);
+                // A subscription the part itself marks declare-only (IsDeclareOnly) does not consume either.
+                var consumes = !declareOnly.Contains(queue) && !subscription.IsDeclareOnly;
                 if (!chosen.ContainsKey(queue) || (consumes && !consumed.Contains(queue)))
                     chosen[queue] = subscription;
                 if (consumes)
