@@ -2,11 +2,12 @@
 
 Open items found in review that are not blocking the merge.
 
-- **Blocker for the worker switch (rollout step 4, dev switch): Task 5c.** The merged worker routes by source queue
-  whenever more than one selected part consumes, which needs the Genesis release with `MessageContext.Queue`
-  (blocks-genesis-net PR #213): merge and release it, bump `SeliseBlocks.Genesis.OS`, and replace `UnavailableSourceQueue`
-  with `GenesisSourceQueue` (reads `MessageContext.Queue`). Until then such a worker stops at start
-  (`SourceQueueCheck`); `Worker__Modules=monitor`, other one-part lists and the LMT worker start without it.
+- **A handler's `IConfiguration` depends on how many parts consume (minor).** With several consuming parts the router
+  builds each handler that takes `IConfiguration` with its part's area view; with one consuming part
+  (`Worker__Modules=os`, say) the part's own registration is kept and gets the root configuration, as in the old host.
+  Only os's `MigrationCompletionConsumer` takes `IConfiguration`, and it reads `RootTenantId`, a top-level key, so it
+  gets the same value either way unless someone adds `Areas:Os:RootTenantId`. If more handlers take `IConfiguration`,
+  give the one-part path the area view too (`QueueRouting.RestoreHandlers`).
 - **Service Bus topic subscriptions are shared across hosts (pre-existing).** Genesis names a subscription
   `<topic>_sub_<MessageConfiguration.ServiceName>` and leaves `ServiceName` empty, and no host here sets it, so every host
   (and any Genesis service elsewhere) that declares a topic uses `<topic>_sub_`, and those that consume it compete for its

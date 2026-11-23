@@ -281,14 +281,14 @@ Nine worker deployments become two. The Api is unchanged. Design: `vaultS/projec
 
 Images go from 10 to 3 (`api`, `worker`, `lmt-worker`). Neither host has an HTTP port, service or ingress.
 
-- **Blocker before the switch (rollout step 4, dev switch): Task 5c.** A `Worker` with more than one consuming part
-  (every part, or a `Worker__Modules` list naming two or more of os, data, localization, scheduler, monitor and logic)
-  sends each message to the part that binds the queue it came from. That needs the Genesis release with
-  `MessageContext.Queue` (blocks-genesis-net PR #213), the package bump and `GenesisSourceQueue` (Task 5c). Until then
-  such a worker stops at start with `Worker needs SeliseBlocks.Genesis.OS with MessageContext.Queue (PR
-  blocks-genesis-net#213); see Task 5c` and takes no message. `Worker__Modules=monitor` (rollout 3c and rollback), any
-  list with one consuming part (mailboxsync consumes nothing), and the LMT worker start without it: their consumers
-  are registered as in the old host.
+- **Routing by source queue.** A `Worker` with more than one consuming part (every part, or a `Worker__Modules` list
+  naming two or more of os, data, localization, scheduler, monitor and logic) sends each message to the part that binds
+  the queue it came from. It reads that queue from Genesis (`MessageContext.Queue`, SeliseBlocks.Genesis.OS 4.6.5,
+  blocks-genesis-net PR #213). A worker with one consuming part (`Worker__Modules=monitor` in rollout 3c and rollback;
+  mailboxsync consumes nothing) and the LMT worker register their consumers as the old hosts did. Since 4.6.5 Genesis
+  picks its own RabbitMQ consumer tags, `<queue>.<32 hex digits>` (for example
+  `blocks_os_action_webhook_listener.3f2a...`), shown in the RabbitMQ management UI's consumer list; it uses them to know
+  which queue a delivery came from, including queues bound through an exchange.
 
 - **`Worker__Modules`** (setting `Worker:Modules`, environment variable `Worker__Modules`): comma list of
   `os,data,localization,logic,scheduler,mailboxsync,monitor`. Empty or missing runs every part. Only the listed parts
@@ -310,10 +310,11 @@ Images go from 10 to 3 (`api`, `worker`, `lmt-worker`). Neither host has an HTTP
   - **Heavy jobs:** `Worker__HeavyJobs__<Kind>__Max` (setting `Worker:HeavyJobs:<Kind>:Max`, default 2) caps how many jobs
     of one kind run at once in one pod. Kinds: `TranslateAll`, `UilmImport`, `UilmExport`, `GenerateUilmFiles`,
     `EnvironmentDataMigration`, `SchemaImport`, `SchemaExport`. It matters on Service Bus; on RabbitMQ the part's lane
-    already runs them one at a time.
+    already runs them one at a time. A value that is not a whole number of 1 or more stops the worker at start with
+    `Worker:HeavyJobs:<Kind>:Max is '<value>': it must be a whole number of 1 or more.`
   - **Remedy when a part needs its own resources** (a heavy part starving the others, a part that crashes the pod): run
     the same image again as a second deployment with `Worker__Modules=<part>`, and list the remaining parts in the first
-    deployment's `Worker__Modules`. A one-part deployment does not need Task 5c.
+    deployment's `Worker__Modules`.
   - **One process, one failure domain:** a background service that fails, or a queue or topic that cannot be declared,
     now stops the whole worker (every part), not only that part's old worker. No message is lost: it stays in its queue
     until the worker runs again. Watch the pod's restarts.
@@ -339,7 +340,7 @@ Images go from 10 to 3 (`api`, `worker`, `lmt-worker`). Neither host has an HTTP
   `blocks-monitor-worker`, is switched off then) and the new worker already runs with `Worker__Modules=monitor`; step 4
   stops the remaining old workers (scheduler first), switches off their health rows, removes `Worker__Modules`
   (restart) and starts the LMT worker.
-- **Switch, dev only (all nine are stopped together), only once Task 5c is deployed (above):** stop all nine old deployments, the scheduler first, and check no
+- **Switch, dev only (all nine are stopped together):** stop all nine old deployments, the scheduler first, and check no
   pod is left (two schedulers or two monitor checkers must never run together); switch off the old health rows in the
   same step; start the worker and the LMT worker (messages published in between wait in their queues); check each part's
   health ping and one message per queue family (workflow, webhook, schedule fire, localization translate, mail,

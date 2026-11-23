@@ -78,7 +78,7 @@ internal static class QueueRouting
     /// <summary>
     /// Puts back the handlers' type registrations exactly as the parts added them (in place of the factories
     /// <see cref="TakeHandlers"/> left), so Genesis's RoutingTable routes each type straight to its consumer, as in the old
-    /// host. Used when <see cref="NeedsRouters"/> is false: no router, lane or <see cref="SourceQueueCheck"/>.
+    /// host. Used when <see cref="NeedsRouters"/> is false: no router, lane or <see cref="ISourceQueue"/>.
     /// </summary>
     public static void RestoreHandlers(IServiceCollection services, IReadOnlyList<PartRegistrations> registrations)
     {
@@ -159,9 +159,7 @@ internal static class QueueRouting
         if (byName.Count > 0)
         {
             services.AddSingleton(lanes);
-            services.TryAddSingleton<ISourceQueue, UnavailableSourceQueue>();
-            // First, so it starts (and stops the host) before any other hosted service, Genesis's message workers included.
-            services.Insert(0, ServiceDescriptor.Singleton<IHostedService, SourceQueueCheck>());
+            services.TryAddSingleton<ISourceQueue, GenesisSourceQueue>();
         }
 
         return byName.Count;

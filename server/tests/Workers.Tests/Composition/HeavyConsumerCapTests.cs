@@ -78,6 +78,33 @@ public class HeavyConsumerCapTests
     }
 
     [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("two")]
+    [InlineData("1.5")]
+    public async Task A_bad_max_stops_the_host_at_start_naming_the_setting(string value)
+    {
+        // Without the check a bad value fails only when the first heavy message arrives, and Genesis's dispatcher logs
+        // and drops that message (no redelivery).
+        using var provider = Registrations(new Dictionary<string, string?> { ["Worker:HeavyJobs:UilmImport:Max"] = value }).BuildServiceProvider();
+        var check = provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<HeavyJobGateCheck>().Single();
+
+        var thrown = await check.Invoking(c => c.StartAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
+        thrown.Which.Message.Should().Be($"Worker:HeavyJobs:UilmImport:Max is '{value}': it must be a whole number of 1 or more.");
+    }
+
+    [Fact]
+    public async Task Good_or_missing_max_values_start()
+    {
+        using var provider = Registrations(new Dictionary<string, string?> { ["Worker:HeavyJobs:SchemaExport:Max"] = "5" }).BuildServiceProvider();
+
+        var checks = provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<HeavyJobGateCheck>().ToList();
+        checks.Should().ContainSingle("the check is registered once, however many kinds there are");
+        await checks[0].Invoking(c => c.StartAsync(CancellationToken.None)).Should().NotThrowAsync();
+        provider.GetRequiredKeyedService<HeavyJobGate>("SchemaExport").Max.Should().Be(5);
+    }
+
+    [Theory]
     [MemberData(nameof(Kinds))]
     public async Task Heavy_consumer_runs_at_most_the_cap(string kind)
     {

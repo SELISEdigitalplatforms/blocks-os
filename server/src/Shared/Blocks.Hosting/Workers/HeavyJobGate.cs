@@ -2,6 +2,7 @@ using Blocks.Genesis;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace Blocks.Hosting.Workers;
 
@@ -51,6 +52,38 @@ public sealed class GatedConsumer<TEvent, TConsumer>(TConsumer inner, HeavyJobKi
     public Task Consume(TEvent context) => _gate.RunAsync(() => inner.Consume(context));
 }
 
+/// <summary>A job kind <see cref="HeavyJobGateRegistration.AddGatedConsumer{TEvent, TConsumer}"/> registered a gate for.</summary>
+public sealed record HeavyJobGateKind(string Kind);
+
+/// <summary>
+/// Creates every registered <see cref="HeavyJobGate"/> when the host starts, so a bad
+/// <c>Worker:HeavyJobs:&lt;Kind&gt;:Max</c> stops the host naming the setting. Gates are created lazily otherwise: the
+/// first heavy message would fail instead, and Genesis's dispatcher logs and drops a message whose consumer throws.
+/// Registered by the parts, so it starts before Genesis's message workers (added after the parts).
+/// </summary>
+public sealed class HeavyJobGateCheck(IEnumerable<HeavyJobGateKind> kinds, IServiceProvider services, IConfiguration configuration) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        foreach (var kind in kinds.Select(k => k.Kind).Distinct(StringComparer.Ordinal))
+        {
+            try
+            {
+                services.GetRequiredKeyedService<HeavyJobGate>(kind);
+            }
+            catch (Exception ex) when (ex is ArgumentOutOfRangeException or InvalidOperationException)
+            {
+                var key = HeavyJobGate.ConfigKey(kind);
+                throw new InvalidOperationException($"{key} is '{configuration[key]}': it must be a whole number of 1 or more.", ex);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
 public static class HeavyJobGateRegistration
 {
     /// <summary>
@@ -63,6 +96,8 @@ public static class HeavyJobGateRegistration
     {
         services.TryAddKeyedSingleton(kind, (sp, _) =>
             new HeavyJobGate(sp.GetRequiredService<IConfiguration>().GetValue(HeavyJobGate.ConfigKey(kind), HeavyJobGate.DefaultMax)));
+        services.AddSingleton(new HeavyJobGateKind(kind));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, HeavyJobGateCheck>());
         // Factory, not ImplementationType: RoutingTable would otherwise see TConsumer as a second consumer of TEvent.
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<TConsumer>(sp));
         services.AddSingleton(new HeavyJobKind<TConsumer>(kind));

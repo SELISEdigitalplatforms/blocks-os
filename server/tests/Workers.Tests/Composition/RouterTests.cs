@@ -146,7 +146,7 @@ public class RouterTests
         await router.Consume(new TestMessage("one"));
 
         provider.GetRequiredService<HandlerA>().Received.Should().BeEmpty();
-        // After Task 5c every message carries its queue: none means the adapter is broken.
+        // Genesis 4.6.5 gives every message its queue: none means the adapter is broken.
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error && e.Message.Contains(nameof(TestMessage), StringComparison.Ordinal));
     }
 
@@ -223,85 +223,25 @@ public class RouterTests
     }
 
     [Fact]
-    public async Task Host_does_not_start_without_the_source_queue()
-    {
-        // The Genesis services ConfigureWorker would register (the hosted services are built before any starts) are
-        // recursive mocks, added as the start asks for them; a recording worker stands in for its message workers.
-        var genesis = new List<Type>();
-        for (var attempt = 0; ; attempt++)
-        {
-            var genesisWorker = new RecordingWorker();
-            using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "scheduler,monitor", genesisWorkers: services =>
-            {
-                foreach (var type in genesis)
-                {
-                    var mock = (Moq.Mock)Activator.CreateInstance(typeof(Moq.Mock<>).MakeGenericType(type))!;
-                    mock.DefaultValue = Moq.DefaultValue.Mock;
-                    services.AddSingleton(type, mock.Object);
-                }
-
-                services.AddSingleton<IHostedService>(genesisWorker);
-            });
-
-            built.Services.First(d => d.ServiceType == typeof(IHostedService)).ImplementationType.Should().Be(typeof(SourceQueueCheck),
-                "the check starts before every other hosted service, Genesis's message workers included");
-            built.Services.Single(d => d.ServiceType == typeof(ISourceQueue)).ImplementationType.Should().Be(typeof(UnavailableSourceQueue));
-
-            var thrown = await built.Host.Invoking(h => h.StartAsync()).Should().ThrowAsync<InvalidOperationException>();
-            const string missing = "Unable to resolve service for type '";
-            var message = thrown.Which.Message;
-            if (message.StartsWith(missing, StringComparison.Ordinal) && attempt < 20)
-            {
-                var name = message[missing.Length..message.IndexOf('\'', missing.Length)];
-                var type = AppDomain.CurrentDomain.GetAssemblies().Where(a => a.GetName().Name == "Blocks.Genesis")
-                    .SelectMany(a => a.GetTypes()).Single(t => t.FullName == name && t.IsInterface);
-                genesis.Add(type);
-                continue;
-            }
-
-            message.Should().Be("Worker needs SeliseBlocks.Genesis.OS with MessageContext.Queue (PR blocks-genesis-net#213); see Task 5c");
-            genesisWorker.Started.Should().BeFalse("no message worker may take messages it cannot route");
-            break;
-        }
-
-        await new SourceQueueCheck(new FakeSourceQueue()).Invoking(c => c.StartAsync(CancellationToken.None)).Should().NotThrowAsync();
-    }
-
-    /// <summary>Stands in for a Genesis message worker, which <c>ConfigureWorker</c> registers after the parts.</summary>
-    private sealed class RecordingWorker : IHostedService
-    {
-        public bool Started { get; private set; }
-
-        public Task StartAsync(CancellationToken cancellationToken)
-        {
-            Started = true;
-            return Task.CompletedTask;
-        }
-
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-    }
-
-    [Fact]
-    public void A_host_without_routers_needs_no_source_queue()
-    {
-        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "mailboxsync");
-
-        built.Services.Should().NotContain(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(SourceQueueCheck));
-    }
-
-    [Fact]
-    public void All_modules_start_with_the_source_queue_check()
+    public void All_modules_read_the_source_queue_from_Genesis()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>();
 
-        built.Services.First(d => d.ServiceType == typeof(IHostedService)).ImplementationType.Should().Be(typeof(SourceQueueCheck));
+        built.Services.Single(d => d.ServiceType == typeof(ISourceQueue)).ImplementationType.Should().Be(typeof(GenesisSourceQueue));
+    }
+
+    [Fact]
+    public void Genesis_source_queue_is_unknown_outside_a_consumer()
+    {
+        // Genesis sets MessageContext.Queue only while a consumer runs (RabbitMqRoutingEndToEndTests checks the value).
+        new GenesisSourceQueue().Current.Should().BeNull();
     }
 
     public static TheoryData<string> OneConsumingPart => new([.. WorkerComposition.Modules, "mailboxsync,monitor"]);
 
     /// <summary>
     /// At most one selected part has handlers (ruling R12): nothing needs routing by source queue, so the host registers
-    /// the part's consumers as the old host did, with no router, lane or source queue check, and starts before Task 5c.
+    /// the part's consumers as the old host did, with no router, lane or source queue.
     /// </summary>
     [Theory]
     [MemberData(nameof(OneConsumingPart))]
@@ -309,7 +249,6 @@ public class RouterTests
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: modules);
 
-        built.Services.Should().NotContain(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(SourceQueueCheck));
         built.Services.Should().NotContain(d => d.ServiceType == typeof(ISourceQueue) || d.ServiceType == typeof(PartLanes));
         built.Services.Should().NotContain(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(QueueRoutes<>));
         built.Services.Should().NotContain(d => d.ImplementationType != null && d.ImplementationType.IsGenericType
@@ -416,7 +355,7 @@ public class RouterTests
     }
 }
 
-/// <summary>The source queue a test sets (Genesis's <c>MessageContext.Queue</c> is not released yet).</summary>
+/// <summary>The source queue a unit test sets (Genesis sets <c>MessageContext.Queue</c> only inside its own dispatcher).</summary>
 public sealed class FakeSourceQueue : ISourceQueue
 {
     public string? Current { get; set; }

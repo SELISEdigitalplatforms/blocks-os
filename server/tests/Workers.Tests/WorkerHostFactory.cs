@@ -20,12 +20,10 @@ public sealed class BuiltWorkerHost(IHost host, IServiceCollection services, Blo
     public MessageConfiguration MessageConfiguration { get; } = messageConfiguration;
     /// <summary>
     /// Implementation types registered as <see cref="IHostedService"/> by the host's own code. Genesis's
-    /// <c>ConfigureWorker</c> (its message consumers) is replaced by the test seam and not listed. The composed
-    /// <c>Worker</c>'s <c>SourceQueueCheck</c> belongs to no part and is not listed either (RouterTests checks it).
+    /// <c>ConfigureWorker</c> (its message consumers) is replaced by the test seam and not listed.
     /// </summary>
     public IReadOnlyList<Type?> HostedServiceTypes =>
-        [.. Services.Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType != typeof(global::Worker.Routing.SourceQueueCheck))
-            .Select(d => d.ImplementationType)];
+        [.. Services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType)];
 
     public IConfiguration Configuration => Host.Services.GetRequiredService<IConfiguration>();
 

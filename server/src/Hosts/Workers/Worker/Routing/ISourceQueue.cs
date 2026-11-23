@@ -1,3 +1,5 @@
+using Blocks.Genesis;
+
 namespace Worker.Routing;
 
 /// <summary>
@@ -11,14 +13,11 @@ public interface ISourceQueue
 }
 
 /// <summary>
-/// The default <see cref="ISourceQueue"/> until the Genesis release with <c>MessageContext.Queue</c> (blocks-genesis-net
-/// PR #213) is in: it knows no queue, so <see cref="SourceQueueCheck"/> stops the host at start rather than let every
-/// message be dropped. Task 5c replaces it with one that reads <c>MessageContext.Queue</c>.
+/// Reads Genesis's <see cref="MessageContext.Queue"/> (SeliseBlocks.Genesis.OS 4.6.5 and later): the queue a RabbitMQ
+/// message was consumed from (not the publish routing key), or the Service Bus queue or topic name (not
+/// <c>topic/Subscriptions/&lt;name&gt;</c>). Set by Genesis only while a consumer runs.
 /// </summary>
-public sealed class UnavailableSourceQueue : ISourceQueue
+public sealed class GenesisSourceQueue : ISourceQueue
 {
-    public const string Message =
-        "Worker needs SeliseBlocks.Genesis.OS with MessageContext.Queue (PR blocks-genesis-net#213); see Task 5c";
-
-    public string? Current => null;
+    public string? Current => MessageContext.Queue;
 }

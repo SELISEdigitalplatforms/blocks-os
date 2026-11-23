@@ -64,16 +64,18 @@ public class ConsumerTableTests
     }
 
     [Fact]
-    public void Hosted_services_are_exactly_the_old_ones()
+    public void Hosted_services_are_the_old_ones_and_the_gate_check()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "data");
 
         // The ping and the two off-by-default migration jobs, in the old registration order; the notification worker
-        // comes from AddBlocksNotifications (Genesis) via RegisterSchemaServices.
+        // comes from AddBlocksNotifications (Genesis) via RegisterSchemaServices. New: the heavy-job gate check, added
+        // with the schema import/export gates, which only checks Worker:HeavyJobs:<Kind>:Max at start.
         built.HostedServiceTypes.Select(t => t!.FullName).Should().Equal(
             typeof(PeriodicPingBackgroundService).FullName,
             typeof(Data.Worker.Jobs.DataSourceSecretMigrationJob).FullName,
             typeof(Data.Worker.Jobs.StorageConfigMigrationJob).FullName,
+            typeof(Blocks.Hosting.Workers.HeavyJobGateCheck).FullName,
             "Blocks.Genesis.Notifications.NotificationWorker");
     }
 

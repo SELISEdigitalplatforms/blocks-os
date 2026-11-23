@@ -100,7 +100,7 @@ on the command line: that puts the credentials in the shell history and in the p
     If the team decides not to deploy it, the old logic pods stay a pre-existing source of false "No ping" incidents until
     step 7.2 stops them (`docs/compatibility.md`, "Known pre-existing behaviour").
 
-- [ ] **Sandbox runner smoke test in dev:** the function runner's Genesis went from 4.5.7 to 4.6.4 (a runtime change for a
+- [ ] **Sandbox runner smoke test in dev:** the function runner's Genesis went from 4.5.7 to 4.6.5 (a runtime change for a
       deployed component). Deploy it to the dev VM (`sandbox/deploy.sh`) and run one function end to end from the dev
       console (build, run, read its logs) before relying on it.
 - [ ] **Heartbeat ping URLs known:** devops reads the monitor's `AlertServiceUrl` per environment (the host the
@@ -125,11 +125,14 @@ on the command line: that puts the credentials in the shell history and in the p
           ["Os", "Logic"].forEach(a => print(a, Object.keys(((d.Value || {}).Areas || {})[a] || {})));
 
       If one is listed, decide with the team before step 4 (move it to the top level, or keep os's value).
-- [ ] **Task 5c deployed (blocker for step 4 and for the dev switch):** the worker runs on the Genesis release with
-      `MessageContext.Queue` (blocks-genesis-net PR #213) with `GenesisSourceQueue` (Task 5c, `docs/follow-ups.md`).
-      Without it a worker with more than one consuming part stops at start, so step 4 (removing `Worker__Modules`) would
-      leave every part but monitor down. Steps 1 to 3c do not need it: `Worker__Modules=monitor` and the LMT worker start
-      without it (`docs/devops-handoff.md`, "Worker hosts").
+- [ ] **Genesis 4.6.5 behaviour in dev (Api and workers):** the merged worker needs 4.6.5 (`MessageContext.Queue`), and
+      one version per package moves every host to it. Besides the source queue it changes, for the Api: an access token
+      issued before IAM took access away, disabled the organization or switched the session's organization is refused
+      with 401 `access_changed` (the client refreshes); a tenant with no database routing gets 403
+      `tenant_database_unavailable` from the quota check instead of a 500; a Mongo connection error on a request the
+      client abandoned is a 499, not a 500; a Redis failure on the JWT certificate cache falls back to loading the
+      certificate; data gateway nested list filters. In dev, sign in, switch organization once and use the console, and
+      watch Rollbar for new 401/403s before step 3b.
 - [ ] Rollback steps below read by the people on call.
 
 ## Switch-over
@@ -202,7 +205,7 @@ on the command line: that puts the credentials in the shell history and in the p
         (`kubectl -n <ns> get pods -l app=<old-monitor-api>` and `-l app=<old-monitor-worker>` print nothing);
      3. **switch off the old monitor worker's health row** (`blocks-monitor-worker` in `healthChecksOff`, `db-scripts/README.md`)
         right after 3c.2 confirms it has no pod, so it raises no "No ping" incident between now and step 4; then
-        **start the new worker with `Worker__Modules=monitor`** (only its monitor part runs; the other parts wait for step 4; with one consuming part it starts before Task 5c). It reads the pings that
+        **start the new worker with `Worker__Modules=monitor`** (only its monitor part runs; the other parts wait for step 4). It reads the pings that
         arrived since 3c.1 from Redis and counts from its start.
 
      **Checkers first (no false incident), whenever G is shorter than the switch takes:** do 3c.2 (stop both old monitor
@@ -218,8 +221,7 @@ on the command line: that puts the credentials in the shell history and in the p
    Between 3b and step 4 the new Api publishes and the old workers consume. The message names and bodies are unchanged
    (`Workers.Tests/ReverseMessageCompatTests` checks that every member of each cut-off message type is still sent, with
    the same JSON kind), but keep this window short: go on to step 4 the same day.
-4. **Workers.** **Precondition: Task 5c is deployed** (checklist above); without it the worker stops at start once
-   `Worker__Modules` is removed. Stop the old workers that still run (all but the old monitor worker, which stopped in 3c) and
+4. **Workers.** Stop the old workers that still run (all but the old monitor worker, which stopped in 3c) and
    MailBoxSyncService. Switch off the other old workers' health rows (`healthChecksOff`; `blocks-monitor-worker` was
    switched off in 3c) in the same step, once their pods are down, so they raise no "No ping" incidents (`db-scripts/README.md`; keep the output). On Azure Service Bus nothing is
    created, deleted or purged: the old and new workers share the topic subscriptions (`<topic>_sub_`, handoff "Azure

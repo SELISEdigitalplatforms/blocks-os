@@ -10,7 +10,7 @@ namespace Worker.Routing;
 /// queues (design §3, Task 5 addendum A). On RabbitMQ a message from a queue that was not natively parallel first waits for
 /// its part's lane (<see cref="PartLanes"/>). A queue no selected part handles the type from, or a handler that is not
 /// registered: logged as a warning and dropped, as Genesis does for a type with no consumer. No source queue at all: logged
-/// as an error (after Task 5c every message carries one) and dropped.
+/// as an error (Genesis 4.6.5 sets it for every message, so none means a broken adapter) and dropped.
 /// </summary>
 public sealed class QueueRouter<T>(
     IServiceProvider services, ISourceQueue source, ILogger<QueueRouter<T>> logger, QueueRoutes<T> routes, PartLanes? lanes = null) : IConsumer<T>

@@ -79,11 +79,13 @@ public class ConsumerTableTests
     }
 
     [Fact]
-    public void Hosted_services_are_exactly_the_periodic_ping()
+    public void Hosted_services_are_the_periodic_ping_and_the_gate_check()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "localization");
 
-        built.HostedServiceTypes.Select(t => t!.FullName).Should().Equal(typeof(PeriodicPingBackgroundService).FullName);
+        // New next to the old ping: the heavy-job gate check, which only checks Worker:HeavyJobs:<Kind>:Max at start.
+        built.HostedServiceTypes.Select(t => t!.FullName).Should().Equal(
+            typeof(PeriodicPingBackgroundService).FullName, typeof(Blocks.Hosting.Workers.HeavyJobGateCheck).FullName);
     }
 
     [Fact]
