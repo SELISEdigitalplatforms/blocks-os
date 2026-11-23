@@ -378,6 +378,22 @@ describe("Certificates", () => {
     expect(before(banner, gallery)).toBe(true);
   });
 
+  it("puts the trust switch and the page-level add in one bar above the gallery", () => {
+    h.providers = [provider];
+    render(<Certificates />);
+
+    const bar = screen.getByRole("button", { name: "Add provider" }).parentElement as HTMLElement;
+    expect(bar.contains(trustSwitch())).toBe(true);
+    expect(bar.contains(screen.getByRole("heading", { name: "Supported providers" }))).toBe(false);
+  });
+
+  it("keeps the page-level add disabled until the provider list has loaded", () => {
+    h.isLoading = true;
+    render(<Certificates />);
+
+    expect(screen.getByRole("button", { name: "Add provider" })).toHaveProperty("disabled", true);
+  });
+
   it("names toasts by the stored provider name, not the catalogue label (C6, C7)", async () => {
     h.providers = [{ ...provider, providerName: "Azure" }];
     render(<Certificates />);
@@ -437,6 +453,20 @@ describe("Certificates", () => {
       const sw = trustSwitch();
       expect(sw.getAttribute("data-state")).toBe("checked");
       expect(sw).toHaveProperty("disabled", false);
+    });
+
+    it("says how many of the configured providers are active beside the label", () => {
+      h.providers = [
+        provider,
+        { ...provider, itemId: "provider-2", key: "auth0-api", isActive: false },
+      ];
+      h.projectData = { data: { isThirdPartyJwtEnabled: true } };
+      render(<Certificates />);
+
+      expect(screen.getByText("1 of 2 configured providers active")).toBeTruthy();
+      expect(
+        screen.queryByText("Add an active provider to enable third-party token trust."),
+      ).toBeNull();
     });
 
     it("stays enabled when checked even if active count is zero so trust can be turned off (H3)", () => {
