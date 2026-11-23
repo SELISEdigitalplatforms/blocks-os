@@ -21,9 +21,9 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
     /// <list type="bullet">
     /// <item>Each input item is one IAM call (plus one organization-settings read per run for a
     /// blank-organization Create), sent one at a time. Get Users emits one item per user.</item>
-    /// <item>Every call carries a bearer token (Client Credential or the run's delegated token) and goes to the
-    /// node's <c>ApiBaseUrl</c> (stamped by the editor from <c>BLOCKS_IAM_BASE_URL</c>), or the server setting
-    /// <c>IamBaseUrl</c> when that is blank, through the <see cref="HttpClientName"/> client, which follows no
+    /// <item>Every call carries a bearer token (Client Credential or the run's delegated token) and goes to IAM's
+    /// base URL from server configuration (<c>IamBaseUrl</c>, else <c>FrontendRuntime:BLOCKS_IAM_BASE_URL</c>;
+    /// never the node's saved <c>ApiBaseUrl</c>), through the <see cref="HttpClientName"/> client, which follows no
     /// redirect. The token is requested lazily, at most once per run, plus one Client Credential refresh after
     /// a 401.</item>
     /// <item>A failed item becomes an error item and the remaining items still run; the node fails only when its
@@ -37,8 +37,15 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
         /// <summary>Named HTTP client: 30 s, no redirects, no cookies, no request logging (it would log the URL).</summary>
         public const string HttpClientName = "IamUserNode";
 
-        /// <summary>Server setting holding IAM's absolute http/https base URL; used when the node's own is blank.</summary>
+        /// <summary>Server setting holding IAM's absolute http/https base URL.</summary>
         public const string BaseUrlSetting = "IamBaseUrl";
+
+        /// <summary>The console's IAM base URL (<c>FrontendRuntime:BLOCKS_IAM_BASE_URL</c>); used when <see cref="BaseUrlSetting"/> is blank.</summary>
+        public const string FrontendRuntimeKey = "BLOCKS_IAM_BASE_URL";
+
+        /// <summary>The error item's message when neither setting holds a usable URL.</summary>
+        public const string BaseUrlNotConfiguredMessage =
+            "IAM base URL is not configured on the server (IamBaseUrl or FrontendRuntime:BLOCKS_IAM_BASE_URL).";
 
         /// <summary>Per IAM call, over the response headers and the capped body read.</summary>
         public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
@@ -125,7 +132,7 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             var outputItems = new List<NodeOutputItem>();
             if (total == 0) return NodeExecutionResult.Successful(outputItems);
 
-            var run = new IamRun(context, parameters, PerItemRequestLog.ForIamUser(context.Log, total), ReadBaseUrl(parameters));
+            var run = new IamRun(context, parameters, PerItemRequestLog.ForIamUser(context.Log, total), ReadBaseUrl());
             var failed = 0;
             for (var index = 0; index < total; index++)
             {
@@ -177,15 +184,20 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
         // ---- configuration and fields -----------------------------------------------------------------
 
         /// <summary>
-        /// The node's <c>ApiBaseUrl</c>, or the <see cref="BaseUrlSetting"/> setting when that is blank (as the
-        /// Data Action node resolves its own), trimmed without a trailing '/'; null when it is not a usable
-        /// absolute URL.
+        /// IAM's base URL from server configuration only: the <see cref="BaseUrlSetting"/> setting, or
+        /// <see cref="FrontendRuntimeKey"/> when that is blank. The node's saved <c>ApiBaseUrl</c> is ignored.
+        /// Trimmed without a trailing '/'; null when it is not a usable absolute URL.
         /// </summary>
-        private string? ReadBaseUrl(ActionIamUserV2Parameters parameters)
+        private string? ReadBaseUrl()
         {
-            var source = string.IsNullOrWhiteSpace(parameters.ApiBaseUrl)
-                ? _configuration[BaseUrlSetting]
-                : parameters.ApiBaseUrl;
+            var source = _configuration[BaseUrlSetting];
+            if (string.IsNullOrWhiteSpace(source))
+            {
+                // As the console gets it: the environment variable first, then configuration.
+                source = Environment.GetEnvironmentVariable($"FrontendRuntime__{FrontendRuntimeKey}");
+                if (string.IsNullOrWhiteSpace(source)) source = _configuration[$"FrontendRuntime:{FrontendRuntimeKey}"];
+            }
+
             var raw = (source ?? string.Empty).Trim().TrimEnd('/');
             if (raw.Length == 0 || raw.Contains('?', StringComparison.Ordinal) || raw.Contains('#', StringComparison.Ordinal)) return null;
             if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri)) return null;
@@ -203,7 +215,7 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             }
 
             if (run.BaseUrl is null)
-                throw new IamItemException(new IamFailure("invalid_configuration", "IAM base URL is not configured (node or server)."));
+                throw new IamItemException(new IamFailure("invalid_configuration", BaseUrlNotConfiguredMessage));
         }
 
         /// <summary>Resolves only the keys the operation uses, then applies the field rules (C5, C23).</summary>

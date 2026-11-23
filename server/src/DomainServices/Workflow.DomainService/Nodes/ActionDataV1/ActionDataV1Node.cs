@@ -24,6 +24,12 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
         private const string SourceBranch = "source";
         private const string AcknowledgedKey = "acknowledged";
 
+        /// <summary>The setting the gateway address comes from: <c>{FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL}/data/v4/gateway</c>.</summary>
+        internal const string PublicApiBaseUrlSetting = "FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL";
+        internal const string GatewayPath = "/data/v4/gateway";
+        internal const string MissingPublicApiBaseUrlMessage =
+            "Data Action: the public API base URL (FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL) is not configured.";
+
         public override string NodeType => "dataAction";
         public override string Version => "v1";
 
@@ -54,23 +60,22 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
             NodeExecutionContext context,
             ActionDataV1Parameters? nodeparameters)
         {
+            ArgumentNullException.ThrowIfNull(context);
             var parameters = nodeparameters ?? new ActionDataV1Parameters();
             var outputItems = new List<NodeOutputItem>();
 
-            // Resolve missing parameters from execution context and configuration
-
-            if (string.IsNullOrEmpty(parameters.ApiBaseUrl))
+            // The gateway address is a server setting only; a URL saved on the node (older workflows) is ignored.
+            var gatewayBase = _configuration[PublicApiBaseUrlSetting]?.Trim();
+            if (string.IsNullOrEmpty(gatewayBase))
             {
-                parameters.ApiBaseUrl = _configuration["ApiBaseUrl"] ?? "";
-                if (!string.IsNullOrEmpty(parameters.ApiBaseUrl))
-                    _logger.LogInformation("ActionDataV1Node: Resolved ApiBaseUrl from configuration: {ApiBaseUrl}", parameters.ApiBaseUrl);
-                else
-                    _logger.LogWarning("ActionDataV1Node: ApiBaseUrl is empty. Set it in node parameters or configure 'ApiBaseUrl' in appsettings.");
+                _logger.LogError("ActionDataV1Node: {Error}", MissingPublicApiBaseUrlMessage);
+                context.Log.Error(ExecutionLogStages.DataNotConfigured, MissingPublicApiBaseUrlMessage);
+                return NodeExecutionResult.Failed(MissingPublicApiBaseUrlMessage, outputItems);
             }
 
             if (parameters.RawQueryMode)
             {
-                await ExecuteRawQueryAsync(context, parameters, outputItems);
+                await ExecuteRawQueryAsync(context, parameters, gatewayBase, outputItems);
                 LogFinished(context, outputItems);
                 return NodeExecutionResult.Successful(outputItems);
             }
@@ -78,16 +83,16 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
             switch (parameters.ActionType.ToLower())
             {
                 case "getdata":
-                    await ExecuteGetDataAsync(context, parameters, outputItems);
+                    await ExecuteGetDataAsync(context, parameters, gatewayBase, outputItems);
                     break;
                 case "insertdata":
-                    await ExecuteInsertDataAsync(context, parameters, outputItems);
+                    await ExecuteInsertDataAsync(context, parameters, gatewayBase, outputItems);
                     break;
                 case "updatedata":
-                    await ExecuteUpdateDataAsync(context, parameters, outputItems);
+                    await ExecuteUpdateDataAsync(context, parameters, gatewayBase, outputItems);
                     break;
                 case "deletedata":
-                    await ExecuteDeleteDataAsync(context, parameters, outputItems);
+                    await ExecuteDeleteDataAsync(context, parameters, gatewayBase, outputItems);
                     break;
                 default:
                     return NodeExecutionResult.Failed($"Unknown action type: {parameters.ActionType}", outputItems);
@@ -110,7 +115,7 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
         /// Get Data: HTTP query to UDS GraphQL gateway
         /// </summary>
         private async Task ExecuteGetDataAsync(
-            NodeExecutionContext context, ActionDataV1Parameters parameters, List<NodeOutputItem> outputItems)
+            NodeExecutionContext context, ActionDataV1Parameters parameters, string gatewayBase, List<NodeOutputItem> outputItems)
         {
             if (context.InputItems == null || context.InputItems.Count == 0)
             {
@@ -126,7 +131,7 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
                     ? $"{{ get{parameters.SchemaName}s {{ items {{ {fieldsList} }} totalCount }} }}"
                     : $"{{ get{parameters.SchemaName}s(where: {{ {whereClause} }}) {{ items {{ {fieldsList} }} totalCount }} }}";
 
-                var responseString = await SendGraphQLRequestAsync(parameters, graphqlQuery, context.TenantId, context.Log, logToken: true);
+                var responseString = await SendGraphQLRequestAsync(parameters, gatewayBase, graphqlQuery, context.TenantId, context.Log, logToken: true);
                 var responseJson = JsonDocument.Parse(responseString).RootElement;
 
                 // Extract items from response
@@ -185,7 +190,7 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
         /// Insert Data: HTTP mutation to UDS GraphQL gateway
         /// </summary>
         private async Task ExecuteInsertDataAsync(
-            NodeExecutionContext context, ActionDataV1Parameters parameters, List<NodeOutputItem> outputItems)
+            NodeExecutionContext context, ActionDataV1Parameters parameters, string gatewayBase, List<NodeOutputItem> outputItems)
         {
 
             for (int i = 0; i < context.IterationCount; i++)
@@ -196,7 +201,7 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
                     var inputFields = BuildGraphQLInputFields(data);
                     var graphqlQuery = $"mutation {{ insert{parameters.SchemaName}(input: {{ {inputFields} }}) {{ acknowledged totalImpactedData itemId }} }}";
 
-                    var responseString = await SendGraphQLRequestAsync(parameters, graphqlQuery, context.TenantId, context.Log, logToken: i == 0);
+                    var responseString = await SendGraphQLRequestAsync(parameters, gatewayBase, graphqlQuery, context.TenantId, context.Log, logToken: i == 0);
                     var responseJson = ParseMutationResponse(responseString, $"insert{parameters.SchemaName}");
 
                     outputItems.Add(new NodeOutputItem
@@ -230,7 +235,7 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
         /// Update Data: HTTP mutation to UDS GraphQL gateway
         /// </summary>
         private async Task ExecuteUpdateDataAsync(
-            NodeExecutionContext context, ActionDataV1Parameters parameters, List<NodeOutputItem> outputItems)
+            NodeExecutionContext context, ActionDataV1Parameters parameters, string gatewayBase, List<NodeOutputItem> outputItems)
         {
 
             for (int i = 0; i < context.IterationCount; i++)
@@ -242,7 +247,7 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
                     var inputFields = BuildGraphQLInputFields(data);
                     var graphqlQuery = $"mutation {{ update{parameters.SchemaName}(where: {{ {whereClause} }}, input: {{ {inputFields} }}) {{ acknowledged totalImpactedData itemId }} }}";
 
-                    var responseString = await SendGraphQLRequestAsync(parameters, graphqlQuery, context.TenantId, context.Log, logToken: i == 0);
+                    var responseString = await SendGraphQLRequestAsync(parameters, gatewayBase, graphqlQuery, context.TenantId, context.Log, logToken: i == 0);
                     var responseJson = ParseMutationResponse(responseString, $"update{parameters.SchemaName}");
 
                     outputItems.Add(new NodeOutputItem
@@ -277,7 +282,7 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
         /// Delete Data: HTTP mutation to UDS GraphQL gateway
         /// </summary>
         private async Task ExecuteDeleteDataAsync(
-            NodeExecutionContext context, ActionDataV1Parameters parameters, List<NodeOutputItem> outputItems)
+            NodeExecutionContext context, ActionDataV1Parameters parameters, string gatewayBase, List<NodeOutputItem> outputItems)
         {
 
             for (int i = 0; i < context.IterationCount; i++)
@@ -287,7 +292,7 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
                     var whereClause = BuildWhereClause(parameters, context.InputItems[i], context);
                     var graphqlQuery = $"mutation {{ delete{parameters.SchemaName}(where: {{ {whereClause} }}) {{ acknowledged totalImpactedData itemId message }} }}";
 
-                    var responseString = await SendGraphQLRequestAsync(parameters, graphqlQuery, context.TenantId, context.Log, logToken: i == 0);
+                    var responseString = await SendGraphQLRequestAsync(parameters, gatewayBase, graphqlQuery, context.TenantId, context.Log, logToken: i == 0);
                     var responseJson = ParseMutationResponse(responseString, $"delete{parameters.SchemaName}");
 
                     outputItems.Add(new NodeOutputItem
@@ -323,7 +328,7 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
         /// embedded in RawQuery against that item before sending.
         /// </summary>
         private async Task ExecuteRawQueryAsync(
-            NodeExecutionContext context, ActionDataV1Parameters parameters, List<NodeOutputItem> outputItems)
+            NodeExecutionContext context, ActionDataV1Parameters parameters, string gatewayBase, List<NodeOutputItem> outputItems)
         {
 
             for (int i = 0; i < context.IterationCount; i++)
@@ -336,7 +341,7 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
                         ? parameters.RawQuery
                         : ResolveGraphQlTemplate(parameters.RawQuery, context.InputItems[i], context);
 
-                    var responseString = await SendGraphQLRequestAsync(parameters, resolvedQuery, context.TenantId, context.Log, logToken: i == 0);
+                    var responseString = await SendGraphQLRequestAsync(parameters, gatewayBase, resolvedQuery, context.TenantId, context.Log, logToken: i == 0);
                     var responseJson = JsonDocument.Parse(responseString).RootElement;
 
                     if (responseJson.TryGetProperty("errors", out var errors) &&
@@ -381,12 +386,12 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
         /// <param name="logToken">Write the token stage line; true for the first request of a run only, so the
         /// line appears once rather than once per item.</param>
         private async Task<string> SendGraphQLRequestAsync(
-            ActionDataV1Parameters parameters, string graphqlQuery, string tenantId,
+            ActionDataV1Parameters parameters, string gatewayBase, string graphqlQuery, string tenantId,
             NodeExecutionLog? log = null, bool logToken = false)
         {
-            // Checked before any token is made: http/https only, no private address. The base URL is a
-            // saved node parameter.
-            var target = BuildGatewayUri(parameters.ApiBaseUrl);
+            // Checked before any token is made: http/https only, no private address. The base URL is the
+            // server setting FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL, never a node parameter.
+            var target = BuildGatewayUri(gatewayBase);
             await _outboundGuard.EnsureAllowedAsync(target);
 
             using var request = new HttpRequestMessage(HttpMethod.Post, target);
@@ -446,10 +451,11 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
             return null;
         }
 
-        /// <summary><c>{ApiBaseUrl}/api/gateway</c>; a base that is not an absolute http/https URL is refused.</summary>
-        private static Uri BuildGatewayUri(string? apiBaseUrl)
+        /// <summary><c>{public API base}/data/v4/gateway</c> (one slash between them); a base that is not an absolute
+        /// http/https URL is refused.</summary>
+        internal static Uri BuildGatewayUri(string? gatewayBase)
         {
-            if (!Uri.TryCreate($"{apiBaseUrl}/api/gateway", UriKind.Absolute, out var target)
+            if (!Uri.TryCreate($"{gatewayBase?.TrimEnd('/')}{GatewayPath}", UriKind.Absolute, out var target)
                 || (target.Scheme != Uri.UriSchemeHttp && target.Scheme != Uri.UriSchemeHttps))
             {
                 throw new WorkflowOutboundBlockedException();

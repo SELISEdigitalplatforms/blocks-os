@@ -30,7 +30,11 @@ import {
 import { Switch } from "@/components/ui-kits/switch/switch";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { useT, type TFunction } from "@seliseblocks/genesis-os";
-import { providers } from "@blocks-idp/authentication/constants/authentication.constant";
+import {
+  findExternalIdp,
+  providers,
+  type ExternalIdp,
+} from "@blocks-idp/authentication/constants/authentication.constant";
 import { useSaveThirdPartyJwtProvider } from "@blocks-idp/authentication/hooks/use-third-party-jwt-provider";
 import { usePublicCertificateFile } from "@blocks-storage/hooks/use-storage-file";
 import {
@@ -48,6 +52,7 @@ import {
   type ClaimsMapping,
   type ThirdPartyJwtProvider,
 } from "@/cross-modules/identifier/models/third-party-jwt-provider.model";
+import { ProviderLogo } from "./provider-logo";
 
 const KEY_CHARACTERS = /^[A-Za-z0-9._-]+$/;
 const IDP_HEADER = "x-blocks-idp";
@@ -143,6 +148,28 @@ type ProviderFormModalProps = {
   siblingIssuers?: string[];
   /** Tenant the certificate is uploaded under. */
   projectKey: string;
+  /** Stored name to start an add with (a gallery card's "+"). Ignored when editing. */
+  presetProviderName?: string;
+};
+
+type ProviderOption = { value: string; label: string; type: ExternalIdp | undefined };
+
+/**
+ * The Provider choices. Adding offers the catalogue alone. Editing never rewrites the stored name:
+ * a case variant of a catalogue name (`okta`) becomes that option's value, and a name outside the
+ * catalogue is offered as an extra option, exactly as stored.
+ */
+const providerOptions = (storedName: string | undefined): ProviderOption[] => {
+  const match = findExternalIdp(storedName);
+  const options: ProviderOption[] = providers.map((p) => ({
+    value: p.id === match?.id && storedName ? storedName : p.name,
+    label: p.label,
+    type: p,
+  }));
+  if (storedName?.trim() && !match) {
+    options.push({ value: storedName, label: storedName, type: undefined });
+  }
+  return options;
 };
 
 const initialKeySource = (existing?: ThirdPartyJwtProvider | null): AsymmetricKeySource =>
@@ -266,6 +293,7 @@ export function ProviderFormModal({
   existing,
   siblingIssuers = [],
   projectKey,
+  presetProviderName,
 }: Readonly<ProviderFormModalProps>) {
   const { t } = useT("os.idp.auth");
   const { mutateAsync, isPending } = useSaveThirdPartyJwtProvider();
@@ -280,7 +308,7 @@ export function ProviderFormModal({
       // Blank on an edit, like the signing secret: the stored key is masked, so pre-filling it
       // would only offer the mask back.
       key: "",
-      providerName: existing?.providerName ?? "",
+      providerName: existing?.providerName ?? presetProviderName ?? "",
       isActive: existing?.isActive ?? true,
       issuer: existing?.issuer ?? "",
       audiences: existing?.audiences?.join(", ") ?? "",
@@ -535,9 +563,12 @@ export function ProviderFormModal({
                 <SelectValue placeholder={t("PROVIDER_FORM_MODAL.SELECT_PROVIDER")} />
               </SelectTrigger>
               <SelectContent>
-                {providers.map((p) => (
-                  <SelectItem key={p.id} value={p.name}>
-                    {p.id === "others" ? t("PROVIDER_FORM_MODAL.PROVIDER_OTHERS") : p.name}
+                {providerOptions(existing?.providerName).map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    <span className="flex items-center gap-3">
+                      <ProviderLogo provider={option.type} size="inline" />
+                      <span>{option.label}</span>
+                    </span>
                   </SelectItem>
                 ))}
               </SelectContent>

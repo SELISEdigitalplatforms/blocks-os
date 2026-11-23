@@ -60,7 +60,9 @@ export function OneTimeSecretDialog({ secret, onClose }: Readonly<OneTimeSecretD
   const { t } = useT(I18N_MODULE);
   return (
     <Dialog open={!!secret} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      {/* grid-cols-1 is minmax(0, 1fr): without it the grid column grows to the unwrapped
+          Client ID and the content spills past the dialog when the monospace font is wide. */}
+      <DialogContent className="grid-cols-1 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t("ONE_TIME_SECRET_DIALOG.SAVE_THIS_SECRET_NOW")}</DialogTitle>
           <DialogDescription>{t("ONE_TIME_SECRET_DIALOG.YOU_WON_T_SEE_THIS")}</DialogDescription>

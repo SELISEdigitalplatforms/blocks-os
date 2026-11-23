@@ -47,7 +47,7 @@ export const SearchInput: React.FC<SearchInputProps> = ({
     onChange("");
   };
   return (
-    <div className="flex items-center rounded-sm border px-2">
+    <div className="flex items-center rounded-sm border bg-background px-2">
       <Search className="mr-2 h-4 w-4 text-muted-foreground" />
       <Input
         ref={inputRef}

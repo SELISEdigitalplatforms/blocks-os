@@ -14,7 +14,7 @@ using Workflow.DomainService.Nodes.ActionSendMailV1;
 using Workflow.DomainService.Nodes.ActionHttpRequestV1;
 using Workflow.DomainService.Nodes.ActionDataV1;
 using Workflow.DomainService.Nodes.ActionProxy;
-using Workflow.DomainService.Nodes.ActionNotification;
+using Workflow.DomainService.Nodes.ActionNotificationV2;
 using Workflow.DomainService.Nodes.ActionIamUserV2;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -49,7 +49,6 @@ namespace Workflow.DomainService
             // register business services
             services.AddSingleton<IValidator<WorkflowUpdateSettingsRequestDto>, WorkflowUpdateSettingsValidator>();
             services.AddSingleton<IWorkflowService, WorkflowService>();
-            services.TryAddSingleton<IWorkflowImportTenantSlugResolver, NullWorkflowImportTenantSlugResolver>();
             services.AddSingleton<IWorkflowImportService, WorkflowImportService>();
             services.AddSingleton<WorkflowExecutionStores>();
             services.AddSingleton<WorkflowTriggerAccess>();
@@ -106,7 +105,7 @@ namespace Workflow.DomainService
             services.AddSingleton<INodeExecutor, ActionHttpRequestV1Node>();
             services.AddSingleton<INodeExecutor, ActionDataV1Node>();
             services.AddSingleton<INodeExecutor, ActionProxyNode>();
-            services.AddSingleton<INodeExecutor, ActionNotificationNode>();
+            services.AddSingleton<INodeExecutor, ActionNotificationV2Node>();
             services.AddSingleton<INodeExecutor, ActionIamUserV2Node>();
 
 

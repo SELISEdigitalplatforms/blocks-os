@@ -9,6 +9,10 @@ controller's ledger (`progress.md` in the SDD folder) holds every ruling; where 
 (`deploy/replicas/`, `deploy/compose.replicas*`, `e2e/replicas/`, `replicas-e2e.yml`) were removed from the repo.
 Rows below that cite them record what was checked on 2026-11-18.
 
+**2026-11-22 (two workers):** the nine worker hosts become two, `Worker` (`blocks-os-net-react-worker`) and `Lmt.Worker`
+(`blocks-os-net-react-lmt-worker`). Rows below that cite the old per-worker images, values files or Genesis names record
+what was checked on 2026-11-18. Design: `vaultS/projects/blocks-os-net-react/specs/2026-11-22-two-workers-design.md`.
+
 Every line below names the command or test that proves it and a summary of its output. Logs of the runs are not
 committed (they were in the worktree's ignored `.superpowers/logs/`).
 

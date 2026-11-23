@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   pathname: "/app/proj/secret-management/secret",
   clientsData: [] as unknown[],
+  webhooksData: undefined as unknown[] | undefined,
   brandingActions: undefined as unknown,
   navigate: vi.fn(),
   breadcrumbProps: undefined as unknown,
@@ -26,6 +27,9 @@ vi.mock("@seliseblocks/genesis-os/hooks", () => ({
 }));
 vi.mock("@blocks-idp/authentication/hooks/use-auth-clients", () => ({
   useListAuthClientCredentials: () => ({ data: h.clientsData }),
+}));
+vi.mock("@/cross-modules/webhooks/hooks/use-webhooks", () => ({
+  useGetWebhooks: () => ({ data: h.webhooksData }),
 }));
 vi.mock("@/hooks/use-toast", () => ({ toast: (...a: unknown[]) => h.toast(...a) }));
 vi.mock("nuqs", () => {
@@ -96,6 +100,7 @@ describe("SecretManagementLayout", () => {
     vi.clearAllMocks();
     h.pathname = "/app/proj/secret-management/secret";
     h.clientsData = [];
+    h.webhooksData = undefined;
     h.brandingActions = undefined;
     h.breadcrumbProps = undefined;
     h.query = {};
@@ -117,8 +122,21 @@ describe("SecretManagementLayout", () => {
     expect(screen.getByText(ADD_NOTIFICATION)).toBeTruthy();
   });
 
+  it("hides the header Add webhook while the list is empty or loading", () => {
+    h.pathname = "/app/proj/secret-management/webhooks";
+    const { unmount } = render(<SecretManagementLayout />);
+    expect(screen.queryByText("Add webhook")).toBeNull();
+    unmount();
+
+    h.webhooksData = [];
+    render(<SecretManagementLayout />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Webhooks");
+    expect(screen.queryByText("Add webhook")).toBeNull();
+  });
+
   it("shows Add webhook on the webhook list, and no header on one webhook's page", () => {
     h.pathname = "/app/proj/secret-management/webhooks";
+    h.webhooksData = [{ id: "wh-1" }];
     const { unmount } = render(<SecretManagementLayout />);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Webhooks");
     expect(screen.getByText("Add webhook")).toBeTruthy();

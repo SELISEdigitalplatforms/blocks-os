@@ -1,11 +1,11 @@
 import { format, formatDistanceToNowStrict, parseISO } from "date-fns";
+import { formatDateTime as formatDataDateTime } from "@/modules/data/lib/date-time";
 
 /**
  * One date-time vocabulary for the whole analytics section: "30 Aug 2026, 19:09" everywhere a
  * moment is shown, seconds added only where precision matters (log details), and "30 Aug" for
  * day buckets. Month names avoid the dd/MM vs MM/dd ambiguity of an all-numeric format.
  */
-const DATE_TIME = "d MMM yyyy, HH:mm";
 const DATE_TIME_WITH_SECONDS = "d MMM yyyy, HH:mm:ss";
 const DAY = "d MMM";
 const CALENDAR_DATE = "d MMM yyyy";
@@ -18,10 +18,7 @@ const toDate = (value: string) => {
 };
 
 /** Trace timestamps are UTC instants; render them in the viewer's timezone. */
-export const formatDateTime = (value: string) => {
-  const date = toDate(value);
-  return date ? format(date, DATE_TIME) : EMPTY;
-};
+export const formatDateTime = (value: string) => formatDataDateTime(value);
 
 /** Same instant, to the second — for the log details panel. */
 export const formatDateTimeWithSeconds = (value: string) => {

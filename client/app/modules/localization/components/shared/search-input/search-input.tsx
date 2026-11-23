@@ -5,14 +5,12 @@ import { Input } from "@/components/ui-kits/input/input";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
 interface SearchInputProps {
-  // eslint-disable-next-line no-unused-vars
   onSearch: (value: string) => void;
   placeholder?: string;
   value: string;
   className?: string;
   toggleable?: boolean;
   isVisible: boolean;
-  // eslint-disable-next-line no-unused-vars
   setIsVisible: (isVisible: boolean) => void;
 }
 

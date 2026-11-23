@@ -350,7 +350,6 @@ export default function ExportKey({ open, onClose }: Readonly<ExportKeyProps>) {
     };
   };
 
-  // eslint-disable-next-line react-hooks/incompatible-library -- react-hook-form's watch() is required to re-run the sync below when items change.
   const watchedItems = form.watch("items");
 
   useEffect(() => {

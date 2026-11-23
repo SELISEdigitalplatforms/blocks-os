@@ -47,19 +47,11 @@ public static class LocalizationArea
         ArgumentNullException.ThrowIfNull(localizationSecret);
 
         services.TryAddSingleton<IAssistantConcurrencyGate, DistributedAssistantConcurrencyGate>();
-        services.AddLocalizationServices(localizationSecret);
-
         // Every registered service of the domain library that reads IConfiguration (the assistant, notifications, key
         // timeline, glossary) gets localization's view, so a key kept per area (NotificationServiceUrl) is found.
         var view = areas.For(Areas.Localization);
         var domainAssembly = typeof(ServiceRegistry).Assembly;
-        foreach (var descriptor in services.Where(d => d.ImplementationType?.Assembly == domainAssembly
-                     && d.ImplementationType.GetConstructors().Any(c => c.GetParameters().Any(p => p.ParameterType == typeof(IConfiguration)))).ToList())
-        {
-            var implementation = descriptor.ImplementationType!;
-            services.Remove(descriptor);
-            services.Add(new ServiceDescriptor(descriptor.ServiceType, sp => ActivatorUtilities.CreateInstance(sp, implementation, view), descriptor.Lifetime));
-        }
+        services.AddWithAreaView(view, s => s.AddLocalizationServices(localizationSecret), type => type.Assembly == domainAssembly);
 
         services.AddSingleton<IAssistantService>(sp => ActivatorUtilities.CreateInstance<AssistantService>(
             sp,

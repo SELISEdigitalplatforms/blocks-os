@@ -18,7 +18,7 @@ import { NodeSchemaLogicSwitchV2 } from "@/modules/logic/workflow/components/nod
 import { NodeSchemaLogicFilterV2 } from "@/modules/logic/workflow/components/node-schemas/node-schema-logic-filter-v2";
 import { NodeSchemaTransformSplitOutV2 } from "@/modules/logic/workflow/components/node-schemas/node-schema-transform-splitOut-v2";
 import { NodeSchemaTransformMergeV2 } from "@/modules/logic/workflow/components/node-schemas/node-schema-transform-merge-v2";
-import { NodeSchemaActionNotification } from "@/modules/logic/workflow/components/node-schemas/node-schema-action-notification";
+import { NodeSchemaActionNotificationV2 } from "@/modules/logic/workflow/components/node-schemas/node-schema-action-notification-v2";
 import { NodeSchemaTransformLimitV2 } from "@/modules/logic/workflow/components/node-schemas/node-schema-transform-limit-v2";
 import { NodeSchemaActionIamUserV2 } from "@/modules/logic/workflow/components/node-schemas/node-schema-action-iamUser-v2";
 
@@ -52,7 +52,7 @@ export const NodeSchemasDefinition: Record<string, NodeSchemaDefinition> = {
   logicfilterv2: NodeSchemaLogicFilterV2,
   transformsplitOutv2: NodeSchemaTransformSplitOutV2,
   transformmergev2: NodeSchemaTransformMergeV2,
-  actionnotificationv2: NodeSchemaActionNotification,
+  actionnotificationv2: NodeSchemaActionNotificationV2,
   transformlimitv2: NodeSchemaTransformLimitV2,
   triggerblocksEventv2: NodeSchemaTriggerBlocksEventV2,
   triggererrorTriggerv2: NodeSchemaTriggerErrorTriggerV2,

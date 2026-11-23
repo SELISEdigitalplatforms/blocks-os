@@ -3,7 +3,10 @@ using FluentAssertions;
 
 namespace Workers.Tests.LmtHost;
 
-/// <summary>The two LMT workers keep their Genesis names and the queues of the old workers (§9.1).</summary>
+/// <summary>
+/// The LMT worker (design §1, §5): one host, <c>blocks-os-net-react-lmt-worker</c>, running both old LMT workers' parts,
+/// with the archive-restore worker's queues (§9.1); the managed-service part binds none.
+/// </summary>
 public class LmtWorkerHostTests
 {
     private static readonly string[] ArchiveRestoreQueues =
@@ -19,25 +22,24 @@ public class LmtWorkerHostTests
     private static readonly BlocksSecret Azure = new() { MessageConnectionString = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKey=y" };
 
     [Fact]
-    public void Genesis_service_names_are_unchanged()
+    public void Genesis_service_name_is_the_lmt_workers()
     {
-        global::Lmt.ManagedService.Worker.Program.ServiceName.Should().Be("blocks-lmt-managedservice-worker");
-        global::Lmt.ArchiveRestore.Worker.Program.ServiceName.Should().Be("blocks-os-lmt-cold-archive-restore-worker");
+        global::Lmt.Worker.Program.ServiceName.Should().Be("blocks-os-net-react-lmt-worker");
     }
 
     [Fact]
-    public void ArchiveRestore_binds_the_five_lmt_queues_on_RabbitMq()
+    public void Binds_the_five_archive_restore_queues_on_RabbitMq()
     {
-        using var built = WorkerHostFactory.BuildFor<global::Lmt.ArchiveRestore.Worker.Program>(messageConnectionString: Rabbit.MessageConnectionString);
+        using var built = WorkerHostFactory.BuildFor<global::Lmt.Worker.Program>(messageConnectionString: Rabbit.MessageConnectionString);
         var config = built.MessageConfiguration;
 
         config.RabbitMqConfiguration!.ConsumerSubscriptions.Select(s => s.QueueName).Should().BeEquivalentTo(ArchiveRestoreQueues);
     }
 
     [Fact]
-    public void ArchiveRestore_binds_the_five_lmt_queues_on_AzureServiceBus()
+    public void Binds_the_five_archive_restore_queues_on_AzureServiceBus()
     {
-        using var built = WorkerHostFactory.BuildFor<global::Lmt.ArchiveRestore.Worker.Program>(messageConnectionString: Azure.MessageConnectionString);
+        using var built = WorkerHostFactory.BuildFor<global::Lmt.Worker.Program>(messageConnectionString: Azure.MessageConnectionString);
         var config = built.MessageConfiguration;
 
         config.AzureServiceBusConfiguration!.Queues.Should().BeEquivalentTo(ArchiveRestoreQueues);
@@ -45,33 +47,30 @@ public class LmtWorkerHostTests
     }
 
     [Fact]
-    public void ManagedService_binds_no_genesis_queue()
+    public void ManagedService_part_binds_no_genesis_queue()
     {
-        using var built = WorkerHostFactory.BuildFor<global::Lmt.ManagedService.Worker.Program>(messageConnectionString: Rabbit.MessageConnectionString);
-        var config = built.MessageConfiguration;
+        var config = new global::Lmt.ManagedService.Worker.LmtManagedServiceWorkerPart().CreateMessageConfiguration(Rabbit);
 
         config.RabbitMqConfiguration.Should().BeNull();
         config.AzureServiceBusConfiguration.Should().BeNull();
     }
 
     [Fact]
-    public void Hosts_build_with_their_consumers_registered()
+    public void Host_builds_with_both_parts_consumers_registered()
     {
-        using var archive = WorkerHostFactory.BuildFor<global::Lmt.ArchiveRestore.Worker.Program>();
-        using var managed = WorkerHostFactory.BuildFor<global::Lmt.ManagedService.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Lmt.Worker.Program>();
 
-        new RoutingTable(archive.Services).Routes.Keys.Should().BeEquivalentTo(
+        new RoutingTable(built.Services).Routes.Keys.Should().BeEquivalentTo(
             ["PublishScheduleCommand", "RunBackupCommand", "RunCleanupCommand", "RunHydrationCheckCommand", "ArchiveRestoreMessage", "ColdRestoreMessage"]);
-        managed.Services.Any(d => d.ImplementationType == typeof(global::Lmt.ManagedService.Worker.LmtWorker)).Should().BeTrue();
+        built.Services.Any(d => d.ImplementationType == typeof(global::Lmt.ManagedService.Worker.LmtWorker)).Should().BeTrue();
     }
 
     [Fact]
     public void Hosted_services_are_pinned()
     {
-        using var managed = WorkerHostFactory.BuildFor<global::Lmt.ManagedService.Worker.Program>();
-        using var archive = WorkerHostFactory.BuildFor<global::Lmt.ArchiveRestore.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Lmt.Worker.Program>();
 
-        managed.HostedServiceTypes.Should().Equal([typeof(global::Lmt.ManagedService.Worker.LmtWorker)]);
-        archive.HostedServiceTypes.Should().BeEmpty("the archive/restore worker registers consumers only");
+        // The managed-service part's worker; the archive/restore part registers consumers only.
+        built.HostedServiceTypes.Should().Equal([typeof(global::Lmt.ManagedService.Worker.LmtWorker)]);
     }
 }

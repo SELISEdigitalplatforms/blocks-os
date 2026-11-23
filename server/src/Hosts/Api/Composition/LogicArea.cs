@@ -36,10 +36,12 @@ public static class LogicArea
     public const string NotificationHubPath = "/api/logic/notificationHub";
 
     /// <summary>
-    /// Where workflow execution history is read from (design §7.3): the Api's own service name, then the two old logic
+    /// Where workflow execution history is read from (design §7.3): the Api's own service name, the composed worker's
+    /// (its logic part logs under <c>blocks-os-net-react-worker</c>, two-workers design §5), then the two old logic
     /// service names, so history written before the merge stays readable.
     /// </summary>
-    public static IReadOnlyList<string> ExecutionLogCollections { get; } = ["blocks-os-net-react", "blocks-logic", "blocks-logic-worker"];
+    public static IReadOnlyList<string> ExecutionLogCollections { get; } =
+        ["blocks-os-net-react", "blocks-os-net-react-worker", "blocks-logic", "blocks-logic-worker"];
 
     /// <summary>The logic domain libraries: their services read configuration through logic's view (design §7.6).</summary>
     private static readonly HashSet<System.Reflection.Assembly> _logicAssemblies =

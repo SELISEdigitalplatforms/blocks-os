@@ -100,7 +100,7 @@ describe("ProviderFormModal key source", () => {
     h.uploadCertificate = vi.fn().mockResolvedValue({ downloadUrl: UPLOADED_URL });
   });
 
-  it.each(["Auth0", "Keycloak", "Okta", "Azure", "Others"])(
+  it.each(["Auth0", "Keycloak", "Okta", "Microsoft Entra ID (Azure AD)", "Others"])(
     "offers both key sources for %s on an asymmetric algorithm",
     async (provider) => {
       // The choice follows the algorithm family, never the brand. A self-hosted Keycloak often
@@ -414,4 +414,160 @@ describe("ProviderFormModal key source", () => {
 
     expect(await screen.findByText(/already uses this issuer/)).toBeTruthy();
   }, 15000);
+});
+
+describe("ProviderFormModal provider choice", () => {
+  afterEach(cleanup);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.saveProvider = vi.fn().mockResolvedValue({ isSuccess: true });
+    h.uploadCertificate = vi.fn().mockResolvedValue({ downloadUrl: UPLOADED_URL });
+  });
+
+  const providerTrigger = () => screen.getByRole("combobox", { name: /provider/i });
+
+  const saveUntouched = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(h.saveProvider).toHaveBeenCalledTimes(1));
+    return h.saveProvider.mock.calls[0][0];
+  };
+
+  it("offers exactly the five types when adding, each with its logo (H8)", async () => {
+    renderForm();
+
+    await userEvent.click(providerTrigger());
+    const options = await screen.findAllByRole("option");
+
+    expect(options.map((o) => o.textContent)).toEqual([
+      "Keycloak",
+      "Okta",
+      "Auth0",
+      "Microsoft Entra ID (Azure AD)",
+      "Others",
+    ]);
+    const logo = (o: HTMLElement) => o.querySelector("img");
+    expect(logo(options[0])?.getAttribute("src")).toBe("/assets/images/keycloak-icon-color.svg");
+    expect(logo(options[3])?.getAttribute("src")).toBe("/assets/images/azure.png");
+    // Black marks sit in a white box; the colour marks do not.
+    for (const o of [options[1], options[2]]) {
+      expect(logo(o)?.parentElement?.className).toContain("bg-white");
+    }
+    for (const o of [options[0], options[3]]) {
+      expect(logo(o)?.parentElement?.className).not.toContain("bg-white");
+    }
+    // Others has no brand logo, so it gets the fallback icon and no image.
+    expect(logo(options[4])).toBeNull();
+    expect(options[4].querySelector("svg")).toBeTruthy();
+  });
+
+  it("saves Microsoft Entra ID (Azure AD) under its stored name, Azure (H8)", async () => {
+    renderForm();
+
+    await chooseFromSelect(/provider/i, "Microsoft Entra ID (Azure AD)");
+    expect(providerTrigger().textContent).toBe("Microsoft Entra ID (Azure AD)");
+    await chooseFromSelect(/signing algorithm/i, "HS256");
+    await userEvent.type(screen.getByLabelText(/^Key/), "entra-1");
+    await userEvent.type(screen.getByLabelText(/Signing secret/), "the-secret");
+    await userEvent.click(screen.getByRole("button", { name: "Add provider" }));
+
+    await waitFor(() => expect(h.saveProvider).toHaveBeenCalledTimes(1));
+    expect(h.saveProvider.mock.calls[0][0].providerName).toBe("Azure");
+  }, 15000);
+
+  it("shows a stored Azure provider by its label and saves it as Azure (H15)", async () => {
+    renderForm(certificateProvider({ providerName: "Azure" }));
+
+    expect(providerTrigger().textContent).toBe("Microsoft Entra ID (Azure AD)");
+    expect(providerTrigger().querySelector("img")?.getAttribute("src")).toBe(
+      "/assets/images/azure.png",
+    );
+    expect((await saveUntouched()).providerName).toBe("Azure");
+  });
+
+  it("keeps a name outside the catalogue on an untouched save (C3)", async () => {
+    renderForm(certificateProvider({ providerName: "Ping" }));
+
+    expect(providerTrigger().textContent).toBe("Ping");
+    expect(providerTrigger().querySelector("img")).toBeNull();
+    expect(providerTrigger().querySelector("svg")).toBeTruthy();
+    expect((await saveUntouched()).providerName).toBe("Ping");
+  });
+
+  it("offers the unknown stored name as a sixth option, and saves a catalogue pick over it", async () => {
+    renderForm(certificateProvider({ providerName: "Ping" }));
+
+    await userEvent.click(providerTrigger());
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      "Keycloak",
+      "Okta",
+      "Auth0",
+      "Microsoft Entra ID (Azure AD)",
+      "Others",
+      "Ping",
+    ]);
+    await userEvent.click(options[1]);
+
+    expect((await saveUntouched()).providerName).toBe("Okta");
+  });
+
+  it("does not rewrite a stored name that differs from the catalogue only by case (C4)", async () => {
+    renderForm(certificateProvider({ providerName: "okta" }));
+
+    expect(providerTrigger().textContent).toBe("Okta");
+    const logo = providerTrigger().querySelector("img");
+    expect(logo?.getAttribute("src")).toBe("/assets/images/okta_symbol.png");
+    expect(logo?.parentElement?.className).toContain("bg-white");
+    expect((await saveUntouched()).providerName).toBe("okta");
+  });
+
+  it("starts an add with the preset type picked", () => {
+    render(
+      <ProviderFormModal
+        open
+        onOpenChange={vi.fn()}
+        existing={null}
+        projectKey="tenant-1"
+        presetProviderName="Auth0"
+      />,
+    );
+
+    expect(providerTrigger().textContent).toBe("Auth0");
+  });
+
+  it("saves the preset type's stored name when the add is submitted untouched (Example 2)", async () => {
+    render(
+      <ProviderFormModal
+        open
+        onOpenChange={vi.fn()}
+        existing={null}
+        projectKey="tenant-1"
+        presetProviderName="Auth0"
+      />,
+    );
+
+    await chooseFromSelect(/signing algorithm/i, "HS256");
+    await userEvent.type(screen.getByLabelText(/^Key/), "auth0-web");
+    await userEvent.type(screen.getByLabelText(/Signing secret/), "the-secret");
+    await userEvent.click(screen.getByRole("button", { name: "Add provider" }));
+
+    await waitFor(() => expect(h.saveProvider).toHaveBeenCalledTimes(1));
+    expect(h.saveProvider.mock.calls[0][0].providerName).toBe("Auth0");
+  }, 15000);
+
+  it("ignores the preset when editing", async () => {
+    render(
+      <ProviderFormModal
+        open
+        onOpenChange={vi.fn()}
+        existing={certificateProvider({ providerName: "Keycloak" })}
+        projectKey="tenant-1"
+        presetProviderName="Auth0"
+      />,
+    );
+
+    expect(providerTrigger().textContent).toBe("Keycloak");
+    expect((await saveUntouched()).providerName).toBe("Keycloak");
+  });
 });

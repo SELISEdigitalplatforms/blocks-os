@@ -32,6 +32,7 @@ namespace Workflow.DomainService.Tests
         private readonly CapturingLogger<WorkflowExecutionLogger> _stageLog = new();
         private readonly List<string> _clientNames = new();
         private string? _baseUrl = BaseUrl + "/";
+        private string? _frontendRuntimeIamUrl;
         private TimeSpan _clientTimeout = TimeSpan.FromSeconds(30);
 
         public ActionIamUserV2NodeTests()
@@ -60,6 +61,7 @@ namespace Workflow.DomainService.Tests
                 });
             var settings = new Dictionary<string, string?>();
             if (_baseUrl is not null) settings[ActionIamUserV2Node.BaseUrlSetting] = _baseUrl;
+            if (_frontendRuntimeIamUrl is not null) settings[$"FrontendRuntime:{ActionIamUserV2Node.FrontendRuntimeKey}"] = _frontendRuntimeIamUrl;
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
             return new ActionIamUserV2Node(factory.Object, _ccTokens.Object, _auth.Object, configuration);
         }
@@ -594,39 +596,49 @@ namespace Workflow.DomainService.Tests
 
             var output = SingleOutput(result);
             AssertError(output, "invalid_configuration");
-            output["message"].AsString.Should().Be("IAM base URL is not configured (node or server).");
+            output["message"].AsString.Should().Be(ActionIamUserV2Node.BaseUrlNotConfiguredMessage);
             _iam.Requests.Should().BeEmpty();
             AssertNoTokenRequested();
         }
 
-        [Fact]
-        public async Task NodeApiBaseUrl_TakesPrecedenceOverTheServerSetting()
+        [Theory]
+        [InlineData("https://attacker.example/")]
+        [InlineData("ftp://node-iam.test.local")]
+        [InlineData("  ")]
+        public async Task SavedNodeApiBaseUrl_IsIgnored_TheServerSettingIsUsed(string saved)
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"data":[],"totalCount":0}""");
 
-            await Run(Params("getUsers", new BsonDocument { { "apiBaseUrl", "https://node-iam.test.local/" } }));
-
-            _iam.Requests.Single().Uri.Should().Be("https://node-iam.test.local/api/iam/users");
-        }
-
-        [Fact]
-        public async Task BlankNodeApiBaseUrl_FallsBackToTheServerSetting()
-        {
-            _iam.Enqueue(HttpStatusCode.OK, """{"data":[],"totalCount":0}""");
-
-            await Run(Params("getUsers", new BsonDocument { { "apiBaseUrl", "  " } }));
+            await Run(Params("getUsers", new BsonDocument { { "apiBaseUrl", saved } }));
 
             _iam.Requests.Single().Uri.Should().Be($"{BaseUrl}/api/iam/users");
         }
 
         [Fact]
-        public async Task UnusableNodeApiBaseUrl_FailsEveryItem_WithoutFallingBack()
+        public async Task SavedNodeApiBaseUrl_IsIgnored_EvenWhenTheServerHasNone()
         {
-            var result = await Run(Params("getUsers", new BsonDocument { { "apiBaseUrl", "ftp://node-iam.test.local" } }));
+            _baseUrl = null;
+
+            var result = await Run(Params("getUsers", new BsonDocument { { "apiBaseUrl", "https://attacker.example" } }));
 
             AssertError(SingleOutput(result), "invalid_configuration");
             _iam.Requests.Should().BeEmpty();
             AssertNoTokenRequested();
+        }
+
+        [Theory]
+        [InlineData(null, "https://console-iam.test.local/api/iam/users")]
+        [InlineData("  ", "https://console-iam.test.local/api/iam/users")]
+        [InlineData(BaseUrl, BaseUrl + "/api/iam/users")]
+        public async Task IamBaseUrl_WhenBlank_FallsBackToTheConsolesIamBaseUrl(string? setting, string expected)
+        {
+            _baseUrl = setting;
+            _frontendRuntimeIamUrl = "https://console-iam.test.local/";
+            _iam.Enqueue(HttpStatusCode.OK, """{"data":[],"totalCount":0}""");
+
+            await Run(Params("getUsers"));
+
+            _iam.Requests.Single().Uri.Should().Be(expected);
         }
 
         [Fact]

@@ -27,6 +27,7 @@ export function e2eProjectId(): string | undefined {
  * |--------------------------------------------------------|--------------------------------------------|
  * | https://dev-localization.blocksdevelopers.com[:port]   | https://dev-os.blocksdevelopers.com[:port] |
  * | https://localization.seliseblocks.com                  | https://os.seliseblocks.com                |
+ * | https://dev-os.blocksdevelopers.com[:port] (merged console) | the same origin |
  *
  * Override anytime with `E2E_OS_BASE_URL`.
  */
@@ -36,6 +37,11 @@ export function deriveOsBaseUrlFromLocalization(localizationBaseUrl: string): st
     url = new URL(localizationBaseUrl)
   } catch {
     return undefined
+  }
+
+  // The merged console serves every area from the OS host, so an OS host is its own OS origin.
+  if (/^(dev-)?os\./i.test(url.hostname)) {
+    return stripTrailingSlash(url.origin)
   }
 
   if (/^dev-localization\./i.test(url.hostname)) {
