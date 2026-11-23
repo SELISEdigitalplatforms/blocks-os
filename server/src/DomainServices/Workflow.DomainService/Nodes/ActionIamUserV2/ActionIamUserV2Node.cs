@@ -141,7 +141,7 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
                 var inputItem = standalone ? StandaloneInputItem(context) : context.InputItems[index];
                 try
                 {
-                    outputItems.AddRange(await ProcessItemAsync(run, inputItem));
+                    outputItems.AddRange(await ProcessIamActionAsync(run, inputItem));
                 }
                 catch (IamItemException ex)
                 {
@@ -156,24 +156,33 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             return NodeExecutionResult.Successful(outputItems);
         }
 
-        private async Task<List<NodeOutputItem>> ProcessItemAsync(IamRun run, WorkflowItemExecutionEntity inputItem)
+        /// <summary>
+        /// One item, the same way for every operation: fill in the payload, pick the URL, send the request and
+        /// turn IAM's answer into output items.
+        /// </summary>
+        private async Task<List<NodeOutputItem>> ProcessIamActionAsync(IamRun run, WorkflowItemExecutionEntity inputItem)
         {
             try
             {
                 EnsureConfigured(run);
+                var operation = run.Parameters.Operation;
                 var payload = ResolvePayload(run, inputItem);
                 // Checked before the token, so a bad URL ID never costs a token request.
-                var pathUserId = PathUserId(run.Parameters.Operation, payload);
-                await EnsureTokenAsync(run);
+                var pathUserId = PathUserId(operation, payload);
 
-                return run.Parameters.Operation switch
-                {
-                    IamUserOperation.GetUsers => await GetUsersAsync(run, inputItem, payload),
-                    IamUserOperation.GetUser => await GetUserAsync(run, inputItem, payload, pathUserId!),
-                    IamUserOperation.CreateUser => await CreateUserAsync(run, inputItem, payload),
-                    IamUserOperation.AssignRoles => await AssignRolesAsync(run, inputItem, payload),
-                    _ => await SimpleMutationAsync(run, inputItem, payload, pathUserId),
-                };
+                // IAM pages users by a sort; newest first unless the payload says otherwise.
+                if (operation == IamUserOperation.GetUsers && !payload.ContainsKey(SortKey))
+                    payload[SortKey] = new JsonObject { ["property"] = "CreatedDate", ["isDescending"] = true };
+
+                var (method, path) = GetUrl(operation, payload, pathUserId);
+                var mutating = operation is not (IamUserOperation.GetUsers or IamUserOperation.GetUser);
+                // Get User sends no body: its organizationId travels in the query.
+                var body = method == HttpMethod.Get ? null : payload;
+
+                await EnsureTokenAsync(run);
+                var response = await SendRequestAsync(run, method, path, body, mutating);
+                var root = ReadSuccessBody(response, mutating);
+                return BuildOutput(run, inputItem, payload, pathUserId, root, response.Status);
             }
             catch (Exception ex) when (ex is not (IamItemException or OperationCanceledException))
             {
@@ -377,107 +386,94 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
 
         // ---- operations -------------------------------------------------------------------------------
 
-        private async Task<List<NodeOutputItem>> GetUsersAsync(IamRun run, WorkflowItemExecutionEntity item, JsonObject payload)
+        /// <summary>
+        /// The HTTP method and the path under <c>/api/iam/</c> for an operation. Only Get User is a GET (with the
+        /// payload's organizationId as the query); every other operation POSTs the payload. Get User and Update
+        /// User name the user in the URL by <paramref name="pathUserId"/>, already checked by <see cref="PathUserId"/>.
+        /// Assign Roles' users/access replaces the user's roles in the organization with exactly these.
+        /// </summary>
+        private static (HttpMethod Method, string Path) GetUrl(IamUserOperation operation, JsonObject payload, string? pathUserId)
         {
-            // IAM pages users by a sort; newest first unless the payload says otherwise.
-            if (!payload.ContainsKey(SortKey))
-                payload[SortKey] = new JsonObject { ["property"] = "CreatedDate", ["isDescending"] = true };
-            var page = IntOf(payload, PageKey, 0);
-            var pageSize = IntOf(payload, PageSizeKey, 10);
-
-            var response = await SendAsync(run, HttpMethod.Post, UsersPath, payload, mutating: false);
-            var root = ReadSuccessBody(response, mutating: false);
-            var totalCount = root["totalCount"] is JsonValue total && total.TryGetValue<long>(out var count) ? count : 0L;
-            var users = root["data"] as JsonArray ?? new JsonArray();
-
-            if (users.Count == 0)
+            switch (operation)
             {
-                var empty = new BsonDocument
-                {
-                    { OperationKey, OperationName(run) },
-                    { "users", new BsonArray() },
-                    { "totalCount", totalCount },
-                    { PageKey, page },
-                    { PageSizeKey, pageSize },
-                };
-                return new List<NodeOutputItem> { OutputItem(run, item, empty) };
+                case IamUserOperation.GetUsers: return (HttpMethod.Post, UsersPath);
+                case IamUserOperation.GetUser:
+                    var path = $"{UsersPath}/{Uri.EscapeDataString(pathUserId!)}";
+                    var organizationId = TextOf(payload, OrganizationIdKey);
+                    if (organizationId.Length > 0) path += $"?organizationId={Uri.EscapeDataString(organizationId)}";
+                    return (HttpMethod.Get, path);
+                case IamUserOperation.CreateUser: return (HttpMethod.Post, $"{UsersPath}/create");
+                case IamUserOperation.UpdateUser: return (HttpMethod.Post, $"{UsersPath}/{Uri.EscapeDataString(pathUserId!)}");
+                case IamUserOperation.ActivateUser: return (HttpMethod.Post, $"{UsersPath}/activate");
+                case IamUserOperation.DeactivateUser: return (HttpMethod.Post, $"{UsersPath}/deactivate");
+                case IamUserOperation.AssignRoles: return (HttpMethod.Post, $"{UsersPath}/access");
+                case IamUserOperation.RevokeAccess: return (HttpMethod.Post, $"{UsersPath}/revoke-access");
+                default: throw new ArgumentOutOfRangeException(nameof(operation));
             }
-
-            return users.Select(user =>
-            {
-                var document = user is JsonObject ? ToBson(user) : new BsonDocument("value", ToBsonValue(user));
-                document["_page"] = page;
-                document["_totalCount"] = totalCount;
-                return OutputItem(run, item, document);
-            }).ToList();
-        }
-
-        /// <summary>GET users/{userId}, with the payload's organizationId as the query. Null is not found, <c>{}</c> is out of scope.</summary>
-        private async Task<List<NodeOutputItem>> GetUserAsync(IamRun run, WorkflowItemExecutionEntity item, JsonObject payload, string userId)
-        {
-            var path = $"{UsersPath}/{Uri.EscapeDataString(userId)}";
-            var organizationId = TextOf(payload, OrganizationIdKey);
-            if (organizationId.Length > 0)
-                path += $"?organizationId={Uri.EscapeDataString(organizationId)}";
-
-            var response = await SendAsync(run, HttpMethod.Get, path, body: null, mutating: false);
-            var root = ReadSuccessBody(response, mutating: false);
-            if (root["data"] is not JsonObject data)
-                throw new IamItemException(new IamFailure("user_not_found", "IAM found no user with this ID.", response.Status));
-            if (data.Count == 0)
-                throw new IamItemException(new IamFailure("user_not_in_scope",
-                    "The user is not in this organization, or the token cannot see it.", response.Status));
-            return new List<NodeOutputItem> { OutputItem(run, item, ToBson(data)) };
-        }
-
-        private async Task<List<NodeOutputItem>> CreateUserAsync(IamRun run, WorkflowItemExecutionEntity item, JsonObject payload)
-        {
-            var response = await SendAsync(run, HttpMethod.Post, $"{UsersPath}/create", payload, mutating: true);
-            var root = ReadSuccessBody(response, mutating: true);
-            var userId = root["itemId"] is JsonValue id && id.TryGetValue<string>(out var text) ? text : string.Empty;
-
-            var output = Success(run, userId, payload, response.Status);
-            output[EmailKey] = TextOf(payload, EmailKey);
-            return new List<NodeOutputItem> { OutputItem(run, item, output) };
         }
 
         /// <summary>
-        /// Update, Activate, Deactivate and Revoke Access: one POST of the payload, a success item. Update's
-        /// URL names the user by the payload's itemId (<paramref name="pathUserId"/>).
+        /// IAM's successful answer as output items. Get Users emits one item per user (or one empty summary);
+        /// Get User emits the user (IAM's null <c>data</c> is not found, <c>{}</c> is out of scope); the mutations
+        /// emit one success item.
         /// </summary>
-        private async Task<List<NodeOutputItem>> SimpleMutationAsync(
-            IamRun run, WorkflowItemExecutionEntity item, JsonObject payload, string? pathUserId)
+        private static List<NodeOutputItem> BuildOutput(
+            IamRun run, WorkflowItemExecutionEntity item, JsonObject payload, string? pathUserId, JsonObject root, int status)
         {
-            var path = run.Parameters.Operation switch
+            switch (run.Parameters.Operation)
             {
-                IamUserOperation.UpdateUser => $"{UsersPath}/{Uri.EscapeDataString(pathUserId!)}",
-                IamUserOperation.ActivateUser => $"{UsersPath}/activate",
-                IamUserOperation.DeactivateUser => $"{UsersPath}/deactivate",
-                _ => $"{UsersPath}/revoke-access",
-            };
+                case IamUserOperation.GetUsers:
+                    var page = IntOf(payload, PageKey, 0);
+                    var pageSize = IntOf(payload, PageSizeKey, 10);
+                    var totalCount = root["totalCount"] is JsonValue total && total.TryGetValue<long>(out var count) ? count : 0L;
+                    var users = root["data"] as JsonArray ?? new JsonArray();
+                    if (users.Count == 0)
+                    {
+                        var empty = new BsonDocument
+                        {
+                            { OperationKey, OperationName(run) },
+                            { "users", new BsonArray() },
+                            { "totalCount", totalCount },
+                            { PageKey, page },
+                            { PageSizeKey, pageSize },
+                        };
+                        return new List<NodeOutputItem> { OutputItem(run, item, empty) };
+                    }
+                    return users.Select(user =>
+                    {
+                        var document = user is JsonObject ? ToBson(user) : new BsonDocument("value", ToBsonValue(user));
+                        document["_page"] = page;
+                        document["_totalCount"] = totalCount;
+                        return OutputItem(run, item, document);
+                    }).ToList();
 
-            var response = await SendAsync(run, HttpMethod.Post, path, payload, mutating: true);
-            ReadSuccessBody(response, mutating: true);
-            var userId = pathUserId ?? TextOf(payload, UserIdKey);
-            return new List<NodeOutputItem> { OutputItem(run, item, Success(run, userId, payload, response.Status)) };
-        }
+                case IamUserOperation.GetUser:
+                    if (root["data"] is not JsonObject data)
+                        throw new IamItemException(new IamFailure("user_not_found", "IAM found no user with this ID.", status));
+                    if (data.Count == 0)
+                        throw new IamItemException(new IamFailure("user_not_in_scope",
+                            "The user is not in this organization, or the token cannot see it.", status));
+                    return new List<NodeOutputItem> { OutputItem(run, item, ToBson(data)) };
 
-        /// <summary>
-        /// Sends the payload to IAM's users/access, which replaces the user's roles in the organization with
-        /// exactly these (as IAM's own role assignment does).
-        /// </summary>
-        private async Task<List<NodeOutputItem>> AssignRolesAsync(IamRun run, WorkflowItemExecutionEntity item, JsonObject payload)
-        {
-            var response = await SendAsync(run, HttpMethod.Post, $"{UsersPath}/access", payload, mutating: true);
-            ReadSuccessBody(response, mutating: true);
+                case IamUserOperation.CreateUser:
+                    var createdId = root["itemId"] is JsonValue id && id.TryGetValue<string>(out var text) ? text : string.Empty;
+                    var created = Success(run, createdId, payload, status);
+                    created[EmailKey] = TextOf(payload, EmailKey);
+                    return new List<NodeOutputItem> { OutputItem(run, item, created) };
 
-            var output = Success(run, TextOf(payload, UserIdKey), payload, response.Status);
-            var roles = payload[RolesKey] as JsonArray ?? new JsonArray();
-            output[RolesKey] = new BsonArray(roles
-                .OfType<JsonValue>()
-                .Where(role => role.GetValueKind() == JsonValueKind.String)
-                .Select(role => role.GetValue<string>()));
-            return new List<NodeOutputItem> { OutputItem(run, item, output) };
+                default:
+                    // Update names the user by itemId (the URL ID); the others by the payload's userId.
+                    var output = Success(run, pathUserId ?? TextOf(payload, UserIdKey), payload, status);
+                    if (run.Parameters.Operation == IamUserOperation.AssignRoles)
+                    {
+                        var roles = payload[RolesKey] as JsonArray ?? new JsonArray();
+                        output[RolesKey] = new BsonArray(roles
+                            .OfType<JsonValue>()
+                            .Where(role => role.GetValueKind() == JsonValueKind.String)
+                            .Select(role => role.GetValue<string>()));
+                    }
+                    return new List<NodeOutputItem> { OutputItem(run, item, output) };
+            }
         }
 
         // ---- HTTP -------------------------------------------------------------------------------------
@@ -486,7 +482,7 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
         /// Sends one IAM request and maps every non-2xx answer to its error. A 401 under Client Credential gets
         /// one new token per run and one repeat of this request only; Blocks Authentication never repeats.
         /// </summary>
-        private async Task<IamResponse> SendAsync(IamRun run, HttpMethod method, string path, JsonObject? body, bool mutating)
+        private async Task<IamResponse> SendRequestAsync(IamRun run, HttpMethod method, string path, JsonObject? body, bool mutating)
         {
             var response = await SendOnceAsync(run, method, path, body, mutating);
             if (response.Status == 401
