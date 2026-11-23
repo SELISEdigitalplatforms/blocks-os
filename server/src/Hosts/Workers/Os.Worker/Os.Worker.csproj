@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
 
   <PropertyGroup>
+    <!-- A part of the composed Worker / Lmt.Worker host (design §1), no longer a host of its own. -->
+    <OutputType>Library</OutputType>
     <RootNamespace>Os.Worker</RootNamespace>
-    <UserSecretsId>dotnet-Worker-d76f990a-b305-46d4-9d8a-6be392ee733f</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

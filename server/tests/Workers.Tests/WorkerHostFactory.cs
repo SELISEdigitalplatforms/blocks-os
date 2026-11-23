@@ -27,12 +27,27 @@ public sealed class BuiltWorkerHost(IHost host, IServiceCollection services, Blo
 
     public IConfiguration Configuration => Host.Services.GetRequiredService<IConfiguration>();
 
+    /// <summary>
+    /// The composed <c>Worker</c>'s routes (<c>QueueRoutes&lt;T&gt;</c> singletons), per message type name: queue to the
+    /// handler's service type. Empty for other hosts.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, Type>> RoutedHandlers =>
+        Services
+            .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(global::Worker.Routing.QueueRoutes<>))
+            .ToDictionary(
+                d => d.ServiceType.GetGenericArguments()[0].Name,
+                d => (IReadOnlyDictionary<string, Type>)((IReadOnlyDictionary<string, global::Worker.Routing.QueueRoute>)d.ImplementationInstance!
+                    .GetType().GetProperty("Routes")!.GetValue(d.ImplementationInstance)!)
+                    .ToDictionary(r => r.Key, r => r.Value.Handler, StringComparer.OrdinalIgnoreCase));
+
     public void Dispose() => Host.Dispose();
 }
 
 /// <summary>
 /// Builds a worker's host the way its <c>Program</c> does, minus the vault bootstrap: the secret points at the
-/// test Mongo, where the document <c>blocks-secret-os-net-react</c> is seeded.
+/// test Mongo, where the document <c>blocks-secret-os-net-react</c> is seeded. <c>modules</c>, when given, is the
+/// <c>Worker:Modules</c> value (the composed <c>Worker</c> host runs only those parts; unset runs all).
+/// <c>genesisWorkers</c>, when given, registers services where Genesis's <c>ConfigureWorker</c> would (last).
 /// </summary>
 public static class WorkerHostFactory
 {
@@ -40,7 +55,9 @@ public static class WorkerHostFactory
 
     public static BuiltWorkerHost BuildFor<TProgram>(
         Action<IMongoDatabase>? seed = null,
-        string messageConnectionString = RabbitConnection)
+        string messageConnectionString = RabbitConnection,
+        string? modules = null,
+        Action<IServiceCollection>? genesisWorkers = null)
         where TProgram : IWorkerHost
     {
         var databaseName = "db_" + Guid.NewGuid().ToString("N");
@@ -73,7 +90,19 @@ public static class WorkerHostFactory
 
         IServiceCollection? captured = null;
         MessageConfiguration? messageConfiguration = null;
-        var host = TProgram.CreateHostBuilder([], secret, (_, config) => messageConfiguration = config)
+        var builder = TProgram.CreateHostBuilder([], secret, (services, config) =>
+        {
+            messageConfiguration = config;
+            genesisWorkers?.Invoke(services);
+        });
+        if (modules is not null)
+        {
+            // Last source, as an environment variable (Worker__Modules) would be in production.
+            builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?> { [WorkerModules.SectionKey] = modules }));
+        }
+
+        var host = builder
             .ConfigureServices(services => captured = services)
             .Build();
         return new BuiltWorkerHost(host, captured!, secret, messageConfiguration!);

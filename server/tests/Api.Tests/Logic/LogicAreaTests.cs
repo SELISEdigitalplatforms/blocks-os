@@ -330,19 +330,19 @@ public sealed class LogicAreaTests(ApiFactory api)
     // ---- registrations ----
 
     [Fact]
-    public void Execution_history_is_read_from_the_merged_service_and_the_two_old_ones()
+    public void Execution_history_is_read_from_the_merged_services_and_the_two_old_ones()
     {
         api.Services.GetRequiredService<IOptions<ExecutionLogOptions>>().Value.Collections
-            .Should().Equal("blocks-os-net-react", "blocks-logic", "blocks-logic-worker");
+            .Should().Equal("blocks-os-net-react", "blocks-os-net-react-worker", "blocks-logic", "blocks-logic-worker");
     }
 
     [Fact]
     public void The_Api_runs_no_logic_worker_service()
     {
         var hosted = api.Services.GetServices<IHostedService>().Select(s => s.GetType().Name).ToList();
-        hosted.Should().NotContain(name => name.StartsWith("Function", StringComparison.Ordinal), "function consumers run in Logic.Worker");
-        hosted.Should().NotContain(name => name.Contains("Schedule", StringComparison.Ordinal) || name.Contains("Hangfire", StringComparison.Ordinal), "the scheduler runs in Scheduler.Worker");
-        hosted.Should().NotContain(name => name.Contains("MailBoxSync", StringComparison.Ordinal), "mailbox sync runs in MailBoxSync.Worker");
+        hosted.Should().NotContain(name => name.StartsWith("Function", StringComparison.Ordinal), "function consumers run in the composed worker (logic part)");
+        hosted.Should().NotContain(name => name.Contains("Schedule", StringComparison.Ordinal) || name.Contains("Hangfire", StringComparison.Ordinal), "the scheduler runs in the composed worker (scheduler part)");
+        hosted.Should().NotContain(name => name.Contains("MailBoxSync", StringComparison.Ordinal), "mailbox sync runs in the composed worker (mailboxsync part)");
     }
 
     [Fact]

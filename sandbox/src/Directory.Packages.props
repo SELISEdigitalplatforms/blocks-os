@@ -1,7 +1,7 @@
 <Project>
   <!-- Central package versions for the runner. One version per package (the repository's rule): every
        package this file shares with server/Directory.Packages.props has the same version there
-       (Genesis.OS 4.6.4, Secrets.OS 4.1.0, SignalR.StackExchangeRedis 10.0.15,
+       (Genesis.OS 4.6.5, Secrets.OS 4.1.0, SignalR.StackExchangeRedis 10.0.15,
        Microsoft.Extensions.Hosting 10.0.0, xunit 2.9.3,
        FluentAssertions 8.8.0, Microsoft.NET.Test.Sdk 18.0.1, xunit.runner.visualstudio 3.1.4).
        server/tests/Drivers.Tests CentralPackageVersionTests fails when the two disagree, so a shared
@@ -19,7 +19,7 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="SeliseBlocks.Genesis.OS" Version="4.6.4" />
+    <PackageVersion Include="SeliseBlocks.Genesis.OS" Version="4.6.5" />
     <!-- The runner resolves a run's {{secret.<id>}} references itself, right before the sandbox
          starts (Runs/BlocksSecretsRunResolver.cs), so the plaintext never enters the queue.
          Same version as server/Directory.Packages.props. -->
@@ -27,7 +27,7 @@
     <PackageVersion Include="Docker.DotNet" Version="3.125.15" />
     <!-- Tar packing for the Engine's build API, which takes the context as a tar stream. -->
     <PackageVersion Include="SharpZipLib" Version="1.4.2" />
-    <!-- Must not be below what Genesis 4.6.4 depends on (>= 2.12.14).
+    <!-- Must not be below what Genesis 4.6.5 depends on (>= 2.12.14).
          Central transitive pinning would otherwise downgrade it silently and Genesis
          would fail at runtime rather than at build time. -->
     <PackageVersion Include="StackExchange.Redis" Version="2.12.14" />

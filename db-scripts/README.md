@@ -53,8 +53,24 @@ MongoDB Extended JSON, so `{"$date": ...}` and `{"$oid": ...}` from an export ke
 |---|---|
 | `allowedApis` | `$addToSet` into `AllowedApis` of the one `IdentityConfigurations` document; refused unless there is exactly one |
 | `healthRows` | inserts each row unless a row with the same `ServiceName` exists; an existing row is never changed |
-| `healthChecksOff` | sets `HealthCheckEnabled=false` on the rows of these `ServiceName`s. **A later step**: only after the old services have stopped (`docs/rollout.md` step 7); leave it empty until then |
+| `healthChecksOff` | sets `HealthCheckEnabled=false` on the rows of these `ServiceName`s. **A later step**: only after the old services have stopped: the old Api pods at `docs/rollout.md` step 7, the nine old workers at step 4 (see "Worker health rows"); leave it empty until then |
 | `managedServices` | inserts each document unless one with the same `ServiceId` exists |
+
+**Worker health rows (two worker hosts).** The Genesis health ping reads `BlocksServicesHealthConfigurations` by
+service name, so the two new workers need a row each: `blocks-os-net-react-worker` and `blocks-os-net-react-lmt-worker`.
+Make each by copying that environment's existing `blocks-data-worker` row (same endpoint form and intervals) with a new
+`ServiceName` and a new `ItemId`, and put the two copies in `healthRows`. Never copy the row from another environment.
+- **dev and stg** already ran `seed-root.js` (2026-11-22). Run it again with a seed file that holds only `healthRows`
+  with the two new rows (and, at the switch, `healthChecksOff` with the nine old worker names: `blocks-os-worker`,
+  `blocks-data-worker`, `blocks-localization-worker`, `blocks-logic-worker`, `blocks-logic-scheduler-worker`,
+  `blocks-logic-mailboxsync`, `blocks-monitor-worker`, `blocks-lmt-managedservice-worker` and
+  `blocks-os-lmt-cold-archive-restore-worker`; list only those that have a row in that environment's
+  `BlocksServicesHealthConfigurations`). The script is additive, so everything else reports `already
+  there`; the secret document reports the hand-set `FrontendRuntime:BLOCKS_ALLOWED_SERVICES` as drift. Never rerun with
+  `REPLACE_SECRET_DOCUMENT=true`.
+- **prod** has not run it yet: its first seed file includes the two rows (and `healthChecksOff` is added at the switch).
+- `healthChecksOff` goes in only after the old worker pods are down (rollout step 4); a row switched off while its pod
+  still runs hides a real outage. A rollback switches them back on (`docs/rollout.md`).
 
 The secret document needs no seed. It is merged from `blocks-secret-os`, `-data`, `-logic`, `-localization` and
 `-monitor` (in `KeyValueStores`, else `Secrets`) with the rules at the top of `seed-root.js` (`RESOLUTIONS`,

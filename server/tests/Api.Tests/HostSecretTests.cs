@@ -74,7 +74,8 @@ public sealed class HostSecretTests(ApiFactory api)
     }
 
     /// <summary>
-    /// Ten hosts, ten rows: the Api (above) and each worker project under <c>server/src/Hosts/Workers</c> (rows of
+    /// Three hosts, three rows: the Api (above) and each worker host under <c>server/src/Hosts/Workers</c> (a project with a
+    /// <c>Program.cs</c>; the others are the hosts' part libraries) (rows of
     /// <c>Workers.Tests/HostSecretTests.Loads_only_service_document</c>, read from its source: Api.Tests does not
     /// reference the worker hosts).
     /// </summary>
@@ -83,7 +84,7 @@ public sealed class HostSecretTests(ApiFactory api)
     {
         var hosts = new List<string> { "Api" };
         hosts.AddRange(Directory.GetDirectories(Path.Combine(RepoPaths.Server, "src", "Hosts", "Workers"))
-            .Where(d => Directory.GetFiles(d, "*.csproj").Length > 0)
+            .Where(d => Directory.GetFiles(d, "*.csproj").Length > 0 && File.Exists(Path.Combine(d, "Program.cs")))
             .Select(d => Path.GetFileName(d)!));
         Directory.GetFiles(Path.Combine(RepoPaths.Server, "src", "Hosts", "Api"), "*.csproj").Should().ContainSingle();
 
@@ -96,7 +97,7 @@ public sealed class HostSecretTests(ApiFactory api)
         var workerRows = Regex.Matches(theory, "\\[InlineData\\(\"([^\"]+)\"\\)\\]").Select(m => m.Groups[1].Value);
 
         var rows = apiRows.Concat(workerRows).ToList();
-        hosts.Should().HaveCount(10, "the Api and nine workers");
+        hosts.Should().HaveCount(3, "the Api, the composed worker and the LMT worker");
         rows.Should().OnlyHaveUniqueItems().And.BeEquivalentTo(hosts);
     }
 }

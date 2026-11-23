@@ -97,15 +97,16 @@ public class LogicConsumerTableTests
     private const string Azure = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=k;SharedAccessKey=v";
 
     [Fact]
-    public void Genesis_service_name_is_unchanged()
+    public void Genesis_service_name_is_the_composed_workers()
     {
-        Logic.Worker.Program.ServiceName.Should().Be("blocks-logic-worker");
+        // The part runs in the composed worker now (design §5): one name for the process.
+        global::Worker.Program.ServiceName.Should().Be("blocks-os-net-react-worker");
     }
 
     [Fact]
     public void Consumer_table_is_the_9_consumers_of_the_old_worker()
     {
-        using var built = WorkerHostFactory.BuildFor<Logic.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "logic");
 
         var routes = new RoutingTable(built.Services).Routes;
         routes.Keys.Should().BeEquivalentTo(Consumers.Keys);
@@ -115,6 +116,8 @@ public class LogicConsumerTableTests
             .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
             .ToList();
         registered.Should().HaveCount(9, "one consumer per message type, as in the old worker");
+        // Logic alone is the only consuming part: each type goes straight to the old worker's consumer (no router).
+        built.RoutedHandlers.Should().BeEmpty();
         registered.ToDictionary(d => d.ServiceType.GetGenericArguments()[0].Name, d => d.ImplementationType!.FullName)
             .Should().BeEquivalentTo(Consumers);
     }
@@ -122,7 +125,7 @@ public class LogicConsumerTableTests
     [Fact]
     public void RabbitMq_binds_the_17_node_queues_the_triggers_import_email_mail_status_push_and_the_topic_verbatim()
     {
-        using var built = WorkerHostFactory.BuildFor<Logic.Worker.Program>(messageConnectionString: Rabbit);
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Rabbit, modules: "logic");
         var config = built.MessageConfiguration;
 
         config.AzureServiceBusConfiguration.Should().BeNull();
@@ -139,7 +142,7 @@ public class LogicConsumerTableTests
     [Fact]
     public void AzureServiceBus_binds_the_same_queues_and_the_topic_verbatim()
     {
-        using var built = WorkerHostFactory.BuildFor<Logic.Worker.Program>(messageConnectionString: Azure);
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Azure, modules: "logic");
         var config = built.MessageConfiguration;
 
         config.RabbitMqConfiguration.Should().BeNull();
@@ -153,7 +156,7 @@ public class LogicConsumerTableTests
     [Fact]
     public void Hosted_services_are_exactly_the_old_workers_the_9_Functions_services_included()
     {
-        using var built = WorkerHostFactory.BuildFor<Logic.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "logic");
 
         // As the old host: the periodic ping, ProxyStatsFlushService (AddProxyServices: the proxy node's traffic counters,
         // flushed with an atomic $inc), NotificationWorker (AddBlocksNotifications, Genesis) and AddFunctionsWorkerServices' 9.
@@ -172,7 +175,7 @@ public class LogicConsumerTableTests
     [Fact]
     public void Every_consumer_resolves_from_the_hosts_registrations_with_only_Genesis_services_faked()
     {
-        using var built = WorkerHostFactory.BuildFor<Logic.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "logic");
 
         // What Genesis ConfigureWorker provides (the database provider, cache, message client, ...) is faked on
         // demand. Nothing else may be missing: the host's own registrations must cover every other dependency.
@@ -192,9 +195,10 @@ public class LogicConsumerTableTests
         consumerTypes.Should().HaveCount(9);
 
         var faked = new List<Type>();
-        foreach (var consumerType in consumerTypes)
+        // Each type's router, and behind it the handler of every queue it routes.
+        foreach (var serviceType in consumerTypes.Concat(built.RoutedHandlers.Values.SelectMany(r => r.Values)).Distinct())
         {
-            ResolveFakingGenesis(services, consumerType, faked).Should().NotBeNull(consumerType.ToString());
+            ResolveFakingGenesis(services, serviceType, faked).Should().NotBeNull(serviceType.ToString());
         }
 
         faked.Should().OnlyContain(t => t.Assembly.GetName().Name == "Blocks.Genesis",

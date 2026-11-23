@@ -14,18 +14,11 @@ public sealed partial class DeployImageTests
     /// <summary>New Dockerfile → the union of <c>apk add</c> packages of the old images it replaces.</summary>
     public static TheoryData<string, string[]> OldImagePackages => new()
     {
-        // os, data, localization: icu-libs; logic: icu-libs tzdata; monitor: icu-libs wget ttf-liberation tzdata.
+        // os, data, localization, mailboxsync: icu-libs; logic, scheduler: icu-libs tzdata; monitor: icu-libs procps.
         { "deploy/Dockerfile.api", ["icu-libs", "tzdata", "wget", "ttf-liberation"] },
-        { "deploy/Dockerfile.os-worker", ["icu-libs"] },
-        { "deploy/Dockerfile.lmt-managedservice-worker", ["icu-libs"] },
-        { "deploy/Dockerfile.lmt-archiverestore-worker", ["icu-libs"] },
-        { "deploy/Dockerfile.data-worker", ["icu-libs"] },
-        { "deploy/Dockerfile.localization-worker", ["icu-libs"] },
-        { "deploy/Dockerfile.logic-worker", ["icu-libs", "tzdata"] },
-        { "deploy/Dockerfile.scheduler-worker", ["icu-libs", "tzdata"] },
-        { "deploy/Dockerfile.mailboxsync-worker", ["icu-libs"] },
-        // The old monitor worker installed procps (its health check runs pgrep).
-        { "deploy/Dockerfile.monitor-worker", ["icu-libs", "procps"] },
+        { "deploy/Dockerfile.worker", ["icu-libs", "tzdata", "procps"] },
+        // lmt-managedservice and lmt-archiverestore: icu-libs.
+        { "deploy/Dockerfile.lmt-worker", ["icu-libs"] },
     };
 
     [Theory]
@@ -48,6 +41,43 @@ public sealed partial class DeployImageTests
         // step fails when the face is not there, so an image without it is never produced.
         dockerfile.Should().MatchRegex(@"find /usr/share/fonts [^\n]*-name LiberationSans-Regular\.ttf[^\n]*\| grep -q \.");
         dockerfile.Should().Contain("test -f /usr/share/zoneinfo/Asia/Dhaka");
+    }
+
+    [Fact]
+    public void Worker_image_build_fails_without_the_zone_database_and_publishes_the_Worker_host()
+    {
+        var dockerfile = Read("deploy/Dockerfile.worker");
+
+        dockerfile.Should().Contain("dotnet publish server/src/Hosts/Workers/Worker/Worker.csproj");
+        dockerfile.Should().Contain("ENTRYPOINT [\"dotnet\", \"Worker.dll\"]");
+        dockerfile.Should().Contain("org.opencontainers.image.title=\"blocks-os-net-react-worker\"");
+        dockerfile.Should().Contain("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false");
+        dockerfile.Should().Contain("test -f /usr/share/zoneinfo/Asia/Dhaka");
+        dockerfile.Should().Contain("test -f /usr/share/zoneinfo/Europe/Zurich");
+    }
+
+    [Fact]
+    public void Lmt_worker_image_publishes_the_Lmt_Worker_host()
+    {
+        var dockerfile = Read("deploy/Dockerfile.lmt-worker");
+
+        dockerfile.Should().Contain("dotnet publish server/src/Hosts/Workers/Lmt.Worker/Lmt.Worker.csproj");
+        dockerfile.Should().Contain("ENTRYPOINT [\"dotnet\", \"Lmt.Worker.dll\"]");
+        dockerfile.Should().Contain("org.opencontainers.image.title=\"blocks-os-net-react-lmt-worker\"");
+        dockerfile.Should().Contain("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false");
+    }
+
+    [Fact]
+    public void Images_json_ends_with_the_api_worker_and_lmt_worker_rows_only()
+    {
+        using var images = System.Text.Json.JsonDocument.Parse(Read(".github/images.json"));
+
+        images.RootElement.EnumerateArray()
+            .Select(e => (e.GetProperty("type").GetString(), e.GetProperty("dockerfile").GetString()))
+            .Should().Equal(
+                ("api", "deploy/Dockerfile.api"),
+                ("worker", "deploy/Dockerfile.worker"),
+                ("lmt-worker", "deploy/Dockerfile.lmt-worker"));
     }
 
     [Theory]

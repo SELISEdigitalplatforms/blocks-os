@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
 
   <PropertyGroup>
+    <!-- A part of the composed Worker / Lmt.Worker host (design §1), no longer a host of its own. -->
+    <OutputType>Library</OutputType>
     <RootNamespace>MailBoxSync.Worker</RootNamespace>
   </PropertyGroup>
 

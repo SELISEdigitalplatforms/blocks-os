@@ -37,6 +37,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Blocks.TestSupport\Blocks.TestSupport.csproj" />
+    <!-- The two composed hosts; the part projects below are their libraries. -->
+    <ProjectReference Include="..\..\src\Hosts\Workers\Worker\Worker.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Workers\Lmt.Worker\Lmt.Worker.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Workers\Data.Worker\Data.Worker.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Workers\Os.Worker\Os.Worker.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Workers\Localization.Worker\Localization.Worker.csproj" />
