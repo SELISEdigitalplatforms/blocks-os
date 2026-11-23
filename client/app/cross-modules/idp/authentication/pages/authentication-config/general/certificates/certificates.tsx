@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { AlertCircle, Plus } from "lucide-react";
 import { parseAsBoolean, parseAsString, useQueryState } from "nuqs";
 import { Banner } from "@/components/ui-kits/banner/banner";
 import { Button } from "@/components/ui-kits/button/button";
+import { Card } from "@/components/ui-kits/card/card";
 import {
   Dialog,
   DialogContent,
@@ -38,6 +39,8 @@ const I18N_MODULE = "os.idp.auth";
 type TrustToggleProps = {
   checked: boolean;
   canEnable: boolean;
+  activeCount: number;
+  totalCount: number;
   isLoading: boolean;
   isError: boolean;
   isPending: boolean;
@@ -45,14 +48,16 @@ type TrustToggleProps = {
 };
 
 /**
- * Tenant-scoped trust switch. Stays disabled when enable would be rejected (no active provider).
- * While a change is saving it shows the requested position and ignores further clicks rather than
- * greying out, so the thumb neither vanishes nor jumps back; a refused change returns it to the
- * stored value.
+ * Tenant-scoped trust switch, set right beside its label so the two read as one control. Stays
+ * disabled when enable would be rejected (no active provider). While a change is saving it shows
+ * the requested position and ignores further clicks rather than greying out, so the thumb neither
+ * vanishes nor jumps back; a refused change returns it to the stored value.
  */
 function TrustToggle({
   checked,
   canEnable,
+  activeCount,
+  totalCount,
   isLoading,
   isError,
   isPending,
@@ -60,36 +65,34 @@ function TrustToggle({
 }: Readonly<TrustToggleProps>) {
   const { t } = useT(I18N_MODULE);
   const disabled = isLoading || isError || (!checked && !canEnable);
-  const helper =
-    !isLoading && !isError && !checked && !canEnable
-      ? t("CERTIFICATES.TRUST_NEEDS_PROVIDER")
-      : null;
 
   if (isError) {
     return (
-      <div
-        className="flex flex-col gap-1 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2"
-        role="alert"
-      >
-        <p className="text-sm font-medium text-destructive">
-          {t("CERTIFICATES.TRUST_LOAD_ERROR_TITLE")}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {t("CERTIFICATES.TRUST_LOAD_ERROR_MESSAGE")}
-        </p>
+      <div className="flex min-w-0 grow basis-80 items-start gap-2.5 py-1" role="alert">
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+        <div className="min-w-0 space-y-0.5">
+          <p className="text-sm font-medium text-destructive">
+            {t("CERTIFICATES.TRUST_LOAD_ERROR_TITLE")}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {t("CERTIFICATES.TRUST_LOAD_ERROR_MESSAGE")}
+          </p>
+        </div>
       </div>
     );
   }
 
+  // One line of context after the label: why the switch is locked, otherwise how many of the
+  // configured providers it currently covers. Nothing when there are none to count.
+  let status: string | null = null;
+  if (!checked && !canEnable) {
+    status = t("CERTIFICATES.TRUST_NEEDS_PROVIDER");
+  } else if (totalCount > 0) {
+    status = t("CERTIFICATES.TRUST_ACTIVE_COUNT", { active: activeCount, count: totalCount });
+  }
+
   return (
-    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-      <div className="space-y-0.5">
-        <Label htmlFor="external-idp-trust" className="text-sm font-medium">
-          {t("CERTIFICATES.TRUST_LABEL")}
-        </Label>
-        {helper ? <p className="text-xs text-muted-foreground">{helper}</p> : null}
-        {isLoading ? <Skeleton className="h-3 w-48" /> : null}
-      </div>
+    <div className="flex min-w-0 grow basis-80 items-center gap-3">
       <Switch
         id="external-idp-trust"
         size="sm"
@@ -102,6 +105,16 @@ function TrustToggle({
           onToggle(next);
         }}
       />
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <Label htmlFor="external-idp-trust" className="text-sm font-semibold text-high-emphasis">
+          {t("CERTIFICATES.TRUST_LABEL")}
+        </Label>
+        {isLoading ? (
+          <Skeleton className="h-3 w-40 self-center" />
+        ) : (
+          status && <span className="text-[13px] text-muted-foreground">{status}</span>
+        )}
+      </div>
     </div>
   );
 }
@@ -219,23 +232,39 @@ export const Certificates = () => {
     });
   };
 
-  const trustToggle = (
-    <TrustToggle
-      checked={trustEnabled}
-      canEnable={canEnable}
-      isLoading={isProjectLoading || isProvidersLoading}
-      isError={isProjectError}
-      isPending={isTrustPending}
-      onToggle={(next) => {
-        void toggleTrust(next);
-      }}
-    />
+  // One bar above the gallery: the trust switch and its label on the left, the page-level add on
+  // the right, so neither floats on a row of its own. The add waits for the list, which the form
+  // needs for its issuer checks.
+  const controlBar = (
+    <Card className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-2.5">
+      <TrustToggle
+        checked={trustEnabled}
+        canEnable={canEnable}
+        activeCount={activeProviderCount}
+        totalCount={list.length}
+        isLoading={isProjectLoading || isProvidersLoading}
+        isError={isProjectError}
+        isPending={isTrustPending}
+        onToggle={(next) => {
+          void toggleTrust(next);
+        }}
+      />
+      <Button
+        size="sm"
+        className="ml-auto shrink-0"
+        disabled={isProvidersLoading}
+        onClick={() => openAdd()}
+      >
+        <Plus className="mr-2 h-4 w-4" />
+        {t("CERTIFICATES.ADD_PROVIDER")}
+      </Button>
+    </Card>
   );
 
   if (isProvidersLoading) {
     return (
-      <div className="space-y-4">
-        {trustToggle}
+      <div className="space-y-6">
+        {controlBar}
         <ExternalIdpGallerySkeleton />
       </div>
     );
@@ -330,21 +359,14 @@ export const Certificates = () => {
   }
 
   return (
-    <div className="space-y-4">
-      {trustToggle}
+    <div className="space-y-6">
+      {controlBar}
 
       {ambiguous.length > 0 && (
         <Banner variant="warning">
           {t("CERTIFICATES.AMBIGUOUS", { count: ambiguous.length, header: "x-blocks-idp" })}
         </Banner>
       )}
-
-      <div className="flex justify-end">
-        <Button size="sm" onClick={() => openAdd()}>
-          <Plus className="mr-2 h-4 w-4" />
-          {t("CERTIFICATES.ADD_PROVIDER")}
-        </Button>
-      </div>
 
       <ExternalIdpGallery
         providers={list}
