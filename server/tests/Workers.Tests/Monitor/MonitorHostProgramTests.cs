@@ -31,7 +31,7 @@ public partial class MonitorHostProgramTests
         }
         else
         {
-            var program = Code("src/Hosts/Workers/Worker/Parts/Monitor/MonitorWorkerPart.cs");
+            var program = Code("src/Hosts/Workers/Worker/Services/Monitor/MonitorWorkerPart.cs");
             applicationIndex = program.IndexOf("services.AddMonitorServices();", StringComparison.Ordinal);
             secretsIndex = program.IndexOf("services.AddBlocksSecrets();", StringComparison.Ordinal);
         }

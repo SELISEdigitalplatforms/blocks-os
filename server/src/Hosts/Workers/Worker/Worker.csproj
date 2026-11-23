@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
 
   <!-- blocks-os-net-react-worker (design §1): the os, data, localization, logic, scheduler, mailboxsync and monitor parts,
-       one folder each under Parts/. Each part keeps its old namespace (Os.Worker, Data.Worker, ...). -->
+       one folder each under Services/. Each keeps its old namespace (Os.Worker, Data.Worker, ...). -->
   <PropertyGroup>
     <RootNamespace>Worker</RootNamespace>
   </PropertyGroup>
@@ -34,7 +34,7 @@
 
   <ItemGroup>
     <!-- One source for the Api and the localization part: the Azure OpenAI cap over IDistributedSemaphore (design §8). -->
-    <Compile Include="..\..\Api\Composition\Localization\DistributedAssistantConcurrencyGate.cs" Link="Parts\Localization\DistributedAssistantConcurrencyGate.cs" />
+    <Compile Include="..\..\Api\Composition\Localization\DistributedAssistantConcurrencyGate.cs" Link="Services\Localization\DistributedAssistantConcurrencyGate.cs" />
   </ItemGroup>
 
   <ItemGroup>

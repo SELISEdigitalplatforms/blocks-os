@@ -37,7 +37,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Blocks.TestSupport\Blocks.TestSupport.csproj" />
-    <!-- The two worker hosts; each part is a folder under Parts/ in one of them. -->
+    <!-- The two worker hosts; each service is a folder under Services/ in one of them. -->
     <ProjectReference Include="..\..\src\Hosts\Workers\Worker\Worker.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Workers\Lmt.Worker\Lmt.Worker.csproj" />
     <!-- FakeRedisDatabase for the moved ActionStartGuardTests; CapturingLogger and the mail secret doubles for the MailBoxSync tests. -->

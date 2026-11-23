@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
 
   <!-- blocks-os-net-react-lmt-worker (design §1): the LMT managed-service and archive-restore parts, one folder each under
-       Parts/. Each part keeps its old namespace (Lmt.ManagedService.Worker, Lmt.ArchiveRestore.Worker). -->
+       Services/. Each keeps its old namespace (Lmt.ManagedService.Worker, Lmt.ArchiveRestore.Worker). -->
   <PropertyGroup>
     <RootNamespace>Lmt.Worker</RootNamespace>
   </PropertyGroup>
