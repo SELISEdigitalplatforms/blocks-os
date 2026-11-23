@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -18,15 +17,17 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
     /// IAM User action (v2 only): creates, updates, activates, deactivates, reads, assigns roles to and
     /// revokes access of the run's own project's IAM users through blocks-iam's user API.
     /// <list type="bullet">
-    /// <item>Each input item is one IAM call, sent one at a time. Get Users emits one item per user.</item>
+    /// <item>Each input item is one IAM call, sent one at a time: pick the method and URL, fill in the payload,
+    /// get the token, send, and emit IAM's answer.</item>
     /// <item>The request is the node's <c>payload</c>: IAM's own request for the operation, filled in per item
     /// as a JSON template and sent as it is (blank text and nulls left out). IAM validates it; the node only
     /// checks the user ID that goes in the URL.</item>
-    /// <item>Every call carries a bearer token (Client Credential or the run's delegated token) and goes to IAM's
-    /// base URL from server configuration (<c>IamBaseUrl</c>, else <c>FrontendRuntime:BLOCKS_IAM_BASE_URL</c>;
+    /// <item>The output is IAM's answer as it is: one item per input item, holding IAM's whole response (Get
+    /// Users' list stays in <c>data</c>).</item>
+    /// <item>Every call carries the node's bearer token (Client Credential or the run's delegated token) and goes
+    /// to IAM's base URL from server configuration (<c>IamBaseUrl</c>, else <c>FrontendRuntime:BLOCKS_IAM_BASE_URL</c>;
     /// never the node's saved <c>ApiBaseUrl</c>), through the <see cref="HttpClientName"/> client, which follows no
-    /// redirect. The token is requested lazily, at most once per run, plus one Client Credential refresh after
-    /// a 401.</item>
+    /// redirect. The token is requested lazily, at most once per run; a 401 fails the item and is not retried.</item>
     /// <item>A failed item becomes an error item and the remaining items still run; the node fails only when its
     /// parameters cannot be read or an enum value is undefined.</item>
     /// <item>Outputs and logs never carry the token, the secret, request bodies, IAM headers, the base URL or raw
@@ -58,21 +59,14 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
         private const string OrganizationIdKey = "organizationId";
         private const string UserIdKey = "userId";
         private const string ItemIdKey = "itemId";
-        private const string RolesKey = "roles";
         private const string HttpStatusKey = "httpStatus";
         private const string OperationKey = "operation";
-        private const string EmailKey = "email";
-        private const string PageKey = "page";
-        private const string PageSizeKey = "pageSize";
-        private const string SortKey = "sort";
         private const string IamErrorCode = "iam_error";
         private const string UnreachableCode = "iam_unreachable";
         private const string UnreachableMessage = "IAM could not be reached.";
         private const string TimeoutMessage = "IAM did not answer within 30 seconds.";
         private const string UsersPath = "users";
         private const int MaxUserIdLength = 128;
-        private const int MaxErrorEntries = 10;
-        private const int MaxErrorLength = 300;
 
         /// <summary>The error item's message when the payload is not a JSON object after filling in values.</summary>
         public const string InvalidPayloadMessage = "The request payload is not a valid JSON object after filling in values.";
@@ -141,7 +135,13 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
                 var inputItem = standalone ? StandaloneInputItem(context) : context.InputItems[index];
                 try
                 {
-                    outputItems.AddRange(await ProcessIamActionAsync(run, inputItem));
+                    var output = await ProcessIamActionAsync(run, inputItem);
+                    if (output.IsError)
+                    {
+                        failed++;
+                        run.RequestLog.Failed(index, IamErrorCode);
+                    }
+                    outputItems.Add(output);
                 }
                 catch (IamItemException ex)
                 {
@@ -157,32 +157,22 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
         }
 
         /// <summary>
-        /// One item, the same way for every operation: fill in the payload, pick the URL, send the request and
-        /// turn IAM's answer into output items.
+        /// One item, the same way for every operation: fill in the payload, build the request, get the token, call
+        /// IAM, and emit IAM's response as a BsonDocument.
         /// </summary>
-        private async Task<List<NodeOutputItem>> ProcessIamActionAsync(IamRun run, WorkflowItemExecutionEntity inputItem)
+        private async Task<NodeOutputItem> ProcessIamActionAsync(IamRun run, WorkflowItemExecutionEntity inputItem)
         {
             try
             {
                 EnsureConfigured(run);
-                var operation = run.Parameters.Operation;
                 var payload = ResolvePayload(run, inputItem);
-                // Checked before the token, so a bad URL ID never costs a token request.
-                var pathUserId = PathUserId(operation, payload);
-
-                // IAM pages users by a sort; newest first unless the payload says otherwise.
-                if (operation == IamUserOperation.GetUsers && !payload.ContainsKey(SortKey))
-                    payload[SortKey] = new JsonObject { ["property"] = "CreatedDate", ["isDescending"] = true };
-
-                var (method, path) = GetUrl(operation, payload, pathUserId);
-                var mutating = operation is not (IamUserOperation.GetUsers or IamUserOperation.GetUser);
-                // Get User sends no body: its organizationId travels in the query.
-                var body = method == HttpMethod.Get ? null : payload;
-
+                // Built before the token, so a bad user ID in the URL never costs a token request.
+                var request = BuildRequest(run.Parameters.Operation, payload);
                 await EnsureTokenAsync(run);
-                var response = await SendRequestAsync(run, method, path, body, mutating);
-                var root = ReadSuccessBody(response, mutating);
-                return BuildOutput(run, inputItem, payload, pathUserId, root, response.Status);
+                var response = await SendRequestAsync(run, request);
+                var document = ParseResponse(response, request.Mutating);
+                // IAM's answer as it is; a non-2xx status marks the item as an error.
+                return OutputItem(run, inputItem, document, isError: !IsSuccessStatus(response.Status));
             }
             catch (Exception ex) when (ex is not (IamItemException or OperationCanceledException))
             {
@@ -276,19 +266,11 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
         }
 
         /// <summary>
-        /// The user ID that goes in the request URL (Get User's <c>userId</c>, Update User's <c>itemId</c>),
-        /// checked so it can only name a user; null for the other operations, whose IDs IAM checks in the body.
+        /// The payload's user ID that goes in the request URL (Get User's <c>userId</c>, Update User's <c>itemId</c>),
+        /// checked so it can only name a user. The other operations' IDs stay in the body, where IAM checks them.
         /// </summary>
-        private static string? PathUserId(IamUserOperation operation, JsonObject payload)
+        private static string PathUserId(JsonObject payload, string key)
         {
-            var key = operation switch
-            {
-                IamUserOperation.GetUser => UserIdKey,
-                IamUserOperation.UpdateUser => ItemIdKey,
-                _ => null,
-            };
-            if (key is null) return null;
-
             var userId = TextOf(payload, key);
             if (userId.Length == 0) throw Invalid(key, "User ID is required.");
             if (userId.Length > MaxUserIdLength) throw Invalid(key, "User ID must be 128 characters or fewer.");
@@ -305,11 +287,6 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             JsonValue value when value.GetValueKind() == JsonValueKind.Number => value.ToJsonString(),
             _ => string.Empty,
         };
-
-        private static int IntOf(JsonObject payload, string key, int fallback)
-            => payload[key] is JsonValue value && value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<int>(out var number)
-                ? number
-                : fallback;
 
         // ---- tokens -----------------------------------------------------------------------------------
 
@@ -387,128 +364,50 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
         // ---- operations -------------------------------------------------------------------------------
 
         /// <summary>
-        /// The HTTP method and the path under <c>/api/iam/</c> for an operation. Only Get User is a GET (with the
-        /// payload's organizationId as the query); every other operation POSTs the payload. Get User and Update
-        /// User name the user in the URL by <paramref name="pathUserId"/>, already checked by <see cref="PathUserId"/>.
-        /// Assign Roles' users/access replaces the user's roles in the organization with exactly these.
+        /// The operation's IAM request: method, path under <c>/api/iam/</c> and body. Every operation POSTs the
+        /// payload except Get User, a GET whose organizationId goes in the query. Get User and Update User name the
+        /// user in the URL. Assign Roles' users/access replaces the user's roles in the organization with exactly these.
         /// </summary>
-        private static (HttpMethod Method, string Path) GetUrl(IamUserOperation operation, JsonObject payload, string? pathUserId)
+        private static IamRequest BuildRequest(IamUserOperation operation, JsonObject payload) => operation switch
         {
-            switch (operation)
-            {
-                case IamUserOperation.GetUsers: return (HttpMethod.Post, UsersPath);
-                case IamUserOperation.GetUser:
-                    var path = $"{UsersPath}/{Uri.EscapeDataString(pathUserId!)}";
-                    var organizationId = TextOf(payload, OrganizationIdKey);
-                    if (organizationId.Length > 0) path += $"?organizationId={Uri.EscapeDataString(organizationId)}";
-                    return (HttpMethod.Get, path);
-                case IamUserOperation.CreateUser: return (HttpMethod.Post, $"{UsersPath}/create");
-                case IamUserOperation.UpdateUser: return (HttpMethod.Post, $"{UsersPath}/{Uri.EscapeDataString(pathUserId!)}");
-                case IamUserOperation.ActivateUser: return (HttpMethod.Post, $"{UsersPath}/activate");
-                case IamUserOperation.DeactivateUser: return (HttpMethod.Post, $"{UsersPath}/deactivate");
-                case IamUserOperation.AssignRoles: return (HttpMethod.Post, $"{UsersPath}/access");
-                case IamUserOperation.RevokeAccess: return (HttpMethod.Post, $"{UsersPath}/revoke-access");
-                default: throw new ArgumentOutOfRangeException(nameof(operation));
-            }
-        }
+            IamUserOperation.GetUsers => Post(UsersPath, payload, mutating: false),
+            IamUserOperation.GetUser => new IamRequest(HttpMethod.Get, GetUserPath(payload), Body: null, Mutating: false),
+            IamUserOperation.CreateUser => Post($"{UsersPath}/create", payload),
+            IamUserOperation.UpdateUser => Post($"{UsersPath}/{Uri.EscapeDataString(PathUserId(payload, ItemIdKey))}", payload),
+            IamUserOperation.ActivateUser => Post($"{UsersPath}/activate", payload),
+            IamUserOperation.DeactivateUser => Post($"{UsersPath}/deactivate", payload),
+            IamUserOperation.AssignRoles => Post($"{UsersPath}/access", payload),
+            IamUserOperation.RevokeAccess => Post($"{UsersPath}/revoke-access", payload),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+        };
 
-        /// <summary>
-        /// IAM's successful answer as output items. Get Users emits one item per user (or one empty summary);
-        /// Get User emits the user (IAM's null <c>data</c> is not found, <c>{}</c> is out of scope); the mutations
-        /// emit one success item.
-        /// </summary>
-        private static List<NodeOutputItem> BuildOutput(
-            IamRun run, WorkflowItemExecutionEntity item, JsonObject payload, string? pathUserId, JsonObject root, int status)
+        private static IamRequest Post(string path, JsonObject payload, bool mutating = true)
+            => new(HttpMethod.Post, path, payload, mutating);
+
+        private static string GetUserPath(JsonObject payload)
         {
-            switch (run.Parameters.Operation)
-            {
-                case IamUserOperation.GetUsers:
-                    var page = IntOf(payload, PageKey, 0);
-                    var pageSize = IntOf(payload, PageSizeKey, 10);
-                    var totalCount = root["totalCount"] is JsonValue total && total.TryGetValue<long>(out var count) ? count : 0L;
-                    var users = root["data"] as JsonArray ?? new JsonArray();
-                    if (users.Count == 0)
-                    {
-                        var empty = new BsonDocument
-                        {
-                            { OperationKey, OperationName(run) },
-                            { "users", new BsonArray() },
-                            { "totalCount", totalCount },
-                            { PageKey, page },
-                            { PageSizeKey, pageSize },
-                        };
-                        return new List<NodeOutputItem> { OutputItem(run, item, empty) };
-                    }
-                    return users.Select(user =>
-                    {
-                        var document = user is JsonObject ? ToBson(user) : new BsonDocument("value", ToBsonValue(user));
-                        document["_page"] = page;
-                        document["_totalCount"] = totalCount;
-                        return OutputItem(run, item, document);
-                    }).ToList();
-
-                case IamUserOperation.GetUser:
-                    if (root["data"] is not JsonObject data)
-                        throw new IamItemException(new IamFailure("user_not_found", "IAM found no user with this ID.", status));
-                    if (data.Count == 0)
-                        throw new IamItemException(new IamFailure("user_not_in_scope",
-                            "The user is not in this organization, or the token cannot see it.", status));
-                    return new List<NodeOutputItem> { OutputItem(run, item, ToBson(data)) };
-
-                case IamUserOperation.CreateUser:
-                    var createdId = root["itemId"] is JsonValue id && id.TryGetValue<string>(out var text) ? text : string.Empty;
-                    var created = Success(run, createdId, payload, status);
-                    created[EmailKey] = TextOf(payload, EmailKey);
-                    return new List<NodeOutputItem> { OutputItem(run, item, created) };
-
-                default:
-                    // Update names the user by itemId (the URL ID); the others by the payload's userId.
-                    var output = Success(run, pathUserId ?? TextOf(payload, UserIdKey), payload, status);
-                    if (run.Parameters.Operation == IamUserOperation.AssignRoles)
-                    {
-                        var roles = payload[RolesKey] as JsonArray ?? new JsonArray();
-                        output[RolesKey] = new BsonArray(roles
-                            .OfType<JsonValue>()
-                            .Where(role => role.GetValueKind() == JsonValueKind.String)
-                            .Select(role => role.GetValue<string>()));
-                    }
-                    return new List<NodeOutputItem> { OutputItem(run, item, output) };
-            }
+            var path = $"{UsersPath}/{Uri.EscapeDataString(PathUserId(payload, UserIdKey))}";
+            var organizationId = TextOf(payload, OrganizationIdKey);
+            return organizationId.Length > 0 ? $"{path}?organizationId={Uri.EscapeDataString(organizationId)}" : path;
         }
 
         // ---- HTTP -------------------------------------------------------------------------------------
 
         /// <summary>
-        /// Sends one IAM request and maps every non-2xx answer to its error. A 401 under Client Credential gets
-        /// one new token per run and one repeat of this request only; Blocks Authentication never repeats.
+        /// Sends one IAM request with the node's token, once (a 401 is never repeated with another token), and returns
+        /// IAM's status and body whatever the status.
         /// </summary>
-        private async Task<IamResponse> SendRequestAsync(IamRun run, HttpMethod method, string path, JsonObject? body, bool mutating)
-        {
-            var response = await SendOnceAsync(run, method, path, body, mutating);
-            if (response.Status == 401
-                && run.Parameters.AuthenticationType == IamUserAuthenticationType.ClientCredential
-                && !run.RefreshUsed)
-            {
-                run.RefreshUsed = true;
-                await RequestClientCredentialTokenAsync(run);
-                run.Context.CancellationToken.ThrowIfCancellationRequested();
-                response = await SendOnceAsync(run, method, path, body, mutating);
-            }
-
-            ThrowForStatus(response);
-            return response;
-        }
-
-        private async Task<IamResponse> SendOnceAsync(IamRun run, HttpMethod method, string path, JsonObject? body, bool mutating)
+        private async Task<IamResponse> SendRequestAsync(IamRun run, IamRequest iamRequest)
         {
             var cancellation = run.Context.CancellationToken;
             cancellation.ThrowIfCancellationRequested();
+            var mutating = iamRequest.Mutating;
 
-            using var request = new HttpRequestMessage(method, new Uri($"{run.BaseUrl}/api/iam/{path}"));
+            using var request = new HttpRequestMessage(iamRequest.Method, new Uri($"{run.BaseUrl}/api/iam/{iamRequest.Path}"));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", run.Token);
             request.Headers.Add("x-blocks-key", run.Context.TenantId);
-            if (body is not null)
-                request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+            if (iamRequest.Body is not null)
+                request.Content = new StringContent(iamRequest.Body.ToJsonString(), Encoding.UTF8, "application/json");
 
             run.Client ??= _httpClientFactory.CreateClient(HttpClientName);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -559,92 +458,28 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             }
         }
 
-        private static void ThrowForStatus(IamResponse response)
-        {
-            var status = response.Status;
-            if (IsSuccessStatus(status)) return;
-
-            var (code, message) = status switch
-            {
-                >= 300 and < 400 => (IamErrorCode, "IAM answered with a redirect, which this node does not follow."),
-                400 => ("iam_bad_request", "IAM rejected the request."),
-                401 => ("iam_unauthorized", "IAM did not accept the token."),
-                403 => ("iam_forbidden", "IAM refused the request: the credential or user is not allowed to do this."),
-                429 => ("iam_rate_limited", "IAM is limiting requests. Try again later."),
-                _ => (IamErrorCode, "IAM returned an error."),
-            };
-            throw new IamItemException(new IamFailure(code, message, status, ErrorsFrom(response.Body)));
-        }
-
         /// <summary>
-        /// The 2xx body as a JSON object. Unreadable: <c>iam_error</c> (outcome unknown for a mutation). Non-empty
-        /// <c>errors</c> or <c>isSuccess: false</c>: <c>iam_error</c> with those errors.
+        /// IAM's JSON response converted to a BsonDocument, as it is, whatever the status. A body that is not a JSON
+        /// object (empty, HTML, a list) has nothing to convert: <c>iam_error</c> with IAM's status, outcome unknown
+        /// only for a lost 2xx answer to a mutation.
         /// </summary>
-        private static JsonObject ReadSuccessBody(IamResponse response, bool mutating)
-        {
-            var root = TryParseObject(response.Body)
-                ?? throw new IamItemException(new IamFailure(IamErrorCode, "IAM returned a response that could not be read.",
-                    response.Status, OutcomeUnknown: mutating));
-
-            var errors = ErrorsFrom(root);
-            var refused = root["isSuccess"] is JsonValue success && success.TryGetValue<bool>(out var ok) && !ok;
-            if (errors is not null || refused)
-                throw new IamItemException(new IamFailure(IamErrorCode, "IAM reported an error.", response.Status, errors));
-            return root;
-        }
-
-        private static JsonObject? TryParseObject(string text)
+        private static BsonDocument ParseResponse(IamResponse response, bool mutating)
         {
             try
             {
-                return JsonNode.Parse(text) as JsonObject;
+                return BsonDocument.Parse(response.Body);
             }
-            catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
+            catch (Exception ex) when (ex is FormatException or BsonException or InvalidOperationException or EndOfStreamException
+                                          or ArgumentException)
             {
-                return null;
+                throw new IamItemException(new IamFailure(IamErrorCode, "IAM returned a response that could not be read.",
+                    response.Status, OutcomeUnknown: mutating && IsSuccessStatus(response.Status)));
             }
         }
-
-        private static BsonDocument? ErrorsFrom(string body)
-            => TryParseObject(body) is { } root ? ErrorsFrom(root) : null;
-
-        /// <summary>IAM's <c>errors</c>, at most 10 entries of at most 300 characters; null when there are none.</summary>
-        private static BsonDocument? ErrorsFrom(JsonObject root)
-        {
-            IEnumerable<KeyValuePair<string, JsonNode?>> entries = root[ErrorsKey] switch
-            {
-                JsonObject map => map,
-                JsonArray list => list.Select((node, index) => new KeyValuePair<string, JsonNode?>(
-                    index.ToString(CultureInfo.InvariantCulture), node)),
-                JsonValue single when single.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text) =>
-                    new[] { new KeyValuePair<string, JsonNode?>("0", single) },
-                _ => Array.Empty<KeyValuePair<string, JsonNode?>>(),
-            };
-
-            var errors = new BsonDocument();
-            foreach (var (key, node) in entries.Take(MaxErrorEntries))
-            {
-                errors[Truncate(key)] = Truncate(node is JsonValue value && value.TryGetValue<string>(out var text)
-                    ? text
-                    : node?.ToJsonString() ?? string.Empty);
-            }
-            return errors.ElementCount > 0 ? errors : null;
-        }
-
-        private static string Truncate(string text) => text.Length <= MaxErrorLength ? text : text[..MaxErrorLength];
 
         private static bool IsSuccessStatus(int status) => status is >= 200 and < 300;
 
         // ---- output -----------------------------------------------------------------------------------
-
-        private static BsonDocument Success(IamRun run, string userId, JsonObject payload, int status) => new()
-        {
-            { OperationKey, OperationName(run) },
-            { "status", "success" },
-            { UserIdKey, userId },
-            { OrganizationIdKey, TextOf(payload, OrganizationIdKey) },
-            { HttpStatusKey, status },
-        };
 
         private static NodeOutputItem OutputItem(IamRun run, WorkflowItemExecutionEntity input, BsonDocument output, bool isError = false) => new()
         {
@@ -681,10 +516,6 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             return char.ToLowerInvariant(name[0]) + name[1..];
         }
 
-        private static BsonDocument ToBson(JsonNode node) => BsonDocument.Parse(node.ToJsonString());
-
-        private static BsonValue ToBsonValue(JsonNode? node)
-            => node is null ? BsonNull.Value : BsonDocument.Parse($"{{\"v\":{node.ToJsonString()}}}")["v"];
 
         private static BsonDocument ErrorsOf(string key, string message) => new() { { key, message } };
 
@@ -716,8 +547,10 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             public int ItemIndex { get; set; }
             public string? Token { get; set; }
             public IamFailure? TokenFailure { get; set; }
-            public bool RefreshUsed { get; set; }
         }
+
+        /// <summary>One IAM call: method, path under <c>/api/iam/</c>, body (null for a GET), and whether it changes data.</summary>
+        private sealed record IamRequest(HttpMethod Method, string Path, JsonObject? Body, bool Mutating);
 
         private sealed record IamResponse(int Status, string Body);
 

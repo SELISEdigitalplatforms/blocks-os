@@ -89,6 +89,8 @@
   "NODE_SCHEMA_ACTION_IAM_USER_V2.ORGANIZATION_ID_INFO": "Organization ID. Blank = the token's organization (the client credential's or the signed-in user's).",
   "NODE_SCHEMA_ACTION_IAM_USER_V2.PAGE_INFO": "0-based.",
   "NODE_SCHEMA_ACTION_IAM_USER_V2.PAGE_SIZE_INFO": "1 to 100.",
+  "NODE_SCHEMA_ACTION_IAM_USER_V2.SORT_PROPERTY_INFO": "The user field IAM sorts by, for example CreatedDate or Email.",
+  "NODE_SCHEMA_ACTION_IAM_USER_V2.SORT_DESCENDING_INFO": "On: newest or highest first.",
   "NODE_SCHEMA_ACTION_IAM_USER_V2.PERMISSIONS_INFO": "Permission slugs. Type one and press Enter.",
   "NODE_SCHEMA_ACTION_IAM_USER_V2.REASON_INFO": "At least 3 characters after trimming.",
   "NODE_SCHEMA_ACTION_IAM_USER_V2.REVOKE_ACCESS": "Revoke Access",

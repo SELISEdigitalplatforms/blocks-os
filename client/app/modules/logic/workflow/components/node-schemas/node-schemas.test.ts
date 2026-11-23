@@ -1235,6 +1235,7 @@ describe("action/iamUser v2 (logic#424)", () => {
       filter: { name: "", email: "", accountStates: [], roles: [], organizationIds: [] },
       page: 0,
       pageSize: 10,
+      sort: { property: "CreatedDate", isDescending: true },
     });
     expect(schema.guide).toBe(NodeGuideActionIamUserV2);
     expect(schema.schema.parameters.map((f) => [f.key, f.type])).toEqual([
@@ -1315,7 +1316,11 @@ describe("action/iamUser v2 (logic#424)", () => {
     expect(rowKeys("unknown")).toEqual([]);
 
     const getUsers = rowsOf("getUsers");
-    expect(getUsers.map((item) => ("group" in item ? item.group : item.key))).toEqual(["filter", "page", "pageSize"]);
+    expect(getUsers.map((item) => ("group" in item ? item.group : item.key))).toEqual(["filter", "page", "pageSize", "sort"]);
+    expect((getUsers[3] as Group).rows.map((r) => [r.key, r.kind, r.defaultValue])).toEqual([
+      ["property", "text", "CreatedDate"],
+      ["isDescending", "bool", true],
+    ]);
     const filter = getUsers[0] as Group;
     expect(filter.rows.map((r) => [r.key, r.kind])).toEqual([
       ["name", "text"],

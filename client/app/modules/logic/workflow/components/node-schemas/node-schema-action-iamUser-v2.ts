@@ -133,6 +133,14 @@ export const iamUserRows = (
         },
         { key: "page", kind: "int", defaultValue: 0, info: text("PAGE_INFO") },
         { key: "pageSize", kind: "int", defaultValue: 10, info: text("PAGE_SIZE_INFO") },
+        // IAM pages users by this sort; sent as it is (newest first by default).
+        {
+          group: "sort",
+          rows: [
+            textRow("property", { defaultValue: "CreatedDate", info: text("SORT_PROPERTY_INFO") }),
+            { key: "isDescending", kind: "bool", defaultValue: true, info: text("SORT_DESCENDING_INFO") },
+          ],
+        },
       ];
     default:
       // An unknown saved operation shows no rows; the server fails the node.
