@@ -92,6 +92,20 @@ public class LogicMessageCompatTests
     }
 
     [Fact]
+    public async Task A_SendMail_naming_an_organization_reaches_the_consumer_with_it()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(typeof(IConsumer<SendMail>), typeof(RecordingConsumer<SendMail>));
+        using var provider = services.BuildServiceProvider();
+        var consumer = (RecordingConsumer<SendMail>)provider.GetRequiredService<IConsumer<SendMail>>();
+        var json = """{"To":["a@app.test"],"Purpose":"Welcome","Language":"en-US","OrganizationId":"org-a","CorrelationId":"job:0"}""";
+
+        await new Consumer(new RecordingLogger<Consumer>(), provider, new RoutingTable(services)).ProcessMessageAsync(nameof(SendMail), json);
+
+        consumer.Received.Should().ContainSingle().Which.OrganizationId.Should().Be("org-a");
+    }
+
+    [Fact]
     public async Task A_BlocksAction_from_an_old_pod_keeps_the_event_id_the_dedupe_keys_on()
     {
         var action = (BlocksAction)await DeliverAsync(nameof(BlocksAction));
