@@ -37,20 +37,11 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Blocks.TestSupport\Blocks.TestSupport.csproj" />
-    <!-- The two composed hosts; the part projects below are their libraries. -->
+    <!-- The two worker hosts; each service is a folder under Services/ in one of them. -->
     <ProjectReference Include="..\..\src\Hosts\Workers\Worker\Worker.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Workers\Lmt.Worker\Lmt.Worker.csproj" />
-    <ProjectReference Include="..\..\src\Hosts\Workers\Data.Worker\Data.Worker.csproj" />
-    <ProjectReference Include="..\..\src\Hosts\Workers\Os.Worker\Os.Worker.csproj" />
-    <ProjectReference Include="..\..\src\Hosts\Workers\Localization.Worker\Localization.Worker.csproj" />
-    <ProjectReference Include="..\..\src\Hosts\Workers\Lmt.ManagedService.Worker\Lmt.ManagedService.Worker.csproj" />
-    <ProjectReference Include="..\..\src\Hosts\Workers\Lmt.ArchiveRestore.Worker\Lmt.ArchiveRestore.Worker.csproj" />
-    <ProjectReference Include="..\..\src\Hosts\Workers\Monitor.Worker\Monitor.Worker.csproj" />
-    <ProjectReference Include="..\..\src\Hosts\Workers\Logic.Worker\Logic.Worker.csproj" />
     <!-- FakeRedisDatabase for the moved ActionStartGuardTests; CapturingLogger and the mail secret doubles for the MailBoxSync tests. -->
     <ProjectReference Include="..\Logic.TestSupport\Logic.TestSupport.csproj" />
-    <ProjectReference Include="..\..\src\Hosts\Workers\Scheduler.Worker\Scheduler.Worker.csproj" />
-    <ProjectReference Include="..\..\src\Hosts\Workers\MailBoxSync.Worker\MailBoxSync.Worker.csproj" />
     <ProjectReference Include="..\..\src\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />
     <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
     <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />

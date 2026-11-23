@@ -7,7 +7,6 @@ switch-over steps around them are in `docs/rollout.md`.
 |---|---|
 | `seed-root.js` | Sets up the root database: `AllowedApis` entries, health-ping rows, managed services, and the secret document `blocks-secret-os-net-react` (merged inside the database from the five old secret documents). |
 | `seed-tenant-permissions.js` | Inserts the missing permission rows into every tenant's `Permissions` (insert only). |
-| `host-retirement/` | Point the stored configuration at the os host instead of the retired logic, localization, data and monitor hosts. See [host-retirement/README.md](host-retirement/README.md). |
 
 Only the scripts are in git. **Seed files and exports never are.**
 
