@@ -124,6 +124,29 @@ describe("buildWorkflowExport", () => {
     expect(out.nodes[1].parameters).toEqual({ apiBaseUrl: "https://iam" });
   });
 
+  it("H14: keeps a Data Action node's mode and REST keys unchanged for every mode", () => {
+    const rest = {
+      requestMode: "rest",
+      rawQueryMode: true,
+      restMethod: "DELETE",
+      restPath: "/Orders/{{$json.id}}",
+      restQueryParams: { hardDelete: "true" },
+      restBody: "",
+    };
+    const graphql = { requestMode: "graphql", rawQueryMode: true, rawQuery: "{ getOrders { items { ItemId } } }" };
+    const guided = { rawQueryMode: false, actionType: "getData", collectionName: "c" };
+    const out = buildWorkflowExport({
+      name: "x",
+      edges: [],
+      nodes: [
+        { id: "r", type: "dataAction", parameters: { ...rest, projectShortKey: "slug" } },
+        { id: "g", type: "dataAction", parameters: graphql },
+        { id: "l", type: "dataAction", parameters: guided },
+      ],
+    } as unknown as Workflow);
+    expect(out.nodes.map((node) => node.parameters)).toEqual([rest, graphql, guided]);
+  });
+
   it("preserves extra xyflow edge props", () => {
     const out = buildWorkflowExport(sourceWorkflow());
     expect(out.edges[0].type).toBe("smoothstep");
