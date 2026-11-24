@@ -33,10 +33,10 @@ import {
   isEmptyGroup,
   newWhereGroup,
   newWhereRule,
-  operatorKeyOf,
   targetFieldOptions,
   whereFieldKind,
   whereFields,
+  whereOperatorKey,
   whereStaticValue,
   type PolicyReference,
   type PolicyReferenceGroup,
@@ -279,7 +279,9 @@ function WhereRow({
   const isRecordField = rule.rightSource === REFERENCE_SOURCE.SCHEMA_FIELD;
   const isList = LIST_OPERATORS.includes(rule.operator);
   const staticText = Array.isArray(rule.staticValue) ? rule.staticValue.join(", ") : (rule.staticValue ?? "");
-  const operatorLabel = (operator: number) => t(`${K}.OP_${operatorKeyOf(operator) ?? "EQUAL"}`);
+  const operatorLabel = (operator: number) => t(`${K}.${whereOperatorKey(kind, operator)}`);
+  /** Stored data: a current-user value with an operator that doesn't take one here (Contains on a list). */
+  const authNotOffered = needsValue && isAuth && auths.length === 0;
 
   return (
     <div className={cn("flex flex-col gap-1.5 rounded-md border bg-background/60 p-2", isRecordField ? "border-destructive/60" : "border-border/50")}>
@@ -382,6 +384,7 @@ function WhereRow({
       {!needsValue && <span className="text-[11px] text-muted-foreground">{t(`${K}.NO_VALUE_NEEDED`)}</span>}
 
       {needsValue && isRecordField && <Warning>{t(`${K}.RECORD_FIELD_NOT_ALLOWED`)}</Warning>}
+      {authNotOffered && kind === "list" && <Warning>{t(`${K}.USE_INCLUDES`)}</Warning>}
       {missing && <Warning>{t(`${K}.WHERE_FIELD_MISSING`, { field: rule.leftOperand, schema: schemaName })}</Warning>}
     </div>
   );

@@ -175,23 +175,37 @@ export function whereFieldKind(field: PolicyReferenceTargetField | undefined): W
 const O = REFERENCE_OPERATOR;
 const COMPARE = [O.EQUAL, O.NOT_EQUAL, O.GREATER_THAN, O.GREATER_THAN_OR_EQUAL, O.LESS_THAN, O.LESS_THAN_OR_EQUAL];
 
-/** Operators a WHERE condition offers per field kind. Lookups (EXISTS_IN / NOT_EXISTS_IN) are never among them. */
+/**
+ * Operators a WHERE condition offers per field kind. Lookups (EXISTS_IN / NOT_EXISTS_IN) are never among them. A list
+ * field compares with the current user by "includes" / "doesn't include" (Equal / Not equal: exact membership of one
+ * item); Contains reads its value as a pattern, so it takes fixed values only (Genesis `PolicyLookupRuleCheck`).
+ */
 export const WHERE_OPERATORS: Record<WhereFieldKind, readonly number[]> = {
   text: [O.EQUAL, O.NOT_EQUAL, O.IN, O.NOT_IN, O.START_WITH, O.END_WITH, O.IS_NULL, O.IS_NOT_NULL],
   number: [...COMPARE.slice(0, 2), O.IN, O.NOT_IN, ...COMPARE.slice(2), O.IS_NULL, O.IS_NOT_NULL],
   boolean: [O.EQUAL, O.NOT_EQUAL, O.IS_NULL, O.IS_NOT_NULL],
   date: [...COMPARE, O.IS_NULL, O.IS_NOT_NULL],
-  list: [O.CONTAIN, O.NOT_CONTAIN, O.IS_NULL, O.IS_NOT_NULL],
+  list: [O.EQUAL, O.NOT_EQUAL, O.CONTAIN, O.NOT_CONTAIN, O.IS_NULL, O.IS_NOT_NULL],
 };
+
+/** The i18n key (under `POLICY_REFERENCE.`) of a WHERE operator's label: "Includes" / "Doesn't include" on a list. */
+export function whereOperatorKey(kind: WhereFieldKind, operator: number): string {
+  if (kind === "list" && operator === O.EQUAL) return "OP_INCLUDES";
+  if (kind === "list" && operator === O.NOT_EQUAL) return "OP_NOT_INCLUDES";
+  return `OP_${operatorKeyOf(operator) ?? "EQUAL"}`;
+}
 
 /**
  * The current-user values a condition may compare with: none for numbers, dates, true/false or the text-only
- * operators (no Auth value is one of those); one text for a list field; any for a text field.
+ * operators (no Auth value is one of those); for a list field one text, with includes / doesn't include only; any
+ * for a text field.
  */
 export function authValuesFor(kind: WhereFieldKind, operator: number) {
   if (NO_VALUE_OPERATORS.includes(operator) || TEXT_ONLY_OPERATORS.includes(operator)) return [];
   if (kind === "text") return [...POLICY_REFERENCE_AUTH_VALUES];
-  if (kind === "list") return POLICY_REFERENCE_AUTH_VALUES.filter((auth) => auth.single);
+  if (kind === "list" && (operator === O.EQUAL || operator === O.NOT_EQUAL)) {
+    return POLICY_REFERENCE_AUTH_VALUES.filter((auth) => auth.single);
+  }
   return [];
 }
 

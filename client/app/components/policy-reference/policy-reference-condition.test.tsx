@@ -168,6 +168,54 @@ describe("PolicyReferenceCondition", () => {
     expect(operators.some((o) => /another schema/i.test(o))).toBe(false);
   });
 
+  it("a list field compares with the current user by includes / doesn't include", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const tagsIncludesUser: PolicyReference = {
+      schemaName: "Employee",
+      fieldName: "DepartmentId",
+      filter: {
+        logicalOperator: 0,
+        rules: [{ leftSource: 1, leftOperand: "Tags", operator: 0, rightSource: 0, rightOperand: "email", rightOperands: [], staticValue: null }],
+        nestedGroups: [],
+      },
+    };
+    render(<Harness initial={tagsIncludesUser} onChange={onChange} />);
+    const where = screen.getByRole("group", { name: "Where" });
+    expect(within(where).getByRole("combobox", { name: "Where operator" })).toHaveTextContent("Includes");
+    expect(within(within(where).getByRole("group", { name: "Current user value" })).getByRole("button", { name: "Email" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await user.click(within(where).getByRole("combobox", { name: "Where operator" }));
+    const operators = within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.textContent);
+    expect(operators).toEqual(["Includes", "Doesn't include", "Contains", "Does not contain", "Is null", "Is not null"]);
+
+    // Contains takes a fixed value only: the current-user value gives way to a typed one.
+    await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Contains" }));
+    const stored = onChange.mock.lastCall?.[0].filter.rules[0];
+    expect(stored).toMatchObject({ operator: 6, rightSource: 2, staticValue: null });
+    expect(within(where).queryByRole("group", { name: "Compare with" })).not.toBeInTheDocument();
+    expect(within(where).getByRole("textbox", { name: "Value" })).toBeInTheDocument();
+  });
+
+  it("flags a stored Contains on a list field that compares with the current user", () => {
+    const legacy: PolicyReference = {
+      schemaName: "Employee",
+      fieldName: "DepartmentId",
+      filter: {
+        logicalOperator: 0,
+        rules: [{ leftSource: 1, leftOperand: "Tags", operator: 6, rightSource: 0, rightOperand: "email", rightOperands: [], staticValue: null }],
+        nestedGroups: [],
+      },
+    };
+    render(<Harness initial={legacy} />);
+    expect(within(screen.getByRole("group", { name: "Where" })).getByRole("alert")).toHaveTextContent(
+      "Use 'includes' to compare a list with the current user.",
+    );
+  });
+
   it("adds WHERE conditions and switches All / Any", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
