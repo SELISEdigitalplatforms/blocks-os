@@ -7,7 +7,7 @@ import {
   RULE_SOURCE_TYPES,
   SOURCE_TYPE_TO_NUMBER,
 } from "../constants/schema-access-control";
-import type { IField, IPolicyRule, IPolicyRuleGroup } from "../models/data-service";
+import type { IField, IPolicyReference, IPolicyRule, IPolicyRuleGroup } from "../models/data-service";
 
 // ─── Rule-set form shapes ────────────────────────────────────────────────────
 
@@ -18,6 +18,8 @@ export interface RuleRowValues {
   operator: string;
   compareSource: string;
   compareValue: string;
+  /** Cross-schema rows (EXISTS_IN / NOT_EXISTS_IN) only. */
+  reference?: IPolicyReference;
 }
 
 /** A group of conditions — the root of the form, or any group nested in it. */
@@ -56,6 +58,7 @@ export function policyRuleToFormRow(rule: IPolicyRule) {
     operator: operatorKey,
     compareSource,
     compareValue,
+    ...(rule.reference ? { reference: rule.reference } : {}),
   };
 }
 
@@ -77,6 +80,8 @@ export const createBlankGroup = (): RuleGroupValues => ({
   rules: [createBlankRule()],
   nestedGroups: [],
 });
+
+const CROSS_SCHEMA_OPERATORS = ["EXISTS_IN", "NOT_EXISTS_IN"];
 
 const DIRECT_VALUE_OPERATORS = new Set(["REGEX", "START_WITH", "END_WITH"]);
 
@@ -119,6 +124,8 @@ export function formRowToPolicyRule(r: RuleRowValues): IPolicyRule {
     rightOperand,
     rightOperands,
     staticValue,
+    // Only the cross-schema operators carry a reference; any other row drops it.
+    ...(r.reference && CROSS_SCHEMA_OPERATORS.includes(r.operator) ? { reference: r.reference } : {}),
   };
 }
 

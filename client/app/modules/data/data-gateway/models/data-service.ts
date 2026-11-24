@@ -24,6 +24,8 @@ export interface IDataSourceResponse {
   isCollectionNameEditable?: boolean;
   collectionNamePattern?: string;
   analyticsConfiguration?: IAnalyticsConfiguration;
+  /** "Off" | "TenantSchemas" | "AllSchemas"; the server omits it when unset, which reads as Off (toCrossSchemaAccessLevel). */
+  crossSchemaAccessRules?: string;
 }
 
 export interface IUnadaptedChangeLogsResponse {
@@ -399,6 +401,13 @@ export interface IDeleteMockDataPayload {
 
 export interface IDeleteMockDataResponse extends ISetDataAccessResponse {}
 
+/** What an EXISTS_IN / NOT_EXISTS_IN rule looks up: rows of another schema whose field matches, optionally narrowed by a filter. */
+export interface IPolicyReference {
+  schemaName: string;
+  fieldName: string;
+  filter?: IPolicyRuleGroup;
+}
+
 /** Policy rule within a rule group */
 export interface IPolicyRule {
   leftSource: number;
@@ -409,6 +418,8 @@ export interface IPolicyRule {
   rightOperands?: string[];
   staticValue: string | string[] | null;
   description?: string;
+  /** Only on EXISTS_IN / NOT_EXISTS_IN rules. */
+  reference?: IPolicyReference;
 }
 
 /** A group of rules with a logical operator */
