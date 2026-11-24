@@ -15,13 +15,14 @@ public sealed class CrossSchemaAccessOptions
     public CrossSchemaAccessLevel CrossSchemaAccessRules { get; set; } = CrossSchemaAccessLevel.Off;
 
     /// <summary>
-    /// The level a setting names (by name, ignoring case); anything else, numbers included, is <c>Off</c>, so a typo
+    /// The level a setting names (by name, ignoring case); anything else, numbers and lists ("A,B", which
+    /// <see cref="Enum.TryParse{TEnum}(string?, bool, out TEnum)"/> would combine) included, is <c>Off</c>, so a typo
     /// never opens more than intended and never breaks saving policies that don't use these rules.
     /// </summary>
     public static CrossSchemaAccessLevel Parse(string? value)
     {
         var text = value?.Trim();
-        if (string.IsNullOrEmpty(text) || !char.IsLetter(text[0]))
+        if (string.IsNullOrEmpty(text) || !char.IsLetter(text[0]) || text.Contains(','))
             return CrossSchemaAccessLevel.Off;
         return Enum.TryParse<CrossSchemaAccessLevel>(text, ignoreCase: true, out var level) && Enum.IsDefined(level)
             ? level

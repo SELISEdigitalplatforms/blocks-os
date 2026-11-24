@@ -486,6 +486,22 @@ public class CrossSchemaPolicySaveTests
         }
     }
 
+    [Theory]
+    [InlineData("TenantSchemas,AllSchemas")]
+    [InlineData("TenantSchemas,TenantSchemas")]
+    [InlineData("AllSchemas,")]
+    [InlineData("AllSchemas, Off")]
+    [InlineData("Off,AllSchemas")]
+    public void Parse_AValueWithAComma_IsOff(string value) =>
+        CrossSchemaAccessOptions.Parse(value).Should().Be(CrossSchemaAccessLevel.Off);
+
+    [Theory]
+    [InlineData(" TenantSchemas ", CrossSchemaAccessLevel.TenantSchemas)]
+    [InlineData("ALLSCHEMAS", CrossSchemaAccessLevel.AllSchemas)]
+    [InlineData("off", CrossSchemaAccessLevel.Off)]
+    public void Parse_OneName_IgnoringCaseAndSpaces(string value, CrossSchemaAccessLevel expected) =>
+        CrossSchemaAccessOptions.Parse(value).Should().Be(expected);
+
     // ── Export, import and snapshots carry Reference ──
 
     [Fact]
