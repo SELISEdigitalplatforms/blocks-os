@@ -11,6 +11,11 @@
 # node:24-bookworm-slim, Node v24.20.0 / npm 11.19.0
 FROM node:24-bookworm-slim@sha256:ba849c60be29959425b8734d57b8b4b7d56f98edd9504c9af091d5281095a71e AS base
 
+# No health check, for this stage and every stage built FROM it: a function container lives for one execution
+# and the runner tracks it; a probe would run inside the tenant's sandbox and its budget. Stated explicitly (the
+# node base image defines none either), so the image is unchanged.
+HEALTHCHECK NONE
+
 # Dedicated non-root identity. uid/gid 10001 is what the runner passes as --user, and what
 # verify.sh asserts; naming it here means /function and /runtime ownership is meaningful
 # even if the runtime flag were ever omitted.
