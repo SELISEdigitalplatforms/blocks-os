@@ -60,7 +60,13 @@ import { NodeSchemaTriggerEmailV1 } from "@/modules/logic/workflow/components/no
 import { NodeSchemaTriggerDataGatewayV1 } from "@/modules/logic/workflow/components/node-schemas/node-schema-trigger-dataGateway-v1";
 import { NodeSchemaActionAiAgentV1 } from "@/modules/logic/workflow/components/node-schemas/node-schema-action-aiAgent-v1";
 import { NodeSchemaActionSendMailV1 } from "@/modules/logic/workflow/components/node-schemas/node-schema-action-sendMail-v1";
-import { NodeSchemaActionHttpRequestV1 } from "@/modules/logic/workflow/components/node-schemas/node-schema-action-httpRequest-v1";
+import {
+  HTTP_BODY_CONTENT_TYPES,
+  NodeSchemaActionHttpRequestV1,
+  emptyHttpBody,
+} from "@/modules/logic/workflow/components/node-schemas/node-schema-action-httpRequest-v1";
+import { cascadeFieldResets, isDependencySatisfied } from "@/modules/logic/workflow/components/node-inspector/form-builder/utils/dependency-resolver";
+import type { FieldSchema } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field.types";
 import { NodeSchemaActionDataActionV1 } from "@/modules/logic/workflow/components/node-schemas/node-schema-action-dataAction-v1";
 import {
   NodeSchemaActionProxy,
@@ -206,6 +212,134 @@ describe("http request v1", () => {
     } as never;
     const out = NodeSchemaActionHttpRequestV1.transform?.(node) as AnyRec;
     expect((out.parameters as AnyRec).authenticationType).toBe("clientCredential");
+  });
+
+  const httpFields = () => NodeSchemaActionHttpRequestV1.schema.parameters as FieldSchema[];
+  const bodyEditors = () => httpFields().filter((f) => f.key === "body");
+
+  it("H1: offers the eight body types in order, defaulting to JSON", () => {
+    const select = field(NodeSchemaActionHttpRequestV1, "bodyContentType");
+    expect((select.options as { value: string }[]).map((option) => option.value)).toEqual([
+      "json", "text", "xml", "html", "formUrlEncoded", "multipart", "binary", "binaryBase64",
+    ]);
+    expect((select.options as { label: string }[]).map((option) => option.label)).toEqual([
+      "JSON", "Text", "XML", "HTML", "Form URL-encoded", "Multipart form-data", "Binary file", "Binary base64",
+    ]);
+    expect(select.defaultValue({ havebody: true })).toBe("json");
+    expect(select.defaultValue({ havebody: false })).toBe("");
+    expect(HTTP_BODY_CONTENT_TYPES.map((type) => type.value)).toEqual(
+      (select.options as { value: string }[]).map((option) => option.value),
+    );
+  });
+
+  it("H2: shows exactly one editor per body type, every one bound to body", () => {
+    const editors = bodyEditors();
+    expect(editors.map((f) => [f.id, f.type])).toEqual([
+      ["body", "json-code-editor"],
+      ["bodyText", "code-editor"],
+      ["bodyForm", "key-value-pairs"],
+      ["bodyMultipart", "key-type-value-pairs"],
+      ["bodyBinaryFile", "text"],
+      ["bodyBinaryBase64", "textarea"],
+    ]);
+    for (const type of HTTP_BODY_CONTENT_TYPES) {
+      const shown = editors.filter((f) => isDependencySatisfied(f, { havebody: true, bodyContentType: type.value }));
+      expect(shown, type.value).toHaveLength(1);
+    }
+    const shownFor = (bodyContentType: string) =>
+      editors.find((f) => isDependencySatisfied(f, { bodyContentType }))?.id;
+    expect(shownFor("json")).toBe("body");
+    expect(shownFor("xml")).toBe("bodyText");
+    expect(shownFor("formUrlEncoded")).toBe("bodyForm");
+    expect(shownFor("multipart")).toBe("bodyMultipart");
+    expect(shownFor("binary")).toBe("bodyBinaryFile");
+    expect(shownFor("binaryBase64")).toBe("bodyBinaryBase64");
+    expect(fieldById(NodeSchemaActionHttpRequestV1, "bodyText").language).toBe("html");
+  });
+
+  it("H2/H4: the body type select is shown only with Send Body on", () => {
+    const select = field(NodeSchemaActionHttpRequestV1, "bodyContentType");
+    expect(isDependencySatisfied(select, { havebody: true })).toBe(true);
+    expect(isDependencySatisfied(select, { havebody: false })).toBe(false);
+  });
+
+  it("multipart rows are Text or File, and a File value hints at a Storage file ID", () => {
+    const multipart = fieldById(NodeSchemaActionHttpRequestV1, "bodyMultipart");
+    expect(multipart.options).toEqual([
+      { label: "Text", value: "text" },
+      { label: "File", value: "file", description: "Storage file ID, e.g. {{$json.files[0].fileId}}" },
+    ]);
+    expect(fieldById(NodeSchemaActionHttpRequestV1, "bodyBinaryFile").placeholder).toBe(
+      "Storage file ID, e.g. {{$json.files[0].fileId}}",
+    );
+    expect(fieldById(NodeSchemaActionHttpRequestV1, "bodyBinaryFile").info).toBe(
+      "The Storage file sent as the whole body. To set the content type, add a Content-Type header.",
+    );
+  });
+
+  it("C16: every field's label, info, placeholder and option label comes from an English key", () => {
+    const keyLike = /^NODE_SCHEMA_/;
+    for (const f of httpFields()) {
+      for (const text of [f.label, f.info, f.placeholder]) {
+        if (text !== undefined) expect(text, f.id).not.toMatch(keyLike);
+      }
+      if (Array.isArray(f.options)) {
+        for (const option of f.options) expect(option.label, f.id).toBeTruthy();
+      }
+    }
+    expect(field(NodeSchemaActionHttpRequestV1, "havebody").label).toBe("Send Body");
+    expect(fieldById(NodeSchemaActionHttpRequestV1, "bodyText").info).toMatch(/filled in as plain text/);
+  });
+
+  it("lists only active client credentials", async () => {
+    getClientCredentials.mockResolvedValueOnce([
+      { itemId: "c1", name: "Active", isActive: true },
+      { itemId: "c2", name: "Off", isActive: false },
+    ]);
+    const loader = field(NodeSchemaActionHttpRequestV1, "clientId").options;
+    await expect(loader({}, {})).resolves.toEqual([{ value: "c1", label: "Active" }]);
+  });
+
+  it("emptyHttpBody gives each type's empty value", () => {
+    expect(emptyHttpBody("formUrlEncoded")).toEqual({});
+    expect(emptyHttpBody("multipart")).toEqual([]);
+    for (const type of ["json", "text", "xml", "html", "binary", "binaryBase64", "", undefined, "other"]) {
+      expect(emptyHttpBody(type)).toBe("");
+    }
+  });
+
+  it.each([
+    ["formUrlEncoded", {}],
+    ["multipart", []],
+    ["text", ""],
+    ["binaryBase64", ""],
+    ["json", ""],
+  ])("H12: changing the body type to %s resets body to its empty value, whatever the editor order", (type, empty) => {
+    const before = { havebody: true, bodyContentType: type, body: { q: "1" } };
+    const forward = cascadeFieldResets(httpFields(), "bodyContentType", before);
+    const reversed = cascadeFieldResets([...httpFields()].reverse(), "bodyContentType", before);
+    expect(forward.body).toEqual(empty);
+    expect(reversed.body).toEqual(empty);
+  });
+
+  it("Layout 4: with Send Body off no body editor is shown, for a new node or after turning it off", () => {
+    const fresh = { ...NodeSchemaActionHttpRequestV1.defaults.parameters };
+    expect(bodyEditors().filter((f) => isDependencySatisfied(f, fresh))).toHaveLength(0);
+
+    const off = cascadeFieldResets(httpFields(), "havebody", {
+      havebody: false,
+      bodyContentType: "multipart",
+      body: [{ key: "a", type: "text", value: "1" }],
+    });
+    expect(off.bodyContentType).toBe("");
+    expect(off.body).toBe("");
+    expect(bodyEditors().filter((f) => isDependencySatisfied(f, off))).toHaveLength(0);
+  });
+
+  it("H12: turning Send Body on starts with a JSON body type and an empty body", () => {
+    const out = cascadeFieldResets(httpFields(), "havebody", { havebody: true, bodyContentType: null, body: [{ key: "a" }] });
+    expect(out.bodyContentType).toBe("json");
+    expect(out.body).toBe("");
   });
 
 });

@@ -100,4 +100,128 @@ describe("KeyTypeValueField", () => {
       expect.objectContaining({ value: "hi" }),
     ]);
   });
+
+  it("H14: without options offers the five Set Field types and adds string rows", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderWithProviders(
+      <KeyTypeValueField
+        field={field()}
+        value={[{ key: "k", type: "string", value: "" }]}
+        onChange={onChange}
+        data={{}}
+        config={cfg}
+        readOnly={false}
+      />,
+    );
+    await user.click(screen.getByRole("combobox"));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "String",
+      "Number",
+      "Array",
+      "Boolean",
+      "Date & Time",
+    ]);
+  });
+
+  it("H14: the Set Field add button still adds a string row", () => {
+    const onChange = vi.fn();
+    renderWithProviders(
+      <KeyTypeValueField
+        field={field()}
+        value={[{ key: "k", type: "string", value: "v" }]}
+        onChange={onChange}
+        data={{}}
+        config={cfg}
+        readOnly={false}
+      />,
+    );
+    fireEvent.click(screen.getByText("Add Field"));
+    const inputs = document.querySelectorAll("input");
+    fireEvent.change(inputs[inputs.length - 2], { target: { value: "k2" } });
+    expect(onChange).toHaveBeenLastCalledWith([
+      { key: "k", type: "string", value: "v" },
+      { key: "k2", type: "string", value: "" },
+    ]);
+  });
+
+  const multipartOptions = [
+    { label: "Text", value: "text" },
+    { label: "File", value: "file", description: "Storage file ID hint" },
+  ];
+
+  it("takes its row types from field.options, adding rows of the first type", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderWithProviders(
+      <KeyTypeValueField
+        field={field({ options: multipartOptions })}
+        value={[{ key: "doc", type: "text", value: "" }]}
+        onChange={onChange}
+        data={{}}
+        config={cfg}
+        readOnly={false}
+      />,
+    );
+    await user.click(screen.getByRole("combobox"));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["Text", "File"]);
+    await user.click(screen.getByRole("option", { name: "File" }));
+    expect(onChange).toHaveBeenLastCalledWith([{ key: "doc", type: "file", value: "" }]);
+
+    await user.click(screen.getByText("Add Field"));
+    const inputs = document.querySelectorAll("input");
+    fireEvent.change(inputs[inputs.length - 2], { target: { value: "title" } });
+    expect(onChange).toHaveBeenLastCalledWith([
+      { key: "doc", type: "file", value: "" },
+      { key: "title", type: "text", value: "" },
+    ]);
+  });
+
+  it("shows the option's description as the hint of a row of that type", () => {
+    renderWithProviders(
+      <KeyTypeValueField
+        field={field({ options: multipartOptions })}
+        value={[
+          { key: "title", type: "text", value: "" },
+          { key: "doc", type: "file", value: "" },
+        ]}
+        onChange={vi.fn()}
+        data={{}}
+        config={cfg}
+        readOnly={false}
+      />,
+    );
+    expect(screen.getAllByPlaceholderText("Storage file ID hint")).toHaveLength(1);
+    expect(screen.getAllByPlaceholderText("Value")).toHaveLength(1);
+  });
+
+  it("falls back to the Set Field types when options is empty or loaded asynchronously", () => {
+    renderWithProviders(
+      <KeyTypeValueField
+        field={field({ options: [] })}
+        value={[]}
+        onChange={vi.fn()}
+        data={{}}
+        config={cfg}
+        readOnly={false}
+      />,
+    );
+    const onChange = vi.fn();
+    renderWithProviders(
+      <KeyTypeValueField
+        field={field({ options: () => Promise.resolve(multipartOptions) })}
+        value={[]}
+        onChange={onChange}
+        data={{}}
+        config={cfg}
+        readOnly={false}
+      />,
+    );
+    fireEvent.click(screen.getAllByText("Add Field")[1]);
+    const inputs = document.querySelectorAll("input");
+    fireEvent.change(inputs[inputs.length - 2], { target: { value: "k" } });
+    expect(onChange).toHaveBeenLastCalledWith([{ key: "k", type: "string", value: "" }]);
+  });
 });

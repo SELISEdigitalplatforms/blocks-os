@@ -27,37 +27,44 @@ namespace Workflow.DomainService.Nodes.ActionHttpRequestV1
         private readonly IClientCredentialTokenService _clientCredentialTokenService;
         private readonly ILogger<ActionHttpRequestV1Node> _logger;
         private readonly IWorkflowOutboundGuard _outboundGuard;
+        private readonly HttpRequestBodyBuilder _bodyBuilder;
 
         public ActionHttpRequestV1Node(
             IHttpClientFactory httpClientFactory,
             IWorkflowAuthService workflowAuthService,
             IClientCredentialTokenService clientCredentialTokenService,
             ILogger<ActionHttpRequestV1Node> logger,
-            IWorkflowOutboundGuard outboundGuard)
+            IWorkflowOutboundGuard outboundGuard,
+            IWorkflowFileResolver fileResolver)
         {
             _httpClientFactory = httpClientFactory;
             _workflowAuthService = workflowAuthService;
             _clientCredentialTokenService = clientCredentialTokenService;
             _logger = logger;
             _outboundGuard = outboundGuard;
+            _bodyBuilder = new HttpRequestBodyBuilder(fileResolver);
         }
 
+        [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+            Justification = "The body content is disposed by the using block around the send and by the request.")]
         protected override async Task<NodeExecutionResult> ExecuteAsync(NodeExecutionContext context, ActionHttpRequestV1Parameters? nodeparameters)
         {
             var parameters = nodeparameters ?? new ActionHttpRequestV1Parameters();
             parameters.HaveBody = ReadHaveBody(context.Parameters, parameters.HaveBody);
+            parameters.Body = ReadBody(context.Parameters, parameters.Body);
             var outputItems = new List<NodeOutputItem>();
             var requestLog = PerItemRequestLog.ForHttp(context.Log, context.IterationCount);
 
             for (int i = 0; i < context.IterationCount; i++)
             {
+                // Files and decoded base64 for this item's request; deleted when the item is done, whatever the outcome.
+                using var tempFiles = new WorkflowTempFiles();
                 try
                 {
-                    string url, httpMethod, bodyContent, contentType;
-                    Dictionary<string, string> headers;
+                    PreparedRequest prepared;
                     try
                     {
-                        (url, httpMethod, headers, bodyContent, contentType) = PrepareRequest(parameters, context.InputItems[i], context);
+                        prepared = PrepareRequest(parameters, context.InputItems[i], context);
                     }
                     catch (InvalidFilledJsonException ex)
                     {
@@ -66,24 +73,50 @@ namespace Workflow.DomainService.Nodes.ActionHttpRequestV1
                         requestLog.Failed(i, "InvalidJsonBody");
                         return NodeExecutionResult.Failed(ex.ForItem(i), outputItems);
                     }
+                    catch (HttpRequestBodyException ex)
+                    {
+                        // Same rule as an invalid JSON body (E2–E13): nothing sent, the step fails.
+                        requestLog.Failed(i, ex.Code);
+                        return NodeExecutionResult.Failed(ex.ForItem(i), outputItems);
+                    }
 
-                    // Checked before any token is made: the URL, then where a Blocks token may go.
-                    var uri = new Uri(url, UriKind.Absolute);
+                    // Checked before any token is made or file is read: the URL, then where a Blocks token may go.
+                    var uri = new Uri(prepared.Url, UriKind.Absolute);
                     await _outboundGuard.EnsureAllowedAsync(uri, context.CancellationToken);
-                    await ApplyAuthenticationAsync(parameters, headers, context.TenantId);
+                    await ApplyAuthenticationAsync(parameters, prepared.Headers, context.TenantId);
 
-                    requestLog.Sending(i);
-                    var stopwatch = Stopwatch.StartNew();
-                    var index = i;
-                    var responseBody = await SendHttpRequestAsync(httpMethod, uri, headers, bodyContent, contentType,
-                        onStatus: status => requestLog.Response(index, status, stopwatch.ElapsedMilliseconds));
-                    BuildOutputItems(outputItems, responseBody, context, parameters, i);
+                    HttpContent? content;
+                    try
+                    {
+                        content = prepared.Body is null
+                            ? null
+                            : await _bodyBuilder.BuildAsync(prepared.Body, prepared.ContentHeaders,
+                                new WorkflowFileScope(context.TenantId, context.OrganizationId), tempFiles, context.CancellationToken)
+                                .ConfigureAwait(false);
+                    }
+                    catch (HttpRequestBodyException ex)
+                    {
+                        requestLog.Failed(i, ex.Code);
+                        return NodeExecutionResult.Failed(ex.ForItem(i), outputItems);
+                    }
+
+                    // The request disposes the content too; disposing twice is harmless, and this closes the
+                    // temp file streams even if the send never starts.
+                    using (content)
+                    {
+                        requestLog.Sending(i);
+                        var stopwatch = Stopwatch.StartNew();
+                        var index = i;
+                        var responseBody = await SendHttpRequestAsync(prepared.HttpMethod, uri, prepared.Headers, content,
+                            onStatus: status => requestLog.Response(index, status, stopwatch.ElapsedMilliseconds));
+                        BuildOutputItems(outputItems, responseBody, context, i);
+                    }
                 }
                 catch (Exception ex)
                 {
                     // The type only: the message can carry the URL or the response.
                     requestLog.Failed(i, (ex.InnerException ?? ex).GetType().Name);
-                    AppendErrorOutputItem(outputItems, context.InputItems[i], parameters.ToBsonDocument(), ex);
+                    AppendErrorOutputItem(outputItems, context.InputItems[i], context.Parameters, ex);
                 }
             }
             return NodeExecutionResult.Successful(outputItems);
@@ -128,7 +161,16 @@ namespace Workflow.DomainService.Nodes.ActionHttpRequestV1
             headers[AuthorizationHeaderName] = $"Bearer {token}";
         }
 
-        private (string url, string httpMethod, Dictionary<string, string> headers, string bodyContent, string contentType) PrepareRequest(
+        /// <summary>A request with its values filled in: content headers (Content-Type and the like) are kept apart
+        /// for the body, and <see cref="Body"/> is null when Send Body is off.</summary>
+        private sealed record PreparedRequest(
+            string Url,
+            string HttpMethod,
+            Dictionary<string, string> Headers,
+            Dictionary<string, string> ContentHeaders,
+            HttpBodyPlan? Body);
+
+        private PreparedRequest PrepareRequest(
             ActionHttpRequestV1Parameters parameters, WorkflowItemExecutionEntity inputItem, NodeExecutionContext context)
         {
             var url = parseExpression<string>(parameters.Url, inputItem, context) ?? "";
@@ -155,32 +197,29 @@ namespace Workflow.DomainService.Nodes.ActionHttpRequestV1
                 );
             }
 
-            var bodyContent = string.Empty;
-            if (parameters.HaveBody)
-            {
-                var body = (parameters.Body ?? string.Empty).Trim();
-                if (string.Equals(parameters.BodyContentType, "json", StringComparison.OrdinalIgnoreCase))
-                {
-                    // Values are filled JSON-safe (escaped inside "…", typed outside), then the body must be
-                    // valid JSON or the step fails. A blank body sends no body, as for other content types.
-                    // The body is never logged: it can carry secrets.
-                    bodyContent = body.Length == 0
-                        ? string.Empty
-                        : FillJsonTemplateOrThrow(body, "Body", inputItem, context);
-                }
-                else
-                {
-                    bodyContent = parseExpression<string>(body, inputItem, context) ?? string.Empty;
-                }
-            }
+            // Content headers go on the body (HttpRequestHeaders.Add throws for them); without a body they are not sent.
+            var contentHeaders = headers
+                .Where(header => HttpRequestBodyBuilder.IsContentHeader(header.Key))
+                .ToDictionary(header => header.Key, header => header.Value);
+            foreach (var name in contentHeaders.Keys)
+                headers.Remove(name);
 
-            var contentType = parameters.HaveBody ? GetContentType(parameters.BodyContentType) : "application/json";
-            return (url, httpMethod, headers, bodyContent, contentType);
+            // JSON values are filled JSON-safe (escaped inside "…", typed outside), then the body must be valid
+            // JSON or the step fails; every other body gets plain {{…}} filling. A blank text body sends no body.
+            // The body is never logged: it can carry secrets.
+            var body = parameters.HaveBody
+                ? _bodyBuilder.Plan(
+                    parameters.BodyContentType,
+                    parameters.Body,
+                    fillText: text => parseExpression<string>(text, inputItem, context) ?? string.Empty,
+                    fillJson: text => FillJsonTemplateOrThrow(text, "Body", inputItem, context))
+                : null;
+
+            return new PreparedRequest(url, httpMethod, headers, contentHeaders, body);
         }
 
         private static void BuildOutputItems(
-            List<NodeOutputItem> outputItems, JsonElement responseBody,
-            NodeExecutionContext context, ActionHttpRequestV1Parameters parameters, int index)
+            List<NodeOutputItem> outputItems, JsonElement responseBody, NodeExecutionContext context, int index)
         {
             var bodyItems = responseBody.ValueKind == JsonValueKind.Array
                 ? responseBody.EnumerateArray().ToList()
@@ -194,7 +233,8 @@ namespace Workflow.DomainService.Nodes.ActionHttpRequestV1
                     {
                         Input = context.InputItems[index].Data.Output,
                         Output = BsonJsonConverter.ToBsonValue(bodyItem),
-                        Parameters = parameters.ToBsonDocument(),
+                        // The configured parameters, never resolved files or decoded base64.
+                        Parameters = context.Parameters,
                     },
                     Branch = "source",
                     ParentItemIds = new List<string>() { context.InputItems[index].Id }
@@ -202,20 +242,16 @@ namespace Workflow.DomainService.Nodes.ActionHttpRequestV1
             }
         }
         // Send HTTP request and get response as list of items (to support array responses) like if response is an array, each element will be a separate item; if response is an object, it will be a single item
-        private async Task<JsonElement> SendHttpRequestAsync(string httpMethod, Uri url, Dictionary<string, string> headers, string bodyContent, string contentType = "application/json", Action<int>? onStatus = null)
+        private async Task<JsonElement> SendHttpRequestAsync(string httpMethod, Uri url, Dictionary<string, string> headers, HttpContent? content, Action<int>? onStatus = null)
         {
             // Guarded client: connect-time address check on every hop, at most 5 redirects.
             var httpClient = _httpClientFactory.CreateClient(WorkflowOutboundGuard.HttpClientName);
-            using var request = new HttpRequestMessage(new HttpMethod(httpMethod), url);
+            // Disposing the request disposes the content and closes its temp file streams.
+            using var request = new HttpRequestMessage(new HttpMethod(httpMethod), url) { Content = content };
             // Add headers
             foreach (var header in headers)
             {
                 request.Headers.Add(header.Key, header.Value);
-            }
-            // Add body for all methods
-            if (!string.IsNullOrEmpty(bodyContent))
-            {
-                request.Content = new StringContent(bodyContent, System.Text.Encoding.UTF8, contentType);
             }
 
             try
@@ -242,16 +278,20 @@ namespace Workflow.DomainService.Nodes.ActionHttpRequestV1
         }
 
 
-        private static string GetContentType(string bodyContentType)
+        /// <summary>
+        /// The saved body as written. The shared parameter reader turns ISO date text into dates, which would put a
+        /// text body or a form value out reformatted and quoted; reading it again without date parsing keeps it as is.
+        /// </summary>
+        private static Newtonsoft.Json.Linq.JToken? ReadBody(BsonDocument rawParameters, Newtonsoft.Json.Linq.JToken? fallback)
         {
-            return bodyContentType.ToLower() switch
+            if (!rawParameters.TryGetValue("body", out var value) || value.IsBsonNull)
+                return fallback;
+
+            using var reader = new Newtonsoft.Json.JsonTextReader(new StringReader(new BsonDocument("body", value).ToJson()))
             {
-                "json" => "application/json",
-                "xml" => "application/xml",
-                "text" => "text/plain",
-                "html" => "text/html",
-                _ => bodyContentType // Use as-is if not recognized
+                DateParseHandling = Newtonsoft.Json.DateParseHandling.None,
             };
+            return Newtonsoft.Json.Linq.JObject.Load(reader)["body"];
         }
 
         private static bool ReadHaveBody(BsonDocument rawParameters, bool fallback)
@@ -270,9 +310,11 @@ namespace Workflow.DomainService.Nodes.ActionHttpRequestV1
 
         public static Task<bool> ValidateConfigurationAsync(JsonDocument parameters)
         {
+            if (parameters is null) return Task.FromResult(false);
             try
             {
-                var config = JsonSerializer.Deserialize<ActionHttpRequestV1Parameters>(parameters);
+                // Newtonsoft, as the step reads them: the body is a JSON value and the body type has its own converter.
+                var config = Newtonsoft.Json.JsonConvert.DeserializeObject<ActionHttpRequestV1Parameters>(parameters.RootElement.GetRawText());
                 var isValid = config != null &&
                               !string.IsNullOrEmpty(config.HttpMethod) &&
                               !string.IsNullOrEmpty(config.Url);
