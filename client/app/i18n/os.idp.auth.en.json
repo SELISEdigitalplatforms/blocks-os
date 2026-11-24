@@ -99,6 +99,8 @@
   "CERTIFICATES.PROVIDER_DISABLED": "{{name}} provider disabled",
   "CERTIFICATES.PROVIDER_ENABLED": "{{name}} provider enabled",
   "CERTIFICATES.PROVIDER_REMOVED": "{{name}} provider removed",
+  "CERTIFICATES.TRUST_ACTIVE_COUNT_one": "{{active}} of {{count}} configured provider active",
+  "CERTIFICATES.TRUST_ACTIVE_COUNT_other": "{{active}} of {{count}} configured providers active",
   "CERTIFICATES.TRUST_DISABLED": "External identity provider trust disabled",
   "CERTIFICATES.TRUST_ENABLED": "External identity provider trust enabled",
   "CERTIFICATES.TRUST_LABEL": "Accept tokens from external identity providers",

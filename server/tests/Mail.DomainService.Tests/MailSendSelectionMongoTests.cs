@@ -166,12 +166,68 @@ namespace Mail.DomainService.Tests
         }
 
         [Fact]
-        public async Task Example3_H3_QueueSend_UsesTheDefaultOrganization_WhateverTheContextSays()
+        public async Task Example3_H3_QueueSendWithoutAnOrganization_UsesTheDefaultOrganization_WhateverTheContextSays()
         {
             SignIn("acme");
             _selectionReads = 0;
 
             (await _service.ProcessQueuedMailAsync(Send())).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T1", "C-def");
+        }
+
+        [Fact]
+        public async Task QueueSend_NamingAnOrganization_UsesThatOrganizationsTemplateAndConfiguration()
+        {
+            SignIn("globex");
+            _selectionReads = 0;
+            var message = Send();
+            message.OrganizationId = "acme";
+
+            (await _service.ProcessQueuedMailAsync(message)).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T2", "C-acme");
+            _logger.Lines.Should().Contain(l => l.Message.Contains(" organizationId=acme ") && l.Message.Contains("templateOrganizationId=acme"));
+        }
+
+        [Fact]
+        public async Task QueueSend_NamingAnOrganizationWithoutTheTemplate_FallsBackToTheDefaultTemplate()
+        {
+            SignIn("acme");
+            _selectionReads = 0;
+            var message = Send();
+            message.OrganizationId = "globex";
+
+            (await _service.ProcessQueuedMailAsync(message)).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T1", "C-def");
+        }
+
+        [Theory]
+        [InlineData("default")]
+        [InlineData("")]
+        [InlineData("  ")]
+        public async Task QueueSend_NamingTheDefaultOrBlankOrganization_UsesTheDefaultOrganization(string organizationId)
+        {
+            SignIn("acme");
+            _selectionReads = 0;
+            var message = Send();
+            message.OrganizationId = organizationId;
+
+            (await _service.ProcessQueuedMailAsync(message)).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T1", "C-def");
+        }
+
+        [Fact]
+        public async Task HttpSend_IgnoresTheMessageOrganization_AndUsesTheTokenOrganization()
+        {
+            SignIn("globex");
+            _selectionReads = 0;
+            var message = Send();
+            message.OrganizationId = "acme";
+
+            (await _service.ProcessMailAsync(message)).IsSuccess.Should().BeTrue();
 
             ExpectSent("T1", "C-def");
         }
