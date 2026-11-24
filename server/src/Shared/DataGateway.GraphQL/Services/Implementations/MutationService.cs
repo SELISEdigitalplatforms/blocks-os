@@ -1,6 +1,8 @@
 using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.DataAccess.Evaluation;
+using Blocks.Genesis.DataAccess.Lookups;
 using Blocks.Genesis.DataAccess.Rules;
+using Blocks.Genesis.Entities.Data;
 using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.GraphQL;
 using DataGateway.DomainService.Helpers;
@@ -20,6 +22,9 @@ namespace DataGateway.DomainService.Services;
 /// through the gateway engine (which owns the access checks, RLS/CLS, validation, the Mongo write, change events
 /// and notifications) and turns a <see cref="GatewayException"/> into the GraphQL error the gateway has always
 /// returned. The mutation input is parsed lazily, when the engine reads it, so the engine's checks still run first.
+/// Before the engine runs, the schema's cross-schema access rules are resolved for the policy operations of the
+/// mutation kind (<see cref="GatewayPolicyOperations"/>, the same sets REST uses); a schema without such rules goes
+/// through as it is.
 /// </summary>
 public class MutationService : IMutationService
 {
@@ -30,6 +35,8 @@ public class MutationService : IMutationService
     public const long BulkDeleteMaxBatchBytes = MongoGatewayDataEngine.BulkDeleteMaxBatchBytes;
 
     private readonly MongoGatewayDataEngine _engine;
+    private readonly IAccessLookupStep _lookups;
+    private readonly ILogger<MutationService> _logger;
 
     public MutationService(
         IGqlDbRepository repository,
@@ -38,82 +45,148 @@ public class MutationService : IMutationService
         IAccessPrincipalAccessor principals,
         ILogger<MutationService> logger,
         IMutationNotifier? notifier = null,
-        IAfterWriteQueue? afterWrite = null)
+        IAfterWriteQueue? afterWrite = null,
+        IAccessLookupStep? lookups = null)
     {
+        _logger = logger;
+        // Without a step (built outside the container) a schema with cross-schema access rules is refused.
+        _lookups = lookups ?? UnavailableAccessLookupStep.Instance;
         _engine = new MongoGatewayDataEngine(
             repository, resolver, principals, logger,
             eventPublisher: eventPublisher, notifier: notifier, afterWrite: afterWrite);
     }
 
     /// <inheritdoc />
+    public Task<ActionResponse> InsertAsync(
+        SchemaDefinitionExtended schema,
+        IResolverContext context,
+        InputObjectType inputType,
+        ReferenceTargets? references = null) =>
+        InsertAsync(schema, context, inputType, references, lookupTargets: null);
+
+    /// <inheritdoc />
     public async Task<ActionResponse> InsertAsync(
         SchemaDefinitionExtended schema,
         IResolverContext context,
         InputObjectType inputType,
-        ReferenceTargets? references = null)
+        ReferenceTargets? references,
+        AccessLookupTargets? lookupTargets)
     {
         var command = BuildInsertCommand(context, inputType);
-        return await GatewayExceptionTranslation.TranslateAsync(
-            () => _engine.InsertAsync(new EntityModel(schema, references), command));
+        return await RunAsync(new EntityModel(schema, references, LookupTargets: lookupTargets), GatewayPolicyOperations.Insert, context,
+            entity => _engine.InsertAsync(entity, command));
     }
+
+    /// <inheritdoc />
+    public Task<ActionResponse> UpdateAsync(
+        SchemaDefinitionExtended schema,
+        IResolverContext context,
+        InputObjectType inputType,
+        ReferenceTargets? references = null) =>
+        UpdateAsync(schema, context, inputType, references, lookupTargets: null);
 
     /// <inheritdoc />
     public async Task<ActionResponse> UpdateAsync(
         SchemaDefinitionExtended schema,
         IResolverContext context,
         InputObjectType inputType,
-        ReferenceTargets? references = null)
+        ReferenceTargets? references,
+        AccessLookupTargets? lookupTargets)
     {
         var command = BuildUpdateCommand(context, inputType);
-        return await GatewayExceptionTranslation.TranslateAsync(
-            () => _engine.UpdateAsync(new EntityModel(schema, references), command));
+        return await RunAsync(new EntityModel(schema, references, LookupTargets: lookupTargets), GatewayPolicyOperations.Update, context,
+            entity => _engine.UpdateAsync(entity, command));
     }
+
+    /// <inheritdoc />
+    public Task<ActionResponse> DeleteAsync(
+        SchemaDefinitionExtended schema,
+        IResolverContext context,
+        InputObjectType inputType) =>
+        DeleteAsync(schema, context, inputType, lookupTargets: null);
 
     /// <inheritdoc />
     public async Task<ActionResponse> DeleteAsync(
         SchemaDefinitionExtended schema,
         IResolverContext context,
-        InputObjectType inputType)
+        InputObjectType inputType,
+        AccessLookupTargets? lookupTargets)
     {
         var command = BuildDeleteCommand(context, inputType);
-        return await GatewayExceptionTranslation.TranslateAsync(
-            () => _engine.DeleteAsync(new EntityModel(schema, null), command));
+        return await RunAsync(new EntityModel(schema, null, LookupTargets: lookupTargets), GatewayPolicyOperations.Delete, context,
+            entity => _engine.DeleteAsync(entity, command));
     }
+
+    /// <inheritdoc />
+    public Task<ActionResponse> BulkDeleteAsync(
+        SchemaDefinitionExtended schema,
+        IResolverContext context,
+        InputObjectType inputType) =>
+        BulkDeleteAsync(schema, context, inputType, lookupTargets: null);
 
     /// <inheritdoc />
     public async Task<ActionResponse> BulkDeleteAsync(
         SchemaDefinitionExtended schema,
         IResolverContext context,
-        InputObjectType inputType)
+        InputObjectType inputType,
+        AccessLookupTargets? lookupTargets)
     {
         var command = BuildDeleteManyCommand(context, inputType);
-        return await GatewayExceptionTranslation.TranslateAsync(
-            () => _engine.DeleteManyAsync(new EntityModel(schema, null), command));
+        return await RunAsync(new EntityModel(schema, null, LookupTargets: lookupTargets), GatewayPolicyOperations.Delete, context,
+            entity => _engine.DeleteManyAsync(entity, command));
     }
+
+    /// <inheritdoc />
+    public Task<BulkActionResponse> BulkInsertAsync(
+        SchemaDefinitionExtended schema,
+        IResolverContext context,
+        InputObjectType inputType,
+        ReferenceTargets? references = null) =>
+        BulkInsertAsync(schema, context, inputType, references, lookupTargets: null);
 
     /// <inheritdoc />
     public async Task<BulkActionResponse> BulkInsertAsync(
         SchemaDefinitionExtended schema,
         IResolverContext context,
         InputObjectType inputType,
-        ReferenceTargets? references = null)
+        ReferenceTargets? references,
+        AccessLookupTargets? lookupTargets)
     {
         var command = BuildInsertManyCommand(context, inputType);
-        return await GatewayExceptionTranslation.TranslateAsync(
-            () => _engine.InsertManyAsync(new EntityModel(schema, references), command));
+        return await RunAsync(new EntityModel(schema, references, LookupTargets: lookupTargets), GatewayPolicyOperations.Insert, context,
+            entity => _engine.InsertManyAsync(entity, command));
     }
+
+    /// <inheritdoc />
+    public Task<ActionResponse> BulkUpdateAsync(
+        SchemaDefinitionExtended schema,
+        IResolverContext context,
+        InputObjectType inputType,
+        ReferenceTargets? references = null) =>
+        BulkUpdateAsync(schema, context, inputType, references, lookupTargets: null);
 
     /// <inheritdoc />
     public async Task<ActionResponse> BulkUpdateAsync(
         SchemaDefinitionExtended schema,
         IResolverContext context,
         InputObjectType inputType,
-        ReferenceTargets? references = null)
+        ReferenceTargets? references,
+        AccessLookupTargets? lookupTargets)
     {
         var command = BuildUpdateManyCommand(context, inputType);
-        return await GatewayExceptionTranslation.TranslateAsync(
-            () => _engine.UpdateManyAsync(new EntityModel(schema, references), command));
+        return await RunAsync(new EntityModel(schema, references, LookupTargets: lookupTargets), GatewayPolicyOperations.Update, context,
+            entity => _engine.UpdateManyAsync(entity, command));
     }
+
+    /// <summary>
+    /// Resolves the entity's cross-schema access rules for <paramref name="operations"/> (the same entity when it has
+    /// none), then runs the engine call, with the gateway's errors turned into GraphQL errors.
+    /// </summary>
+    private Task<T> RunAsync<T>(EntityModel entity, IReadOnlyCollection<PolicyOperation> operations, IResolverContext context, Func<EntityModel, Task<T>> run) =>
+        GatewayExceptionTranslation.TranslateAsync(
+            async () => await run(await _lookups.ResolveAsync(entity, operations, context.RequestAborted)),
+            entity.Schema.SchemaName,
+            _logger);
 
     /// <summary>The <c>input</c> object, parsed when the engine first reads it.</summary>
     internal static InsertCommand BuildInsertCommand(IResolverContext ctx, InputObjectType inputType) =>
