@@ -94,6 +94,23 @@ export const RULE_OPERATORS = [
   // { label: "Regex", value: "REGEX" },
 ];
 
+/** Operator keys of the cross-schema rules: a lookup in another schema (`IPolicyRule.reference`), no right side. */
+export const CROSS_SCHEMA_OPERATOR_KEYS: readonly string[] = ["EXISTS_IN", "NOT_EXISTS_IN"];
+
+/** The operator menu's "Another schema" group, after every other operator. */
+export const CROSS_SCHEMA_OPERATORS = [
+  {
+    get label() { return tStatic(DATA_GATEWAY_ACCESS_MODULE, "SCHEMA_ACCESS_CONTROL.EXISTS_IN"); },
+    get hint() { return tStatic(DATA_GATEWAY_ACCESS_MODULE, "RULE_CONDITION_ROW.EXISTS_IN_HINT"); },
+    value: "EXISTS_IN",
+  },
+  {
+    get label() { return tStatic(DATA_GATEWAY_ACCESS_MODULE, "SCHEMA_ACCESS_CONTROL.NOT_EXISTS_IN"); },
+    get hint() { return tStatic(DATA_GATEWAY_ACCESS_MODULE, "RULE_CONDITION_ROW.NOT_EXISTS_IN_HINT"); },
+    value: "NOT_EXISTS_IN",
+  },
+];
+
 /** Numeric mappings matching the API contract */
 export const SOURCE_TYPE_TO_NUMBER: Record<string, number> = {
   [RULE_SOURCE_TYPES.AUTH]: 0,

@@ -16,6 +16,7 @@ vi.mock("@/modules/data/data-gateway/hooks/use-configuration", () => ({
   useSetRowColumnPermission: () => ({ mutateAsync: setRowColumnPermission, isPending: false }),
   useCreatePolicy: () => ({ mutateAsync: createPolicy, isPending: false }),
   useUpdatePolicy: () => ({ mutateAsync: updatePolicy, isPending: false }),
+  useCrossSchemaAccessOptions: () => ({ level: "Off", schemas: [] }),
 }));
 vi.mock("@seliseblocks/genesis-os", async () => ({
   ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),

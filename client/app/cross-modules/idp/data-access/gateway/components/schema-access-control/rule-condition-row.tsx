@@ -18,6 +18,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui-kits/select/select";
+import { PolicyReferenceCondition } from "@/components/policy-reference/policy-reference-condition";
+import {
+  PolicyReferenceOperatorGroup,
+  type PolicyReferenceOperatorOption,
+} from "@/components/policy-reference/policy-reference-operator-group";
+import {
+  typeFamily,
+  type PolicyReference,
+  type PolicyReferenceTargetSchema,
+} from "@/components/policy-reference/policy-reference.model";
 import { PrincipalSelector } from "@blocks-idp/data-access/gateway/components/schema-access-control/principal-selector";
 import {
   AUTH_ATTRIBUTE_OPTION,
@@ -25,6 +35,8 @@ import {
   AUTH_LEFT_FIELD_OPTIONS,
   AUTH_STRING_FIELDS,
   COMPARE_SOURCE_OPTIONS,
+  CROSS_SCHEMA_OPERATORS,
+  CROSS_SCHEMA_OPERATOR_KEYS,
   FIELD_TYPE_CATEGORY,
   IN_OPERATORS,
   MAX_NESTED_FIELD_DEPTH,
@@ -38,6 +50,7 @@ import {
   isAuthAttributeField,
   type FieldTypeCategory,
 } from "@blocks-idp/data-access/gateway/constants/schema-access-control";
+import type { IPolicyReference } from "@blocks-idp/data-access/gateway/models/data-service";
 import type { RuleSetFormValues } from "@blocks-idp/data-access/gateway/utils/schema-access-control.utils";
 import { cn } from "@/lib/utils";
 import { useT } from "@seliseblocks/genesis-os";
@@ -199,12 +212,24 @@ export const createRuleBuilderHelpers = (schemaFields: SchemaField[], schemaName
 export type RuleBuilderHelpers = ReturnType<typeof createRuleBuilderHelpers>;
 
 /**
+ * What the rule set allows of the "Another schema" operators (EXISTS_IN / NOT_EXISTS_IN), the same for every row:
+ * why they can't be picked here, if so; the schemas a lookup may look into (undefined while loading); and whether
+ * the policy is on a system schema (here always), which may only look into system entities.
+ */
+export interface CrossSchemaRowContext {
+  block: "deny" | "level" | undefined;
+  schemas: readonly PolicyReferenceTargetSchema[] | undefined;
+  isSystemPolicy: boolean;
+}
+
+/**
  * Which condition row + column is currently showing its editor instead of its
  * filled/"Not set" chip, and the shared row-element registry. Owned once by the
  * form so only one cell is ever open across every group.
  */
 export interface RuleBuilderContext extends RuleBuilderHelpers {
   projectKey: string;
+  crossSchema: CrossSchemaRowContext;
   openCell: { ruleId: string; key: RuleCellKey } | null;
   setOpenCellSynced: (value: { ruleId: string; key: RuleCellKey } | null) => void;
   openCellRef: RefObject<{ ruleId: string; key: RuleCellKey } | null>;
@@ -346,6 +371,7 @@ export const RuleConditionRow = ({
     getRightFieldOptions,
     ruleSourceOptions,
     projectKey,
+    crossSchema,
     openCell,
     setOpenCellSynced,
     openCellRef,
@@ -354,6 +380,7 @@ export const RuleConditionRow = ({
 
   /** Typed against row 0 of the root list; the real prefix is only known at runtime. */
   const path = (key: RuleCellKey) => `${basePath}.${key}` as `rules.0.${RuleCellKey}`;
+  const referencePath = `${basePath}.reference` as "rules.0.reference";
 
   const source = form.watch(path("source"));
   const leftField = form.watch(path("field"));
@@ -373,6 +400,30 @@ export const RuleConditionRow = ({
     compareSource === RULE_SOURCE_TYPES.AUTH && isAuthAttributeField(compareValue);
   const isInOp = IN_OPERATORS.includes(operatorValue);
   const isDirectValueOp = ["REGEX", "START_WITH", "END_WITH"].includes(operatorValue);
+  /** "Exists in another schema" and its negation: a lookup in place of the right side. */
+  const isLookupOp = CROSS_SCHEMA_OPERATOR_KEYS.includes(operatorValue);
+  const reference = form.watch(referencePath) as PolicyReference | undefined;
+  /** A lookup matches the record's own property, by type: text with text, numbers with numbers. */
+  const leftOption =
+    source === RULE_SOURCE_TYPES.SCHEMA_FIELD
+      ? fieldOptions.find((option) => option.value === leftField)
+      : undefined;
+  const leftFieldType = (leftOption && "type" in leftOption ? leftOption.type : "") ?? "";
+  const lookupBlockReason =
+    crossSchema.block === "deny"
+      ? t("RULE_CONDITION_ROW.ONLY_IN_ALLOW_RULE_SETS")
+      : crossSchema.block === "level"
+        ? t("RULE_CONDITION_ROW.AFTER_PLATFORM_UPDATE")
+        : undefined;
+  const lookupOperators: PolicyReferenceOperatorOption[] =
+    typeFamily(leftFieldType).length > 0
+      ? CROSS_SCHEMA_OPERATORS.map((option) => ({
+          value: option.value,
+          label: option.label,
+          hint: option.hint,
+          reason: lookupBlockReason,
+        }))
+      : [];
   /**
    * Tenant-scoped principal selector eligibility.
    *
@@ -406,7 +457,9 @@ export const RuleConditionRow = ({
   const leftFieldLabel = isAuthAttributeField(leftField)
     ? t("RULE_CONDITION_ROW.ATTRIBUTE_PATH", { name: getAuthAttributeName(leftField) })
     : (fieldOptions.find((option) => option.value === leftField)?.label ?? leftField);
-  const operatorLabel = RULE_OPERATORS.find((option) => option.value === operatorValue)?.label;
+  const operatorLabel = [...RULE_OPERATORS, ...CROSS_SCHEMA_OPERATORS].find(
+    (option) => option.value === operatorValue,
+  )?.label;
   const compareSourceLabel = filteredCompareSourceOptions.find(
     (option) => option.value === compareSource,
   )?.label;
@@ -458,17 +511,22 @@ export const RuleConditionRow = ({
       key: "compareSource",
       title: t("RULE_CONDITION_ROW.CELL_RIGHT_OPERAND"),
       label: compareSourceLabel,
-      applicable: !isNullOperator && !isDirectValueOp,
+      applicable: !isNullOperator && !isDirectValueOp && !isLookupOp,
       reachable: Boolean(operatorValue),
     },
     {
       key: "compareValue",
       title: t("RULE_CONDITION_ROW.CELL_RIGHT_VALUE"),
       label: compareValueLabel,
-      applicable: !isNullOperator,
+      applicable: !isNullOperator && !isLookupOp,
       reachable: isDirectValueOp ? Boolean(operatorValue) : Boolean(compareSource),
     },
   ];
+
+  /** A lookup's target goes with its operator: dropped when the row stops being a lookup. */
+  const clearReference = () => {
+    if (form.getValues(referencePath)) form.setValue(referencePath, undefined, { shouldValidate: true });
+  };
 
   /**
    * Left operand, Right operand and Operator are each a plain list of
@@ -485,6 +543,7 @@ export const RuleConditionRow = ({
     form.setValue(path("compareValue"), "", {
       shouldValidate: true,
     });
+    clearReference();
     openCellFor("field");
   };
 
@@ -508,16 +567,24 @@ export const RuleConditionRow = ({
     form.setValue(path("compareValue"), "", {
       shouldValidate: true,
     });
+    clearReference();
     openCellFor(isAttribute ? "field" : null);
   };
 
   const pickOperator = (value: string) => {
     const wasIn = IN_OPERATORS.includes(operatorValue);
     const willBeIn = IN_OPERATORS.includes(value);
+    const willBeLookup = CROSS_SCHEMA_OPERATOR_KEYS.includes(value);
     form.setValue(path("operator"), value, {
       shouldValidate: true,
     });
-    if (NULL_OPERATORS.includes(value) || ["REGEX", "START_WITH", "END_WITH"].includes(value)) {
+    // Exists in <-> doesn't exist in keeps the target; any other operator drops it.
+    if (!willBeLookup) clearReference();
+    if (
+      NULL_OPERATORS.includes(value) ||
+      ["REGEX", "START_WITH", "END_WITH"].includes(value) ||
+      willBeLookup
+    ) {
       form.setValue(path("compareSource"), "", {
         shouldValidate: true,
       });
@@ -567,6 +634,7 @@ export const RuleConditionRow = ({
     cell: (typeof cellDefs)[number],
     options: { value: string; label: string }[],
     onPick: (value: string) => void,
+    lookupOptions: PolicyReferenceOperatorOption[] = [],
   ) => {
     const isFilled = Boolean(cell.label);
     const disabled = !cell.reachable;
@@ -604,7 +672,7 @@ export const RuleConditionRow = ({
             <span className="block truncate">{isFilled ? cell.label : t(KEY_NOT_SET)}</span>
           </button>
         </PopoverTrigger>
-        <PopoverContent className="w-52 p-0" align="start">
+        <PopoverContent className={cn("p-0", lookupOptions.length > 0 ? "w-64" : "w-52")} align="start">
           <Command>
             <CommandList>
               <CommandGroup>
@@ -614,6 +682,13 @@ export const RuleConditionRow = ({
                   </CommandItem>
                 ))}
               </CommandGroup>
+              {lookupOptions.length > 0 && (
+                <PolicyReferenceOperatorGroup
+                  heading={t("RULE_CONDITION_ROW.ANOTHER_SCHEMA")}
+                  options={lookupOptions}
+                  onPick={onPick}
+                />
+              )}
             </CommandList>
           </Command>
         </PopoverContent>
@@ -765,7 +840,7 @@ export const RuleConditionRow = ({
       case "source":
         return { options: ruleSourceOptions, onPick: pickSource };
       case "operator":
-        return { options: filteredOperators, onPick: pickOperator };
+        return { options: filteredOperators, onPick: pickOperator, lookupOptions: lookupOperators };
       case "compareSource":
         return { options: filteredCompareSourceOptions, onPick: pickCompareSource };
       case "field":
@@ -793,7 +868,7 @@ export const RuleConditionRow = ({
     // so its Popover stays mounted rather than appearing only
     // once the column opens.
     const chip = optionsChipConfig(cell);
-    if (chip) return renderOptionsChip(cell, chip.options, chip.onPick);
+    if (chip) return renderOptionsChip(cell, chip.options, chip.onPick, chip.lookupOptions);
 
     // Roles / users: the chip is the picker, like the other option chips — one
     // click opens the list, no editor step in between.
@@ -890,6 +965,23 @@ export const RuleConditionRow = ({
       >
         {cellDefs.map(renderCell)}
       </div>
+      {isLookupOp && (
+        <div className="mt-3 border-t border-border/40 pt-3">
+          <PolicyReferenceCondition
+            value={reference}
+            leftFieldType={leftFieldType}
+            schemas={crossSchema.schemas}
+            isSystemPolicy={crossSchema.isSystemPolicy}
+            onChange={(next) =>
+              form.setValue(referencePath, next as IPolicyReference, {
+                shouldValidate: true,
+                shouldDirty: true,
+              })
+            }
+            i18nModule="os.idp.gateway"
+          />
+        </div>
+      )}
     </Card>
   );
 };

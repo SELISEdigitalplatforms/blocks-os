@@ -30,6 +30,7 @@ import { SchemaAccessControlAccordion } from "./schema-access-control-accordion"
 import {
   useCreatePolicy,
   useGetPolicyData,
+  usePlatformCrossSchemaAccessOptions,
   useSetRowColumnPermission,
   useUpdatePolicy,
 } from "@blocks-idp/data-access/gateway/hooks/use-configuration";
@@ -339,6 +340,7 @@ export const SchemaAccessControlView = forwardRef<
   const projectKey = useProjectStore().selectedProject?.tenantId || "";
   const { mutateAsync: createPolicy } = useCreatePolicy();
   const { mutateAsync: updatePolicy } = useUpdatePolicy();
+  const crossSchema = usePlatformCrossSchemaAccessOptions();
   const systemOnlyReason = useSystemOnlyReason();
 
   // Fetch when access is custom, including first paint (selectedAccessType is still "" until useEffect).
@@ -653,6 +655,8 @@ export const SchemaAccessControlView = forwardRef<
                 onStage={handleRuleSetSubmit}
                 isSubmitting={isSavingRuleSet}
                 status={status}
+                crossSchemaAccessLevel={crossSchema.level}
+                referenceSchemas={crossSchema.schemas}
               />
             </div>
           ) : (

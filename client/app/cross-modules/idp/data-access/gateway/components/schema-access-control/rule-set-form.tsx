@@ -10,13 +10,21 @@ import {
   FormMessage,
 } from "@/components/ui-kits/form/form";
 import { Input } from "@/components/ui-kits/input/input";
+import { PolicyReferenceNote } from "@/components/policy-reference/policy-reference-note";
 import {
+  lookupReferences,
+  policyReferenceBlock,
+  type PolicyReferenceTargetSchema,
+} from "@/components/policy-reference/policy-reference.model";
+import {
+  CROSS_SCHEMA_OPERATOR_KEYS,
   getAuthAttributeName,
   isAuthAttributeField,
   NULL_OPERATORS,
   POLICY_OPERATION,
   POLICY_TYPE,
   RULE_SOURCE_TYPES,
+  type CrossSchemaAccessLevel,
 } from "@blocks-idp/data-access/gateway/constants/schema-access-control";
 import type { PresetRuleSet } from "@blocks-idp/data-access/gateway/utils/access-presets";
 import { gt, lazyLabels } from "@blocks-idp/data-access/gateway/utils/gateway-i18n";
@@ -61,6 +69,10 @@ const createRuleRowSchema = () =>
       operator: z.string().min(1, gt("RULE_SET_FORM.ERROR_OPERATOR_REQUIRED")),
       compareSource: z.string().default(""),
       compareValue: z.string().default(""),
+      // Kept, not stripped: only a lookup row has one, and the server checks its WHERE box.
+      reference: z
+        .object({ schemaName: z.string(), fieldName: z.string(), filter: z.any().optional() })
+        .optional(),
     })
     .superRefine((data, ctx) => {
       // An access attribute is `attributes.<name>`; the name must be typed and a plain identifier.
@@ -75,6 +87,24 @@ const createRuleRowSchema = () =>
         });
       }
       if (NULL_OPERATORS.includes(data.operator)) return;
+
+      // A lookup has no right side; it needs a schema to look into and a field to match.
+      if (CROSS_SCHEMA_OPERATOR_KEYS.includes(data.operator)) {
+        if (!data.reference?.schemaName) {
+          ctx.addIssue({
+            code: "custom",
+            message: gt("RULE_SET_FORM.ERROR_LOOKUP_TARGET_REQUIRED"),
+            path: ["reference"],
+          });
+        } else if (!data.reference.fieldName) {
+          ctx.addIssue({
+            code: "custom",
+            message: gt("RULE_SET_FORM.ERROR_LOOKUP_FIELD_REQUIRED"),
+            path: ["reference"],
+          });
+        }
+        return;
+      }
 
       if (
         data.compareSource === RULE_SOURCE_TYPES.AUTH &&
@@ -195,6 +225,13 @@ interface RuleSetFormProps {
   /** The parent's most recent save result, shown in this footer's status
    *  slot instead of a toast — see `useTransientStatus`. */
   status?: TransientStatus | null;
+  /**
+   * The platform's switch for "exists in another schema" rules; Off until the server says otherwise. These are
+   * system schemas, so the operators need AllSchemas.
+   */
+  crossSchemaAccessLevel?: CrossSchemaAccessLevel;
+  /** The schemas a lookup may look into (the system entities); undefined while loading. */
+  referenceSchemas?: readonly PolicyReferenceTargetSchema[];
 }
 
 export const RuleSetForm = ({
@@ -210,6 +247,8 @@ export const RuleSetForm = ({
   onStage,
   isSubmitting = false,
   status = null,
+  crossSchemaAccessLevel = "Off",
+  referenceSchemas,
 }: RuleSetFormProps) => {
   const { t, language } = useT("os.idp.gateway");
   const projectKey = useProjectStore().selectedProject?.tenantId || "";
@@ -281,6 +320,16 @@ export const RuleSetForm = ({
   const ruleBuilderCtx: RuleBuilderContext = {
     ...createRuleBuilderHelpers(schemaFields, schemaName),
     projectKey,
+    crossSchema: {
+      block: policyReferenceBlock({
+        level: crossSchemaAccessLevel,
+        isSystemPolicy: true,
+        // New rule sets are always allow; only a stored deny set (e.g. imported) is one.
+        isDenyPolicy: editingPolicy?.isAllowPolicy === false,
+      }),
+      schemas: referenceSchemas,
+      isSystemPolicy: true,
+    },
     openCell,
     setOpenCellSynced,
     openCellRef,
@@ -325,6 +374,12 @@ export const RuleSetForm = ({
   };
 
   const submitRuleSet = form.handleSubmit(onSubmit);
+
+  /** The lookups this set makes, one note per schema looked into (PD4). */
+  const lookups = lookupReferences(
+    { rules: form.watch("rules"), nestedGroups: form.watch("nestedGroups") },
+    (rule) => CROSS_SCHEMA_OPERATOR_KEYS.includes(rule.operator),
+  );
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
@@ -478,6 +533,14 @@ export const RuleSetForm = ({
                   onRemoveGroup={removeGroup}
                 />
               )}
+              {lookups.map((reference) => (
+                <PolicyReferenceNote
+                  key={reference.schemaName}
+                  reference={reference}
+                  i18nModule="os.idp.gateway"
+                  className="mt-3"
+                />
+              ))}
             </section>
           </div>
 

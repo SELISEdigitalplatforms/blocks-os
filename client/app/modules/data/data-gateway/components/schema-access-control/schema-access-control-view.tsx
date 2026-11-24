@@ -20,6 +20,7 @@ import { RuleSetForm } from "@/modules/data/data-gateway/components/schema-acces
 import { SchemaAccessControlAccordion } from "@/modules/data/data-gateway/components/schema-access-control/schema-access-control-accordion";
 import {
   useCreatePolicy,
+  useCrossSchemaAccessOptions,
   useGetPolicyData,
   useSetRowColumnPermission,
   useUpdatePolicy,
@@ -117,6 +118,7 @@ export const SchemaAccessControlView = forwardRef<
   const projectKey = useProjectStore().selectedProject?.tenantId || "";
   const { mutateAsync: createPolicy } = useCreatePolicy();
   const { mutateAsync: updatePolicy } = useUpdatePolicy();
+  const crossSchema = useCrossSchemaAccessOptions(showRuleSetForm);
 
   // Fetch when access is custom, including first paint (selectedAccessType is still "" until useEffect).
   // Also fetch when defaultAccessLevel is unknown and we haven't yet determined the type.
@@ -458,6 +460,8 @@ export const SchemaAccessControlView = forwardRef<
               onStage={handleRuleSetSubmit}
               isSubmitting={isSavingRuleSet}
               status={status}
+              crossSchemaAccessLevel={crossSchema.level}
+              referenceSchemas={crossSchema.schemas}
             />
           </div>
         ) : (
