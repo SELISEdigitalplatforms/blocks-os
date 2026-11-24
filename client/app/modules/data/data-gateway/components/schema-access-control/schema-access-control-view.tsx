@@ -462,6 +462,10 @@ export const SchemaAccessControlView = forwardRef<
               status={status}
               crossSchemaAccessLevel={crossSchema.level}
               referenceSchemas={crossSchema.schemas}
+              // Always a tenant schema here: the Data Gateway never serves a system schema to this page. Its
+              // list filters them out (SchemaDefinitionService.GetAllSchemasAsync: IsSystemEntity $ne true) and
+              // GetSchemaByIdAsync answers 404 for one; system schemas are edited in Identity and Access > Data Access.
+              isSystemSchema={false}
             />
           </div>
         ) : (

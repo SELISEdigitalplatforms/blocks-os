@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui-kits/input/input";
 import { PolicyReferenceNote } from "@/components/policy-reference/policy-reference-note";
 import {
+  hasLookupRule,
   lookupReferences,
   policyReferenceBlock,
   type PolicyReferenceTargetSchema,
@@ -31,6 +32,7 @@ import { gt, lazyLabels } from "@blocks-idp/data-access/gateway/utils/gateway-i1
 import type {
   ICreatePolicyPayload,
   IPolicyItem,
+  IPolicyReference,
   IUpdatePolicyPayload,
 } from "@blocks-idp/data-access/gateway/models/data-service";
 import {
@@ -70,9 +72,8 @@ const createRuleRowSchema = () =>
       compareSource: z.string().default(""),
       compareValue: z.string().default(""),
       // Kept, not stripped: only a lookup row has one, and the server checks its WHERE box.
-      reference: z
-        .object({ schemaName: z.string(), fieldName: z.string(), filter: z.any().optional() })
-        .optional(),
+      // Taken as stored (target, field, WHERE box); the lookup branch below says what is missing.
+      reference: z.custom<IPolicyReference>((value) => typeof value === "object" && value !== null).optional(),
     })
     .superRefine((data, ctx) => {
       // An access attribute is `attributes.<name>`; the name must be typed and a plain identifier.
@@ -316,17 +317,20 @@ export const RuleSetForm = ({
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   useFocusNewRow(fields, rowRefs);
 
+  /** Whether the "Another schema" operators can be used in this set, and if not why. */
+  const crossSchemaBlock = policyReferenceBlock({
+    level: crossSchemaAccessLevel,
+    isSystemPolicy: true,
+    // New rule sets are always allow; only a stored deny set (e.g. imported) is one.
+    isDenyPolicy: editingPolicy?.isAllowPolicy === false,
+  });
+
   /** The option lists and type rules every condition row picks from, root or nested. */
   const ruleBuilderCtx: RuleBuilderContext = {
     ...createRuleBuilderHelpers(schemaFields, schemaName),
     projectKey,
     crossSchema: {
-      block: policyReferenceBlock({
-        level: crossSchemaAccessLevel,
-        isSystemPolicy: true,
-        // New rule sets are always allow; only a stored deny set (e.g. imported) is one.
-        isDenyPolicy: editingPolicy?.isAllowPolicy === false,
-      }),
+      block: crossSchemaBlock,
       schemas: referenceSchemas,
       isSystemPolicy: true,
     },
@@ -375,11 +379,15 @@ export const RuleSetForm = ({
 
   const submitRuleSet = form.handleSubmit(onSubmit);
 
+  const ruleTree = { rules: form.watch("rules"), nestedGroups: form.watch("nestedGroups") };
+  const isLookupRow = (rule: { operator: string }) => CROSS_SCHEMA_OPERATOR_KEYS.includes(rule.operator);
   /** The lookups this set makes, one note per schema looked into (PD4). */
-  const lookups = lookupReferences(
-    { rules: form.watch("rules"), nestedGroups: form.watch("nestedGroups") },
-    (rule) => CROSS_SCHEMA_OPERATOR_KEYS.includes(rule.operator),
-  );
+  const lookups = lookupReferences(ruleTree, isLookupRow);
+  /**
+   * A stored lookup the platform doesn't allow yet: the server refuses the whole set while it is there, so Save
+   * waits until it is removed (the row says so too).
+   */
+  const isBlockedByLookup = crossSchemaBlock === "level" && hasLookupRule(ruleTree, isLookupRow);
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
@@ -390,7 +398,7 @@ export const RuleSetForm = ({
             // where submit bubbles or implicit submit targets the wrong form — keep policy saves isolated.
             e.preventDefault();
             e.stopPropagation();
-            void submitRuleSet(e);
+            if (!isBlockedByLookup) void submitRuleSet(e);
           }}
           className="flex min-h-0 flex-1 flex-col"
         >
@@ -557,7 +565,11 @@ export const RuleSetForm = ({
                 {/* Sent the moment this is saved here — including the pending
                     access-level change first, if Custom was just picked — so
                     there's never a second, separate Save to remember. */}
-                {isSubmitting ? t("RULE_SET_FORM.SAVING") : t("RULE_SET_FORM.SAVES_IMMEDIATELY")}
+                {isSubmitting
+                  ? t("RULE_SET_FORM.SAVING")
+                  : isBlockedByLookup
+                    ? t("RULE_SET_FORM.SAVE_BLOCKED_BY_LOOKUP")
+                    : t("RULE_SET_FORM.SAVES_IMMEDIATELY")}
               </span>
               <Button
                 type="button"
@@ -571,7 +583,7 @@ export const RuleSetForm = ({
               <Button
                 type="button"
                 size="sm"
-                disabled={!form.formState.isValid || isSubmitting}
+                disabled={!form.formState.isValid || isSubmitting || isBlockedByLookup}
                 onClick={() => void submitRuleSet()}
               >
                 {t("RULE_SET_FORM.SAVE_RULE_SET")}

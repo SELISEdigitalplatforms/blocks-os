@@ -279,3 +279,9 @@ export function lookupReferences<R extends { reference?: PolicyReference }>(
   const seen = new Set<string>();
   return all(group).filter((ref) => !seen.has(ref.schemaName) && seen.add(ref.schemaName));
 }
+
+/** True when the rule group holds a lookup at any depth, picked target or not. */
+export function hasLookupRule<R>(group: LookupRuleGroup<R> | undefined, isLookup: (rule: R) => boolean): boolean {
+  if (!group) return false;
+  return (group.rules ?? []).some((rule) => rule && isLookup(rule)) || (group.nestedGroups ?? []).some((g) => hasLookupRule(g, isLookup));
+}

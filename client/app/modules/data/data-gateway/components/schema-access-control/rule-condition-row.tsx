@@ -61,7 +61,7 @@ import type { IPolicyReference } from "@/modules/data/data-gateway/models/data-s
 import type { RuleSetFormValues } from "@/modules/data/data-gateway/utils/schema-access-control.utils";
 import { cn } from "@/lib/utils";
 import { CheckIcon } from "@radix-ui/react-icons";
-import { ChevronDown, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, X } from "lucide-react";
 import { useEffect, useRef, type MutableRefObject } from "react";
 import { useFormContext } from "react-hook-form";
 import { useT } from "@seliseblocks/genesis-os/i18n";
@@ -355,6 +355,12 @@ export const RuleConditionRow = ({
       : undefined;
   const leftFieldType = (leftOption && "type" in leftOption ? leftOption.type : "") ?? "";
   const offersLookups = typeFamily(leftFieldType).length > 0;
+  /** A lookup the platform doesn't allow yet (stored before the level was lowered): read-only, removable. */
+  const isLookupLocked = isLookupOp && crossSchema.block === "level";
+  /** Once a target is picked, what the lookup still lacks (the field to match). */
+  const referenceError = reference?.schemaName
+    ? form.getFieldState(referencePath, form.formState).error?.message
+    : undefined;
   const lookupBlockReason =
     crossSchema.block === "deny"
       ? t("RULE_CONDITION_ROW.ONLY_IN_ALLOW_RULE_SETS")
@@ -1058,19 +1064,33 @@ export const RuleConditionRow = ({
         </p>
       )}
       {isLookupOp && (
-        <div className="mt-3 border-t border-border/40 pt-3">
-          <PolicyReferenceCondition
-            value={reference}
-            leftFieldType={leftFieldType}
-            schemas={lookupSchemas}
-            isSystemPolicy={crossSchema.isSystemPolicy}
-            onChange={(next) =>
-              form.setValue(referencePath, next as IPolicyReference, {
-                shouldValidate: true,
-                shouldDirty: true,
-              })
-            }
-          />
+        <div className="mt-3 flex flex-col gap-2 border-t border-border/40 pt-3">
+          {/* A stored lookup the platform doesn't allow yet can't be changed, only removed. */}
+          <fieldset disabled={isLookupLocked} className="m-0 min-w-0 border-0 p-0 disabled:opacity-60">
+            <PolicyReferenceCondition
+              value={reference}
+              leftFieldType={leftFieldType}
+              schemas={lookupSchemas}
+              isSystemPolicy={crossSchema.isSystemPolicy}
+              onChange={(next) =>
+                form.setValue(referencePath, next as IPolicyReference, {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                })
+              }
+            />
+          </fieldset>
+          {isLookupLocked && (
+            <p role="alert" className="flex items-start gap-1.5 text-[11px] leading-relaxed text-warning-800 dark:text-warning-500">
+              <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>{t("RULE_CONDITION_ROW.LOOKUP_LOCKED")}</span>
+            </p>
+          )}
+          {referenceError && (
+            <p role="alert" className="text-xs text-destructive">
+              {referenceError}
+            </p>
+          )}
         </div>
       )}
     </Card>
