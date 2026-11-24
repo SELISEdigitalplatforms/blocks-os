@@ -57,8 +57,11 @@ MongoDB Extended JSON, so `{"$date": ...}` and `{"$oid": ...}` from an export ke
 
 **Worker health rows (two worker hosts).** The Genesis health ping reads `BlocksServicesHealthConfigurations` by
 service name, so the two new workers need a row each: `blocks-os-net-react-worker` and `blocks-os-net-react-lmt-worker`.
-Make each by copying that environment's existing `blocks-data-worker` row (same endpoint form and intervals) with a new
-`ServiceName` and a new `ItemId`, and put the two copies in `healthRows`. Never copy the row from another environment.
+Each row needs its own heartbeat monitor: the id at the end of `Endpoint` (`.../api/health/ping/<id>`) names one monitor
+in the console, so a copied endpoint would make the new worker keep the old worker's monitor green. First create two
+heartbeat monitors in that environment's console (one per new service name, settings as `blocks-data-worker`'s), then
+make each row from that environment's `blocks-data-worker` row (same intervals) with the new `ServiceName`, a new
+`ItemId` if the row has one, and **its own monitor's ping URL** as `Endpoint`. Never copy a row from another environment.
 - **dev and stg** already ran `seed-root.js` (2026-11-22). Run it again with a seed file that holds only `healthRows`
   with the two new rows (and, at the switch, `healthChecksOff` with the nine old worker names: `blocks-os-worker`,
   `blocks-data-worker`, `blocks-localization-worker`, `blocks-logic-worker`, `blocks-logic-scheduler-worker`,
