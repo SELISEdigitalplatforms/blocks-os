@@ -46,4 +46,8 @@ RUN chown -R app:app /app
 
 USER app
 
+# Consumers only, no HTTP host to probe; the orchestrator watches the process. Stated explicitly (the base image
+# defines no health check either), so the image is unchanged.
+HEALTHCHECK NONE
+
 ENTRYPOINT ["dotnet", "Lmt.Worker.dll"]
