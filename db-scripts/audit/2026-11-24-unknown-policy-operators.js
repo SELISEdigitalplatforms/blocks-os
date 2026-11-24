@@ -1,24 +1,31 @@
-// Audit: finds data access policy rules whose Operator is not one of the 15 names Genesis 4.7.0 knows.
+// Audit: finds data access policy rules, and validation rule conditions, whose Operator is not one of the 15 legacy
+// names (EQUAL .. REGEX, all that Genesis knew before 4.7.0).
 //
 // Purpose. Genesis 4.7.0 adds EXISTS_IN and NOT_EXISTS_IN and rejects an Operator it does not know. A stored rule with an
 // unknown name (typo, retired operator, a number instead of a name) would stop working at the upgrade. This script lists
 // every such rule so it can be fixed before rollout.
 //
+// Validation rules (DataValidations) take only the 15 names, in 4.7.0 too: a condition ("only when", When) or a
+// reference filter (TargetFilter) with EXISTS_IN, NOT_EXISTS_IN or any other operator makes every write to that schema
+// fail on 4.7.0 and breaks loading the schema on older Genesis. Every save path refuses them from 4.7.0; this script
+// reports any already stored, before and after the upgrade.
+//
 // Known names: EQUAL, NOT_EQUAL, GREATER_THAN, GREATER_THAN_OR_EQUAL, LESS_THAN, LESS_THAN_OR_EQUAL, CONTAIN, NOT_CONTAIN,
 // IN, NOT_IN, START_WITH, END_WITH, IS_NULL, IS_NOT_NULL, REGEX.
 //
 // RUN ON EVERY ENVIRONMENT (dev, stg, prod) BEFORE ROLLOUT, i.e. BEFORE Genesis 4.7.0 is deployed. EXPECTED OUTPUT: NO
-// JSON LINES, only the totals line ("... 0 unknown operators, 0 failed ..."). Exit 1 if any unknown operator is found or a
+// JSON LINES, only the totals line ("... 0 unknown operators (0 in validation rules), 0 failed ..."). Exit 1 if any unknown operator is found or a
 // tenant failed, else 0.
 //
 // EXISTS_IN and NOT_EXISTS_IN are NOT in the 15 names above (they are new in 4.7.0), so this script reports them. Before the
-// upgrade none exist, so none are reported; if they are reported, someone saved cross-schema rules already (run the audit
-// before the upgrade, not after).
+// upgrade none exist, so none are reported; if they are reported in a policy, someone saved cross-schema rules already
+// (run the audit before the upgrade, not after). In a validation rule they are always wrong: fix or remove that rule.
 //
 // READ ONLY: nothing is written.
 //
 // What it walks: in each tenant database, every document of DataAccessPolicys: RuleGroup.Rules and, recursively,
-// RuleGroup.NestedGroups (to depth 10), and the same for any rule's Reference.Filter group (a lookup rule's own filter).
+// RuleGroup.NestedGroups (to depth 10), and the same for any rule's Reference.Filter group (a lookup rule's own filter);
+// and every document of DataValidations: each rule of Validations, its When and TargetFilter groups the same way.
 // A group nested deeper than 10 is reported as a "too deep" line (it is not checked past that depth).
 //
 // Settings (environment only; no connection string on a command line or in a file), the same as seed-tenant-permissions.js:
@@ -31,7 +38,9 @@
 //   mongosh --nodb --quiet --file db-scripts/audit/2026-11-24-unknown-policy-operators.js
 //
 // Output: one JSON line per unknown rule: {"db":...,"policyId":...,"policyName":...,"schemaName":...,"operator":...}
-// followed by a totals line. No connection string is printed.
+// for a policy, {"db":...,"collection":"DataValidations","validationId":...,"schemaId":...,"fieldName":...,"rule":<index>,
+// "group":"When"|"TargetFilter","operator":...} for a validation rule, followed by a totals line. No connection string
+// is printed.
 'use strict';
 
 const KNOWN_OPERATORS = new Set([
@@ -40,6 +49,7 @@ const KNOWN_OPERATORS = new Set([
 ]);
 const MAX_DEPTH = 10;
 const COLLECTION = 'DataAccessPolicys';
+const VALIDATIONS = 'DataValidations';
 
 function list(name) {
   return (process.env[name] || '').split(',').map((s) => s.trim()).filter((s) => s.length > 0);
@@ -92,7 +102,13 @@ function walkGroup(group, depth, found, tooDeep) {
 }
 
 function auditDatabase(database, name, counts) {
-  if (!database.getCollectionNames().includes(COLLECTION)) {
+  const collections = database.getCollectionNames();
+  if (collections.includes(VALIDATIONS)) {
+    auditValidations(database, name, counts);
+  } else {
+    print('db ' + name + ': no ' + VALIDATIONS + ' collection, skipped');
+  }
+  if (!collections.includes(COLLECTION)) {
     print('db ' + name + ': no ' + COLLECTION + ' collection, skipped');
     return;
   }
@@ -118,6 +134,43 @@ function auditDatabase(database, name, counts) {
   }
 }
 
+/** Validation rules' When and TargetFilter groups: the same 15 names, at any depth. */
+function auditValidations(database, name, counts) {
+  const cursor = database.getCollection(VALIDATIONS).find({}, { ItemId: 1, SchemaId: 1, FieldName: 1, Validations: 1 });
+  for (const validation of cursor) {
+    counts.validations++;
+    const rules = Array.isArray(validation.Validations) ? validation.Validations : [];
+    rules.forEach((rule, index) => {
+      if (!rule || typeof rule !== 'object') {
+        return;
+      }
+      for (const group of ['When', 'TargetFilter']) {
+        const base = {
+          db: name,
+          collection: VALIDATIONS,
+          validationId: String(validation.ItemId !== undefined ? validation.ItemId : validation._id),
+          schemaId: validation.SchemaId,
+          fieldName: validation.FieldName,
+          rule: index,
+          group,
+        };
+        walkGroup(
+          rule[group], 1,
+          (operator) => {
+            counts.unknown++;
+            counts.unknownValidations++;
+            print(JSON.stringify(Object.assign({}, base, { operator: operator === undefined ? null : operator })));
+          },
+          () => {
+            counts.unknown++;
+            counts.unknownValidations++;
+            print(JSON.stringify(Object.assign({}, base, { operator: 'too deep: group nested past depth ' + MAX_DEPTH })));
+          });
+      }
+    });
+  }
+}
+
 // ---- Run ----
 
 try {
@@ -126,7 +179,7 @@ try {
   }
   const rootUri = process.env.ROOT_MONGO_URI;
   const root = new Mongo(rootUri).getDB(process.env.ROOT_DB);
-  const counts = { policies: 0, unknown: 0 };
+  const counts = { policies: 0, validations: 0, unknown: 0, unknownValidations: 0 };
   const failed = [];
   const only = list('DBS');
   let audited = 0;
@@ -166,7 +219,8 @@ try {
   }
 
   print('unknown-policy-operators: ' + audited + ' databases audited, ' + counts.policies + ' policies, '
-    + counts.unknown + ' unknown operators, ' + failed.length + ' failed (read only: nothing written)');
+    + counts.validations + ' validations, ' + counts.unknown + ' unknown operators (' + counts.unknownValidations
+    + ' in validation rules), ' + failed.length + ' failed (read only: nothing written)');
   if (failed.length > 0) {
     print('failed: ' + failed.join(', '));
   }
