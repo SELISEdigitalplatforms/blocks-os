@@ -21,6 +21,7 @@ using DataGateway.DomainService.Helpers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.Notifications;
 using Blocks.Genesis.DataAccess.Evaluation;
@@ -45,6 +46,7 @@ public static class ServiceRegistry
         serviceCollection.AddSingleton<IMutationNotifier, MutationNotifier>();
         serviceCollection.AddSingleton<DataGatewayTokenAuthenticator>();
 
+        serviceCollection.AddCrossSchemaAccessOptions();
         serviceCollection.AddScoped<IDataGatewayConfigurationService, DataGatewayConfigurationService>();
         serviceCollection.AddScoped<SchemaDefinitionReferenceHelper>();
         serviceCollection.AddScoped<ISchemaDefinitionService, SchemaDefinitionService>();
@@ -81,6 +83,22 @@ public static class ServiceRegistry
         #endregion
 
     }
+
+    /// <summary>
+    /// The cross-schema access switch (<see cref="CrossSchemaAccessOptions.Key"/>), read through
+    /// <see cref="IOptionsMonitor{TOptions}"/> so a configuration change applies without a restart. An unknown value
+    /// reads as Off.
+    /// </summary>
+    public static IServiceCollection AddCrossSchemaAccessOptions(this IServiceCollection serviceCollection)
+    {
+        serviceCollection.AddOptions<CrossSchemaAccessOptions>()
+            .Configure<IConfiguration>((options, configuration) =>
+                options.CrossSchemaAccessRules = CrossSchemaAccessOptions.Parse(configuration[CrossSchemaAccessOptions.Key]));
+        serviceCollection.TryAddEnumerable(ServiceDescriptor.Singleton<IOptionsChangeTokenSource<CrossSchemaAccessOptions>, ConfigurationChangeTokenSource<CrossSchemaAccessOptions>>(
+            sp => new ConfigurationChangeTokenSource<CrossSchemaAccessOptions>(sp.GetRequiredService<IConfiguration>())));
+        return serviceCollection;
+    }
+
     public static void RegisterGatewayServices(this IServiceCollection serviceCollection)
     {
         serviceCollection.AddSingleton<IGqlDbRepository, GqlDbRepository>();

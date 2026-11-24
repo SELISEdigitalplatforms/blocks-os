@@ -54,5 +54,12 @@ public class CreateDataAccessPolicyRequestValidator : AbstractValidator<CreateDa
         RuleFor(x => x.RuleGroup)
             .NotNull()
             .SetValidator(new PolicyRuleGroupValidator());
+
+        RuleFor(x => x.RuleGroup)
+            .Custom((ruleGroup, context) =>
+            {
+                foreach (var problem in PolicyLookupShape.Problems(ruleGroup, context.InstanceToValidate.IsAllowPolicy))
+                    context.AddFailure(nameof(CreateDataAccessPolicyRequest.RuleGroup), problem);
+            });
     }
 }
