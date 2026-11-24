@@ -33,6 +33,7 @@ import { SwitchRulesField } from "@/modules/logic/workflow/components/node-inspe
 import { FilterConditionsField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/filter-conditions-field";
 import { JsonFieldsField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/json-fields-field";
 import { SearchableSelectField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/searchable-select-field";
+import { RestPathField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/rest-path-field";
 
 /**
  * Registry of all field components mapped by their field type.
@@ -77,6 +78,7 @@ export const FIELD_COMPONENTS_REGISTRY: Record<
   link: LinkField,
   "json-fields": JsonFieldsField,
   "searchable-select": SearchableSelectField,
+  "rest-path": RestPathField,
 };
 
 // DEADCODE 2026-07-29: extension hook with no callers in client, e2e or tests; commented pending review
