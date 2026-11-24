@@ -7,8 +7,13 @@
 // Known names: EQUAL, NOT_EQUAL, GREATER_THAN, GREATER_THAN_OR_EQUAL, LESS_THAN, LESS_THAN_OR_EQUAL, CONTAIN, NOT_CONTAIN,
 // IN, NOT_IN, START_WITH, END_WITH, IS_NULL, IS_NOT_NULL, REGEX.
 //
-// RUN ON EVERY ENVIRONMENT (dev, stg, prod) BEFORE ROLLOUT. EXPECTED OUTPUT: NO "unknown operator" LINES (only the header
-// and the totals line, "0 unknown operators"). Exit 1 if any unknown operator is found or a tenant failed, else 0.
+// RUN ON EVERY ENVIRONMENT (dev, stg, prod) BEFORE ROLLOUT, i.e. BEFORE Genesis 4.7.0 is deployed. EXPECTED OUTPUT: NO
+// JSON LINES, only the totals line ("... 0 unknown operators, 0 failed ..."). Exit 1 if any unknown operator is found or a
+// tenant failed, else 0.
+//
+// EXISTS_IN and NOT_EXISTS_IN are NOT in the 15 names above (they are new in 4.7.0), so this script reports them. Before the
+// upgrade none exist, so none are reported; if they are reported, someone saved cross-schema rules already (run the audit
+// before the upgrade, not after).
 //
 // READ ONLY: nothing is written.
 //
