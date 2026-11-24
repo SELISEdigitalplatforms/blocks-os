@@ -64,7 +64,8 @@ public class RenamePolicyReferenceTests
             ItemId = "sch-employee", SchemaName = "Employee", CollectionName = "Employees", SchemaType = SchemaType.Entity,
             Fields = [new FieldDefinition { Name = "DepartmentId", Type = "String" }],
         });
-        await _db.GetCollection<DataAccessPolicy>("DataAccessPolicys").InsertManyAsync(policies);
+        if (policies.Length > 0)
+            await _db.GetCollection<DataAccessPolicy>("DataAccessPolicys").InsertManyAsync(policies);
     }
 
     private static DataAccessPolicy Policy(string id, string schemaName, PolicyRuleGroup group) => new()
@@ -115,6 +116,7 @@ public class RenamePolicyReferenceTests
         var after = await Policies.Find(Builders<BsonDocument>.Filter.In("_id", new[] { "p-plain", "p-other" })).ToListAsync();
         after.Select(d => d.ToJson()).Should().BeEquivalentTo(before.Select(d => d.ToJson()));
         (await StoredAsync("p-hit")).RuleGroup.Rules[0].Reference!.SchemaName.Should().Be("Staff");
+        _changeLog.Verify(c => c.CreateSchemaChangeLogAsync("sch-Report", SchemaChangeType.SchemaPolicyUpdate, It.IsAny<CancellationToken>()), Times.Once);
         _changeLog.Verify(c => c.CreateSchemaChangeLogAsync(It.IsAny<string>(), SchemaChangeType.SchemaPolicyUpdate, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -132,5 +134,59 @@ public class RenamePolicyReferenceTests
 
         response.IsSuccess.Should().BeTrue();
         (await Policies.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync()).ToJson().Should().Be(before);
+    }
+
+    private static BsonDocument RawPolicy(string id, bool? deleted = null)
+    {
+        var doc = new BsonDocument
+        {
+            { "_id", id }, { "PolicyName", "raw" }, { "SchemaId", "sch-Report" }, { "SchemaName", "Report" },
+            { "FutureField", new BsonDocument("a", 1) },
+            { "RuleGroup", new BsonDocument
+                {
+                    { "LogicalOperator", "OR" },
+                    { "Rules", new BsonArray
+                        {
+                            new BsonDocument { { "LeftOperand", "Amount" }, { "Operator", "EQUAL" }, { "StaticValue", new BsonArray { BsonDecimal128.Create(1.50m), "x" } }, { "RuleExtra", true } },
+                            new BsonDocument { { "LeftOperand", "DepartmentId" }, { "Operator", "EXISTS_IN" }, { "Reference", new BsonDocument { { "SchemaName", "Other" }, { "FieldName", "F" } } } },
+                        } },
+                    { "NestedGroups", new BsonArray
+                        {
+                            new BsonDocument("Rules", new BsonArray
+                            {
+                                new BsonDocument { { "LeftOperand", "DepartmentId" }, { "Operator", "EXISTS_IN" }, { "Reference", new BsonDocument { { "SchemaName", "Employee" }, { "FieldName", "F" }, { "Extra", 5 } } } },
+                            }),
+                        } },
+                } },
+        };
+        if (deleted is not null) doc.Add("IsDeleted", deleted.Value);
+        return doc;
+    }
+
+    [Fact]
+    public async Task Rename_ChangesOnlyTheReferenceSchemaName_InTheRawDocument()
+    {
+        await SeedAsync();
+        var original = RawPolicy("raw1");
+        await Policies.InsertOneAsync(original.DeepClone().AsBsonDocument);
+
+        await RenameEmployee("Staff");
+
+        var expected = original.DeepClone().AsBsonDocument;
+        expected["RuleGroup"]["NestedGroups"][0]["Rules"][0]["Reference"]["SchemaName"] = "Staff";
+        (await Policies.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync()).ToJson().Should().Be(expected.ToJson());
+    }
+
+    [Fact]
+    public async Task Rename_LeavesSoftDeletedPolicies_Unchanged()
+    {
+        await SeedAsync();
+        var deleted = RawPolicy("gone", deleted: true);
+        await Policies.InsertOneAsync(deleted.DeepClone().AsBsonDocument);
+
+        await RenameEmployee("Staff");
+
+        (await Policies.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync()).ToJson().Should().Be(deleted.ToJson());
+        _changeLog.Verify(c => c.CreateSchemaChangeLogAsync(It.IsAny<string>(), SchemaChangeType.SchemaPolicyUpdate, It.IsAny<CancellationToken>()), Times.Never);
     }
 }
