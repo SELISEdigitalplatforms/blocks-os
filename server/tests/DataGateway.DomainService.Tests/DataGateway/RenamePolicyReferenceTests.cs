@@ -189,4 +189,62 @@ public class RenamePolicyReferenceTests
         (await Policies.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync()).ToJson().Should().Be(deleted.ToJson());
         _changeLog.Verify(c => c.CreateSchemaChangeLogAsync(It.IsAny<string>(), SchemaChangeType.SchemaPolicyUpdate, It.IsAny<CancellationToken>()), Times.Never);
     }
+    /// <summary>
+    /// An IDbRepository that runs <see cref="AfterPolicyRead"/> once, right after the rename has read the policies:
+    /// a concurrent edit landing between the read and the write.
+    /// </summary>
+    public class ConcurrentEditRepository : System.Reflection.DispatchProxy
+    {
+        public IDbRepository Inner { get; set; } = null!;
+        public Func<Task>? AfterPolicyRead { get; set; }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            var result = targetMethod!.Invoke(Inner, args);
+            if (targetMethod.Name == nameof(IDbRepository.GetItemsAsync) && args is { Length: > 0 } && args[0] is "DataAccessPolicys"
+                && AfterPolicyRead is { } edit && result is Task<List<BsonDocument>> read)
+            {
+                AfterPolicyRead = null;
+                return Then(read, edit);
+            }
+            return result;
+        }
+
+        private static async Task<List<BsonDocument>> Then(Task<List<BsonDocument>> read, Func<Task> edit)
+        {
+            var documents = await read;
+            await edit();
+            return documents;
+        }
+    }
+
+    [Fact]
+    public async Task Rename_AConcurrentReorder_NeverMovesTheNewNameOntoAnotherRule()
+    {
+        await SeedAsync(Policy("p1", "Report", new PolicyRuleGroup { Rules = [Lookup("Employee"), Lookup("Other")] }));
+        var contextProvider = new Mock<IDbContextProvider>();
+        contextProvider.Setup(p => p.GetDatabase(It.IsAny<string>())).Returns(_db);
+        contextProvider.Setup(p => p.GetDatabase()).Returns(_db);
+        var repository = System.Reflection.DispatchProxy.Create<IDbRepository, ConcurrentEditRepository>();
+        var proxy = (ConcurrentEditRepository)(object)repository;
+        proxy.Inner = new DbRepository(contextProvider.Object, Mock.Of<IBlocksSecret>());
+        // Someone saves the policy with its two rules swapped after the rename read it.
+        proxy.AfterPolicyRead = () => _db.GetCollection<DataAccessPolicy>("DataAccessPolicys").UpdateOneAsync(p => p.ItemId == "p1",
+            Builders<DataAccessPolicy>.Update.Set(p => p.RuleGroup, new PolicyRuleGroup { Rules = [Lookup("Other"), Lookup("Employee")] }));
+        var validator = new Mock<IRequestValidator>();
+        validator.Setup(v => v.ValidateAsync(It.IsAny<UpdateSchemaRequest>())).ReturnsAsync(new ValidationResult());
+        var service = new SchemaDefinitionService(repository, validator.Object, _changeLog.Object,
+            new SchemaDefinitionReferenceHelper(repository, _changeLog.Object), Mock.Of<ISchemaIndexService>(),
+            NullLogger<SchemaDefinitionService>.Instance);
+
+        var response = await service.UpdateSchemaAsync(new UpdateSchemaRequest
+        {
+            ItemId = "sch-employee", SchemaName = "Staff", CollectionName = "Employees", SchemaType = SchemaType.Entity,
+        });
+
+        response.IsSuccess.Should().BeTrue();
+        proxy.AfterPolicyRead.Should().BeNull("the concurrent edit ran");
+        // "Other" stays; the rule that named Employee (now second) is the one renamed.
+        (await StoredAsync("p1")).RuleGroup.Rules.Select(r => r.Reference!.SchemaName).Should().Equal("Other", "Staff");
+    }
 }

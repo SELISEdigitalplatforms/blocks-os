@@ -893,19 +893,41 @@ public class SchemaDefinitionService : ISchemaDefinitionService
 
         var schemaIds = new HashSet<string>(StringComparer.Ordinal);
         var changed = 0;
-        foreach (var policy in policies)
+        foreach (var listed in policies)
         {
-            var paths = new List<string>();
-            if (policy.TryGetValue(nameof(DataAccessPolicy.RuleGroup), out var ruleGroup) && ruleGroup.IsBsonDocument)
-                CollectReferencePaths(ruleGroup.AsBsonDocument, nameof(DataAccessPolicy.RuleGroup), previousName, paths);
-            if (paths.Count == 0)
-                continue;
+            var policy = listed;
+            for (var attempt = 1; ; attempt++)
+            {
+                var paths = ReferencePaths(policy, previousName);
+                if (paths.Count == 0)
+                    break;
 
-            var update = Builders<BsonDocument>.Update.Combine(paths.Select(path => Builders<BsonDocument>.Update.Set(path, newName)));
-            await _repository.FindOneAndUpdateAsync(collection, new BsonDocument(GraphQlConstant.DbEntityIdFieldName, policy[GraphQlConstant.DbEntityIdFieldName]), update);
-            changed++;
-            if (policy.TryGetValue(nameof(DataAccessPolicy.SchemaId), out var schemaId) && schemaId.IsString && !string.IsNullOrEmpty(schemaId.AsString))
-                schemaIds.Add(schemaId.AsString);
+                // Each path must still hold the old name: a concurrent edit that reordered the rules would otherwise
+                // move this name onto another rule's Reference. On a miss the policy is read again and retried.
+                var id = policy[GraphQlConstant.DbEntityIdFieldName];
+                var guarded = new BsonDocument(GraphQlConstant.DbEntityIdFieldName, id);
+                foreach (var path in paths)
+                    guarded[path] = previousName;
+                var update = Builders<BsonDocument>.Update.Combine(paths.Select(path => Builders<BsonDocument>.Update.Set(path, newName)));
+                if (await _repository.FindOneAndUpdateAsync(collection, guarded, update) is not null)
+                {
+                    changed++;
+                    if (policy.TryGetValue(nameof(DataAccessPolicy.SchemaId), out var schemaId) && schemaId.IsString && !string.IsNullOrEmpty(schemaId.AsString))
+                        schemaIds.Add(schemaId.AsString);
+                    break;
+                }
+                if (attempt == MaxRenameAttempts)
+                {
+                    _logger.LogWarning("Policy {PolicyId} kept changing while {PreviousName} was renamed to {NewName}; its cross-schema rules were not rewritten",
+                        id, previousName, newName);
+                    break;
+                }
+                var current = await _repository.GetItemsAsync(collection,
+                    new BsonDocument { { GraphQlConstant.DbEntityIdFieldName, id }, { nameof(DataAccessPolicy.IsDeleted), new BsonDocument("$ne", true) } }, null, null, 0, 1);
+                if (current is not { Count: > 0 })
+                    break;
+                policy = current[0];
+            }
         }
 
         foreach (var schemaId in schemaIds)
@@ -913,6 +935,16 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         if (changed > 0)
             _logger.LogInformation("Cross-schema access rules on {Count} policies now point at {NewName} (was {PreviousName})",
                 changed, newName, previousName);
+    }
+
+    private const int MaxRenameAttempts = 3;
+
+    private static List<string> ReferencePaths(BsonDocument policy, string previousName)
+    {
+        var paths = new List<string>();
+        if (policy.TryGetValue(nameof(DataAccessPolicy.RuleGroup), out var ruleGroup) && ruleGroup.IsBsonDocument)
+            CollectReferencePaths(ruleGroup.AsBsonDocument, nameof(DataAccessPolicy.RuleGroup), previousName, paths);
+        return paths;
     }
 
     /// <summary>The dotted paths of every Rules[i].Reference.SchemaName in the group (and its nested groups) equal to <paramref name="previousName"/>.</summary>
