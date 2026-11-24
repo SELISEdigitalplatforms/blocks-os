@@ -1,0 +1,136 @@
+using Blocks.Genesis;
+using Blocks.Genesis.DataAccess.Rules;
+using Blocks.Genesis.Entities.Data;
+using DataGateway.DomainService.Entities;
+using DataGateway.DomainService.Helpers;
+using DataGateway.DomainService.Validators;
+using DataGateway.DomainService.Models;
+using DataGateway.DomainService.Models.Responses;
+using DataGateway.DomainService.Repositories;
+using DataGateway.DomainService.Services;
+using DataGateway.DomainService.Tests.Infrastructure;
+using FluentAssertions;
+using FluentValidation.Results;
+using Microsoft.Extensions.Logging.Abstractions;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using Moq;
+
+namespace DataGateway.DomainService.Tests;
+
+/// <summary>
+/// Renaming a schema carries cross-schema policy rules (EXISTS_IN / NOT_EXISTS_IN) that look into it over to the new name;
+/// policies that don't point at it are not touched, and a field rename rewrites nothing.
+/// </summary>
+[Collection("Mongo")]
+public class RenamePolicyReferenceTests
+{
+    private const string Tenant = "tenant-1";
+    private readonly IMongoDatabase _db;
+    private readonly SchemaDefinitionService _service;
+    private readonly Mock<ISchemaChangeLogService> _changeLog = new();
+
+    public RenamePolicyReferenceTests(MongoFixture fixture)
+    {
+        _db = fixture.CreateDatabase();
+        var contextProvider = new Mock<IDbContextProvider>();
+        contextProvider.Setup(p => p.GetDatabase(It.IsAny<string>())).Returns(_db);
+        contextProvider.Setup(p => p.GetDatabase()).Returns(_db);
+        var repository = new DbRepository(contextProvider.Object, Mock.Of<IBlocksSecret>());
+        BlocksTestContext.Set(tenantId: Tenant);
+
+        var validator = new Mock<IRequestValidator>();
+        validator.Setup(v => v.ValidateAsync(It.IsAny<UpdateSchemaRequest>())).ReturnsAsync(new ValidationResult());
+        validator.Setup(v => v.ValidateAsync(It.IsAny<UpdateSchemaDefinitionRequest>())).ReturnsAsync(new ValidationResult());
+        _changeLog.Setup(c => c.CreateSchemaChangeLogAsync(It.IsAny<string>(), It.IsAny<SchemaChangeType>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SchemaChangeLog());
+        _service = new SchemaDefinitionService(repository, validator.Object, _changeLog.Object,
+            new SchemaDefinitionReferenceHelper(repository, _changeLog.Object), Mock.Of<ISchemaIndexService>(),
+            NullLogger<SchemaDefinitionService>.Instance);
+    }
+
+    private IMongoCollection<BsonDocument> Policies => _db.GetCollection<BsonDocument>("DataAccessPolicys");
+
+    private static PolicyRule Lookup(string schema, PolicyOperator op = PolicyOperator.EXISTS_IN) => new()
+    {
+        LeftSource = ConditionSource.SCHEMA_FIELD, LeftOperand = "DepartmentId", Operator = op,
+        Reference = new PolicyReference { SchemaName = schema, FieldName = "DepartmentId" },
+    };
+
+    private async Task SeedAsync(params DataAccessPolicy[] policies)
+    {
+        await _db.GetCollection<SchemaDefinition>("SchemaDefinitions").InsertOneAsync(new SchemaDefinition
+        {
+            ItemId = "sch-employee", SchemaName = "Employee", CollectionName = "Employees", SchemaType = SchemaType.Entity,
+            Fields = [new FieldDefinition { Name = "DepartmentId", Type = "String" }],
+        });
+        await _db.GetCollection<DataAccessPolicy>("DataAccessPolicys").InsertManyAsync(policies);
+    }
+
+    private static DataAccessPolicy Policy(string id, string schemaName, PolicyRuleGroup group) => new()
+    {
+        ItemId = id, PolicyName = id, SchemaId = "sch-" + schemaName, SchemaName = schemaName,
+        PolicyType = PolicyType.RLS, Operation = PolicyOperation.READ, RuleGroup = group,
+    };
+
+    private Task<ServiceResponse<ActionResponse>> RenameEmployee(string newName) => _service.UpdateSchemaAsync(new UpdateSchemaRequest
+    {
+        ItemId = "sch-employee", SchemaName = newName, CollectionName = "Employees", SchemaType = SchemaType.Entity,
+    });
+
+    private async Task<DataAccessPolicy> StoredAsync(string id) =>
+        await _db.GetCollection<DataAccessPolicy>("DataAccessPolicys").Find(p => p.ItemId == id).SingleAsync();
+
+    [Fact]
+    public async Task Rename_RewritesReferenceSchemaName_Nested()
+    {
+        var nested = new PolicyRuleGroup
+        {
+            LogicalOperator = PolicyLogicalOperator.OR,
+            Rules = [Lookup("Employee"), Lookup("Other")],
+            NestedGroups = [new PolicyRuleGroup { NestedGroups = [new PolicyRuleGroup { Rules = [Lookup("Employee", PolicyOperator.NOT_EXISTS_IN)] }] }],
+        };
+        await SeedAsync(Policy("p1", "Report", nested));
+
+        var response = await RenameEmployee("Staff");
+
+        response.IsSuccess.Should().BeTrue();
+        var stored = await StoredAsync("p1");
+        stored.RuleGroup.Rules.Select(r => r.Reference!.SchemaName).Should().Equal("Staff", "Other");
+        stored.RuleGroup.NestedGroups[0].NestedGroups[0].Rules[0].Reference!.SchemaName.Should().Be("Staff");
+        stored.RuleGroup.NestedGroups[0].NestedGroups[0].Rules[0].Operator.Should().Be(PolicyOperator.NOT_EXISTS_IN);
+        _changeLog.Verify(c => c.CreateSchemaChangeLogAsync("sch-Report", SchemaChangeType.SchemaPolicyUpdate, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Rename_LeavesOtherPolicies_ByteIdentical()
+    {
+        var plain = new PolicyRuleGroup { Rules = [new PolicyRule { LeftOperand = "Name", Operator = PolicyOperator.EQUAL, StaticValue = "x" }] };
+        await SeedAsync(Policy("p-plain", "Report", plain), Policy("p-other", "Report", new PolicyRuleGroup { Rules = [Lookup("Other")] }),
+            Policy("p-hit", "Report", new PolicyRuleGroup { Rules = [Lookup("Employee")] }));
+        var before = await Policies.Find(Builders<BsonDocument>.Filter.In("_id", new[] { "p-plain", "p-other" })).ToListAsync();
+
+        await RenameEmployee("Staff");
+
+        var after = await Policies.Find(Builders<BsonDocument>.Filter.In("_id", new[] { "p-plain", "p-other" })).ToListAsync();
+        after.Select(d => d.ToJson()).Should().BeEquivalentTo(before.Select(d => d.ToJson()));
+        (await StoredAsync("p-hit")).RuleGroup.Rules[0].Reference!.SchemaName.Should().Be("Staff");
+        _changeLog.Verify(c => c.CreateSchemaChangeLogAsync(It.IsAny<string>(), SchemaChangeType.SchemaPolicyUpdate, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task FieldRename_DoesNotRewrite()
+    {
+        await SeedAsync(Policy("p1", "Report", new PolicyRuleGroup { Rules = [Lookup("Employee")] }));
+        var before = (await Policies.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync()).ToJson();
+
+        var response = await _service.UpdateSchemaDefinitionAsync(new UpdateSchemaDefinitionRequest
+        {
+            ItemId = "sch-employee", SchemaName = "Employee", CollectionName = "Employees", SchemaType = SchemaType.Entity,
+            Fields = [new FieldDefinitionRequest { Name = "DeptId", Type = "String" }],
+        });
+
+        response.IsSuccess.Should().BeTrue();
+        (await Policies.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync()).ToJson().Should().Be(before);
+    }
+}

@@ -125,6 +125,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
 
         var result = await _repository.UpdateAsync(schema);
         await RenameReferenceTargetsAsync(previousSchemaName, schema.SchemaName);
+        await RenamePolicyReferenceTargetsAsync(previousSchemaName, schema.SchemaName);
         await RenameValidationVariablePrefixAsync(schema.ItemId, previousSchemaName, schema.SchemaName);
         await _schemaChangeLogService.CreateSchemaChangeLogAsync(schema.ItemId, SchemaChangeType.SchemaUpdate);
         await _schemaChangeLogService.NotifyChangedAsync(schema, SchemaChangeType.SchemaUpdate);
@@ -486,6 +487,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         RenameVariablePrefix(schema, previousSchemaName);
         var result = await _repository.UpdateAsync(schema);
         await RenameReferenceTargetsAsync(previousSchemaName, schema.SchemaName);
+        await RenamePolicyReferenceTargetsAsync(previousSchemaName, schema.SchemaName);
         await RenameValidationVariablePrefixAsync(schema.ItemId, previousSchemaName, schema.SchemaName);
         await _schemaChangeLogService.CreateSchemaChangeLogAsync(schema.ItemId, SchemaChangeType.SchemaUpdate);
         await _schemaChangeLogService.NotifyChangedAsync(schema, SchemaChangeType.SchemaUpdate);
@@ -870,6 +872,44 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         await _repository.UpdateManyAsync(validations);
         _logger.LogInformation("Reference validations on {Count} fields now point at {NewName} (was {PreviousName})",
             validations.Count, newName, previousName);
+    }
+
+    /// <summary>
+    /// Access policy rules that look into a schema (EXISTS_IN / NOT_EXISTS_IN) name it in their Reference, so a rename
+    /// carries them over; otherwise they would fail closed on the missing name. Only policies that change are written.
+    /// Field renames are not rewritten here: such a rule fails closed with a warning, by design.
+    /// </summary>
+    private async Task RenamePolicyReferenceTargetsAsync(string previousName, string newName)
+    {
+        if (string.Equals(previousName, newName, StringComparison.Ordinal))
+            return;
+
+        var policies = await _repository.GetItemsAsync<DataAccessPolicy, DataAccessPolicy>(Builders<DataAccessPolicy>.Filter.Empty);
+        var changed = (policies ?? []).Where(p => p.RuleGroup is not null && RenameReferences(p.RuleGroup, previousName, newName)).ToList();
+        if (changed.Count == 0)
+            return;
+
+        await _repository.UpdateManyAsync(changed);
+        foreach (var schemaId in changed.Select(p => p.SchemaId).Distinct())
+            await _schemaChangeLogService.CreateSchemaChangeLogAsync(schemaId, SchemaChangeType.SchemaPolicyUpdate);
+        _logger.LogInformation("Cross-schema access rules on {Count} policies now point at {NewName} (was {PreviousName})",
+            changed.Count, newName, previousName);
+    }
+
+    private static bool RenameReferences(PolicyRuleGroup group, string previousName, string newName)
+    {
+        var changed = false;
+        foreach (var rule in group.Rules ?? [])
+        {
+            if (rule.Reference is not null && string.Equals(rule.Reference.SchemaName, previousName, StringComparison.Ordinal))
+            {
+                rule.Reference.SchemaName = newName;
+                changed = true;
+            }
+        }
+        foreach (var nested in group.NestedGroups ?? [])
+            changed |= RenameReferences(nested, previousName, newName);
+        return changed;
     }
 
     private async Task<bool> IsSystemCollectionNameAsync(string? collectionName, SchemaType schemaType)
