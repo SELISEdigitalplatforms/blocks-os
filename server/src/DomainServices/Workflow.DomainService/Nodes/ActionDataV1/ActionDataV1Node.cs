@@ -73,6 +73,13 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
                 return NodeExecutionResult.Failed(MissingPublicApiBaseUrlMessage, outputItems);
             }
 
+            if (ActionDataV1Rest.IsRestMode(parameters.RequestMode))
+            {
+                await ExecuteRestAsync(context, parameters, gatewayBase, outputItems);
+                LogFinished(context, outputItems);
+                return NodeExecutionResult.Successful(outputItems);
+            }
+
             if (parameters.RawQueryMode)
             {
                 await ExecuteRawQueryAsync(context, parameters, gatewayBase, outputItems);
@@ -374,6 +381,175 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
                     _logger.LogError(ex, "ActionDataV1Node RawQuery failed on {CollectionName}", parameters.CollectionName);
                     AppendErrorOutputItem(outputItems, context.InputItems[i], parameters.ToBsonDocument(), ex);
                 }
+            }
+        }
+
+        /// <summary>
+        /// REST mode: one request per input item to the Data REST gateway, shaped like the Data REST playground
+        /// (method, path, query parameters, JSON body), each resolved for that item. The gateway's JSON answer is the
+        /// item's output as it is. A failed item becomes one error item and the other items still run: no
+        /// <c>EnsureSuccessStatusCode</c>, retry or paging. Pure rules live in <see cref="ActionDataV1Rest"/>.
+        /// </summary>
+        private async Task ExecuteRestAsync(
+            NodeExecutionContext context, ActionDataV1Parameters parameters, string gatewayBase, List<NodeOutputItem> outputItems)
+        {
+            var parametersDocument = parameters.ToBsonDocument();
+            var method = ActionDataV1Rest.NormalizeMethod(parameters.RestMethod);
+            var tokenRequested = false;
+
+            for (int i = 0; i < context.IterationCount; i++)
+            {
+                var inputItem = context.InputItems[i];
+                int? status = null;
+                try
+                {
+                    BsonDocument? failure;
+                    if (method is null)
+                    {
+                        failure = ActionDataV1Rest.UnsupportedMethod(parameters.RestMethod);
+                    }
+                    else
+                    {
+                        string? Resolve(string text) => parseExpression<string>(text, inputItem, context);
+
+                        // Checked before any token is made, like the GraphQL path: a refused path sends nothing.
+                        var gatewayUri = BuildGatewayUri(gatewayBase);
+                        var path = ActionDataV1Rest.FillPath(parameters.RestPath, Resolve, out var valueAddsColon);
+                        var refusal = ActionDataV1Rest.CheckPath(path, gatewayUri) ?? (valueAddsColon ? "scheme" : null);
+                        failure = refusal is null ? null : ActionDataV1Rest.PathRefused(refusal);
+
+                        string? body = null;
+                        if (failure is null && method != "GET" && !string.IsNullOrWhiteSpace(parameters.RestBody))
+                        {
+                            try
+                            {
+                                body = FillJsonTemplateOrThrow(parameters.RestBody.Trim(), "Body", inputItem, context);
+                            }
+                            catch (InvalidFilledJsonException ex)
+                            {
+                                // Only this item fails (unlike the HTTP Request step); the message never echoes the text.
+                                failure = ActionDataV1Rest.InvalidJsonBody(ex.Message);
+                            }
+                        }
+
+                        if (failure is null)
+                        {
+                            var query = ActionDataV1Rest.BuildQuery(parameters.RestQueryParams, Resolve);
+                            var target = new Uri(gatewayUri.AbsoluteUri.TrimEnd('/') + path + (query.Length > 0 ? "?" + query : string.Empty));
+                            await _outboundGuard.EnsureAllowedAsync(target, context.CancellationToken);
+
+                            // The token line is written once per run, for the first item that asks for a token.
+                            var logToken = !tokenRequested;
+                            tokenRequested = true;
+                            var token = await GetTokenAsync(parameters, context.TenantId, context.Log, logToken);
+
+                            var response = await SendRestRequestAsync(target, method, token, context.TenantId, body, context.CancellationToken);
+                            status = response.Status;
+                            if (response.Status is >= 200 and <= 299)
+                            {
+                                var output = ActionDataV1Rest.ParseSuccessBody(response.Body);
+                                if (output is not null)
+                                {
+                                    outputItems.Add(new NodeOutputItem
+                                    {
+                                        Data = new NodeOutputItemData
+                                        {
+                                            Input = inputItem.Data.Input,
+                                            Output = output,
+                                            Parameters = parametersDocument,
+                                        },
+                                        Branch = SourceBranch,
+                                        ParentItemIds = new List<string> { inputItem.Id }
+                                    });
+                                    continue;
+                                }
+                                failure = ActionDataV1Rest.UnexpectedResponse();
+                            }
+                            else
+                            {
+                                failure = ActionDataV1Rest.GatewayError(response.Status, response.ReasonPhrase, response.Body);
+                            }
+                        }
+                    }
+
+                    LogRestFailure(i, context.IterationCount, method, status, failure["code"].AsString);
+                    outputItems.Add(RestErrorItem(inputItem, parametersDocument, failure));
+                }
+                catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+                {
+                    // The run itself was cancelled: stop, as every other node does.
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    // No delegated token, outbound guard refusal, response over the cap, timeout, connection failure.
+                    LogRestFailure(i, context.IterationCount, method, status, ex.GetType().Name);
+                    AppendErrorOutputItem(outputItems, inputItem, parametersDocument, ex);
+                }
+            }
+        }
+
+        /// <summary>Method, status and code only: never the token, path, query, body, detail or record data.</summary>
+        private void LogRestFailure(int index, int total, string? method, int? status, string code)
+            => _logger.LogWarning("ActionDataV1Node REST request {Index} of {Total} failed: {Method} {Status} {Code}",
+                index + 1, total, method ?? "-", status, code);
+
+        /// <summary>An error item shaped as <c>TryBuildErrorOutputItem</c> builds it, with the REST error fields as its output.</summary>
+        private static NodeOutputItem RestErrorItem(WorkflowItemExecutionEntity inputItem, BsonDocument parameters, BsonDocument output)
+            => new()
+            {
+                Data = new NodeOutputItemData
+                {
+                    Input = inputItem.Data?.Output ?? new BsonDocument(),
+                    Output = output,
+                    Parameters = parameters,
+                },
+                Branch = SourceBranch,
+                IsError = true,
+                ParentItemIds = string.IsNullOrEmpty(inputItem.Id) ? new List<string>() : new List<string> { inputItem.Id },
+            };
+
+        private sealed record RestResponse(int Status, string? ReasonPhrase, string Body);
+
+        /// <summary>
+        /// Sends one REST request with the guarded client: <c>Authorization</c> (when there is a token), <c>x-blocks-key</c>
+        /// and, with a body only, its JSON content. Every answer is read under the 10 MB cap, whatever its status.
+        /// </summary>
+        private async Task<RestResponse> SendRestRequestAsync(
+            Uri target, string method, string? token, string tenantId, string? body, CancellationToken runToken)
+        {
+            using var request = new HttpRequestMessage(new HttpMethod(method), target);
+            if (token is not null)
+            {
+                try
+                {
+                    request.Headers.Add("Authorization", $"Bearer {token}");
+                }
+                catch (FormatException)
+                {
+                    // The header parser's message quotes the value; an error item must never hold the token.
+                    throw new InvalidOperationException("The access token is not a valid header value.");
+                }
+            }
+            request.Headers.Add("x-blocks-key", tenantId);
+            if (body is not null)
+                request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+
+            var httpClient = _httpClientFactory.CreateClient(WorkflowOutboundGuard.HttpClientName);
+            try
+            {
+                using var timeout = new CancellationTokenSource(httpClient.Timeout);
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, runToken);
+                using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
+                var text = await WorkflowHttpResponseReader.ReadAsStringCappedAsync(
+                    response.Content, WorkflowOutboundGuard.MaxResponseBytes, linked.Token);
+                return new RestResponse((int)response.StatusCode, response.ReasonPhrase, text);
+            }
+            catch (HttpRequestException ex) when (ex.InnerException is WorkflowOutboundBlockedException blocked)
+            {
+                // Refused at connect time (a redirect hop or a DNS answer that changed): report it as itself.
+                ExceptionDispatchInfo.Throw(blocked);
+                throw;
             }
         }
 
