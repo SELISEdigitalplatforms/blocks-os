@@ -78,6 +78,24 @@ describe("upgradeNode", () => {
     expect(upgradeNode(node({ category: "transform", type: "code" })).handle).toEqual(SIMPLE_HANDLE);
   });
 
+  it("H14: keeps a Data Action node's mode and REST keys, and an old node's saved mode", () => {
+    const rest = {
+      requestMode: "rest",
+      rawQueryMode: true,
+      restMethod: "POST",
+      restPath: "/Orders:deleteMany",
+      restQueryParams: { hardDelete: "true" },
+      restBody: '{"where": {{$json.where}}}',
+    };
+    const upgraded = upgradeNode(
+      node({ type: "dataAction", category: "action", parameters: { ...rest, apiBaseUrl: "https://a" } }),
+    );
+    expect(upgraded.parameters).toEqual(rest);
+
+    const guided = { rawQueryMode: false, actionType: "deleteData", collectionName: "c" };
+    expect(upgradeNode(node({ type: "dataAction", category: "action", parameters: guided })).parameters).toEqual(guided);
+  });
+
   it("does not mutate the stored node", () => {
     const stored = node();
     const copy = structuredClone(stored);
