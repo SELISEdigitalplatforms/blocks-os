@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import type { PolicyReferenceTargetSchema } from "@/components/policy-reference/policy-reference.model";
+import {
+  POLICY_REFERENCE_DEFAULT_FIELD,
+  type PolicyReferenceTargetSchema,
+} from "@/components/policy-reference/policy-reference.model";
 import { crossSchemaAccessLevelOf, platformDataAccessService, type PlatformSchema } from "../../data-access.service";
 import type { IDeletePolicyPayload } from "../models/data-service";
 
@@ -53,11 +56,24 @@ export const useDeletePolicy = () => {
   return useMutation({ mutationFn: (payload: IDeletePolicyPayload) => platformDataAccessService.delete(payload.itemId), onSuccess: () => client.invalidateQueries({ queryKey: ["platform-data-access-policies"] }) });
 };
 
-/** A platform schema as a lookup target: a system entity with its top-level properties. */
-const toReferenceTarget = (schema: PlatformSchema): PolicyReferenceTargetSchema => ({
+/**
+ * Whether a platform schema's property may be a lookup's target field or named in its WHERE box: ItemId always; any
+ * other only when the schema's rule flags (Genesis `SystemSchemaRules`) don't block it, as the server checks
+ * (`SystemLookupTargets.IsOpen`). Without flags (rules switched off) the server's save check is the only one.
+ */
+const isLookupOpen = (schema: PlatformSchema, name: string): boolean => {
+  if (name === POLICY_REFERENCE_DEFAULT_FIELD || !schema.rules) return true;
+  const flags = schema.rules.fields.find((field) => field.path === name);
+  return !!flags && flags.validation !== "Blocked";
+};
+
+/** A platform schema as a lookup target: a system entity with its top-level properties open to lookups. */
+export const toReferenceTarget = (schema: PlatformSchema): PolicyReferenceTargetSchema => ({
   schemaName: schema.schemaName,
   isSystemEntity: true,
-  fields: schema.fields.map((field) => ({ name: field.name, type: field.type, isArray: field.isArray })),
+  fields: schema.fields
+    .filter((field) => isLookupOpen(schema, field.name))
+    .map((field) => ({ name: field.name, type: field.type, isArray: field.isArray })),
 });
 
 /**
