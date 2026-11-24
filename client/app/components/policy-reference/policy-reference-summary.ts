@@ -65,6 +65,11 @@ export function wherePhrase(rule: PolicyReferenceRule, module: PolicyReferenceI1
     }
     return tStatic(module, `${KEY}.PHRASE_CURRENT_USERS`, { field, operator: readableOperator(rule.operator, module), auth });
   }
+  if (rule.rightSource === REFERENCE_SOURCE.SCHEMA_FIELD) {
+    // Not allowed in a WHERE box (the editor flags it); said as stored rather than as an empty value.
+    const other = rule.rightOperands?.length ? rule.rightOperands.join(", ") : rule.rightOperand;
+    return tStatic(module, `${KEY}.PHRASE_RECORD_FIELD`, { field, operator: readableOperator(rule.operator, module), other });
+  }
   return tStatic(module, `${KEY}.PHRASE_VALUE`, {
     field,
     operator: readableOperator(rule.operator, module),

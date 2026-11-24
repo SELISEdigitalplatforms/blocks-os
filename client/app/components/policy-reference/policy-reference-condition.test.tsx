@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 import { PolicyReferenceCondition } from "@/components/policy-reference/policy-reference-condition";
 import { PolicyReferenceNote } from "@/components/policy-reference/policy-reference-note";
 import type { PolicyReference, PolicyReferenceTargetSchema } from "@/components/policy-reference/policy-reference.model";
+import { formRowToPolicyRule as idpFormRowToPolicyRule } from "@/cross-modules/idp/data-access/gateway/utils/schema-access-control.utils";
+import { formRowToPolicyRule as gatewayFormRowToPolicyRule } from "@/modules/data/data-gateway/utils/schema-access-control.utils";
 
 const field = (name: string, type: string, isArray = false) => ({ name, type, isArray });
 
@@ -172,8 +174,106 @@ describe("PolicyReferenceCondition", () => {
     render(<Harness initial={{ schemaName: "Employee", fieldName: "DepartmentId" }} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Add condition" }));
     expect(onChange.mock.lastCall?.[0].filter.rules).toHaveLength(1);
-    await user.click(screen.getByRole("radio", { name: "Any matches" }));
+    const anyMatches = screen.getByRole("button", { name: "Any matches" });
+    expect(anyMatches).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "All match" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(anyMatches);
     expect(onChange.mock.lastCall?.[0].filter.logicalOperator).toBe(1);
+    expect(screen.getByRole("button", { name: "Any matches" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("stores an In condition's fixed values the way the access editor does", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Harness
+        onChange={onChange}
+        initial={{
+          schemaName: "Employee",
+          fieldName: "DepartmentId",
+          filter: {
+            logicalOperator: 0,
+            rules: [
+              { leftSource: 1, leftOperand: "DepartmentId", operator: 0, rightSource: 2, rightOperand: "", rightOperands: [], staticValue: null },
+            ],
+            nestedGroups: [],
+          },
+        }}
+      />,
+    );
+    await user.click(screen.getByRole("combobox", { name: "Where operator" }));
+    await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: "In" }));
+    await user.type(screen.getByRole("textbox", { name: "Value" }), "d-1, d-2");
+
+    const row = { source: "schema-field", field: "DepartmentId", operator: "IN", compareSource: "static-value", compareValue: "d-1, d-2" };
+    const stored = onChange.mock.lastCall?.[0].filter.rules[0];
+    expect(stored).toEqual(gatewayFormRowToPolicyRule(row));
+    expect(stored).toEqual(idpFormRowToPolicyRule(row));
+    expect(stored.staticValue).toBe("d-1, d-2");
+  });
+
+  it("flags a WHERE condition that compares with a record field and leaves it as stored", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Harness
+        onChange={onChange}
+        initial={{
+          schemaName: "Employee",
+          fieldName: "DepartmentId",
+          filter: {
+            logicalOperator: 0,
+            rules: [
+              { leftSource: 1, leftOperand: "UserId", operator: 0, rightSource: 1, rightOperand: "OwnerId", rightOperands: [], staticValue: null },
+            ],
+            nestedGroups: [],
+          },
+        }}
+      />,
+    );
+    const where = screen.getByRole("group", { name: "Where" });
+    expect(within(where).getByRole("alert")).toHaveTextContent(
+      "This condition compares with a field of the record, which isn't allowed here. Choose a fixed value or the current user.",
+    );
+    const compareWith = within(where).getByRole("group", { name: "Compare with" });
+    for (const button of within(compareWith).getAllByRole("button")) {
+      expect(button).toHaveAttribute("aria-pressed", "false");
+    }
+    expect(within(where).queryByRole("textbox", { name: "Value" })).not.toBeInTheDocument();
+    expect(within(where).queryByRole("group", { name: "Current user value" })).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+
+    await user.click(within(compareWith).getByRole("button", { name: "Current user" }));
+    expect(onChange.mock.lastCall?.[0].filter.rules[0]).toMatchObject({ rightSource: 0, rightOperand: "userId" });
+    expect(within(where).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("removing a nested group's last condition removes the group", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Harness
+        onChange={onChange}
+        initial={{
+          ...MY_DEPARTMENT,
+          filter: {
+            ...MY_DEPARTMENT.filter!,
+            nestedGroups: [
+              {
+                logicalOperator: 1,
+                rules: [{ leftSource: 1, leftOperand: "Age", operator: 2, rightSource: 2, rightOperand: "", rightOperands: [], staticValue: "30" }],
+                nestedGroups: [],
+              },
+            ],
+          },
+        }}
+      />,
+    );
+    const nested = screen.getByRole("group", { name: "Where group" });
+    await user.click(within(nested).getByRole("button", { name: "Remove condition" }));
+    expect(screen.queryByRole("group", { name: "Where group" })).not.toBeInTheDocument();
+    expect(onChange.mock.lastCall?.[0].filter.nestedGroups).toEqual([]);
+    expect(onChange.mock.lastCall?.[0].filter.rules).toHaveLength(1);
   });
 
   it("nests WHERE groups at most 3 levels deep", async () => {
@@ -216,6 +316,12 @@ describe("PolicyReferenceCondition", () => {
     const alerts = screen.getAllByRole("alert").map((a) => a.textContent);
     expect(alerts.some((a) => a?.includes("TeamId can't be found on Employee"))).toBe(true);
     expect(alerts.some((a) => a?.includes("Login can't be found on Employee"))).toBe(true);
+  });
+
+  it("a system schema's policy pointing at a tenant schema says only system schemas can be looked into", () => {
+    render(<Harness isSystemPolicy initial={{ schemaName: "Employee", fieldName: "DepartmentId" }} />);
+    expect(within(screen.getByRole("combobox", { name: "Target schema" })).getByText("Employee")).toHaveClass("line-through");
+    expect(screen.getByRole("alert")).toHaveTextContent("A rule on a system schema can only look into system schemas.");
   });
 
   it("does not flag a target while the schemas are still loading", () => {

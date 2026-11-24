@@ -30,12 +30,14 @@ import {
   authValuesFor,
   compatibleTargetFields,
   hasWhereConditions,
+  isEmptyGroup,
   newWhereGroup,
   newWhereRule,
   operatorKeyOf,
   targetFieldOptions,
   whereFieldKind,
   whereFields,
+  whereStaticValue,
   type PolicyReference,
   type PolicyReferenceGroup,
   type PolicyReferenceI18nModule,
@@ -89,6 +91,7 @@ function TargetItem({
 function TargetSchemaPicker({
   schemaName,
   missing,
+  missingMessage,
   loading,
   groups,
   t,
@@ -96,6 +99,7 @@ function TargetSchemaPicker({
 }: Readonly<{
   schemaName: string;
   missing: boolean;
+  missingMessage: string;
   loading: boolean;
   groups: { heading: string; schemas: PolicyReferenceTargetSchema[] }[];
   t: Translate;
@@ -146,7 +150,7 @@ function TargetSchemaPicker({
           </Command>
         </PopoverContent>
       </Popover>
-      {missing && <Warning>{t(`${K}.TARGET_MISSING`, { schema: schemaName })}</Warning>}
+      {missing && <Warning>{missingMessage}</Warning>}
     </div>
   );
 }
@@ -204,15 +208,14 @@ function CombineSwitch({ operator, t, onChange }: Readonly<{ operator: number; t
     { value: REFERENCE_LOGIC.OR, label: t(`${K}.ANY_MATCHES`) },
   ];
   return (
-    <div role="radiogroup" aria-label={t(`${K}.HOW_CONDITIONS_COMBINE`)} className="flex w-fit items-center gap-0.5 rounded-md border border-border/40 bg-background p-0.5">
+    <fieldset aria-label={t(`${K}.HOW_CONDITIONS_COMBINE`)} className="m-0 flex w-fit min-w-0 items-center gap-0.5 rounded-md border border-border/40 bg-background p-0.5">
       {options.map((option) => {
         const selected = operator === option.value;
         return (
           <button
             key={option.value}
             type="button"
-            role="radio"
-            aria-checked={selected}
+            aria-pressed={selected}
             onClick={() => onChange(option.value)}
             className={cn(
               "rounded-sm px-2 py-0.5 text-[10.5px] font-semibold transition-colors",
@@ -223,7 +226,7 @@ function CombineSwitch({ operator, t, onChange }: Readonly<{ operator: number; t
           </button>
         );
       })}
-    </div>
+    </fieldset>
   );
 }
 
@@ -235,6 +238,8 @@ function fitRule(rule: PolicyReferenceRule, field: PolicyReferenceTargetField | 
   if (NO_VALUE_OPERATORS.includes(operator)) {
     return { ...rule, operator, rightSource: REFERENCE_SOURCE.STATIC_VALUE, rightOperand: "", rightOperands: [], staticValue: null };
   }
+  // A record field on the right isn't allowed here; it stays as stored, flagged, until the admin picks a value.
+  if (rule.rightSource === REFERENCE_SOURCE.SCHEMA_FIELD) return { ...rule, operator };
   const auths = authValuesFor(kind, operator);
   if (rule.rightSource === REFERENCE_SOURCE.AUTH) {
     const fits = auths.some((a) => a.value.toLowerCase() === rule.rightOperand.toLowerCase());
@@ -243,7 +248,9 @@ function fitRule(rule: PolicyReferenceRule, field: PolicyReferenceTargetField | 
       ? { ...rule, operator, rightOperand: auths[0].value }
       : { ...rule, operator, rightSource: REFERENCE_SOURCE.STATIC_VALUE, rightOperand: "", staticValue: null };
   }
-  return { ...rule, operator };
+  // A list typed for In / Not in means nothing to one value and the other way round, as in the access editor.
+  const listChanged = LIST_OPERATORS.includes(operator) !== LIST_OPERATORS.includes(rule.operator);
+  return listChanged ? { ...rule, operator, staticValue: whereStaticValue(operator, "") } : { ...rule, operator };
 }
 
 function WhereRow({
@@ -268,12 +275,14 @@ function WhereRow({
   const needsValue = !NO_VALUE_OPERATORS.includes(rule.operator);
   const auths = authValuesFor(kind, rule.operator);
   const isAuth = rule.rightSource === REFERENCE_SOURCE.AUTH;
+  /** Legacy or hand-made data: the right side is a field of the record, which the server refuses in a WHERE box. */
+  const isRecordField = rule.rightSource === REFERENCE_SOURCE.SCHEMA_FIELD;
   const isList = LIST_OPERATORS.includes(rule.operator);
   const staticText = Array.isArray(rule.staticValue) ? rule.staticValue.join(", ") : (rule.staticValue ?? "");
   const operatorLabel = (operator: number) => t(`${K}.OP_${operatorKeyOf(operator) ?? "EQUAL"}`);
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-border/50 bg-background/60 p-2">
+    <div className={cn("flex flex-col gap-1.5 rounded-md border bg-background/60 p-2", isRecordField ? "border-destructive/60" : "border-border/50")}>
       <div className="flex items-center gap-1.5">
         <Select value={rule.leftOperand || undefined} onValueChange={(name) => onChange(fitRule({ ...rule, leftOperand: name }, fields.find((f) => f.name === name)))}>
           <SelectTrigger className={cn(CONTROL_CLASS, "min-w-0 flex-1")} aria-label={t(`${K}.WHERE_FIELD`)}>
@@ -311,24 +320,24 @@ function WhereRow({
         </Button>
       </div>
 
-      {needsValue && auths.length > 0 && (
+      {needsValue && (auths.length > 0 || isRecordField) && (
         <fieldset aria-label={t(`${K}.COMPARE_WITH`)} className="m-0 flex w-fit min-w-0 gap-0.5 rounded-md border border-border/50 p-0.5 text-[10.5px]">
           {[
             { auth: false, label: t(`${K}.FIXED_VALUE`) },
-            { auth: true, label: t(`${K}.CURRENT_USER`) },
+            ...(auths.length > 0 ? [{ auth: true, label: t(`${K}.CURRENT_USER`) }] : []),
           ].map((mode) => (
             <button
               key={mode.label}
               type="button"
-              aria-pressed={isAuth === mode.auth}
+              aria-pressed={!isRecordField && isAuth === mode.auth}
               onClick={() =>
                 onChange(
                   mode.auth
                     ? { ...rule, rightSource: REFERENCE_SOURCE.AUTH, rightOperand: auths[0].value, rightOperands: [], staticValue: null }
-                    : { ...rule, rightSource: REFERENCE_SOURCE.STATIC_VALUE, rightOperand: "", rightOperands: [], staticValue: null },
+                    : { ...rule, rightSource: REFERENCE_SOURCE.STATIC_VALUE, rightOperand: "", rightOperands: [], staticValue: whereStaticValue(rule.operator, "") },
                 )
               }
-              className={cn("rounded px-2 py-0.5", isAuth === mode.auth ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}
+              className={cn("rounded px-2 py-0.5", !isRecordField && isAuth === mode.auth ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}
             >
               {mode.label}
             </button>
@@ -358,18 +367,21 @@ function WhereRow({
         </fieldset>
       )}
 
-      {needsValue && (!isAuth || auths.length === 0) && (
+      {needsValue && !isRecordField && (!isAuth || auths.length === 0) && (
         <Input
           aria-label={t(`${K}.VALUE`)}
           inputMode={kind === "number" ? "decimal" : undefined}
           placeholder={isList ? t(`${K}.LIST_PLACEHOLDER`) : t(`${K}.VALUE_PLACEHOLDER`)}
           value={staticText}
-          onChange={(e) => onChange({ ...rule, rightSource: REFERENCE_SOURCE.STATIC_VALUE, rightOperand: "", staticValue: e.target.value || null })}
+          onChange={(e) =>
+            onChange({ ...rule, rightSource: REFERENCE_SOURCE.STATIC_VALUE, rightOperand: "", rightOperands: [], staticValue: whereStaticValue(rule.operator, e.target.value) })
+          }
           className={cn(CONTROL_CLASS, "font-mono")}
         />
       )}
       {!needsValue && <span className="text-[11px] text-muted-foreground">{t(`${K}.NO_VALUE_NEEDED`)}</span>}
 
+      {needsValue && isRecordField && <Warning>{t(`${K}.RECORD_FIELD_NOT_ALLOWED`)}</Warning>}
       {missing && <Warning>{t(`${K}.WHERE_FIELD_MISSING`, { field: rule.leftOperand, schema: schemaName })}</Warning>}
     </div>
   );
@@ -446,7 +458,13 @@ function WhereGroup({
                 fields={fields}
                 schemaName={schemaName}
                 t={t}
-                onChange={(next) => onChange({ ...group, nestedGroups: nested.map((g, i) => (i === item.index ? next : g)) })}
+                onChange={(next) =>
+                  onChange({
+                    ...group,
+                    // A group whose last condition was removed goes with it, so no empty group is left to save.
+                    nestedGroups: isEmptyGroup(next) ? nested.filter((_, i) => i !== item.index) : nested.map((g, i) => (i === item.index ? next : g)),
+                  })
+                }
               />
             </div>
           )}
@@ -517,6 +535,8 @@ export function PolicyReferenceCondition({
   const fieldName = value?.fieldName ?? "";
   const target = schemaName ? [...entities, ...systemEntities].find((s) => s.schemaName === schemaName) : undefined;
   const targetMissing = !loading && !!schemaName && !target;
+  /** A system schema's policy pointing at a tenant schema that does exist: refused on save (section 9). */
+  const tenantTargetOnSystem = targetMissing && isSystemPolicy && (schemas ?? []).some((s) => s.schemaName === schemaName && !s.isSystemEntity);
   const fields = target ? whereFields(target) : [];
 
   const setFilter = (filter: PolicyReferenceGroup) =>
@@ -529,6 +549,7 @@ export function PolicyReferenceCondition({
       <TargetSchemaPicker
         schemaName={schemaName}
         missing={targetMissing}
+        missingMessage={tenantTargetOnSystem ? t(`${K}.SYSTEM_POLICY_TENANT_TARGET`) : t(`${K}.TARGET_MISSING`, { schema: schemaName })}
         loading={loading}
         groups={groups}
         t={t}

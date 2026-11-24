@@ -95,6 +95,11 @@ describe("summarizeWhere", () => {
     );
   });
 
+  it("says a record field on the right side as stored, not as an empty value", () => {
+    const rule: PolicyReferenceRule = { ...whereAuth("UserId", "OwnerId"), rightSource: 1 };
+    expect(summarizeWhere({ logicalOperator: 0, rules: [rule], nestedGroups: [] })).toBe("UserId equals the record's OwnerId");
+  });
+
   it("joins conditions with the group's and / or, nested groups in brackets", () => {
     expect(
       summarizeWhere({

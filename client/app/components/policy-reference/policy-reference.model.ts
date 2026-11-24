@@ -195,6 +195,17 @@ export function authValuesFor(kind: WhereFieldKind, operator: number) {
   return [];
 }
 
+/**
+ * A typed fixed value as the access editor stores it (`formRowToPolicyRule`): for In / Not in the text as typed, one
+ * comma-separated string the runtime splits (`StaticList`); for any other operator the text, or null when empty.
+ */
+export const whereStaticValue = (operator: number, text: string): string | null =>
+  LIST_OPERATORS.includes(operator) ? text : text || null;
+
+/** A group with nothing left in it: no conditions and no groups. */
+export const isEmptyGroup = (group: PolicyReferenceGroup): boolean =>
+  (group.rules ?? []).length === 0 && (group.nestedGroups ?? []).length === 0;
+
 /** A new WHERE condition on `field`: equal to a fixed value. */
 export const newWhereRule = (field: string): PolicyReferenceRule => ({
   leftSource: REFERENCE_SOURCE.SCHEMA_FIELD,
