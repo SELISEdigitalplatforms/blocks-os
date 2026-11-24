@@ -3,10 +3,6 @@ export type LogServiceStatus = "running";
 export type LogServiceIconKey =
   | "iam"
   | "os"
-  | "monitor"
-  | "localization"
-  | "data"
-  | "logic"
   | "release"
   | "utilities"
   | "studio"
