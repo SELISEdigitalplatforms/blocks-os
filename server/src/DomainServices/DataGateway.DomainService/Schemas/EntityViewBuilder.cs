@@ -1,3 +1,5 @@
+using Blocks.Genesis.DataAccess.Evaluation;
+using Blocks.Genesis.DataAccess.Lookups;
 using Blocks.Genesis.DataAccess.Rules;
 using Blocks.Genesis.Entities.Data;
 using DataGateway.DomainService.Models;
@@ -13,7 +15,8 @@ public static class EntityViewBuilder
     /// <summary>
     /// One mini source per <see cref="SchemaType.Entity"/> (a DTO is only ever part of an entity's view).
     /// Each holds the entity, every schema its fields name (transitively, cycles included), the entities
-    /// its active lookup rules target (with the schemas they nest), the rules of the entity and its DTOs,
+    /// its active lookup rules and its access policies' lookup rules target (with the schemas they nest), the rules of
+    /// the entity and its DTOs,
     /// the policies of all of those, and the system entities the rules point at. A target brings no
     /// rules of its own: a view only validates writes to its own entity, so a target's lookups are never
     /// needed and the view stays self-contained. Shares the definitions of
@@ -25,6 +28,7 @@ public static class EntityViewBuilder
         foreach (var schema in fullSource.SchemaDefinitions.Where(s => !string.IsNullOrWhiteSpace(s.SchemaName)))
             byName.TryAdd(schema.SchemaName, schema);
         var validationsBySchema = fullSource.DataValidations.ToLookup(v => v.SchemaId, StringComparer.Ordinal);
+        var policiesBySchema = fullSource.DataAccessPolicies.ToLookup(p => p.SchemaId, StringComparer.Ordinal);
         // Only a tenant Entity of the same name takes a system target's place, as in SchemaAssembler.
         var tenantEntityNames = fullSource.SchemaDefinitions
             .Where(s => s.SchemaType == SchemaType.Entity)
@@ -40,8 +44,10 @@ public static class EntityViewBuilder
             var ruleOwnerIds = included.Keys.ToHashSet(StringComparer.Ordinal);
             var ownSchemas = included.Values.ToList();
 
-            // Rules on the entity and on the DTOs it nests; each lookup target joins with what it nests.
+            // Rules on the entity and on the DTOs it nests, and their access policies' EXISTS_IN / NOT_EXISTS_IN
+            // rules; each lookup target joins with what it nests.
             var targetNames = LookupTargetNames(ownSchemas, validationsBySchema);
+            targetNames.UnionWith(PolicyLookupTargetNames(ownSchemas.SelectMany(s => policiesBySchema[s.ItemId])));
             foreach (var targetName in targetNames)
             {
                 if (byName.TryGetValue(targetName, out var target) && target.SchemaType == SchemaType.Entity)
@@ -96,4 +102,11 @@ public static class EntityViewBuilder
             .Where(r => r.IsActive && ReferenceTargets.IsLookupRule(r))
             .Select(ReferenceTargets.TargetSchemaName)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The schema names the EXISTS_IN / NOT_EXISTS_IN rules of <paramref name="policies"/> look into, at any group depth
+    /// (<see cref="AccessLookupTargets.TargetSchemaNames"/>, which reads only the policies).
+    /// </summary>
+    internal static IReadOnlyCollection<string> PolicyLookupTargetNames(IEnumerable<DataAccessPolicy> policies) =>
+        AccessLookupTargets.TargetSchemaNames(new SchemaDefinitionExtended { Policies = policies.ToList() });
 }

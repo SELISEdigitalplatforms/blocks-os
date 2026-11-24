@@ -100,6 +100,12 @@ public static class ServiceRegistry
             sp.GetRequiredService<IDataChangeEventPublisher>(),
             sp.GetRequiredService<IMutationNotifier>(),
             sp.GetRequiredService<IAfterWriteQueue>()));
+        // Cross-schema access rules: the gateway's own runner, registered as itself so the Genesis IAccessLookupRunner /
+        // AccessLookupResolver registered by AddBlocksDataAccess (for DataAccessResolver) stay as they are; the step
+        // builds its resolver on this runner. The step's per-request memo lives in HttpContext.Items.
+        serviceCollection.AddHttpContextAccessor();
+        serviceCollection.AddSingleton<GatewayAccessLookupRunner>();
+        serviceCollection.AddSingleton<IAccessLookupStep, AccessLookupStep>();
         serviceCollection.AddSingleton<ISchemaVersionStore, SchemaVersionStore>();
         serviceCollection.AddSingleton<ISchemaSnapshotStore>(sp => new SchemaSnapshotStore(sp.GetRequiredService<IDbRepository>()));
         serviceCollection.AddSingleton<IEntityViewStore>(sp => new EntityViewStore(sp.GetRequiredService<IDbRepository>()));
