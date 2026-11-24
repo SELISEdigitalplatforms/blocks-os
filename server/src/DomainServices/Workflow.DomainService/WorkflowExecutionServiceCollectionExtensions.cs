@@ -130,6 +130,11 @@ namespace Workflow.DomainService
             // HTTP Request step: own outbound guard and a guarded named client (connect-time address
             // check, at most 5 redirects, 10 MB response cap in the node).
             services.AddSingleton<IWorkflowOutboundGuard>(_ => new WorkflowOutboundGuard());
+            // Its body may carry Storage files: read through the storage driver as the caller or the workflow
+            // service principal, with per-request limits. Defaults live in WorkflowFileOptions.
+            services.AddOptions<WorkflowFileOptions>().BindConfiguration(WorkflowFileOptions.SectionName);
+            services.AddSingleton<IWorkflowFileResolver, WorkflowFileResolver>();
+            services.AddHttpClient(WorkflowFileResolver.HttpClientName);
             services.AddHttpClient(WorkflowOutboundGuard.HttpClientName, client =>
                     client.MaxResponseContentBufferSize = WorkflowOutboundGuard.MaxResponseBytes)
                 .ConfigurePrimaryHttpMessageHandler(sp =>
