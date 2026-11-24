@@ -80,9 +80,9 @@ Set `DataGateway:CrossSchemaAccessRules=Off` on the Api and the Worker.
 
 ## 8. What admins see, and the indexes to add
 
-In the policy editor a rule can use the operator `Exists in` / `Not exists in`: the record passes if a record of the
+In the policy editor a rule can use the operator `EXISTS_IN` / `NOT_EXISTS_IN` (shown in the rule's plain-language summary): the record passes if a record of the
 target schema exists (or not) where the target field equals this record's field, narrowed by an optional filter on the
-target schema. The editor warns when the target field or a filter field has no index.
+target schema. The editor does not check indexes; that is up to whoever adds the rule.
 
 A rule runs one lookup per checked record, so add indexes on the **target collection**: the WHERE (filter) fields and
 the target field. Example: policy on `Employee`, "an employee is visible only if its department is active":
