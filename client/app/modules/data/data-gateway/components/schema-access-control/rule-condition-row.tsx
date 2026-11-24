@@ -57,12 +57,13 @@ import {
   type StaticValueSpec,
 } from "@/modules/data/data-gateway/utils/rule-static-value";
 import { useReferenceTargets } from "@/modules/data/data-gateway/hooks/use-configuration";
+import { useDebounce } from "@/modules/data/hooks/use-debounce";
 import type { IPolicyReference } from "@/modules/data/data-gateway/models/data-service";
 import type { RuleSetFormValues } from "@/modules/data/data-gateway/utils/schema-access-control.utils";
 import { cn } from "@/lib/utils";
 import { CheckIcon } from "@radix-ui/react-icons";
 import { AlertTriangle, ChevronDown, X } from "lucide-react";
-import { useEffect, useRef, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { useFormContext } from "react-hook-form";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
@@ -87,6 +88,17 @@ interface SchemaFieldOption {
   isArray?: boolean | null;
   enumValues?: string[] | null;
 }
+
+/** Each schema once (an Entity and a system entity may share a name), in first-seen order. */
+const uniqueSchemas = (schemas: readonly PolicyReferenceTargetSchema[]): PolicyReferenceTargetSchema[] => {
+  const seen = new Set<string>();
+  return schemas.filter((schema) => {
+    const key = `${schema.isSystemEntity}-${schema.schemaName}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
 
 /**
  * Flattens a (possibly nested) schema field tree into dotted-path leaf options,
@@ -380,14 +392,20 @@ export const RuleConditionRow = ({
   const targetListed =
     !crossSchema.schemas || !lookupTarget || crossSchema.schemas.some((s) => s.schemaName === lookupTarget);
   const { data: unlistedTarget } = useReferenceTargets("", !targetListed, lookupTarget);
-  const lookupSchemas =
-    crossSchema.schemas && unlistedTarget?.data
-      ? [
-          ...crossSchema.schemas,
-          ...(unlistedTarget.data.entities ?? []),
-          ...(unlistedTarget.data.systemEntities ?? []),
-        ]
-      : crossSchema.schemas;
+  // The list holds at most 50 schemas per group: what the admin types is searched on the server, as the validation
+  // rules' target picker does, and the matches are added to the list.
+  const [targetSearch, setTargetSearch] = useState("");
+  const targetKeyword = useDebounce(targetSearch.trim(), 300);
+  const { data: searchedTargets } = useReferenceTargets(targetKeyword, isLookupOp && targetKeyword.length > 0);
+  const lookupSchemas = crossSchema.schemas
+    ? uniqueSchemas([
+        ...crossSchema.schemas,
+        ...(unlistedTarget?.data?.entities ?? []),
+        ...(unlistedTarget?.data?.systemEntities ?? []),
+        ...(targetKeyword ? (searchedTargets?.data?.entities ?? []) : []),
+        ...(targetKeyword ? (searchedTargets?.data?.systemEntities ?? []) : []),
+      ])
+    : crossSchema.schemas;
   /** How a static right operand is entered: by the left property's type. */
   const valueSpec = getStaticValueSpec(source, leftField);
   const staticOptions =
@@ -1072,6 +1090,7 @@ export const RuleConditionRow = ({
               leftFieldType={leftFieldType}
               schemas={lookupSchemas}
               isSystemPolicy={crossSchema.isSystemPolicy}
+              onTargetSearch={setTargetSearch}
               onChange={(next) =>
                 form.setValue(referencePath, next as IPolicyReference, {
                   shouldValidate: true,

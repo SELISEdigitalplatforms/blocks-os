@@ -96,6 +96,7 @@ function TargetSchemaPicker({
   groups,
   t,
   onPick,
+  onSearch,
 }: Readonly<{
   schemaName: string;
   missing: boolean;
@@ -104,12 +105,22 @@ function TargetSchemaPicker({
   groups: { heading: string; schemas: PolicyReferenceTargetSchema[] }[];
   t: Translate;
   onPick: (schema: PolicyReferenceTargetSchema) => void;
+  onSearch?: (keyword: string) => void;
 }>) {
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const changeSearch = (text: string) => {
+    setSearch(text);
+    onSearch?.(text);
+  };
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    if (!next && search) changeSearch("");
+  };
   return (
     <div className="flex flex-col gap-1.5">
       <span className={LABEL_CLASS}>{t(`${K}.LOOK_INTO`)}</span>
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover open={open} onOpenChange={changeOpen}>
         <PopoverTrigger asChild>
           <Button
             type="button"
@@ -127,7 +138,7 @@ function TargetSchemaPicker({
         </PopoverTrigger>
         <PopoverContent className="w-(--radix-popover-trigger-width) min-w-0 p-0" align="start">
           <Command>
-            <CommandInput placeholder={t(`${K}.SEARCH_SCHEMAS`)} />
+            <CommandInput placeholder={t(`${K}.SEARCH_SCHEMAS`)} value={search} onValueChange={changeSearch} />
             <CommandList className="max-h-[280px]">
               <CommandEmpty>{loading ? t(`${K}.LOADING`) : t(`${K}.NO_SCHEMA_FOUND`)}</CommandEmpty>
               {groups.map((group) => (
@@ -140,7 +151,7 @@ function TargetSchemaPicker({
                       systemLabel={t(`${K}.SYSTEM`)}
                       onSelect={() => {
                         onPick(schema);
-                        setOpen(false);
+                        changeOpen(false);
                       }}
                     />
                   ))}
@@ -512,6 +523,11 @@ export interface PolicyReferenceConditionProps {
   onChange: (reference: PolicyReference) => void;
   /** The editor's i18n namespace; both carry the `POLICY_REFERENCE.*` keys. */
   i18nModule?: PolicyReferenceI18nModule;
+  /**
+   * Called with the target picker's search text as it is typed ("" when it closes). `schemas` may hold only the
+   * first schemas of each group: the editor searches the server with it and adds what it finds to `schemas`.
+   */
+  onTargetSearch?: (keyword: string) => void;
 }
 
 /**
@@ -526,6 +542,7 @@ export function PolicyReferenceCondition({
   isSystemPolicy,
   onChange,
   i18nModule = DEFAULT_POLICY_REFERENCE_I18N,
+  onTargetSearch,
 }: Readonly<PolicyReferenceConditionProps>) {
   const { t } = useT(i18nModule);
   const loading = schemas === undefined;
@@ -556,6 +573,7 @@ export function PolicyReferenceCondition({
         loading={loading}
         groups={groups}
         t={t}
+        onSearch={onTargetSearch}
         onPick={(schema) => {
           if (schema.schemaName === schemaName) return;
           onChange({ schemaName: schema.schemaName, fieldName: compatibleTargetFields(schema, leftFieldType)[0] ?? "" });
