@@ -55,7 +55,7 @@ import type { RuleSetFormValues } from "@blocks-idp/data-access/gateway/utils/sc
 import { cn } from "@/lib/utils";
 import { useT } from "@seliseblocks/genesis-os";
 import { CheckIcon } from "@radix-ui/react-icons";
-import { AlertTriangle, ChevronDown, X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { useEffect, useRef, type RefObject } from "react";
 import { useFormContext } from "react-hook-form";
 
@@ -217,7 +217,7 @@ export type RuleBuilderHelpers = ReturnType<typeof createRuleBuilderHelpers>;
  * the policy is on a system schema (here always), which may only look into system entities.
  */
 export interface CrossSchemaRowContext {
-  block: "deny" | "level" | undefined;
+  block: "deny" | undefined;
   schemas: readonly PolicyReferenceTargetSchema[] | undefined;
   isSystemPolicy: boolean;
 }
@@ -409,18 +409,12 @@ export const RuleConditionRow = ({
       ? fieldOptions.find((option) => option.value === leftField)
       : undefined;
   const leftFieldType = (leftOption && "type" in leftOption ? leftOption.type : "") ?? "";
-  /** A lookup the platform doesn't allow yet (stored before the level was lowered): read-only, removable. */
-  const isLookupLocked = isLookupOp && crossSchema.block === "level";
   /** Once a target is picked, what the lookup still lacks (the field to match). */
   const referenceError = reference?.schemaName
     ? form.getFieldState(referencePath, form.formState).error?.message
     : undefined;
   const lookupBlockReason =
-    crossSchema.block === "deny"
-      ? t("RULE_CONDITION_ROW.ONLY_IN_ALLOW_RULE_SETS")
-      : crossSchema.block === "level"
-        ? t("RULE_CONDITION_ROW.AFTER_PLATFORM_UPDATE")
-        : undefined;
+    crossSchema.block === "deny" ? t("RULE_CONDITION_ROW.ONLY_IN_ALLOW_RULE_SETS") : undefined;
   const lookupOperators: PolicyReferenceOperatorOption[] =
     typeFamily(leftFieldType).length > 0
       ? CROSS_SCHEMA_OPERATORS.map((option) => ({
@@ -973,28 +967,19 @@ export const RuleConditionRow = ({
       </div>
       {isLookupOp && (
         <div className="mt-3 flex flex-col gap-2 border-t border-border/40 pt-3">
-          {/* A stored lookup the platform doesn't allow yet can't be changed, only removed. */}
-          <fieldset disabled={isLookupLocked} className="m-0 min-w-0 border-0 p-0 disabled:opacity-60">
-            <PolicyReferenceCondition
-              value={reference}
-              leftFieldType={leftFieldType}
-              schemas={crossSchema.schemas}
-              isSystemPolicy={crossSchema.isSystemPolicy}
-              onChange={(next) =>
-                form.setValue(referencePath, next as IPolicyReference, {
-                  shouldValidate: true,
-                  shouldDirty: true,
-                })
-              }
-            i18nModule="os.idp.gateway"
-            />
-          </fieldset>
-          {isLookupLocked && (
-            <p role="alert" className="flex items-start gap-1.5 text-[11px] leading-relaxed text-warning-800 dark:text-warning-500">
-              <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span>{t("RULE_CONDITION_ROW.LOOKUP_LOCKED")}</span>
-            </p>
-          )}
+          <PolicyReferenceCondition
+            value={reference}
+            leftFieldType={leftFieldType}
+            schemas={crossSchema.schemas}
+            isSystemPolicy={crossSchema.isSystemPolicy}
+            onChange={(next) =>
+              form.setValue(referencePath, next as IPolicyReference, {
+                shouldValidate: true,
+                shouldDirty: true,
+              })
+            }
+          i18nModule="os.idp.gateway"
+          />
           {referenceError && (
             <p role="alert" className="text-xs text-destructive">
               {referenceError}

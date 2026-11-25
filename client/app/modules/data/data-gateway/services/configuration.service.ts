@@ -56,7 +56,7 @@ class ConfigurationService {
   /** Read the console options from Data itself; never fetch the OS configuration API. */
   async getDataServiceDetails(): Promise<IDataServiceConfigurationResponse> {
     const config = await http.get<Pick<IDataSourceResponse,
-      "isCollectionNameEditable" | "collectionNamePattern" | "analyticsConfiguration" | "crossSchemaAccessRules"
+      "isCollectionNameEditable" | "collectionNamePattern" | "analyticsConfiguration"
     >>(CONFIGURATION_ENDPOINTS.GET);
     return { isSuccess: true, errors: null, data: config ?? null };
   }

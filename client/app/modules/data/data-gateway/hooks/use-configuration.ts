@@ -12,7 +12,6 @@ import {
   ICreateSchemaIndexPayload,
   ICreateSchemaPayload,
   IField,
-  IDataSourceResponse,
   IDeleteMockDataPayload,
   IDeletePolicyPayload,
   IDeleteSchemaFieldValidationPayload,
@@ -28,7 +27,6 @@ import {
 import {
   configurationService,
 } from "@/modules/data/data-gateway/services/configuration.service";
-import { toCrossSchemaAccessLevel } from "@/modules/data/data-gateway/constants/schema-access-control";
 import { HttpError } from "@/modules/data/lib/http";
 import { normalizeSchemaFields } from "@/modules/data/data-gateway/utils/schema-normalization";
 import { variableFieldsOf } from "@/modules/data/data-gateway/utils/variable-syntax";
@@ -689,20 +687,16 @@ export const useReferenceTargets = (keyword: string, enabled = true, schemaName?
   });
 
 /**
- * What the access rule editor needs for "exists in another schema" rules: the platform's level (from the gateway
- * options; absent reads as Off) and the schemas a lookup may look into, Entities then system entities. The schemas
- * are fetched only while `enabled` (the editor is open) and are undefined until they arrive.
+ * The schemas an "exists in another schema" rule may look into, for the access rule editor: Entities then system
+ * entities. Fetched only while `enabled` (the editor is open); undefined until they arrive.
  */
-export const useCrossSchemaAccessOptions = (enabled: boolean) => {
-  const { data: configData } = useGetDataServiceConfiguration();
-  const config = configData?.data as Pick<IDataSourceResponse, "crossSchemaAccessRules"> | null | undefined;
+export const useReferenceSchemas = (enabled: boolean) => {
   const { data: targets } = useReferenceTargets("", enabled);
   const groups = targets?.data;
-  const schemas = useMemo(
+  return useMemo(
     () => (groups ? [...(groups.entities ?? []), ...(groups.systemEntities ?? [])] : undefined),
     [groups],
   );
-  return { level: toCrossSchemaAccessLevel(config?.crossSchemaAccessRules), schemas };
 };
 
 export const useSetFieldDefault = () => {

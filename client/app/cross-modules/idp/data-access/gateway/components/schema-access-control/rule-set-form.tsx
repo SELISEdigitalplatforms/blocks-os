@@ -12,7 +12,6 @@ import {
 import { Input } from "@/components/ui-kits/input/input";
 import { PolicyReferenceNote } from "@/components/policy-reference/policy-reference-note";
 import {
-  hasLookupRule,
   lookupReferences,
   policyReferenceBlock,
   type PolicyReferenceTargetSchema,
@@ -25,7 +24,6 @@ import {
   POLICY_OPERATION,
   POLICY_TYPE,
   RULE_SOURCE_TYPES,
-  type CrossSchemaAccessLevel,
 } from "@blocks-idp/data-access/gateway/constants/schema-access-control";
 import type { PresetRuleSet } from "@blocks-idp/data-access/gateway/utils/access-presets";
 import { gt, lazyLabels } from "@blocks-idp/data-access/gateway/utils/gateway-i18n";
@@ -226,11 +224,6 @@ interface RuleSetFormProps {
   /** The parent's most recent save result, shown in this footer's status
    *  slot instead of a toast — see `useTransientStatus`. */
   status?: TransientStatus | null;
-  /**
-   * The platform's switch for "exists in another schema" rules; Off until the server says otherwise. These are
-   * system schemas, so the operators need AllSchemas.
-   */
-  crossSchemaAccessLevel?: CrossSchemaAccessLevel;
   /** The schemas a lookup may look into (the system entities); undefined while loading. */
   referenceSchemas?: readonly PolicyReferenceTargetSchema[];
 }
@@ -248,7 +241,6 @@ export const RuleSetForm = ({
   onStage,
   isSubmitting = false,
   status = null,
-  crossSchemaAccessLevel = "Off",
   referenceSchemas,
 }: RuleSetFormProps) => {
   const { t, language } = useT("os.idp.gateway");
@@ -319,8 +311,6 @@ export const RuleSetForm = ({
 
   /** Whether the "Another schema" operators can be used in this set, and if not why. */
   const crossSchemaBlock = policyReferenceBlock({
-    level: crossSchemaAccessLevel,
-    isSystemPolicy: true,
     // New rule sets are always allow; only a stored deny set (e.g. imported) is one.
     isDenyPolicy: editingPolicy?.isAllowPolicy === false,
   });
@@ -383,11 +373,6 @@ export const RuleSetForm = ({
   const isLookupRow = (rule: { operator: string }) => CROSS_SCHEMA_OPERATOR_KEYS.includes(rule.operator);
   /** The lookups this set makes, one note per schema looked into (PD4). */
   const lookups = lookupReferences(ruleTree, isLookupRow);
-  /**
-   * A stored lookup the platform doesn't allow yet: the server refuses the whole set while it is there, so Save
-   * waits until it is removed (the row says so too).
-   */
-  const isBlockedByLookup = crossSchemaBlock === "level" && hasLookupRule(ruleTree, isLookupRow);
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
@@ -398,7 +383,7 @@ export const RuleSetForm = ({
             // where submit bubbles or implicit submit targets the wrong form — keep policy saves isolated.
             e.preventDefault();
             e.stopPropagation();
-            if (!isBlockedByLookup) void submitRuleSet(e);
+            void submitRuleSet(e);
           }}
           className="flex min-h-0 flex-1 flex-col"
         >
@@ -567,9 +552,7 @@ export const RuleSetForm = ({
                     there's never a second, separate Save to remember. */}
                 {isSubmitting
                   ? t("RULE_SET_FORM.SAVING")
-                  : isBlockedByLookup
-                    ? t("RULE_SET_FORM.SAVE_BLOCKED_BY_LOOKUP")
-                    : t("RULE_SET_FORM.SAVES_IMMEDIATELY")}
+                  : t("RULE_SET_FORM.SAVES_IMMEDIATELY")}
               </span>
               <Button
                 type="button"
@@ -583,7 +566,7 @@ export const RuleSetForm = ({
               <Button
                 type="button"
                 size="sm"
-                disabled={!form.formState.isValid || isSubmitting || isBlockedByLookup}
+                disabled={!form.formState.isValid || isSubmitting}
                 onClick={() => void submitRuleSet()}
               >
                 {t("RULE_SET_FORM.SAVE_RULE_SET")}

@@ -27,7 +27,7 @@ vi.mock("@blocks-idp/data-access/gateway/hooks/use-configuration", () => ({
   useCreatePolicy: () => ({ mutateAsync: vi.fn() }),
   useUpdatePolicy: () => ({ mutateAsync: vi.fn() }),
   useDeletePolicy: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  usePlatformCrossSchemaAccessOptions: () => ({ level: "Off", schemas: [] }),
+  usePlatformReferenceSchemas: () => [],
 }));
 
 import { SchemaAccessControlView } from "./schema-access-control-view";

@@ -15,13 +15,11 @@ namespace Configuration.DomainService.Tests.Services;
 /// <summary>
 /// Cross-schema access rules (EXISTS_IN / NOT_EXISTS_IN) saved from Identity and Access > Data Access, which keeps
 /// policies on system schemas: the same checks as the Data Gateway's save paths, with the policy on a system schema
-/// (AllSchemas needed, system entities only). Policies without such rules save exactly as before.
+/// (system entities only). Available with no setting. Policies without such rules save exactly as before.
 /// </summary>
 [Collection(MongoIntegrationCollection.Name)]
 public sealed class PlatformCrossSchemaPolicyTests
 {
-    private const string Setting = "DataGateway:CrossSchemaAccessRules";
-
     private readonly MongoIntegrationFixture _fixture;
     private readonly string _run = Guid.NewGuid().ToString("N")[..8];
 
@@ -54,13 +52,9 @@ public sealed class PlatformCrossSchemaPolicyTests
         Fields = fields.Select(f => new FieldDefinition { Name = f, Type = "String" }).ToList(),
     };
 
-    /// <summary>The service as configured with <paramref name="level"/> (null: the setting is missing).</summary>
-    private PlatformDataAccessService Service(string? level)
-    {
-        var settings = new Dictionary<string, string?>();
-        if (level is not null) settings[Setting] = level;
-        return new PlatformDataAccessService(_fixture.DbContextProvider, new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
-    }
+    /// <summary>The service with no settings at all.</summary>
+    private PlatformDataAccessService Service() =>
+        new(_fixture.DbContextProvider, new ConfigurationBuilder().AddInMemoryCollection().Build());
 
     private static PolicyRuleGroup Lookup(string left, string schema, string field, PolicyRule? where = null) => new()
     {
@@ -100,7 +94,7 @@ public sealed class PlatformCrossSchemaPolicyTests
     }
 
     [Fact]
-    public async Task Save_SystemPolicy_ExistsInRole_AllSchemas_Saved()
+    public async Task Save_SystemPolicy_ExistsInRole_Saved_WithNoSetting()
     {
         var rules = Lookup("Email", "Role", "Name", new PolicyRule
         {
@@ -108,15 +102,15 @@ public sealed class PlatformCrossSchemaPolicyTests
             RightSource = ConditionSource.STATIC_VALUE, RightOperand = "admin",
         });
 
-        var result = await Service("AllSchemas").SavePolicyAsync(Request(rules), null, default);
+        var result = await Service().SavePolicyAsync(Request(rules), null, default);
 
         result.Outcome.Should().Be(PlatformDataAccessOutcome.Ok, string.Join(" | ", result.Errors?.Values.ToList() ?? []));
         var stored = (await StoredAsync()).Should().ContainSingle().Subject;
         stored.RuleGroup.ToJson().Should().Be(rules.ToJson());
         (await UserReadLevelAsync()).Should().Be(SchemaAccessLevel.Custom);
 
-        // Updated the same way; the setting is read ignoring case.
-        var update = await Service("allschemas").SavePolicyAsync(Request(Lookup("Email", "Role", "ItemId")), stored.ItemId, default);
+        // Updated the same way.
+        var update = await Service().SavePolicyAsync(Request(Lookup("Email", "Role", "ItemId")), stored.ItemId, default);
         update.Outcome.Should().Be(PlatformDataAccessOutcome.Ok);
         (await StoredAsync()).Should().ContainSingle().Which.RuleGroup.ToJson().Should().Be(Lookup("Email", "Role", "ItemId").ToJson());
     }
@@ -124,7 +118,7 @@ public sealed class PlatformCrossSchemaPolicyTests
     [Fact]
     public async Task Save_SystemPolicy_TenantTarget_Refused()
     {
-        var service = Service("AllSchemas");
+        var service = Service();
 
         // The tenant's Employee schema exists, but a policy on a system schema sees system schemas only.
         Messages(await service.SavePolicyAsync(Request(Lookup("Email", "Employee", "Email")), null, default))
@@ -148,17 +142,12 @@ public sealed class PlatformCrossSchemaPolicyTests
     }
 
     [Fact]
-    public async Task Save_SystemPolicy_ExistsIn_TenantSchemasLevel_Refused()
+    public async Task Save_SystemPolicy_ExistsIn_InDenyPolicy_Refused()
     {
         var intoRole = Lookup("Email", "Role", "Name");
 
-        // A policy on a system schema needs AllSchemas; missing or unknown settings read as Off.
-        foreach (var level in new[] { "TenantSchemas", "Off", null, "banana", "2" })
-            Messages(await Service(level).SavePolicyAsync(Request(intoRole), null, default))
-                .Should().Equal([PolicyLookupRuleCheck.NotAvailableMessage], $"the setting is '{level}'");
-
-        // The shape is checked first: a deny policy never takes a lookup rule, whatever the level.
-        Messages(await Service("AllSchemas").SavePolicyAsync(Request(intoRole, allow: false), null, default))
+        // The shape is checked first: a deny policy never takes a lookup rule.
+        Messages(await Service().SavePolicyAsync(Request(intoRole, allow: false), null, default))
             .Should().Equal(PolicyLookupRuleCheck.AllowOnlyMessage);
 
         (await StoredAsync()).Should().BeEmpty();
@@ -184,57 +173,45 @@ public sealed class PlatformCrossSchemaPolicyTests
             ],
         };
 
-        foreach (var level in new[] { null, "Off", "TenantSchemas", "AllSchemas", "banana" })
+        var service = Service();
+        foreach (var allow in new[] { true, false })
         {
-            var service = Service(level);
-            foreach (var allow in new[] { true, false })
-            {
-                var created = await service.SavePolicyAsync(Request(nested, allow), null, default);
-                created.Outcome.Should().Be(PlatformDataAccessOutcome.Ok, $"level '{level}', allow {allow}");
-                var itemId = JsonDocument.Parse(JsonSerializer.Serialize(created.Data)).RootElement.GetProperty("itemId").GetString();
-                (await Policies.Find(p => p.ItemId == itemId).SingleAsync()).RuleGroup.ToJson().Should().Be(nested.ToJson());
+            var created = await service.SavePolicyAsync(Request(nested, allow), null, default);
+            created.Outcome.Should().Be(PlatformDataAccessOutcome.Ok, $"allow {allow}");
+            var itemId = JsonDocument.Parse(JsonSerializer.Serialize(created.Data)).RootElement.GetProperty("itemId").GetString();
+            (await Policies.Find(p => p.ItemId == itemId).SingleAsync()).RuleGroup.ToJson().Should().Be(nested.ToJson());
 
-                (await service.SavePolicyAsync(Request(nested, allow), itemId, default)).Outcome.Should().Be(PlatformDataAccessOutcome.Ok);
-            }
-
-            // Column rules too.
-            (await service.SavePolicyAsync(Request(nested, type: PolicyType.CLS, fields: ["Email"]), null, default))
-                .Outcome.Should().Be(PlatformDataAccessOutcome.Ok);
+            (await service.SavePolicyAsync(Request(nested, allow), itemId, default)).Outcome.Should().Be(PlatformDataAccessOutcome.Ok);
         }
 
-        (await StoredAsync()).Should().HaveCount(15).And.OnlyContain(p => p.RuleGroup.ToJson() == nested.ToJson());
+        // Column rules too.
+        (await service.SavePolicyAsync(Request(nested, type: PolicyType.CLS, fields: ["Email"]), null, default))
+            .Outcome.Should().Be(PlatformDataAccessOutcome.Ok);
+
+        (await StoredAsync()).Should().HaveCount(3).And.OnlyContain(p => p.RuleGroup.ToJson() == nested.ToJson());
         (await StoredAsync()).Select(p => p.RuleGroup.ToBsonDocument().ToString()).Should().NotContain(s => s.Contains("Reference"));
 
         // Malformed input is still refused without a reason, as before.
         var unnamed = Request(nested);
         unnamed.PolicyName = " ";
-        (await Service("AllSchemas").SavePolicyAsync(unnamed, null, default)).Should().Be(PlatformDataAccessResult.Invalid());
+        (await Service().SavePolicyAsync(unnamed, null, default)).Should().Be(PlatformDataAccessResult.Invalid());
     }
 
     [Fact]
-    public async Task GetSchemas_ExposesLevel()
+    public async Task GetSchemas_HasNoCrossSchemaLevel()
     {
-        var expected = new Dictionary<string, string>
-        {
-            ["AllSchemas"] = "AllSchemas", ["TenantSchemas"] = "TenantSchemas", ["tenantschemas"] = "TenantSchemas",
-            ["Off"] = "Off", ["banana"] = "Off", ["1"] = "Off",
-        };
-        foreach (var (setting, level) in expected)
-            (await SchemasJsonAsync(setting)).Should().OnlyContain(s => s.GetProperty("CrossSchemaAccessRules").GetString() == level, $"the setting is '{setting}'");
-        (await SchemasJsonAsync(null)).Should().OnlyContain(s => s.GetProperty("CrossSchemaAccessRules").GetString() == "Off");
-
-        // Added next to the existing fields, which are unchanged.
-        var user = (await SchemasJsonAsync("AllSchemas")).Single(s => s.GetProperty("id").GetString() == UserId);
+        // The fields are the ones before cross-schema rules: there is no level to report.
+        var user = (await SchemasJsonAsync()).Single(s => s.GetProperty("id").GetString() == UserId);
         user.EnumerateObject().Select(p => p.Name).Should().Equal(
             "id", "SchemaName", "CollectionName", "service", "readAccessLevel", "writeAccessLevel", "editAccessLevel",
-            "deleteAccessLevel", "fields", "rules", "CrossSchemaAccessRules");
+            "deleteAccessLevel", "fields", "rules");
         user.GetProperty("SchemaName").GetString().Should().Be("User");
         user.GetProperty("service").GetString().Should().Be("IAM");
     }
 
-    private async Task<List<JsonElement>> SchemasJsonAsync(string? level)
+    private async Task<List<JsonElement>> SchemasJsonAsync()
     {
-        var result = await Service(level).GetSchemasAsync(default);
+        var result = await Service().GetSchemasAsync(default);
         result.Outcome.Should().Be(PlatformDataAccessOutcome.Ok);
         return JsonDocument.Parse(JsonSerializer.Serialize(result.Data)).RootElement.EnumerateArray().ToList();
     }

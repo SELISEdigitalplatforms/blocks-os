@@ -98,7 +98,7 @@ beforeEach(() => {
 describe("RuleSetForm: Another schema operators", () => {
   it("offers an Another schema group with both operators", async () => {
     const user = userEvent.setup();
-    render(<RuleSetForm {...baseProps} crossSchemaAccessLevel="AllSchemas" seed={seedOf(row())} />);
+    render(<RuleSetForm {...baseProps} seed={seedOf(row())} />);
 
     const group = await openOperatorMenu(user, "Set Operator");
     const lookups = within(group).getAllByRole("option");
@@ -127,7 +127,7 @@ describe("RuleSetForm: Another schema operators", () => {
   it("disables them in a deny rule set with 'Only available in rule sets that allow access'", async () => {
     const user = userEvent.setup();
     render(
-      <RuleSetForm {...baseProps} crossSchemaAccessLevel="AllSchemas" editingPolicy={policyOf([regionEqualsStatic], false)} />,
+      <RuleSetForm {...baseProps} editingPolicy={policyOf([regionEqualsStatic], false)} />,
     );
 
     const group = await openOperatorMenu(user, "Equal");
@@ -137,17 +137,13 @@ describe("RuleSetForm: Another schema operators", () => {
     }
   });
 
-  it("disables them when crossSchemaAccessRules doesn't allow this schema", async () => {
+  it("offers them on these system schemas with no setting", async () => {
     const user = userEvent.setup();
-    // Off (the default when the server sends nothing), and TenantSchemas: platform schemas need AllSchemas.
-    for (const level of [undefined, "TenantSchemas" as const]) {
-      const view = render(<RuleSetForm {...baseProps} crossSchemaAccessLevel={level} seed={seedOf(row())} />);
-      const group = await openOperatorMenu(user, "Set Operator");
-      for (const option of within(group).getAllByRole("option")) {
-        expect(option).toHaveAttribute("aria-disabled", "true");
-        expect(option).toHaveTextContent("Available after the platform update");
-      }
-      view.unmount();
+    render(<RuleSetForm {...baseProps} seed={seedOf(row())} />);
+    const group = await openOperatorMenu(user, "Set Operator");
+    for (const option of within(group).getAllByRole("option")) {
+      expect(option).not.toHaveAttribute("aria-disabled", "true");
+      expect(option).not.toHaveTextContent("platform update");
     }
   });
 
@@ -156,7 +152,7 @@ describe("RuleSetForm: Another schema operators", () => {
     render(
       <RuleSetForm
         {...baseProps}
-        crossSchemaAccessLevel="AllSchemas"
+       
         seed={seedOf(row({ operator: "EQUAL", compareSource: "static-value", compareValue: "eu" }))}
       />,
     );
@@ -207,7 +203,7 @@ describe("RuleSetForm: Another schema operators", () => {
       },
     };
     render(
-      <RuleSetForm {...baseProps} crossSchemaAccessLevel="AllSchemas" editingPolicy={policyOf([regionEqualsStatic, lookup, { ...lookup, operator: 16 }])} />,
+      <RuleSetForm {...baseProps} editingPolicy={policyOf([regionEqualsStatic, lookup, { ...lookup, operator: 16 }])} />,
     );
 
     const notes = screen.getAllByRole("note");
@@ -225,7 +221,7 @@ describe("RuleSetForm: Another schema operators", () => {
       { leftSource: 1, leftOperand: "Region", operator: 10, rightSource: 2, rightOperand: "", staticValue: "pre" },
       { leftSource: 1, leftOperand: "Level", operator: 2, rightSource: 2, rightOperand: "", staticValue: "3" },
     ]);
-    const { container } = render(<RuleSetForm {...baseProps} crossSchemaAccessLevel="AllSchemas" editingPolicy={existing} />);
+    const { container } = render(<RuleSetForm {...baseProps} editingPolicy={existing} />);
 
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
     // React's generated ids depend on what rendered before; the markup around them must not change.

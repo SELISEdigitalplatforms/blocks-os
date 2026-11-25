@@ -11,8 +11,7 @@ namespace DataGateway.DomainService.Helpers;
 
 /// <summary>
 /// The save-time checks of cross-schema access rules (EXISTS_IN / NOT_EXISTS_IN) that need the target definitions:
-/// the switch (<see cref="PolicyLookupRuleCheck.Level"/>) and each rule against its target
-/// (<see cref="PolicyLookupRuleCheck.Targets"/>), shared by the policy API and schema import. The schemas are
+/// each rule against its target (<see cref="PolicyLookupRuleCheck.Targets"/>), shared by the policy API and schema import. The schemas are
 /// assembled the way the gateway builds them (<see cref="SchemaAssembler"/>), so a rule saved here fits at runtime.
 /// </summary>
 public static class CrossSchemaPolicyChecks
@@ -42,21 +41,15 @@ public static class CrossSchemaPolicyChecks
 
     /// <summary>
     /// Why <paramref name="policy"/> can't be saved on <paramref name="policySchema"/> (whose policies become just this
-    /// one) with <paramref name="candidates"/> as the schemas its rules may look into, at <paramref name="level"/>:
-    /// every message, the switch first. Empty when it may.
+    /// one) with <paramref name="candidates"/> as the schemas its rules may look into: every message. Empty when it may.
+    /// Cross-schema rules are available to every tenant, on tenant and system schemas alike; a policy on a system
+    /// schema still only looks into system schemas (<see cref="AccessLookupTargets"/>).
     /// </summary>
     public static IReadOnlyList<string> Problems(DataAccessPolicy policy, SchemaDefinitionExtended policySchema,
-        IReadOnlyCollection<SchemaDefinitionExtended> candidates, CrossSchemaAccessLevel level)
+        IReadOnlyCollection<SchemaDefinitionExtended> candidates)
     {
-        var messages = new List<string>();
-        if (PolicyLookupRuleCheck.Level(policy, policySchema.IsSystemEntity, level) is { } refusal)
-            messages.Add(refusal);
         policySchema.Policies = [policy];
-        messages.AddRange(PolicyLookupRuleCheck.Targets(policy, policySchema, AccessLookupTargets.Build(policySchema, candidates)));
-        return messages.Distinct(StringComparer.Ordinal).ToList();
+        return PolicyLookupRuleCheck.Targets(policy, policySchema, AccessLookupTargets.Build(policySchema, candidates))
+            .Distinct(StringComparer.Ordinal).ToList();
     }
-
-    /// <summary>The switch's current level; Off when there is none.</summary>
-    public static CrossSchemaAccessLevel LevelOf(Microsoft.Extensions.Options.IOptionsMonitor<CrossSchemaAccessOptions>? options) =>
-        options?.CurrentValue?.CrossSchemaAccessRules ?? CrossSchemaAccessLevel.Off;
 }

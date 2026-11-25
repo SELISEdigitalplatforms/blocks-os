@@ -167,17 +167,6 @@ export const NUMBER_TO_OPERATOR: Record<number, string> = {
   16: "NOT_EXISTS_IN",
 };
 
-/** The platform's switch for cross-schema access rules, as the server names it. */
-export type CrossSchemaAccessLevel = "Off" | "TenantSchemas" | "AllSchemas";
-
-const CROSS_SCHEMA_ACCESS_LEVELS: readonly string[] = ["Off", "TenantSchemas", "AllSchemas"];
-
-/** The level for a value from the server; the value may be absent, and anything but an exact name is Off. */
-export const toCrossSchemaAccessLevel = (value: unknown): CrossSchemaAccessLevel =>
-  typeof value === "string" && CROSS_SCHEMA_ACCESS_LEVELS.includes(value)
-    ? (value as CrossSchemaAccessLevel)
-    : "Off";
-
 export const LOGICAL_OPERATOR = {
   AND: 0,
   OR: 1,

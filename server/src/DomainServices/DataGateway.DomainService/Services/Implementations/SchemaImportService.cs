@@ -10,7 +10,6 @@ using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Repositories;
 using DataGateway.DomainService.Validators;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Blocks.Genesis.DataAccess.Rules;
 using DataGateway.DomainService.Schemas;
 using MongoDB.Driver;
@@ -25,20 +24,17 @@ public class SchemaImportService : ISchemaImportService
     private readonly IDbRepository _dbRepository;
     private readonly ILogger<SchemaImportService> _logger;
     private readonly SchemaImportValidator _schemaImportValidator;
-    private readonly IOptionsMonitor<CrossSchemaAccessOptions>? _crossSchemaAccess;
 
     public SchemaImportService(
         IMessageClient messageClient,
         IDbRepository dbRepository,
         ILogger<SchemaImportService> logger,
-        SchemaImportValidator schemaImportValidator,
-        IOptionsMonitor<CrossSchemaAccessOptions>? crossSchemaAccess = null)
+        SchemaImportValidator schemaImportValidator)
     {
         _messageClient = messageClient;
         _dbRepository = dbRepository;
         _logger = logger;
         _schemaImportValidator = schemaImportValidator;
-        _crossSchemaAccess = crossSchemaAccess;
     }
 
     /// <inheritdoc />
@@ -133,7 +129,7 @@ public class SchemaImportService : ISchemaImportService
 
     /// <summary>
     /// The checks of cross-schema access rules (EXISTS_IN / NOT_EXISTS_IN) that need the target definitions, as the
-    /// policy API runs them: the switch and each rule against its target. Targets are the file's schemas, then the
+    /// policy API runs them: each rule against its target. Targets are the file's schemas, then the
     /// project's (a tenant Entity before a system entity of the same name). Imported schemas are tenant schemas. A
     /// file without such rules reads nothing. Their shape is checked by <see cref="SchemaImportValidator"/>; a policy
     /// whose shape is wrong is reported there only.
@@ -183,9 +179,8 @@ public class SchemaImportService : ISchemaImportService
         }
 
         var assembled = CrossSchemaPolicyChecks.Assemble(definitions);
-        var level = CrossSchemaPolicyChecks.LevelOf(_crossSchemaAccess);
         return checks
-            .SelectMany(c => CrossSchemaPolicyChecks.Problems(c.Policy, assembled[c.Document], assembled, level).Select(problem => $"{c.Prefix}: {problem}"))
+            .SelectMany(c => CrossSchemaPolicyChecks.Problems(c.Policy, assembled[c.Document], assembled).Select(problem => $"{c.Prefix}: {problem}"))
             .ToList();
     }
 
