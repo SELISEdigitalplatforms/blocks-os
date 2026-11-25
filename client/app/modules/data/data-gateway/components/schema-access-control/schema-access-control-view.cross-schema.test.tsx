@@ -10,7 +10,7 @@ vi.mock("@/modules/data/data-gateway/hooks/use-configuration", () => ({
   useSetRowColumnPermission: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCreatePolicy: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdatePolicy: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useCrossSchemaAccessOptions: () => ({ level: "TenantSchemas", schemas }),
+  useReferenceSchemas: () => schemas,
 }));
 vi.mock("@seliseblocks/genesis-os", async () => ({
   ...(await vi.importActual<typeof import("@seliseblocks/genesis-os")>("@seliseblocks/genesis-os")),
@@ -26,7 +26,7 @@ vi.mock("@/modules/data/data-gateway/components/schema-access-control/rule-set-f
 import { SchemaAccessControlView } from "@/modules/data/data-gateway/components/schema-access-control/schema-access-control-view";
 
 describe("SchemaAccessControlView: Another schema options", () => {
-  it("hands the form the level and targets, as a tenant schema's policy (system schemas never reach this page)", async () => {
+  it("hands the form the targets, as a tenant schema's policy (system schemas never reach this page)", async () => {
     const user = userEvent.setup();
     render(
       <SchemaAccessControlView
@@ -43,7 +43,7 @@ describe("SchemaAccessControlView: Another schema options", () => {
     await user.click(screen.getByRole("button", { name: /Start from an empty rule set/ }));
     expect(screen.getByTestId("rule-set-form")).toBeInTheDocument();
     expect(formProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({ crossSchemaAccessLevel: "TenantSchemas", referenceSchemas: schemas, isSystemSchema: false }),
+      expect.objectContaining({ referenceSchemas: schemas, isSystemSchema: false }),
     );
   });
 });

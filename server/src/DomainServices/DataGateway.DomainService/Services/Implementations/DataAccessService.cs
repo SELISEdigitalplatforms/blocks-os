@@ -11,7 +11,6 @@ using DataGateway.DomainService.Validators;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Blocks.Genesis.Entities.Data;
-using Microsoft.Extensions.Options;
 using Blocks.Genesis.DataAccess.Rules;
 using DataGateway.DomainService.Schemas;
 using FluentValidation.Results;
@@ -24,16 +23,13 @@ public class DataAccessService : IDataAccessService
     private readonly IRequestValidator _requestValidator;
     private readonly ISchemaChangeLogService _schemaChangeLogService;
     private readonly IBuiltInNotificationSender? _notifier;
-    private readonly IOptionsMonitor<CrossSchemaAccessOptions>? _crossSchemaAccess;
 
-    public DataAccessService(IDbRepository dbRepository, IRequestValidator requestValidator, ISchemaChangeLogService schemaChangeLogService, IBuiltInNotificationSender? notifier = null,
-        IOptionsMonitor<CrossSchemaAccessOptions>? crossSchemaAccess = null)
+    public DataAccessService(IDbRepository dbRepository, IRequestValidator requestValidator, ISchemaChangeLogService schemaChangeLogService, IBuiltInNotificationSender? notifier = null)
     {
         _dbRepository = dbRepository;
         _requestValidator = requestValidator;
         _schemaChangeLogService = schemaChangeLogService;
         _notifier = notifier;
-        _crossSchemaAccess = crossSchemaAccess;
     }
 
     /// <summary>
@@ -229,8 +225,8 @@ public class DataAccessService : IDataAccessService
 
     /// <summary>
     /// Why <paramref name="policy"/>, to be saved on <paramref name="schema"/>, can't be because of its cross-schema
-    /// rules (EXISTS_IN / NOT_EXISTS_IN): their shape, the switch (<see cref="CrossSchemaAccessOptions"/>) and their
-    /// targets, every message. A policy without such rules gets none and reads nothing from the database.
+    /// rules (EXISTS_IN / NOT_EXISTS_IN): their shape and their targets, every
+    /// message. A policy without such rules gets none and reads nothing from the database.
     /// </summary>
     private async Task<IReadOnlyList<string>> CrossSchemaRuleProblemsAsync(DataAccessPolicy policy, SchemaDefinition schema)
     {
@@ -258,7 +254,7 @@ public class DataAccessService : IDataAccessService
         }
 
         var assembled = CrossSchemaPolicyChecks.Assemble(definitions);
-        return CrossSchemaPolicyChecks.Problems(policy, assembled[0], assembled, CrossSchemaPolicyChecks.LevelOf(_crossSchemaAccess));
+        return CrossSchemaPolicyChecks.Problems(policy, assembled[0], assembled);
     }
 
     private static List<ValidationFailure> CrossSchemaFailures(IEnumerable<string> problems) =>

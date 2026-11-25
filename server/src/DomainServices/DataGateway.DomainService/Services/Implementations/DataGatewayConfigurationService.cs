@@ -1,8 +1,6 @@
 using DataGateway.DomainService.Models.Responses;
 using DataGateway.DomainService.DataSources;
 using DataGateway.DomainService.Helpers;
-using DataGateway.DomainService.Models;
-using Microsoft.Extensions.Options;
 
 namespace DataGateway.DomainService.Services;
 
@@ -13,12 +11,10 @@ namespace DataGateway.DomainService.Services;
 public class DataGatewayConfigurationService : IDataGatewayConfigurationService
 {
     private readonly IDataSourceConfigStore _store;
-    private readonly IOptionsMonitor<CrossSchemaAccessOptions>? _crossSchemaAccess;
 
-    public DataGatewayConfigurationService(IDataSourceConfigStore store, IOptionsMonitor<CrossSchemaAccessOptions>? crossSchemaAccess = null)
+    public DataGatewayConfigurationService(IDataSourceConfigStore store)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
-        _crossSchemaAccess = crossSchemaAccess;
     }
 
     public async Task<GatewayOptions?> GetOptionsAsync()
@@ -27,11 +23,7 @@ public class DataGatewayConfigurationService : IDataGatewayConfigurationService
         return root is null ? null : new GatewayOptions(
             root.IsCollectionNameEditable,
             root.CollectionNamePattern,
-            root.AnalyticsConfiguration)
-        {
-            // Read per call, so a configuration change reaches the editors without a restart.
-            CrossSchemaAccessRules = _crossSchemaAccess is null ? null : CrossSchemaPolicyChecks.LevelOf(_crossSchemaAccess).ToString()
-        };
+            root.AnalyticsConfiguration);
     }
 
     public async Task<bool> CanAccessAnalyticsAsync()

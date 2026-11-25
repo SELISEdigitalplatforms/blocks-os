@@ -1,5 +1,4 @@
 import { http } from "@/lib/http/http-client";
-import { toCrossSchemaAccessLevel, type CrossSchemaAccessLevel } from "./gateway/constants/schema-access-control";
 import type { ICreatePolicyPayload, ICreatePolicyResponse, IDeletePolicyResponse, IGetPolicyResponse, ISetDataAccessResponse, ISetRowColumnPermissionPayload, IUpdatePolicyPayload, RequiredOn } from "./gateway/models/data-service";
 import type { IFieldDefaultValue, IFieldValidationRule, IPlatformSchemaRules, ISchemaFieldValidation } from "./rules/rules.types";
 
@@ -40,14 +39,7 @@ export type PlatformSchema = {
   fields: PlatformSchemaField[];
   /** Which properties take validation rules and defaults; null while rules are off or when the schema takes none. */
   rules?: IPlatformSchemaRules | null;
-  /** The platform's level for cross-schema rules: "Off", "TenantSchemas" or "AllSchemas". The same on every schema. */
-  crossSchemaAccessRules?: string;
 };
-
-/** The level from a schemas response; no schemas, or no usable value, is Off. */
-export const crossSchemaAccessLevelOf = (
-  schemas: ReadonlyArray<Pick<PlatformSchema, "crossSchemaAccessRules">> | null | undefined,
-): CrossSchemaAccessLevel => toCrossSchemaAccessLevel(schemas?.[0]?.crossSchemaAccessRules);
 
 export type SavePlatformValidationPayload = { schemaId: string; fieldName: string; validations: ISchemaFieldValidation[] };
 export type SetPlatformFieldDefaultPayload = { schemaId: string; fieldName: string; defaultValue: IFieldDefaultValue | null };

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   NUMBER_TO_OPERATOR,
   OPERATOR_TO_NUMBER,
-  toCrossSchemaAccessLevel,
 } from "@/modules/data/data-gateway/constants/schema-access-control";
 
 describe("cross-schema operator numbers", () => {
@@ -27,17 +26,4 @@ describe("cross-schema operator numbers", () => {
       expect(NUMBER_TO_OPERATOR[n]).toBe(key);
     });
   });
-});
-
-describe("toCrossSchemaAccessLevel", () => {
-  it.each(["Off", "TenantSchemas", "AllSchemas"])("keeps %s", (level) => {
-    expect(toCrossSchemaAccessLevel(level)).toBe(level);
-  });
-
-  it.each([undefined, null, "", "off", "allschemas", "Everything", [], 1, {}])(
-    "reads %j as Off",
-    (value) => {
-      expect(toCrossSchemaAccessLevel(value)).toBe("Off");
-    },
-  );
 });

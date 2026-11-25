@@ -116,7 +116,7 @@ beforeEach(() => {
 describe("RuleSetForm: Another schema operators", () => {
   it("offers an Another schema group with both operators", async () => {
     const user = userEvent.setup();
-    render(<RuleSetForm {...baseProps} crossSchemaAccessLevel="TenantSchemas" seed={seedOf(row())} />);
+    render(<RuleSetForm {...baseProps} seed={seedOf(row())} />);
 
     const group = await openOperatorMenu(user, "Set Operator");
     const lookups = within(group).getAllByRole("option");
@@ -147,7 +147,7 @@ describe("RuleSetForm: Another schema operators", () => {
   it("disables them in a deny rule set with 'Only available in rule sets that allow access'", async () => {
     const user = userEvent.setup();
     render(
-      <RuleSetForm {...baseProps} crossSchemaAccessLevel="AllSchemas" editingPolicy={policyOf([titleEqualsStatic], false)} />,
+      <RuleSetForm {...baseProps} editingPolicy={policyOf([titleEqualsStatic], false)} />,
     );
 
     const group = await openOperatorMenu(user, "Equal");
@@ -157,23 +157,21 @@ describe("RuleSetForm: Another schema operators", () => {
     }
   });
 
-  it("disables them when crossSchemaAccessRules doesn't allow this schema", async () => {
+  it("offers them with no setting, on a tenant schema's policy and a system schema's alike", async () => {
     const user = userEvent.setup();
-    // Off (the default when the server sends nothing).
-    const off = render(<RuleSetForm {...baseProps} seed={seedOf(row())} />);
+    const tenant = render(<RuleSetForm {...baseProps} seed={seedOf(row())} />);
     let group = await openOperatorMenu(user, "Set Operator");
     for (const option of within(group).getAllByRole("option")) {
-      expect(option).toHaveAttribute("aria-disabled", "true");
-      expect(option).toHaveTextContent("Available after the platform update");
+      expect(option).not.toHaveAttribute("aria-disabled", "true");
+      expect(option).not.toHaveTextContent("platform update");
     }
-    off.unmount();
+    tenant.unmount();
 
-    // TenantSchemas does not yet cover a system schema's policy.
-    render(<RuleSetForm {...baseProps} crossSchemaAccessLevel="TenantSchemas" isSystemSchema seed={seedOf(row())} />);
+    render(<RuleSetForm {...baseProps} isSystemSchema seed={seedOf(row())} />);
     group = await openOperatorMenu(user, "Set Operator");
     for (const option of within(group).getAllByRole("option")) {
-      expect(option).toHaveAttribute("aria-disabled", "true");
-      expect(option).toHaveTextContent("Available after the platform update");
+      expect(option).not.toHaveAttribute("aria-disabled", "true");
+      expect(option).not.toHaveTextContent("platform update");
     }
   });
 
@@ -182,7 +180,7 @@ describe("RuleSetForm: Another schema operators", () => {
     render(
       <RuleSetForm
         {...baseProps}
-        crossSchemaAccessLevel="TenantSchemas"
+       
         seed={seedOf(row({ operator: "EQUAL", compareSource: "static-value", compareValue: "abc" }))}
       />,
     );
@@ -235,7 +233,7 @@ describe("RuleSetForm: Another schema operators", () => {
       },
     };
     render(
-      <RuleSetForm {...baseProps} crossSchemaAccessLevel="TenantSchemas" editingPolicy={policyOf([titleEqualsStatic, lookup, { ...lookup, operator: 15 }])} />,
+      <RuleSetForm {...baseProps} editingPolicy={policyOf([titleEqualsStatic, lookup, { ...lookup, operator: 15 }])} />,
     );
 
     const notes = screen.getAllByRole("note");
@@ -254,7 +252,7 @@ describe("RuleSetForm: Another schema operators", () => {
       { leftSource: 1, leftOperand: "title", operator: 10, rightSource: 2, rightOperand: "", staticValue: "pre" },
       { leftSource: 1, leftOperand: "count", operator: 2, rightSource: 2, rightOperand: "", staticValue: "3" },
     ]);
-    const { container } = render(<RuleSetForm {...baseProps} crossSchemaAccessLevel="AllSchemas" editingPolicy={existing} />);
+    const { container } = render(<RuleSetForm {...baseProps} editingPolicy={existing} />);
 
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
     // React's generated ids depend on what rendered before; the markup around them must not change.
