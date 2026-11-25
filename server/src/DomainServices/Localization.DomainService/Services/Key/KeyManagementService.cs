@@ -2788,6 +2788,13 @@ namespace Localization.DomainService.Services
         public async Task<bool> ExportUilmFile(UilmExportEvent request)
         {
             var languageSettings = await GetLanguageSetting();
+            if (languageSettings == null)
+            {
+                // Every format needs the default language's code; the consumer reports the failure.
+                _logger.LogError("Export {FileId} failed: tenant has no default language", request.FileId);
+                return false;
+            }
+
             var languageApplications = await GetLanguageApplications(request.AppIds);
             var languageResourceKeys = await GetLanguageResourceKeys(request.AppIds,request.StartDate,request.EndDate);
 
