@@ -16,6 +16,9 @@ const { mutateAsync, saveState, showSuccessToast, showErrorToast } = vi.hoisted(
   showErrorToast: vi.fn(),
 }));
 
+/** What usePendingSchemaIds reports: schema ids with saved but unpublished changes (empty by default). */
+const pendingSchemas = vi.hoisted(() => ({ ids: [] as string[] }));
+
 // ---- Service / store mocks ------------------------------------------------
 // http-client.ts constructs `new HttpClient(...)` at import time and re-exports HttpError.
 vi.mock("@seliseblocks/genesis-os", async () => ({
@@ -65,7 +68,7 @@ vi.mock("@/modules/data/data-gateway/hooks/use-configuration", async (importOrig
     isPending: false,
     isFetching: true,
   }),
-  usePendingSchemaIds: () => new Set<string>(),
+  usePendingSchemaIds: () => new Set<string>(pendingSchemas.ids),
   useSchemaList: () => ({
     data: {
       data: {
@@ -206,6 +209,9 @@ vi.mock("@/modules/data/data-gateway/components/schema-data", () => ({
       data-testid="data-tab"
       data-raw-introspection={JSON.stringify(p.rawIntrospection)}
       data-introspection-pending={String(p.introspectionPending)}
+      data-is-live={String(p.isLive)}
+      data-pii-field-names={JSON.stringify([...((p.piiFieldNames as ReadonlySet<string> | undefined) ?? [])])}
+      data-has-unpublished-changes={String(p.hasUnpublishedChanges)}
     >
       {p.schemaName}
     </div>
@@ -1062,5 +1068,62 @@ describe("SchemaStructureTable", () => {
       await waitFor(() => expect(showSuccessToast).toHaveBeenCalledWith({ description: "Schema updated successfully" }));
       expect(editMode()).toBe("false");
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Props the Data tab's record actions need
+// ---------------------------------------------------------------------------
+
+describe("SchemaStructureTable Data tab record-action props", () => {
+  beforeEach(() => {
+    queryClient = new QueryClient();
+    pendingSchemas.ids = [];
+  });
+
+  async function openDataTab(overrides: Partial<Props> = {}) {
+    const user = userEvent.setup();
+    renderTable(overrides);
+    await user.click(screen.getByRole("button", { name: "go-data" }));
+    return screen.getByTestId("data-tab");
+  }
+
+  it("passes isLive from the schema details", async () => {
+    expect(await openDataTab({ isLive: true } as Partial<Props>)).toHaveAttribute("data-is-live", "true");
+  });
+
+  it("passes isLive false", async () => {
+    const notLive = await openDataTab({ isLive: false } as Partial<Props>);
+    expect(notLive).toHaveAttribute("data-is-live", "false");
+  });
+
+  it("passes an absent isLive as undefined", async () => {
+    expect(await openDataTab()).toHaveAttribute("data-is-live", "undefined");
+  });
+
+  it("passes the names of the saved fields marked PII", async () => {
+    const dataTab = await openDataTab({
+      fields: [
+        { name: "email", type: "String", isArray: false, isPIIData: true },
+        { name: "age", type: "Int", isArray: false },
+        { name: "ssn", type: "String", isArray: false, isPIIData: true },
+      ],
+    } as Partial<Props>);
+    expect(JSON.parse(dataTab.dataset.piiFieldNames ?? "null")).toEqual(["email", "ssn"]);
+  });
+
+  it("passes an empty PII set when no saved field is PII", async () => {
+    const dataTab = await openDataTab();
+    expect(JSON.parse(dataTab.dataset.piiFieldNames ?? "null")).toEqual([]);
+  });
+
+  it("H17: hasUnpublishedChanges is true when the schema id is pending", async () => {
+    pendingSchemas.ids = ["other", "s1"];
+    expect(await openDataTab()).toHaveAttribute("data-has-unpublished-changes", "true");
+  });
+
+  it("hasUnpublishedChanges is false when only other schemas are pending", async () => {
+    pendingSchemas.ids = ["other"];
+    expect(await openDataTab()).toHaveAttribute("data-has-unpublished-changes", "false");
   });
 });
