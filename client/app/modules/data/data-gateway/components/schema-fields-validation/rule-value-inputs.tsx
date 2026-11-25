@@ -510,6 +510,7 @@ export function RuleValueInputs({
   error,
   patternAction,
   olderReference,
+  olderNotEmpty,
   showConditionErrors,
   onChange,
 }: Readonly<{
@@ -527,6 +528,8 @@ export function RuleValueInputs({
   patternAction?: ReactNode;
   /** An older Reference rule being edited: deleted target records still count (D2). */
   olderReference?: boolean;
+  /** An older "Not empty" rule being edited: an insert that leaves the property out still passes. */
+  olderNotEmpty?: boolean;
   /** Show each condition row's error: once the rule was saved (D6). */
   showConditionErrors?: boolean;
   onChange: (patch: Partial<RuleDraft>) => void;
@@ -555,10 +558,23 @@ export function RuleValueInputs({
           return <p className="text-[11px] leading-relaxed text-muted-foreground">{t("RULE_VALUE_INPUTS.FAILS_WHEN_THE_LIST_HOLDS_THE")}</p>;
         }
         return (
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
-            {t("RULE_VALUE_INPUTS.FAILS_WHEN_THE_VALUE_IS_MISSING")}
-            {draft.whenOn ? ` ${t("RULE_VALUE_INPUTS.WITH_A_CONDITION_IT_FAILS_EVEN", { shortField })}` : ""}
-          </p>
+          <div className="flex flex-col gap-2">
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              {t("RULE_VALUE_INPUTS.FAILS_WHEN_THE_VALUE_IS_MISSING")}
+              {draft.whenOn ? ` ${t("RULE_VALUE_INPUTS.WITH_A_CONDITION_IT_FAILS_EVEN", { shortField })}` : ""}
+            </p>
+            {olderNotEmpty && !draft.whenOn && !draft.useNewBehaviour && (
+              <div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/30 p-2.5">
+                <p className="text-[11.5px] leading-relaxed text-foreground/85">{t("RULE_VALUE_INPUTS.THIS_RULE_WAS_SAVED_BEFORE_MISSING", { shortField })}</p>
+                <Button type="button" size="sm" variant="outline" className="h-7 w-fit text-[11.5px]" onClick={() => onChange({ useNewBehaviour: true })}>
+                  {t("RULE_VALUE_INPUTS.USE_THE_NEW_BEHAVIOUR")}
+                </Button>
+              </div>
+            )}
+            {olderNotEmpty && !draft.whenOn && draft.useNewBehaviour && (
+              <p className="text-[11px] text-muted-foreground">{t("RULE_VALUE_INPUTS.MISSING_SHORTFIELD_REFUSED_ONCE_SAVED", { shortField })}</p>
+            )}
+          </div>
         );
       case "regex":
         return (
