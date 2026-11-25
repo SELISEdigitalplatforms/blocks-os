@@ -286,5 +286,143 @@ namespace Localization.DomainService.Tests.Repositories
 
             _keys.Created.Should().ContainSingle();
         }
+
+        // ---- SPEC3: EnsureForWriteAsync (the save paths) ----
+
+        private sealed class ManualClock : TimeProvider
+        {
+            public DateTimeOffset Now { get; set; } = new(2026, 11, 25, 9, 0, 0, TimeSpan.Zero);
+            public override DateTimeOffset GetUtcNow() => Now;
+        }
+
+        private static readonly TimeSpan LongWait = TimeSpan.FromSeconds(30);
+
+        private int KeyAggregations => _keys.Collection.Invocations.Count(i => i.Method.Name == nameof(IMongoCollection<BsonDocument>.AggregateAsync));
+
+        /// <summary>The key collection's duplicate count waits for the returned source before answering "no duplicates".</summary>
+        private TaskCompletionSource BlockKeyAggregation()
+        {
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _keys.Collection.Setup(x => x.AggregateAsync(It.IsAny<PipelineDefinition<BsonDocument, BsonDocument>>(), It.IsAny<AggregateOptions>(), It.IsAny<CancellationToken>()))
+                .Returns(async () =>
+                {
+                    await release.Task;
+                    return MockCursorHelper.CreateCursor(new List<BsonDocument>()).Object;
+                });
+            return release;
+        }
+
+        [Fact]
+        public async Task EnsureForWrite_on_a_clean_tenant_creates_both_indexes_before_returning() // H1
+        {
+            await _repo.EnsureForWriteAsync(_tenant, LongWait);
+
+            _keys.Created.Should().ContainSingle().Which.Options.Name.Should().Be(LocalizationUniquenessRepository.KeyIndexName);
+            _modules.Created.Should().ContainSingle().Which.Options.Name.Should().Be(LocalizationUniquenessRepository.ModuleIndexName);
+        }
+
+        [Fact]
+        public async Task EnsureForWrite_once_both_indexes_are_known_issues_no_command() // H2
+        {
+            await _repo.EnsureForWriteAsync(_tenant, LongWait);
+            _dbContextProvider.Invocations.Clear();
+            _keys.Collection.Invocations.Clear();
+            _modules.Collection.Invocations.Clear();
+
+            await _repo.EnsureForWriteAsync(_tenant, LongWait);
+
+            _dbContextProvider.Verify(x => x.GetDatabase(It.IsAny<string>()), Times.Never);
+            _keys.Collection.Invocations.Should().BeEmpty();
+            _modules.Collection.Invocations.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Concurrent_first_writes_share_one_attempt() // C3
+        {
+            var release = BlockKeyAggregation();
+
+            var writers = Enumerable.Range(0, 20).Select(_ => _repo.EnsureForWriteAsync(_tenant, LongWait)).ToList();
+            await Task.Delay(100);
+            release.SetResult();
+            await Task.WhenAll(writers);
+
+            KeyAggregations.Should().Be(1);
+            _modules.AggregateOptions.Should().ContainSingle();
+            _keys.Created.Should().ContainSingle();
+        }
+
+        [Fact]
+        public async Task A_not_enforced_tenant_is_rechecked_only_after_the_interval() // C13, H11, C6
+        {
+            var clock = new ManualClock();
+            var repo = new LocalizationUniquenessRepository(_dbContextProvider.Object, _logger.Object, clock);
+            _keys.Groups(1, 2);
+
+            await repo.EnsureForWriteAsync(_tenant, LongWait);
+            KeyAggregations.Should().Be(1);
+            VerifyLogged(LogLevel.Warning, "duplicate groups");
+
+            clock.Now += LocalizationUniquenessRepository.NotEnforcedRecheckInterval - TimeSpan.FromSeconds(1);
+            await repo.EnsureForWriteAsync(_tenant, LongWait);
+            KeyAggregations.Should().Be(1, "the tenant was found not enforceable less than 15 minutes ago");
+            _keys.VerifyNoCreate();
+
+            // The duplicates were removed; after the interval the next write creates the index.
+            _keys.Groups(0, 0);
+            clock.Now += TimeSpan.FromSeconds(2);
+            await repo.EnsureForWriteAsync(_tenant, LongWait);
+            KeyAggregations.Should().Be(2);
+            _keys.Created.Should().ContainSingle();
+            _keys.VerifyNothingDropped();
+        }
+
+        [Fact]
+        public async Task A_slow_attempt_releases_the_writer_at_the_cap_and_finishes_in_the_background() // C7
+        {
+            var release = BlockKeyAggregation();
+
+            var write = _repo.EnsureForWriteAsync(_tenant, TimeSpan.FromMilliseconds(50));
+            (await Task.WhenAny(write, Task.Delay(TimeSpan.FromSeconds(10)))).Should().BeSameAs(write);
+            await write;
+            _keys.Created.Should().BeEmpty();
+            VerifyLogged(LogLevel.Warning, "were not ready within");
+
+            release.SetResult();
+            for (var i = 0; i < 100 && _modules.Created.Count == 0; i++) await Task.Delay(20);
+
+            _keys.Created.Should().ContainSingle("the attempt was not cancelled");
+            _modules.Created.Should().ContainSingle();
+        }
+
+        [Fact]
+        public async Task An_attempt_that_throws_is_logged_and_does_not_reach_the_writer() // C7
+        {
+            var clock = new ManualClock();
+            var repo = new LocalizationUniquenessRepository(_dbContextProvider.Object, _logger.Object, clock);
+            _keys.Collection.Setup(x => x.AggregateAsync(It.IsAny<PipelineDefinition<BsonDocument, BsonDocument>>(), It.IsAny<AggregateOptions>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new TimeoutException("server selection timed out"));
+
+            var act = () => repo.EnsureForWriteAsync(_tenant, LongWait);
+
+            await act.Should().NotThrowAsync();
+            VerifyLogged(LogLevel.Error, "could not be ensured");
+
+            // Counted as not enforced: the next write inside the interval does not try again.
+            await repo.EnsureForWriteAsync(_tenant, LongWait);
+            KeyAggregations.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task EnsureUniqueIndexes_ignores_the_not_enforced_interval() // H12
+        {
+            _keys.Groups(1, 2);
+            await _repo.EnsureForWriteAsync(_tenant, LongWait);
+            _keys.Groups(0, 0);
+
+            var response = await _repo.EnsureUniqueIndexesAsync(_tenant);
+
+            response.KeyUniquenessEnforced.Should().BeTrue();
+            KeyAggregations.Should().Be(2);
+        }
     }
 }

@@ -514,6 +514,17 @@ namespace Localization.DomainService.Repositories
                 new ReplaceOptions { IsUpsert = true });
         }
 
+        public async Task<bool> ReplaceKeyByIdAsync(BlocksLanguageKey key, bool upsert)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+
+            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
+            var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
+
+            var result = await collection.ReplaceOneAsync(IdFilter(key), key, new ReplaceOptions { IsUpsert = upsert });
+            return !result.IsAcknowledged || result.MatchedCount > 0 || result.UpsertedId != null;
+        }
+
         public async Task<List<BlocksLanguageKey>> GetKeysByNameAndModuleAsync(IReadOnlyCollection<(string KeyName, string ModuleId)> keys)
         {
             ArgumentNullException.ThrowIfNull(keys);
@@ -549,7 +560,7 @@ namespace Localization.DomainService.Repositories
             var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
             var models = saves.Select(save => save.GlossaryIdsOnly
                 ? (WriteModel<BlocksLanguageKey>)new UpdateOneModel<BlocksLanguageKey>(KeyNameAndModuleFilter(save.Key), GlossaryIdsUpdate(save.Key, save.SetGlossaryViolations))
-                : new ReplaceOneModel<BlocksLanguageKey>(KeyNameAndModuleFilter(save.Key), save.Key) { IsUpsert = true }).ToList();
+                : new ReplaceOneModel<BlocksLanguageKey>(save.MatchById ? IdFilter(save.Key) : KeyNameAndModuleFilter(save.Key), save.Key) { IsUpsert = true }).ToList();
 
             var errors = new List<KeyBulkSaveError>();
             try
@@ -596,6 +607,9 @@ namespace Localization.DomainService.Repositories
                 errors.AddRange(ex.WriteErrors.Select(error => new KeyBulkSaveError(missing[error.Index], DuplicateKeyRetry.IsDuplicateKey(error), error.Message)));
             }
         }
+
+        private static FilterDefinition<BlocksLanguageKey> IdFilter(BlocksLanguageKey key) =>
+            Builders<BlocksLanguageKey>.Filter.Eq(k => k.ItemId, key.ItemId);
 
         private static FilterDefinition<BlocksLanguageKey> KeyNameAndModuleFilter(BlocksLanguageKey key) =>
             Builders<BlocksLanguageKey>.Filter.Eq(k => k.KeyName, key.KeyName) &

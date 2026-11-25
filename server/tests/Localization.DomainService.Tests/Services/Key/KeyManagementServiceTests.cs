@@ -753,8 +753,8 @@ namespace Localization.DomainService.Tests
             _keyRepositoryMock.Setup(r => r.GetKeyByNameAsync(key.KeyName, key.ModuleId))
                 .ReturnsAsync(existingKey);
 
-            _keyRepositoryMock.Setup(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>()))
-                .Returns(Task.CompletedTask);
+            _keyRepositoryMock.Setup(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), true))
+                .ReturnsAsync(true);
 
             _keyTimelineRepositoryMock.Setup(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .Returns(Task.CompletedTask);
@@ -765,7 +765,9 @@ namespace Localization.DomainService.Tests
             // Assert
             result.Should().NotBeNull();
             result.Success.Should().BeTrue();
-            _keyRepositoryMock.Verify(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>()), Times.Once);
+            // An existing key is written by _id (SPEC3), never by the name-filtered upsert.
+            _keyRepositoryMock.Verify(r => r.ReplaceKeyByIdAsync(It.Is<BlocksLanguageKey>(k => k.ItemId == existingKey.ItemId), true), Times.Once);
+            _keyRepositoryMock.Verify(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>()), Times.Never);
         }
 
         [Fact]
