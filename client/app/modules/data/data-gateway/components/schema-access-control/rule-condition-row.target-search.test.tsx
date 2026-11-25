@@ -110,9 +110,9 @@ describe("RuleSetForm: the lookup's target picker searches the server", () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     render(<RuleSetForm {...props} />);
 
-    await user.click(screen.getByRole("combobox", { name: "Target schema" }));
+    await user.click(screen.getByRole("combobox", { name: "Target schema: Entity00" }));
     const listbox = await screen.findByRole("listbox");
-    expect(within(listbox).queryByRole("option", { name: "ZetaDepartment" })).not.toBeInTheDocument();
+    expect(within(listbox).queryByRole("option", { name: /^ZetaDepartment/ })).not.toBeInTheDocument();
     expect(getReferenceTargets).not.toHaveBeenCalled();
 
     await user.type(screen.getByPlaceholderText("Search names and descriptions"), "zeta");
@@ -120,7 +120,7 @@ describe("RuleSetForm: the lookup's target picker searches the server", () => {
     // Debounced: one search for the whole word, not one per letter.
     expect(getReferenceTargets.mock.calls.map(([keyword]) => keyword)).toEqual(["zeta"]);
 
-    await user.click(await screen.findByRole("option", { name: "ZetaDepartment" }));
-    expect(screen.getByRole("combobox", { name: "Target schema" })).toHaveTextContent("ZetaDepartment");
+    await user.click(await screen.findByRole("option", { name: /^ZetaDepartment/ }));
+    expect(screen.getByRole("combobox", { name: "Target schema: ZetaDepartment" })).toHaveTextContent("ZetaDepartment");
   });
 });
