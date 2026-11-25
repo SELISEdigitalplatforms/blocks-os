@@ -52,7 +52,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function readSchema(rawIntrospection: unknown) {
+export function readSchema(rawIntrospection: unknown) {
   if (!isRecord(rawIntrospection) || !isRecord(rawIntrospection.data)) return null;
   const schema = rawIntrospection.data.__schema;
   if (!isRecord(schema) || !Array.isArray(schema.types)) return null;
@@ -61,7 +61,7 @@ function readSchema(rawIntrospection: unknown) {
   return { types: schema.types as unknown[], queryTypeName: queryType.name };
 }
 
-function buildTypeMap(types: unknown[]): Map<string, IntrospectionType> {
+export function buildTypeMap(types: unknown[]): Map<string, IntrospectionType> {
   const typeMap = new Map<string, IntrospectionType>();
   for (const type of types) {
     if (isRecord(type) && typeof type.name === "string") {
@@ -71,12 +71,12 @@ function buildTypeMap(types: unknown[]): Map<string, IntrospectionType> {
   return typeMap;
 }
 
-function objectFields(type: IntrospectionType | undefined) {
+export function objectFields(type: IntrospectionType | undefined) {
   if (type?.kind !== "OBJECT" || !Array.isArray(type.fields)) return null;
   return type.fields.filter((field) => isRecord(field) && typeof field.name === "string");
 }
 
-type ItemFields = NonNullable<ReturnType<typeof objectFields>>;
+export type ItemFields = NonNullable<ReturnType<typeof objectFields>>;
 
 function baseTypeOf(typeRef: unknown): string | null {
   return isRecord(typeRef) ? resolveBaseTypeName(typeRef as unknown as TypeRef) : null;
@@ -101,7 +101,7 @@ function fallbackField(
 }
 
 /** The item OBJECT type of `get<Schema>s → items`, or null when its shape is unexpected. */
-function findItemType(
+export function findItemType(
   listField: ItemFields[number],
   typeMap: Map<string, IntrospectionType>,
 ): { itemTypeName: string; itemFields: ItemFields } | null {
@@ -219,6 +219,21 @@ export function buildResolvedSelectionLines(
       `${DATA_TAB_SELECTION_INDENT}}`,
     ];
   });
+}
+
+/**
+ * The projection with `ItemId` added, so the row actions can address each record even when the user's projection
+ * leaves it out. Added only when the projection is non-empty, lacks `ItemId`, `ItemId` is available and at least one
+ * projected name is available: a projection that matches nothing keeps falling back to every field, as before.
+ */
+export function withItemId(
+  projection: string[] | undefined,
+  available: string[],
+): string[] | undefined {
+  if (!projection || projection.length === 0 || projection.includes("ItemId")) return projection;
+  if (!available.includes("ItemId") || !projection.some((name) => available.includes(name)))
+    return projection;
+  return [...projection, "ItemId"];
 }
 
 export interface FieldDoesNotExistError {
