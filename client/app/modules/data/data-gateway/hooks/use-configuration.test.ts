@@ -33,6 +33,7 @@ import {
   useGetUnadaptedChangeLogs,
   useGraphQLIntrospection,
   useImportSchemaFile,
+  usePreviewSchemaImport,
   useRawIntrospectionQuery,
   useSchemaDetails,
   useSchemaExport,
@@ -94,6 +95,7 @@ vi.mock("@/modules/data/data-gateway/services/configuration.service", () => ({
     deleteSchemaFieldValidation: vi.fn(),
     generateRegex: vi.fn(),
     importSchemaFile: vi.fn(),
+    previewSchemaImport: vi.fn(),
   },
 }));
 
@@ -489,6 +491,21 @@ describe("use-configuration hooks", () => {
       expect(typeof first?.predicate).toBe("function");
       expect(first?.predicate?.(queryWithKey(securityListKey))).toBe(false);
       expect(rest).toEqual([{ queryKey: changeLogsKey }, { queryKey: securityListKey }]);
+    });
+
+    it("usePreviewSchemaImport sends one preview request and invalidates nothing (it writes nothing)", async () => {
+      const review = { isSuccess: true, data: { format: "legacy", contentHash: null, options: null, rows: [] } };
+      vi.mocked(configurationService.previewSchemaImport).mockResolvedValue(review);
+      const { client, invalidateQueries, wrapper } = setup();
+      const { result } = renderHook(() => usePreviewSchemaImport(), { wrapper });
+
+      const answer = await act(() => result.current.mutateAsync({ fileId: "f1" }));
+
+      expect(answer).toBe(review);
+      expect(configurationService.previewSchemaImport).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(configurationService.previewSchemaImport).mock.calls[0][0]).toEqual({ fileId: "f1" });
+      expect(invalidateQueries).not.toHaveBeenCalled();
+      for (const key of seededKeys) expect(isInvalidated(client, key)).toBe(false);
     });
 
     it("useImportSchemaFile invalidates nothing when the upload fails (C3)", async () => {

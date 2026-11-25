@@ -36,6 +36,7 @@
  * - `os.idp.settings` (192 keys): idp/settings
  * - `os.idp.signup-links` (136 keys): idp/iam/modules/signup-link-management
  * - `os.idp.users` (326 keys): cross-modules/idp/iam/modules/user-management
+ * - `os.import-review` (15 keys): components/import-review (shared by the Function, Proxy and Data import dialogs)
  * - `os.integration` (61 keys): cross-modules/integration
  * - `os.integration-page` (8 keys): pages/integration
  * - `os.invitation` (16 keys): pages/invitation
@@ -50,7 +51,7 @@
  * - `os.subscription-usage` (41 keys): pages/subscription-usage
  * - `os.utilities` (58 keys): cross-modules/utilities
  * - `os.webhooks` (104 keys): cross-modules/webhooks
- * Total: 5266 keys.
+ * Total: 5281 keys.
  */
 import { registerTranslations } from "@seliseblocks/genesis-os";
 import osActions from "./os.actions.en.json";
@@ -87,6 +88,7 @@ import osIdpSecurity from "./os.idp.security.en.json";
 import osIdpSettings from "./os.idp.settings.en.json";
 import osIdpSignupLinks from "./os.idp.signup-links.en.json";
 import osIdpUsers from "./os.idp.users.en.json";
+import osImportReview from "./os.import-review.en.json";
 import osIntegration from "./os.integration.en.json";
 import osIntegrationPage from "./os.integration-page.en.json";
 import osInvitation from "./os.invitation.en.json";
@@ -136,6 +138,7 @@ registerTranslations("os.idp.security", osIdpSecurity);
 registerTranslations("os.idp.settings", osIdpSettings);
 registerTranslations("os.idp.signup-links", osIdpSignupLinks);
 registerTranslations("os.idp.users", osIdpUsers);
+registerTranslations("os.import-review", osImportReview);
 registerTranslations("os.integration", osIntegration);
 registerTranslations("os.integration-page", osIntegrationPage);
 registerTranslations("os.invitation", osInvitation);

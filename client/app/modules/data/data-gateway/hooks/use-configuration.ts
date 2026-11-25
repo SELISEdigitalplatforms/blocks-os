@@ -879,6 +879,13 @@ export const useDeleteSchemaIndex = () => {
   });
 };
 
+/** The import review of an uploaded file. A mutation: it runs on the admin's click, never in the background. */
+export const usePreviewSchemaImport = () =>
+  useMutation({
+    mutationKey: ["preview-schema-import"],
+    mutationFn: configurationService.previewSchemaImport,
+  });
+
 export const useImportSchemaFile = (_payload: IImportFile) => {
   const queryClient = useQueryClient();
   const projectKey = getProjectKey();
