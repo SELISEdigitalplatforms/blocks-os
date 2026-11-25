@@ -722,10 +722,10 @@ namespace Localization.DomainService.Tests.Repositories
 
         #endregion
 
-        #region GetUilmResourceKeysWithPage
+        #region GetUilmResourceKeysAfterAsync
 
         [Fact]
-        public async Task GetUilmResourceKeysWithPage_ReturnsPaginatedResults()
+        public async Task GetUilmResourceKeysAfterAsync_ReturnsPaginatedResults()
         {
             var keys = new List<BlocksLanguageKey>
             {
@@ -733,7 +733,7 @@ namespace Localization.DomainService.Tests.Repositories
             };
             MockCursorHelper.SetupFindAsync(_blkCollection, keys);
 
-            var result = await _repo.GetUilmResourceKeysWithPage(0, 10, null);
+            var result = await _repo.GetUilmResourceKeysAfterAsync(null, 10, null);
 
             result.Should().NotBeNull();
             result.Count().Should().Be(1);
