@@ -637,7 +637,6 @@ function AddNewLanguageKey() {
                                 size="sm"
                                 variant="outline"
                                 className="h-7 gap-1"
-                                // eslint-disable-next-line react-hooks/incompatible-library -- react-hook-form's watch() keeps the button state in sync with the source value.
                                 disabled={isLoading || !form.watch().resources[0].value} // Only this row's request disables it.
                                 onClick={autoTranslate(index)}
                               >

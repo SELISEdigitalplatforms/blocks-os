@@ -33,7 +33,7 @@ public class MonitorMessageCompatTests
     [Fact]
     public void The_fixture_is_the_one_message_the_worker_consumes()
     {
-        using var built = WorkerHostFactory.BuildFor<Monitor.Worker.Program>();
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "monitor");
         new RoutingTable(built.Services).Routes.Keys.Should().Equal(Name);
         File.Exists(Path.Combine(AppContext.BaseDirectory, "messages", Name + ".json")).Should().BeTrue();
     }

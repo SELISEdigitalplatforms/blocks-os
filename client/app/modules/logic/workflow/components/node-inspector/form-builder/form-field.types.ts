@@ -34,7 +34,8 @@ export type FormFieldType =
   | "readonly-details"
   | "link"
   | "json-fields"
-  | "searchable-select";
+  | "searchable-select"
+  | "rest-path";
 
 export interface SelectOption {
   value: string | number | boolean;

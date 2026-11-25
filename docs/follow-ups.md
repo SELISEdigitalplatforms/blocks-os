@@ -2,6 +2,18 @@
 
 Open items found in review that are not blocking the merge.
 
+- **A handler's `IConfiguration` depends on how many parts consume (minor).** With several consuming parts the router
+  builds each handler that takes `IConfiguration` with its part's area view; with one consuming part
+  (`Worker__Modules=os`, say) the part's own registration is kept and gets the root configuration, as in the old host.
+  Only os's `MigrationCompletionConsumer` takes `IConfiguration`, and it reads `RootTenantId`, a top-level key, so it
+  gets the same value either way unless someone adds `Areas:Os:RootTenantId`. If more handlers take `IConfiguration`,
+  give the one-part path the area view too (`QueueRouting.RestoreHandlers`).
+- **Service Bus topic subscriptions are shared across hosts (pre-existing).** Genesis names a subscription
+  `<topic>_sub_<MessageConfiguration.ServiceName>` and leaves `ServiceName` empty, and no host here sets it, so every host
+  (and any Genesis service elsewhere) that declares a topic uses `<topic>_sub_`, and those that consume it compete for its
+  messages. Consider setting `ServiceName` per host in a separate change; that would then need a subscription migration
+  (create the per-host subscriptions, switch the consumers, drain and delete the shared one).
+
 - **Sandbox VM deploy workflow not carried over.** The old logic repo deployed the sandbox runner to a VM with its own
   workflow (next to its `sandbox-ci`). Only the CI part came over (the `pr-backend` job now runs the sandbox runtime
   `node --test` tests and the Redis-backed dotnet tests). The VM deploy workflow is not in this repo and has no owner yet:
@@ -28,6 +40,14 @@ Open items found in review that are not blocking the merge.
   (`e2e/support/login-helper.ts`), and the "API" specs (`logic/05-api`, `localization/08-uilm-storage`) reuse that
   session, so none of them runs against a local stack or in CI without a real account. To decide: a minted-token
   login for local runs (as `Api.Tests`' `ApiFactory` does), or a dedicated test account in a secret store for CI.
+
+## Worker messages: one message per action (option 2), not planned
+
+Recorded 2026-11-22 with the two-worker change (`vaultS/projects/blocks-os-net-react/specs/2026-11-22-two-workers-design.md`,
+section 3). `BlocksAction` and `PublishScheduleCommand` each have two consumers in the merged worker, so the worker picks
+the consumer by the queue a message came from (option 1, with a small Genesis change). Option 2 would have Genesis send
+one message per action to one queue. **Not planned.** Every sending service (IAM, agents, utilities, release, studio, the
+Api) would need the new Genesis and a per-environment switch, for little gain over option 1 (fewer small messages).
 
 ## Monitor uptime report PDF in the real Api image
 

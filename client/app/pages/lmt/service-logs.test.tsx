@@ -7,10 +7,14 @@ vi.mock("@/components/breadcrumb/breadcrumb", () => ({ default: () => <div data-
 vi.mock("@/hooks/use-lmt-base-path", () => ({ useLmtBasePath: () => "/app/lmt" }));
 vi.mock("react-router", () => ({ useParams: () => ({ serviceName: h.serviceName }) }));
 vi.mock("@blocks-lmt/constants/services.constant", () => ({
-  getServices: () => [{ name: "iam", serviceName: "blocks-iam", label: "IAM", showInLogs: true }],
-}));
-vi.mock("@blocks-lmt/constants/logs-service-names.constant", () => ({
-  getLmtLogCollections: (name: string) => ({ api: `${name}-api`, worker: `${name}-worker` }),
+  getServices: () => [
+    {
+      name: "iam",
+      label: "IAM",
+      apiServiceNames: ["blocks-iam", "blocks-iam-api"],
+      workerServiceName: "blocks-iam-worker",
+    },
+  ],
 }));
 vi.mock("@blocks-lmt/constants/logs-service-meta.constant", () => ({
   LOG_SERVICE_AI_QUERIES: { iam: ["q1"] },
@@ -34,8 +38,9 @@ describe("LmtServiceLogsRoute", () => {
   it("renders the logs viewer with api and worker collections for a known service", () => {
     render(<LmtServiceLogsRoute />);
     expect(screen.getByTestId("viewer")).toBeTruthy();
-    const services = h.viewerProps?.services as Array<{ label: string }>;
+    const services = h.viewerProps?.services as Array<{ label: string; serviceName: string }>;
     expect(services.map((s) => s.label)).toEqual(["Api", "Worker"]);
+    expect(services.map((s) => s.serviceName)).toEqual(["blocks-iam", "blocks-iam-worker"]);
     expect(h.viewerProps?.predefinedQueries).toEqual(["q1"]);
   });
 

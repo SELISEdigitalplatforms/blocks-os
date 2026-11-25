@@ -2,171 +2,50 @@ import { tStatic } from "@seliseblocks/genesis-os";
 
 const I18N_MODULE = "os.lmt";
 
+/**
+ * The Blocks services shown as cards on the LMT usage page and opened from there on the service-logs
+ * page. `apiServiceNames` and `workerServiceName` are the `ServiceName` values the service writes its
+ * logs and traces under (the first API name is also its log collection). Keep them in line with the
+ * `blocks-services` key-value list that drives the logs and traces pages.
+ *
+ * OS is the merged app that replaced the separate os, logic, data, localization and monitor services.
+ */
 export const getServices = () =>
   [
-    // {
-    //   label: "Identity",
-    //   name: "idp",
-    //   serviceName: "idp",
-    //   showInUsage: true,
-    //   showInTraces: true,
-    //   showInLogs: true,
-    // },
-    // {
-    //   label: "Authentication",
-    //   name: "authentication",
-    //   serviceName: "authentication",
-    //   showInUsage: true,
-    //   showInTraces: true,
-    //   showInLogs: true,
-    // },
     {
       label: "IAM",
       name: "iam",
-      serviceName: "iam",
-      showInUsage: true,
-      showInTraces: true,
-      showInLogs: true,
-    },
-    // {
-    //   label: "MFA",
-    //   name: "mfa",
-    //   serviceName: "mfa",
-    //   showInUsage: true,
-    //   showInTraces: true,
-    //   showInLogs: true,
-    // },
-    // {
-    //   label: "Captcha",
-    //   name: "captcha",
-    //   serviceName: "captcha",
-    //   showInUsage: true,
-    //   showInTraces: true,
-    //   showInLogs: true,
-    // },
-    // {
-    //   label: "Email",
-    //   name: "email",
-    //   serviceName: "communication",
-    //   showInUsage: true,
-    //   showInTraces: true,
-    //   showInLogs: true,
-    // },
-    {
-      label: tStatic(I18N_MODULE, "SERVICES_CONSTANT.DATA"),
-      name: "data",
-      serviceName: "data",
-      showInUsage: true,
-      showInTraces: true,
-      showInLogs: true,
-    },
-    // {
-    //   label: "Notification",
-    //   name: "notification",
-    //   serviceName: "notification",
-    //   showInUsage: true,
-    //   showInTraces: true,
-    //   showInLogs: true,
-    // },
-    {
-      label: tStatic(I18N_MODULE, "SERVICES_CONSTANT.LOCALIZATION"),
-      name: "localization",
-      serviceName: "localization",
-      showInUsage: true,
-      showInTraces: true,
-      showInLogs: true,
-    },
-    {
-      label: tStatic(I18N_MODULE, "SERVICES_CONSTANT.AI_GATEWAY"),
-      name: "ai",
-      serviceName: "ai",
-      showInUsage: true,
-      showInTraces: true,
-      showInLogs: true,
+      apiServiceNames: ["blocks-iam", "blocks-iam-api"],
+      workerServiceName: "blocks-iam-worker",
     },
     {
       label: "OS",
       name: "os",
-      serviceName: "os",
-      showInUsage: true,
-      showInTraces: true,
-      showInLogs: true,
+      apiServiceNames: ["blocks-os-net-react"],
+      workerServiceName: "blocks-os-net-react-worker",
     },
     {
       label: tStatic(I18N_MODULE, "SERVICES_CONSTANT.UTILITIES"),
       name: "utilities",
-      serviceName: "utilities",
-      showInUsage: true,
-      showInTraces: true,
-      showInLogs: true,
-    },
-    {
-      label: tStatic(I18N_MODULE, "SERVICES_CONSTANT.LOGIC"),
-      name: "logic",
-      serviceName: "logic",
-      showInUsage: true,
-      showInTraces: true,
-      showInLogs: true,
-    },
-    {
-      label: tStatic(I18N_MODULE, "SERVICES_CONSTANT.MONITOR"),
-      name: "monitor",
-      serviceName: "monitor",
-      showInUsage: true,
-      showInTraces: true,
-      showInLogs: true,
+      apiServiceNames: ["blocks-utilities", "blocks-utilities-api"],
+      workerServiceName: "blocks-utilities-worker",
     },
     {
       label: tStatic(I18N_MODULE, "SERVICES_CONSTANT.RELEASE"),
       name: "release",
-      serviceName: "release",
-      showInUsage: true,
-      showInTraces: true,
-      showInLogs: true,
+      apiServiceNames: ["blocks-release-api", "blocks-release"],
+      workerServiceName: "blocks-release-worker",
     },
     {
       label: tStatic(I18N_MODULE, "SERVICES_CONSTANT.STUDIO"),
       name: "studio",
-      serviceName: "studio",
-      showInUsage: true,
-      showInTraces: true,
-      showInLogs: true,
+      apiServiceNames: ["blocks-studio", "blocks-studio-api"],
+      workerServiceName: "blocks-studio-worker",
     },
     {
       label: tStatic(I18N_MODULE, "SERVICES_CONSTANT.AGENT"),
       name: "agent",
-      serviceName: "agent",
-      showInUsage: true,
-      showInTraces: true,
-      showInLogs: true,
+      apiServiceNames: ["selise-ai-api"],
+      workerServiceName: "selise-ai-worker",
     },
-    // {
-    //   label: "Identifier",
-    //   name: "identifier",
-    //   serviceName: "identifier",
-    //   showInUsage: false,
-    //   showInTraces: true,
-    //   showInLogs: false,
-    // },
-    // {
-    //   label: "Configuration",
-    //   name: "configuration",
-    //   serviceName: "configuration",
-    //   showInUsage: false,
-    //   showInTraces: true,
-    //   showInLogs: false,
-    // },
-    // {
-    //   label: "LMT",
-    //   name: "lmt",
-    //   serviceName: "lmt",
-    //   showInUsage: false,
-    //   showInTraces: true,
-    //   showInLogs: false,
-    // },
   ] as const;
-
-export type ServiceName = ReturnType<typeof getServices>[number]["name"];
-export type ServiceApiName = `blocks-${ReturnType<typeof getServices>[number]["serviceName"]}-api`;
-export type ServiceWorkerName =
-  `blocks-${ReturnType<typeof getServices>[number]["serviceName"]}-worker`;

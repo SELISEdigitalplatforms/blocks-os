@@ -318,6 +318,7 @@ namespace Workflow.DomainService.Services
                 WorkflowId = execution.WorkflowId,
                 NodeId = node.Id,
                 TenantId = execution.TenantId,
+                OrganizationId = execution.WorkflowSnapshot?.OrganizationId ?? string.Empty,
                 Parameters = (BsonDocument)node.Parameters.DeepClone(),
                 InputItems = inputItems,
                 WorkflowContext = execution.Context,
