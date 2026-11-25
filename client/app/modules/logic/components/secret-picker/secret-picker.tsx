@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { KeyRound } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui-kits/popover/popover";
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui-kits/command/command";
 import { useSecrets } from "@/modules/logic/hooks/use-secrets";
 import { buildVarToken } from "@/modules/logic/lib/var-token";
+import { duplicateNameIds, shortId } from "@/modules/logic/lib/secret-names";
 import { cn } from "@/lib/utils";
 import { useT } from "@seliseblocks/genesis-os";
 
@@ -37,7 +38,9 @@ export const SecretPicker = ({ onPick, target, onOpenChange, className }: Secret
   // After a pick the caller focuses its own control; the popover must not pull focus back to this button.
   const pickedRef = useRef(false);
   const { data, isLoading, isError } = useSecrets();
-  const secrets = data ?? [];
+  const secrets = useMemo(() => data ?? [], [data]);
+  // Same-named variables carry their id so they can be told apart; unique names stay plain.
+  const duplicates = useMemo(() => duplicateNameIds(secrets), [secrets]);
 
   const changeOpen = (next: boolean) => {
     setOpen(next);
@@ -88,7 +91,8 @@ export const SecretPicker = ({ onPick, target, onOpenChange, className }: Secret
                 {secrets.map((secret) => (
                   <CommandItem
                     key={secret.id}
-                    value={secret.name}
+                    // cmdk keys items by `value`, so same-named secrets need the id to stay distinct.
+                    value={duplicates.has(secret.id) ? `${secret.name} ${secret.id}` : secret.name}
                     onSelect={() => {
                       pickedRef.current = true;
                       changeOpen(false);
@@ -96,7 +100,12 @@ export const SecretPicker = ({ onPick, target, onOpenChange, className }: Secret
                     }}
                     className="font-mono text-xs"
                   >
-                    {secret.name}
+                    <span className="min-w-0 truncate">{secret.name}</span>
+                    {duplicates.has(secret.id) ? (
+                      <span className="ml-auto shrink-0 text-muted-foreground" title={secret.id}>
+                        ({shortId(secret.id)})
+                      </span>
+                    ) : null}
                   </CommandItem>
                 ))}
               </CommandGroup>

@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui-kits/badge/badge";
 import { Input } from "@/components/ui-kits/input/input";
 import { cn } from "@/lib/utils";
 import { SecretListItem } from "@/modules/logic/models/secret";
+import { duplicateNameIds, shortId } from "@/modules/logic/lib/secret-names";
 import { useT } from "@seliseblocks/genesis-os";
 
 export type VariablePickerProps = {
@@ -48,6 +49,9 @@ export const VariablePicker = ({
       ),
     [variables],
   );
+
+  // Same-named variables carry their id so they can be told apart; unique names stay plain.
+  const duplicates = useMemo(() => duplicateNameIds(variables), [variables]);
 
   // The catalog can change under a held-open filter (a refetch, a tag removed upstream). Deriving
   // the active tag rather than trusting state means a tag that no longer exists shows every row
@@ -136,6 +140,14 @@ export const VariablePicker = ({
                   className={cn("h-3.5 w-3.5 shrink-0", selected ? "opacity-100" : "opacity-0")}
                 />
                 <span className="min-w-0 flex-1 truncate font-mono text-xs">{variable.name}</span>
+                {duplicates.has(variable.id) && (
+                  <span
+                    className="shrink-0 font-mono text-xs text-medium-emphasis"
+                    title={variable.id}
+                  >
+                    ({shortId(variable.id)})
+                  </span>
+                )}
                 {variable.tags.slice(0, 2).map((each) => (
                   <Badge
                     key={each}
