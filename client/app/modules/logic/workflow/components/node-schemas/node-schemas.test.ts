@@ -383,10 +383,11 @@ describe("ai agent v1", () => {
     });
   });
 
-  it("transform injects the agents API base", () => {
+  it("saves no agents API base: the server reads it from its own configuration", () => {
     const node = { id: "n", parameters: { input: "hi" } } as never;
     const out = NodeSchemaActionAiAgentV1.transform?.(node) as AnyRec;
-    expect((out.parameters as AnyRec).ApiBaseUrl).toBeDefined();
+    expect(out.parameters as AnyRec).not.toHaveProperty("ApiBaseUrl");
+    expect(NodeSchemaActionAiAgentV1.defaults.parameters).not.toHaveProperty("ApiBaseUrl");
   });
 });
 

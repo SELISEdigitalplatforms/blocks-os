@@ -1,4 +1,3 @@
-import { agentsApiUrl } from "@/modules/logic/constants/endpoint.constant";
 import { agentService } from "@/modules/logic/workflow/services/agent.service";
 import { NodeGuideActionAiAgentV1 } from "@/modules/logic/workflow/components/node-guides";
 import { NodeSchemaDefinition } from "@/modules/logic/workflow/components/node-schemas/node-schema.type";
@@ -83,15 +82,9 @@ export const NodeSchemaActionAiAgentV1: NodeSchemaDefinition = {
       AgentId: "",
       WidgetId: "",
       input: "",
-      ApiBaseUrl: "",
     },
     settings: {},
   },
-  transform: (node) => ({
-    ...node,
-    parameters: {
-      ...node.parameters,
-      ApiBaseUrl: agentsApiUrl(),
-    },
-  }),
+  // The agents service address is server configuration (FrontendRuntime:BLOCKS_AGENTS_BASE_URL), never saved on the node.
+  transform: (node) => node,
 };
