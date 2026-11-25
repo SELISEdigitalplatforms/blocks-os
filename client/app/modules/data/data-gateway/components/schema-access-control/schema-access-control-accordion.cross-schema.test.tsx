@@ -38,12 +38,14 @@ const lookup = {
 };
 
 describe("SchemaAccessControlAccordion: Another schema rules", () => {
-  it("says what a lookup rule checks, and that its set looks into the target", async () => {
+  it("says each lookup rule on one line under the set's name, and what it checks when opened", async () => {
     const user = userEvent.setup();
     render(<SchemaAccessControlAccordion policies={[policyOf("My department", [equalsStatic, lookup])]} />);
 
     const header = screen.getByRole("button", { name: /^My department/ });
-    expect(header).toHaveTextContent("2 rules · match all · looks into Employee");
+    expect(header).toHaveTextContent("2 rules · match all");
+    expect(header).not.toHaveTextContent("looks into");
+    expect(header).toHaveTextContent("DepartmentId exists in Employee.DepartmentId where UserId = your UserId");
 
     await user.click(header);
     expect(screen.getByText("the record's DepartmentId is an Employee DepartmentId where UserId is the current user")).toBeInTheDocument();

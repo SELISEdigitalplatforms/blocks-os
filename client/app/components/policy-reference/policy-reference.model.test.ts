@@ -4,6 +4,7 @@ import {
   REFERENCE_OPERATOR,
   WHERE_OPERATORS,
   authValuesFor,
+  lookupRules,
   whereOperatorKey,
   whereStaticValue,
 } from "@/components/policy-reference/policy-reference.model";
@@ -45,5 +46,17 @@ describe("a list field in a WHERE box", () => {
     expect(authValuesFor("list", O.CONTAIN)).toEqual([]);
     expect(authValuesFor("list", O.NOT_CONTAIN)).toEqual([]);
     expect(authValuesFor("list", O.IS_NULL)).toEqual([]);
+  });
+});
+
+describe("lookupRules", () => {
+  it("lists the lookup rules at any depth, in order, leaving out one with no target yet", () => {
+    const lookup = (field: string, schemaName = "Employee") => ({ operator: 15, leftOperand: field, reference: { schemaName, fieldName: "ItemId" } });
+    const group = {
+      rules: [lookup("A"), { operator: 0, leftOperand: "B" }, lookup("C", "")],
+      nestedGroups: [{ rules: [lookup("D", "Role")], nestedGroups: [] }],
+    };
+    expect(lookupRules(group, (rule) => rule.operator === 15).map((rule) => rule.leftOperand)).toEqual(["A", "D"]);
+    expect(lookupRules(undefined, () => true)).toEqual([]);
   });
 });

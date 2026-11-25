@@ -101,12 +101,14 @@ const titleEqualsStatic = {
   staticValue: "abc",
 };
 
-const EXISTS = /^Exists in another schema/;
-const NOT_EXISTS = /^Doesn't exist in another schema/;
+const EXISTS = /^Exists in/;
+const NOT_EXISTS = /^Doesn't exist in/;
 
+/** Opens a rule's operator menu and returns the group of the two lookup operators, below the divider. */
 const openOperatorMenu = async (user: ReturnType<typeof userEvent.setup>, chipName: string) => {
   await user.click(screen.getByRole("button", { name: chipName }));
-  return screen.findByRole("group", { name: "Another schema" });
+  const exists = await screen.findByRole("option", { name: EXISTS });
+  return exists.closest<HTMLElement>("[cmdk-group]")!;
 };
 
 beforeEach(() => {
@@ -114,7 +116,7 @@ beforeEach(() => {
 });
 
 describe("RuleSetForm: Another schema operators", () => {
-  it("offers an Another schema group with both operators", async () => {
+  it("offers both lookup operators below a divider, after every other operator", async () => {
     const user = userEvent.setup();
     render(<RuleSetForm {...baseProps} seed={seedOf(row())} />);
 
@@ -126,8 +128,9 @@ describe("RuleSetForm: Another schema operators", () => {
     expect(lookups[0]).not.toHaveAttribute("aria-disabled", "true");
     expect(lookups[1]).not.toHaveAttribute("aria-disabled", "true");
     // Each says what it does in one line.
-    expect(lookups[0]).toHaveTextContent("Matches when the value is found in a field of another schema.");
-    expect(lookups[1]).toHaveTextContent("Matches when the value isn't found in a field of another schema.");
+    expect(lookups[0]).toHaveTextContent("The value is found in a field of another schema.");
+    expect(lookups[1]).toHaveTextContent("The value isn't found in a field of another schema.");
+    expect(group.previousElementSibling).toHaveAttribute("cmdk-separator");
 
     // They come after every existing operator, which keep their order.
     const all = screen.getAllByRole("option");
@@ -191,8 +194,13 @@ describe("RuleSetForm: Another schema operators", () => {
     // The compare-with / value chips give way to the lookup.
     expect(screen.queryByRole("button", { name: "abc" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Static Value" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("combobox", { name: "Target schema" }));
-    await user.click(await screen.findByRole("option", { name: "Employee" }));
+    // The schema and field chips follow the operator in the same row, where Auth and UserId would be.
+    const expression = screen.getByLabelText("Condition 1 expression");
+    expect(within(expression).getByRole("button", { name: "Exists in" })).toBeInTheDocument();
+    expect(within(expression).getByRole("combobox", { name: "Target schema" })).toHaveTextContent("Choose schema");
+    await user.click(within(expression).getByRole("combobox", { name: "Target schema" }));
+    await user.click(await screen.findByRole("option", { name: /^Employee/ }));
+    expect(within(expression).getByRole("combobox", { name: "Target field: ItemId" })).toBeInTheDocument();
 
     const save = screen.getByRole("button", { name: "Save rule set" });
     await waitFor(() => expect(save).toBeEnabled());
@@ -213,7 +221,8 @@ describe("RuleSetForm: Another schema operators", () => {
     });
   });
 
-  it("shows the note when any rule uses the operators", () => {
+  it("explains each lookup under its row: one sentence, and a limits line whose How it works opens the note", async () => {
+    const user = userEvent.setup();
     const lookup = {
       leftSource: 1,
       leftOperand: "title",
@@ -236,12 +245,60 @@ describe("RuleSetForm: Another schema operators", () => {
       <RuleSetForm {...baseProps} editingPolicy={policyOf([titleEqualsStatic, lookup, { ...lookup, operator: 15 }])} />,
     );
 
-    const notes = screen.getAllByRole("note");
-    expect(notes).toHaveLength(1);
-    expect(notes[0]).toHaveTextContent("This rule looks up Employee once per request.");
-    expect(notes[0]).toHaveTextContent("add an index on Employee over UserId, DepartmentId.");
+    expect(
+      screen.getByText("Allows Products rows whose title isn't the DepartmentId of any Employee where UserId is the current user."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Allows Products rows whose title is the DepartmentId of an Employee where UserId is the current user."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("One lookup per request, up to 5,000 matches. Index Employee on UserId, DepartmentId.")).toHaveLength(2);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "How it works" })[0]);
+    expect(screen.getByRole("note")).toHaveTextContent("This rule looks up Employee once per request.");
     // The stored lookup shows in its row.
-    expect(screen.getAllByRole("combobox", { name: "Target schema" })[0]).toHaveTextContent("Employee");
+    expect(screen.getAllByRole("combobox", { name: "Target schema: Employee" })).toHaveLength(2);
+  });
+
+  it("builds a WHERE condition from chips and saves the reference exactly as before", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    render(<RuleSetForm {...baseProps} seed={seedOf(row({ operator: "EXISTS_IN" }))} />);
+
+    await user.click(screen.getByRole("combobox", { name: "Target schema" }));
+    await user.click(await screen.findByRole("option", { name: /^Employee/ }));
+    const where = screen.getByRole("group", { name: "Where conditions" });
+    await user.click(within(where).getByRole("button", { name: "Add condition" }));
+    await user.click(within(where).getByRole("combobox", { name: "Compare with: Static Value" }));
+    await user.click(await screen.findByRole("option", { name: "Auth" }));
+    expect(within(where).getByRole("combobox", { name: "Current user value: UserId" })).toBeInTheDocument();
+    await user.click(within(where).getByRole("button", { name: "Add condition" }));
+    await user.click(within(where).getAllByRole("button", { name: "Set value" })[0]);
+    await user.type(within(where).getByRole("textbox", { name: "Value" }), "d-1");
+    await user.keyboard("{Enter}");
+    await user.click(within(where).getAllByRole("button", { name: "Remove condition" })[1]);
+
+    const save = screen.getByRole("button", { name: "Save rule set" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await waitFor(() => expect(onStage).toHaveBeenCalledTimes(1));
+    const [rule] = onStage.mock.calls[0][0].payload.ruleGroup.rules;
+    expect(rule).toEqual({
+      leftSource: 1,
+      leftOperand: "title",
+      operator: 15,
+      rightSource: 2,
+      rightOperand: "",
+      rightOperands: [],
+      staticValue: null,
+      reference: {
+        schemaName: "Employee",
+        fieldName: "ItemId",
+        filter: {
+          logicalOperator: 0,
+          rules: [{ leftSource: 1, leftOperand: "UserId", operator: 0, rightSource: 0, rightOperand: "userId", rightOperands: [], staticValue: null }],
+          nestedGroups: [],
+        },
+      },
+    });
   });
 
   it("renders existing rules exactly as before", () => {

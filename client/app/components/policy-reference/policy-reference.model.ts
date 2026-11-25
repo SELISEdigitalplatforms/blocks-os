@@ -267,20 +267,16 @@ interface LookupRuleGroup<R> {
 }
 
 /**
- * The lookups of a rule group at any depth (not those inside a WHERE box), one per target schema, in order. A lookup
- * whose target isn't picked yet is left out. `isLookup` tells the editor's own rule shape apart (operator key or number).
+ * The lookup rules of a rule group at any depth (not those inside a WHERE box), in order. A lookup whose target isn't
+ * picked yet is left out. `isLookup` tells the editor's own rule shape apart (operator key or number).
  */
-export function lookupReferences<R extends { reference?: PolicyReference }>(
+export function lookupRules<R extends { reference?: PolicyReference }>(
   group: LookupRuleGroup<R> | undefined,
   isLookup: (rule: R) => boolean,
-): PolicyReference[] {
-  const all = (g: LookupRuleGroup<R> | undefined): PolicyReference[] =>
-    g
-      ? [
-          ...(g.rules ?? []).flatMap((rule) => (rule && isLookup(rule) && rule.reference?.schemaName ? [rule.reference] : [])),
-          ...(g.nestedGroups ?? []).flatMap(all),
-        ]
-      : [];
-  const seen = new Set<string>();
-  return all(group).filter((ref) => !seen.has(ref.schemaName) && seen.add(ref.schemaName));
+): R[] {
+  if (!group) return [];
+  return [
+    ...(group.rules ?? []).filter((rule) => rule && isLookup(rule) && !!rule.reference?.schemaName),
+    ...(group.nestedGroups ?? []).flatMap((nested) => lookupRules(nested, isLookup)),
+  ];
 }
