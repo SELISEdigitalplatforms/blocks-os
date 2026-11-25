@@ -3,6 +3,9 @@ using Blocks.Genesis.DataAccess.Evaluation;
 using Blocks.Genesis;
 using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Models.Events;
+using DataGateway.DomainService.Helpers;
+using DataGateway.DomainService.Mappers;
+using System.Text.Json;
 using DataGateway.DomainService.Models.Export;
 using DataGateway.DomainService.Repositories;
 using DataGateway.DomainService.Services;
@@ -12,6 +15,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
+using Microsoft.Extensions.DependencyInjection;
+using DataGateway.DomainService.Models.Responses;
 using DataGateway.DomainService.Tests.Infrastructure;
 
 namespace DataGateway.DomainService.Tests.Services;
@@ -39,17 +44,34 @@ public class SchemaExportServiceTests
         _message.Verify(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<SchemaExportEvent>>()), Times.Once);
     }
 
+    private void GivenSchemas(params SchemaDefinition[] schemas) =>
+        _repo.Setup(r => r.GetItemsAsync<SchemaDefinition, SchemaDefinition>(It.IsAny<FilterDefinition<SchemaDefinition>>(), null, "p"))
+            .ReturnsAsync(schemas.ToList());
+
+    private static SchemaDefinition Schema(string name, string id, params FieldDefinition[] fields) =>
+        new() { SchemaName = name, ItemId = id, CollectionName = name + "s", SchemaType = SchemaType.Entity, Fields = fields.ToList() };
+
+    private async Task<System.Text.Json.Nodes.JsonObject> ExportAsync(SchemaExportOption option, List<string>? names = null)
+    {
+        var (bytes, _) = await _service.BuildExportBytesAsync(new SchemaExportEvent { FileId = "f1", ProjectKey = "p", ExportOption = option, SchemaNames = names });
+        return System.Text.Json.Nodes.JsonNode.Parse(bytes)!.AsObject();
+    }
+
+    private static List<SchemaExportDocument> SchemasOf(System.Text.Json.Nodes.JsonObject file) =>
+        file["Schemas"].Deserialize<List<SchemaExportDocument>>()!;
+
     [Fact]
     public async Task BuildExportBytes_SchemaOnly_NoPolicyOrValidationFetch()
     {
-        _repo.Setup(r => r.GetItemsAsync<SchemaDefinition>(It.IsAny<FilterDefinition<BsonDocument>>(), null, null, 0, 1000, "p"))
-            .ReturnsAsync(new List<SchemaDefinition> { new() { SchemaName = "Person", ItemId = "s1", Fields = new() { new FieldDefinition { Name = "Email", Type = "String" } } } });
+        GivenSchemas(Schema("Person", "s1", new FieldDefinition { Name = "Email", Type = "String" }));
 
         var (bytes, fileName) = await _service.BuildExportBytesAsync(new SchemaExportEvent { FileId = "f1", ProjectKey = "p", ExportOption = SchemaExportOption.Schema });
 
         bytes.Should().NotBeEmpty();
         fileName.Should().StartWith("schema_export_");
-        _repo.Verify(r => r.GetItemsAsync<DataAccessPolicy>(It.IsAny<FilterDefinition<BsonDocument>>(), null, null, 0, 5000, "p"), Times.Never);
+        _repo.Verify(r => r.GetItemsAsync<DataAccessPolicy, DataAccessPolicy>(It.IsAny<FilterDefinition<DataAccessPolicy>>(), null, It.IsAny<string>()), Times.Never);
+        _repo.Verify(r => r.GetItemsAsync<DataValidation, DataValidation>(It.IsAny<FilterDefinition<DataValidation>>(), null, It.IsAny<string>()), Times.Never);
+        _repo.Verify(r => r.GetItemsAsync<SchemaIndexDefinition, SchemaIndexDefinition>(It.IsAny<FilterDefinition<SchemaIndexDefinition>>(), null, It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -60,71 +82,232 @@ public class SchemaExportServiceTests
         _repo.VerifyNoOtherCalls();
     }
 
+    private List<BsonDocument> CaptureSchemaFilters()
+    {
+        var sent = new List<BsonDocument>();
+        _repo.Setup(r => r.GetItemsAsync<SchemaDefinition, SchemaDefinition>(It.IsAny<FilterDefinition<SchemaDefinition>>(), null, "p"))
+            .Callback<FilterDefinition<SchemaDefinition>, SortDefinition<SchemaDefinition>?, string>((filter, _, _) => sent.Add(RenderFilter(filter)))
+            .ReturnsAsync(new List<SchemaDefinition>());
+        return sent;
+    }
+
     [Fact]
     public async Task BuildExportBytes_NeverExportsSystemEntities()
     {
-        BsonDocument? sent = null;
-        _repo.Setup(r => r.GetItemsAsync<SchemaDefinition>(It.IsAny<FilterDefinition<BsonDocument>>(), null, null, 0, 1000, "p"))
-            .Callback<FilterDefinition<BsonDocument>, SortDefinition<BsonDocument>?, ProjectionDefinition<BsonDocument>?, int, int, string>(
-                (filter, _, _, _, _, _) => sent = RenderFilter(filter))
-            .ReturnsAsync(new List<SchemaDefinition>());
+        var sent = CaptureSchemaFilters();
 
         await _service.BuildExportBytesAsync(new SchemaExportEvent { FileId = "f1", ProjectKey = "p", ExportOption = SchemaExportOption.Schema });
 
-        sent.Should().NotBeNull();
-        sent!["IsSystemEntity"].Should().Be(new BsonDocument("$ne", true));
+        sent.Should().ContainSingle();
+        sent[0]["IsSystemEntity"].Should().Be(new BsonDocument("$ne", true));
     }
 
-    private static BsonDocument RenderFilter(FilterDefinition<BsonDocument> filter) =>
-        filter.Render(new RenderArgs<BsonDocument>(
-            MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry.GetSerializer<BsonDocument>(),
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BuildExportBytes_WithoutSchemaNames_ReadsEveryNonSystemSchema(bool emptyList)
+    {
+        // H1: null or empty
+        var sent = CaptureSchemaFilters();
+
+        await ExportAsync(SchemaExportOption.Schema, emptyList ? [] : null);
+
+        sent.Should().ContainSingle().Which.Should().BeEquivalentTo(new BsonDocument("IsSystemEntity", new BsonDocument("$ne", true)));
+    }
+
+    [Fact]
+    public async Task BuildExportBytes_WithSchemaNames_ReadsExactlyThoseNonSystemSchemas()
+    {
+        // H2, C9: the names are an exact $in next to the system-entity exclusion, so a named system entity or an
+        // unknown name selects nothing.
+        var sent = CaptureSchemaFilters();
+
+        await ExportAsync(SchemaExportOption.Schema, ["Order", "Nope", "User"]);
+
+        sent.Should().ContainSingle();
+        sent[0]["IsSystemEntity"].Should().Be(new BsonDocument("$ne", true));
+        sent[0]["SchemaName"].Should().Be(new BsonDocument("$in", new BsonArray { "Order", "Nope", "User" }));
+    }
+
+    [Fact]
+    public async Task InitiateExport_CarriesTheSchemaNames_AndNullForNone()
+    {
+        var sent = new List<SchemaExportEvent>();
+        _message.Setup(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<SchemaExportEvent>>()))
+            .Callback<ConsumerMessage<SchemaExportEvent>>(m => sent.Add(m.Payload));
+
+        await _service.InitiateExportAsync(new ExportSchemaRequest { ExportOption = SchemaExportOption.Indexes, SchemaNames = ["Order"] });
+        await _service.InitiateExportAsync(new ExportSchemaRequest { ExportOption = SchemaExportOption.Schema, SchemaNames = [] });
+
+        sent[0].SchemaNames.Should().Equal("Order");
+        sent[0].ExportOption.Should().Be(SchemaExportOption.Indexes);
+        sent[1].SchemaNames.Should().BeNull();
+    }
+
+    private static BsonDocument RenderFilter<T>(FilterDefinition<T> filter) =>
+        filter.Render(new RenderArgs<T>(
+            MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry.GetSerializer<T>(),
             MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry));
 
     [Fact]
-    public async Task BuildExportBytes_All_FetchesPoliciesAndValidations()
+    public async Task BuildExportBytes_All_FetchesPoliciesValidationsAndIndexes_OnceEach()
     {
-        _repo.Setup(r => r.GetItemsAsync<SchemaDefinition>(It.IsAny<FilterDefinition<BsonDocument>>(), null, null, 0, 1000, "p"))
-            .ReturnsAsync(new List<SchemaDefinition> { new() { SchemaName = "Person", ItemId = "s1", Fields = new() { new FieldDefinition { Name = "Email", Type = "String" } } } });
-        _repo.Setup(r => r.GetItemsAsync<DataAccessPolicy>(It.IsAny<FilterDefinition<BsonDocument>>(), null, null, 0, 5000, "p"))
-            .ReturnsAsync(new List<DataAccessPolicy>());
-        _repo.Setup(r => r.GetItemsAsync<DataValidation>(It.IsAny<FilterDefinition<BsonDocument>>(), null, null, 0, 5000, "p"))
-            .ReturnsAsync(new List<DataValidation>());
+        // H4 (All = 7) and the performance budget: at most one unpaged read per collection.
+        SchemaExportOption.All.Should().Be((SchemaExportOption)7);
+        GivenSchemas(Schema("Person", "s1", new FieldDefinition { Name = "Email", Type = "String" }));
+        _repo.Setup(r => r.GetItemsAsync<DataAccessPolicy, DataAccessPolicy>(It.IsAny<FilterDefinition<DataAccessPolicy>>(), null, "p")).ReturnsAsync([]);
+        _repo.Setup(r => r.GetItemsAsync<DataValidation, DataValidation>(It.IsAny<FilterDefinition<DataValidation>>(), null, "p")).ReturnsAsync([]);
+        _repo.Setup(r => r.GetItemsAsync<SchemaIndexDefinition, SchemaIndexDefinition>(It.IsAny<FilterDefinition<SchemaIndexDefinition>>(), null, "p")).ReturnsAsync([]);
 
-        var (bytes, _) = await _service.BuildExportBytesAsync(new SchemaExportEvent { FileId = "f1", ProjectKey = "p", ExportOption = SchemaExportOption.All });
+        var file = await ExportAsync(SchemaExportOption.All);
 
-        bytes.Should().NotBeEmpty();
-        _repo.Verify(r => r.GetItemsAsync<DataAccessPolicy>(It.IsAny<FilterDefinition<BsonDocument>>(), null, null, 0, 5000, "p"), Times.Once);
-        _repo.Verify(r => r.GetItemsAsync<DataValidation>(It.IsAny<FilterDefinition<BsonDocument>>(), null, null, 0, 5000, "p"), Times.Once);
+        file["Options"]!.AsArray().Select(o => o!.GetValue<string>()).Should().Equal("Schema", "AccessPolicies", "ValidationRules", "Indexes");
+        _repo.Verify(r => r.GetItemsAsync<SchemaDefinition, SchemaDefinition>(It.IsAny<FilterDefinition<SchemaDefinition>>(), null, "p"), Times.Once);
+        _repo.Verify(r => r.GetItemsAsync<DataAccessPolicy, DataAccessPolicy>(It.IsAny<FilterDefinition<DataAccessPolicy>>(), null, "p"), Times.Once);
+        _repo.Verify(r => r.GetItemsAsync<DataValidation, DataValidation>(It.IsAny<FilterDefinition<DataValidation>>(), null, "p"), Times.Once);
+        _repo.Verify(r => r.GetItemsAsync<SchemaIndexDefinition, SchemaIndexDefinition>(It.IsAny<FilterDefinition<SchemaIndexDefinition>>(), null, "p"), Times.Once);
+        _repo.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task BuildExportBytes_WritesTheVersion2Object_WithARecomputableHash()
+    {
+        // H5, H6
+        GivenSchemas(Schema("Person", "s1", new FieldDefinition { Name = "Email", Type = "String" }));
+
+        var file = await ExportAsync(SchemaExportOption.Schema);
+
+        file["Format"]!.GetValue<string>().Should().Be("blocks.data.schema-export");
+        file["SchemaVersion"]!.GetValue<int>().Should().Be(2);
+        DateTime.Parse(file["ExportedAt"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture).Should().BeCloseTo(DateTime.Now, TimeSpan.FromMinutes(1));
+        file["Options"]!.AsArray().Select(o => o!.GetValue<string>()).Should().Equal("Schema");
+        file["ContentHash"]!.GetValue<string>().Should().Be(SchemaExchangeCodec.ContentHash(file["Options"], file["Schemas"]));
+        file["Schemas"]!.AsArray().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task BuildExportBytes_WithIndexes_WritesEachSchemasIndexRows_AndAnEmptyListForNone()
+    {
+        // H3, example 1: schemas in stored-name ordinal order.
+        GivenSchemas(
+            Schema("Order", "o1", new FieldDefinition { Name = "email", Type = "String", IsUniqueData = true }),
+            Schema("Customer", "c1", new FieldDefinition { Name = "name", Type = "String" }));
+        var filters = new List<BsonDocument>();
+        _repo.Setup(r => r.GetItemsAsync<SchemaIndexDefinition, SchemaIndexDefinition>(It.IsAny<FilterDefinition<SchemaIndexDefinition>>(), null, "p"))
+            .Callback<FilterDefinition<SchemaIndexDefinition>, SortDefinition<SchemaIndexDefinition>?, string>((f, _, _) => filters.Add(RenderFilter(f)))
+            .ReturnsAsync(
+            [
+                new SchemaIndexDefinition { SchemaDefinitionItemId = "o1", Name = "name_-1_email_1", IsUnique = false, Fields = [new IndexFieldSpec { FieldName = "name", Direction = -1 }, new IndexFieldSpec { FieldName = "email", Direction = 1 }] },
+                new SchemaIndexDefinition { SchemaDefinitionItemId = "o1", Name = "email_1", IsUnique = true, Fields = [new IndexFieldSpec { FieldName = "email", Direction = 1 }] },
+            ]);
+
+        var file = await ExportAsync(SchemaExportOption.Indexes);
+        var schemas = SchemasOf(file);
+
+        filters.Should().ContainSingle().Which["SchemaDefinitionItemId"].Should().Be(new BsonDocument("$in", new BsonArray { "c1", "o1" }));
+        file["Options"]!.AsArray().Select(o => o!.GetValue<string>()).Should().Equal("Schema", "Indexes");
+        schemas.Select(s => s.SchemaName).Should().Equal("Customer", "Order");
+        schemas[0].Indexes.Should().BeEmpty();
+        schemas[1].Indexes!.Select(i => i.Name).Should().Equal("email_1", "name_-1_email_1");
+        schemas[1].Indexes![0].Should().BeEquivalentTo(new ExportIndexDefinition { Name = "email_1", IsUnique = true, Fields = [new ExportIndexField { FieldName = "email", Direction = 1 }] });
+        schemas[1].Indexes![1].Fields.Select(f => (f.FieldName, f.Direction)).Should().Equal(("name", -1), ("email", 1));
+        file["Schemas"]![0]!["Indexes"]!.AsArray().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(SchemaExportOption.Schema)]
+    [InlineData(SchemaExportOption.AccessPolicies)]
+    [InlineData(SchemaExportOption.ValidationRules)]
+    [InlineData(SchemaExportOption.AccessPolicies | SchemaExportOption.ValidationRules)]
+    public async Task BuildExportBytes_WithTodaysOptions_WritesTodaysDocuments_WithoutIndexes(SchemaExportOption option)
+    {
+        // C1, example 2: the documents are the ones the version 1 exporter built, inside the envelope.
+        var person = Schema("Person", "s1", new FieldDefinition { Name = "Email", Type = "String" });
+        GivenSchemas(person);
+        var policy = new DataAccessPolicy { SchemaName = "Person", PolicyName = "R1", PolicyType = PolicyType.RLS, Operation = PolicyOperation.READ };
+        var cls = new DataAccessPolicy { SchemaName = "Person", PolicyName = "C1", PolicyType = PolicyType.CLS, Operation = PolicyOperation.READ, FieldNames = ["Email"] };
+        var validation = new DataValidation { SchemaId = "s1", FieldName = "Email", Validations = [new ValidationRule { Type = ValidationType.NotEmpty, IsActive = true }] };
+        _repo.Setup(r => r.GetItemsAsync<DataAccessPolicy, DataAccessPolicy>(It.IsAny<FilterDefinition<DataAccessPolicy>>(), null, "p")).ReturnsAsync([policy, cls]);
+        _repo.Setup(r => r.GetItemsAsync<DataValidation, DataValidation>(It.IsAny<FilterDefinition<DataValidation>>(), null, "p")).ReturnsAsync([validation]);
+
+        var file = await ExportAsync(option);
+
+        var expected = new List<SchemaDefinition> { person }.MapToExportDocuments(
+            option.HasFlag(SchemaExportOption.AccessPolicies) ? [policy, cls] : [],
+            option.HasFlag(SchemaExportOption.ValidationRules) ? [validation] : [],
+            option);
+        file["Schemas"]!.ToJsonString().Should().Be(System.Text.Json.JsonSerializer.Serialize(expected));
+        file["Schemas"]![0]!.AsObject().ContainsKey("Indexes").Should().BeFalse();
+        var field = file["Schemas"]![0]!["Fields"]![0]!;
+        (field["AccessPolicies"] is null).Should().Be(!option.HasFlag(SchemaExportOption.AccessPolicies));
+        (field["ValidationRules"] is null).Should().Be(!option.HasFlag(SchemaExportOption.ValidationRules));
+        _repo.Verify(r => r.GetItemsAsync<SchemaIndexDefinition, SchemaIndexDefinition>(It.IsAny<FilterDefinition<SchemaIndexDefinition>>(), null, It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task BuildExportBytes_IgnoresOptionBitsAboveIndexes()
+    {
+        GivenSchemas();
+
+        var file = await ExportAsync((SchemaExportOption)(8 | 1));
+
+        file["Options"]!.AsArray().Select(o => o!.GetValue<string>()).Should().Equal("Schema", "AccessPolicies");
+    }
+
+    [Fact]
+    public async Task BuildExportBytes_WritesEachFieldsRequiredOn()
+    {
+        // H7 (export side)
+        GivenSchemas(Schema("Person", "s1",
+            new FieldDefinition { Name = "Email", Type = "String", RequiredOn = RequiredOn.Both },
+            new FieldDefinition { Name = "Nick", Type = "String" }));
+
+        var file = await ExportAsync(SchemaExportOption.Schema);
+
+        file["Schemas"]![0]!["Fields"]!.AsArray().Select(f => f!["RequiredOn"]!.GetValue<int>())
+            .Should().Equal((int)RequiredOn.Both, (int)RequiredOn.None);
+    }
+
+    [Fact]
+    public async Task BuildExportBytes_ExportsEveryRow_BeyondTheOldCaps()
+    {
+        // C3: 1001 schemas, 5001 policies and 5001 validations, all in the file.
+        var schemas = Enumerable.Range(0, 1001).Select(i => Schema($"S{i:D4}", $"id{i}", new FieldDefinition { Name = "F", Type = "String" })).ToArray();
+        GivenSchemas(schemas);
+        _repo.Setup(r => r.GetItemsAsync<DataAccessPolicy, DataAccessPolicy>(It.IsAny<FilterDefinition<DataAccessPolicy>>(), null, "p"))
+            .ReturnsAsync(Enumerable.Range(0, 5001).Select(i => new DataAccessPolicy { SchemaName = $"S{i % 1001:D4}", PolicyName = $"P{i}", PolicyType = PolicyType.RLS }).ToList());
+        _repo.Setup(r => r.GetItemsAsync<DataValidation, DataValidation>(It.IsAny<FilterDefinition<DataValidation>>(), null, "p"))
+            .ReturnsAsync(Enumerable.Range(0, 5001).Select(i => new DataValidation { SchemaId = $"id{i % 1001}", FieldName = "F", Validations = [new ValidationRule { Type = ValidationType.NotEmpty }] }).ToList());
+
+        var written = SchemasOf(await ExportAsync(SchemaExportOption.AccessPolicies | SchemaExportOption.ValidationRules));
+
+        written.Should().HaveCount(1001);
+        written.Sum(s => s.RowLevelPolicies.Count).Should().Be(5001);
+        written.Sum(s => s.Fields.Sum(f => f.ValidationRules!.Count)).Should().Be(5001);
     }
 
     [Fact]
     public async Task BuildExportBytes_ReferenceField_PreservesReferenceFieldType()
     {
-        _repo.Setup(r => r.GetItemsAsync<SchemaDefinition>(It.IsAny<FilterDefinition<BsonDocument>>(), null, null, 0, 1000, "p"))
-            .ReturnsAsync(new List<SchemaDefinition>
+        GivenSchemas(new SchemaDefinition
+        {
+            SchemaName = "Agreement",
+            ItemId = "s1",
+            Fields = new()
             {
-                new()
+                new FieldDefinition
                 {
-                    SchemaName = "Agreement",
-                    ItemId = "s1",
-                    Fields = new()
-                    {
-                        new FieldDefinition
-                        {
-                            Name = "Signatories.Signature.CoordinateId",
-                            Type = "String",
-                            IsReferenceField = true,
-                            ReferenceFieldType = "Signature"
-                        }
-                    }
+                    Name = "Signatories.Signature.CoordinateId",
+                    Type = "String",
+                    IsReferenceField = true,
+                    ReferenceFieldType = "Signature"
                 }
-            });
+            }
+        });
 
-        var (bytes, _) = await _service.BuildExportBytesAsync(
-            new SchemaExportEvent { FileId = "f1", ProjectKey = "p", ExportOption = SchemaExportOption.Schema });
+        var documents = SchemasOf(await ExportAsync(SchemaExportOption.Schema));
 
-        var documents = System.Text.Json.JsonSerializer.Deserialize<List<SchemaExportDocument>>(bytes);
-        documents![0].Fields[0].ReferenceFieldType.Should().Be("Signature");
+        documents[0].Fields[0].ReferenceFieldType.Should().Be("Signature");
     }
 
     [Fact]
@@ -163,10 +346,19 @@ public class SchemaImportServiceTests
 {
     private readonly Mock<IMessageClient> _message = new();
     private readonly Mock<IDbRepository> _repo = new();
+    private readonly Mock<ISchemaIndexService> _indexes = new();
+    private readonly Mock<IServiceScopeFactory> _scopes = new();
+    private readonly List<string> _calls = [];
     private readonly SchemaImportService _service;
 
     public SchemaImportServiceTests()
     {
+        var provider = new Mock<IServiceProvider>();
+        provider.Setup(p => p.GetService(typeof(ISchemaIndexService))).Returns(_indexes.Object);
+        var scope = new Mock<IServiceScope>();
+        scope.Setup(x => x.ServiceProvider).Returns(provider.Object);
+        _scopes.Setup(f => f.CreateScope()).Returns(scope.Object);
+
         BlocksTestContext.Set();
         _repo.Setup(r => r.GetItemsAsync<SchemaDefinition, SchemaDefinition>(It.IsAny<FilterDefinition<SchemaDefinition>>(), null, "p"))
             .ReturnsAsync(new List<SchemaDefinition>());
@@ -176,7 +368,15 @@ public class SchemaImportServiceTests
         _repo.Setup(r => r.InsertManyAsync(It.IsAny<List<SchemaChangeLog>>(), "p")).ReturnsAsync(new List<SchemaChangeLog>());
         _repo.Setup(r => r.InsertManyAsync(It.IsAny<List<DataAccessPolicy>>(), "p")).ReturnsAsync(new List<DataAccessPolicy>());
         _repo.Setup(r => r.InsertManyAsync(It.IsAny<List<DataValidation>>(), "p")).ReturnsAsync(new List<DataValidation>());
-        _service = new SchemaImportService(_message.Object, _repo.Object, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repo.Object));
+        _repo.Setup(r => r.UpsertManyAsync(It.IsAny<List<SchemaDefinition>>(), "p"))
+            .Callback(() => _calls.Add("upsert")).ReturnsAsync(new ActionResponse { Acknowledged = true });
+        _indexes.Setup(i => i.DeleteIndexAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
+            .Callback((string id, string _, bool _) => _calls.Add("drop " + id))
+            .ReturnsAsync(new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true }));
+        _indexes.Setup(i => i.CreateIndexAsync(It.IsAny<CreateSchemaIndexRequest>(), It.IsAny<string>(), It.IsAny<bool>()))
+            .Callback((CreateSchemaIndexRequest r, string _, bool _) => _calls.Add("create " + r.Fields[0].FieldName))
+            .ReturnsAsync(new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true }));
+        _service = new SchemaImportService(_message.Object, _repo.Object, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repo.Object), _scopes.Object);
     }
 
     private static byte[] Json(object o) => System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(o);
@@ -524,4 +724,358 @@ public class SchemaImportServiceTests
             .And.OnlyContain(d => d == "p");
     }
 
+
+    // ---- #97: file format v2, RequiredOn and the import index rules (§6.3, §6.4) ----
+
+    private static readonly SchemaImportEvent Event = new() { FileId = "f1", ProjectKey = "p" };
+
+    private static byte[] V2(SchemaExportOption option, params SchemaExportDocument[] docs) =>
+        SchemaExchangeCodec.Write(docs.ToList(), option, DateTime.UtcNow);
+
+    private static ExportFieldDefinition Field(string name, bool unique = false, string type = "String", RequiredOn requiredOn = RequiredOn.None, bool isArray = false) =>
+        new() { Name = name, Type = type, IsUniqueData = unique, RequiredOn = requiredOn, IsArray = isArray };
+
+    private static SchemaExportDocument Doc(string name, SchemaType type, params ExportFieldDefinition[] fields) =>
+        new() { SchemaName = name, CollectionName = name + "s", SchemaType = type, Fields = fields.ToList() };
+
+    private static SchemaDefinition Stored(string id, string name, params FieldDefinition[] fields) =>
+        new() { ItemId = id, SchemaName = name, CollectionName = name + "s", SchemaType = SchemaType.Entity, Fields = fields.ToList() };
+
+    private static SchemaIndexResponse Index(string id, bool unique, params string[] fields) =>
+        new() { ItemId = id, Name = id, IsUnique = unique, Fields = fields.Select(f => new IndexFieldResponse { FieldName = f }).ToList() };
+
+    private void GivenIndexes(string schemaId, params SchemaIndexResponse[] indexes) =>
+        _indexes.Setup(i => i.GetIndexesAsync(schemaId, "p"))
+            .ReturnsAsync(new ServiceResponse<SchemaIndexListResponse>().SetSuccess(new SchemaIndexListResponse { Indexes = indexes.ToList() }));
+
+    private List<SchemaDefinition> CaptureUpserts()
+    {
+        var upserted = new List<SchemaDefinition>();
+        _repo.Setup(r => r.UpsertManyAsync(It.IsAny<List<SchemaDefinition>>(), "p"))
+            .Callback((List<SchemaDefinition> l, string _) => { _calls.Add("upsert"); upserted.AddRange(l); })
+            .ReturnsAsync(new ActionResponse { Acknowledged = true });
+        return upserted;
+    }
+
+    private void VerifyNoIndexCall()
+    {
+        _scopes.Verify(f => f.CreateScope(), Times.Never);
+        _indexes.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ProcessImport_V2WithAccessPolicies_ReplacesThePolicies_EvenWhenTheFileHasNone()
+    {
+        // H8
+        _repo.Setup(r => r.DeleteManyAsync(It.IsAny<FilterDefinition<DataAccessPolicy>>(), "p")).ReturnsAsync(new ActionResponse());
+
+        var count = await _service.ProcessImportAsync(Event, V2(SchemaExportOption.AccessPolicies, Doc("Person", SchemaType.Dto, Field("Email"))));
+
+        count.Should().Be(1);
+        _repo.Verify(r => r.DeleteManyAsync(It.IsAny<FilterDefinition<DataAccessPolicy>>(), "p"), Times.Once);
+        _repo.Verify(r => r.InsertManyAsync(It.IsAny<List<DataAccessPolicy>>(), It.IsAny<string>()), Times.Never);
+        _repo.Verify(r => r.GetItemsAsync<DataValidation, DataValidation>(It.IsAny<FilterDefinition<DataValidation>>(), null, It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ProcessImport_V2_TouchesOnlyThePartsItsOptionsName()
+    {
+        // D4: a version 2 file without AccessPolicies / ValidationRules leaves both alone, whatever it carries.
+        var doc = Doc("Person", SchemaType.Dto, Field("Email"));
+        doc.RowLevelPolicies = [new ExportAccessPolicy { PolicyName = "R1", Operation = PolicyOperation.READ }];
+        doc.Fields[0].AccessPolicies = [new ExportAccessPolicy { PolicyName = "C1", PolicyType = PolicyType.CLS, Operation = PolicyOperation.READ }];
+        doc.Fields[0].ValidationRules = [new ExportValidationRule { Type = ValidationType.NotEmpty, IsActive = true }];
+
+        await _service.ProcessImportAsync(Event, V2(SchemaExportOption.Schema, doc));
+        _repo.Verify(r => r.DeleteManyAsync(It.IsAny<FilterDefinition<DataAccessPolicy>>(), It.IsAny<string>()), Times.Never);
+        _repo.Verify(r => r.InsertManyAsync(It.IsAny<List<DataAccessPolicy>>(), It.IsAny<string>()), Times.Never);
+        _repo.Verify(r => r.InsertManyAsync(It.IsAny<List<DataValidation>>(), It.IsAny<string>()), Times.Never);
+
+        await _service.ProcessImportAsync(Event, V2(SchemaExportOption.ValidationRules, doc));
+        _repo.Verify(r => r.DeleteManyAsync(It.IsAny<FilterDefinition<DataAccessPolicy>>(), It.IsAny<string>()), Times.Never);
+        _repo.Verify(r => r.InsertManyAsync(It.Is<List<DataValidation>>(l => l.Count == 1 && l[0].FieldName == "Email"), "p"), Times.Once);
+    }
+
+    [Fact]
+    public async Task ProcessImport_Legacy_KeepsTheStoredRequiredOn_AndNoneForNewFields()
+    {
+        // H9, example 5 (legacy half)
+        GivenStoredSchemas(Stored("s1", "Person", new FieldDefinition { Name = "Email", Type = "String", RequiredOn = RequiredOn.Both }));
+        var upserted = CaptureUpserts();
+        var legacy = Json(new List<SchemaExportDocument>
+        {
+            Doc("Person", SchemaType.Dto, Field("Email"), Field("Nick", requiredOn: RequiredOn.Insert)),
+            Doc("Tag", SchemaType.Dto, Field("Label", requiredOn: RequiredOn.Update)),
+        });
+
+        await _service.ProcessImportAsync(Event, legacy);
+
+        upserted.Single(s => s.SchemaName == "Person").Fields.Select(f => (f.Name, f.RequiredOn)).Should().Equal(("Email", RequiredOn.Both), ("Nick", RequiredOn.None));
+        upserted.Single(s => s.SchemaName == "Tag").Fields.Should().OnlyContain(f => f.RequiredOn == RequiredOn.None);
+    }
+
+    [Fact]
+    public async Task ProcessImport_V2_WritesRequiredOnFromTheFile()
+    {
+        // H7, example 5 (version 2 half)
+        GivenStoredSchemas(Stored("s1", "Person", new FieldDefinition { Name = "Email", Type = "String", RequiredOn = RequiredOn.Both }));
+        var upserted = CaptureUpserts();
+
+        await _service.ProcessImportAsync(Event, V2(SchemaExportOption.Schema,
+            Doc("Person", SchemaType.Dto, Field("Email", requiredOn: RequiredOn.None), Field("Nick", requiredOn: RequiredOn.Insert))));
+
+        upserted.Single().Fields.Select(f => (f.Name, f.RequiredOn)).Should().Equal(("Email", RequiredOn.None), ("Nick", RequiredOn.Insert));
+    }
+
+    [Fact]
+    public async Task ProcessImport_V2EditedAfterExport_WritesNothing()
+    {
+        // C4, example 3
+        var text = System.Text.Encoding.UTF8.GetString(V2(SchemaExportOption.All, Doc("Order", SchemaType.Entity, Field("email", unique: true))));
+        var edited = System.Text.Encoding.UTF8.GetBytes(text.Replace("\"Orders\"", "\"Orderz\"", StringComparison.Ordinal));
+
+        var exception = await Assert.ThrowsAsync<SchemaImportValidationException>(() => _service.ProcessImportAsync(Event, edited));
+
+        exception.Errors.Should().Equal("The file was changed after it was exported. Export it again.");
+        _repo.VerifyNoOtherCalls();
+        VerifyNoIndexCall();
+    }
+
+    [Theory]
+    [InlineData("""{"Format":"other","SchemaVersion":2,"Options":["Schema"],"Schemas":[]}""", "The file is not a Blocks schema export file.")]
+    [InlineData("""{"Format":"blocks.data.schema-export","SchemaVersion":7,"Options":["Schema"],"Schemas":[]}""", "This file uses export version 7, which this Blocks version cannot read.")]
+    [InlineData("""{"Format":"blocks.data.schema-export","SchemaVersion":2,"Options":["Indexes"],"Schemas":[]}""", "The file's Options are not valid.")]
+    public async Task ProcessImport_InvalidVersion2Object_WritesNothing(string json, string message)
+    {
+        // C5
+        var exception = await Assert.ThrowsAsync<SchemaImportValidationException>(() =>
+            _service.ProcessImportAsync(Event, System.Text.Encoding.UTF8.GetBytes(json)));
+
+        exception.Errors.Should().Equal(message);
+        _repo.VerifyNoOtherCalls();
+        VerifyNoIndexCall();
+    }
+
+    [Fact]
+    public async Task ProcessImport_V2WithIndexes_MakesNoIndexChange()
+    {
+        // C6, example 6
+        GivenStoredSchemas(Stored("c1", "Customer", new FieldDefinition { Name = "email", Type = "String", IsUniqueData = true }));
+
+        var count = await _service.ProcessImportAsync(Event, V2(SchemaExportOption.Indexes,
+            Doc("Customer", SchemaType.Entity, Field("email"), Field("code", unique: true)),
+            Doc("Order", SchemaType.Entity, Field("number", unique: true))));
+
+        count.Should().Be(2);
+        VerifyNoIndexCall();
+    }
+
+    [Fact]
+    public async Task ProcessImport_LegacyNewSchemaWithAUniqueField_CreatesItsIndexAfterTheUpsert_WithoutNotification()
+    {
+        // H11, H12, C10, example 4
+        var upserted = CaptureUpserts();
+
+        await _service.ProcessImportAsync(Event, Json(new List<SchemaExportDocument> { Doc("Customer", SchemaType.Entity, Field("email", unique: true), Field("name")) }));
+
+        var id = upserted.Single().ItemId;
+        id.Should().NotBeNullOrEmpty();
+        _indexes.Verify(i => i.CreateIndexAsync(It.Is<CreateSchemaIndexRequest>(r =>
+            r.SchemaDefinitionItemId == id && r.IsUnique && r.Name == null &&
+            r.Fields.Count == 1 && r.Fields[0].FieldName == "email" && r.Fields[0].Direction == DataGateway.DomainService.Models.SortDirection.ASC), "p", false), Times.Once);
+        _indexes.VerifyNoOtherCalls();
+        _calls.Should().Equal("upsert", "create email");
+    }
+
+    [Fact]
+    public async Task ProcessImport_FieldTurnedOff_DropsOnlyItsAutoManagedIndex_BeforeTheUpsert()
+    {
+        // H14, C14, example 7: one indexes read for the changed schema, one drop, nothing else.
+        GivenStoredSchemas(Stored("c1", "Customer",
+            new FieldDefinition { Name = "email", Type = "String", IsUniqueData = true },
+            new FieldDefinition { Name = "name", Type = "String" },
+            new FieldDefinition { Name = "code", Type = "String", IsUniqueData = true }));
+        GivenIndexes("c1",
+            Index("email_1_name_1", false, "email", "name"),
+            Index("email_1_code_1", true, "email", "code"),
+            Index("email_-1_nonunique", false, "email"),
+            Index("email_1", true, "email"),
+            Index("code_1", true, "code"));
+
+        var count = await _service.ProcessImportAsync(Event, V2(SchemaExportOption.Schema,
+            Doc("Customer", SchemaType.Entity, Field("email"), Field("name"), Field("code", unique: true))));
+
+        count.Should().Be(1);
+        _indexes.Verify(i => i.GetIndexesAsync("c1", "p"), Times.Once);
+        _indexes.Verify(i => i.DeleteIndexAsync("email_1", "p", false), Times.Once);
+        _indexes.VerifyNoOtherCalls();
+        _calls.Should().Equal("drop email_1", "upsert");
+    }
+
+    [Fact]
+    public async Task ProcessImport_FieldTurnedOn_WithItsIndexAlreadyThere_CreatesNothing()
+    {
+        GivenStoredSchemas(Stored("c1", "Customer", new FieldDefinition { Name = "email", Type = "String" }));
+        GivenIndexes("c1", Index("email_1", true, "email"));
+
+        await _service.ProcessImportAsync(Event, Json(new List<SchemaExportDocument> { Doc("Customer", SchemaType.Entity, Field("email", unique: true)) }));
+
+        _indexes.Verify(i => i.GetIndexesAsync("c1", "p"), Times.Once);
+        _indexes.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ProcessImport_FieldTurnedOn_OnAnExistingSchema_CreatesItsIndex()
+    {
+        GivenStoredSchemas(Stored("c1", "Customer", new FieldDefinition { Name = "email", Type = "String" }, new FieldDefinition { Name = "code", Type = "String" }));
+        GivenIndexes("c1", Index("email_1_code_1", true, "email", "code"));
+
+        await _service.ProcessImportAsync(Event, V2(SchemaExportOption.AccessPolicies | SchemaExportOption.ValidationRules,
+            Doc("Customer", SchemaType.Entity, Field("email", unique: true), Field("code"))));
+
+        _indexes.Verify(i => i.CreateIndexAsync(It.Is<CreateSchemaIndexRequest>(r => r.SchemaDefinitionItemId == "c1" && r.Fields[0].FieldName == "email"), "p", false), Times.Once);
+        _calls.Should().Equal("upsert", "create email");
+    }
+
+    [Fact]
+    public async Task ProcessImport_UnchangedFlags_MakeNoIndexCall()
+    {
+        // Performance budget 3: nothing for unchanged fields, not even the indexes read.
+        GivenStoredSchemas(Stored("c1", "Customer",
+            new FieldDefinition { Name = "email", Type = "String", IsUniqueData = true }, new FieldDefinition { Name = "name", Type = "String" }));
+
+        await _service.ProcessImportAsync(Event, Json(new List<SchemaExportDocument> { Doc("Customer", SchemaType.Entity, Field("email", unique: true), Field("name")) }));
+
+        VerifyNoIndexCall();
+    }
+
+    [Fact]
+    public async Task ProcessImport_IndexFailures_AreLogged_AndTheImportSucceeds()
+    {
+        // C7
+        GivenStoredSchemas(
+            Stored("c1", "Customer", new FieldDefinition { Name = "email", Type = "String", IsUniqueData = true }, new FieldDefinition { Name = "code", Type = "String" }),
+            Stored("o1", "Order", new FieldDefinition { Name = "number", Type = "String" }));
+        GivenIndexes("c1", Index("email_1", true, "email"));
+        _indexes.Setup(i => i.GetIndexesAsync("o1", "p"))
+            .ReturnsAsync(new ServiceResponse<SchemaIndexListResponse>().SetErrorMessage("SCHEMA_NOT_FOUND").SetHttpStatusCode(404));
+        _indexes.Setup(i => i.DeleteIndexAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).ThrowsAsync(new MongoException("drop failed"));
+        _indexes.Setup(i => i.CreateIndexAsync(It.IsAny<CreateSchemaIndexRequest>(), It.IsAny<string>(), It.IsAny<bool>()))
+            .ReturnsAsync(new ServiceResponse<ActionResponse>().SetErrorMessage("UNIQUE_INDEX_CONFLICT").SetHttpStatusCode(409));
+
+        var count = await _service.ProcessImportAsync(Event, Json(new List<SchemaExportDocument>
+        {
+            Doc("Customer", SchemaType.Entity, Field("email"), Field("code", unique: true)),
+            Doc("Order", SchemaType.Entity, Field("number", unique: true)),
+        }));
+
+        count.Should().Be(2);
+        _indexes.Verify(i => i.DeleteIndexAsync("email_1", "p", false), Times.Once);
+        _indexes.Verify(i => i.CreateIndexAsync(It.Is<CreateSchemaIndexRequest>(r => r.Fields[0].FieldName == "code"), "p", false), Times.Once);
+        _indexes.Verify(i => i.CreateIndexAsync(It.Is<CreateSchemaIndexRequest>(r => r.Fields[0].FieldName == "number"), It.IsAny<string>(), It.IsAny<bool>()), Times.Never,
+            "an unreadable index list leaves that schema's indexes alone");
+    }
+
+    [Fact]
+    public async Task ProcessImport_DtoSchemas_GetNoIndexCall()
+    {
+        // C13
+        GivenStoredSchemas(Stored("d1", "Address", new FieldDefinition { Name = "zip", Type = "String", IsUniqueData = true }));
+
+        await _service.ProcessImportAsync(Event, Json(new List<SchemaExportDocument>
+        {
+            Doc("Address", SchemaType.Dto, Field("zip"), Field("point", type: GeoJsonValidator.TypeName)),
+            Doc("Phone", SchemaType.Dto, Field("number", unique: true)),
+        }));
+
+        VerifyNoIndexCall();
+        _repo.Verify(r => r.CreateGeoIndexAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ProcessImport_TopLevelGeoJsonFields_GetTheir2dsphereIndex_AndNoneIsDropped()
+    {
+        // H10, C11: a stored GeoJson field whose type changed keeps its index; arrays and nested paths get none.
+        GivenStoredSchemas(Stored("p1", "Place",
+            new FieldDefinition { Name = "Location", Type = GeoJsonValidator.TypeName },
+            new FieldDefinition { Name = "Old", Type = GeoJsonValidator.TypeName }));
+        _repo.Setup(r => r.CreateGeoIndexAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), "p"))
+            .Callback((string _, string field, string _, string _) => _calls.Add("geo " + field))
+            .ReturnsAsync(new ActionResponse { Acknowledged = true });
+        var place = Doc("Place", SchemaType.Entity,
+            Field("Location", type: GeoJsonValidator.TypeName), Field("Areas", type: GeoJsonValidator.TypeName, isArray: true), Field("Old"));
+        var shop = Doc("Shop", SchemaType.Entity, Field("Point", type: GeoJsonValidator.TypeName));
+        shop.Fields.Add(new ExportFieldDefinition { Name = "Place.Location", Type = GeoJsonValidator.TypeName, IsReferenceField = true, ReferenceFieldType = "Place" });
+
+        await _service.ProcessImportAsync(Event, Json(new List<SchemaExportDocument> { place, shop }));
+
+        _repo.Verify(r => r.CreateGeoIndexAsync("Places", "Location", "Location_2dsphere", "p"), Times.Once);
+        _repo.Verify(r => r.CreateGeoIndexAsync("Shops", "Point", "Point_2dsphere", "p"), Times.Once);
+        _repo.Verify(r => r.CreateGeoIndexAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Exactly(2));
+        _repo.Verify(r => r.DropIndexAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _calls.Should().Equal("upsert", "geo Location", "geo Point");
+        VerifyNoIndexCall();
+    }
+
+    [Fact]
+    public async Task ProcessImport_GeoIndexFailure_IsLogged_AndTheImportSucceeds()
+    {
+        _repo.Setup(r => r.CreateGeoIndexAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>())).ThrowsAsync(new MongoException("geo failed"));
+
+        var count = await _service.ProcessImportAsync(Event, V2(SchemaExportOption.Schema, Doc("Place", SchemaType.Entity, Field("Location", type: GeoJsonValidator.TypeName))));
+
+        count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ProcessImport_Redelivered_AfterAStopBetweenTheDropAndTheUpsert_OnlyWritesTheSchema()
+    {
+        // C15: the first delivery drops the index, then the upsert fails; the second finds the index gone.
+        GivenStoredSchemas(Stored("c1", "Customer", new FieldDefinition { Name = "email", Type = "String", IsUniqueData = true }));
+        GivenIndexes("c1", Index("email_1", true, "email"));
+        _repo.SetupSequence(r => r.UpsertManyAsync(It.IsAny<List<SchemaDefinition>>(), "p"))
+            .ThrowsAsync(new MongoException("stopped"))
+            .ReturnsAsync(new ActionResponse { Acknowledged = true });
+        var file = V2(SchemaExportOption.Schema, Doc("Customer", SchemaType.Entity, Field("email")));
+
+        await Assert.ThrowsAsync<MongoException>(() => _service.ProcessImportAsync(Event, file));
+        GivenIndexes("c1");
+        var count = await _service.ProcessImportAsync(Event, file);
+
+        count.Should().Be(1);
+        _indexes.Verify(i => i.DeleteIndexAsync("email_1", "p", false), Times.Once);
+        _indexes.Verify(i => i.CreateIndexAsync(It.IsAny<CreateSchemaIndexRequest>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+        _repo.Verify(r => r.UpsertManyAsync(It.Is<List<SchemaDefinition>>(l => !l[0].Fields.Single(f => f.Name == "email").IsUniqueData), "p"), Times.Exactly(2));
+    }
+
+    private static PolicyRuleGroup LookupToNowhere() => new()
+    {
+        Rules =
+        [
+            new PolicyRule
+            {
+                LeftSource = ConditionSource.SCHEMA_FIELD, LeftOperand = "UserId", Operator = PolicyOperator.EXISTS_IN,
+                Reference = new PolicyReference { SchemaName = "Nowhere", FieldName = "ItemId" },
+            },
+        ],
+    };
+
+    [Fact]
+    public async Task ProcessImport_FailingCrossSchemaRule_RefusesTheWholeFile_InBothFormats()
+    {
+        // C16: the PR #89 check runs after the validator and before any write, for legacy and version 2 files.
+        GivenStoredSchemas();
+        var doc = Doc("Employee", SchemaType.Entity, Field("UserId"));
+        doc.RowLevelPolicies = [new ExportAccessPolicy { PolicyName = "Same department", PolicyType = PolicyType.RLS, Operation = PolicyOperation.READ, RuleGroup = LookupToNowhere(), IsAllowPolicy = true }];
+
+        var legacy = await Assert.ThrowsAsync<SchemaImportValidationException>(() => _service.ProcessImportAsync(Event, Json(new List<SchemaExportDocument> { doc })));
+        var v2 = await Assert.ThrowsAsync<SchemaImportValidationException>(() => _service.ProcessImportAsync(Event, V2(SchemaExportOption.AccessPolicies, doc)));
+
+        legacy.Errors.Should().NotBeEmpty().And.OnlyContain(e => e.StartsWith("Document[0].RowLevelPolicy[Same department]: ", StringComparison.Ordinal));
+        v2.Errors.Should().Equal(legacy.Errors);
+        _repo.Verify(r => r.UpsertManyAsync(It.IsAny<List<SchemaDefinition>>(), It.IsAny<string>()), Times.Never);
+        _repo.Verify(r => r.DeleteManyAsync(It.IsAny<FilterDefinition<DataAccessPolicy>>(), It.IsAny<string>()), Times.Never);
+        _repo.Verify(r => r.InsertManyAsync(It.IsAny<List<DataAccessPolicy>>(), It.IsAny<string>()), Times.Never);
+        VerifyNoIndexCall();
+    }
 }

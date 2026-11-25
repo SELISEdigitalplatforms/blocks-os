@@ -23,7 +23,10 @@ public class SchemaChangeLogService : ISchemaChangeLogService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    public async Task<SchemaChangeLog> CreateSchemaChangeLogAsync(string schemaId, SchemaChangeType changeType, CancellationToken cancellationToken = default)
+    public Task<SchemaChangeLog> CreateSchemaChangeLogAsync(string schemaId, SchemaChangeType changeType, CancellationToken cancellationToken = default) =>
+        CreateSchemaChangeLogAsync(schemaId, changeType, string.Empty, cancellationToken);
+
+    public async Task<SchemaChangeLog> CreateSchemaChangeLogAsync(string schemaId, SchemaChangeType changeType, string databaseName, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -34,7 +37,7 @@ public class SchemaChangeLogService : ISchemaChangeLogService
                 DoesServerAdaptChanges = false
             };
             log.InjectDefaultValue();
-            var result = await _repository.InsertAsync(log);
+            var result = await _repository.InsertAsync(log, databaseName);
             return result;
         }
         catch (Exception ex)
