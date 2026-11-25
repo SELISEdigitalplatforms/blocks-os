@@ -1,23 +1,23 @@
 // Audit: finds data access policy rules, and validation rule conditions, whose Operator is not one of the 15 legacy
-// names (EQUAL .. REGEX, all that Genesis knew before 4.7.0).
+// names (EQUAL .. REGEX, all that Genesis knew before 4.6.6).
 //
-// Purpose. Genesis 4.7.0 adds EXISTS_IN and NOT_EXISTS_IN and rejects an Operator it does not know. A stored rule with an
+// Purpose. Genesis 4.6.6 adds EXISTS_IN and NOT_EXISTS_IN and rejects an Operator it does not know. A stored rule with an
 // unknown name (typo, retired operator, a number instead of a name) would stop working at the upgrade. This script lists
 // every such rule so it can be fixed before rollout.
 //
-// Validation rules (DataValidations) take only the 15 names, in 4.7.0 too: a condition ("only when", When) or a
+// Validation rules (DataValidations) take only the 15 names, in 4.6.6 too: a condition ("only when", When) or a
 // reference filter (TargetFilter) with EXISTS_IN, NOT_EXISTS_IN or any other operator makes every write to that schema
-// fail on 4.7.0 and breaks loading the schema on older Genesis. Every save path refuses them from 4.7.0; this script
+// fail on 4.6.6 and breaks loading the schema on older Genesis. Every save path refuses them from 4.6.6; this script
 // reports any already stored, before and after the upgrade.
 //
 // Known names: EQUAL, NOT_EQUAL, GREATER_THAN, GREATER_THAN_OR_EQUAL, LESS_THAN, LESS_THAN_OR_EQUAL, CONTAIN, NOT_CONTAIN,
 // IN, NOT_IN, START_WITH, END_WITH, IS_NULL, IS_NOT_NULL, REGEX.
 //
-// RUN ON EVERY ENVIRONMENT (dev, stg, prod) BEFORE ROLLOUT, i.e. BEFORE Genesis 4.7.0 is deployed. EXPECTED OUTPUT: NO
+// RUN ON EVERY ENVIRONMENT (dev, stg, prod) BEFORE ROLLOUT, i.e. BEFORE Genesis 4.6.6 is deployed. EXPECTED OUTPUT: NO
 // JSON LINES, only the totals line ("... 0 unknown operators (0 in validation rules), 0 failed ..."). Exit 1 if any unknown operator is found or a
 // tenant failed, else 0.
 //
-// EXISTS_IN and NOT_EXISTS_IN are NOT in the 15 names above (they are new in 4.7.0), so this script reports them. Before the
+// EXISTS_IN and NOT_EXISTS_IN are NOT in the 15 names above (they are new in 4.6.6), so this script reports them. Before the
 // upgrade none exist, so none are reported; if they are reported in a policy, someone saved cross-schema rules already
 // (run the audit before the upgrade, not after). In a validation rule they are always wrong: fix or remove that rule.
 //

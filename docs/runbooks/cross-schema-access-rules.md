@@ -1,6 +1,6 @@
 # Runbook: cross-schema access rules (EXISTS_IN / NOT_EXISTS_IN)
 
-Rollout of cross-schema access policy rules: Genesis 4.7.0 (new operators `EXISTS_IN` and `NOT_EXISTS_IN`), the Data
+Rollout of cross-schema access policy rules: Genesis 4.6.6 (new operators `EXISTS_IN` and `NOT_EXISTS_IN`), the Data
 Gateway that saves them, and the console editor. Order of environments: dev, then stg, then prod. The steps run in order;
 do not skip ahead.
 
@@ -19,15 +19,15 @@ It must be set on **both** the Api host and the Worker host of this repo (schema
 
 ## 1. Before anything: audit the stored operators
 
-Genesis 4.7.0 rejects an `Operator` it does not know. A stored rule with an unknown name (typo, retired operator, a number
+Genesis 4.6.6 rejects an `Operator` it does not know. A stored rule with an unknown name (typo, retired operator, a number
 instead of a name) would stop working at the upgrade. Run the read-only audit on **every environment (dev, stg, prod)
-before any pod runs Genesis 4.7.0** (`EXISTS_IN` and `NOT_EXISTS_IN` are not among the 15 legacy names, so the audit also
+before any pod runs Genesis 4.6.6** (`EXISTS_IN` and `NOT_EXISTS_IN` are not among the 15 legacy names, so the audit also
 reports them; before the upgrade none exist, so none show up).
 
 The audit also scans **validation rules** (`DataValidations`: each rule's "only when" condition `When` and reference
-filter `TargetFilter`, nested groups included). Those take only the 15 legacy operators, in 4.7.0 too: one with
-`EXISTS_IN`, `NOT_EXISTS_IN` or any other operator makes every write to its schema fail on 4.7.0 and breaks loading the
-schema on older Genesis. From 4.7.0 every validation save path (validation API, Identity and Access rules page single
+filter `TargetFilter`, nested groups included). Those take only the 15 legacy operators, in 4.6.6 too: one with
+`EXISTS_IN`, `NOT_EXISTS_IN` or any other operator makes every write to its schema fail on 4.6.6 and breaks loading the
+schema on older Genesis. From 4.6.6 every validation save path (validation API, Identity and Access rules page single
 and bulk, schema import) refuses them, so the audit is also worth re-running after the upgrade.
 
     read -rs -p "ROOT_MONGO_URI: " ROOT_MONGO_URI && export ROOT_MONGO_URI
@@ -55,10 +55,11 @@ cluster is reported as failed: run the script against that cluster too.
   with customer data: `db-scripts/almora/` is git-ignored, so it is never in the repo and the owner must obtain it (or
   point `DATA_GATEWAY_GOLDEN_DUMP` at a local copy). The rollout must not pass step 4 in prod until this is done.
 
-## 3. Release Genesis 4.7.0
+## 3. Genesis 4.6.6 (done)
 
-Publish Genesis 4.7.0. The branches of this repo that reference it pin it afterwards (until then it restores only from a
-local feed, so no CI build of those branches can pass). Merge only after the package is on the feed.
+Genesis 4.6.6 is on NuGet (released 2026-11-25 from blocks-genesis-net #217 and #219). The Genesis release workflow
+picks the next version itself, so the feature shipped as 4.6.6, not the 4.7.0 named during development. This repo
+(`server` and `sandbox/src`), blocks-iam and blocks-release pin 4.6.6.
 
 ## 4. Deploy this repo with the switch `Off`
 
@@ -77,18 +78,17 @@ Expect this in **blocks-iam** while it still runs Genesis 4.6.4: `AccessGrantRep
 every policy of the tenant (`DataAccessPolicys`, tenant schemas included) on each role grant. Once one `EXISTS_IN` /
 `NOT_EXISTS_IN` policy is saved, that read throws on every grant. The grant itself still succeeds (the check is warn-only
 and the exception is caught), but the "role carries policy power" warning is no longer logged and a "policy read failed"
-log appears for each grant, until blocks-iam runs Genesis 4.7.0 (step 6). Upgrade blocks-iam soon after this step to end it.
+log appears for each grant, until blocks-iam runs Genesis 4.6.6 (step 6). Upgrade blocks-iam soon after this step to end it.
 
-## 6. Every platform service on Genesis 4.7.0: set `AllSchemas`
+## 6. Every platform service on Genesis 4.6.6: set `AllSchemas`
 
 `AllSchemas` allows cross-schema rules on **system-schema policies**, which the platform services evaluate through
 Genesis `DataAccessResolver`; a service on an older Genesis can't read such a policy and its calls on that schema fail.
-So before `AllSchemas`, all of these must run Genesis 4.7.0 everywhere:
+So before `AllSchemas`, all of these must run Genesis 4.6.6 everywhere:
 
 - this repo's `server` (steps 4 and 5) **and** `sandbox/src`, which pins Genesis separately (`sandbox/src/Directory.Packages.props`);
-- `blocks-iam` and `blocks-release`: both carry their own Genesis pin (branch `feat/genesis-4.7.0`, commit
-  `chore: Genesis 4.7.0`). Their bump also brings the Genesis 4.6.x changes (iam was on 4.6.4, release on 4.6.3): review
-  that delta before deploying.
+- `blocks-iam` and `blocks-release`: both carry their own Genesis pin (branch `feat/genesis-4.6.6`). Their bump also
+  brings the Genesis 4.6.x changes (iam was on 4.6.4, release on 4.6.3): review that delta before deploying.
 
 After all of them are deployed everywhere, set `DataGateway:CrossSchemaAccessRules=AllSchemas` on the Api and the Worker.
 
@@ -100,7 +100,7 @@ Set `DataGateway:CrossSchemaAccessRules=Off` on the Api and the Worker.
 - Rules already saved **keep being evaluated** (evaluation is not behind the switch), so they still work.
 - To disable a saved rule, delete it in the editor (set the switch back to `TenantSchemas` or `AllSchemas` first if the
   editor is needed), or delete it from `DataAccessPolicys`.
-- Do not roll a pod back to a build without Genesis 4.7.0 while saved cross-schema rules exist (see step 5).
+- Do not roll a pod back to a build without Genesis 4.6.6 while saved cross-schema rules exist (see step 5).
 
 ## 8. What admins see, and the indexes to add
 
