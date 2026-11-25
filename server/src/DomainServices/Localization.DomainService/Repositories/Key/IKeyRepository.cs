@@ -19,6 +19,13 @@ namespace Localization.DomainService.Repositories
     public interface IKeyRepository
     {
         Task SaveKeyAsync(BlocksLanguageKey key);
+
+        /// <summary>
+        /// Replaces the stored key with the same <c>_id</c>. With <paramref name="upsert"/> a key deleted meanwhile is
+        /// written again. Returns false when nothing matched and nothing was inserted. A rename onto a pair another key
+        /// holds fails with the unique index's duplicate-key error where that index exists.
+        /// </summary>
+        Task<bool> ReplaceKeyByIdAsync(BlocksLanguageKey key, bool upsert);
         Task<BlocksLanguageKey> GetKeyByNameAsync(string KeyName, string moduleId);
         /// <summary>The stored keys among the requested KeyName + ModuleId pairs, in one query.</summary>
         Task<List<BlocksLanguageKey>> GetKeysByNameAndModuleAsync(IReadOnlyCollection<(string KeyName, string ModuleId)> keys);

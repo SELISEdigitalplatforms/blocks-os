@@ -16,5 +16,14 @@ namespace Localization.DomainService.Repositories
         /// duplicates. A collection with duplicates, or whose build fails, is skipped and reported as not enforced.
         /// </summary>
         Task<EnforceUniquenessResponse> EnsureUniqueIndexesAsync(string tenantId);
+
+        /// <summary>
+        /// Ensures the unique indexes for a write without ever failing it. Returns immediately when both indexes are
+        /// known to exist, or when the tenant was found not enforceable less than
+        /// <see cref="LocalizationUniquenessRepository.NotEnforcedRecheckInterval"/> ago. Otherwise starts (or joins)
+        /// one <see cref="EnsureUniqueIndexesAsync"/> per tenant and waits for it at most <paramref name="maxWait"/>;
+        /// an attempt still running after that finishes in the background.
+        /// </summary>
+        Task EnsureForWriteAsync(string tenantId, TimeSpan maxWait);
     }
 }

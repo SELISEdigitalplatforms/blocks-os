@@ -298,8 +298,8 @@ namespace Localization.DomainService.Tests
             _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), ""))
                 .ReturnsAsync(currentKey);
 
-            _keyRepositoryMock.Setup(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>()))
-                .Returns(Task.CompletedTask);
+            _keyRepositoryMock.Setup(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), false))
+                .ReturnsAsync(true);
 
             _keyTimelineRepositoryMock.Setup(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .Returns(Task.CompletedTask);
@@ -307,7 +307,7 @@ namespace Localization.DomainService.Tests
             var result = await _service.RollbackAsync(request);
 
             result.IsSuccess.Should().BeTrue();
-            _keyRepositoryMock.Verify(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>()), Times.Once);
+            _keyRepositoryMock.Verify(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), false), Times.Once);
             _keyTimelineRepositoryMock.Verify(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()), Times.Once);
         }
 

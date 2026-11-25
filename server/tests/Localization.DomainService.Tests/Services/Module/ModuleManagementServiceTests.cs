@@ -895,5 +895,82 @@ namespace Localization.DomainService.Tests
         }
 
         #endregion
+
+        // ---- SPEC3: the unique indexes are ensured before a module save ----
+
+        private (ModuleManagementService Service, Mock<ILocalizationUniquenessRepository> Uniqueness, List<string> Order) WithUniqueness()
+        {
+            var order = new List<string>();
+            var uniqueness = new Mock<ILocalizationUniquenessRepository>();
+            uniqueness.Setup(u => u.EnsureForWriteAsync(It.IsAny<string>(), It.IsAny<TimeSpan>()))
+                .Callback(() => order.Add("ensure")).Returns(Task.CompletedTask);
+            _validatorMock.Setup(v => v.ValidateAsync(It.IsAny<SaveModuleRequest>(), default))
+                .Callback(() => order.Add("validate")).ReturnsAsync(new FluentValidation.Results.ValidationResult());
+            _moduleRepositoryMock.Setup(r => r.SaveAsync(It.IsAny<BlocksLanguageModule>()))
+                .Callback(() => order.Add("write")).Returns(Task.CompletedTask);
+            var service = new ModuleManagementService(_validatorMock.Object, _moduleRepositoryMock.Object, _loggerMock.Object,
+                _glossaryRepositoryMock.Object, _keyRepositoryMock.Object, _keyTimelineRepositoryMock.Object,
+                glossaryChangeNotifier: null, uniquenessRepository: uniqueness.Object);
+            return (service, uniqueness, order);
+        }
+
+        [Fact]
+        public async Task SaveModuleAsync_EnsuresTheUniqueIndexesAfterValidationAndBeforeTheWrite() // H1
+        {
+            var (service, uniqueness, order) = WithUniqueness();
+
+            var result = await service.SaveModuleAsync(new SaveModuleRequest { ModuleName = "app" });
+
+            result.Success.Should().BeTrue();
+            order.Should().Equal("validate", "ensure", "write");
+            uniqueness.Verify(u => u.EnsureForWriteAsync("mod-tenant", LocalizationUniquenessRepository.EnsureWaitCap), Times.Once);
+        }
+
+        [Fact]
+        public async Task SaveModuleAsync_InvalidRequest_DoesNotEnsure()
+        {
+            var (service, uniqueness, _) = WithUniqueness();
+            _validatorMock.Setup(v => v.ValidateAsync(It.IsAny<SaveModuleRequest>(), default))
+                .ReturnsAsync(new FluentValidation.Results.ValidationResult(new[] { new FluentValidation.Results.ValidationFailure("ModuleName", "required") }));
+
+            await service.SaveModuleAsync(new SaveModuleRequest { ModuleName = "" });
+
+            uniqueness.Verify(u => u.EnsureForWriteAsync(It.IsAny<string>(), It.IsAny<TimeSpan>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task SaveModuleAsync_EnsureFailure_DoesNotFailTheSave() // C7
+        {
+            var (service, uniqueness, _) = WithUniqueness();
+            uniqueness.Setup(u => u.EnsureForWriteAsync(It.IsAny<string>(), It.IsAny<TimeSpan>())).ThrowsAsync(new TimeoutException("slow"));
+
+            var result = await service.SaveModuleAsync(new SaveModuleRequest { ModuleName = "app" });
+
+            result.Success.Should().BeTrue();
+            _moduleRepositoryMock.Verify(r => r.SaveAsync(It.IsAny<BlocksLanguageModule>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task SaveModuleAsync_WithoutAUniquenessRepository_StillSaves()
+        {
+            _validatorMock.Setup(v => v.ValidateAsync(It.IsAny<SaveModuleRequest>(), default)).ReturnsAsync(new FluentValidation.Results.ValidationResult());
+
+            var result = await _service.SaveModuleAsync(new SaveModuleRequest { ModuleName = "app" });
+
+            result.Success.Should().BeTrue();
+            _moduleRepositoryMock.Verify(r => r.SaveAsync(It.IsAny<BlocksLanguageModule>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task SaveModuleAsync_RenameByItemId_StillUpdatesInPlace() // H10
+        {
+            var (service, _, _) = WithUniqueness();
+            _moduleRepositoryMock.Setup(r => r.GetByIdAsync("m1")).ReturnsAsync(new BlocksLanguageModule { ItemId = "m1", ModuleName = "web" });
+
+            var result = await service.SaveModuleAsync(new SaveModuleRequest { ItemId = "m1", ModuleName = "website" });
+
+            result.Success.Should().BeTrue();
+            _moduleRepositoryMock.Verify(r => r.SaveAsync(It.Is<BlocksLanguageModule>(m => m.ItemId == "m1" && m.ModuleName == "website")), Times.Once);
+        }
     }
 }
