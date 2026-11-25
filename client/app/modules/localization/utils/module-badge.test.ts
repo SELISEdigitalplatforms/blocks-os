@@ -5,10 +5,16 @@ import { MODULE_BADGE_PALETTE, getModuleBadgeColorClass } from "./module-badge";
 
 const css = readFileSync(join(__dirname, "../../../styles/globals.css"), "utf8");
 
+// Plain string search instead of a RegExp built from the token (OpenGrep detect-non-literal-regexp):
+// the first `--color-<token>:` declaration whose value is a six-digit hex colour.
+const HEX_COLOUR = /^#[0-9a-fA-F]{6}/;
 const themeHex = (token: string): string => {
-  const match = new RegExp(`--color-${token}:\\s*(#[0-9a-fA-F]{6})`).exec(css);
-  if (!match) throw new Error(`--color-${token} is not a hex colour in globals.css`);
-  return match[1];
+  const declaration = `--color-${token}:`;
+  for (let at = css.indexOf(declaration); at >= 0; at = css.indexOf(declaration, at + 1)) {
+    const match = HEX_COLOUR.exec(css.slice(at + declaration.length).trimStart());
+    if (match) return match[0];
+  }
+  throw new Error(`--color-${token} is not a hex colour in globals.css`);
 };
 
 const toLinear = (value: number) =>
@@ -40,10 +46,14 @@ const distance = (first: string, second: string) => {
 };
 
 // "bg-red-200" -> "red-200"; `dark` picks the dark: variant.
+const COLOUR_TOKEN = /^[a-z]+-\d+/;
 const token = (classes: string, utility: "bg" | "text", dark: boolean) => {
-  const match = new RegExp(`(?:^|\\s)${dark ? "dark:" : ""}${utility}-([a-z]+-\\d+)`).exec(classes);
-  if (!match) throw new Error(`no ${dark ? "dark:" : ""}${utility}- class in "${classes}"`);
-  return match[1];
+  const prefix = `${dark ? "dark:" : ""}${utility}-`;
+  for (const name of classes.split(/\s+/)) {
+    const match = name.startsWith(prefix) ? COLOUR_TOKEN.exec(name.slice(prefix.length)) : null;
+    if (match) return match[0];
+  }
+  throw new Error(`no ${prefix} class in "${classes}"`);
 };
 
 describe("module badge palette", () => {
