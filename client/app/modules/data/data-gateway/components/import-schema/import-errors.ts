@@ -34,8 +34,6 @@ const KNOWN_CODES: SchemaImportErrorCode[] = [
 
 // SELECTION_INVALID entry messages that are codes, not validator text.
 const SELECTION_ENTRY_CODES = new Set(["SCHEMA_NOT_IN_FILE", "DUPLICATE_ITEM"]);
-const isSelectionEntryCode = (message: string) =>
-  SELECTION_ENTRY_CODES.has(message) || message.startsWith("BLOCKED:");
 
 const entriesOf = (value: unknown): SchemaImportError["entries"] =>
   (Array.isArray(value) ? value : [])
@@ -54,11 +52,14 @@ const entriesOf = (value: unknown): SchemaImportError["entries"] =>
  * every ServiceResponse does) and the whole body otherwise, so the `message` code is not always there. It is
  * used when present; otherwise the code is read from the status and the entries: a file-level entry
  * (`File`, `ContentHash`) on a 400 is the file's problem, any other entry on an apply 400 names a schema of
- * the selection, and a DEPENDENCY_NOT_SELECTED entry carries the missing schema's name as its message.
+ * the selection. A DEPENDENCY_NOT_SELECTED entry carries the missing schema's name as its message, so an apply
+ * 400 is read as one only when every entry's message is a schema of the reviewed file (`schemaNames`);
+ * anything else (codes, validator text) is SELECTION_INVALID.
  */
 export const readSchemaImportError = (
   error: unknown,
   stage: "preview" | "apply",
+  schemaNames: readonly string[] = [],
 ): SchemaImportError | null => {
   if (typeof error !== "object" || error === null) return null;
   const { status, errors } = error as { status?: unknown; errors?: unknown };
@@ -88,10 +89,11 @@ export const readSchemaImportError = (
   ) {
     return null;
   }
+  const names = new Set(schemaNames);
   return {
-    code: entries.some((entry) => isSelectionEntryCode(entry.errorMessage))
-      ? "SELECTION_INVALID"
-      : "DEPENDENCY_NOT_SELECTED",
+    code: entries.every((entry) => names.has(entry.errorMessage))
+      ? "DEPENDENCY_NOT_SELECTED"
+      : "SELECTION_INVALID",
     entries,
   };
 };

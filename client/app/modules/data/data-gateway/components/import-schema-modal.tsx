@@ -120,7 +120,7 @@ export default function ImportSchemaModal({ projectKey, onClose }: IImportFilesM
   // The correlation id of the import this dialog started; set before the request so no notification is missed.
   const correlationId = useRef<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const firstStep = useRef(true);
+  const shownStep = useRef<Step>(0);
 
   const { mutateAsync: getPresignedUrl } = useGetPreSignedUrlForUpload();
   const { mutateAsync: uploadFileMutate } = useUploadFile();
@@ -129,10 +129,8 @@ export default function ImportSchemaModal({ projectKey, onClose }: IImportFilesM
 
   // Focus follows the step (C13); the dialog itself places the first focus.
   useEffect(() => {
-    if (firstStep.current) {
-      firstStep.current = false;
-      return;
-    }
+    if (shownStep.current === step) return;
+    shownStep.current = step;
     headingRef.current?.focus();
   }, [step]);
 
@@ -299,13 +297,20 @@ export default function ImportSchemaModal({ projectKey, onClose }: IImportFilesM
       setStep(2);
     } catch (error) {
       correlationId.current = null;
-      const failure = readSchemaImportError(error, "apply");
+      const failure = readSchemaImportError(
+        error,
+        "apply",
+        preview.rows.map((row) => row.schemaName),
+      );
       if (failure && CONFLICT_ERRORS.has(failure.code)) {
         showErrorToast({ errors: t("IMPORT_SCHEMA_MODAL.SCHEMAS_CHANGED_AFTER_REVIEW") });
         await refreshReview();
       } else if (failure && SELECTION_ERRORS.has(failure.code)) {
         setReviewError(schemaImportErrorText(failure));
         await refreshReview();
+      } else if (failure && FILE_ERRORS.has(failure.code)) {
+        // The file went away or changed in Storage after the review: say why, above the list.
+        setReviewError(schemaImportErrorText(failure));
       } else {
         showGenericError(error);
       }
@@ -367,7 +372,8 @@ export default function ImportSchemaModal({ projectKey, onClose }: IImportFilesM
           <FileUploader
             value={files}
             onValueChange={setFiles}
-            dropzoneOptions={dropZoneConfig}
+            // No new file while the chosen one is being uploaded and reviewed.
+            dropzoneOptions={{ ...dropZoneConfig, disabled: isChecking }}
             className="relative my-1"
           >
             <FileInput className="rounded-sm border border-dashed border-border/30 bg-muted/5 hover:bg-muted/10 transition-colors">
@@ -399,8 +405,8 @@ export default function ImportSchemaModal({ projectKey, onClose }: IImportFilesM
               </div>
               {fileError.details.length > 0 && (
                 <ul className="list-disc space-y-0.5 pl-9">
-                  {fileError.details.map((detail) => (
-                    <li key={detail} className="break-words">
+                  {fileError.details.map((detail, index) => (
+                    <li key={`${index}:${detail}`} className="break-words">
                       {detail}
                     </li>
                   ))}

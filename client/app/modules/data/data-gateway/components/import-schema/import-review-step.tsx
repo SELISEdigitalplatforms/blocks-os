@@ -74,8 +74,8 @@ export const ImportReviewStep = ({
           </div>
           {error.details.length > 0 && (
             <ul className="list-disc space-y-0.5 pl-9">
-              {error.details.map((detail) => (
-                <li key={detail} className="break-words">
+              {error.details.map((detail, index) => (
+                <li key={`${index}:${detail}`} className="break-words">
                   {detail}
                 </li>
               ))}

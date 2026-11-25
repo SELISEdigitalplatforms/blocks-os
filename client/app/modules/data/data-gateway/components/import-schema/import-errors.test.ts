@@ -43,18 +43,25 @@ describe("readSchemaImportError", () => {
   });
 
   it("tells a refused selection from a missing dependency on apply", () => {
-    expect(
-      readSchemaImportError(
-        failure(400, [{ propertyName: "Old", errorMessage: "BLOCKED:invalid" }]),
-        "apply",
-      )?.code,
-    ).toBe("SELECTION_INVALID");
+    const names = ["Order", "Customer", "Old"];
+    const read = (entries: { propertyName: string; errorMessage: string }[]) =>
+      readSchemaImportError(failure(400, entries), "apply", names)?.code;
+    expect(read([{ propertyName: "Old", errorMessage: "BLOCKED:invalid" }])).toBe(
+      "SELECTION_INVALID",
+    );
+    expect(read([{ propertyName: "Order", errorMessage: "Customer" }])).toBe(
+      "DEPENDENCY_NOT_SELECTED",
+    );
+    // The subset validator's SELECTION_INVALID: schema-named entries with validator text.
+    expect(read([{ propertyName: "Order", errorMessage: "Field 'x' references Customer." }])).toBe(
+      "SELECTION_INVALID",
+    );
     expect(
       readSchemaImportError(
         failure(400, [{ propertyName: "Order", errorMessage: "Customer" }]),
         "apply",
       )?.code,
-    ).toBe("DEPENDENCY_NOT_SELECTED");
+    ).toBe("SELECTION_INVALID");
   });
 
   it("uses the body's message code when the client hands over the whole body", () => {

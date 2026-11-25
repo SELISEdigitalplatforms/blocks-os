@@ -3,8 +3,10 @@ import type { ReactNode } from "react";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 import type { ISchemaImportNotificationPayload } from "@/modules/data/data-gateway/models/schema-import-export-notification";
 import { schemaImportResultLists } from "@/modules/data/data-gateway/utils/schema-import-notification";
-import { mapIndexRelatedErrorMessage } from "@/modules/data/data-gateway/utils/schema-index.utils";
-import { skippedReasonText } from "@/modules/data/data-gateway/components/import-schema/blocked-reason";
+import {
+  failedIndexReasonText,
+  skippedReasonText,
+} from "@/modules/data/data-gateway/components/import-schema/blocked-reason";
 
 const ResultGroup = ({
   title,
@@ -90,8 +92,8 @@ export const ImportDoneStep = ({ result }: { result: ISchemaImportNotificationPa
       )}
       {lists.skipped.length > 0 && (
         <ResultGroup title={t("IMPORT_SCHEMA_MODAL.RESULT_SKIPPED")} testId="import-result-skipped">
-          {lists.skipped.map((item) => (
-            <li key={item.SchemaName} className="break-words">
+          {lists.skipped.map((item, index) => (
+            <li key={`${index}:${item.SchemaName}`} className="break-words">
               {t("IMPORT_SCHEMA_MODAL.RESULT_WITH_REASON", {
                 name: item.SchemaName,
                 reason: skippedReasonText(item.Reason ?? ""),
@@ -105,12 +107,12 @@ export const ImportDoneStep = ({ result }: { result: ISchemaImportNotificationPa
           title={t("IMPORT_SCHEMA_MODAL.RESULT_FAILED_INDEXES")}
           testId="import-result-failed-indexes"
         >
-          {lists.failedIndexes.map((item) => (
-            <li key={`${item.SchemaName}-${item.IndexName}`} className="break-words">
+          {lists.failedIndexes.map((item, index) => (
+            <li key={`${index}:${item.SchemaName}-${item.IndexName}`} className="break-words">
               {t("IMPORT_SCHEMA_MODAL.RESULT_FAILED_INDEX", {
                 schema: item.SchemaName,
                 index: item.IndexName,
-                reason: mapIndexRelatedErrorMessage({ message: item.Reason }) ?? item.Reason,
+                reason: failedIndexReasonText(item.Reason),
               })}
             </li>
           ))}

@@ -468,6 +468,67 @@ describe("ImportSchemaModal", () => {
     expect(mocks.importSchemaFile.mock.calls[0][0]).toMatchObject({ contentHash: null });
   });
 
+  it("shows a refused selection with validator messages as SELECTION_INVALID inline and runs the review again (C4)", async () => {
+    const user = userEvent.setup();
+    renderModal();
+    await openReview(user);
+    mocks.importSchemaFile.mockRejectedValueOnce(
+      failure(400, [
+        { propertyName: "Order", errorMessage: "Field 'x' references a missing schema." },
+      ]),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Import 3 schemas" }));
+
+    const error = await screen.findByTestId("import-review-error");
+    expect(error).toHaveTextContent("The selection can no longer be imported as it is.");
+    expect(error).toHaveTextContent("Order: Field 'x' references a missing schema.");
+    await waitFor(() => expect(mocks.previewSchemaImport).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows an apply-time file error inline above the list without another review", async () => {
+    const user = userEvent.setup();
+    renderModal();
+    await openReview(user);
+    mocks.importSchemaFile.mockRejectedValueOnce(failure(404));
+
+    await user.click(screen.getByRole("button", { name: "Import 3 schemas" }));
+
+    expect(await screen.findByTestId("import-review-error")).toHaveTextContent(
+      "The uploaded file could not be found. Choose it again.",
+    );
+    expect(mocks.previewSchemaImport).toHaveBeenCalledTimes(1);
+    expect(mocks.showErrorToast).not.toHaveBeenCalled();
+  });
+
+  it("catches a notification that arrives before the apply answer, and never shows raw reason codes (H7)", async () => {
+    let settle: (value: unknown) => void = () => {};
+    mocks.importSchemaFile.mockReturnValue(new Promise((resolve) => (settle = resolve)));
+    const user = userEvent.setup();
+    renderModal();
+    await openReview(user);
+    await user.click(screen.getByRole("button", { name: "Import 3 schemas" }));
+    const { messageCoRelationId } = mocks.importSchemaFile.mock.calls[0][0];
+
+    sendNotification({
+      IsSuccess: true,
+      CorrelationId: messageCoRelationId,
+      Created: ["Customer"],
+      Skipped: [{ SchemaName: "Tag", Reason: "somethingNew" }],
+      FailedIndexes: [{ SchemaName: "Order", IndexName: "ix_1", Reason: "INDEX_CALL_FAILED" }],
+    });
+    await act(async () => settle({ isSuccess: true }));
+
+    expect(
+      within(await screen.findByTestId("import-result-created")).getByText("Customer"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("import-result-skipped")).toHaveTextContent("Tag: Not imported");
+    expect(screen.getByTestId("import-result-failed-indexes")).toHaveTextContent(
+      "Order, index ix_1: The index could not be changed",
+    );
+    expect(screen.queryByText(/INDEX_CALL_FAILED|somethingNew/)).not.toBeInTheDocument();
+  });
+
   it("goes Back to Choose file with the file kept", async () => {
     const user = userEvent.setup();
     renderModal();

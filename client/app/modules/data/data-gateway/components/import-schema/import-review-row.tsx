@@ -136,8 +136,8 @@ export const ImportReviewRow = ({
                 <p>{blockedReasonText(row.reasonCode)}</p>
                 {row.reasons.length > 0 && (
                   <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
-                    {row.reasons.map((reason) => (
-                      <li key={reason} className="break-words">
+                    {row.reasons.map((reason, index) => (
+                      <li key={`${index}:${reason}`} className="break-words">
                         {reason}
                       </li>
                     ))}

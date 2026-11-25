@@ -1,4 +1,5 @@
 import { tStatic } from "@seliseblocks/genesis-os/i18n";
+import { mapIndexRelatedErrorMessage } from "@/modules/data/data-gateway/utils/schema-index.utils";
 
 const DATA_GATEWAY_SCHEMA_MODULE = "data.gateway.schema";
 
@@ -27,5 +28,10 @@ export const skippedReasonText = (reason: string): string => {
   }
   if (reason.startsWith(SKIPPED_BLOCKED_PREFIX))
     return blockedReasonText(reason.slice(SKIPPED_BLOCKED_PREFIX.length));
-  return reason;
+  return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "IMPORT_SCHEMA_MODAL.SKIPPED_UNKNOWN");
 };
+
+/** Why an index call of the import failed: a schema index error code's text, else a generic one (never the raw code). */
+export const failedIndexReasonText = (reason: string | null | undefined): string =>
+  mapIndexRelatedErrorMessage({ message: reason ?? "" }) ??
+  tStatic(DATA_GATEWAY_SCHEMA_MODULE, "IMPORT_SCHEMA_MODAL.FAILED_INDEX_UNKNOWN");
