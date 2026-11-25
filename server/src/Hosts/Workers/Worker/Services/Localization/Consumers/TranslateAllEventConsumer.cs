@@ -31,17 +31,17 @@ namespace Localization.Worker.Consumers
 
         public async Task Consume(TranslateAllEvent @event)
         {
-            bool response;
+            TranslationRunResult result;
             try
             {
-                response = await _keyManagementService.ChangeAll(@event);
+                result = await _keyManagementService.ChangeAll(@event) ?? TranslationRunResult.Failed();
             }
             catch (Exception ex)
             {
                 // The exception message can carry key text (e.g. a duplicate-key error), so only its type is logged.
                 _logger.LogError("Translate All failed. CorrelationId: {CorrelationId}, ProjectKey: {ProjectKey}, ModuleId: {ModuleId}, ExceptionType: {ExceptionType}, StackTrace: {StackTrace}",
                     @event.MessageCoRelationId, @event.ProjectKey, @event.ModuleId, ex.GetType().FullName, ex.StackTrace);
-                response = false;
+                result = TranslationRunResult.Failed();
             }
 
             // Each signal is sent even when the one before it failed. The action goes before the webhook, which
@@ -49,8 +49,10 @@ namespace Localization.Worker.Consumers
             try
             {
                 await _keyManagementService.PublishTranslateAllNotification(
-                        response: response,
-                        messageCoRelationId: @event.MessageCoRelationId
+                        response: result.Succeeded,
+                        messageCoRelationId: @event.MessageCoRelationId,
+                        skippedCount: result.SkippedCount,
+                        notTranslatedCount: result.NotTranslatedCount
                         );
             }
             catch (Exception ex)
@@ -64,8 +66,10 @@ namespace Localization.Worker.Consumers
                 {
                     moduleId = @event.ModuleId,
                     projectKey = @event.ProjectKey,
-                    defaultLanguage = @event.DefaultLanguage,
-                    isSuccess = response
+                    // The language the job translated from (the tenant default), not the one the client sent.
+                    defaultLanguage = result.SourceLanguage ?? @event.DefaultLanguage,
+                    isSuccess = result.Succeeded,
+                    skippedCount = result.SkippedCount
                 });
             }
             catch (Exception ex)
@@ -79,7 +83,7 @@ namespace Localization.Worker.Consumers
                         new
                         {
                             TranslateAllEvent = @event,
-                            Response = response
+                            Response = result.Succeeded
                         }
                         );
             }

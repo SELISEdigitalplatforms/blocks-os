@@ -16,17 +16,19 @@ namespace Localization.Worker.Consumers
 
         public async Task Consume(TranslateBlocksLanguageKeysEvent @event)
         {
-            var response = await _keyManagementService.TranslateBlocksLanguageKeys(@event);
+            var result = await _keyManagementService.TranslateBlocksLanguageKeys(@event);
             if (@event.BatchCount > 1)
             {
-                // A split request notifies once, when its last batch finishes.
-                var allBatches = await _keyManagementService.CompleteTranslateBlocksLanguageKeysBatchAsync(@event, response);
+                // A split request notifies once, when its last batch finishes, with the totals of every batch.
+                var allBatches = await _keyManagementService.CompleteTranslateBlocksLanguageKeysBatchAsync(@event, result);
                 if (allBatches == null) return;
-                response = allBatches.Value;
+                result = allBatches;
             }
             await _keyManagementService.PublishTranslateBlocksLanguageKeyNotification(
-                    response: response,
-                    messageCoRelationId: @event.MessageCoRelationId
+                    response: result.Succeeded,
+                    messageCoRelationId: @event.MessageCoRelationId,
+                    skippedCount: result.SkippedCount,
+                    notTranslatedCount: result.NotTranslatedCount
                     );
         }
     }
