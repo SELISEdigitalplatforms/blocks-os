@@ -30,7 +30,11 @@ import { FilterControls } from "@/modules/localization/components/shared/filter-
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { userLookupService } from "@/modules/localization/services/user-lookup.service";
 import { useCurrentUser } from "@/modules/localization/hooks/use-user-lookup";
-import { getModuleBadgeStyle } from "../../language-table/hooks/use-language-table-columns";
+import { cn } from "@/lib/utils";
+import {
+  MODULE_BADGE_BASE_CLASS,
+  getModuleBadgeColorClass,
+} from "@/modules/localization/utils/module-badge";
 import { getPageSizeOptions } from "../../language-table/language-table.utils";
 import { useScopedPath } from "@seliseblocks/genesis-os";
 import { useT, type TFunction } from "@seliseblocks/genesis-os/i18n";
@@ -111,10 +115,7 @@ function renderModuleRows({
       onClick={() => navigate(scoped(`services/modules/${module.itemId}`))}
     >
       <TableCell className="truncate">
-        <span
-          className="inline-block max-w-full truncate rounded-full px-2 py-0.5 text-xs font-medium"
-          style={getModuleBadgeStyle(module.itemId)}
-        >
+        <span className={cn(MODULE_BADGE_BASE_CLASS, getModuleBadgeColorClass(module.itemId))}>
           {module.moduleName}
         </span>
       </TableCell>
