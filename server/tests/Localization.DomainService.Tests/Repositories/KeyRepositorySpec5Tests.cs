@@ -118,7 +118,7 @@ namespace Localization.DomainService.Tests.Repositories
         [InlineData("$b1")]
         public async Task An_invalid_batch_id_is_rejected_before_any_write(string batchId)
         {
-            var act = () => _repo.RecordBulkTranslateBatchAsync("op-1", batchId, true);
+            var act = () => _repo.RecordBulkTranslateBatchAsync("op-1", batchId, true, 0, 0);
 
             await act.Should().ThrowAsync<ArgumentException>();
             _progress.Verify(x => x.FindOneAndUpdateAsync(It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<UpdateDefinition<BsonDocument>>(),
@@ -166,7 +166,7 @@ namespace Localization.DomainService.Tests.Repositories
                     It.IsAny<FindOneAndUpdateOptions<BsonDocument, BsonDocument>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(BsonDocument.Parse("{ _id: 'op-1', Batches: { b0: { Succeeded: true } } }"));
 
-            var progress = await _repo.RecordBulkTranslateBatchAsync("op-1", "b0", true);
+            var progress = await _repo.RecordBulkTranslateBatchAsync("op-1", "b0", true, 0, 0);
             await BulkTranslateProgressIndexInitializer.EnsureStarted(tenant, _progress.Object, _logger);
 
             progress.Should().Be(new BulkTranslateProgress(1, 0, false));

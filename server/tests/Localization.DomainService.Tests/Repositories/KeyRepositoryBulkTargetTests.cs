@@ -172,14 +172,14 @@ namespace Localization.DomainService.Tests.Repositories
                     { "Batches", new BsonDocument { { "b0", new BsonDocument("Succeeded", true) }, { "b1", new BsonDocument("Succeeded", false) } } }
                 });
 
-            var result = await _repo.RecordBulkTranslateBatchAsync("op-1", "b1", succeeded: false);
+            var result = await _repo.RecordBulkTranslateBatchAsync("op-1", "b1", succeeded: false, skipped: 2, notTranslated: 1);
 
             result.Should().Be(new BulkTranslateProgress(2, 1, false));
             _dbContextProvider.Verify(x => x.GetDatabase("tenant-b"), Times.Once);
             options!.IsUpsert.Should().BeTrue();
             options.ReturnDocument.Should().Be(ReturnDocument.After);
             update!.Render(new RenderArgs<BsonDocument>(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry))
-                .ToString().Should().Contain("\"Batches.b1\" : { \"Succeeded\" : false, \"At\" : ").And.NotContain("$inc");
+                .ToString().Should().Contain("\"Batches.b1\" : { \"Succeeded\" : false, \"Skipped\" : 2, \"NotTranslated\" : 1, \"At\" : ").And.NotContain("$inc");
         }
 
         [Fact]

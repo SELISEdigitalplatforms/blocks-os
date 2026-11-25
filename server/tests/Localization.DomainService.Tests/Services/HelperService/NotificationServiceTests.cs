@@ -4,6 +4,7 @@ using Localization.DomainService.Shared.DTOs;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Moq;
+using System.Text.Json;
 using Xunit;
 
 namespace Localization.DomainService.Tests
@@ -71,7 +72,7 @@ namespace Localization.DomainService.Tests
             _httpHelperMock.Setup(h => h.MakeHttpPostRequest<NotificationResponse>(It.IsAny<object>(), "http://notify", It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<string>()))
                 .ReturnsAsync((new NotificationResponse { isSuccess = true }, "ok"));
 
-            await _service.NotifyTranslateAllEvent(true, "corr");
+            await _service.NotifyTranslateAllEvent(true, "corr", 0, 0);
 
             _cryptoMock.Verify(c => c.Hash("root", "salt"), Times.AtLeastOnce);
             _httpHelperMock.Verify(h => h.MakeHttpPostRequest<NotificationResponse>(
@@ -88,7 +89,7 @@ namespace Localization.DomainService.Tests
             _httpHelperMock.Setup(h => h.MakeHttpPostRequest<NotificationResponse>(It.IsAny<object>(), "http://notify", It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<string>()))
                 .ReturnsAsync(((NotificationResponse)null, "fail"));
 
-            var result = await _service.NotifyTranslateAllEvent(true, "corr");
+            var result = await _service.NotifyTranslateAllEvent(true, "corr", 0, 0);
 
             result.Should().BeFalse();
         }
@@ -99,7 +100,7 @@ namespace Localization.DomainService.Tests
             _httpHelperMock.Setup(h => h.MakeHttpPostRequest<NotificationResponse>(It.IsAny<object>(), "http://notify", It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<string>()))
                 .ReturnsAsync((new NotificationResponse { isSuccess = false }, ""));
 
-            var result = await _service.NotifyTranslateAllEvent(true, "corr");
+            var result = await _service.NotifyTranslateAllEvent(true, "corr", 0, 0);
 
             result.Should().BeFalse();
         }
@@ -110,7 +111,7 @@ namespace Localization.DomainService.Tests
             _httpHelperMock.Setup(h => h.MakeHttpPostRequest<NotificationResponse>(It.IsAny<object>(), "http://notify", It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<string>()))
                 .ReturnsAsync((new NotificationResponse { isSuccess = true }, "ok"));
 
-            var result = await _service.NotifyTranslateBlocksLanguageKeyEvent(true, "corr");
+            var result = await _service.NotifyTranslateBlocksLanguageKeyEvent(true, "corr", 0, 0);
 
             result.Should().BeTrue();
         }
@@ -121,9 +122,73 @@ namespace Localization.DomainService.Tests
             _httpHelperMock.Setup(h => h.MakeHttpPostRequest<NotificationResponse>(It.IsAny<object>(), "http://notify", It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<string>()))
                 .ReturnsAsync(((NotificationResponse)null, ""));
 
-            var result = await _service.NotifyTranslateBlocksLanguageKeyEvent(true, "corr");
+            var result = await _service.NotifyTranslateBlocksLanguageKeyEvent(true, "corr", 0, 0);
 
             result.Should().BeFalse();
+        }
+
+        // ---- SPEC4 H3, H4, H13: additive SkippedCount / NotTranslatedCount in the completion payload ----
+
+        private async Task<JsonElement> SentPayloadAsync(Func<Task> notify)
+        {
+            object? sent = null;
+            _httpHelperMock.Setup(h => h.MakeHttpPostRequest<NotificationResponse>(It.IsAny<object>(), "http://notify", It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<object, string, Dictionary<string, string>, string, string>((payload, _, _, _, _) => sent = payload)
+                .ReturnsAsync((new NotificationResponse { isSuccess = true }, "ok"));
+
+            await notify();
+
+            var denormalized = JsonDocument.Parse(JsonSerializer.Serialize(sent)).RootElement.GetProperty("DenormalizedPayload").GetString()!;
+            return JsonDocument.Parse(denormalized).RootElement.Clone();
+        }
+
+        [Fact]
+        public async Task Spec4_H3_Translate_All_without_skipped_keys_keeps_the_description_and_reports_zero()
+        {
+            var payload = await SentPayloadAsync(() => _service.NotifyTranslateAllEvent(true, "corr", 0, 0));
+
+            payload.EnumerateObject().Select(p => p.Name).Should().Equal("IsSuccess", "SkippedCount", "NotTranslatedCount", "title", "description");
+            payload.GetProperty("IsSuccess").GetBoolean().Should().BeTrue();
+            payload.GetProperty("SkippedCount").GetInt32().Should().Be(0);
+            payload.GetProperty("NotTranslatedCount").GetInt32().Should().Be(0);
+            payload.GetProperty("title").GetString().Should().Be("Translation Completed");
+            payload.GetProperty("description").GetString().Should().Be("Completed translation for all keys");
+        }
+
+        [Fact]
+        public async Task Spec4_H4_Example2_Translate_All_with_skipped_keys_states_them()
+        {
+            var payload = await SentPayloadAsync(() => _service.NotifyTranslateAllEvent(true, "corr", 1, 0));
+
+            payload.GetProperty("SkippedCount").GetInt32().Should().Be(1);
+            payload.GetProperty("description").GetString().Should()
+                .Be("Completed translation for all keys; 1 keys were skipped because they changed during translation");
+        }
+
+        [Fact]
+        public async Task Spec4_H13_Translate_All_with_untranslated_keys_states_them_after_the_skipped_ones()
+        {
+            var payload = await SentPayloadAsync(() => _service.NotifyTranslateAllEvent(true, "corr", 2, 3));
+
+            payload.GetProperty("NotTranslatedCount").GetInt32().Should().Be(3);
+            payload.GetProperty("description").GetString().Should().Be("Completed translation for all keys; 2 keys were skipped because they changed during translation"
+                + "; 3 keys could not be fully translated and can be translated again");
+        }
+
+        [Fact]
+        public async Task Spec4_H4_H13_key_translation_appends_the_counts_to_its_description()
+        {
+            var unchanged = await SentPayloadAsync(() => _service.NotifyTranslateBlocksLanguageKeyEvent(false, "corr", 0, 0));
+            unchanged.GetProperty("IsSuccess").GetBoolean().Should().BeFalse();
+            unchanged.GetProperty("description").GetString().Should().Be("Completed translation for specific language key");
+
+            var payload = await SentPayloadAsync(() => _service.NotifyTranslateBlocksLanguageKeyEvent(true, "corr", 4, 1));
+
+            payload.GetProperty("SkippedCount").GetInt32().Should().Be(4);
+            payload.GetProperty("NotTranslatedCount").GetInt32().Should().Be(1);
+            payload.GetProperty("title").GetString().Should().Be("Key Translation Completed");
+            payload.GetProperty("description").GetString().Should().Be("Completed translation for specific language key; 4 keys were skipped because they changed during translation"
+                + "; 1 keys could not be fully translated and can be translated again");
         }
 
         [Fact]

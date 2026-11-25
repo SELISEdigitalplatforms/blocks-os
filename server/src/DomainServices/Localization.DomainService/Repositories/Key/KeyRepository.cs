@@ -5,6 +5,7 @@ using Localization.DomainService.Services.UilmStorage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using System.Linq.Expressions;
 using System.Text.RegularExpressions;
@@ -255,8 +256,10 @@ namespace Localization.DomainService.Repositories
         private const string BulkTranslateProgressCollection = BulkTranslateProgressIndexInitializer.CollectionName;
         private const string _batchesField = "Batches";
         private const string _completedAtField = "CompletedAt";
+        private const string _skippedField = "Skipped";
+        private const string _notTranslatedField = "NotTranslated";
 
-        public async Task<BulkTranslateProgress> RecordBulkTranslateBatchAsync(string operationId, string batchId, bool succeeded)
+        public async Task<BulkTranslateProgress> RecordBulkTranslateBatchAsync(string operationId, string batchId, bool succeeded, int skipped, int notTranslated)
         {
             ValidateBulkTranslateBatchId(batchId);
 
@@ -268,7 +271,13 @@ namespace Localization.DomainService.Repositories
             var now = DateTime.UtcNow;
             // One entry per batch: a redelivered batch overwrites its own entry, so it is never counted twice.
             var update = Builders<BsonDocument>.Update
-                .Set(_batchesField + "." + batchId, new BsonDocument { { "Succeeded", succeeded }, { "At", now } })
+                .Set(_batchesField + "." + batchId, new BsonDocument
+                {
+                    { "Succeeded", succeeded },
+                    { _skippedField, Math.Max(skipped, 0) },
+                    { _notTranslatedField, Math.Max(notTranslated, 0) },
+                    { "At", now }
+                })
                 .SetOnInsert(CreateDateField, now);
 
             var progress = await collection.FindOneAndUpdateAsync(
@@ -300,6 +309,8 @@ namespace Localization.DomainService.Repositories
 
             var done = ReadLegacyCounter(progress, "Done");
             var failed = ReadLegacyCounter(progress, "Failed");
+            var skipped = 0;
+            var notTranslated = 0;
             if (progress.TryGetValue(_batchesField, out var batches) && batches.IsBsonDocument)
             {
                 foreach (var entry in batches.AsBsonDocument.Elements)
@@ -309,14 +320,23 @@ namespace Localization.DomainService.Repositories
                         && entry.Value.AsBsonDocument.TryGetValue("Succeeded", out var flag)
                         && flag.IsBoolean && flag.AsBoolean;
                     if (!entrySucceeded) failed++;
+                    if (entry.Value.IsBsonDocument)
+                    {
+                        // Entries written before SPEC4 have no counts: they add 0.
+                        skipped += ReadBatchCount(entry.Value.AsBsonDocument, _skippedField);
+                        notTranslated += ReadBatchCount(entry.Value.AsBsonDocument, _notTranslatedField);
+                    }
                 }
             }
 
-            return new BulkTranslateProgress(done, failed, progress.Contains(_completedAtField));
+            return new BulkTranslateProgress(done, failed, progress.Contains(_completedAtField), skipped, notTranslated);
         }
 
         private static int ReadLegacyCounter(BsonDocument progress, string field) =>
             progress.TryGetValue(field, out var value) && value.IsNumeric ? value.ToInt32() : 0;
+
+        private static int ReadBatchCount(BsonDocument entry, string field) =>
+            entry.TryGetValue(field, out var value) && value.IsNumeric ? Math.Max(value.ToInt32(), 0) : 0;
 
         private static void ValidateBulkTranslateBatchId(string batchId)
         {
@@ -1355,6 +1375,141 @@ namespace Localization.DomainService.Repositories
                 .ToDictionary(result => result.ItemId, result => result.Error ?? "Key not found");
             return new BulkKeyDeleteResult(deletedKeys, errors);
         }
+
+        public async Task<TranslatedKeysWriteResult> UpdateTranslatedKeysAsync(IReadOnlyList<TranslatedKeyWrite> writes)
+        {
+            ArgumentNullException.ThrowIfNull(writes);
+
+            // Duplicates by ItemId: the last one wins, in first-seen order.
+            var byId = new Dictionary<string, TranslatedKeyWrite>(StringComparer.Ordinal);
+            var ids = new List<string>();
+            foreach (var write in writes)
+            {
+                if (write?.Key?.ItemId is not { Length: > 0 } id) continue;
+                if (!byId.ContainsKey(id)) ids.Add(id);
+                byId[id] = write;
+            }
+
+            if (ids.Count == 0)
+            {
+                return new TranslatedKeysWriteResult(Array.Empty<string>(), Array.Empty<string>(), default);
+            }
+
+            var writeTime = TruncateToMilliseconds(DateTime.UtcNow);
+            var models = ids.Select(id => (WriteModel<BlocksLanguageKey>)BuildTranslatedKeyWriteModel(byId[id], writeTime)).ToList();
+
+            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
+            var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
+            var result = await collection.BulkWriteAsync(models, new BulkWriteOptions { IsOrdered = false });
+
+            if (result.MatchedCount == ids.Count)
+            {
+                return new TranslatedKeysWriteResult(ids, Array.Empty<string>(), writeTime);
+            }
+
+            // Some keys changed or were deleted since they were read: one read-back tells which ones were written.
+            var stored = await collection.Find(Builders<BlocksLanguageKey>.Filter.In(k => k.ItemId, ids))
+                .Project(Builders<BlocksLanguageKey>.Projection.Include(k => k.LastUpdateDate))
+                .ToListAsync();
+            var written = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var document in stored)
+            {
+                if (document.TryGetValue("_id", out var storedId) && storedId.IsString
+                    && document.TryGetValue(nameof(BlocksLanguageKey.LastUpdateDate), out var storedDate) && storedDate.IsValidDateTime
+                    && storedDate.ToUniversalTime() == writeTime)
+                {
+                    written.Add(storedId.AsString);
+                }
+            }
+
+            return new TranslatedKeysWriteResult(
+                ids.Where(written.Contains).ToList(),
+                ids.Where(id => !written.Contains(id)).ToList(),
+                writeTime);
+        }
+
+        /// <summary><paramref name="value"/> without its sub-millisecond ticks, as UTC: the precision BSON dates keep.</summary>
+        public static DateTime TruncateToMilliseconds(DateTime value)
+        {
+            var utc = value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : value;
+            return new DateTime(utc.Ticks - (utc.Ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
+        }
+
+        /// <summary>
+        /// The guarded update of one translated key: only while its LastUpdateDate is still the one read, never an
+        /// insert. Without violation cultures it is a plain $set of Resources, IsPartiallyTranslated and
+        /// LastUpdateDate. With them it is a one-stage pipeline that sets the same fields from $literal values (text
+        /// may start with '$') and replaces the stored violations of those cultures only, keeping every other
+        /// culture's violations as they are stored at write time.
+        /// </summary>
+        public static UpdateOneModel<BlocksLanguageKey> BuildTranslatedKeyWriteModel(TranslatedKeyWrite write, DateTime writeTime)
+        {
+            ArgumentNullException.ThrowIfNull(write);
+            var key = write.Key;
+            var filter = BuildUnchangedKeyFilter(key.ItemId, write.ReadLastUpdateDate);
+            var cultures = (write.ViolationCultures ?? Array.Empty<string>())
+                .Where(culture => culture != null)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            if (cultures.Count == 0)
+            {
+                var update = Builders<BlocksLanguageKey>.Update
+                    .Set(k => k.Resources, key.Resources)
+                    .Set(k => k.IsPartiallyTranslated, key.IsPartiallyTranslated)
+                    .Set(k => k.LastUpdateDate, writeTime);
+                return new UpdateOneModel<BlocksLanguageKey>(filter, update) { IsUpsert = false };
+            }
+
+            var serializer = (IBsonDocumentSerializer)BsonSerializer.LookupSerializer<BlocksLanguageKey>();
+            var ownViolations = (key.GlossaryViolations ?? new List<KeyGlossaryViolation>())
+                .Where(violation => violation != null && cultures.Contains(violation.Culture, StringComparer.Ordinal))
+                .ToList();
+            var violationsField = ElementName(serializer, nameof(BlocksLanguageKey.GlossaryViolations));
+
+            var keptViolations = new BsonDocument("$filter", new BsonDocument
+            {
+                { "input", new BsonDocument("$ifNull", new BsonArray { "$" + violationsField, new BsonArray() }) },
+                { "as", "violation" },
+                {
+                    "cond", new BsonDocument("$not", new BsonArray
+                    {
+                        new BsonDocument("$in", new BsonArray
+                        {
+                            "$$violation." + nameof(KeyGlossaryViolation.Culture),
+                            new BsonDocument("$literal", new BsonArray(cultures))
+                        })
+                    })
+                }
+            });
+
+            var stage = new BsonDocument("$set", new BsonDocument
+            {
+                { ElementName(serializer, nameof(BlocksLanguageKey.Resources)), Literal(serializer, nameof(BlocksLanguageKey.Resources), key.Resources) },
+                { ElementName(serializer, nameof(BlocksLanguageKey.IsPartiallyTranslated)), Literal(serializer, nameof(BlocksLanguageKey.IsPartiallyTranslated), key.IsPartiallyTranslated) },
+                { ElementName(serializer, nameof(BlocksLanguageKey.LastUpdateDate)), Literal(serializer, nameof(BlocksLanguageKey.LastUpdateDate), writeTime) },
+                {
+                    violationsField, new BsonDocument("$concatArrays", new BsonArray
+                    {
+                        keptViolations,
+                        Literal(serializer, nameof(BlocksLanguageKey.GlossaryViolations), ownViolations)
+                    })
+                }
+            });
+
+            return new UpdateOneModel<BlocksLanguageKey>(filter, new PipelineUpdateDefinition<BlocksLanguageKey>(new[] { stage })) { IsUpsert = false };
+        }
+
+        private static BsonSerializationInfo MemberInfo(IBsonDocumentSerializer serializer, string memberName) =>
+            serializer.TryGetMemberSerializationInfo(memberName, out var info)
+                ? info
+                : throw new InvalidOperationException($"{nameof(BlocksLanguageKey)} has no serialized member {memberName}.");
+
+        private static string ElementName(IBsonDocumentSerializer serializer, string memberName) => MemberInfo(serializer, memberName).ElementName;
+
+        /// <summary>The member's value serialized as it is stored, wrapped in $literal so the pipeline never reads it as an expression.</summary>
+        private static BsonDocument Literal(IBsonDocumentSerializer serializer, string memberName, object? value) =>
+            new("$literal", value == null ? BsonNull.Value : MemberInfo(serializer, memberName).SerializeValue(value));
 
         public async Task<long?> UpdateUilmResourceKeysForChangeAll(List<BlocksLanguageKey> uilmResourceKeys)
         {

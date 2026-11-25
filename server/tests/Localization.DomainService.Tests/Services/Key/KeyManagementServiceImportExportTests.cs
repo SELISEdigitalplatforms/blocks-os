@@ -1,3 +1,4 @@
+using Localization.DomainService.Tests.Shared;
 using Blocks.Genesis;
 using ClosedXML.Excel;
 using DomainService.Storage;
@@ -115,7 +116,7 @@ namespace Localization.DomainService.Tests
             _languageServiceMock.Setup(s => s.GetLanguagesAsync())
                 .ReturnsAsync(new List<Language>
                 {
-                    new() { LanguageCode = "en-US", LanguageName = "English" },
+                    new() { LanguageCode = "en-US", LanguageName = "English", IsDefault = true },
                     new() { LanguageCode = "de-DE", LanguageName = "German" }
                 });
 
@@ -137,8 +138,7 @@ namespace Localization.DomainService.Tests
                 .ReturnsAsync(resourceKey);
             _assistantServiceMock.Setup(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()))
                 .ReturnsAsync(new SuggestionResult { Content = "Willkommen" });
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(1L);
+            _keyRepositoryMock.SetupTranslatedWrites();
 
             var request = new TranslateBlocksLanguageKeysEvent
             {
@@ -150,16 +150,16 @@ namespace Localization.DomainService.Tests
 
             var result = await _service.TranslateBlocksLanguageKeys(request);
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _assistantServiceMock.Verify(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()), Times.AtLeastOnce);
-            _keyRepositoryMock.Verify(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()), Times.Once);
+            _keyRepositoryMock.Verify(r => r.UpdateTranslatedKeysAsync(It.IsAny<IReadOnlyList<TranslatedKeyWrite>>()), Times.Once);
         }
 
         [Fact]
         public async Task TranslateBlocksLanguageKeys_KeyNotFound_SkipsWithoutUpdate()
         {
             _languageServiceMock.Setup(s => s.GetLanguagesAsync())
-                .ReturnsAsync(new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English" } });
+                .ReturnsAsync(new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English", IsDefault = true } });
             _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(
                     It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(),
                     It.IsAny<string>()))
@@ -175,8 +175,8 @@ namespace Localization.DomainService.Tests
 
             var result = await _service.TranslateBlocksLanguageKeys(request);
 
-            result.Should().BeTrue();
-            _keyRepositoryMock.Verify(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()), Times.Never);
+            result.Succeeded.Should().BeTrue();
+            _keyRepositoryMock.Verify(r => r.UpdateTranslatedKeysAsync(It.IsAny<IReadOnlyList<TranslatedKeyWrite>>()), Times.Never);
         }
 
         [Fact]
@@ -195,7 +195,7 @@ namespace Localization.DomainService.Tests
 
             var result = await _service.TranslateBlocksLanguageKeys(request);
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
         }
 
         // ---- ImportExcelFile / ProcessExcelCells (private) ----

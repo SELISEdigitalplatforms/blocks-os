@@ -12,7 +12,9 @@ namespace Localization.DomainService.Repositories
     /// <param name="Done">Distinct batches finished so far (a redelivered batch counts once).</param>
     /// <param name="Failed">Of those, batches whose latest outcome is a failure.</param>
     /// <param name="Completed">The operation's completion was already claimed (<c>CompletedAt</c> is set).</param>
-    public record BulkTranslateProgress(int Done, int Failed, bool Completed);
+    /// <param name="Skipped">Sum of the batches' skipped keys (changed or deleted while translating), one value per batch.</param>
+    /// <param name="NotTranslated">Sum of the batches' keys left partly untranslated (answer not sent or empty), one value per batch.</param>
+    public record BulkTranslateProgress(int Done, int Failed, bool Completed, int Skipped = 0, int NotTranslated = 0);
 
     /// <summary>Snapshots returned by atomic deletes, and per-ID failures.</summary>
     public record BulkKeyDeleteResult(List<BlocksLanguageKey> Deleted, Dictionary<string, string> Errors);
@@ -97,10 +99,12 @@ namespace Localization.DomainService.Repositories
         /// <summary>
         /// Records one finished batch of a split bulk translate under its operation id as the entry
         /// <c>Batches.&lt;batchId&gt;</c>, atomically, and returns the totals so far. A redelivered batch overwrites its
-        /// own entry (latest outcome wins) and never changes <c>Done</c>. Also starts the tenant's TTL index check.
+        /// own entry (latest outcome wins) and never changes <c>Done</c>. The entry also stores the batch's
+        /// <paramref name="skipped"/> and <paramref name="notTranslated"/> key counts, so the totals count a redelivered
+        /// batch once. Also starts the tenant's TTL index check.
         /// </summary>
         /// <exception cref="ArgumentException"><paramref name="batchId"/> is empty, contains '.' or starts with '$'.</exception>
-        Task<BulkTranslateProgress> RecordBulkTranslateBatchAsync(string operationId, string batchId, bool succeeded);
+        Task<BulkTranslateProgress> RecordBulkTranslateBatchAsync(string operationId, string batchId, bool succeeded, int skipped, int notTranslated);
 
         /// <summary>
         /// Claims the completion of a split bulk translate: sets <c>CompletedAt</c> only while it is unset. True for
@@ -160,6 +164,15 @@ namespace Localization.DomainService.Repositories
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is outside 1..<see cref="KeyRepository.MaxKeyPageSize"/>.</exception>
         Task<List<BlocksLanguageKey>> GetUilmResourceKeysAfterAsync(string? afterItemId, int size, string? moduleId);
         Task<long?> UpdateUilmResourceKeysForChangeAll(List<BlocksLanguageKey> uilmResourceKeys);
+
+        /// <summary>
+        /// The guarded write-back of a translation job, in one unordered bulk write: each key is updated only while
+        /// its LastUpdateDate is still the one read (never inserted), setting Resources, IsPartiallyTranslated, a
+        /// fresh LastUpdateDate and, for its <see cref="TranslatedKeyWrite.ViolationCultures"/> only, its glossary
+        /// violations. ModuleId and KeyName are not set. Duplicates by ItemId: the last wins. When not every key
+        /// matched, one read-back classifies each key as written or skipped. An empty list makes no database call.
+        /// </summary>
+        Task<TranslatedKeysWriteResult> UpdateTranslatedKeysAsync(IReadOnlyList<TranslatedKeyWrite> writes);
         Task<T> GetUilmResourceKey<T>(Expression<Func<BlocksLanguageKey, bool>> expression);
         Task<BlocksLanguageKey> GetUilmResourceKey(Expression<Func<BlocksLanguageKey, bool>> expression, string tenantId);
         Task InsertUilmResourceKeys(IEnumerable<BlocksLanguageKey> entities);

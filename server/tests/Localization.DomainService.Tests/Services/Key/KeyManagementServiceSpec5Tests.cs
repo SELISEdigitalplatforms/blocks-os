@@ -46,9 +46,11 @@ namespace Localization.DomainService.Tests.Services.Key
         {
             Localization.DomainService.Tests.Shared.TestBlocksContext.Set("spec5-keys");
             var storageDriver = new Mock<IStorageDriverService>();
-            _keyRepository.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
-                .Callback<List<BlocksLanguageKey>>(keys => _writes.Add(keys.ToList()))
-                .ReturnsAsync((List<BlocksLanguageKey> keys) => keys.Count);
+            // SPEC4: translations are written back through the guarded write; every write lands here.
+            _keyRepository.Setup(r => r.UpdateTranslatedKeysAsync(It.IsAny<IReadOnlyList<TranslatedKeyWrite>>()))
+                .Callback<IReadOnlyList<TranslatedKeyWrite>>(writes => _writes.Add(writes.Select(w => w.Key).ToList()))
+                .ReturnsAsync((IReadOnlyList<TranslatedKeyWrite> writes) =>
+                    new TranslatedKeysWriteResult(writes.Select(w => w.Key.ItemId).ToList(), Array.Empty<string>(), DateTime.UtcNow));
             _assistant.Setup(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()))
                 .Callback<SuggestLanguageRequest>(r => { lock (_aiRequests) _aiRequests.Add(r); })
                 .ReturnsAsync(new SuggestionResult { Content = "Speichern" });
@@ -97,29 +99,40 @@ namespace Localization.DomainService.Tests.Services.Key
         private static List<BlocksLanguageKey> PageOf(int from, int count) =>
             Enumerable.Range(from, count).Select(i => Key("k" + i.ToString("D5"), english: "")).ToList();
 
-        // ---- C1: unconfigured source language ----
+        // ---- C1 (replaced by SPEC4 C3/C4): no unambiguous tenant default language ----
 
         public static IEnumerable<object?[]> UnconfiguredSources()
         {
-            yield return new object?[] { "xx-XX", Languages() };
             yield return new object?[] { "en-US", new List<Language>() };
             yield return new object?[] { "en-US", null };
-            yield return new object?[] { "en-US", new List<Language> { new() { LanguageCode = "en-US", LanguageName = "" }, new() { LanguageCode = "de-DE", LanguageName = "German" } } };
+            yield return new object?[] { "en-US", new List<Language> { new() { LanguageCode = "en-US", LanguageName = "", IsDefault = true }, new() { LanguageCode = "de-DE", LanguageName = "German" } } };
         }
 
         [Theory]
         [MemberData(nameof(UnconfiguredSources))]
-        public async Task C1_an_unconfigured_source_language_ends_the_run_with_false_before_any_read(string source, List<Language>? languages)
+        public async Task C1_without_an_unambiguous_tenant_default_the_run_ends_with_false_before_any_read(string source, List<Language>? languages)
         {
             _languages.Setup(l => l.GetLanguagesAsync()).ReturnsAsync(languages!);
 
             var done = await _service.ChangeAll(TranslateAll(source));
 
-            done.Should().BeFalse();
+            done.Succeeded.Should().BeFalse();
             _keyRepository.Verify(r => r.GetUilmResourceKeysAfterAsync(It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<string?>()), Times.Never);
             _assistant.Verify(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()), Times.Never);
-            _keyRepository.Verify(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()), Times.Never);
-            _logger.Entries.Should().Contain(e => e.Level == LogLevel.Error && e.Message == $"Translate All: source language {source} is not configured");
+            _keyRepository.Verify(r => r.UpdateTranslatedKeysAsync(It.IsAny<IReadOnlyList<TranslatedKeyWrite>>()), Times.Never);
+            _logger.Entries.Should().Contain(e => e.Level == LogLevel.Error && e.Message == "Translate: no unambiguous default language for tenant spec5-keys");
+        }
+
+        [Fact]
+        public async Task C1_an_unconfigured_event_source_is_ignored_in_favour_of_the_tenant_default()
+        {
+            Pages(new List<BlocksLanguageKey> { Key("k1") });
+
+            var result = await _service.ChangeAll(TranslateAll("xx-XX"));
+
+            result.Succeeded.Should().BeTrue();
+            result.SourceLanguage.Should().Be("en-US");
+            _aiRequests.Should().ContainSingle().Which.CurrentLanguageCode.Should().Be("en-US");
         }
 
         // ---- H2, H4, H5: keyset paging ----
@@ -129,7 +142,7 @@ namespace Localization.DomainService.Tests.Services.Key
         {
             Pages(PageOf(0, 1000), PageOf(1000, 1000), PageOf(2000, 500));
 
-            (await _service.ChangeAll(TranslateAll(moduleId: "m1"))).Should().BeTrue();
+            (await _service.ChangeAll(TranslateAll(moduleId: "m1"))).Succeeded.Should().BeTrue();
 
             _keyRepository.Verify(r => r.GetUilmResourceKeysAfterAsync(null, KeyManagementService.ChangeAllPageSize, "m1"), Times.Once);
             _keyRepository.Verify(r => r.GetUilmResourceKeysAfterAsync("k00999", KeyManagementService.ChangeAllPageSize, "m1"), Times.Once);
@@ -142,7 +155,7 @@ namespace Localization.DomainService.Tests.Services.Key
         {
             Pages(PageOf(0, 1000), new List<BlocksLanguageKey>());
 
-            (await _service.ChangeAll(TranslateAll())).Should().BeTrue();
+            (await _service.ChangeAll(TranslateAll())).Succeeded.Should().BeTrue();
 
             _keyRepository.Verify(r => r.GetUilmResourceKeysAfterAsync(It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<string?>()), Times.Exactly(2));
         }
@@ -155,7 +168,7 @@ namespace Localization.DomainService.Tests.Services.Key
             var empty = new BlocksLanguageKey { ItemId = "k1", KeyName = "k1", ModuleId = "m1", Resources = null! };
             Pages(new List<BlocksLanguageKey> { empty, Key("k2") });
 
-            (await _service.ChangeAll(TranslateAll())).Should().BeTrue();
+            (await _service.ChangeAll(TranslateAll())).Succeeded.Should().BeTrue();
 
             _aiRequests.Should().ContainSingle().Which.DestinationLanguageCode.Should().Be("de-DE");
             _writes.Should().ContainSingle().Which.Select(k => k.ItemId).Should().Equal("k2");
@@ -169,7 +182,7 @@ namespace Localization.DomainService.Tests.Services.Key
             var broken = new BlocksLanguageKey { ItemId = "k1", KeyName = "Secret_Name", ModuleId = "m1", Resources = new Resource[] { null!, new() { Culture = "en-US", Value = "Open" } } };
             Pages(new List<BlocksLanguageKey> { broken, Key("k2") });
 
-            (await _service.ChangeAll(TranslateAll())).Should().BeTrue();
+            (await _service.ChangeAll(TranslateAll())).Succeeded.Should().BeTrue();
 
             _aiRequests.Should().ContainSingle();
             _writes.Should().ContainSingle().Which.Select(k => k.ItemId).Should().Equal("k2");
@@ -205,36 +218,37 @@ namespace Localization.DomainService.Tests.Services.Key
             query.CurrentLanguageCode.Should().Be("xx-XX");
         }
 
-        // ---- C16: Translate Key / Translate Keys with an unconfigured source ----
+        // ---- C16 (SPEC4 C5): Translate Key / Translate Keys with an unconfigured event source use the tenant default ----
 
         [Fact]
-        public async Task C16_translate_key_with_an_unconfigured_source_makes_no_AI_call_and_no_write()
+        public async Task C16_translate_key_with_an_unconfigured_event_source_translates_from_the_tenant_default()
         {
             var key = Key("k1", english: "Save", german: "Alt");
             _keyRepository.Setup(r => r.GetUilmResourceKey(It.IsAny<Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>())).ReturnsAsync(key);
 
-            await _service.TranslateBlocksLanguageKey(new TranslateBlocksLanguageKeyEvent { MessageCoRelationId = "cor-1", DefaultLanguage = "xx-XX", KeyId = "k1" });
+            var result = await _service.TranslateBlocksLanguageKey(new TranslateBlocksLanguageKeyEvent { MessageCoRelationId = "cor-1", DefaultLanguage = "xx-XX", KeyId = "k1" });
 
-            _assistant.Verify(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()), Times.Never);
-            _keyRepository.Verify(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()), Times.Never);
-            key.Resources.Select(r => r.Value).Should().Equal("Save", "Alt");
+            result.Succeeded.Should().BeTrue();
+            result.SourceLanguage.Should().Be("en-US");
+            _aiRequests.Should().ContainSingle().Which.CurrentLanguageCode.Should().Be("en-US");
+            key.Resources.Select(r => r.Value).Should().Equal("Save", "Speichern");
         }
 
         [Fact]
-        public async Task C16_translate_keys_with_an_unconfigured_source_makes_no_AI_call_and_no_write()
+        public async Task C16_translate_keys_with_an_unconfigured_event_source_translates_from_the_tenant_default()
         {
             var keys = new Dictionary<string, BlocksLanguageKey> { ["k1"] = Key("k1", english: "Save", german: ""), ["k2"] = Key("k2", english: "Open", german: "") };
             _keyRepository.Setup(r => r.GetUilmResourceKey(It.IsAny<Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
                 .ReturnsAsync((Expression<Func<BlocksLanguageKey, bool>> filter, string _) => keys.Values.First(filter.Compile()));
 
-            await _service.TranslateBlocksLanguageKeys(new TranslateBlocksLanguageKeysEvent
+            var result = await _service.TranslateBlocksLanguageKeys(new TranslateBlocksLanguageKeysEvent
             {
                 MessageCoRelationId = "cor-1", DefaultLanguage = "xx-XX", KeyIds = new List<string> { "k1", "k2" }, OperationId = "op-1"
             });
 
-            _assistant.Verify(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()), Times.Never);
-            _keyRepository.Verify(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()), Times.Never);
-            keys["k1"].Resources.Select(r => r.Value).Should().Equal("Save", "");
+            result.Succeeded.Should().BeTrue();
+            _aiRequests.Should().HaveCount(2).And.OnlyContain(r => r.CurrentLanguageCode == "en-US");
+            keys["k1"].Resources.Select(r => r.Value).Should().Equal("Save", "Speichern");
         }
 
         [Fact]
@@ -316,11 +330,11 @@ namespace Localization.DomainService.Tests.Services.Key
         public async Task C13_a_legacy_event_is_recorded_under_its_first_key_identity()
         {
             var expected = KeyManagementService.GetBulkTranslateBatchId(Batch(null));
-            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", expected, true)).ReturnsAsync(new BulkTranslateProgress(1, 0, false));
+            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", expected, true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(1, 0, false));
 
-            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(null), true)).Should().BeNull();
+            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(null), new TranslationRunResult(true, 0, 0, "en-US"))).Should().BeNull();
 
-            _keyRepository.Verify(r => r.RecordBulkTranslateBatchAsync("op-1", expected, true), Times.Once);
+            _keyRepository.Verify(r => r.RecordBulkTranslateBatchAsync("op-1", expected, true, It.IsAny<int>(), It.IsAny<int>()), Times.Once);
         }
 
         // ---- H7, H8, H10, C8, C9, C10: completion ----
@@ -330,18 +344,18 @@ namespace Localization.DomainService.Tests.Services.Key
         [InlineData(1)]
         public async Task H10_a_single_event_returns_its_own_result_without_progress(int? count)
         {
-            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(null, count), false)).Should().BeFalse();
+            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(null, count), new TranslationRunResult(false, 0, 0, "en-US")))!.Succeeded.Should().BeFalse();
 
-            _keyRepository.Verify(r => r.RecordBulkTranslateBatchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+            _keyRepository.Verify(r => r.RecordBulkTranslateBatchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
             _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>()), Times.Never);
         }
 
         [Fact]
         public async Task H7_batches_before_the_last_return_null()
         {
-            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b1", true)).ReturnsAsync(new BulkTranslateProgress(2, 0, false));
+            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b1", true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(2, 0, false));
 
-            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(1), true)).Should().BeNull();
+            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(1), new TranslationRunResult(true, 0, 0, "en-US"))).Should().BeNull();
 
             _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>()), Times.Never);
         }
@@ -351,10 +365,10 @@ namespace Localization.DomainService.Tests.Services.Key
         [InlineData(1, false)]
         public async Task H7_H8_the_last_batch_claims_completion_and_reports_whether_every_batch_succeeded(int failed, bool expected)
         {
-            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true)).ReturnsAsync(new BulkTranslateProgress(3, failed, false));
+            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(3, failed, false));
             _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1")).ReturnsAsync(true);
 
-            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), true)).Should().Be(expected);
+            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US")))!.Succeeded.Should().Be(expected);
 
             _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync("op-1"), Times.Once);
         }
@@ -362,18 +376,18 @@ namespace Localization.DomainService.Tests.Services.Key
         [Fact]
         public async Task C8_a_delivery_that_loses_the_completion_claim_returns_null()
         {
-            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true)).ReturnsAsync(new BulkTranslateProgress(3, 0, false));
+            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(3, 0, false));
             _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1")).ReturnsAsync(false);
 
-            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), true)).Should().BeNull();
+            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US"))).Should().BeNull();
         }
 
         [Fact]
         public async Task C9_a_delivery_after_the_completion_was_claimed_returns_null_without_claiming()
         {
-            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b0", true)).ReturnsAsync(new BulkTranslateProgress(3, 0, true));
+            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b0", true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(3, 0, true));
 
-            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(0), true)).Should().BeNull();
+            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(0), new TranslationRunResult(true, 0, 0, "en-US"))).Should().BeNull();
 
             _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>()), Times.Never);
         }
@@ -383,9 +397,9 @@ namespace Localization.DomainService.Tests.Services.Key
         [InlineData(false)]
         public async Task C10_when_recording_fails_the_batch_notifies_with_its_own_result(bool succeeded)
         {
-            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b1", succeeded)).ThrowsAsync(new Exception("db down"));
+            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b1", succeeded, It.IsAny<int>(), It.IsAny<int>())).ThrowsAsync(new Exception("db down"));
 
-            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(1), succeeded)).Should().Be(succeeded);
+            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(1), new TranslationRunResult(succeeded, 0, 0, "en-US")))!.Succeeded.Should().Be(succeeded);
 
             _logger.Entries.Should().Contain(e => e.Level == LogLevel.Error);
         }
@@ -393,12 +407,12 @@ namespace Localization.DomainService.Tests.Services.Key
         [Fact]
         public async Task A_completion_claim_that_throws_once_is_retried()
         {
-            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true)).ReturnsAsync(new BulkTranslateProgress(3, 1, false));
+            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(3, 1, false));
             _keyRepository.SetupSequence(r => r.TryCompleteBulkTranslateAsync("op-1"))
                 .ThrowsAsync(new TimeoutException("blip"))
                 .ReturnsAsync(true);
 
-            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), true)).Should().BeFalse();
+            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US")))!.Succeeded.Should().BeFalse();
 
             _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync("op-1"), Times.Exactly(2));
         }
@@ -406,10 +420,10 @@ namespace Localization.DomainService.Tests.Services.Key
         [Fact]
         public async Task A_completion_claim_that_throws_twice_notifies_with_this_batchs_result()
         {
-            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true)).ReturnsAsync(new BulkTranslateProgress(3, 1, false));
+            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(3, 1, false));
             _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1")).ThrowsAsync(new TimeoutException("down"));
 
-            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), true)).Should().BeTrue();
+            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US")))!.Succeeded.Should().BeTrue();
 
             _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync("op-1"), Times.Exactly(2));
         }

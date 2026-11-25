@@ -32,20 +32,27 @@ namespace Localization.DomainService.Services
         Task SendUilmImportEvent(UilmImportRequest request);
         Task SendUilmExportEvent(UilmExportRequest request);
         Task SendGenerateUilmFilesEvent(GenerateUilmFilesRequest request);
-        Task<bool> ChangeAll(TranslateAllEvent request);
-        Task<bool> TranslateBlocksLanguageKey(TranslateBlocksLanguageKeyEvent request);
-        Task<bool> TranslateBlocksLanguageKeys(TranslateBlocksLanguageKeysEvent request);
+        /// <summary>
+        /// Translate All. The source language is the tenant's default language (the event's DefaultLanguage only picks
+        /// among several defaults); keys changed or deleted while the job ran are skipped and counted.
+        /// </summary>
+        Task<TranslationRunResult> ChangeAll(TranslateAllEvent request);
+        /// <summary>Translate Key: retranslates every culture except the tenant default; see <see cref="ChangeAll"/>.</summary>
+        Task<TranslationRunResult> TranslateBlocksLanguageKey(TranslateBlocksLanguageKeyEvent request);
+        /// <summary>One bulk Translate Keys event (one batch); see <see cref="ChangeAll"/>.</summary>
+        Task<TranslationRunResult> TranslateBlocksLanguageKeys(TranslateBlocksLanguageKeysEvent request);
 
         /// <summary>
         /// Records one finished batch of a split bulk translate. Returns null while other batches are still
-        /// running, otherwise whether every batch succeeded.
+        /// running, otherwise the overall result: whether every batch succeeded and the skipped and not-translated
+        /// totals over all batches (a redelivered batch counted once).
         /// </summary>
-        Task<bool?> CompleteTranslateBlocksLanguageKeysBatchAsync(TranslateBlocksLanguageKeysEvent request, bool succeeded);
+        Task<TranslationRunResult?> CompleteTranslateBlocksLanguageKeysBatchAsync(TranslateBlocksLanguageKeysEvent request, TranslationRunResult result);
         Task<bool> ImportUilmFile(UilmImportEvent request);
         Task<bool> ExportUilmFile(UilmExportEvent request);
         Task PublishUilmExportNotification(bool response, string fileId, string? messageCoRelationId, string tenantId);
-        Task PublishTranslateAllNotification(bool response, string? messageCoRelationId);
-        Task PublishTranslateBlocksLanguageKeyNotification(bool response, string? messageCoRelationId);
+        Task PublishTranslateAllNotification(bool response, string? messageCoRelationId, int skippedCount, int notTranslatedCount);
+        Task PublishTranslateBlocksLanguageKeyNotification(bool response, string? messageCoRelationId, int skippedCount, int notTranslatedCount);
         Task PublishEnvironmentDataMigrationNotification(bool response, string? messageCoRelationId, string projectKey, string targetedProjectKey);
         Task CreateBulkKeyTimelineEntriesAsync(List<BlocksLanguageKey> keys, string logFrom, string targetedProjectKey);
         Task CreateBulkKeyTimelineEntriesAsync(List<BlocksLanguageKey> keys, List<BlocksLanguageKey> previousKeys, string logFrom, string targetedProjectKey);
