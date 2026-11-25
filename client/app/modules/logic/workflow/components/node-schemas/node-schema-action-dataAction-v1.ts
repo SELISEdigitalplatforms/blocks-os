@@ -131,7 +131,7 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
       },
       {
         id: "restQueryParams",
-        type: "key-value-pairs",
+        type: "key-value-table",
         get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.QUERY_PARAMETERS"); },
         get info() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.FOR_A_LIST_PAGENO"); },
         key: "restQueryParams",

@@ -15,6 +15,7 @@ export type FormFieldType =
   | "graphql-code-editor"
   | "code-editor"
   | "key-value-pairs"
+  | "key-value-table"
   | "fixed-key-value-pairs"
   | "key-type-value-pairs"
   | "array"
@@ -210,6 +211,7 @@ export interface FieldSchema<Whole = Record<string, unknown>> {
    * config). Never saved on the node. How each type uses them:
    * - `switch`: `true` forces it on and disables it.
    * - `key-value-pairs`: a `Record<string, string>` shown as locked rows above the user's own.
+   * - `key-value-table`: the same, as grey read-only rows at the top of the table.
    * - `json-code-editor`: a `Record<string, string>` of top-level keys prefilled into the JSON,
    *   locked, and stripped from the value before it is saved.
    */

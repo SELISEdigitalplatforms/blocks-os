@@ -917,7 +917,7 @@ describe("data action v1", () => {
     });
   });
 
-  it("REST fields use the existing field types with literal method tokens", () => {
+  it("REST fields use the expected field types with literal method tokens", () => {
     const method = field(NodeSchemaActionDataActionV1, "restMethod");
     expect(method.type).toBe("select");
     expect(method.label).toBe("Method");
@@ -931,7 +931,7 @@ describe("data action v1", () => {
     expect(path.options).toBeUndefined();
 
     const params = field(NodeSchemaActionDataActionV1, "restQueryParams");
-    expect(params.type).toBe("key-value-pairs");
+    expect(params.type).toBe("key-value-table");
     expect(params.label).toBe("Query Parameters");
     expect(params.keyLabel).toBe("Name");
     expect(params.valueLabel).toBe("Value");
