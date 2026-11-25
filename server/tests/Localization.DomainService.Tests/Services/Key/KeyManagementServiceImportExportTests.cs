@@ -5,6 +5,7 @@ using Localization.DomainService.Repositories;
 using Localization.DomainService.Services;
 using Localization.DomainService.Services.HelperService;
 using Localization.DomainService.Shared.Events;
+using Localization.DomainService.Shared.Utilities;
 using FluentAssertions;
 using FluentValidation;
 using Microsoft.Extensions.Logging;
@@ -520,6 +521,53 @@ namespace Localization.DomainService.Tests
             map.Should().ContainKey("messages.de.xlf");
             map.Should().ContainKey("messages.fr.xlf");
             map["messages.de.xlf"].Length.Should().BeGreaterThan(0);
+        }
+
+        // ---- ExportUilmFile: default language (SPEC2 C10, H10) ----
+
+        [Theory]
+        [InlineData(OutputType.Xlsx)]
+        [InlineData(OutputType.Json)]
+        [InlineData(OutputType.Csv)]
+        [InlineData(OutputType.Xlf)]
+        public async Task ExportUilmFile_TenantWithoutDefaultLanguage_ReturnsFalseBeforeReadingKeys(OutputType outputType)
+        {
+            _keyRepositoryMock.Setup(r => r.GetLanguageSettingAsync(It.IsAny<string>())).ReturnsAsync((BlocksLanguage)null!);
+            var request = new UilmExportEvent { FileId = "file-1", ProjectKey = "proj", OutputType = outputType };
+
+            var act = () => _service.ExportUilmFile(request);
+
+            (await act.Should().NotThrowAsync()).Which.Should().BeFalse();
+            _keyRepositoryMock.Verify(r => r.GetUilmApplications<BlocksLanguageModule>(
+                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.GetUilmResourceKeys(
+                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task ExportUilmFile_WithDefaultLanguage_GeneratesWithItsCode()
+        {
+            _keyRepositoryMock.Setup(r => r.GetLanguageSettingAsync(It.IsAny<string>()))
+                .ReturnsAsync(new BlocksLanguage { LanguageCode = "de-DE", IsDefault = true });
+            _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(
+                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
+                .ReturnsAsync(new List<BlocksLanguageModule>());
+            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(
+                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
+                .ReturnsAsync(new List<BlocksLanguageKey>());
+            _keyRepositoryMock.Setup(r => r.GetAllLanguagesAsync(It.IsAny<string>()))
+                .ReturnsAsync(new List<BlocksLanguage> { new() { LanguageCode = "de-DE" } });
+            var jsonGen = new Mock<JsonOutputGeneratorService>();
+            _serviceProviderMock.Setup(s => s.GetService(typeof(JsonOutputGeneratorService))).Returns(jsonGen.Object);
+            string? defaultCode = null;
+            jsonGen.Setup(x => x.GenerateAsync<string>(It.IsAny<List<BlocksLanguage>>(), It.IsAny<List<BlocksLanguageModule>>(),
+                    It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<string>()))
+                .Callback<List<BlocksLanguage>, List<BlocksLanguageModule>, List<BlocksLanguageKey>, string>((_, _, _, code) => defaultCode = code)
+                .ReturnsAsync((string?)null);
+
+            await _service.ExportUilmFile(new UilmExportEvent { FileId = "file-1", ProjectKey = "proj", OutputType = OutputType.Json });
+
+            defaultCode.Should().Be("de-DE");
         }
     }
 }
