@@ -169,6 +169,13 @@ public class DbRepository : IDbRepository
         return await collection.Aggregate<BsonDocument>(pipeline).FirstOrDefaultAsync();
     }
 
+    public async Task<BsonDocument?> AggregateOneAsync(string collectionName, BsonDocument[] pipeline, TimeSpan maxTime, string databaseName = "", CancellationToken cancellationToken = default)
+    {
+        var collection = ResolveDatabase(databaseName).GetCollection<BsonDocument>(collectionName);
+        var options = new AggregateOptions { MaxTime = maxTime };
+        return await collection.Aggregate<BsonDocument>(pipeline, options, cancellationToken).FirstOrDefaultAsync(cancellationToken);
+    }
+
     #endregion
 
     #region Insert

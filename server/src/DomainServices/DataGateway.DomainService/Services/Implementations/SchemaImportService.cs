@@ -5,6 +5,7 @@ using DataGateway.DomainService.Models.Constants;
 using DataGateway.DomainService.Models.Events;
 using DataGateway.DomainService.Mappers;
 using DataGateway.DomainService.Models.Export;
+using DataGateway.DomainService.Models.Import;
 using DataGateway.DomainService.Models.Responses;
 using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Repositories;
@@ -20,55 +21,39 @@ using Blocks.Genesis.Entities.Data;
 
 namespace DataGateway.DomainService.Services;
 
-public class SchemaImportService : ISchemaImportService
+public partial class SchemaImportService : ISchemaImportService
 {
     private readonly IMessageClient _messageClient;
     private readonly IDbRepository _dbRepository;
     private readonly ILogger<SchemaImportService> _logger;
     private readonly SchemaImportValidator _schemaImportValidator;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly SchemaImportAnalyzer _analyzer;
+    private readonly ISchemaImportFileReader? _fileReader;
 
     public SchemaImportService(
         IMessageClient messageClient,
         IDbRepository dbRepository,
         ILogger<SchemaImportService> logger,
         SchemaImportValidator schemaImportValidator,
-        IServiceScopeFactory scopeFactory)
+        IServiceScopeFactory scopeFactory,
+        SchemaImportAnalyzer? analyzer = null,
+        ISchemaImportFileReader? fileReader = null)
     {
         _messageClient = messageClient;
         _dbRepository = dbRepository;
         _logger = logger;
         _schemaImportValidator = schemaImportValidator;
         _scopeFactory = scopeFactory;
+        _analyzer = analyzer ?? new SchemaImportAnalyzer(dbRepository, schemaImportValidator);
+        _fileReader = fileReader;
     }
 
     /// <inheritdoc />
-    public async Task<ServiceResponse<ActionResponse>> InitiateImportAsync(ImportSchemaRequest request)
-    {
-        var context = BlocksContext.GetContext();
-        var tenantId = context?.TenantId ?? string.Empty;
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+    public Task<int> ProcessImportAsync(SchemaImportEvent importEvent, byte[] jsonBytes) => ProcessImportAsync(importEvent, jsonBytes, null);
 
-        await _messageClient.SendToConsumerAsync(new ConsumerMessage<SchemaImportEvent>
-        {
-            ConsumerName = GraphQlConstant.DataGatewayQueueName,
-            Payload = new SchemaImportEvent
-            {
-                FileId = request.FileId,
-                ProjectKey = tenantId,
-                MessageCoRelationId = request.MessageCoRelationId,
-                CallerUserId = context?.UserId ?? string.Empty,
-                CallerTenantId = context?.OriginalTenantId ?? string.Empty,
-                CallerOrganizationId = context?.OrganizationId ?? string.Empty
-            }
-        });
-
-        _logger.LogInformation("Schema import initiated: fileId={FileId}, projectKey={ProjectKey}", request.FileId, tenantId);
-        return new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true, ItemId = request.FileId });
-    }
-
-    /// <inheritdoc />
-    public async Task<int> ProcessImportAsync(SchemaImportEvent importEvent, byte[] jsonBytes)
+    /// <summary>The import without a review (an event queued before it existed): every schema of the file; names the created and updated ones in <paramref name="result"/>.</summary>
+    private async Task<int> ProcessImportAsync(SchemaImportEvent importEvent, byte[] jsonBytes, SchemaImportResult? result)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(importEvent.ProjectKey);
         var tenantId = importEvent.ProjectKey;
@@ -94,7 +79,7 @@ public class SchemaImportService : ISchemaImportService
         var validationErrors = await _schemaImportValidator.ValidateAsync(documents, tenantId);
         if (validationErrors.Count > 0)
             throw new SchemaImportValidationException(validationErrors);
-        var crossSchemaErrors = await ValidateCrossSchemaRulesAsync(documents, tenantId);
+        var crossSchemaErrors = (await SchemaImportCrossSchemaCheck.ValidateAsync(_dbRepository, documents, tenantId)).SelectMany(e => e).ToList();
         if (crossSchemaErrors.Count > 0)
             throw new SchemaImportValidationException(crossSchemaErrors);
 
@@ -135,6 +120,9 @@ public class SchemaImportService : ISchemaImportService
         await CreateUniqueIndexesAsync(uniqueIndexPlans, indexes, tenantId);
         await EnsureGeoJsonIndexesAsync(importedSchemas, tenantId);
 
+        foreach (var imported in importedSchemas)
+            (imported.ChangeType == SchemaChangeType.SchemaCreate ? result?.Created : result?.Updated)?.Add(imported.Schema.SchemaName);
+
         _logger.LogInformation("ProcessImportAsync: Imported {Count} schemas for fileId={FileId}", importedSchemas.Count, importEvent.FileId);
         return importedSchemas.Count;
     }
@@ -143,13 +131,13 @@ public class SchemaImportService : ISchemaImportService
     /// A version 2 file imports only the parts its Options name: the others are left out before validation, so they
     /// are neither checked nor written.
     /// </summary>
-    private static void DropPartsNotInOptions(List<SchemaExportDocument> documents, SchemaExportOption options)
+    internal static void DropPartsNotInOptions(List<SchemaExportDocument> documents, SchemaExportOption options)
     {
         foreach (var doc in documents)
         {
             if (!options.HasFlag(SchemaExportOption.AccessPolicies))
                 doc.RowLevelPolicies = [];
-            foreach (var field in doc.Fields)
+            foreach (var field in doc.Fields ?? [])
             {
                 if (!options.HasFlag(SchemaExportOption.AccessPolicies))
                     field.AccessPolicies = null;
@@ -159,64 +147,7 @@ public class SchemaImportService : ISchemaImportService
         }
     }
 
-    /// <summary>
-    /// The checks of cross-schema access rules (EXISTS_IN / NOT_EXISTS_IN) that need the target definitions, as the
-    /// policy API runs them: each rule against its target. Targets are the file's schemas, then the
-    /// project's (a tenant Entity before a system entity of the same name). Imported schemas are tenant schemas. A
-    /// file without such rules reads nothing. Their shape is checked by <see cref="SchemaImportValidator"/>; a policy
-    /// whose shape is wrong is reported there only.
-    /// </summary>
-    private async Task<List<string>> ValidateCrossSchemaRulesAsync(List<SchemaExportDocument> documents, string tenantId)
-    {
-        var checks = new List<(int Document, string Prefix, DataAccessPolicy Policy)>();
-        for (var i = 0; i < documents.Count; i++)
-        {
-            var doc = documents[i];
-            foreach (var rls in doc.RowLevelPolicies ?? [])
-                checks.Add((i, $"Document[{i}].RowLevelPolicy[{rls.PolicyName}]", rls.MapToRlsPolicy(string.Empty, doc.SchemaName)));
-            foreach (var field in doc.Fields ?? [])
-                foreach (var cls in field.AccessPolicies ?? [])
-                    checks.Add((i, $"Document[{i}].{field.Name}.Policy[{cls.PolicyName}]", cls.MapToClsPolicy(string.Empty, doc.SchemaName, [field.Name])));
-        }
-        checks.RemoveAll(c => !CrossSchemaPolicyChecks.UsesLookups(c.Policy.RuleGroup) || PolicyLookupRuleCheck.Shape(c.Policy).Count > 0);
-        if (checks.Count == 0)
-            return [];
-
-        var definitions = documents.Select((doc, i) =>
-        {
-            var schema = doc.MapToSchemaDefinition();
-            schema.ItemId = $"import-document-{i}";
-            if (schema.SchemaType == SchemaType.Entity)
-                schema.AddDefaultFields();
-            return schema;
-        }).ToList();
-
-        var inFile = documents.Where(d => d.SchemaType == SchemaType.Entity).Select(d => d.SchemaName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var missing = EntityViewBuilder.PolicyLookupTargetNames(checks.Select(c => c.Policy)).Where(n => !inFile.Contains(n)).ToList();
-        if (missing.Count > 0)
-        {
-            var stored = await _dbRepository.GetItemsAsync<SchemaDefinition, SchemaDefinition>(
-                Builders<SchemaDefinition>.Filter.And(
-                    Builders<SchemaDefinition>.Filter.In(s => s.SchemaName, missing),
-                    Builders<SchemaDefinition>.Filter.Eq(s => s.IsDeleted, false)), databaseName: tenantId);
-            foreach (var group in (stored ?? []).GroupBy(s => s.SchemaName, StringComparer.Ordinal))
-            {
-                var tenant = group.FirstOrDefault(s => !s.IsSystemEntity);
-                if (tenant is not null)
-                    definitions.Add(tenant);
-                if ((tenant is null || tenant.SchemaType != SchemaType.Entity)
-                    && SystemLookupTargets.Restrict(group.FirstOrDefault(s => s.IsSystemEntity)) is { } system)
-                    definitions.Add(system);
-            }
-        }
-
-        var assembled = CrossSchemaPolicyChecks.Assemble(definitions);
-        return checks
-            .SelectMany(c => CrossSchemaPolicyChecks.Problems(c.Policy, assembled[c.Document], assembled).Select(problem => $"{c.Prefix}: {problem}"))
-            .ToList();
-    }
-
-    private static void RestoreMissingReferenceFieldTypes(List<SchemaExportDocument> documents)
+    internal static void RestoreMissingReferenceFieldTypes(List<SchemaExportDocument> documents)
     {
         var schemasByName = documents
             .Where(document => !string.IsNullOrWhiteSpace(document.SchemaName))
@@ -225,8 +156,9 @@ public class SchemaImportService : ISchemaImportService
 
         foreach (var document in documents)
         {
-            foreach (var field in document.Fields.Where(field =>
-                         field.IsReferenceField && string.IsNullOrWhiteSpace(field.ReferenceFieldType)))
+            // A document without fields, or a field without a name, is refused by the validator; nothing to restore.
+            foreach (var field in (document.Fields ?? []).Where(field =>
+                         field.IsReferenceField && string.IsNullOrWhiteSpace(field.ReferenceFieldType) && !string.IsNullOrWhiteSpace(field.Name)))
             {
                 var pathSegments = field.Name.Split('.');
                 var containingSchema = document;
@@ -236,7 +168,7 @@ public class SchemaImportService : ISchemaImportService
                 // segment leads to the DTO that contains that scalar field.
                 for (var index = 0; index < pathSegments.Length - 1; index++)
                 {
-                    var reference = containingSchema.Fields.FirstOrDefault(candidate =>
+                    var reference = (containingSchema.Fields ?? []).FirstOrDefault(candidate =>
                         !candidate.IsReferenceField &&
                         string.Equals(candidate.Name, pathSegments[index], StringComparison.Ordinal));
 

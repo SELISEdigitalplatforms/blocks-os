@@ -197,7 +197,8 @@ public class SchemaIndexService : ISchemaIndexService
     /// <summary>Deterministic per field; shared with SchemaDefinitionService, which creates the index.</summary>
     internal static string GeoJsonIndexName(string fieldName) => $"{fieldName}_2dsphere";
 
-    private static string BuildIndexName(List<(string FieldName, int Direction)> keys) =>
+    /// <summary>The name an index gets when none is given; shared with the import review, which lists the IsUniqueData index it would create.</summary>
+    internal static string BuildIndexName(List<(string FieldName, int Direction)> keys) =>
         string.Join("_", keys.Select(k => $"{k.FieldName}_{k.Direction}"));
 
     private static bool HasSameKeys(SchemaIndexDefinition index, List<(string FieldName, int Direction)> keys) =>

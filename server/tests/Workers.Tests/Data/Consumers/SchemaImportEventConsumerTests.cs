@@ -2,6 +2,7 @@ using Blocks.Genesis;
 using Blocks.Notifications;
 using Blocks.Genesis.Notifications;
 using DataGateway.DomainService.Models.Events;
+using DataGateway.DomainService.Models.Import;
 using DataGateway.DomainService.Notifications;
 using DataGateway.DomainService.Services;
 using DataGateway.DomainService.Validators;
@@ -68,12 +69,20 @@ public class SchemaImportEventConsumerTests
 
             ImportService.Setup(s => s.ProcessImportAsync(It.IsAny<SchemaImportEvent>(), It.IsAny<byte[]>()))
                          .ReturnsAsync(4);
+            // An event without Items takes the legacy path: ImportAsync runs the whole-file import and names what it wrote.
+            ImportService.Setup(s => s.ImportAsync(It.IsAny<SchemaImportEvent>(), It.IsAny<byte[]>()))
+                         .Returns(async (SchemaImportEvent e, byte[] bytes) =>
+                         {
+                             var count = await ImportService.Object.ProcessImportAsync(e, bytes);
+                             var result = new SchemaImportResult();
+                             result.Created.AddRange(Enumerable.Range(1, count).Select(i => $"Schema{i}"));
+                             return result;
+                         });
 
             Consumer = new SchemaImportEventConsumer(
                 importService ?? ImportService.Object,
-                FileManagement.Object,
+                new SchemaImportFileReader(FileManagement.Object, factory.Object, NullLogger<SchemaImportFileReader>.Instance),
                 new BuiltInNotificationSender(publisher.Object),
-                factory.Object,
                 NullLogger<SchemaImportEventConsumer>.Instance);
         }
     }

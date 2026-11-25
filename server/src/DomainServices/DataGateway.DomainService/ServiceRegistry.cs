@@ -58,6 +58,13 @@ public static class ServiceRegistry
         serviceCollection.AddHttpClient<IRegexAssistantService, RegexAssistantService>();
         serviceCollection.AddSingleton<ISchemaExportService, SchemaExportService>();
         serviceCollection.AddSingleton<SchemaImportValidator>();
+        serviceCollection.AddSingleton<ISchemaImportDuplicateChecker, SchemaImportDuplicateChecker>();
+        serviceCollection.AddSingleton(sp => new SchemaImportAnalyzer(
+            sp.GetRequiredService<IDbRepository>(),
+            sp.GetRequiredService<SchemaImportValidator>(),
+            sp.GetRequiredService<ISchemaImportDuplicateChecker>(),
+            sp.GetService<IConfiguration>()));
+        serviceCollection.AddSingleton<ISchemaImportFileReader, SchemaImportFileReader>();
         serviceCollection.AddSingleton<ISchemaImportService, SchemaImportService>();
         serviceCollection.AddSingleton<IGqlDbRepository, GqlDbRepository>();
 

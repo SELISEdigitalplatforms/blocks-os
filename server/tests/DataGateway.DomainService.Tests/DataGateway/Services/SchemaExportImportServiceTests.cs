@@ -392,7 +392,16 @@ public class SchemaImportServiceTests
     [Fact]
     public async Task InitiateImport_PublishesEvent()
     {
-        var result = await _service.InitiateImportAsync(new ImportSchemaRequest { FileId = "f1", MessageCoRelationId = "c1" });
+        // #99: the apply reads the file and needs the reviewed items (setup only; the assertions are unchanged).
+        BlocksTestContext.Set(tenantId: "p");
+        var reader = new Mock<ISchemaImportFileReader>();
+        reader.Setup(r => r.ReadAsync("f1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Json(new List<SchemaExportDocument> { Doc("Tag", SchemaType.Entity, Field("Label")) }));
+        var validator = new SchemaImportValidator(_repo.Object);
+        var service = new SchemaImportService(_message.Object, _repo.Object, NullLogger<SchemaImportService>.Instance, validator, _scopes.Object,
+            new SchemaImportAnalyzer(_repo.Object, validator), reader.Object);
+
+        var result = await service.InitiateImportAsync(new ImportSchemaRequest { FileId = "f1", MessageCoRelationId = "c1", Items = [new ImportSchemaItem { SchemaName = "Tag" }] });
 
         result.IsSuccess.Should().BeTrue();
         result.Data!.ItemId.Should().Be("f1");
