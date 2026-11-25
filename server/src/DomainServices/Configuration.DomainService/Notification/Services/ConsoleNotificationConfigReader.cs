@@ -61,7 +61,11 @@ namespace Configuration.DomainService.Notification.Services
                 ? _dbContextProvider.GetDatabase(rootTenant.DbConnectionString, rootTenant.DBName)
                 : _dbContextProvider.GetDatabase(rootTenant.TenantId);
 
-        /// <summary>The root tenant's database is <c>BlocksRootDb</c> itself: same database name on the same connection.</summary>
+        /// <summary>
+        /// The root tenant's database is <c>BlocksRootDb</c> itself: same database name on the same connection. A tenant
+        /// without database settings (opened by id) is never matched; reading both is still correct, the name shadowing
+        /// removes the duplicates.
+        /// </summary>
         private bool IsBlocksRootDb(Tenant rootTenant) =>
             string.Equals(rootTenant.DBName, _blocksSecret.RootDatabaseName, StringComparison.Ordinal)
             && string.Equals(rootTenant.DbConnectionString, _blocksSecret.DatabaseConnectionString, StringComparison.Ordinal);

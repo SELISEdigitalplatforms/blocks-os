@@ -618,6 +618,7 @@ describe("ImportSchemaModal", () => {
     expect(mocks.previewSchemaImport).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("import-review-summary")).toBeInTheDocument();
   });
+
   describe("with the exact genesis-os event (#113)", () => {
     it("replaces Import started with what the import did, showing only the non-empty groups (H10, example 8)", async () => {
       const user = userEvent.setup();
@@ -705,8 +706,32 @@ describe("ImportSchemaModal", () => {
       renderModal();
       const id = await importToDone(user);
 
-      expect(() => sendGenesisEvent("{not json", id)).not.toThrow();
+      // jsdom reports a listener's exception on the window "error" event instead of throwing from dispatchEvent.
+      const onError = vi.fn();
+      window.addEventListener("error", onError);
+      try {
+        sendGenesisEvent("{not json", id);
+      } finally {
+        window.removeEventListener("error", onError);
+      }
+      expect(onError).not.toHaveBeenCalled();
       expect(screen.getByTestId("import-started")).toHaveTextContent("Import started");
+    });
+
+    it("reads the Worker's skipped reason code as its text", async () => {
+      const user = userEvent.setup();
+      renderModal();
+      const id = await importToDone(user);
+
+      // Example 8 carries the review step's SCHEMA_CHANGED_AFTER_PREVIEW; the Worker sends SchemaImportResult.ChangedAfterPreview.
+      sendGenesisEvent(
+        workerPayload(id, { Skipped: [{ SchemaName: "Old", Reason: "changedAfterPreview" }] }),
+        id,
+      );
+
+      expect(
+        within(screen.getByTestId("import-result-skipped")).getByText("Old: Changed after preview"),
+      ).toBeInTheDocument();
     });
   });
 });

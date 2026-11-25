@@ -92,6 +92,7 @@ public sealed class NotificationGetsContractTests(ApiFactory api)
         body["errors"]!.AsObject().Select(e => e.Key).Should().Contain(k => k.Equals("IncludeConsoleBuiltIns", StringComparison.OrdinalIgnoreCase));
         received.Should().BeEmpty();
     }
+
     [Fact]
     public async Task C11_the_logic_area_path_ignores_the_flag_and_never_reaches_the_os_service()
     {

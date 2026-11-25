@@ -250,6 +250,7 @@ public class SchemaImportEventConsumerTests
         repository.VerifyNoOtherCalls();
         scopes.VerifyNoOtherCalls();
     }
+
     // ---- #113: the exact payload the console's Done step parses (H12, H13; story #112 R2) ----
 
     private static readonly string[] PayloadKeys =
