@@ -4,7 +4,6 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { PolicyReferenceCondition } from "@/components/policy-reference/policy-reference-condition";
-import { PolicyReferenceNote } from "@/components/policy-reference/policy-reference-note";
 import type { PolicyReference, PolicyReferenceTargetSchema } from "@/components/policy-reference/policy-reference.model";
 import { formRowToPolicyRule as idpFormRowToPolicyRule } from "@/cross-modules/idp/data-access/gateway/utils/schema-access-control.utils";
 import { formRowToPolicyRule as gatewayFormRowToPolicyRule } from "@/modules/data/data-gateway/utils/schema-access-control.utils";
@@ -49,12 +48,14 @@ function Harness({
   leftFieldType = "String",
   isSystemPolicy = false,
   schemas = SCHEMAS,
+  operator = "EXISTS_IN",
   onChange,
 }: Readonly<{
   initial?: PolicyReference;
   leftFieldType?: string;
   isSystemPolicy?: boolean;
   schemas?: PolicyReferenceTargetSchema[];
+  operator?: "EXISTS_IN" | "NOT_EXISTS_IN";
   onChange?: (reference: PolicyReference) => void;
 }>) {
   const [value, setValue] = useState<PolicyReference | undefined>(initial);
@@ -64,6 +65,9 @@ function Harness({
       leftFieldType={leftFieldType}
       schemas={schemas}
       isSystemPolicy={isSystemPolicy}
+      policySchemaName="Attendance"
+      leftFieldName="EmployeeId"
+      operator={operator}
       onChange={(next) => {
         setValue(next);
         onChange?.(next);
@@ -72,12 +76,48 @@ function Harness({
   );
 }
 
-const openTargets = async (user: ReturnType<typeof userEvent.setup>) => {
-  await user.click(screen.getByRole("combobox", { name: "Target schema" }));
+type User = ReturnType<typeof userEvent.setup>;
+
+const openTargets = async (user: User) => {
+  await user.click(screen.getByRole("combobox", { name: /^Target schema/ }));
   return screen.getByRole("listbox");
 };
 
+const where = () => screen.getByRole("group", { name: "Where conditions" });
+
+/** Opens a chip's menu and returns its options' text. */
+const menuOf = async (user: User, chip: HTMLElement) => {
+  await user.click(chip);
+  return within(screen.getByRole("listbox"))
+    .getAllByRole("option")
+    .map((o) => o.textContent ?? "");
+};
+
+const pick = async (user: User, name: string | RegExp) => {
+  await user.click(within(screen.getByRole("listbox")).getByRole("option", { name }));
+};
+
 describe("PolicyReferenceCondition", () => {
+  it("starts with a dashed Choose schema chip and a field chip that opens once a schema is picked", () => {
+    render(<Harness />);
+    expect(screen.getByRole("combobox", { name: "Target schema" })).toHaveTextContent("Choose schema");
+    const field = screen.getByText("Field").closest("button");
+    expect(field).toBeDisabled();
+    expect(screen.queryByRole("group", { name: "Where conditions" })).not.toBeInTheDocument();
+  });
+
+  it("groups Your schemas and Platform: the policy's own schema is 'this schema', the others count their fields", async () => {
+    const user = userEvent.setup();
+    render(<Harness schemas={[...SCHEMAS, { schemaName: "Attendance", isSystemEntity: false, fields: [field("EmployeeId", "String")] }]} />);
+    const list = await openTargets(user);
+    expect(list).toHaveTextContent("Your schemas");
+    expect(list).toHaveTextContent("Platform");
+    expect(within(list).getByRole("option", { name: /^Employee/ })).toHaveTextContent("6 fields");
+    expect(within(list).getByRole("option", { name: /^Department/ })).toHaveTextContent("1 field");
+    expect(within(list).getByRole("option", { name: /^Attendance/ })).toHaveTextContent("this schema");
+    expect(within(list).getByRole("option", { name: /^User/ })).toHaveTextContent("system");
+  });
+
   it("offers Entities plus the verified system entities, User and Role", async () => {
     const user = userEvent.setup();
     render(<Harness />);
@@ -90,7 +130,7 @@ describe("PolicyReferenceCondition", () => {
     expect(names.some((n) => n?.startsWith("AuditLog"))).toBe(false);
   });
 
-  it("offers only system entities on a system schema's policy", async () => {
+  it("offers only User and Role on a system schema's policy, and says why", async () => {
     const user = userEvent.setup();
     render(<Harness isSystemPolicy />);
     const list = await openTargets(user);
@@ -98,21 +138,34 @@ describe("PolicyReferenceCondition", () => {
     expect(names).toHaveLength(2);
     expect(names[0]).toMatch(/^User/);
     expect(names[1]).toMatch(/^Role/);
+    expect(list).not.toHaveTextContent("Your schemas");
+    expect(screen.getByText("Rules on system schemas look only into system schemas.")).toBeInTheDocument();
   });
 
-  it("picking a target picks its first type-compatible field", async () => {
+  it("picking a schema picks its first type-compatible field, shown on the two chips", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness leftFieldType="Int" onChange={onChange} />);
     await openTargets(user);
-    await user.click(screen.getByRole("option", { name: /^Employee/ }));
+    await pick(user, /^Employee/);
     expect(onChange).toHaveBeenLastCalledWith({ schemaName: "Employee", fieldName: "Age" });
+    expect(screen.getByRole("combobox", { name: "Target schema: Employee" })).toHaveTextContent("Employee");
+    expect(screen.getByRole("combobox", { name: "Target field: Age" })).toBeEnabled();
+  });
+
+  it("picks the field from the field chip", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness leftFieldType="Int" initial={{ schemaName: "Employee", fieldName: "Age" }} onChange={onChange} />);
+    await user.click(screen.getByRole("combobox", { name: "Target field: Age" }));
+    await pick(user, "Salary");
+    expect(onChange).toHaveBeenLastCalledWith({ schemaName: "Employee", fieldName: "Salary" });
   });
 
   it("only type-compatible single-value fields of the target can be picked", async () => {
     const user = userEvent.setup();
     render(<Harness leftFieldType="Int" initial={{ schemaName: "Employee", fieldName: "Age" }} />);
-    await user.click(screen.getByRole("combobox", { name: "Target field" }));
+    await user.click(screen.getByRole("combobox", { name: "Target field: Age" }));
     const list = screen.getByRole("listbox");
     const option = (name: string) => within(list).getByRole("option", { name });
     expect(option("Age")).not.toHaveAttribute("aria-disabled", "true");
@@ -125,20 +178,33 @@ describe("PolicyReferenceCondition", () => {
   it("ItemId is a text field", async () => {
     const user = userEvent.setup();
     render(<Harness initial={{ schemaName: "Employee", fieldName: "ItemId" }} />);
-    await user.click(screen.getByRole("combobox", { name: "Target field" }));
+    await user.click(screen.getByRole("combobox", { name: "Target field: ItemId" }));
     const list = screen.getByRole("listbox");
     expect(within(list).getByRole("option", { name: "ItemId" })).not.toHaveAttribute("aria-disabled", "true");
     expect(within(list).getByRole("option", { name: "Age" })).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("a WHERE condition compares with a fixed value or a current-user value only", async () => {
-    const user = userEvent.setup();
+  it("a WHERE condition is a row of chips: the target (fixed), its field, the operator, Auth and the user's value", () => {
     render(<Harness initial={MY_DEPARTMENT} />);
-    const where = screen.getByRole("group", { name: "Where" });
-    const compareWith = within(where).getByRole("group", { name: "Compare with" });
-    expect(within(compareWith).getAllByRole("button").map((b) => b.textContent)).toEqual(["Fixed value", "Current user"]);
-    const chips = within(where).getByRole("group", { name: "Current user value" });
-    expect(within(chips).getAllByRole("button").map((b) => b.textContent)).toEqual([
+    const box = where();
+    expect(within(box).getByText("where")).toBeInTheDocument();
+    expect(within(box).getByRole("combobox", { name: "Where field: UserId" })).toBeInTheDocument();
+    expect(within(box).getByRole("combobox", { name: "Where operator: Equal" })).toBeInTheDocument();
+    expect(within(box).getByRole("combobox", { name: "Compare with: Auth" })).toBeInTheDocument();
+    expect(within(box).getByRole("combobox", { name: "Current user value: UserId" })).toBeInTheDocument();
+    // The first chip names the schema looked into and can't be changed there.
+    const fixed = within(box).getAllByText("Employee")[0];
+    expect(fixed.tagName).toBe("SPAN");
+  });
+
+  it("compares with Auth or Static Value only, and offers the current user's values", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness initial={MY_DEPARTMENT} onChange={onChange} />);
+    const box = where();
+    expect(await menuOf(user, within(box).getByRole("combobox", { name: "Compare with: Auth" }))).toEqual(["Auth", "Static Value"]);
+    await user.keyboard("{Escape}");
+    expect(await menuOf(user, within(box).getByRole("combobox", { name: "Current user value: UserId" }))).toEqual([
       "UserId",
       "Email",
       "Roles",
@@ -146,26 +212,37 @@ describe("PolicyReferenceCondition", () => {
       "OrganizationId",
       "TenantId",
     ]);
-    expect(within(chips).getByRole("button", { name: "UserId" })).toHaveAttribute("aria-pressed", "true");
+    await pick(user, "Email");
+    expect(onChange.mock.lastCall?.[0].filter.rules[0]).toMatchObject({ rightSource: 0, rightOperand: "email" });
 
-    await user.click(within(compareWith).getByRole("button", { name: "Fixed value" }));
-    expect(within(where).getByRole("textbox", { name: "Value" })).toBeInTheDocument();
-    expect(within(where).queryByRole("group", { name: "Current user value" })).not.toBeInTheDocument();
+    await user.click(within(box).getByRole("combobox", { name: "Compare with: Auth" }));
+    await pick(user, "Static Value");
+    expect(onChange.mock.lastCall?.[0].filter.rules[0]).toMatchObject({ rightSource: 2, rightOperand: "", staticValue: null });
+    expect(within(box).queryByRole("combobox", { name: /^Current user value/ })).not.toBeInTheDocument();
+    await user.click(within(box).getByRole("button", { name: "Set value" }));
+    await user.type(within(box).getByRole("textbox", { name: "Value" }), "u-7");
+    expect(onChange.mock.lastCall?.[0].filter.rules[0]).toMatchObject({ rightSource: 2, staticValue: "u-7" });
+    await user.keyboard("{Enter}");
+    expect(within(box).getByRole("button", { name: "Value: u-7" })).toBeInTheDocument();
   });
 
   it("a WHERE condition's left side is a field of the target, and offers no lookups", async () => {
     const user = userEvent.setup();
     render(<Harness initial={MY_DEPARTMENT} />);
-    const where = screen.getByRole("group", { name: "Where" });
-    await user.click(within(where).getByRole("combobox", { name: "Where field" }));
-    const fields = within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.textContent);
-    expect(fields).toEqual(["ItemId", "UserId", "DepartmentId", "Age", "Salary", "Tags", "Active"]);
+    const box = where();
+    expect(await menuOf(user, within(box).getByRole("combobox", { name: "Where field: UserId" }))).toEqual([
+      "ItemId",
+      "UserId",
+      "DepartmentId",
+      "Age",
+      "Salary",
+      "Tags",
+      "Active",
+    ]);
     await user.keyboard("{Escape}");
-
-    await user.click(within(where).getByRole("combobox", { name: "Where operator" }));
-    const operators = within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.textContent ?? "");
+    const operators = await menuOf(user, within(box).getByRole("combobox", { name: "Where operator: Equal" }));
     expect(operators.length).toBeGreaterThan(0);
-    expect(operators.some((o) => /another schema/i.test(o))).toBe(false);
+    expect(operators.some((o) => /exist/i.test(o))).toBe(false);
   });
 
   it("a list field compares with the current user by includes / doesn't include", async () => {
@@ -181,23 +258,16 @@ describe("PolicyReferenceCondition", () => {
       },
     };
     render(<Harness initial={tagsIncludesUser} onChange={onChange} />);
-    const where = screen.getByRole("group", { name: "Where" });
-    expect(within(where).getByRole("combobox", { name: "Where operator" })).toHaveTextContent("Includes");
-    expect(within(within(where).getByRole("group", { name: "Current user value" })).getByRole("button", { name: "Email" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-
-    await user.click(within(where).getByRole("combobox", { name: "Where operator" }));
-    const operators = within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.textContent);
+    const box = where();
+    expect(within(box).getByRole("combobox", { name: "Current user value: Email" })).toBeInTheDocument();
+    const operators = await menuOf(user, within(box).getByRole("combobox", { name: "Where operator: Includes" }));
     expect(operators).toEqual(["Includes", "Doesn't include", "Contains", "Does not contain", "Is null", "Is not null"]);
 
     // Contains takes a fixed value only: the current-user value gives way to a typed one.
-    await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Contains" }));
+    await pick(user, "Contains");
     const stored = onChange.mock.lastCall?.[0].filter.rules[0];
     expect(stored).toMatchObject({ operator: 6, rightSource: 2, staticValue: null });
-    expect(within(where).queryByRole("group", { name: "Compare with" })).not.toBeInTheDocument();
-    expect(within(where).getByRole("textbox", { name: "Value" })).toBeInTheDocument();
+    expect(await menuOf(user, within(box).getByRole("combobox", { name: "Compare with: Static Value" }))).toEqual(["Static Value"]);
   });
 
   it("flags a stored Contains on a list field that compares with the current user", () => {
@@ -211,23 +281,29 @@ describe("PolicyReferenceCondition", () => {
       },
     };
     render(<Harness initial={legacy} />);
-    expect(within(screen.getByRole("group", { name: "Where" })).getByRole("alert")).toHaveTextContent(
-      "Use 'includes' to compare a list with the current user.",
-    );
+    expect(within(where()).getByRole("alert")).toHaveTextContent("Use 'includes' to compare a list with the current user.");
   });
 
-  it("adds WHERE conditions and switches All / Any", async () => {
+  it("adds and removes WHERE conditions and switches All / Any", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={{ schemaName: "Employee", fieldName: "DepartmentId" }} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Add condition" }));
     expect(onChange.mock.lastCall?.[0].filter.rules).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Add condition" }));
+    expect(onChange.mock.lastCall?.[0].filter.rules).toHaveLength(2);
     const anyMatches = screen.getByRole("button", { name: "Any matches" });
     expect(anyMatches).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("button", { name: "All match" })).toHaveAttribute("aria-pressed", "true");
     await user.click(anyMatches);
     expect(onChange.mock.lastCall?.[0].filter.logicalOperator).toBe(1);
     expect(screen.getByRole("button", { name: "Any matches" })).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(screen.getAllByRole("button", { name: "Remove condition" })[0]);
+    expect(onChange.mock.lastCall?.[0].filter.rules).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Remove condition" }));
+    // No condition left: the lookup collects from every row, and no empty filter is stored.
+    expect(onChange.mock.lastCall?.[0]).toEqual({ schemaName: "Employee", fieldName: "DepartmentId" });
   });
 
   it("stores an In condition's fixed values the way the access editor does", async () => {
@@ -249,8 +325,9 @@ describe("PolicyReferenceCondition", () => {
         }}
       />,
     );
-    await user.click(screen.getByRole("combobox", { name: "Where operator" }));
-    await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: "In" }));
+    await user.click(screen.getByRole("combobox", { name: "Where operator: Equal" }));
+    await pick(user, "In");
+    await user.click(screen.getByRole("button", { name: "Set value" }));
     await user.type(screen.getByRole("textbox", { name: "Value" }), "d-1, d-2");
 
     const row = { source: "schema-field", field: "DepartmentId", operator: "IN", compareSource: "static-value", compareValue: "d-1, d-2" };
@@ -279,21 +356,17 @@ describe("PolicyReferenceCondition", () => {
         }}
       />,
     );
-    const where = screen.getByRole("group", { name: "Where" });
-    expect(within(where).getByRole("alert")).toHaveTextContent(
-      "This condition compares with a field of the record, which isn't allowed here. Choose a fixed value or the current user.",
+    const box = where();
+    expect(within(box).getByRole("alert")).toHaveTextContent(
+      "This condition compares with a field of the record, which isn't allowed here. Choose Auth or Static Value.",
     );
-    const compareWith = within(where).getByRole("group", { name: "Compare with" });
-    for (const button of within(compareWith).getAllByRole("button")) {
-      expect(button).toHaveAttribute("aria-pressed", "false");
-    }
-    expect(within(where).queryByRole("textbox", { name: "Value" })).not.toBeInTheDocument();
-    expect(within(where).queryByRole("group", { name: "Current user value" })).not.toBeInTheDocument();
+    expect(within(box).queryByRole("button", { name: /^Value|Set value/ })).not.toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
 
-    await user.click(within(compareWith).getByRole("button", { name: "Current user" }));
+    await user.click(within(box).getByRole("combobox", { name: "Compare with: Record field" }));
+    await pick(user, "Auth");
     expect(onChange.mock.lastCall?.[0].filter.rules[0]).toMatchObject({ rightSource: 0, rightOperand: "userId" });
-    expect(within(where).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(box).queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("removing a nested group's last condition removes the group", async () => {
@@ -336,14 +409,45 @@ describe("PolicyReferenceCondition", () => {
     expect(within(level3[1]).queryByRole("button", { name: "Add group" })).not.toBeInTheDocument();
   });
 
-  it("a target schema that no longer exists is struck through with a warning", () => {
-    render(<Harness initial={{ schemaName: "Ghost", fieldName: "Code" }} />);
-    const trigger = screen.getByRole("combobox", { name: "Target schema" });
-    expect(within(trigger).getByText("Ghost")).toHaveClass("line-through");
-    expect(screen.getByRole("alert")).toHaveTextContent("Ghost can't be found");
+  it("says the rule in one sentence under its row", () => {
+    render(<Harness initial={MY_DEPARTMENT} />);
+    expect(
+      screen.getByText("Allows Attendance rows whose EmployeeId is the DepartmentId of an Employee where UserId is the current user."),
+    ).toBeInTheDocument();
   });
 
-  it("a target field or WHERE field that no longer exists is struck through with a warning", () => {
+  it("says a doesn't-exist rule and a rule with no WHERE in one sentence too", () => {
+    render(<Harness operator="NOT_EXISTS_IN" initial={{ schemaName: "Department", fieldName: "Code" }} />);
+    expect(screen.getByText("Allows Attendance rows whose EmployeeId isn't the Code of any Department.")).toBeInTheDocument();
+  });
+
+  it("shows the limits line, and How it works opens the full note", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={MY_DEPARTMENT} />);
+    expect(screen.getByText("One lookup per request, up to 5,000 matches. Index Employee on UserId, DepartmentId.")).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    const how = screen.getByRole("button", { name: "How it works" });
+    expect(how).toHaveAttribute("aria-expanded", "false");
+    await user.click(how);
+    expect(how).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "This rule looks up Employee once per request. Employee's own access rules aren't applied to that lookup, and only matching values are collected. If the lookup finds more than 5,000 values, or Employee or a field it uses is deleted or renamed, this rule gives no access. To keep it fast, add an index on Employee over UserId, DepartmentId.",
+    );
+  });
+
+  it("a target schema that no longer exists shows both chips in the warning colour, with what to do", () => {
+    render(<Harness initial={{ schemaName: "Ghost", fieldName: "Code" }} />);
+    const chip = screen.getByRole("combobox", { name: "Target schema: Ghost · missing" });
+    expect(chip).toHaveTextContent("Ghost · missing");
+    expect(chip).toHaveClass("bg-warning-50");
+    expect(screen.getByText("Code")).toHaveClass("bg-warning-50");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Ghost no longer exists, so this rule gives no access. Pick another schema or remove the rule.",
+    );
+    expect(screen.queryByRole("group", { name: "Where conditions" })).not.toBeInTheDocument();
+  });
+
+  it("a target field or WHERE field that no longer exists is shown in the warning colour", () => {
     render(
       <Harness
         initial={{
@@ -359,8 +463,8 @@ describe("PolicyReferenceCondition", () => {
         }}
       />,
     );
-    expect(within(screen.getByRole("combobox", { name: "Target field" })).getByText("TeamId")).toHaveClass("line-through");
-    expect(within(screen.getByRole("combobox", { name: "Where field" })).getByText("Login")).toHaveClass("line-through");
+    expect(screen.getByRole("combobox", { name: "Target field: TeamId" })).toHaveClass("bg-warning-50");
+    expect(screen.getByRole("combobox", { name: "Where field: Login" })).toHaveClass("bg-warning-50");
     const alerts = screen.getAllByRole("alert").map((a) => a.textContent);
     expect(alerts.some((a) => a?.includes("TeamId can't be found on Employee"))).toBe(true);
     expect(alerts.some((a) => a?.includes("Login can't be found on Employee"))).toBe(true);
@@ -368,21 +472,12 @@ describe("PolicyReferenceCondition", () => {
 
   it("a system schema's policy pointing at a tenant schema says only system schemas can be looked into", () => {
     render(<Harness isSystemPolicy initial={{ schemaName: "Employee", fieldName: "DepartmentId" }} />);
-    expect(within(screen.getByRole("combobox", { name: "Target schema" })).getByText("Employee")).toHaveClass("line-through");
+    expect(screen.getByRole("combobox", { name: "Target schema: Employee · missing" })).toHaveClass("bg-warning-50");
     expect(screen.getByRole("alert")).toHaveTextContent("A rule on a system schema can only look into system schemas.");
   });
 
   it("does not flag a target while the schemas are still loading", () => {
     render(<Harness initial={MY_DEPARTMENT} schemas={undefined as unknown as PolicyReferenceTargetSchema[]} />);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-});
-
-describe("PolicyReferenceNote", () => {
-  it("shows the note copy for the lookup", () => {
-    render(<PolicyReferenceNote reference={MY_DEPARTMENT} />);
-    expect(screen.getByRole("note")).toHaveTextContent(
-      "This rule looks up Employee once per request. Employee's own access rules aren't applied to that lookup, and only matching values are collected. If the lookup finds more than 5,000 values, or Employee or a field it uses is deleted or renamed, this rule gives no access. To keep it fast, add an index on Employee over UserId, DepartmentId.",
-    );
   });
 });

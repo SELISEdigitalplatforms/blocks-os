@@ -121,9 +121,9 @@ describe("RuleSetForm: stored and switched Another schema rules", () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     render(<RuleSetForm {...baseProps} seed={seedOf(row())} />);
 
-    await user.click(screen.getByRole("button", { name: "Exists in another schema" }));
+    await user.click(screen.getByRole("button", { name: "Exists in" }));
     await user.click(await screen.findByRole("option", { name: /^Equal$/ }));
-    expect(screen.queryByRole("combobox", { name: "Target schema" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Target schema/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Set Right operand" }));
     await user.click(await screen.findByRole("option", { name: "Static Value" }));
     await user.type(await screen.findByPlaceholderText("Enter value"), "abc");
@@ -162,7 +162,7 @@ describe("RuleSetForm: stored and switched Another schema rules", () => {
     render(<RuleSetForm {...baseProps} editingPolicy={policyOf([titleEqualsStatic, storedLookup])} />);
 
     expect(screen.queryByText(/platform update/)).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Target schema" })).toBeEnabled();
+    expect(screen.getByRole("combobox", { name: "Target schema: Employee" })).toBeEnabled();
 
     const rules = await savedRules(user);
     expect(rules[1]).toMatchObject({ operator: 15, reference: storedLookup.reference });
@@ -180,7 +180,7 @@ describe("RuleSetForm: stored and switched Another schema rules", () => {
 
     // Employee has no number field, so no field is picked for the Int property.
     await user.click(screen.getByRole("combobox", { name: "Target schema" }));
-    await user.click(await screen.findByRole("option", { name: "Employee" }));
+    await user.click(await screen.findByRole("option", { name: /^Employee/ }));
 
     const card = screen.getByText("Condition 1").closest("div") as HTMLElement;
     expect(await within(card).findByText("Pick the field to match")).toBeInTheDocument();

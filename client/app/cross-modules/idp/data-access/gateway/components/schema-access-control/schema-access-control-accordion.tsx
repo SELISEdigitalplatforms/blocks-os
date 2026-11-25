@@ -10,7 +10,8 @@ import {
 import { Input } from "@/components/ui-kits/input/input";
 import { cn } from "@/lib/utils";
 import { useProjectStore, useT } from "@seliseblocks/genesis-os";
-import { lookupReferences } from "@/components/policy-reference/policy-reference.model";
+import { lookupRules } from "@/components/policy-reference/policy-reference.model";
+import { compactPolicyReference } from "@/components/policy-reference/policy-reference-summary";
 import {
   CROSS_SCHEMA_OPERATOR_KEYS,
   LOGICAL_OPERATOR,
@@ -162,10 +163,17 @@ export const SchemaAccessControlAccordion = ({
             const grantsLabel = matchesAll
               ? t("ACCESS_ACCORDION.GRANTS_WHEN_ALL")
               : t("ACCESS_ACCORDION.GRANTS_WHEN_ANY");
-            // Only a set with "exists in another schema" rules says where it looks.
-            const lookedInto = lookupReferences(policy.ruleGroup, (rule) =>
+            // A set with "exists in" rules says each of them on one line under its name.
+            const lookupLines = lookupRules(policy.ruleGroup, (rule) =>
               CROSS_SCHEMA_OPERATOR_KEYS.includes(NUMBER_TO_OPERATOR[rule.operator] ?? ""),
-            ).map((reference) => reference.schemaName);
+            ).map((rule) =>
+              compactPolicyReference(
+                rule.leftOperand,
+                NUMBER_TO_OPERATOR[rule.operator] as "EXISTS_IN" | "NOT_EXISTS_IN",
+                rule.reference!,
+                "os.idp.gateway",
+              ),
+            );
             // Groups are only mentioned once a set has some, so a flat set reads as it always has.
             const summaryLabel = [
               t("ACCESS_ACCORDION.RULES_COUNT", { count: rulesCount }),
@@ -173,9 +181,6 @@ export const SchemaAccessControlAccordion = ({
                 ? []
                 : [t("ACCESS_ACCORDION.GROUPS_COUNT", { count: groupsCount })]),
               matchesAll ? t("ACCESS_ACCORDION.MATCH_ALL") : t("ACCESS_ACCORDION.MATCH_ANY"),
-              ...(lookedInto.length === 0
-                ? []
-                : [t("ACCESS_ACCORDION.LOOKS_INTO", { target: lookedInto.join(", ") })]),
             ].join(" · ");
 
             return (
@@ -197,10 +202,17 @@ export const SchemaAccessControlAccordion = ({
                       )}
                       aria-hidden
                     />
-                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                      {policy.policyName}
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-xs font-medium text-foreground">
+                        {policy.policyName}
+                      </span>
+                      {lookupLines.map((line) => (
+                        <span key={line} className="truncate text-[11px] text-muted-foreground">
+                          {line}
+                        </span>
+                      ))}
                     </span>
-                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                    <span className="shrink-0 self-start text-[11px] text-muted-foreground">
                       {summaryLabel}
                     </span>
                   </button>
