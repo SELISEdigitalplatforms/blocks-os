@@ -1,5 +1,9 @@
 import { API_BASES } from "@/modules/data/constants/endpoint.constant";
-import { IImportFile } from "@/modules/data/data-gateway/models/schema-import-export-notification";
+import {
+  IImportFile,
+  ISchemaImportPreviewRequest,
+  ISchemaImportPreviewResponse,
+} from "@/modules/data/data-gateway/models/schema-import-export-notification";
 import { http } from "@/modules/data/lib/http";
 import {
   CONFIGURATION_ENDPOINTS,
@@ -246,6 +250,10 @@ class ConfigurationService {
   }): Promise<{ pattern: string; errorMessage?: string }> {
     return http.post(DATA_VALIDATION_REGEX_ENDPOINTS.GENERATE_REGEX, payload);
   }
+
+  /** Reviews an uploaded import file against the project; writes nothing. */
+  previewSchemaImport = (payload: ISchemaImportPreviewRequest): Promise<ISchemaImportPreviewResponse> =>
+    http.post(`${API_BASES.UDS}/schema-exchange/import/preview`, payload);
 
   importSchemaFile = (payload: IImportFile) => {
     const url = `${API_BASES.UDS}/schema-exchange/import`;

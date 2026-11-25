@@ -33,12 +33,14 @@ import type {
 import { checkImportFile, importErrorOf, readImportFile } from "@/modules/logic/functions/utils/transfer";
 import {
   ImportChangeRow,
-  ImportDropZone,
-  ImportFileCard,
-  ImportSecretChecklist,
   ImportStatusChip,
   ImportSteps,
   ImportValuePair,
+} from "@/components/import-review";
+import {
+  ImportDropZone,
+  ImportFileCard,
+  ImportSecretChecklist,
 } from "@/modules/logic/functions/components/function-import-dialog/import-parts";
 
 const LOGIC_FUNCTIONS_COMPONENTS_MODULE = "logic.functions.components";

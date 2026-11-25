@@ -1,6 +1,5 @@
-import { type DragEvent, type KeyboardEvent, type ReactNode, useState } from "react";
-import { AlertTriangle, Check, ChevronDown, Copy, FileJson, Loader2, X } from "lucide-react";
-import { Badge } from "@/components/ui-kits/badge/badge";
+import { type DragEvent, type KeyboardEvent, useState } from "react";
+import { AlertTriangle, Copy, FileJson, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { cn } from "@/lib/utils";
 import { useT, tStatic } from "@seliseblocks/genesis-os";
@@ -8,44 +7,11 @@ import { useT, tStatic } from "@seliseblocks/genesis-os";
 const LOGIC_FUNCTIONS_COMPONENTS_MODULE = "logic.functions.components";
 
 /*
- * The small pieces both import dialogs are built from. Proxy keeps its own identical copy
- * (`proxy/components/proxy-import-parts.tsx`): Functions and Proxy do not share code, so a change
- * here is made there too. Nothing in this file knows what is being imported.
+ * The Function import dialog's own pieces: the drop zone, the file card and the secret checklist.
+ * Proxy keeps its own copy of these (`proxy/components/proxy-import-parts.tsx`), so a change here is
+ * made there too. The steps, status chip, change row and value pair are shared by every import
+ * dialog: `@/components/import-review`.
  */
-
-/** Where the user is: 0 choose a file, 1 review the preview, 2 imported. */
-export const ImportSteps = ({ current }: { current: 0 | 1 | 2 }) => {
-  const { t } = useT(LOGIC_FUNCTIONS_COMPONENTS_MODULE);
-  const steps = [t("IMPORT_PARTS.CHOOSE_FILE"), t("IMPORT_PARTS.REVIEW_CHANGES"), t("common:DONE")];
-  return (
-    <ol className="flex items-center gap-2 text-xs" aria-label={t("IMPORT_PARTS.IMPORT_STEPS")}>
-      {steps.map((label, index) => {
-        const done = index < current;
-        const active = index === current;
-        return (
-          <li
-            key={label}
-            className="flex items-center gap-2"
-            aria-current={active ? "step" : undefined}
-          >
-            <span
-              className={cn(
-                "flex h-5 w-5 items-center justify-center rounded-full border text-[11px] font-semibold",
-                done && "border-primary bg-primary text-primary-foreground",
-                active && "border-primary text-primary",
-                !done && !active && "border-border text-medium-emphasis",
-              )}
-            >
-              {done ? <Check className="h-3 w-3" aria-hidden="true" /> : index + 1}
-            </span>
-            <span className={cn(active ? "font-semibold" : "text-medium-emphasis")}>{label}</span>
-            {index < steps.length - 1 && <span className="h-px w-6 bg-border" aria-hidden="true" />}
-          </li>
-        );
-      })}
-    </ol>
-  );
-};
 
 type DropZoneProps = {
   disabled?: boolean;
@@ -164,149 +130,6 @@ export const ImportFileCard = ({
       >
         <X className="h-4 w-4" />
       </Button>
-    </div>
-  );
-};
-
-const STATUS_CHIPS = {
-  new: {
-    get label() {
-      return tStatic(LOGIC_FUNCTIONS_COMPONENTS_MODULE, "IMPORT_PARTS.NEW");
-    },
-    variant: "info",
-  },
-  same: {
-    get label() {
-      return tStatic(LOGIC_FUNCTIONS_COMPONENTS_MODULE, "IMPORT_PARTS.SAME");
-    },
-    variant: "secondary",
-  },
-  changed: {
-    get label() {
-      return tStatic(LOGIC_FUNCTIONS_COMPONENTS_MODULE, "IMPORT_PARTS.CHANGED");
-    },
-    variant: "warning",
-  },
-  blocked: {
-    get label() {
-      return tStatic(LOGIC_FUNCTIONS_COMPONENTS_MODULE, "IMPORT_PARTS.BLOCKED");
-    },
-    variant: "error",
-  },
-} as const;
-
-export const ImportStatusChip = ({ status }: { status: keyof typeof STATUS_CHIPS }) => (
-  <Badge
-    variant={STATUS_CHIPS[status].variant}
-    className="w-fit rounded-md px-2.5 py-0.5"
-    data-testid="import-status-chip"
-  >
-    {STATUS_CHIPS[status].label}
-  </Badge>
-);
-
-/** One "use mine / use incoming" switch. */
-export const ImportChoiceToggle = ({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: "mine" | "incoming";
-  onChange: (value: "mine" | "incoming") => void;
-}) => {
-  const { t } = useT(LOGIC_FUNCTIONS_COMPONENTS_MODULE);
-  return (
-    <fieldset
-      aria-label={t("IMPORT_PARTS.USE_FOR", { label })}
-      className="m-0 inline-flex min-w-0 rounded-md border p-0"
-    >
-      {(["mine", "incoming"] as const).map((choice) => (
-        <button
-          key={choice}
-          type="button"
-          aria-pressed={value === choice}
-          className={cn(
-            "px-2.5 py-1 text-xs font-medium first:rounded-l-md last:rounded-r-md",
-            "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-            value === choice
-              ? "bg-primary text-primary-foreground"
-              : "text-medium-emphasis hover:bg-muted/50",
-          )}
-          onClick={() => onChange(choice)}
-        >
-          {choice === "mine" ? t("IMPORT_PARTS.MINE") : t("IMPORT_PARTS.INCOMING")}
-        </button>
-      ))}
-    </fieldset>
-  );
-};
-
-type ChangeRowProps = {
-  label: string;
-  value: "mine" | "incoming";
-  onChange: (value: "mine" | "incoming") => void;
-  /** The expanded body: the two values, or an editor diff. */
-  children: ReactNode;
-};
-
-/** One difference: its name, the Mine / Incoming switch, and an expandable detail. */
-export const ImportChangeRow = ({ label, value, onChange, children }: ChangeRowProps) => {
-  const { t } = useT(LOGIC_FUNCTIONS_COMPONENTS_MODULE);
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="rounded-lg border" data-testid="import-change-row">
-      <div className="flex flex-wrap items-center justify-between gap-2 p-3">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={t(open ? "IMPORT_PARTS.HIDE_DIFF_FOR" : "IMPORT_PARTS.SHOW_DIFF_FOR", {
-            label,
-          })}
-          className="flex min-w-0 items-center gap-1.5 text-left text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={() => setOpen((current) => !current)}
-        >
-          <ChevronDown
-            aria-hidden="true"
-            className={cn("h-4 w-4 shrink-0 transition-transform", !open && "-rotate-90")}
-          />
-          <span className="truncate">{label}</span>
-        </button>
-        <ImportChoiceToggle label={label} value={value} onChange={onChange} />
-      </div>
-      {open && <div className="border-t p-3">{children}</div>}
-    </div>
-  );
-};
-
-/** The two sides of a short value, as plain text. */
-export const ImportValuePair = ({
-  mine,
-  incoming,
-}: {
-  mine: string | null | undefined;
-  incoming: string | null | undefined;
-}) => {
-  const { t } = useT(LOGIC_FUNCTIONS_COMPONENTS_MODULE);
-  return (
-    <div className="grid gap-3 text-xs sm:grid-cols-2">
-      {(
-        [
-          [t("IMPORT_PARTS.MINE_HERE_NOW"), mine],
-          [t("IMPORT_PARTS.INCOMING_FILE"), incoming],
-        ] as const
-      ).map(([title, value]) => (
-        <div key={title} className="min-w-0">
-          <p className="mb-1 font-medium text-medium-emphasis">{title}</p>
-          {value === null || value === undefined ? (
-            <span className="italic text-muted-foreground">{t("IMPORT_PARTS.NOT_SET")}</span>
-          ) : (
-            <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono">
-              {value}
-            </pre>
-          )}
-        </div>
-      ))}
     </div>
   );
 };

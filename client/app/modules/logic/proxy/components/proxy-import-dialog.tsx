@@ -18,12 +18,14 @@ import { ProxyExportFile, ProxyImportOutcome, ProxyImportResult } from "@/module
 import { checkImportFile, readImportFile } from "@/modules/logic/proxy/utils";
 import {
   ImportChangeRow,
-  ImportDropZone,
-  ImportFileCard,
-  ImportSecretChecklist,
   ImportStatusChip,
   ImportSteps,
   ImportValuePair,
+} from "@/components/import-review";
+import {
+  ImportDropZone,
+  ImportFileCard,
+  ImportSecretChecklist,
 } from "@/modules/logic/proxy/components/proxy-import-parts";
 import { useT, tStatic } from "@seliseblocks/genesis-os";
 import { renderRichText } from "@/modules/logic/lib/rich-text";

@@ -1,7 +1,10 @@
 import { showErrorToast } from "@/hooks/use-toast";
 import { tStatic } from "@seliseblocks/genesis-os/i18n";
 import { NotificationData } from "@/modules/data/data-gateway/models/deployment-notification";
-import { ISchemaImportNotificationPayload } from "@/modules/data/data-gateway/models/schema-import-export-notification";
+import {
+  ISchemaImportNotificationPayload,
+  ISchemaImportResultLists,
+} from "@/modules/data/data-gateway/models/schema-import-export-notification";
 
 const DATA_GATEWAY_SCHEMA_MODULE = "data.gateway.schema";
 
@@ -54,3 +57,17 @@ export const showSchemaImportFailure = (payload: ISchemaImportNotificationPayloa
     errors: tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SECURITY_AND_PERFORMANCE.ERROR_PROCESSING_IMPORT_SCHEMA"),
   });
 };
+
+const listOf = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+
+/**
+ * What a reviewed import did, from its notification. A payload from a server before the review has
+ * none of the lists; each missing (or malformed) list reads as empty.
+ */
+export const schemaImportResultLists = (payload: ISchemaImportNotificationPayload): ISchemaImportResultLists => ({
+  created: listOf<string>(payload.Created),
+  updated: listOf<string>(payload.Updated),
+  unchanged: listOf<string>(payload.Unchanged),
+  skipped: listOf(payload.Skipped),
+  failedIndexes: listOf(payload.FailedIndexes),
+});
