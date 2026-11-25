@@ -478,89 +478,91 @@ function WhereRow({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className={cn(CHIP, CHIP_FIXED)}>{schemaName}</span>
-        <ChipMenu
-          text={rule.leftOperand}
-          placeholder={t(`${K}.NOT_SET`)}
-          ariaLabel={t(`${K}.WHERE_FIELD_IS`, { field: rule.leftOperand })}
-          warn={missing}
-        >
-          {(close) => (
-            <OptionList
-              options={fields.map((f) => ({ value: f.name, label: f.name }))}
-              selected={rule.leftOperand}
-              onPick={(name) => {
-                close();
-                onChange(fitRule({ ...rule, leftOperand: name }, fields.find((f) => f.name === name)));
-              }}
-            />
-          )}
-        </ChipMenu>
-        <ChipMenu
-          text={operatorLabel(rule.operator)}
-          placeholder={t(`${K}.NOT_SET`)}
-          ariaLabel={t(`${K}.WHERE_OPERATOR_IS`, { operator: operatorLabel(rule.operator) })}
-        >
-          {(close) => (
-            <OptionList
-              options={operators.map((operator) => ({ value: String(operator), label: operatorLabel(operator) }))}
-              selected={String(rule.operator)}
-              onPick={(next) => {
-                close();
-                onChange(fitRule({ ...rule, operator: Number(next) }, field));
-              }}
-            />
-          )}
-        </ChipMenu>
-        {needsValue && (
-          <ChipMenu text={sourceText} placeholder={t(`${K}.NOT_SET`)} ariaLabel={t(`${K}.COMPARE_WITH_IS`, { source: sourceText })} warn={isRecordField}>
-            {(close) => (
-              <OptionList
-                options={sourceOptions}
-                selected={selectedSource}
-                onPick={(next) => {
-                  close();
-                  if (next !== selectedSource) pickSource(next);
-                }}
-              />
-            )}
-          </ChipMenu>
-        )}
-        {needsValue && isAuth && auths.length > 0 && (
+      <div className="flex items-start gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          <span className={cn(CHIP, CHIP_FIXED)}>{schemaName}</span>
           <ChipMenu
-            text={authLabel(rule.rightOperand)}
+            text={rule.leftOperand}
             placeholder={t(`${K}.NOT_SET`)}
-            ariaLabel={t(`${K}.CURRENT_USER_VALUE_IS`, { value: authLabel(rule.rightOperand) })}
+            ariaLabel={t(`${K}.WHERE_FIELD_IS`, { field: rule.leftOperand })}
+            warn={missing}
           >
             {(close) => (
               <OptionList
-                options={auths.map((auth) => ({ value: auth.value, label: auth.label }))}
-                selected={auths.find((auth) => auth.value.toLowerCase() === rule.rightOperand.toLowerCase())?.value}
-                onPick={(next) => {
+                options={fields.map((f) => ({ value: f.name, label: f.name }))}
+                selected={rule.leftOperand}
+                onPick={(name) => {
                   close();
-                  onChange({ ...rule, rightOperand: next });
+                  onChange(fitRule({ ...rule, leftOperand: name }, fields.find((f) => f.name === name)));
                 }}
               />
             )}
           </ChipMenu>
-        )}
-        {needsValue && !isRecordField && (!isAuth || auths.length === 0) && (
-          <StaticValueChip
-            text={isAuth ? "" : staticText}
-            isList={isList}
-            isNumber={kind === "number"}
-            t={t}
-            onChange={(text) =>
-              onChange({ ...rule, rightSource: REFERENCE_SOURCE.STATIC_VALUE, rightOperand: "", rightOperands: [], staticValue: whereStaticValue(rule.operator, text) })
-            }
-          />
-        )}
+          <ChipMenu
+            text={operatorLabel(rule.operator)}
+            placeholder={t(`${K}.NOT_SET`)}
+            ariaLabel={t(`${K}.WHERE_OPERATOR_IS`, { operator: operatorLabel(rule.operator) })}
+          >
+            {(close) => (
+              <OptionList
+                options={operators.map((operator) => ({ value: String(operator), label: operatorLabel(operator) }))}
+                selected={String(rule.operator)}
+                onPick={(next) => {
+                  close();
+                  onChange(fitRule({ ...rule, operator: Number(next) }, field));
+                }}
+              />
+            )}
+          </ChipMenu>
+          {needsValue && (
+            <ChipMenu text={sourceText} placeholder={t(`${K}.NOT_SET`)} ariaLabel={t(`${K}.COMPARE_WITH_IS`, { source: sourceText })} warn={isRecordField}>
+              {(close) => (
+                <OptionList
+                  options={sourceOptions}
+                  selected={selectedSource}
+                  onPick={(next) => {
+                    close();
+                    if (next !== selectedSource) pickSource(next);
+                  }}
+                />
+              )}
+            </ChipMenu>
+          )}
+          {needsValue && isAuth && auths.length > 0 && (
+            <ChipMenu
+              text={authLabel(rule.rightOperand)}
+              placeholder={t(`${K}.NOT_SET`)}
+              ariaLabel={t(`${K}.CURRENT_USER_VALUE_IS`, { value: authLabel(rule.rightOperand) })}
+            >
+              {(close) => (
+                <OptionList
+                  options={auths.map((auth) => ({ value: auth.value, label: auth.label }))}
+                  selected={auths.find((auth) => auth.value.toLowerCase() === rule.rightOperand.toLowerCase())?.value}
+                  onPick={(next) => {
+                    close();
+                    onChange({ ...rule, rightOperand: next });
+                  }}
+                />
+              )}
+            </ChipMenu>
+          )}
+          {needsValue && !isRecordField && (!isAuth || auths.length === 0) && (
+            <StaticValueChip
+              text={isAuth ? "" : staticText}
+              isList={isList}
+              isNumber={kind === "number"}
+              t={t}
+              onChange={(text) =>
+                onChange({ ...rule, rightSource: REFERENCE_SOURCE.STATIC_VALUE, rightOperand: "", rightOperands: [], staticValue: whereStaticValue(rule.operator, text) })
+              }
+            />
+          )}
+        </div>
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          className="h-7 w-7 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          className="mt-0.5 h-7 w-7 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
           aria-label={t(`${K}.REMOVE_CONDITION`)}
           onClick={onRemove}
         >
