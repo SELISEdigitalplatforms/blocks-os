@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import type { PolicyReference, PolicyReferenceRule } from "@/components/policy-reference/policy-reference.model";
 import {
+  compactPolicyReference,
   policyReferenceNoteText,
+  policyReferenceSentence,
   summarizePolicyReference,
   summarizeWhere,
 } from "@/components/policy-reference/policy-reference-summary";
@@ -121,6 +123,62 @@ describe("policyReferenceNoteText", () => {
   it("is the exact note copy, with the WHERE fields then the target field", () => {
     expect(policyReferenceNoteText(myDepartment)).toBe(
       "This rule looks up Employee once per request. Employee's own access rules aren't applied to that lookup, and only matching values are collected. If the lookup finds more than 5,000 values, or Employee or a field it uses is deleted or renamed, this rule gives no access. To keep it fast, add an index on Employee over UserId, DepartmentId.",
+    );
+  });
+});
+
+describe("policyReferenceSentence", () => {
+  it("says an exists-in rule with a WHERE box, with a / an before the schema", () => {
+    expect(policyReferenceSentence("Attendance", "EmployeeId", "EXISTS_IN", { ...myDepartment, fieldName: "ItemId" })).toBe(
+      "Allows Attendance rows whose EmployeeId is the ItemId of an Employee where UserId is the current user.",
+    );
+    expect(
+      policyReferenceSentence("Order", "DepartmentId", "EXISTS_IN", { schemaName: "Department", fieldName: "", filter: myDepartment.filter }),
+    ).toBe("Allows Order rows whose DepartmentId is the ItemId of a Department where UserId is the current user.");
+  });
+
+  it("says a rule with no WHERE box, and a doesn't-exist rule", () => {
+    expect(policyReferenceSentence("Order", "DepartmentId", "EXISTS_IN", { schemaName: "Department", fieldName: "Code" })).toBe(
+      "Allows Order rows whose DepartmentId is the Code of any Department.",
+    );
+    expect(policyReferenceSentence("Order", "DepartmentId", "NOT_EXISTS_IN", myDepartment)).toBe(
+      "Allows Order rows whose DepartmentId isn't the DepartmentId of any Employee where UserId is the current user.",
+    );
+  });
+
+  it("reads the same from the Identity and Access editor's texts", () => {
+    expect(policyReferenceSentence("User", "ItemId", "EXISTS_IN", myDepartment, "os.idp.gateway")).toBe(
+      policyReferenceSentence("User", "ItemId", "EXISTS_IN", myDepartment),
+    );
+  });
+});
+
+describe("compactPolicyReference", () => {
+  it("writes the rule on one line for the rule set list", () => {
+    expect(compactPolicyReference("EmployeeId", "EXISTS_IN", { schemaName: "Employee", fieldName: "ItemId", filter: {
+      logicalOperator: 0,
+      rules: [whereAuth("ResourceManagerId", "userId")],
+      nestedGroups: [],
+    } })).toBe("EmployeeId exists in Employee.ItemId where ResourceManagerId = your UserId");
+  });
+
+  it("writes fixed values, other operators and groups", () => {
+    expect(
+      compactPolicyReference("DepartmentId", "NOT_EXISTS_IN", {
+        schemaName: "Department",
+        fieldName: "",
+        filter: {
+          logicalOperator: 0,
+          rules: [whereFixed("Status", "Active", 1), whereFixed("Closed", null, 12)],
+          nestedGroups: [{ logicalOperator: 1, rules: [whereAuth("Owner", "email"), whereFixed("Code", "a, b", 8)], nestedGroups: [] }],
+        },
+      }),
+    ).toBe("DepartmentId doesn't exist in Department.ItemId where Status ≠ “Active” and Closed is null and (Owner = your Email or Code is in “a” or “b”)");
+  });
+
+  it("is the field and target alone with no WHERE box", () => {
+    expect(compactPolicyReference("OwnerId", "EXISTS_IN", { schemaName: "User", fieldName: "ItemId" }, "os.idp.gateway")).toBe(
+      "OwnerId exists in User.ItemId",
     );
   });
 });

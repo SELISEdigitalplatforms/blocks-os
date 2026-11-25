@@ -10,9 +10,7 @@ import {
   FormMessage,
 } from "@/components/ui-kits/form/form";
 import { Input } from "@/components/ui-kits/input/input";
-import { PolicyReferenceNote } from "@/components/policy-reference/policy-reference-note";
 import {
-  lookupReferences,
   policyReferenceBlock,
   type PolicyReferenceTargetSchema,
 } from "@/components/policy-reference/policy-reference.model";
@@ -382,10 +380,6 @@ export const RuleSetForm = ({
 
   const submitRuleSet = form.handleSubmit(onSubmit);
 
-  const ruleTree = { rules: form.watch("rules"), nestedGroups: form.watch("nestedGroups") };
-  const isLookupRow = (rule: { operator: string }) => CROSS_SCHEMA_OPERATOR_KEYS.includes(rule.operator);
-  /** The lookups this set makes, one note per schema looked into (PD4). */
-  const lookups = lookupReferences(ruleTree, isLookupRow);
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
@@ -532,9 +526,6 @@ export const RuleSetForm = ({
                   onRemoveGroup={removeGroup}
                 />
               )}
-              {lookups.map((reference) => (
-                <PolicyReferenceNote key={reference.schemaName} reference={reference} className="mt-3" />
-              ))}
             </section>
           </div>
 

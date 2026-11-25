@@ -83,12 +83,14 @@ const regionEqualsStatic = {
   staticValue: "eu",
 };
 
-const EXISTS = /^Exists in another schema/;
-const NOT_EXISTS = /^Doesn't exist in another schema/;
+const EXISTS = /^Exists in/;
+const NOT_EXISTS = /^Doesn't exist in/;
 
+/** Opens a rule's operator menu and returns the group of the two lookup operators, below the divider. */
 const openOperatorMenu = async (user: ReturnType<typeof userEvent.setup>, chipName: string) => {
   await user.click(screen.getByRole("button", { name: chipName }));
-  return screen.findByRole("group", { name: "Another schema" });
+  const exists = await screen.findByRole("option", { name: EXISTS });
+  return exists.closest<HTMLElement>("[cmdk-group]")!;
 };
 
 beforeEach(() => {
@@ -96,7 +98,7 @@ beforeEach(() => {
 });
 
 describe("RuleSetForm: Another schema operators", () => {
-  it("offers an Another schema group with both operators", async () => {
+  it("offers both lookup operators below a divider, after every other operator", async () => {
     const user = userEvent.setup();
     render(<RuleSetForm {...baseProps} seed={seedOf(row())} />);
 
@@ -107,8 +109,9 @@ describe("RuleSetForm: Another schema operators", () => {
     expect(lookups[1]).toHaveAccessibleName(NOT_EXISTS);
     expect(lookups[0]).not.toHaveAttribute("aria-disabled", "true");
     expect(lookups[1]).not.toHaveAttribute("aria-disabled", "true");
-    expect(lookups[0]).toHaveTextContent("Matches when the value is found in a field of another schema.");
-    expect(lookups[1]).toHaveTextContent("Matches when the value isn't found in a field of another schema.");
+    expect(lookups[0]).toHaveTextContent("The value is found in a field of another schema.");
+    expect(lookups[1]).toHaveTextContent("The value isn't found in a field of another schema.");
+    expect(group.previousElementSibling).toHaveAttribute("cmdk-separator");
 
     const all = screen.getAllByRole("option");
     expect(all.slice(-2)).toEqual(lookups);
@@ -162,8 +165,15 @@ describe("RuleSetForm: Another schema operators", () => {
 
     expect(screen.queryByRole("button", { name: "eu" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Static Value" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("combobox", { name: "Target schema" }));
+    const expression = screen.getByLabelText(/expression/);
+    expect(within(expression).getByRole("button", { name: "Exists in" })).toBeInTheDocument();
+    await user.click(within(expression).getByRole("combobox", { name: "Target schema" }));
+    // A system schema's policy looks only into the platform's User and Role, and says so.
+    const listbox = await screen.findByRole("listbox");
+    expect(within(listbox).getAllByRole("option").map((o) => o.textContent)).toEqual(["Usersystem", "Rolesystem"]);
+    expect(screen.getByText("Rules on system schemas look only into system schemas.")).toBeInTheDocument();
     await user.click(await screen.findByRole("option", { name: /^User/ }));
+    expect(within(expression).getByRole("combobox", { name: "Target field: ItemId" })).toBeInTheDocument();
 
     const save = screen.getByRole("button", { name: "Save rule set" });
     await waitFor(() => expect(save).toBeEnabled());
@@ -183,7 +193,8 @@ describe("RuleSetForm: Another schema operators", () => {
     });
   });
 
-  it("shows the note when any rule uses the operators", () => {
+  it("explains each lookup under its row: one sentence, and a limits line whose How it works opens the note", async () => {
+    const user = userEvent.setup();
     const lookup = {
       leftSource: 1,
       leftOperand: "Region",
@@ -206,11 +217,17 @@ describe("RuleSetForm: Another schema operators", () => {
       <RuleSetForm {...baseProps} editingPolicy={policyOf([regionEqualsStatic, lookup, { ...lookup, operator: 16 }])} />,
     );
 
-    const notes = screen.getAllByRole("note");
-    expect(notes).toHaveLength(1);
-    expect(notes[0]).toHaveTextContent("This rule looks up User once per request.");
-    expect(notes[0]).toHaveTextContent("add an index on User over Email, UserName.");
-    expect(screen.getAllByRole("combobox", { name: "Target schema" })[0]).toHaveTextContent("User");
+    expect(
+      screen.getByText("Allows Order rows whose Region is the UserName of a User where Email is the current user's Email."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Allows Order rows whose Region isn't the UserName of any User where Email is the current user's Email."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("One lookup per request, up to 5,000 matches. Index User on Email, UserName.")).toHaveLength(2);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "How it works" })[0]);
+    expect(screen.getByRole("note")).toHaveTextContent("add an index on User over Email, UserName.");
+    expect(screen.getAllByRole("combobox", { name: "Target schema: User" })).toHaveLength(2);
   });
 
   it("renders existing rules exactly as before", () => {

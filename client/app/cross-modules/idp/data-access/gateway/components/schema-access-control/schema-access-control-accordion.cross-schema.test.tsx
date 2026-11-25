@@ -39,12 +39,14 @@ const lookup = {
 };
 
 describe("SchemaAccessControlAccordion: Another schema rules", () => {
-  it("says what a lookup rule checks, and that its set looks into the target", async () => {
+  it("says each lookup rule on one line under the set's name, and what it checks when opened", async () => {
     const user = userEvent.setup();
     render(<SchemaAccessControlAccordion policies={[policyOf("Not a user", [equalsStatic, lookup])]} />);
 
     const header = screen.getByRole("button", { name: /^Not a user/ });
-    expect(header).toHaveTextContent("2 rules · match all · looks into User");
+    expect(header).toHaveTextContent("2 rules · match all");
+    expect(header).not.toHaveTextContent("looks into");
+    expect(header).toHaveTextContent("OwnerName doesn't exist in User.UserName where Email = your Email");
 
     await user.click(header);
     expect(screen.getByText("the record's OwnerName is not any User UserName where Email is the current user's Email")).toBeInTheDocument();

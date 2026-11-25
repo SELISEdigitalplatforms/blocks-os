@@ -18,7 +18,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui-kits/select/select";
-import { PolicyReferenceCondition } from "@/components/policy-reference/policy-reference-condition";
+import {
+  PolicyReferenceDetails,
+  PolicyReferenceTargetChips,
+  type PolicyReferenceConditionProps,
+} from "@/components/policy-reference/policy-reference-condition";
 import {
   PolicyReferenceOperatorGroup,
   type PolicyReferenceOperatorOption,
@@ -467,6 +471,23 @@ export const RuleConditionRow = ({
     ? t("RULE_CONDITION_ROW.ATTRIBUTE_PATH", { name: getAuthAttributeName(compareValue) })
     : (compareFieldOptions.find((option) => option.value === compareValue)?.label ?? compareValue);
 
+  /** The lookup's two chips in the row and what goes under it share these. */
+  const lookupProps: PolicyReferenceConditionProps = {
+    value: reference,
+    leftFieldType,
+    schemas: crossSchema.schemas,
+    isSystemPolicy: crossSchema.isSystemPolicy,
+    i18nModule: "os.idp.gateway",
+    policySchemaName: sourceLabel,
+    leftFieldName: leftFieldLabel,
+    operator: operatorValue === "NOT_EXISTS_IN" ? "NOT_EXISTS_IN" : "EXISTS_IN",
+    onChange: (next) =>
+      form.setValue(referencePath, next as IPolicyReference, {
+        shouldValidate: true,
+        shouldDirty: true,
+      }),
+  };
+
   const isCellActive = (key: RuleCellKey) => openCell?.ruleId === ruleId && openCell.key === key;
 
   const openCellFor = (key: RuleCellKey | null) =>
@@ -684,7 +705,6 @@ export const RuleConditionRow = ({
               </CommandGroup>
               {lookupOptions.length > 0 && (
                 <PolicyReferenceOperatorGroup
-                  heading={t("RULE_CONDITION_ROW.ANOTHER_SCHEMA")}
                   options={lookupOptions}
                   onPick={onPick}
                 />
@@ -964,22 +984,11 @@ export const RuleConditionRow = ({
         aria-label={t("RULE_CONDITION_ROW.EXPRESSION_ARIA", { condition: conditionLabel })}
       >
         {cellDefs.map(renderCell)}
+        {isLookupOp && <PolicyReferenceTargetChips {...lookupProps} />}
       </div>
       {isLookupOp && (
-        <div className="mt-3 flex flex-col gap-2 border-t border-border/40 pt-3">
-          <PolicyReferenceCondition
-            value={reference}
-            leftFieldType={leftFieldType}
-            schemas={crossSchema.schemas}
-            isSystemPolicy={crossSchema.isSystemPolicy}
-            onChange={(next) =>
-              form.setValue(referencePath, next as IPolicyReference, {
-                shouldValidate: true,
-                shouldDirty: true,
-              })
-            }
-          i18nModule="os.idp.gateway"
-          />
+        <div className="mt-2.5 flex flex-col gap-2">
+          <PolicyReferenceDetails {...lookupProps} />
           {referenceError && (
             <p role="alert" className="text-xs text-destructive">
               {referenceError}
