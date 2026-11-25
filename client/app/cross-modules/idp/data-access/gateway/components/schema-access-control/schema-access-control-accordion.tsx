@@ -10,7 +10,12 @@ import {
 import { Input } from "@/components/ui-kits/input/input";
 import { cn } from "@/lib/utils";
 import { useProjectStore, useT } from "@seliseblocks/genesis-os";
-import { LOGICAL_OPERATOR } from "@blocks-idp/data-access/gateway/constants/schema-access-control";
+import { lookupReferences } from "@/components/policy-reference/policy-reference.model";
+import {
+  CROSS_SCHEMA_OPERATOR_KEYS,
+  LOGICAL_OPERATOR,
+  NUMBER_TO_OPERATOR,
+} from "@blocks-idp/data-access/gateway/constants/schema-access-control";
 import { useDeletePolicy } from "@blocks-idp/data-access/gateway/hooks/use-configuration";
 import type { IPolicyItem } from "@blocks-idp/data-access/gateway/models/data-service";
 import { ruleSetLines } from "@blocks-idp/data-access/gateway/utils/access-phrase";
@@ -157,6 +162,10 @@ export const SchemaAccessControlAccordion = ({
             const grantsLabel = matchesAll
               ? t("ACCESS_ACCORDION.GRANTS_WHEN_ALL")
               : t("ACCESS_ACCORDION.GRANTS_WHEN_ANY");
+            // Only a set with "exists in another schema" rules says where it looks.
+            const lookedInto = lookupReferences(policy.ruleGroup, (rule) =>
+              CROSS_SCHEMA_OPERATOR_KEYS.includes(NUMBER_TO_OPERATOR[rule.operator] ?? ""),
+            ).map((reference) => reference.schemaName);
             // Groups are only mentioned once a set has some, so a flat set reads as it always has.
             const summaryLabel = [
               t("ACCESS_ACCORDION.RULES_COUNT", { count: rulesCount }),
@@ -164,6 +173,9 @@ export const SchemaAccessControlAccordion = ({
                 ? []
                 : [t("ACCESS_ACCORDION.GROUPS_COUNT", { count: groupsCount })]),
               matchesAll ? t("ACCESS_ACCORDION.MATCH_ALL") : t("ACCESS_ACCORDION.MATCH_ANY"),
+              ...(lookedInto.length === 0
+                ? []
+                : [t("ACCESS_ACCORDION.LOOKS_INTO", { target: lookedInto.join(", ") })]),
             ].join(" · ");
 
             return (

@@ -34,6 +34,13 @@ public static class GraphQlConstant
     public const string IntrospectionNotAllowedErrorCode = "DATA_GATEWAY_INTROSPECTION_NOT_ALLOWED";
 
     /// <summary>
+    /// An access rule couldn't be checked, so the request was refused (Genesis <c>AccessCheckFailedException</c>): a
+    /// cross-schema rule reached evaluation unresolved, or a rule has an operator the evaluators don't know. The
+    /// caller's message names the schema only; the reason is logged.
+    /// </summary>
+    public const string AccessCheckFailedErrorCode = "DATA_GATEWAY_ACCESS_CHECK_FAILED";
+
+    /// <summary>
     /// Root fields (<c>get…s</c>, <c>insert…</c>, …) one query or mutation may select, aliases included.
     /// Each runs its own database calls, so this bounds how far one request can fan out.
     /// </summary>

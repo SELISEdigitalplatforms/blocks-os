@@ -69,15 +69,16 @@ public sealed class SchemaAssembler(IDbRepository repository)
             SchemaDefinitions = data,
             DataValidations = validations ?? [],
             DataAccessPolicies = policies ?? [],
-            SystemEntitySchemas = SystemTargetsOf(data, validations ?? [], systemSchemas ?? [])
+            SystemEntitySchemas = SystemTargetsOf(data, validations ?? [], policies ?? [], systemSchemas ?? [])
         };
     }
 
     /// <summary>
-    /// The system entities the tenant's own rules point at, from the system schemas already read above: no extra query,
-    /// and nothing at all when no rule points at one.
+    /// The system entities the tenant's own rules point at (validation lookup rules and access policies' EXISTS_IN /
+    /// NOT_EXISTS_IN rules), from the system schemas already read above: no extra query, and nothing at all when no
+    /// rule points at one.
     /// </summary>
-    private static List<SchemaDefinition> SystemTargetsOf(List<SchemaDefinition> tenantSchemas, List<DataValidation> validations, List<SchemaDefinition> systemSchemas)
+    private static List<SchemaDefinition> SystemTargetsOf(List<SchemaDefinition> tenantSchemas, List<DataValidation> validations, List<DataAccessPolicy> policies, List<SchemaDefinition> systemSchemas)
     {
         var tenantIds = tenantSchemas.Select(s => s.ItemId).ToHashSet(StringComparer.Ordinal);
         // Only a tenant Entity of the same name takes the target's place, as in ReferenceTargets.Build.
@@ -87,6 +88,7 @@ public sealed class SchemaAssembler(IDbRepository repository)
             .SelectMany(v => v.Validations ?? [])
             .Where(r => r.IsActive && ReferenceTargets.IsLookupRule(r))
             .Select(ReferenceTargets.TargetSchemaName)
+            .Concat(EntityViewBuilder.PolicyLookupTargetNames(policies.Where(p => tenantIds.Contains(p.SchemaId))))
             .Where(name => !tenantNames.Contains(name))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (targetNames.Count == 0)

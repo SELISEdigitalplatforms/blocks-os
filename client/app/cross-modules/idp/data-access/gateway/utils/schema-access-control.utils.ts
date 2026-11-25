@@ -1,4 +1,5 @@
 import {
+  CROSS_SCHEMA_OPERATOR_KEYS,
   IN_OPERATORS,
   LOGICAL_OPERATOR,
   NUMBER_TO_OPERATOR,
@@ -7,7 +8,7 @@ import {
   RULE_SOURCE_TYPES,
   SOURCE_TYPE_TO_NUMBER,
 } from "../constants/schema-access-control";
-import type { IField, IPolicyRule, IPolicyRuleGroup } from "../models/data-service";
+import type { IField, IPolicyReference, IPolicyRule, IPolicyRuleGroup } from "../models/data-service";
 
 // ─── Rule-set form shapes ────────────────────────────────────────────────────
 
@@ -18,6 +19,8 @@ export interface RuleRowValues {
   operator: string;
   compareSource: string;
   compareValue: string;
+  /** Cross-schema rows (EXISTS_IN / NOT_EXISTS_IN) only. */
+  reference?: IPolicyReference;
 }
 
 /** A group of conditions — the root of the form, or any group nested in it. */
@@ -56,6 +59,7 @@ export function policyRuleToFormRow(rule: IPolicyRule) {
     operator: operatorKey,
     compareSource,
     compareValue,
+    ...(rule.reference ? { reference: rule.reference } : {}),
   };
 }
 
@@ -82,6 +86,21 @@ const DIRECT_VALUE_OPERATORS = new Set(["REGEX", "START_WITH", "END_WITH"]);
 
 /** Convert one form row into the API's policy rule. */
 export function formRowToPolicyRule(r: RuleRowValues): IPolicyRule {
+  // A lookup has no right side: it goes as an Is Null rule does (static source, no value), with its reference.
+  // Only these operators carry a reference; any other row drops it.
+  if (CROSS_SCHEMA_OPERATOR_KEYS.includes(r.operator)) {
+    return {
+      leftSource: SOURCE_TYPE_TO_NUMBER[r.source] ?? 0,
+      leftOperand: r.field,
+      operator: OPERATOR_TO_NUMBER[r.operator],
+      rightSource: SOURCE_TYPE_TO_NUMBER[RULE_SOURCE_TYPES.STATIC_VALUE],
+      rightOperand: "",
+      rightOperands: [],
+      staticValue: null,
+      ...(r.reference ? { reference: r.reference } : {}),
+    };
+  }
+
   const isContain = IN_OPERATORS.includes(r.operator);
   const isDirectValue = DIRECT_VALUE_OPERATORS.has(r.operator);
   const isStatic = r.compareSource === RULE_SOURCE_TYPES.STATIC_VALUE;

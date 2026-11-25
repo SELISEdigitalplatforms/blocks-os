@@ -10,7 +10,12 @@ import {
 import { Input } from "@/components/ui-kits/input/input";
 import { cn } from "@/lib/utils";
 import { useProjectStore } from "@seliseblocks/genesis-os";
-import { LOGICAL_OPERATOR } from "@/modules/data/data-gateway/constants/schema-access-control";
+import { lookupReferences } from "@/components/policy-reference/policy-reference.model";
+import {
+  CROSS_SCHEMA_OPERATOR_KEYS,
+  LOGICAL_OPERATOR,
+  NUMBER_TO_OPERATOR,
+} from "@/modules/data/data-gateway/constants/schema-access-control";
 import { useDeletePolicy } from "@/modules/data/data-gateway/hooks/use-configuration";
 import type { IPolicyItem } from "@/modules/data/data-gateway/models/data-service";
 import { ruleSetLines } from "@/modules/data/data-gateway/utils/access-phrase";
@@ -172,6 +177,14 @@ export const SchemaAccessControlAccordion = ({
             const matchModeLabel = matchesAll
               ? t("SCHEMA_ACCESS_CONTROL_ACCORDION.MATCH_ALL")
               : t("SCHEMA_ACCESS_CONTROL_ACCORDION.MATCH_ANY");
+            // Only a set with "exists in another schema" rules says where it looks.
+            const lookedInto = lookupReferences(policy.ruleGroup, (rule) =>
+              CROSS_SCHEMA_OPERATOR_KEYS.includes(NUMBER_TO_OPERATOR[rule.operator] ?? ""),
+            ).map((reference) => reference.schemaName);
+            const lookupLabel =
+              lookedInto.length === 0
+                ? null
+                : ` · ${t("SCHEMA_ACCESS_CONTROL_ACCORDION.LOOKS_INTO", { target: lookedInto.join(", ") })}`;
 
             return (
               <li
@@ -198,6 +211,7 @@ export const SchemaAccessControlAccordion = ({
                     <span className="shrink-0 text-[11px] text-muted-foreground">
                       {rulesLabel}
                       {groupsLabel} · {matchModeLabel}
+                      {lookupLabel}
                     </span>
                   </button>
 

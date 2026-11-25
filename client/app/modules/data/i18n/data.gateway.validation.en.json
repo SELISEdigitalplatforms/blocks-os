@@ -145,6 +145,7 @@
   "RULE_MESSAGES.ITEMID_CAN_T_BE_COMPARED_WITH": "ItemId can't be compared with another property",
   "RULE_MESSAGES.NOW_ONLY_FOR_DATES": "A date relative to now only works on a date-time property",
   "RULE_MESSAGES.NO_DUPLICATES_WORKS_ON_A_LIST": "No duplicates works on a list of values, not a list of objects",
+  "RULE_MESSAGES.OPERATOR_NOT_AVAILABLE": "This condition uses an operator that isn't available here.",
   "RULE_MESSAGES.ONLY_EXISTS_IN_AND_MUST_NOT": "Only \"exists in\" and \"must not exist in\" rules take a filter",
   "RULE_MESSAGES.THIS_RULE_CAN_T_BE_USED": "This rule can't be used on a system schema: system schemas take only the older rule types, with no condition, filter or date relative to now",
   "RULE_MESSAGES.THIS_RULE_CHECKS_A_LIST_SO": "This rule checks a list, so it only works on a list property",
