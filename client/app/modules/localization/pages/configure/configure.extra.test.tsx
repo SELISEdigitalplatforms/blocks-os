@@ -196,6 +196,77 @@ describe("configure (extra coverage)", () => {
     );
   });
 
+  // The API client throws an HttpError on a 4xx: its message is the raw JSON of `errors`, and the
+  // server's text is in `errors` (SPEC2: the default language cannot be deleted).
+  const httpError = (errors: Record<string, string | string[]>) =>
+    Object.assign(new Error(JSON.stringify(errors)), { status: 400, errors });
+
+  it("shows the server's message, not raw JSON, when delete is refused with a 400", async () => {
+    const user = userEvent.setup();
+    deleteAsync.mockRejectedValue(
+      httpError({ languageName: "The default language cannot be deleted. Set another language as default first." }),
+    );
+    renderWithProviders(<Configure />);
+    await openRowMenu(user);
+    await user.click(await screen.findByText("Delete language"));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variant: "destructive",
+          description: "The default language cannot be deleted. Set another language as default first.",
+        }),
+      ),
+    );
+  });
+
+  it("shows the server's message when make-default is refused with a 400", async () => {
+    const user = userEvent.setup();
+    setDefaultAsync.mockRejectedValue(
+      httpError({ languageName: ["The default language was changed at the same time. Reload and try again."] }),
+    );
+    renderWithProviders(<Configure />);
+    await openRowMenu(user);
+    await user.click(await screen.findByText("Make default language"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variant: "destructive",
+          description: "The default language was changed at the same time. Reload and try again.",
+        }),
+      ),
+    );
+  });
+
+  it("shows readable make-default errors from an unsuccessful response", async () => {
+    const user = userEvent.setup();
+    setDefaultAsync.mockResolvedValue({ isSuccess: false, errors: { languageName: "language not found" } });
+    renderWithProviders(<Configure />);
+    await openRowMenu(user);
+    await user.click(await screen.findByText("Make default language"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ variant: "destructive", description: "language not found" }),
+      ),
+    );
+  });
+
+  it("never shows raw JSON when make-default returns nothing readable", async () => {
+    const user = userEvent.setup();
+    setDefaultAsync.mockResolvedValue({ isSuccess: false, errors: null });
+    renderWithProviders(<Configure />);
+    await openRowMenu(user);
+    await user.click(await screen.findByText("Make default language"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ variant: "destructive", description: expect.not.stringMatching(/^[{[]|null/) }),
+      ),
+    );
+  });
+
   it("handles a thrown error from the webhook save", async () => {
     saveWebhookAsync.mockRejectedValue(new Error("network"));
     const { container } = renderWithProviders(<Configure />);

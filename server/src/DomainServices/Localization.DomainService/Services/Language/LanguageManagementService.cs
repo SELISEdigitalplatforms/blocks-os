@@ -85,7 +85,18 @@ namespace Localization.DomainService.Services
                 var firstLanguage = isNew && !outcome.TenantHadLanguages;
                 if (defaultRequested || firstLanguage)
                 {
-                    movedDefault = await MakeDefaultAsync(saved.ItemId) == MakeDefaultResult.Done;
+                    try
+                    {
+                        movedDefault = await MakeDefaultAsync(saved.ItemId) == MakeDefaultResult.Done;
+                    }
+                    catch (Exception ex)
+                    {
+                        // The language itself is stored; only the default change failed.
+                        if (defaultRequested)
+                            _logger.LogError(ex, "Language saved, but making it the default failed");
+                        else
+                            _logger.LogWarning(ex, "First language saved, but making it the default failed");
+                    }
 
                     // A first language that lost the race to another default is fine: the tenant has one.
                     if (!movedDefault && defaultRequested)
@@ -314,21 +325,39 @@ namespace Localization.DomainService.Services
             {
                 return MakeDefaultResult.Conflict;
             }
-
-            // The target was deleted meanwhile: give the default back to the language that had it.
-            if (previous != null && previous.ItemId != targetId)
+            catch (Exception)
             {
+                // Timeout, failover or write concern after the clear: do not leave the tenant without a default.
                 try
                 {
-                    await _languageRepository.SetDefaultAsync(previous.ItemId);
+                    await RestorePreviousDefaultAsync(previous, targetId);
                 }
-                catch (Exception ex) when (DuplicateKeyRetry.IsDuplicateKey(ex))
+                catch (Exception restoreEx)
                 {
-                    // Another call already made a language the default.
+                    _logger.LogError(restoreEx, "Could not restore the previous default language after a failed default change");
                 }
+
+                throw;
             }
 
+            // The target was deleted meanwhile: give the default back to the language that had it.
+            await RestorePreviousDefaultAsync(previous, targetId);
             return MakeDefaultResult.NotFound;
+        }
+
+        private async Task RestorePreviousDefaultAsync(BlocksLanguage? previous, string targetId)
+        {
+            if (previous == null || previous.ItemId == targetId)
+                return;
+
+            try
+            {
+                await _languageRepository.SetDefaultAsync(previous.ItemId);
+            }
+            catch (Exception ex) when (DuplicateKeyRetry.IsDuplicateKey(ex))
+            {
+                // Another call already made a language the default.
+            }
         }
 
         private static ApiResponse Failure(ValidationFailure failure) => Failure(new List<ValidationFailure> { failure });

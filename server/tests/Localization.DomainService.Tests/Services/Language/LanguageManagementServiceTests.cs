@@ -256,6 +256,59 @@ namespace Localization.DomainService.Tests
             _published.Should().BeEmpty();
         }
 
+        [Fact]
+        public async Task Save_NewLanguageWithIsDefault_DefaultChangeThrows_StillPublishesAdded_AndReportsSaved()
+        {
+            _repo.Setup(r => r.GetDefaultLanguageAsync()).ReturnsAsync(English());
+            _repo.Setup(r => r.SetDefaultAsync(It.IsAny<string>())).ThrowsAsync(new TimeoutException("French"));
+
+            var result = await _service.SaveLanguageAsync(new LanguageModel { LanguageName = "French", LanguageCode = "fr-FR", IsDefault = true });
+
+            ShouldFailWith(result, "IsDefault", LanguageManagementService.SavedButDefaultChangedMessage);
+            _repo.Verify(r => r.InsertAsync(It.IsAny<BlocksLanguage>()), Times.Once);
+            _published.Select(p => p.Json).Should().Equal(Event("fr-FR", "added"));
+        }
+
+        [Fact]
+        public async Task Save_ExistingLanguageWithIsDefault_DefaultChangeThrows_ReportsSaved()
+        {
+            _repo.Setup(r => r.GetLanguageByIdAsync("b")).ReturnsAsync(German());
+            _repo.Setup(r => r.ClearDefaultExceptAsync("b")).ThrowsAsync(new TimeoutException());
+
+            var result = await _service.SaveLanguageAsync(new LanguageModel { ItemId = "b", LanguageName = "German", LanguageCode = "de-DE", IsDefault = true });
+
+            ShouldFailWith(result, "IsDefault", LanguageManagementService.SavedButDefaultChangedMessage);
+            _published.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Save_FirstLanguage_DefaultChangeThrows_StillSucceeds_AndPublishesAdded() // A4
+        {
+            _repo.Setup(r => r.AnyLanguageAsync()).ReturnsAsync(false);
+            _repo.Setup(r => r.SetDefaultAsync(It.IsAny<string>())).ThrowsAsync(new TimeoutException());
+
+            var result = await _service.SaveLanguageAsync(new LanguageModel { LanguageName = "French", LanguageCode = "fr-FR" });
+
+            result.Success.Should().BeTrue();
+            _published.Select(p => p.Json).Should().Equal(Event("fr-FR", "added"));
+            _loggerMock.Invocations.Where(i => i.Method.Name == nameof(ILogger.Log))
+                .Should().Contain(i => (LogLevel)i.Arguments[0] == LogLevel.Warning);
+        }
+
+        [Fact]
+        public async Task Save_DefaultChangeThrows_LogsNoUserValues()
+        {
+            _repo.Setup(r => r.GetDefaultLanguageAsync()).ReturnsAsync(English());
+            _repo.Setup(r => r.SetDefaultAsync(It.IsAny<string>())).ThrowsAsync(new TimeoutException());
+
+            await _service.SaveLanguageAsync(new LanguageModel { LanguageName = "Klingon", LanguageCode = "tlh-QO", IsDefault = true });
+
+            var messages = _loggerMock.Invocations.Where(i => i.Method.Name == nameof(ILogger.Log))
+                .Select(i => i.Arguments[2]?.ToString() ?? string.Empty).ToList();
+            messages.Should().NotBeEmpty();
+            messages.Should().NotContain(m => m.Contains("Klingon") || m.Contains("tlh-QO"));
+        }
+
         // ---- Save: refusals (C1-C6, H13) ----
 
         [Fact]
@@ -538,6 +591,50 @@ namespace Localization.DomainService.Tests
             var result = await _service.SetDefaultLanguage(new SetDefaultLanguageRequest { LanguageName = "German" });
 
             result.Errors!["languageName"].Should().Be("language not found");
+        }
+
+        [Fact]
+        public async Task SetDefault_SetThrowsAfterTheClear_RestoresThePreviousDefault_AndReportsTheError()
+        {
+            _repo.Setup(r => r.GetLanguageByNameAsync("German")).ReturnsAsync(German());
+            _repo.Setup(r => r.GetDefaultLanguageAsync()).ReturnsAsync(English());
+            _repo.Setup(r => r.SetDefaultAsync("b")).ThrowsAsync(new TimeoutException());
+
+            var result = await _service.SetDefaultLanguage(new SetDefaultLanguageRequest { LanguageName = "German" });
+
+            result.IsSuccess.Should().BeFalse();
+            result.Errors!["languageName"].Should().Be("Could not save the language.");
+            Writes.Should().Equal(nameof(ILanguageRepository.ClearDefaultExceptAsync), nameof(ILanguageRepository.SetDefaultAsync), nameof(ILanguageRepository.SetDefaultAsync));
+            _repo.Verify(r => r.SetDefaultAsync("a"), Times.Once);
+            _published.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task SetDefault_SetThrows_AndTheRestoreFails_StillReportsTheError()
+        {
+            _repo.Setup(r => r.GetLanguageByNameAsync("German")).ReturnsAsync(German());
+            _repo.Setup(r => r.GetDefaultLanguageAsync()).ReturnsAsync(English());
+            _repo.Setup(r => r.SetDefaultAsync("b")).ThrowsAsync(new TimeoutException());
+            _repo.Setup(r => r.SetDefaultAsync("a")).ThrowsAsync(new TimeoutException());
+
+            var result = await _service.SetDefaultLanguage(new SetDefaultLanguageRequest { LanguageName = "German" });
+
+            result.IsSuccess.Should().BeFalse();
+            result.Errors!["languageName"].Should().Be("Could not save the language.");
+            _repo.Verify(r => r.SetDefaultAsync("a"), Times.Once);
+        }
+
+        [Fact]
+        public async Task SetDefault_SetThrows_RestoreRefusedBecauseAnotherDefaultExists_StillReportsTheError()
+        {
+            _repo.Setup(r => r.GetLanguageByNameAsync("German")).ReturnsAsync(German());
+            _repo.Setup(r => r.GetDefaultLanguageAsync()).ReturnsAsync(English());
+            _repo.Setup(r => r.SetDefaultAsync("b")).ThrowsAsync(new TimeoutException());
+            _repo.Setup(r => r.SetDefaultAsync("a")).ThrowsAsync(DuplicateKey());
+
+            var result = await _service.SetDefaultLanguage(new SetDefaultLanguageRequest { LanguageName = "German" });
+
+            result.Errors!["languageName"].Should().Be("Could not save the language.");
         }
 
         [Fact]
