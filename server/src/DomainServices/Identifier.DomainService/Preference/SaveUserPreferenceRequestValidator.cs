@@ -10,7 +10,7 @@ namespace Identifier.DomainService.Preference
             RuleFor(x => x.Key)
                 .Cascade(CascadeMode.Stop)
                 .NotEmpty().WithMessage("Key is required.")
-                .Must(UserPreferenceKeys.All.Contains).WithMessage("Key is not a known preference.");
+                .Must(UserPreferenceKeys.IsKnown).WithMessage("Key is not a known preference.");
 
             RuleFor(x => x.Value)
                 .Cascade(CascadeMode.Stop)

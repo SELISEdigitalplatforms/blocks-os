@@ -37,7 +37,7 @@ namespace Identifier.DomainService.Preference.Services
             var userId = CurrentUserId();
             if (string.IsNullOrEmpty(userId))
                 return new GetUserPreferenceResponse { IsSuccess = false, Key = request.Key, Errors = NoUser() };
-            if (!UserPreferenceKeys.All.Contains(request.Key))
+            if (!UserPreferenceKeys.IsKnown(request.Key))
                 return new GetUserPreferenceResponse { IsSuccess = false, Key = request.Key, Errors = UnknownKey() };
 
             var value = await _store
