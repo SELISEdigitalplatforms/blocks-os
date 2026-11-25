@@ -103,7 +103,7 @@ public class CrossSchemaPolicySaveTests
     private DataAccessService Service() => new(_repository, Validators(), Mock.Of<ISchemaChangeLogService>());
 
     private SchemaImportService Import() =>
-        new(Mock.Of<IMessageClient>(), _repository, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repository));
+        new(Mock.Of<IMessageClient>(), _repository, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repository), Mock.Of<IServiceScopeFactory>());
 
     private static readonly JsonSerializerOptions ExportJson = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 

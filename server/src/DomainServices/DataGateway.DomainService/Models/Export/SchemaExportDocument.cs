@@ -19,6 +19,12 @@ public class SchemaExportDocument
     /// <summary>RLS (row-level) policies — always included, not tied to a specific field.</summary>
     public List<ExportAccessPolicy> RowLevelPolicies { get; set; } = new();
     public List<ExportFieldDefinition> Fields { get; set; } = new();
+    /// <summary>
+    /// The schema's SchemaIndexDefinition rows; written only when the export has the Indexes option (<c>[]</c> for a
+    /// schema without any), left out otherwise. 2dsphere indexes are automatic, not rows, and are never written.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ExportIndexDefinition>? Indexes { get; set; }
 }
 
 public class ExportFieldDefinition
@@ -29,6 +35,12 @@ public class ExportFieldDefinition
     public List<string> EnumValues { get; set; } = [];
     public bool IsPIIData { get; set; }
     public bool IsUniqueData { get; set; }
+    /// <summary>
+    /// Written by every version 2 export, as its number like the file's other enums (the type itself serializes as
+    /// a name elsewhere); missing in a version 1 file (read as None).
+    /// </summary>
+    [JsonConverter(typeof(JsonNumberEnumConverter<RequiredOn>))]
+    public RequiredOn RequiredOn { get; set; }
     public string Description { get; set; } = string.Empty;
     public bool IsReferenceField { get; set; }
     public string ReferenceFieldType { get; set; } = string.Empty;
@@ -70,4 +82,18 @@ public class ExportValidationRule
     /// <summary>Left out when the rule has none, so older rules export as before.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PolicyRuleGroup? TargetFilter { get; set; }
+}
+
+public class ExportIndexDefinition
+{
+    public string Name { get; set; } = string.Empty;
+    public bool IsUnique { get; set; }
+    public List<ExportIndexField> Fields { get; set; } = [];
+}
+
+public class ExportIndexField
+{
+    public string FieldName { get; set; } = string.Empty;
+    /// <summary>1 for ascending, -1 for descending, as stored.</summary>
+    public int Direction { get; set; }
 }

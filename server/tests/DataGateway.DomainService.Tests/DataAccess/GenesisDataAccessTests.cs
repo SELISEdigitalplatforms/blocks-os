@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Blocks.Genesis;
 using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.DataAccess.Evaluation;
@@ -291,7 +292,7 @@ public class GenesisDataAccessTests
     {
         await SeedAsync();
         await SeedSystemSchemasAsync();
-        var import = new SchemaImportService(Mock.Of<IMessageClient>(), _repository, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repository));
+        var import = new SchemaImportService(Mock.Of<IMessageClient>(), _repository, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repository), Mock.Of<IServiceScopeFactory>());
         var docs = new List<SchemaExportDocument>
         {
             new()
@@ -319,7 +320,7 @@ public class GenesisDataAccessTests
     {
         await SeedAsync();
         await SeedSystemSchemasAsync();
-        var import = new SchemaImportService(Mock.Of<IMessageClient>(), _repository, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repository));
+        var import = new SchemaImportService(Mock.Of<IMessageClient>(), _repository, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repository), Mock.Of<IServiceScopeFactory>());
         var docs = new List<SchemaExportDocument>
         {
             new()
@@ -485,7 +486,7 @@ public class GenesisDataAccessTests
     public async Task Import_RejectsACollectionNameReservedBySystemEntity()
     {
         await SeedAsync();
-        var import = new SchemaImportService(Mock.Of<IMessageClient>(), _repository, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repository));
+        var import = new SchemaImportService(Mock.Of<IMessageClient>(), _repository, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repository), Mock.Of<IServiceScopeFactory>());
         var docs = new List<SchemaExportDocument>
         {
             new() { SchemaName = "Customer", CollectionName = "USERS", SchemaType = SchemaType.Entity, Fields = [new ExportFieldDefinition { Name = "Nick", Type = "String" }] }

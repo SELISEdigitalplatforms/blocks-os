@@ -21,7 +21,16 @@ public class DataMessageCompatTests
         typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent),
     }.ToDictionary(t => t.Name);
 
-    public static TheoryData<string> Keys => new([.. Messages.Keys, "SchemaExportEvent.minimal"]);
+    public static TheoryData<string> Keys => new([.. Messages.Keys, "SchemaExportEvent.minimal", "SchemaExportEvent.schemanames"]);
+
+    /// <summary>
+    /// Optional properties added to a type after the cut-off. The cut-off fixtures stay as they were (an old Api pod
+    /// never sends these); a new body with them has its own fixture.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> AddedSinceCutOff = new()
+    {
+        [nameof(SchemaExportEvent)] = [nameof(SchemaExportEvent.SchemaNames)],   // #97: export of selected schemas
+    };
 
     private static string TypeName(string key) => key.Split('.')[0];
 
@@ -79,6 +88,17 @@ public class DataMessageCompatTests
         export.MessageCoRelationId.Should().BeNull();
     }
 
+    [Fact]
+    public async Task Old_export_body_exports_every_schema_and_a_new_one_carries_its_names()
+    {
+        var old = (SchemaExportEvent)await DeliverAsync(nameof(SchemaExportEvent));
+        var selected = (SchemaExportEvent)await DeliverAsync("SchemaExportEvent.schemanames");
+
+        old.SchemaNames.Should().BeNull();
+        selected.SchemaNames.Should().Equal("Order", "Customer");
+        selected.ExportOption.Should().Be(SchemaExportOption.All);
+    }
+
     [Theory]
     [MemberData(nameof(Keys))]
     public async Task Old_json_reaches_the_consumer_as_the_new_type(string key)
@@ -104,7 +124,7 @@ public class DataMessageCompatTests
         typeProperties.Should().Contain(fixtureProperties);
         if (key == name)
         {
-            fixtureProperties.Should().BeEquivalentTo(typeProperties);
+            fixtureProperties.Concat(AddedSinceCutOff.GetValueOrDefault(name, [])).Should().BeEquivalentTo(typeProperties);
         }
 
         foreach (var property in original.RootElement.EnumerateObject()
