@@ -165,7 +165,7 @@ function elementSchema(field: ShapeField): JsonSchema {
   }
 }
 
-function fieldSchema(field: ShapeField): JsonSchema {
+export function fieldSchema(field: ShapeField): JsonSchema {
   const element = elementSchema(field);
   return field.isArray ? { type: "array", items: element } : element;
 }

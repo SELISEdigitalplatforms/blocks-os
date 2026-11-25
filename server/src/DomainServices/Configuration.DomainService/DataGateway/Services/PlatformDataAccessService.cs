@@ -8,7 +8,6 @@ using Configuration.DomainService.DataGateway.RequestModel;
 using Configuration.DomainService.DataGateway.ResponseModel;
 using Microsoft.Extensions.Configuration;
 using MongoDB.Driver;
-using CrossSchemaAccessOptions = DataGateway.DomainService.Models.CrossSchemaAccessOptions;
 using CrossSchemaPolicyChecks = DataGateway.DomainService.Helpers.CrossSchemaPolicyChecks;
 using SystemLookupTargets = DataGateway.DomainService.Helpers.SystemLookupTargets;
 
@@ -33,12 +32,6 @@ namespace Configuration.DomainService.DataGateway.Services
 
         private bool RulesIncludeWarned => configuration?.GetValue<bool>(RulesIncludeWarnedSetting) ?? false;
 
-        /// <summary>
-        /// The Data Gateway's switch for cross-schema access rules (<c>DataGateway:CrossSchemaAccessRules</c>), read the
-        /// same way: by name, anything else Off. A policy here is on a system schema, so it needs AllSchemas.
-        /// </summary>
-        private CrossSchemaAccessLevel CrossSchemaAccessRules => CrossSchemaAccessOptions.Parse(configuration?[CrossSchemaAccessOptions.Key]);
-
         // View, Create, Edit and Delete, as the services check them. ALL is left out: services never ask for it.
         private static readonly PolicyOperation[] Operations = [PolicyOperation.READ, PolicyOperation.WRITE, PolicyOperation.EDIT, PolicyOperation.DELETE];
 
@@ -55,7 +48,6 @@ namespace Configuration.DomainService.DataGateway.Services
         {
             var schemas = await SchemaCollection.Find(x => x.IsSystemEntity && !x.IsDeleted).ToListAsync(cancellationToken);
             var rulesEnabled = RulesEnabled;
-            var crossSchemaAccessRules = CrossSchemaAccessRules.ToString();
             // Only these schemas' rules are read: a tenant's rule may have a type this Genesis can't read.
             var systemIds = schemas.Select(x => x.ItemId).ToList();
             var validations = rulesEnabled
@@ -74,10 +66,7 @@ namespace Configuration.DomainService.DataGateway.Services
                 deleteAccessLevel = (int)x.DeleteAccessLevel,
                 fields = FieldDefinitionMapper.GetFieldDefinitionResponses(PlatformSchemaCatalog.VisibleFields(x), [], validations.Where(v => v.SchemaId == x.ItemId).ToList()),
                 // Which properties take validation rules and defaults (the Genesis allow-list); null when none do or rules are off.
-                rules = rulesEnabled ? RuleFlags(x.SchemaName) : null,
-                // The platform's level for rules that look into another schema ("Off", "TenantSchemas", "AllSchemas"):
-                // the editor offers them on these system schemas only at AllSchemas.
-                CrossSchemaAccessRules = crossSchemaAccessRules
+                rules = rulesEnabled ? RuleFlags(x.SchemaName) : null
             }).OrderBy(x => x.service).ThenBy(x => x.SchemaName).ToList();
             return PlatformDataAccessResult.Ok(result);
         }
@@ -463,7 +452,7 @@ namespace Configuration.DomainService.DataGateway.Services
 
         /// <summary>
         /// Why <paramref name="policy"/>, to be saved on the system schema <paramref name="schema"/>, can't be because of
-        /// its cross-schema rules (EXISTS_IN / NOT_EXISTS_IN): their shape, the switch and their targets, every message, as
+        /// its cross-schema rules (EXISTS_IN / NOT_EXISTS_IN): their shape and their targets, every message, as
         /// the Data Gateway's policy API checks them. A policy without such rules gets none and reads nothing more.
         /// </summary>
         private async Task<IReadOnlyList<string>> CrossSchemaRuleProblemsAsync(DataAccessPolicy policy, SchemaDefinition schema, CancellationToken cancellationToken)
@@ -476,7 +465,7 @@ namespace Configuration.DomainService.DataGateway.Services
             var names = AccessLookupTargets.TargetSchemaNames(policySchema)
                 .Where(name => !string.Equals(name, schema.SchemaName, StringComparison.OrdinalIgnoreCase))   // the policy's own schema answers for it
                 .ToList();
-            if (names.Count == 0) return CrossSchemaPolicyChecks.Problems(policy, policySchema, [policySchema], CrossSchemaAccessRules);
+            if (names.Count == 0) return CrossSchemaPolicyChecks.Problems(policy, policySchema, [policySchema]);
 
             // System entities holding only what a lookup may see, as the gateway reads them.
             var systemTargets = await SchemaCollection.Find(x => names.Contains(x.SchemaName) && x.IsSystemEntity && !x.IsDeleted).ToListAsync(cancellationToken);
@@ -487,7 +476,7 @@ namespace Configuration.DomainService.DataGateway.Services
                 .Find(x => names.Contains(x.SchemaName) && x.IsSystemEntity != true && !x.IsDeleted && x.SchemaType == SchemaType.Entity)
                 .Project(x => x.SchemaName).ToListAsync(cancellationToken);
             candidates.AddRange(tenantEntities.Select(name => new SchemaDefinitionExtended { SchemaName = name, SchemaType = SchemaType.Entity }));
-            return CrossSchemaPolicyChecks.Problems(policy, candidates[0], candidates, CrossSchemaAccessRules);
+            return CrossSchemaPolicyChecks.Problems(policy, candidates[0], candidates);
         }
 
         /// <summary>Every cross-schema refusal, keyed by the rule set (the console shows them all).</summary>

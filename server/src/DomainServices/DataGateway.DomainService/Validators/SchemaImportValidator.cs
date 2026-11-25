@@ -470,7 +470,7 @@ public class SchemaImportValidator
         foreach (var failure in result.Errors)
             errors.Add($"{prefix}.RuleGroup.{failure.PropertyName}: {failure.ErrorMessage}");
 
-        // Cross-schema rules: their shape here, their targets and the switch in SchemaImportService.
+        // Cross-schema rules: their shape here, their targets in SchemaImportService.
         foreach (var problem in PolicyLookupShape.Problems(policy.RuleGroup, policy.IsAllowPolicy))
             errors.Add($"{prefix}.RuleGroup: {problem}");
     }

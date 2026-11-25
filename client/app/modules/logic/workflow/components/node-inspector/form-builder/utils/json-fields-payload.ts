@@ -27,14 +27,10 @@ export const flattenRows = (items: Array<JsonFieldRow | JsonFieldGroup>): Array<
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
-export const getPathValue = (values: Record<string, unknown>, path: string): unknown => {
-  let current: unknown = values;
-  for (const part of path.split(".")) {
-    if (!isPlainObject(current)) return undefined;
-    current = current[part];
-  }
-  return current;
-};
+export const getPathValue = (values: Record<string, unknown>, path: string): unknown =>
+  path
+    .split(".")
+    .reduce<unknown>((current, part) => (isPlainObject(current) ? current[part] : undefined), values);
 
 /** A copy of `values` with `path` set; objects on the way are copied, never mutated. */
 export const setPathValue = (

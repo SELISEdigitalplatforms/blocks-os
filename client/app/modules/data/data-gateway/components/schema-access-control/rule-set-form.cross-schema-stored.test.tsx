@@ -66,7 +66,6 @@ const baseProps = {
 };
 
 const EMPLOYEE = { schemaName: "Employee", fieldName: "DepartmentId" };
-const LOCKED = "This rule can't be changed until the platform update is complete. You can remove it.";
 
 const row = (overrides: Partial<RuleRowValues> = {}): RuleRowValues => ({
   source: "schema-field",
@@ -120,7 +119,7 @@ beforeEach(() => {
 describe("RuleSetForm: stored and switched Another schema rules", () => {
   it("drops the reference when a lookup is switched back to another operator", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    render(<RuleSetForm {...baseProps} crossSchemaAccessLevel="TenantSchemas" seed={seedOf(row())} />);
+    render(<RuleSetForm {...baseProps} seed={seedOf(row())} />);
 
     await user.click(screen.getByRole("button", { name: "Exists in another schema" }));
     await user.click(await screen.findByRole("option", { name: /^Equal$/ }));
@@ -140,7 +139,7 @@ describe("RuleSetForm: stored and switched Another schema rules", () => {
     render(
       <RuleSetForm
         {...baseProps}
-        crossSchemaAccessLevel="TenantSchemas"
+       
         seed={seedOf(row({ compareSource: "auth", compareValue: "userId" }))}
       />,
     );
@@ -158,18 +157,15 @@ describe("RuleSetForm: stored and switched Another schema rules", () => {
     });
   });
 
-  it("shows a stored lookup the level doesn't allow read-only, and blocks Save until it is removed", async () => {
+  it("keeps a stored lookup editable and saves it, with no setting", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     render(<RuleSetForm {...baseProps} editingPolicy={policyOf([titleEqualsStatic, storedLookup])} />);
 
-    expect(screen.getByText(LOCKED)).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Target schema" })).toBeDisabled();
-    await waitFor(() => expect(saveButton()).toBeDisabled());
-    expect(screen.getByText("Can't be saved until the platform update is complete. Remove the rule that looks into another schema.")).toBeInTheDocument();
+    expect(screen.queryByText(/platform update/)).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Target schema" })).toBeEnabled();
 
-    await user.click(screen.getAllByRole("button", { name: "Remove rule" })[1]);
-    expect(screen.queryByText(LOCKED)).not.toBeInTheDocument();
-    await waitFor(() => expect(saveButton()).toBeEnabled());
+    const rules = await savedRules(user);
+    expect(rules[1]).toMatchObject({ operator: 15, reference: storedLookup.reference });
   });
 
   it("says a field must be picked when the target has none that matches", async () => {
@@ -177,7 +173,7 @@ describe("RuleSetForm: stored and switched Another schema rules", () => {
     render(
       <RuleSetForm
         {...baseProps}
-        crossSchemaAccessLevel="TenantSchemas"
+       
         seed={seedOf(row({ field: "count", reference: undefined }))}
       />,
     );
@@ -196,7 +192,7 @@ describe("RuleSetForm: stored and switched Another schema rules", () => {
     render(
       <RuleSetForm
         {...baseProps}
-        crossSchemaAccessLevel="TenantSchemas"
+       
         editingPolicy={policyOf([{ ...storedLookup, reference: { schemaName: "Employee" } }])}
       />,
     );

@@ -4,18 +4,18 @@ Rollout of cross-schema access policy rules: Genesis 4.6.6 (new operators `EXIST
 Gateway that saves them, and the console editor. Order of environments: dev, then stg, then prod. The steps run in order;
 do not skip ahead.
 
-The switch is `DataGateway:CrossSchemaAccessRules` with three values. It decides by **where the policy lives** (the
-schema the rule set is on), not by what the rule looks into:
+There is no switch: every tenant can use these rules as soon as this build runs, on two kinds of policy:
 
-| Value | Saving rules and the editor |
-|---|---|
-| `Off` (default) | stopped everywhere |
-| `TenantSchemas` | allowed on policies of **tenant schemas**. Such a rule may look into a tenant schema or a verified system entity (`User`, `Role`); this repo's gateway evaluates it. |
-| `AllSchemas` | also allowed on policies of **system schemas** (Identity and Access > Data Access). Those may look into system entities only, and are evaluated by the platform services (blocks-iam, blocks-release, and this repo's services and sandbox) through Genesis `DataAccessResolver`. |
+| Policy on | May look into | Evaluated by |
+|---|---|---|
+| a **tenant schema** (Data Gateway) | a tenant schema or a verified system entity (`User`, `Role`) | this repo's gateway |
+| a **system schema** (Identity and Access > Data Access) | system entities only | the platform services (blocks-iam, blocks-release, and this repo's services and sandbox) through Genesis `DataAccessResolver` |
 
-Exactly one name is read (any case); anything else, a list such as `TenantSchemas,AllSchemas` included, is `Off`.
+Earlier builds read a setting `DataGateway:CrossSchemaAccessRules` (`Off` / `TenantSchemas` / `AllSchemas`). It was
+removed on 2026-11-25; if an environment still sets it, it is ignored and can be deleted.
 
-It must be set on **both** the Api host and the Worker host of this repo (schema import runs in the Worker).
+Because rules can be saved the moment this build serves the editor, everything that reads them must be ready **before**
+it is deployed: steps 1 to 4 below, then step 5.
 
 ## 1. Before anything: audit the stored operators
 
@@ -53,7 +53,7 @@ cluster is reported as failed: run the script against that cluster too.
   `DATA_GATEWAY_GOLDEN_OUT` set, against the Almora dump in `db-scripts/almora/dg`, once before and once after the Genesis
   change. All 51 fingerprints must be identical. **Not run yet: the dump was not available.** The dump is a tenant export
   with customer data: `db-scripts/almora/` is git-ignored, so it is never in the repo and the owner must obtain it (or
-  point `DATA_GATEWAY_GOLDEN_DUMP` at a local copy). The rollout must not pass step 4 in prod until this is done.
+  point `DATA_GATEWAY_GOLDEN_DUMP` at a local copy). This build must not be deployed to prod until this is done.
 
 ## 3. Genesis 4.6.6 (done)
 
@@ -61,48 +61,42 @@ Genesis 4.6.6 is on NuGet (released 2026-11-25 from blocks-genesis-net #217 and 
 picks the next version itself, so the feature shipped as 4.6.6, not the 4.7.0 named during development. This repo
 (`server` and `sandbox/src`), blocks-iam and blocks-release pin 4.6.6.
 
-## 4. Deploy this repo with the switch `Off`
+## 4. Every platform service on Genesis 4.6.6 first
 
-Deploy with `DataGateway:CrossSchemaAccessRules=Off` (the default; leave it unset or set it explicitly) on the Api **and**
-the Worker. Nothing changes for users: saving cross-schema rules and the editor stay off.
+A policy on a system schema with a cross-schema rule is evaluated by the platform services through Genesis
+`DataAccessResolver`; a service on an older Genesis can't read such a policy, and its calls on that schema fail. These rules
+can be saved as soon as step 5 is deployed, so **before** step 5 (or in the same release, deployed first), all of these
+must run Genesis 4.6.6 in that environment:
 
-## 5. Every pod of this repo on the new build: set `TenantSchemas`
+- `blocks-iam` and `blocks-release`: both carry their own Genesis pin (branch `feat/genesis-4.6.6`, PRs
+  SELISEdigitalplatforms/blocks-iam#696 and SELISEdigitalplatforms/blocks-release#277). Their bump also brings the
+  Genesis 4.6.x changes (iam was on 4.6.4, release on 4.6.3): review that delta before deploying.
+- this repo's `sandbox/src`, which pins Genesis separately (`sandbox/src/Directory.Packages.props`), ships with step 5.
 
-Wait until **every** pod (Api and Worker, all replicas) runs the new build, then set
-`DataGateway:CrossSchemaAccessRules=TenantSchemas` on the Api and the Worker.
-
-Why: an old pod does not know `EXISTS_IN`. On an old pod one such rule breaks the whole packed snapshot (all schemas of
-the tenant), not just its own schema.
-
-Expect this in **blocks-iam** while it still runs Genesis 4.6.4: `AccessGrantRepository.GetPolicyRoleSlugsAsync` reads
-every policy of the tenant (`DataAccessPolicys`, tenant schemas included) on each role grant. Once one `EXISTS_IN` /
+blocks-iam on an older Genesis is affected by tenant-schema rules too: `AccessGrantRepository.GetPolicyRoleSlugsAsync`
+reads every policy of the tenant (`DataAccessPolicys`, tenant schemas included) on each role grant. Once one `EXISTS_IN` /
 `NOT_EXISTS_IN` policy is saved, that read throws on every grant. The grant itself still succeeds (the check is warn-only
 and the exception is caught), but the "role carries policy power" warning is no longer logged and a "policy read failed"
-log appears for each grant, until blocks-iam runs Genesis 4.6.6 (step 6). Upgrade blocks-iam soon after this step to end it.
+log appears for each grant.
 
-## 6. Every platform service on Genesis 4.6.6: set `AllSchemas`
+## 5. Deploy this repo
 
-`AllSchemas` allows cross-schema rules on **system-schema policies**, which the platform services evaluate through
-Genesis `DataAccessResolver`; a service on an older Genesis can't read such a policy and its calls on that schema fail.
-So before `AllSchemas`, all of these must run Genesis 4.6.6 everywhere:
+Deploy the Api **and** the Worker (schema import runs in the Worker). Nothing needs to be configured.
 
-- this repo's `server` (steps 4 and 5) **and** `sandbox/src`, which pins Genesis separately (`sandbox/src/Directory.Packages.props`);
-- `blocks-iam` and `blocks-release`: both carry their own Genesis pin (branch `feat/genesis-4.6.6`). Their bump also
-  brings the Genesis 4.6.x changes (iam was on 4.6.4, release on 4.6.3): review that delta before deploying.
+Finish the rollout quickly, and don't let an admin save the first cross-schema rule while it is in progress: an old pod
+does not know `EXISTS_IN`, and on an old pod one such rule breaks the whole packed snapshot (all schemas of the tenant),
+not just its own schema. Once every pod (all replicas) runs the new build, this no longer applies.
 
-After all of them are deployed everywhere, set `DataGateway:CrossSchemaAccessRules=AllSchemas` on the Api and the Worker.
+## 6. Rollback
 
-## 7. Rollback
+There is no switch to turn the rules off.
 
-Set `DataGateway:CrossSchemaAccessRules=Off` on the Api and the Worker.
+- Rules already saved keep being evaluated.
+- To disable a saved rule, delete it in the editor, or delete it from `DataAccessPolicys`.
+- Do not roll a pod back to a build without Genesis 4.6.6 while saved cross-schema rules exist (see step 5): delete them
+  first, then roll back.
 
-- Saving cross-schema rules and the editor stop.
-- Rules already saved **keep being evaluated** (evaluation is not behind the switch), so they still work.
-- To disable a saved rule, delete it in the editor (set the switch back to `TenantSchemas` or `AllSchemas` first if the
-  editor is needed), or delete it from `DataAccessPolicys`.
-- Do not roll a pod back to a build without Genesis 4.6.6 while saved cross-schema rules exist (see step 5).
-
-## 8. What admins see, and the indexes to add
+## 7. What admins see, and the indexes to add
 
 In the policy editor a rule can use the operator `EXISTS_IN` / `NOT_EXISTS_IN` (shown in the rule's plain-language summary): the record passes if a record of the
 target schema exists (or not) where the target field equals this record's field, narrowed by an optional filter on the

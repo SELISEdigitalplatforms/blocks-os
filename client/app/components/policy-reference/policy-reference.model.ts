@@ -253,21 +253,12 @@ export function hasWhereConditions(group: PolicyReferenceGroup | undefined): boo
   return (group.rules ?? []).length > 0 || (group.nestedGroups ?? []).some(hasWhereConditions);
 }
 
-/** The platform's switch for cross-schema rules (Genesis `CrossSchemaAccessLevel`). */
-export type PolicyReferenceAccessLevel = "Off" | "TenantSchemas" | "AllSchemas";
-
 /**
  * Why the Another schema operators can't be picked in a rule set, or undefined when they can: never in a deny rule
- * set (allow policies only); on a tenant schema's policy from TenantSchemas; on a system schema's policy only at AllSchemas.
+ * set (allow policies only). Otherwise every tenant may use them, on tenant and system schemas alike.
  */
-export function policyReferenceBlock({
-  level,
-  isSystemPolicy,
-  isDenyPolicy,
-}: Readonly<{ level: PolicyReferenceAccessLevel; isSystemPolicy: boolean; isDenyPolicy: boolean }>): "deny" | "level" | undefined {
-  if (isDenyPolicy) return "deny";
-  if (level === "AllSchemas" || (level === "TenantSchemas" && !isSystemPolicy)) return undefined;
-  return "level";
+export function policyReferenceBlock({ isDenyPolicy }: Readonly<{ isDenyPolicy: boolean }>): "deny" | undefined {
+  return isDenyPolicy ? "deny" : undefined;
 }
 
 interface LookupRuleGroup<R> {
@@ -292,10 +283,4 @@ export function lookupReferences<R extends { reference?: PolicyReference }>(
       : [];
   const seen = new Set<string>();
   return all(group).filter((ref) => !seen.has(ref.schemaName) && seen.add(ref.schemaName));
-}
-
-/** True when the rule group holds a lookup at any depth, picked target or not. */
-export function hasLookupRule<R>(group: LookupRuleGroup<R> | undefined, isLookup: (rule: R) => boolean): boolean {
-  if (!group) return false;
-  return (group.rules ?? []).some((rule) => rule && isLookup(rule)) || (group.nestedGroups ?? []).some((g) => hasLookupRule(g, isLookup));
 }

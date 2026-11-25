@@ -95,7 +95,6 @@ const props = {
   level: "row" as const,
   onStage,
   referenceSchemas: FIRST_PAGE,
-  crossSchemaAccessLevel: "TenantSchemas" as const,
   editingPolicy: editing,
 };
 

@@ -158,8 +158,13 @@ const setup = (opts: { field?: FieldSchema; initial?: Record<string, unknown>; r
 
 const block = () => screen.getByRole("group", { name: "Fields" });
 const lineElements = () => Array.from(block().querySelectorAll("[data-json-line]")) as HTMLElement[];
-/** A row by its key; a group's row is matched by its path's last part. */
-const rowTestId = (key: string) => new RegExp(`^json-row-(\\w+\\.)?${key}$`);
+/** A row by its key; a group's row is matched by its path's last part (`json-row-<group>.<key>`). */
+const ROW_TEST_ID_PREFIX = "json-row-";
+const rowTestId = (key: string) => (testId: string) => {
+  if (!testId.startsWith(ROW_TEST_ID_PREFIX) || !testId.endsWith(key)) return false;
+  const group = testId.slice(ROW_TEST_ID_PREFIX.length, testId.length - key.length);
+  return group === "" || /^\w+\.$/.test(group);
+};
 const lineOf = (key: string) => screen.getByTestId(rowTestId(key)).closest("[data-json-line]") as HTMLElement;
 const rowOf = (key: string) => screen.getByTestId(rowTestId(key));
 const chipInput = (label: string) => screen.getByRole("textbox", { name: `Add a value to ${label}` }) as HTMLInputElement;

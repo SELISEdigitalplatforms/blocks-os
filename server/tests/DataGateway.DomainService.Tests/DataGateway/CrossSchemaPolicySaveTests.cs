@@ -3,7 +3,6 @@ using System.Text.Json;
 using Blocks.Genesis;
 using Blocks.Genesis.DataAccess.Rules;
 using Blocks.Genesis.Entities.Data;
-using DataGateway.DomainService.DataSources;
 using DataGateway.DomainService.Entities;
 using DataGateway.DomainService.Mappers;
 using DataGateway.DomainService.Models;
@@ -16,10 +15,8 @@ using DataGateway.DomainService.Validators;
 using DataGateway.DomainService.Tests.Infrastructure;
 using FluentAssertions;
 using FluentValidation;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
@@ -28,8 +25,8 @@ namespace DataGateway.DomainService.Tests;
 
 /// <summary>
 /// Saving cross-schema access rules (EXISTS_IN / NOT_EXISTS_IN) through the gateway policy API and schema import
-/// (design sections 8 and 9): both run the same checks, the switch <c>DataGateway:CrossSchemaAccessRules</c> decides
-/// where they may be saved, and every existing policy saves and imports exactly as before.
+/// (design sections 8 and 9): both run the same checks, the rules are available to every tenant with no setting, and
+/// every existing policy saves and imports exactly as before.
 /// </summary>
 [Collection("Mongo")]
 public class CrossSchemaPolicySaveTests
@@ -37,7 +34,6 @@ public class CrossSchemaPolicySaveTests
     private const string Tenant = "tenant-1";
     private readonly IMongoDatabase _db;
     private readonly DbRepository _repository;
-    private readonly Level _level = new(CrossSchemaAccessLevel.Off);
 
     public CrossSchemaPolicySaveTests(MongoFixture fixture)
     {
@@ -50,15 +46,6 @@ public class CrossSchemaPolicySaveTests
     }
 
     // ── Fixtures ──
-
-    /// <summary>A switch the test can flip, read the way the services read it (no restart).</summary>
-    private sealed class Level(CrossSchemaAccessLevel value) : IOptionsMonitor<CrossSchemaAccessOptions>
-    {
-        public CrossSchemaAccessLevel Value { get; set; } = value;
-        public CrossSchemaAccessOptions CurrentValue => new() { CrossSchemaAccessRules = Value };
-        public CrossSchemaAccessOptions Get(string? name) => CurrentValue;
-        public IDisposable? OnChange(Action<CrossSchemaAccessOptions, string?> listener) => null;
-    }
 
     private static FieldDefinition Field(string name, string type = "String", bool array = false) => new() { Name = name, Type = type, IsArray = array };
 
@@ -113,11 +100,10 @@ public class CrossSchemaPolicySaveTests
         return new RequestValidator(services.BuildServiceProvider());
     }
 
-    private DataAccessService Service(IOptionsMonitor<CrossSchemaAccessOptions>? level = null) =>
-        new(_repository, Validators(), Mock.Of<ISchemaChangeLogService>(), null, level ?? _level);
+    private DataAccessService Service() => new(_repository, Validators(), Mock.Of<ISchemaChangeLogService>());
 
-    private SchemaImportService Import(IOptionsMonitor<CrossSchemaAccessOptions>? level = null) =>
-        new(Mock.Of<IMessageClient>(), _repository, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repository), level ?? _level);
+    private SchemaImportService Import() =>
+        new(Mock.Of<IMessageClient>(), _repository, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repository));
 
     private static readonly JsonSerializerOptions ExportJson = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -146,27 +132,9 @@ public class CrossSchemaPolicySaveTests
     // ── The policy API ──
 
     [Fact]
-    public async Task Create_ExistsIn_LevelOff_Refused()
+    public async Task Create_EmployeeRule_Saved_WithNoSetting()
     {
         await SeedAsync();
-
-        var response = await Service().CreateDataAccessPolicyAsync(Create(EmployeeRule()));
-
-        response.IsSuccess.Should().BeFalse();
-        response.HttpStatusCode.Should().Be(400);
-        Messages(response).Should().Equal(PolicyLookupRuleCheck.NotAvailableMessage);
-        (await StoredPoliciesAsync()).Should().BeEmpty();
-
-        // Unconfigured is Off too.
-        var unconfigured = new DataAccessService(_repository, Validators(), Mock.Of<ISchemaChangeLogService>());
-        Messages(await unconfigured.CreateDataAccessPolicyAsync(Create(EmployeeRule()))).Should().Equal(PolicyLookupRuleCheck.NotAvailableMessage);
-    }
-
-    [Fact]
-    public async Task Create_EmployeeRule_TenantSchemas_Saved()
-    {
-        await SeedAsync();
-        _level.Value = CrossSchemaAccessLevel.TenantSchemas;
         var service = Service();
 
         var response = await service.CreateDataAccessPolicyAsync(Create(EmployeeRule()));
@@ -175,7 +143,7 @@ public class CrossSchemaPolicySaveTests
         var stored = (await StoredPoliciesAsync()).Should().ContainSingle().Subject;
         stored.RuleGroup.ToJson().Should().Be(EmployeeRule().ToJson());
 
-        // Membership kept on Department, and a permitted system entity: both need only TenantSchemas.
+        // Membership kept on Department, and a permitted system entity.
         (await service.CreateDataAccessPolicyAsync(Create(Lookup("DepartmentId", "Department", "ItemId", Where("MemberUserIds", "UserId"))))).IsSuccess.Should().BeTrue();
         (await service.CreateDataAccessPolicyAsync(Create(Lookup("UserId", "User", "ItemId", Where("Email", "Email"))))).IsSuccess.Should().BeTrue();
 
@@ -191,7 +159,6 @@ public class CrossSchemaPolicySaveTests
     public async Task Update_AppliesTheSameChecksToTheChangedPolicy()
     {
         await SeedAsync();
-        _level.Value = CrossSchemaAccessLevel.TenantSchemas;
         var service = Service();
         var plain = new PolicyRuleGroup { Rules = [new PolicyRule { LeftOperand = "Name", Operator = PolicyOperator.EQUAL, StaticValue = "x" }] };
         var deny = (await service.CreateDataAccessPolicyAsync(Create(plain, allow: false))).Data!.ItemId;
@@ -204,18 +171,15 @@ public class CrossSchemaPolicySaveTests
             .Should().ContainSingle().Which.Should().StartWith("looks into 'Department.Name': ");
         (await service.UpdateDataAccessPolicyAsync(new UpdateDataAccessPolicyRequest { ItemId = allow, RuleGroup = EmployeeRule() })).IsSuccess.Should().BeTrue();
 
-        // Switched off again: the stored lookup rule can't be saved, not even with only a new name.
-        _level.Value = CrossSchemaAccessLevel.Off;
+        // Renaming a stored lookup policy saves: nothing can switch the rules off.
         var rename = await service.UpdateDataAccessPolicyAsync(new UpdateDataAccessPolicyRequest { ItemId = allow, PolicyName = "Renamed" });
-        rename.HttpStatusCode.Should().Be(400);
-        Messages(rename).Should().Equal(PolicyLookupRuleCheck.NotAvailableMessage);
+        rename.IsSuccess.Should().BeTrue(string.Join(" | ", Messages(rename)));
     }
 
     [Fact]
     public async Task Create_ExistsIn_InDenyPolicy_Refused()
     {
         await SeedAsync();
-        _level.Value = CrossSchemaAccessLevel.AllSchemas;
 
         var response = await Service().CreateDataAccessPolicyAsync(Create(EmployeeRule(), allow: false));
 
@@ -231,16 +195,12 @@ public class CrossSchemaPolicySaveTests
     }
 
     [Fact]
-    public async Task Create_ExistsIn_OnSystemSchema_RequiresAllSchemas()
+    public async Task Create_ExistsIn_OnSystemSchema_Saved_WithNoSetting()
     {
         await SeedAsync();
         var service = Service();
         var onUser = Create(Lookup("Email", "Role", "Name"), schemaId: "sch-user", schemaName: "User");
 
-        _level.Value = CrossSchemaAccessLevel.TenantSchemas;
-        Messages(await service.CreateDataAccessPolicyAsync(onUser)).Should().Equal(PolicyLookupRuleCheck.NotAvailableMessage);
-
-        _level.Value = CrossSchemaAccessLevel.AllSchemas;
         (await service.CreateDataAccessPolicyAsync(onUser)).IsSuccess.Should().BeTrue();
 
         // A policy on a system schema may only look into system schemas.
@@ -254,7 +214,6 @@ public class CrossSchemaPolicySaveTests
     public async Task Create_TargetFieldTypeMismatch_Refused()
     {
         await SeedAsync();
-        _level.Value = CrossSchemaAccessLevel.TenantSchemas;
 
         var response = await Service().CreateDataAccessPolicyAsync(Create(Lookup("Salary", "Department", "Name")));
 
@@ -267,14 +226,13 @@ public class CrossSchemaPolicySaveTests
     [Fact]
     public async Task Create_SeveralProblems_AllReturned()
     {
-        await SeedAsync();   // Off: not available, and the target doesn't fit either
+        await SeedAsync();   // a target that doesn't fit, and one that doesn't exist
         var rules = Lookup("Salary", "Department", "Name");
         rules.Rules.Add(Lookup("UserId", "Nowhere", "ItemId").Rules[0]);
 
         Messages(await Service().CreateDataAccessPolicyAsync(Create(rules))).Should().BeEquivalentTo(
-            PolicyLookupRuleCheck.NotAvailableMessage,
             "looks into schema 'Nowhere', which does not exist",
-            Messages(await Service(new Level(CrossSchemaAccessLevel.TenantSchemas)).CreateDataAccessPolicyAsync(Create(Lookup("Salary", "Department", "Name")))).Single());
+            Messages(await Service().CreateDataAccessPolicyAsync(Create(Lookup("Salary", "Department", "Name")))).Single());
     }
 
     // ── Import ──
@@ -283,19 +241,17 @@ public class CrossSchemaPolicySaveTests
     public async Task Import_SameRefusalsAsApi()
     {
         await SeedAsync();
-        var cases = new (string Name, CrossSchemaAccessLevel Level, PolicyRuleGroup Rules, bool Allow)[]
+        var cases = new (string Name, PolicyRuleGroup Rules, bool Allow)[]
         {
-            ("switched off", CrossSchemaAccessLevel.Off, EmployeeRule(), true),
-            ("deny policy", CrossSchemaAccessLevel.TenantSchemas, EmployeeRule(), false),
-            ("type mismatch", CrossSchemaAccessLevel.TenantSchemas, Lookup("Salary", "Department", "Name"), true),
-            ("unknown target", CrossSchemaAccessLevel.TenantSchemas, Lookup("UserId", "Nowhere", "ItemId"), true),
-            ("unknown Auth value in WHERE", CrossSchemaAccessLevel.TenantSchemas, Lookup("DepartmentId", "Department", "ItemId", Where("MemberUserIds", "Banana")), true),
-            ("secret in WHERE", CrossSchemaAccessLevel.TenantSchemas, Lookup("UserId", "User", "ItemId", Where("Password", "Email")), true),
+            ("deny policy", EmployeeRule(), false),
+            ("type mismatch", Lookup("Salary", "Department", "Name"), true),
+            ("unknown target", Lookup("UserId", "Nowhere", "ItemId"), true),
+            ("unknown Auth value in WHERE", Lookup("DepartmentId", "Department", "ItemId", Where("MemberUserIds", "Banana")), true),
+            ("secret in WHERE", Lookup("UserId", "User", "ItemId", Where("Password", "Email")), true),
         };
 
-        foreach (var (name, level, rules, allow) in cases)
+        foreach (var (name, rules, allow) in cases)
         {
-            _level.Value = level;
             var api = Messages(await Service().CreateDataAccessPolicyAsync(Create(rules, allow)));
             api.Should().NotBeEmpty(name);
 
@@ -312,7 +268,6 @@ public class CrossSchemaPolicySaveTests
     [Fact]
     public async Task Import_TargetsTheFilesOwnSchemas()
     {
-        _level.Value = CrossSchemaAccessLevel.TenantSchemas;
         var department = new SchemaExportDocument
         {
             SchemaName = "Team", CollectionName = "Teams", SchemaType = SchemaType.Entity,
@@ -377,50 +332,39 @@ public class CrossSchemaPolicySaveTests
         deepest.NestedGroups.Add(EveryOperator());   // 10 deep
         new CreateDataAccessPolicyRequestValidator().Validate(Create(deeper)).Errors.Should().BeEmpty();
 
-        // Every switch position, and an unconfigured service, save them the same way, allow and deny alike.
-        var services = new[]
+        // Saved the same way, allow and deny alike.
+        var service = Service();
+        foreach (var allow in new[] { true, false })
         {
-            new DataAccessService(_repository, Validators(), Mock.Of<ISchemaChangeLogService>()),
-            Service(new Level(CrossSchemaAccessLevel.Off)),
-            Service(new Level(CrossSchemaAccessLevel.TenantSchemas)),
-            Service(new Level(CrossSchemaAccessLevel.AllSchemas)),
-        };
-        foreach (var service in services)
-        {
-            foreach (var allow in new[] { true, false })
-            {
-                var created = await service.CreateDataAccessPolicyAsync(Create(EveryOperator(), allow));
-                created.IsSuccess.Should().BeTrue(string.Join(" | ", Messages(created)));
-                created.Message.Should().Be("Data_Access_Policy_Saved_Successfully");
-                var updated = await service.UpdateDataAccessPolicyAsync(new UpdateDataAccessPolicyRequest { ItemId = created.Data!.ItemId, PolicyName = "Renamed", RuleGroup = EveryOperator() });
-                updated.IsSuccess.Should().BeTrue(string.Join(" | ", Messages(updated)));
-                updated.Message.Should().Be("Data_Access_Policy_Updated_Successfully");
-            }
+            var created = await service.CreateDataAccessPolicyAsync(Create(EveryOperator(), allow));
+            created.IsSuccess.Should().BeTrue(string.Join(" | ", Messages(created)));
+            created.Message.Should().Be("Data_Access_Policy_Saved_Successfully");
+            var updated = await service.UpdateDataAccessPolicyAsync(new UpdateDataAccessPolicyRequest { ItemId = created.Data!.ItemId, PolicyName = "Renamed", RuleGroup = EveryOperator() });
+            updated.IsSuccess.Should().BeTrue(string.Join(" | ", Messages(updated)));
+            updated.Message.Should().Be("Data_Access_Policy_Updated_Successfully");
         }
         // A system schema's policies too.
-        (await services[1].CreateDataAccessPolicyAsync(Create(new PolicyRuleGroup { Rules = [new PolicyRule { LeftOperand = "Email", StaticValue = "x" }] }, schemaId: "sch-user", schemaName: "User"))).IsSuccess.Should().BeTrue();
+        (await service.CreateDataAccessPolicyAsync(Create(new PolicyRuleGroup { Rules = [new PolicyRule { LeftOperand = "Email", StaticValue = "x" }] }, schemaId: "sch-user", schemaName: "User"))).IsSuccess.Should().BeTrue();
 
         var stored = await StoredPoliciesAsync();
-        stored.Should().HaveCount(9);
+        stored.Should().HaveCount(3);
         stored.Where(p => p.SchemaId == "sch-employee").Select(p => p.RuleGroup.ToJson()).Should().OnlyContain(json => json == expected);
         var raw = await _db.GetCollection<BsonDocument>(_db.ListCollectionNames().ToList().Single(n => n.Contains("Polic"))).Find(FilterDefinition<BsonDocument>.Empty).ToListAsync();
         raw.Should().OnlyContain(d => !d["RuleGroup"].ToString()!.Contains("Reference"));   // nothing new is stored
 
-        // Import, with every switch position. An import file stores what JSON reads back (numbers as doubles), as before.
+        // Import, allow and deny. An import file stores what JSON reads back (numbers as doubles), as before.
         var expectedImported = JsonSerializer.Deserialize<PolicyRuleGroup>(JsonSerializer.Serialize(EveryOperator()))!.ToJson();
         expectedImported.Should().NotBe(expected);
-        foreach (var level in Enum.GetValues<CrossSchemaAccessLevel>())
+        foreach (var allow in new[] { true, false })
         {
             var clsField = new ExportFieldDefinition { Name = "Salary", Type = "Int", AccessPolicies = [new ExportAccessPolicy { PolicyName = "Salary readers", PolicyType = PolicyType.CLS, Operation = PolicyOperation.READ, RuleGroup = EveryOperator(), IsAllowPolicy = true }] };
-            var document = EmployeeDocument(EveryOperator(), allow: level != CrossSchemaAccessLevel.AllSchemas);
+            var document = EmployeeDocument(EveryOperator(), allow);
             document.Fields[2] = clsField;
-            (await ImportAsync(Import(new Level(level)), [document])).Should().Be(1);
+            (await ImportAsync(Import(), [document])).Should().Be(1);
             var imported = (await StoredPoliciesAsync()).Where(p => p.SchemaName == "Employee").ToList();
             imported.Should().HaveCount(2);
             imported.Select(p => p.RuleGroup.ToJson()).Should().OnlyContain(json => json == expectedImported);
         }
-        (await ImportAsync(new SchemaImportService(Mock.Of<IMessageClient>(), _repository, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repository)),
-            [EmployeeDocument(EveryOperator())])).Should().Be(1);
     }
 
     [Fact]
@@ -437,78 +381,12 @@ public class CrossSchemaPolicySaveTests
         PolicyAuthNames.IsAccepted(null).Should().BeFalse();
     }
 
-    // ── The switch ──
-
-    [Fact]
-    public async Task GatewayOptions_ExposesLevel()
-    {
-        var store = new Mock<IDataSourceConfigStore>();
-        store.Setup(s => s.GetRootAsync(Tenant, false)).ReturnsAsync(new DataServiceConfiguration { CollectionNamePattern = "{SchemaName}" });
-        var level = new Level(CrossSchemaAccessLevel.TenantSchemas);
-        var service = new DataGatewayConfigurationService(store.Object, level);
-
-        (await service.GetOptionsAsync())!.CrossSchemaAccessRules.Should().Be("TenantSchemas");
-        level.Value = CrossSchemaAccessLevel.AllSchemas;
-        (await service.GetOptionsAsync())!.CrossSchemaAccessRules.Should().Be("AllSchemas");
-        level.Value = CrossSchemaAccessLevel.Off;
-        var options = (await service.GetOptionsAsync())!;
-        options.CrossSchemaAccessRules.Should().Be("Off");
-        JsonSerializer.SerializeToElement(options).GetProperty("CrossSchemaAccessRules").GetString().Should().Be("Off");
-        options.CollectionNamePattern.Should().Be("{SchemaName}");
-    }
-
-    [Fact]
-    public void Switch_BoundFromConfiguration_ReloadsWithoutRestart()
-    {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
-        var services = new ServiceCollection();
-        services.AddSingleton<IConfiguration>(configuration);
-        services.AddCrossSchemaAccessOptions();
-        using var provider = services.BuildServiceProvider();
-        var monitor = provider.GetRequiredService<IOptionsMonitor<CrossSchemaAccessOptions>>();
-
-        monitor.CurrentValue.CrossSchemaAccessRules.Should().Be(CrossSchemaAccessLevel.Off);   // default
-
-        configuration["DataGateway:CrossSchemaAccessRules"] = "TenantSchemas";
-        configuration.Reload();
-        monitor.CurrentValue.CrossSchemaAccessRules.Should().Be(CrossSchemaAccessLevel.TenantSchemas);
-
-        configuration["DataGateway:CrossSchemaAccessRules"] = "allschemas";
-        configuration.Reload();
-        monitor.CurrentValue.CrossSchemaAccessRules.Should().Be(CrossSchemaAccessLevel.AllSchemas);
-
-        // Anything that isn't one of the names stays closed.
-        foreach (var wrong in new[] { "On", "1", "2", "", "Tenant" })
-        {
-            configuration["DataGateway:CrossSchemaAccessRules"] = wrong;
-            configuration.Reload();
-            monitor.CurrentValue.CrossSchemaAccessRules.Should().Be(CrossSchemaAccessLevel.Off, wrong);
-        }
-    }
-
-    [Theory]
-    [InlineData("TenantSchemas,AllSchemas")]
-    [InlineData("TenantSchemas,TenantSchemas")]
-    [InlineData("AllSchemas,")]
-    [InlineData("AllSchemas, Off")]
-    [InlineData("Off,AllSchemas")]
-    public void Parse_AValueWithAComma_IsOff(string value) =>
-        CrossSchemaAccessOptions.Parse(value).Should().Be(CrossSchemaAccessLevel.Off);
-
-    [Theory]
-    [InlineData(" TenantSchemas ", CrossSchemaAccessLevel.TenantSchemas)]
-    [InlineData("ALLSCHEMAS", CrossSchemaAccessLevel.AllSchemas)]
-    [InlineData("off", CrossSchemaAccessLevel.Off)]
-    public void Parse_OneName_IgnoringCaseAndSpaces(string value, CrossSchemaAccessLevel expected) =>
-        CrossSchemaAccessOptions.Parse(value).Should().Be(expected);
-
     // ── Export, import and snapshots carry Reference ──
 
     [Fact]
     public async Task ExportImport_RoundTripsReference()
     {
         await SeedAsync();
-        _level.Value = CrossSchemaAccessLevel.TenantSchemas;
         var policy = new DataAccessPolicy
         {
             ItemId = "pol-1", PolicyName = "Same department", PolicyType = PolicyType.RLS, Operation = PolicyOperation.READ,

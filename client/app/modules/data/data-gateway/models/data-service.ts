@@ -24,8 +24,6 @@ export interface IDataSourceResponse {
   isCollectionNameEditable?: boolean;
   collectionNamePattern?: string;
   analyticsConfiguration?: IAnalyticsConfiguration;
-  /** "Off" | "TenantSchemas" | "AllSchemas"; the server omits it when unset, which reads as Off (toCrossSchemaAccessLevel). */
-  crossSchemaAccessRules?: string;
 }
 
 export interface IUnadaptedChangeLogsResponse {

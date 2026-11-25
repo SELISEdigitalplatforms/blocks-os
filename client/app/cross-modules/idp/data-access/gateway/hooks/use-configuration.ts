@@ -4,7 +4,7 @@ import {
   POLICY_REFERENCE_DEFAULT_FIELD,
   type PolicyReferenceTargetSchema,
 } from "@/components/policy-reference/policy-reference.model";
-import { crossSchemaAccessLevelOf, platformDataAccessService, type PlatformSchema } from "../../data-access.service";
+import { platformDataAccessService, type PlatformSchema } from "../../data-access.service";
 import type { IDeletePolicyPayload } from "../models/data-service";
 
 export const useGetPolicyData = ({ entityName, projectKey, schemaId, enabled = true }: { entityName: string; projectKey: string; schemaId?: string; enabled?: boolean }) =>
@@ -77,12 +77,11 @@ export const toReferenceTarget = (schema: PlatformSchema): PolicyReferenceTarget
 });
 
 /**
- * What the access rule editor needs for "exists in another schema" rules: the platform's level (the same on every
- * platform schema; absent reads as Off) and the schemas a lookup may look into. Shares the page's schema list.
+ * The schemas an "exists in another schema" rule may look into, for the access rule editor; undefined while loading.
+ * Shares the page's schema list.
  */
-export const usePlatformCrossSchemaAccessOptions = () => {
+export const usePlatformReferenceSchemas = () => {
   const { data } = useQuery({ queryKey: ["platform-data-access-schemas"], queryFn: platformDataAccessService.getSchemas });
   const list = data?.data;
-  const schemas = useMemo(() => list?.map(toReferenceTarget), [list]);
-  return { level: crossSchemaAccessLevelOf(list), schemas };
+  return useMemo(() => list?.map(toReferenceTarget), [list]);
 };

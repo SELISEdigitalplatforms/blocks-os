@@ -26,8 +26,8 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<!-- Platform policies on system schemas run the Data Gateway's cross-schema rule checks and read its switch
-		     (CrossSchemaPolicyChecks, CrossSchemaAccessOptions). DataGateway.DomainService references only Shared projects. -->
+		<!-- Platform policies on system schemas run the Data Gateway's cross-schema rule checks
+		     (CrossSchemaPolicyChecks). DataGateway.DomainService references only Shared projects. -->
 		<ProjectReference Include="..\DataGateway.DomainService\DataGateway.DomainService.csproj" />
 	</ItemGroup>
 
