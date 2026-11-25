@@ -221,7 +221,14 @@ function rowItemId(row: Record<string, unknown>): string | null {
   return null;
 }
 
-/** Whether Edit and Delete can be used for every row with an `ItemId` (spec §4, write state table). */
+/**
+ * Whether Edit and Delete can be used for every row with an `ItemId` (spec §4, write state table).
+ *
+ * `isLive` null or absent means the server can't tell, not that nothing is published: its live catalog reads the
+ * published snapshot, and a tenant whose live version predates snapshots has none to read although the gateway
+ * serves it (`TenantSchemaConfigurator` bootstraps it from the drafts). The published introspection, which the
+ * gateway builds from what it serves (D11), then decides: entity on it -> writable; not on it -> nothing published.
+ */
 function tabWriteState(
   isLive: boolean | null | undefined,
   shape: PublishedRecordShape,
@@ -231,15 +238,16 @@ function tabWriteState(
 ): RowWriteState {
   const disabled = (key: string): RowWriteState => ({ edit: false, delete: false, reason: t(key) });
   if (isLive === false) return disabled("RECORD_ROW_MENU.NOT_LIVE");
-  if (isLive !== true) return disabled("RECORD_ROW_MENU.NOTHING_PUBLISHED");
+  const isLiveKnown = isLive === true;
   if (shape.status === "not-on-gateway" || selection.status === "not-on-gateway") {
-    return disabled("RECORD_ROW_MENU.NOT_ON_GATEWAY");
+    return disabled(isLiveKnown ? "RECORD_ROW_MENU.NOT_ON_GATEWAY" : "RECORD_ROW_MENU.NOTHING_PUBLISHED");
   }
   if (isWaitingForIntrospection) {
-    return { edit: false, delete: true, reason: t("RECORD_ROW_MENU.LOADING_PUBLISHED_SCHEMA") };
+    // Without a known live state, Delete waits too: only the introspection can show the schema is published.
+    return { edit: false, delete: isLiveKnown, reason: t("RECORD_ROW_MENU.LOADING_PUBLISHED_SCHEMA") };
   }
   if (shape.status !== "ok") {
-    return { edit: false, delete: true, reason: t("RECORD_ROW_MENU.PUBLISHED_SCHEMA_UNAVAILABLE") };
+    return { edit: false, delete: isLiveKnown, reason: t("RECORD_ROW_MENU.PUBLISHED_SCHEMA_UNAVAILABLE") };
   }
   return { edit: true, delete: true };
 }

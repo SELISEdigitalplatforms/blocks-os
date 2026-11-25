@@ -1139,18 +1139,19 @@ describe("SchemaDataTab record actions", () => {
     return view;
   }
 
+  /** isLive null/absent = the server can't tell; the published introspection then decides (#55 rework). */
   function expectedFor(isLive: boolean | null | undefined, shape: ShapeCase): Expected {
     if (isLive === false) return { edit: false, del: false, reason: REASONS.notLive };
-    if (isLive !== true) return { edit: false, del: false, reason: REASONS.nothingPublished };
+    const known = isLive === true;
     switch (shape) {
       case "ok":
         return { edit: true, del: true };
       case "not-on-gateway":
-        return { edit: false, del: false, reason: REASONS.notOnGateway };
+        return { edit: false, del: false, reason: known ? REASONS.notOnGateway : REASONS.nothingPublished };
       case "pending":
-        return { edit: false, del: true, reason: REASONS.loading };
+        return { edit: false, del: known, reason: REASONS.loading };
       default:
-        return { edit: false, del: true, reason: REASONS.unavailable };
+        return { edit: false, del: known, reason: REASONS.unavailable };
     }
   }
 
@@ -1166,6 +1167,15 @@ describe("SchemaDataTab record actions", () => {
       const user = userEvent.setup();
       await renderInShape(shape, { isLive, hasUnpublishedChanges });
       await expectMenuState(user, expectedFor(isLive, shape));
+    },
+  );
+
+  it.each([null, undefined])(
+    "regression (#55 comment 7157827187): isLive=%s (server can't tell) with the entity on the published gateway enables Edit and Delete",
+    async (isLive) => {
+      const user = userEvent.setup();
+      await renderInShape("ok", { isLive });
+      await expectMenuState(user, { edit: true, del: true });
     },
   );
 
