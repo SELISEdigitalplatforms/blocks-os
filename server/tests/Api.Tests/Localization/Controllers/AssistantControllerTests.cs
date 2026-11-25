@@ -118,15 +118,163 @@ namespace Api.Tests.Localization.Controllers
             await act.Should().ThrowAsync<Exception>();
         }
 
+        // SPEC10: a null body is rejected before any read or AI call.
         [Fact]
-        public async Task GetTranslationSuggestion_WithNullRequest_StillReturnsOk()
+        public async Task GetTranslationSuggestion_WithNullRequest_ReturnsBadRequestAsync()
         {
-            _assistantServiceMock.Setup(x => x.SuggestTranslation(null)).ReturnsAsync((SuggestionResult)null);
-            var result = await _controller.GetTranslationSuggestion(null);
-            result.Should().NotBeNull();
-            var objectResult = result as ObjectResult;
-            objectResult.Should().NotBeNull();
-            objectResult!.StatusCode.Should().Be((int)HttpStatusCode.OK);
+            var result = await _controller.GetTranslationSuggestion(null!);
+
+            AssertBadRequest(result, "Request", "A request body is required.");
+            _moduleManagementServiceMock.Verify(x => x.ApplyModuleContextAsync(It.IsAny<SuggestLanguageRequest>()), Times.Never);
+            _assistantServiceMock.Verify(x => x.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()), Times.Never);
+        }
+
+        // ---- SPEC10 input limits ----
+
+        private static SuggestLanguageRequest ValidRequest() => new()
+        {
+            SourceText = "Save",
+            CurrentLanguage = "English",
+            DestinationLanguage = "German",
+            CurrentLanguageCode = "en-US",
+            DestinationLanguageCode = "de-DE",
+            Temperature = 0.1
+        };
+
+        private static void AssertBadRequest(IActionResult result, string field, string message)
+        {
+            var badRequest = result.Should().BeOfType<BadRequestObjectResult>().Subject;
+            var body = badRequest.Value.Should().BeOfType<Blocks.Genesis.BaseMutationResponse>().Subject;
+            body.IsSuccess.Should().BeFalse();
+            body.Errors.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, string>(field, message));
+        }
+
+        private void VerifyNoWork()
+        {
+            _moduleManagementServiceMock.Verify(x => x.ApplyModuleContextAsync(It.IsAny<SuggestLanguageRequest>()), Times.Never);
+            _assistantServiceMock.Verify(x => x.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()), Times.Never);
+        }
+
+        private async Task<IActionResult> SuggestAsync(SuggestLanguageRequest request)
+        {
+            _assistantServiceMock.Setup(x => x.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()))
+                .ReturnsAsync(new SuggestionResult { Content = "Speichern", NotSent = false });
+            return await _controller.GetTranslationSuggestion(request);
+        }
+
+        [Fact]
+        public async Task SPEC10_H1_a_request_within_every_limit_returns_200_with_the_existing_shapeAsync()
+        {
+            var request = ValidRequest();
+            request.SourceText = new string('a', SuggestLanguageRequest.MaxSourceTextLength);
+            request.ElementApplicationContext = new string('m', 500);
+            request.CurrentLanguage = new string('l', 100);
+            request.DestinationLanguage = new string('l', 100);
+            request.GlossaryIds = Enumerable.Range(0, 100).Select(i => $"g{i}").ToList();
+            request.Temperature = 1;
+
+            var result = (ObjectResult)await SuggestAsync(request);
+
+            result.StatusCode.Should().Be((int)HttpStatusCode.OK);
+            var json = System.Text.Json.JsonSerializer.Serialize(result.Value,
+                new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+            json.Should().Be("{\"content\":\"Speichern\",\"appliedTerms\":[],\"glossaryViolations\":[],\"missingGlossaryTranslations\":[]}",
+                "NotSent is not exposed");
+            _moduleManagementServiceMock.Verify(x => x.ApplyModuleContextAsync(request), Times.Once);
+            _assistantServiceMock.Verify(x => x.SuggestTranslation(request), Times.Once);
+        }
+
+        [Fact]
+        public async Task SPEC10_C1_a_source_text_over_5000_characters_is_rejected_without_a_module_lookup_or_AI_callAsync()
+        {
+            var request = ValidRequest();
+            request.SourceText = new string('a', 5001);
+
+            AssertBadRequest(await SuggestAsync(request), "SourceText", "SourceText must be at most 5000 characters.");
+            VerifyNoWork();
+        }
+
+        [Theory]
+        [InlineData("ElementApplicationContext", 500, "ElementApplicationContext must be at most 500 characters.")]
+        [InlineData("CurrentLanguage", 100, "CurrentLanguage must be at most 100 characters.")]
+        [InlineData("DestinationLanguage", 100, "DestinationLanguage must be at most 100 characters.")]
+        [InlineData("GlossaryIds", 100, "Provide at most 100 glossary ids.")]
+        public async Task SPEC10_C2_each_limit_accepts_its_maximum_and_rejects_one_moreAsync(string field, int limit, string message)
+        {
+            SuggestLanguageRequest With(int size)
+            {
+                var request = ValidRequest();
+                switch (field)
+                {
+                    case "ElementApplicationContext": request.ElementApplicationContext = new string('m', size); break;
+                    case "CurrentLanguage": request.CurrentLanguage = new string('l', size); break;
+                    case "DestinationLanguage": request.DestinationLanguage = new string('l', size); break;
+                    default: request.GlossaryIds = Enumerable.Range(0, size).Select(i => $"g{i}").ToList(); break;
+                }
+                return request;
+            }
+
+            var atLimit = (ObjectResult)await SuggestAsync(With(limit));
+            atLimit.StatusCode.Should().Be((int)HttpStatusCode.OK);
+
+            _assistantServiceMock.Invocations.Clear();
+            _moduleManagementServiceMock.Invocations.Clear();
+            AssertBadRequest(await SuggestAsync(With(limit + 1)), field, message);
+            VerifyNoWork();
+        }
+
+        [Fact]
+        public async Task SPEC10_C2_only_the_first_failing_field_is_reported_in_table_orderAsync()
+        {
+            var request = ValidRequest();
+            request.SourceText = new string('a', 5001);
+            request.GlossaryIds = Enumerable.Range(0, 101).Select(i => $"g{i}").ToList();
+            request.Temperature = 2;
+
+            AssertBadRequest(await SuggestAsync(request), "SourceText", "SourceText must be at most 5000 characters.");
+        }
+
+        [Theory]
+        [InlineData(double.NaN)]
+        [InlineData(double.PositiveInfinity)]
+        [InlineData(double.NegativeInfinity)]
+        [InlineData(-0.01)]
+        [InlineData(1.01)]
+        [InlineData(1.5)]
+        public async Task SPEC10_C3_an_out_of_range_temperature_is_rejectedAsync(double temperature)
+        {
+            var request = ValidRequest();
+            request.Temperature = temperature;
+
+            AssertBadRequest(await SuggestAsync(request), "Temperature", "Temperature must be between 0 and 1.");
+            VerifyNoWork();
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData(0.0)]
+        [InlineData(0.1)]
+        [InlineData(1.0)]
+        public async Task SPEC10_C3_a_missing_or_in_range_temperature_is_acceptedAsync(double? temperature)
+        {
+            var request = ValidRequest();
+            request.Temperature = temperature;
+
+            var result = (ObjectResult)await SuggestAsync(request);
+
+            result.StatusCode.Should().Be((int)HttpStatusCode.OK);
+        }
+
+        [Fact]
+        public async Task SPEC10_H16_a_key_context_over_1000_characters_is_acceptedAsync()
+        {
+            var request = ValidRequest();
+            request.ElementDetailContext = new string('c', 1001);
+
+            var result = (ObjectResult)await SuggestAsync(request);
+
+            result.StatusCode.Should().Be((int)HttpStatusCode.OK);
+            _assistantServiceMock.Verify(x => x.SuggestTranslation(request), Times.Once);
         }
 
         [Fact]

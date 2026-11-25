@@ -274,15 +274,18 @@ namespace Localization.DomainService.Tests.Services.Assistant
             service.Delays.Should().Equal(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
         }
 
+        // SPEC10 A6 reverses the earlier choice: failure retries count toward the four calls.
         [Fact]
-        public async Task Failed_call_retries_do_not_count_toward_the_four_calls()
+        public async Task Failed_call_retries_count_toward_the_four_calls()
         {
-            var service = Service(false, Answer(null), Answer(null), Answer("Speichern"));
+            var service = Service(false, Answer(null), Answer(null), Answer(null), Answer("Hallo {Benutzer}"), Answer("Hallo {user}"));
 
-            var result = await service.SuggestTranslation(Request("Save"));
+            var result = await service.SuggestTranslation(Request("Hello {user}"));
 
-            result.Content.Should().Be("Speichern");
-            service.Calls.Should().HaveCount(3);
+            // 3 failed calls + 1 answer with a changed placeholder = 4; the placeholder retry would be a 5th and is refused.
+            service.Calls.Should().HaveCount(AssistantService.MaxAiCallsPerSuggestion);
+            service.Delays.Should().Equal(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+            result.Content.Should().BeNull();
         }
 
         [Fact]
