@@ -889,23 +889,39 @@ namespace Localization.DomainService.Services
             return target;
         }
 
+        /// <summary>Keys per Translate All page (one read and one write-back per page).</summary>
+        public const int ChangeAllPageSize = 1000;
+
         public async Task<bool> ChangeAll(TranslateAllEvent request)
         {
             List<Language> languageSetting = await _languageManagementService.GetLanguagesAsync();
 
-            var page = 0;
-            var pageSize = 1000;
+            // Without the source language's name every AI request would say "from  to ...": end the run before any read.
+            if (string.IsNullOrWhiteSpace(GetSourceLanguageName(languageSetting, request.DefaultLanguage)))
+            {
+                _logger.LogError("Translate All: source language {Code} is not configured", request.DefaultLanguage);
+                return false;
+            }
+
+            var pageSize = ChangeAllPageSize;
             var changeAllOperationId = Guid.NewGuid().ToString();
+            string? afterItemId = null;
 
             while (true)
             {
+                // Keyset paging on _id: each key that exists for the whole run is visited exactly once, even while
+                // this loop (or a user) rewrites keys between reads.
+                var page = await _keyRepository.GetUilmResourceKeysAfterAsync(afterItemId, pageSize, request.ModuleId)
+                    ?? new List<BlocksLanguageKey>();
 
-                IQueryable<BlocksLanguageKey> dbResourceKeys = await _keyRepository.GetUilmResourceKeysWithPage(page, pageSize, request.ModuleId);
-
-                if (!dbResourceKeys.Any())
+                if (page.Count == 0)
                 {
                     break;
                 }
+
+                // Taken before processing: planning may fill in a missing ItemId on the in-memory key.
+                var lastItemId = page[^1].ItemId;
+                IQueryable<BlocksLanguageKey> dbResourceKeys = page.AsQueryable();
 
                 // Create deep copies of original keys for timeline tracking
                 var originalResourceKeys = new Dictionary<string, BlocksLanguageKey>();
@@ -925,11 +941,20 @@ namespace Localization.DomainService.Services
                     await UpdateResourceKey(resourceKeys, request, originalResourceKeys, changeAllOperationId);
                 }
 
-                page++;
+                if (page.Count < pageSize || string.IsNullOrEmpty(lastItemId))
+                {
+                    break;
+                }
+
+                afterItemId = lastItemId;
             }
 
             return true;
         }
+
+        /// <summary>The configured name of <paramref name="languageCode"/>, or null when it has no non-empty name.</summary>
+        private static string? GetSourceLanguageName(List<Language>? languageSetting, string? languageCode) =>
+            languageSetting?.FirstOrDefault(x => x != null && x.LanguageCode == languageCode && !string.IsNullOrWhiteSpace(x.LanguageName))?.LanguageName;
 
         public async Task<bool> TranslateBlocksLanguageKey(TranslateBlocksLanguageKeyEvent request)
         {
@@ -1056,11 +1081,19 @@ namespace Localization.DomainService.Services
 
             try
             {
-                var progress = await _keyRepository.RecordBulkTranslateBatchAsync(request.OperationId, succeeded);
+                var progress = await _keyRepository.RecordBulkTranslateBatchAsync(request.OperationId, GetBulkTranslateBatchId(request), succeeded);
+
+                // Already claimed: a late redelivery after the completion notification was sent.
+                if (progress.Completed) return null;
                 if (progress.Done < batchCount) return null;
 
-                await _keyRepository.DeleteBulkTranslateProgressAsync(request.OperationId);
-                return progress.Failed == 0;
+                // Several deliveries can see the last batch; only the one that claims the completion notifies.
+                return await TryClaimBulkTranslateCompletionAsync(request.OperationId, succeeded) switch
+                {
+                    true => progress.Failed == 0,
+                    false => null,
+                    null => succeeded
+                };
             }
             catch (Exception ex)
             {
@@ -1068,6 +1101,51 @@ namespace Localization.DomainService.Services
                 _logger.LogError(ex, "Failed to record bulk translate batch for operation {OperationId}: {Error}", request.OperationId, ex.Message);
                 return succeeded;
             }
+        }
+
+        /// <summary>
+        /// Claims the completion once, retrying once on a database error. True: this caller claimed it; false:
+        /// already claimed; null: both attempts failed, so the caller notifies with its own batch result.
+        /// </summary>
+        private async Task<bool?> TryClaimBulkTranslateCompletionAsync(string operationId, bool succeeded)
+        {
+            try
+            {
+                return await _keyRepository.TryCompleteBulkTranslateAsync(operationId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to claim bulk translate completion for operation {OperationId}, retrying: {Error}", operationId, ex.Message);
+            }
+
+            try
+            {
+                return await _keyRepository.TryCompleteBulkTranslateAsync(operationId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to claim bulk translate completion for operation {OperationId} twice; notifying with this batch's result {Succeeded}: {Error}",
+                    operationId, succeeded, ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The batch's identity in its operation's progress document: "b" + <see cref="TranslateBlocksLanguageKeysEvent.BatchIndex"/>,
+        /// or, for events queued before BatchIndex existed, "k" + the lowercase hex SHA-256 of the first key ID (the
+        /// batches are disjoint, so the first ID identifies one). Both are valid MongoDB field names.
+        /// </summary>
+        public static string GetBulkTranslateBatchId(TranslateBlocksLanguageKeysEvent request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            if (request.BatchIndex.HasValue)
+            {
+                return "b" + request.BatchIndex.Value.ToString(CultureInfo.InvariantCulture);
+            }
+
+            var firstKeyId = request.KeyIds?.FirstOrDefault() ?? "";
+            var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(firstKeyId));
+            return "k" + Convert.ToHexString(hash).ToLowerInvariant();
         }
 
         public async Task<List<BlocksLanguageKey>> ProcessChangeAll(TranslateAllEvent request, IQueryable<BlocksLanguageKey> dbResourceKeys, List<Language> languageSetting)
@@ -1136,10 +1214,28 @@ namespace Localization.DomainService.Services
             }
         }
 
+        /// <summary>
+        /// Plans one key. A key whose planning throws gets an empty plan (no AI call, not written) so the rest of the
+        /// page goes on; the warning names its ItemId only.
+        /// </summary>
         private KeyTranslationPlan PlanResourceKey(TranslateAllEvent request, BlocksLanguageKey resourceKey, List<Language> languageSetting)
         {
+            try
+            {
+                return PlanResourceKeyCore(request, resourceKey, languageSetting);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Translate: planning key {ItemId} failed ({ExceptionType}); the key is skipped", resourceKey?.ItemId, ex.GetType().Name);
+                return new KeyTranslationPlan { Request = request, Key = resourceKey! };
+            }
+        }
+
+        private KeyTranslationPlan PlanResourceKeyCore(TranslateAllEvent request, BlocksLanguageKey resourceKey, List<Language> languageSetting)
+        {
             var keyName = resourceKey.KeyName;
-            var resources = resourceKey.Resources?.ToList();
+            // A key with no resources has no default value: it is skipped below, not written.
+            var resources = resourceKey.Resources?.ToList() ?? new List<Resource>();
             var reservedKeywordKeys = new List<BlocksLanguageKey>();
 
             EmptyResourcesThatHasReservedKeywords(reservedKeywordKeys, resourceKey, resources, request.DefaultLanguage);
@@ -1152,6 +1248,13 @@ namespace Localization.DomainService.Services
             {
                 missingResources = GetMissingResources(keyName, resources, defaultResource, request.DefaultLanguage, request.RetranslateExisting);
                 CompareAndAddResources(missingResources, resources, languageSetting);
+            }
+
+            // No configured source-language name: no AI call, and the key is left as it is (not written).
+            if (missingResources.Count > 0 && string.IsNullOrWhiteSpace(GetSourceLanguageName(languageSetting, request.DefaultLanguage)))
+            {
+                _logger.LogWarning("Translate: source language {Code} is not configured; key {ItemId} is not translated", request.DefaultLanguage, resourceKey.ItemId);
+                missingResources = new List<Resource>();
             }
 
             var plan = new KeyTranslationPlan
@@ -1253,6 +1356,13 @@ namespace Localization.DomainService.Services
                 return new MissingResourceTranslation(false, null);
             }
 
+            // The source is resolved like the destination: without its name the AI would be asked to translate "from  to ...".
+            if (string.IsNullOrEmpty(GetSourceLanguageName(languageSetting, request.DefaultLanguage)))
+            {
+                _logger.LogError("ChangeAll: No language name found for source languageCode {SourceCulture}", request.DefaultLanguage);
+                return new MissingResourceTranslation(false, null);
+            }
+
             var suggestion = await _assistantService.SuggestTranslation(ConstructQuery(request, resourceKey, defaultResource, missingResource, languageName, languageSetting, moduleDescription));
             return new MissingResourceTranslation(true, suggestion);
         }
@@ -1306,7 +1416,7 @@ namespace Localization.DomainService.Services
                 ElementApplicationContext = moduleDescription,
                 SourceText = defaultResource?.Value,
                 DestinationLanguage = languageName,
-                CurrentLanguage = languageSetting?.FirstOrDefault(x => x.LanguageCode == request.DefaultLanguage).LanguageName,
+                CurrentLanguage = languageSetting?.FirstOrDefault(x => x.LanguageCode == request.DefaultLanguage)?.LanguageName,
                 GlossaryIds = resourceKey.GlossaryIds,
                 DestinationLanguageCode = missingResource.Culture,
                 CurrentLanguageCode = request.DefaultLanguage,
@@ -1327,8 +1437,10 @@ namespace Localization.DomainService.Services
             }
         }
 
-        public static bool HasKeywordValue(List<Resource> resources, string defaultLanguage)
+        public static bool HasKeywordValue(List<Resource>? resources, string defaultLanguage)
         {
+            if (resources == null) return false;
+
             var keywordResources = resources.FirstOrDefault(x => x.Culture == defaultLanguage && x.Value?.ToUpper() == "KEY_MISSING");
 
             return keywordResources != null;
@@ -1662,8 +1774,9 @@ namespace Localization.DomainService.Services
             var batches = keyIds.Chunk(BulkKeyTarget.TranslateEventBatchSize).ToList();
 
             // Small events keep each message well under the broker's size limit; they share the operation.
-            foreach (var batch in batches)
+            for (var batchIndex = 0; batchIndex < batches.Count; batchIndex++)
             {
+                var batch = batches[batchIndex];
                 await _messageClient.SendToConsumerAsync(
                     new ConsumerMessage<TranslateBlocksLanguageKeysEvent>
                     {
@@ -1675,7 +1788,8 @@ namespace Localization.DomainService.Services
                             DefaultLanguage = request.DefaultLanguage,
                             KeyIds = batch.ToList(),
                             OperationId = operationId,
-                            BatchCount = batches.Count > 1 ? batches.Count : null
+                            BatchCount = batches.Count > 1 ? batches.Count : null,
+                            BatchIndex = batches.Count > 1 ? batchIndex : null
                         }
                     }
                 );

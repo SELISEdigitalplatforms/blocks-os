@@ -565,35 +565,37 @@ namespace Localization.DomainService.Tests
         {
             (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(BatchEvent(null), false)).Should().BeFalse();
 
-            _keyRepositoryMock.Verify(r => r.RecordBulkTranslateBatchAsync(It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.RecordBulkTranslateBatchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>()), Times.Never);
         }
 
         [Fact]
         public async Task CompleteTranslateBlocksLanguageKeysBatchAsync_WhileBatchesRemain_ReturnsNull()
         {
-            _keyRepositoryMock.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", true)).ReturnsAsync(new BulkTranslateProgress(2, 0));
+            _keyRepositoryMock.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", It.IsAny<string>(), true)).ReturnsAsync(new BulkTranslateProgress(2, 0, false));
 
             (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(BatchEvent(3), true)).Should().BeNull();
 
-            _keyRepositoryMock.Verify(r => r.DeleteBulkTranslateProgressAsync(It.IsAny<string>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>()), Times.Never);
         }
 
         [Theory]
         [InlineData(0, true)]
         [InlineData(1, false)]
-        public async Task CompleteTranslateBlocksLanguageKeysBatchAsync_LastBatch_ReturnsWhetherAllSucceededAndCleansUp(int failed, bool expected)
+        public async Task CompleteTranslateBlocksLanguageKeysBatchAsync_LastBatch_ClaimsCompletionAndReturnsWhetherAllSucceeded(int failed, bool expected)
         {
-            _keyRepositoryMock.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", true)).ReturnsAsync(new BulkTranslateProgress(3, failed));
+            _keyRepositoryMock.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", It.IsAny<string>(), true)).ReturnsAsync(new BulkTranslateProgress(3, failed, false));
+            _keyRepositoryMock.Setup(r => r.TryCompleteBulkTranslateAsync("op-1")).ReturnsAsync(true);
 
             (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(BatchEvent(3), true)).Should().Be(expected);
 
-            _keyRepositoryMock.Verify(r => r.DeleteBulkTranslateProgressAsync("op-1"), Times.Once);
+            _keyRepositoryMock.Verify(r => r.TryCompleteBulkTranslateAsync("op-1"), Times.Once);
         }
 
         [Fact]
         public async Task CompleteTranslateBlocksLanguageKeysBatchAsync_WhenTheCounterFails_NotifiesForThisBatch()
         {
-            _keyRepositoryMock.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", true)).ThrowsAsync(new Exception("db down"));
+            _keyRepositoryMock.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", It.IsAny<string>(), true)).ThrowsAsync(new Exception("db down"));
 
             (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(BatchEvent(3), true)).Should().BeTrue();
         }

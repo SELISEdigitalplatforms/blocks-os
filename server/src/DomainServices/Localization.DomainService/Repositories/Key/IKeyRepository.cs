@@ -9,9 +9,10 @@ namespace Localization.DomainService.Repositories
     /// <param name="DuplicatesTruncated">With the duplicates filter: the duplicate list hit its cap, so the IDs are incomplete.</param>
     public record MatchingKeyIds(List<string> Ids, bool DuplicatesTruncated);
 
-    /// <param name="Done">Batches finished so far.</param>
-    /// <param name="Failed">Of those, batches that failed.</param>
-    public record BulkTranslateProgress(int Done, int Failed);
+    /// <param name="Done">Distinct batches finished so far (a redelivered batch counts once).</param>
+    /// <param name="Failed">Of those, batches whose latest outcome is a failure.</param>
+    /// <param name="Completed">The operation's completion was already claimed (<c>CompletedAt</c> is set).</param>
+    public record BulkTranslateProgress(int Done, int Failed, bool Completed);
 
     /// <summary>Snapshots returned by atomic deletes, and per-ID failures.</summary>
     public record BulkKeyDeleteResult(List<BlocksLanguageKey> Deleted, Dictionary<string, string> Errors);
@@ -101,13 +102,18 @@ namespace Localization.DomainService.Repositories
         Task<MatchingKeyIds> GetMatchingKeyIdsAsync(GetKeysRequest filter, int limit);
 
         /// <summary>
-        /// Counts one finished batch of a split bulk translate under its operation id, atomically, and returns the
-        /// totals so far.
+        /// Records one finished batch of a split bulk translate under its operation id as the entry
+        /// <c>Batches.&lt;batchId&gt;</c>, atomically, and returns the totals so far. A redelivered batch overwrites its
+        /// own entry (latest outcome wins) and never changes <c>Done</c>. Also starts the tenant's TTL index check.
         /// </summary>
-        Task<BulkTranslateProgress> RecordBulkTranslateBatchAsync(string operationId, bool succeeded);
+        /// <exception cref="ArgumentException"><paramref name="batchId"/> is empty, contains '.' or starts with '$'.</exception>
+        Task<BulkTranslateProgress> RecordBulkTranslateBatchAsync(string operationId, string batchId, bool succeeded);
 
-        /// <summary>Removes the batch counter of a finished bulk translate.</summary>
-        Task DeleteBulkTranslateProgressAsync(string operationId);
+        /// <summary>
+        /// Claims the completion of a split bulk translate: sets <c>CompletedAt</c> only while it is unset. True for
+        /// exactly one caller; false when it was already claimed (or the document does not exist).
+        /// </summary>
+        Task<bool> TryCompleteBulkTranslateAsync(string operationId);
 
         /// <summary>The keys with these ItemIds, in one query; missing IDs are left out.</summary>
         Task<List<BlocksLanguageKey>> GetKeysByIdsAsync(IReadOnlyCollection<string> itemIds);
@@ -153,7 +159,13 @@ namespace Localization.DomainService.Repositories
         /// </summary>
         Task<long> RemoveStaleGlossaryViolationsAsync(IReadOnlyCollection<string> existingGlossaryIds, bool dryRun, int batchSize = 200);
 
-        Task<IQueryable<BlocksLanguageKey>> GetUilmResourceKeysWithPage(int page, int size, string? moduleId);
+        /// <summary>
+        /// One Translate All page: up to <paramref name="size"/> full keys ordered by ItemId (<c>_id</c>) ascending,
+        /// after <paramref name="afterItemId"/> when given, of <paramref name="moduleId"/> when given. Keyset paging
+        /// stays stable while the job rewrites the keys it pages over.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is outside 1..<see cref="KeyRepository.MaxKeyPageSize"/>.</exception>
+        Task<List<BlocksLanguageKey>> GetUilmResourceKeysAfterAsync(string? afterItemId, int size, string? moduleId);
         Task<long?> UpdateUilmResourceKeysForChangeAll(List<BlocksLanguageKey> uilmResourceKeys);
         Task<T> GetUilmResourceKey<T>(Expression<Func<BlocksLanguageKey, bool>> expression);
         Task<BlocksLanguageKey> GetUilmResourceKey(Expression<Func<BlocksLanguageKey, bool>> expression, string tenantId);

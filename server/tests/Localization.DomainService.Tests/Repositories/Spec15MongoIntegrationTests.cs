@@ -215,8 +215,8 @@ namespace Localization.DomainService.Tests.Repositories
         {
             await _keys.InsertManyAsync(new[] { Key("a", "k1", "m1", ""), Key("b", "k2", "m2", ""), Key("c", "k3", "m2", "") });
 
-            var module = (await KeyRepo().GetUilmResourceKeysWithPage(0, 10, "m2")).ToList();
-            var all = (await KeyRepo().GetUilmResourceKeysWithPage(0, 10, null)).ToList();
+            var module = await KeyRepo().GetUilmResourceKeysAfterAsync(null, 10, "m2");
+            var all = await KeyRepo().GetUilmResourceKeysAfterAsync(null, 10, null);
 
             module.Select(k => k.ItemId).Should().BeEquivalentTo(new[] { "b", "c" });
             all.Should().HaveCount(3);

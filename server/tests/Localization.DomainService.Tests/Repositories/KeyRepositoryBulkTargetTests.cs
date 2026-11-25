@@ -166,16 +166,20 @@ namespace Localization.DomainService.Tests.Repositories
                     It.IsAny<FindOneAndUpdateOptions<BsonDocument, BsonDocument>>(), It.IsAny<CancellationToken>()))
                 .Callback<FilterDefinition<BsonDocument>, UpdateDefinition<BsonDocument>, FindOneAndUpdateOptions<BsonDocument, BsonDocument>, CancellationToken>(
                     (_, u, o, _) => { update = u; options = o; })
-                .ReturnsAsync(new BsonDocument { { "_id", "op-1" }, { "Done", 2 }, { "Failed", 1 } });
+                .ReturnsAsync(new BsonDocument
+                {
+                    { "_id", "op-1" },
+                    { "Batches", new BsonDocument { { "b0", new BsonDocument("Succeeded", true) }, { "b1", new BsonDocument("Succeeded", false) } } }
+                });
 
-            var result = await _repo.RecordBulkTranslateBatchAsync("op-1", succeeded: false);
+            var result = await _repo.RecordBulkTranslateBatchAsync("op-1", "b1", succeeded: false);
 
-            result.Should().Be(new BulkTranslateProgress(2, 1));
+            result.Should().Be(new BulkTranslateProgress(2, 1, false));
             _dbContextProvider.Verify(x => x.GetDatabase("tenant-b"), Times.Once);
             options!.IsUpsert.Should().BeTrue();
             options.ReturnDocument.Should().Be(ReturnDocument.After);
             update!.Render(new RenderArgs<BsonDocument>(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry))
-                .ToString().Should().Contain("\"$inc\" : { \"Done\" : 1, \"Failed\" : 1 }");
+                .ToString().Should().Contain("\"Batches.b1\" : { \"Succeeded\" : false, \"At\" : ").And.NotContain("$inc");
         }
 
         [Fact]
