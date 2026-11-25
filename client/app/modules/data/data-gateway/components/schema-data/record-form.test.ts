@@ -7,6 +7,7 @@ import {
   buildSelect,
   checkField,
   checkJsonField,
+  jsonExample,
   describeLoadFailure,
   describeWriteFailure,
   diffChangedFields,
@@ -364,12 +365,15 @@ describe("checkJsonField (C11)", () => {
     ).toBeNull();
   });
 
-  it("does not check keys where the shape has no children or the value is not the expected container", () => {
+  it("checks the container the published shape expects (rework R3), and no keys where it has no children", () => {
     expect(checkJsonField('{"type":"Point","coordinates":[1,2]}', f("Loc", "GeoJson"))).toBeNull();
-    expect(checkJsonField('{"Qty":1,"X":2}', LINES)).toBeNull();
-    expect(checkJsonField("[1,2]", ADDRESS)).toBeNull();
-    expect(checkJsonField('"text"', ADDRESS)).toBeNull();
-    expect(checkJsonField('{"Geo":5}', ADDRESS)).toBeNull();
+    expect(checkJsonField('{"Qty":1,"X":2}', LINES)).toEqual({
+      key: "RECORD_FIELD_INPUT.EXPECTED_ARRAY",
+    });
+    expect(checkJsonField("[1,2]", ADDRESS)).toEqual({ key: "RECORD_FIELD_INPUT.EXPECTED_OBJECT" });
+    expect(checkJsonField('"text"', ADDRESS)).toEqual({
+      key: "RECORD_FIELD_INPUT.EXPECTED_OBJECT",
+    });
   });
 });
 
@@ -691,5 +695,59 @@ describe("describeLoadFailure (spec §6.5)", () => {
       kind: "inline",
       message: 'RECORD_ACTIONS.GATEWAY_ANSWERED {"status":200}',
     });
+  });
+});
+
+describe("checkJsonField: published container shape (rework R3, #55 comment 7160177372)", () => {
+  const id: ShapeField = { name: "Id", type: "String", isArray: true, isBase: false };
+  const users: ShapeField = {
+    name: "UserIds",
+    type: "UsersInput",
+    isArray: false,
+    isBase: false,
+    children: [id],
+  };
+  const lines: ShapeField = {
+    name: "Lines",
+    type: "LineInput",
+    isArray: true,
+    isBase: false,
+    children: [id],
+  };
+  const geo: ShapeField = { name: "Where", type: "GeoJson", isArray: false, isBase: false };
+  const tags: ShapeField = { name: "Tags", type: "String", isArray: true, isBase: false };
+  const capped: ShapeField = { name: "Deep", type: "DeepInput", isArray: false, isBase: false };
+
+  it.each([
+    [users, '{"Id":["u1"]}', null],
+    [users, "{}", null],
+    [users, '{"Id":null}', null],
+    [users, "[]", { key: "RECORD_FIELD_INPUT.EXPECTED_OBJECT" }],
+    [users, '"x"', { key: "RECORD_FIELD_INPUT.EXPECTED_OBJECT" }],
+    [
+      users,
+      '{"Id":"u1"}',
+      { key: "RECORD_FIELD_INPUT.NESTED_EXPECTED_ARRAY", params: { path: "Id" } },
+    ],
+    [lines, "{}", { key: "RECORD_FIELD_INPUT.EXPECTED_ARRAY" }],
+    [lines, '[{"Id":["a"]}, null]', null],
+    [
+      lines,
+      '[{"Id":["a"]}, 3]',
+      { key: "RECORD_FIELD_INPUT.NESTED_EXPECTED_OBJECT", params: { path: "[1]" } },
+    ],
+    [geo, "[0, 1]", { key: "RECORD_FIELD_INPUT.EXPECTED_OBJECT" }],
+    [geo, '{"type":"Point","coordinates":[0,1]}', null],
+    [tags, '["a"]', null],
+    [tags, '"a"', { key: "RECORD_FIELD_INPUT.EXPECTED_ARRAY" }],
+    // A DTO cut at the depth cap has no known children: it is left to the gateway.
+    [capped, "[]", null],
+  ])("%o with %s", (field, text, expected) => {
+    expect(checkJsonField(text, field as ShapeField)).toEqual(expected);
+  });
+
+  it("gives an example of the published shape", () => {
+    expect(jsonExample(users)).toBe('{"Id":["Sample text"]}');
+    expect(jsonExample(lines)).toBe('[{"Id":["Sample text"]}]');
   });
 });

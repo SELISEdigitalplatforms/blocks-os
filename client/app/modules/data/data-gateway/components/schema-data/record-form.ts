@@ -8,6 +8,7 @@
 import type { ShapeField } from "@/modules/data/data-gateway/rest/entity-shape";
 import { transformJsonLossless } from "@/modules/data/data-gateway/rest/lossless-json";
 import type { RecordFailure } from "@/modules/data/data-gateway/rest/record-api";
+import { sampleValue } from "@/modules/data/data-gateway/rest/sample-values";
 
 export type FieldKind = "string" | "int" | "float" | "boolean" | "datetime" | "enum" | "json";
 
@@ -181,45 +182,71 @@ export function diffChangedFields(
     .map((field) => field.name);
 }
 
-/** The first key of `value` outside the published DTO `children`, as a dotted path; null when every key fits. */
-function findUnknownKey(
+type ShapeIssue = { kind: "unknown-key" | "expected-object" | "expected-array"; path: string };
+
+/** Whether a non-array value of this field must be a JSON object: a DTO (with known children) or GeoJson. */
+const expectsObject = (field: Pick<ShapeField, "type" | "children">): boolean =>
+  field.children !== undefined || field.type === "GeoJson";
+
+const isJsonObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The first place where `value` doesn't fit the published field shape: a key outside the DTO `children`, an object
+ * where an array is published, or the reverse. Paths are relative to the field (`""` is the field itself). A null
+ * item or a scalar's own type is left to the gateway, which names the field in its answer.
+ */
+function findShapeIssue(
   value: unknown,
-  field: Pick<ShapeField, "isArray" | "children">,
+  field: Pick<ShapeField, "type" | "isArray" | "children">,
   path: string,
-): string | null {
+): ShapeIssue | null {
   if (field.isArray) {
-    if (!Array.isArray(value)) return null;
+    if (!Array.isArray(value)) return { kind: "expected-array", path };
     for (const [index, item] of value.entries()) {
-      const found = findUnknownKey(
-        item,
-        { children: field.children, isArray: false },
-        `${path}[${index}]`,
-      );
+      if (item === null) continue;
+      const found = findShapeIssue(item, { ...field, isArray: false }, `${path}[${index}]`);
       if (found) return found;
     }
     return null;
   }
-  if (!field.children || typeof value !== "object" || value === null || Array.isArray(value))
-    return null;
+  if (!expectsObject(field)) return null;
+  if (!isJsonObject(value)) return { kind: "expected-object", path };
+  if (!field.children) return null;
   const children = new Map(field.children.map((child) => [child.name, child]));
   for (const [key, item] of Object.entries(value)) {
     const child = children.get(key);
     const at = path ? `${path}.${key}` : key;
-    if (!child) return at;
-    const found = findUnknownKey(item, child, at);
+    if (!child) return { kind: "unknown-key", path: at };
+    if (item === null) continue;
+    const found = findShapeIssue(item, child, at);
     if (found) return found;
   }
   return null;
 }
 
-/** Checks a JSON editor's text: valid JSON, not the `null` literal, and only keys of the published DTO shape. */
+function shapeIssueToFieldIssue({ kind, path }: ShapeIssue): FieldIssue {
+  if (kind === "unknown-key")
+    return { key: "RECORD_FIELD_INPUT.UNKNOWN_KEY", params: { key: path } };
+  const expected = kind === "expected-object" ? "OBJECT" : "ARRAY";
+  return path
+    ? { key: `RECORD_FIELD_INPUT.NESTED_EXPECTED_${expected}`, params: { path } }
+    : { key: `RECORD_FIELD_INPUT.EXPECTED_${expected}` };
+}
+
+/** A JSON example of the published field shape, shown under its editor (sample values from the REST playground). */
+export function jsonExample(field: ShapeField): string {
+  return JSON.stringify(sampleValue(field));
+}
+
+/** Checks a JSON editor's text: valid JSON, not the `null` literal, and the published shape (objects, arrays, DTO keys). */
 export function checkJsonField(text: string, field: ShapeField): FieldIssue | null {
   const result = transformJsonLossless(text, (value) => value);
   if (!result.ok) return { key: "RECORD_FIELD_INPUT.INVALID_JSON" };
   const value: unknown = JSON.parse(text);
   if (value === null) return { key: "RECORD_FIELD_INPUT.NULL_NOT_ALLOWED" };
-  const unknownKey = findUnknownKey(value, field, "");
-  return unknownKey ? { key: "RECORD_FIELD_INPUT.UNKNOWN_KEY", params: { key: unknownKey } } : null;
+  const issue = findShapeIssue(value, field, "");
+  return issue ? shapeIssueToFieldIssue(issue) : null;
 }
 
 const issue = (key: string): FieldIssue => ({ key });

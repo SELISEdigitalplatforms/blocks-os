@@ -801,3 +801,109 @@ describe("RecordEditDrawer: closing", () => {
     expect(screen.queryByRole("dialog", { name: "Edit record" })).not.toBeInTheDocument();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Rework R3 (#55 comment 7160177372): a non-array DTO field with an array child, from the `Service` schema
+// (UserIds: Users { Id: String[] }), resolved through the published introspection as the tab does.
+// ---------------------------------------------------------------------------
+
+describe("RecordEditDrawer: DTO object field with an array child (Service.UserIds)", () => {
+  const named = (kind: string, name: string) => ({ kind, name, ofType: null });
+  const list = (ofType: unknown) => ({ kind: "LIST", name: null, ofType });
+  const SERVICE_INTROSPECTION = {
+    data: {
+      __schema: {
+        queryType: { name: "Query" },
+        types: [
+          {
+            kind: "OBJECT",
+            name: "Query",
+            fields: [{ name: "getServices", args: [], type: named("OBJECT", "ServiceList") }],
+          },
+          {
+            kind: "OBJECT",
+            name: "ServiceList",
+            fields: [
+              { name: "items", args: [], type: list(named("OBJECT", "Service")) },
+              { name: "totalCount", args: [], type: named("SCALAR", "Int") },
+            ],
+          },
+          {
+            kind: "OBJECT",
+            name: "Service",
+            fields: ["ItemId", "Name", "IsActive", "Owner", "UserIds", "Tags", "Create"].map(
+              (name) => ({
+                name,
+                args: [],
+                type: named("SCALAR", "String"),
+              }),
+            ),
+          },
+          {
+            kind: "INPUT_OBJECT",
+            name: "ServiceUpdateInput",
+            inputFields: [
+              { name: "Name", type: named("SCALAR", "String") },
+              { name: "IsActive", type: named("SCALAR", "Boolean") },
+              { name: "Owner", type: named("SCALAR", "String") },
+              { name: "UserIds", type: named("INPUT_OBJECT", "UsersInput") },
+              { name: "Tags", type: list(named("SCALAR", "String")) },
+            ],
+          },
+          {
+            kind: "INPUT_OBJECT",
+            name: "UsersInput",
+            inputFields: [{ name: "Id", type: list(named("SCALAR", "String")) }],
+          },
+          { kind: "SCALAR", name: "String" },
+          { kind: "SCALAR", name: "Boolean" },
+          { kind: "SCALAR", name: "Int" },
+        ],
+      },
+    },
+  };
+  const SERVICE_RECORD = '{"ItemId":"s1","Name":"Svc","IsActive":true,"Owner":"o","UserIds":null}';
+
+  async function setupService() {
+    const { resolvePublishedRecordShape } =
+      await import("@/modules/data/data-gateway/utils/published-record-shape");
+    const shape = resolvePublishedRecordShape(SERVICE_INTROSPECTION, "Service");
+    if (shape.status !== "ok") throw new Error("fixture shape not ok");
+    queue("GET", ok(SERVICE_RECORD));
+    const result = setup({ target: { itemId: "s1" }, shape });
+    await screen.findByLabelText(/^Name/);
+    return result;
+  }
+
+  it("shows UserIds as a JSON object editor with an example of its published shape", async () => {
+    await setupService();
+    expect(jsonEditor("UserIds")).toBeInTheDocument();
+    expect(screen.getByText('{"Id":["Sample text"]}')).toBeInTheDocument();
+  });
+
+  it('saves {"Id": ["u1"]} as {"UserIds":{"Id":["u1"]}}', async () => {
+    queue("PATCH", ok('{"acknowledged":true,"itemId":"s1"}'));
+    await setupService();
+    type(jsonEditor("UserIds"), '{"Id": ["u1"]}');
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0].body).toBe('{"UserIds":{"Id": ["u1"]}}');
+  });
+
+  it.each([
+    ["[]", "Enter a JSON object."],
+    ["[{}, {}]", "Enter a JSON object."],
+    ['{"Id": "u1"}', "Id must be a JSON array."],
+  ])(
+    "regression: %s for the object field shows '%s', disables Save and sends nothing",
+    async (text, message) => {
+      await setupService();
+      type(jsonEditor("UserIds"), text);
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(saveButton()).toBeDisabled();
+      fireEvent.click(saveButton());
+      expect(patches()).toHaveLength(0);
+    },
+  );
+});

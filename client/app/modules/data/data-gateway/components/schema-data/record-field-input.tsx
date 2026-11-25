@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui-kits/switch/switch";
 import { RecordJsonField } from "@/modules/data/data-gateway/components/schema-data/record-json-field";
 import {
   fieldKind,
+  jsonExample,
   type FormValue,
 } from "@/modules/data/data-gateway/components/schema-data/record-form";
 import type { ShapeField } from "@/modules/data/data-gateway/rest/entity-shape";
@@ -47,6 +48,8 @@ export function RecordFieldInput({
   const { t } = useT("data.gateway.schema");
   const kind = fieldKind(field);
   const errorId = `${id}-error`;
+  // JSON fields show an example of their published shape; the editor also completes keys from it (Ctrl+Space).
+  const exampleId = `${id}-example`;
   const describedBy = error ? errorId : undefined;
   const text = typeof value === "string" ? value : "";
   const common = {
@@ -66,7 +69,7 @@ export function RecordFieldInput({
           onChange={onChange}
           readOnly={readOnly}
           invalid={!!error}
-          describedBy={describedBy}
+          describedBy={[exampleId, describedBy].filter(Boolean).join(" ")}
         />
       );
     }
@@ -160,6 +163,11 @@ export function RecordFieldInput({
         </span>
       </label>
       {renderInput()}
+      {kind === "json" && (
+        <p id={exampleId} className="break-all text-xs text-muted-foreground">
+          {t("RECORD_FIELD_INPUT.EXAMPLE")} <code className="font-mono">{jsonExample(field)}</code>
+        </p>
+      )}
       {error && (
         <p id={errorId} className="text-xs text-destructive">
           {error}

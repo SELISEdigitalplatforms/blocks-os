@@ -189,7 +189,7 @@ describe("RecordFieldInput", () => {
 
     const group = screen.getByRole("group", { name: /Address/ });
     expect(group).toHaveAttribute("aria-invalid", "true");
-    expect(group).toHaveAttribute("aria-describedby", "f1-error");
+    expect(group).toHaveAttribute("aria-describedby", "f1-example f1-error");
 
     fireEvent.change(editor, { target: { value: '{"Street":"x"}' } });
     expect(onChange).toHaveBeenLastCalledWith('{"Street":"x"}');
