@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { platformDataAccessService } from "../../data-access.service";
+import { useMemo } from "react";
+import {
+  POLICY_REFERENCE_DEFAULT_FIELD,
+  type PolicyReferenceTargetSchema,
+} from "@/components/policy-reference/policy-reference.model";
+import { crossSchemaAccessLevelOf, platformDataAccessService, type PlatformSchema } from "../../data-access.service";
 import type { IDeletePolicyPayload } from "../models/data-service";
 
 export const useGetPolicyData = ({ entityName, projectKey, schemaId, enabled = true }: { entityName: string; projectKey: string; schemaId?: string; enabled?: boolean }) =>
@@ -49,4 +54,35 @@ export const useBulkPlatformFieldDefault = () => {
 export const useDeletePolicy = () => {
   const client = useQueryClient();
   return useMutation({ mutationFn: (payload: IDeletePolicyPayload) => platformDataAccessService.delete(payload.itemId), onSuccess: () => client.invalidateQueries({ queryKey: ["platform-data-access-policies"] }) });
+};
+
+/**
+ * Whether a platform schema's property may be a lookup's target field or named in its WHERE box: ItemId always; any
+ * other only when the schema's rule flags (Genesis `SystemSchemaRules`) don't block it, as the server checks
+ * (`SystemLookupTargets.IsOpen`). Without flags (rules switched off) the server's save check is the only one.
+ */
+const isLookupOpen = (schema: PlatformSchema, name: string): boolean => {
+  if (name === POLICY_REFERENCE_DEFAULT_FIELD || !schema.rules) return true;
+  const flags = schema.rules.fields.find((field) => field.path === name);
+  return !!flags && flags.validation !== "Blocked";
+};
+
+/** A platform schema as a lookup target: a system entity with its top-level properties open to lookups. */
+export const toReferenceTarget = (schema: PlatformSchema): PolicyReferenceTargetSchema => ({
+  schemaName: schema.schemaName,
+  isSystemEntity: true,
+  fields: schema.fields
+    .filter((field) => isLookupOpen(schema, field.name))
+    .map((field) => ({ name: field.name, type: field.type, isArray: field.isArray })),
+});
+
+/**
+ * What the access rule editor needs for "exists in another schema" rules: the platform's level (the same on every
+ * platform schema; absent reads as Off) and the schemas a lookup may look into. Shares the page's schema list.
+ */
+export const usePlatformCrossSchemaAccessOptions = () => {
+  const { data } = useQuery({ queryKey: ["platform-data-access-schemas"], queryFn: platformDataAccessService.getSchemas });
+  const list = data?.data;
+  const schemas = useMemo(() => list?.map(toReferenceTarget), [list]);
+  return { level: crossSchemaAccessLevelOf(list), schemas };
 };

@@ -469,6 +469,10 @@ public class SchemaImportValidator
         var result = RuleGroupValidator.Validate(policy.RuleGroup);
         foreach (var failure in result.Errors)
             errors.Add($"{prefix}.RuleGroup.{failure.PropertyName}: {failure.ErrorMessage}");
+
+        // Cross-schema rules: their shape here, their targets and the switch in SchemaImportService.
+        foreach (var problem in PolicyLookupShape.Problems(policy.RuleGroup, policy.IsAllowPolicy))
+            errors.Add($"{prefix}.RuleGroup: {problem}");
     }
 
     private static string GetTypeSuggestionHint(string type) => type.Trim().ToLowerInvariant() switch

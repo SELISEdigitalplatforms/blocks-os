@@ -59,7 +59,7 @@ namespace Workers.Tests.LocalizationHost
             var evt = new TranslateAllEvent { MessageCoRelationId = "cor-1", ProjectKey = "p1", DefaultLanguage = "en" };
             _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(true);
 
-            var consumer = new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object);
+            var consumer = new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, new Mock<ILogger<TranslateAllEventConsumer>>().Object);
             await consumer.Consume(evt);
 
             _keyManagementService.Verify(x => x.ChangeAll(evt), Times.Once);
@@ -75,9 +75,111 @@ namespace Workers.Tests.LocalizationHost
             var evt = new TranslateAllEvent { MessageCoRelationId = "cor-1", ProjectKey = "p1", DefaultLanguage = "en" };
             _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(false);
 
-            await new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object).Consume(evt);
+            await new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, new Mock<ILogger<TranslateAllEventConsumer>>().Object).Consume(evt);
 
             _published.Should().ContainSingle().Which.Json.Should().Contain("\"isSuccess\":false");
+        }
+
+        // ---- SPEC5: Translate All always reports how it ended ----
+
+        private sealed class CapturingLogger<T> : ILogger<T>
+        {
+            public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = new();
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                Entries.Add((logLevel, formatter(state, exception), exception));
+        }
+
+        private static TranslateAllEvent TranslateAll() =>
+            new() { MessageCoRelationId = "cor-1", ProjectKey = "p1", ModuleId = "m1", DefaultLanguage = "en-US" };
+
+        [Fact]
+        public async Task Spec5_H1_TranslateAll_success_sends_notification_action_and_webhook_once_with_true()
+        {
+            var evt = TranslateAll();
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(true);
+            object? webhookBody = null;
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Callback<object>(b => webhookBody = b).ReturnsAsync(true);
+
+            await new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, new CapturingLogger<TranslateAllEventConsumer>()).Consume(evt);
+
+            _keyManagementService.Verify(x => x.PublishTranslateAllNotification(true, "cor-1"), Times.Once);
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+            JsonSerializer.Serialize(webhookBody).Should().Contain("\"Response\":true");
+            _published.Should().ContainSingle().Which.Should().Be(("localization.translation.completed",
+                "{\"moduleId\":\"m1\",\"projectKey\":\"p1\",\"defaultLanguage\":\"en-US\",\"isSuccess\":true}"));
+        }
+
+        [Fact]
+        public async Task Spec5_C2_when_ChangeAll_throws_all_three_signals_report_false_and_the_log_has_no_exception_text()
+        {
+            var evt = TranslateAll();
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ThrowsAsync(new InvalidOperationException("secret key text Save_Button"));
+            object? webhookBody = null;
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Callback<object>(b => webhookBody = b).ReturnsAsync(true);
+            var logger = new CapturingLogger<TranslateAllEventConsumer>();
+
+            var act = () => new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, logger).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _keyManagementService.Verify(x => x.PublishTranslateAllNotification(false, "cor-1"), Times.Once);
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+            JsonSerializer.Serialize(webhookBody).Should().Contain("\"Response\":false");
+            _published.Should().ContainSingle().Which.Json.Should().Contain("\"isSuccess\":false");
+            var error = logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error).Subject;
+            error.Message.Should().Contain("cor-1").And.Contain("p1").And.Contain("m1").And.Contain(nameof(InvalidOperationException))
+                .And.NotContain("Save_Button");
+            error.Exception.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task Spec5_C3_when_the_notification_throws_the_action_and_webhook_are_still_sent_without_rethrow()
+        {
+            var evt = TranslateAll();
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.PublishTranslateAllNotification(It.IsAny<bool>(), It.IsAny<string?>())).ThrowsAsync(new Exception("broker down"));
+
+            var act = () => new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, new CapturingLogger<TranslateAllEventConsumer>()).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _published.Should().ContainSingle().Which.Json.Should().Contain("\"isSuccess\":true");
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task Spec5_C3_when_the_action_and_webhook_throw_the_consumer_does_not_rethrow()
+        {
+            var evt = TranslateAll();
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(true);
+            _actions.Setup(a => a.PublishAsync(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new Exception("action down"));
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).ThrowsAsync(new Exception("webhook down"));
+            var logger = new CapturingLogger<TranslateAllEventConsumer>();
+
+            var act = () => new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, logger).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _keyManagementService.Verify(x => x.PublishTranslateAllNotification(true, "cor-1"), Times.Once);
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+            logger.Entries.Where(e => e.Level == LogLevel.Error).Should().HaveCount(2);
+        }
+
+        [Fact]
+        public async Task Spec5_the_action_is_published_before_the_webhook_is_awaited()
+        {
+            var evt = TranslateAll();
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(true);
+            var webhook = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Returns(webhook.Task);
+
+            var consume = new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, new CapturingLogger<TranslateAllEventConsumer>()).Consume(evt);
+
+            consume.IsCompleted.Should().BeFalse();
+            _keyManagementService.Verify(x => x.PublishTranslateAllNotification(true, "cor-1"), Times.Once);
+            _published.Should().ContainSingle().Which.Action.Should().Be("localization.translation.completed");
+            webhook.SetResult(true);
+            await consume;
         }
 
         [Fact]

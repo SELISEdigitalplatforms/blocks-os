@@ -22,7 +22,7 @@
  * - `os.idp.create-oidc` (84 keys): idp/authentication/components/create-oidc
  * - `os.idp.data-access` (12 keys): idp/data-access (root)
  * - `os.idp.explorer` (65 keys): idp/data-access/explorer
- * - `os.idp.gateway` (238 keys): idp/data-access/gateway
+ * - `os.idp.gateway` (335 keys): idp/data-access/gateway
  * - `os.idp.iam` (52 keys): idp/iam (hooks, models, services, utils, constants, pages)
  * - `os.idp.iam-ui` (87 keys): idp/iam/components
  * - `os.idp.identity-provider` (98 keys): idp/authentication/components/identity-provider

@@ -1,4 +1,5 @@
 using Blocks.Genesis.DataAccess.Evaluation;
+using Blocks.Genesis.DataAccess.Lookups;
 using Blocks.Genesis.DataAccess.Rules;
 using DataGateway.DomainService.Models;
 
@@ -7,12 +8,15 @@ namespace DataGateway.DomainService.Gateway;
 /// <summary>
 /// The entity a gateway operation targets: its schema and the references that resolve against it. <c>Dtos</c> are the
 /// DTO schemas its fields use, by name, for a transport that builds a field's input from the schema (REST); the engine
-/// itself does not read them.
+/// itself does not read them. <c>LookupTargets</c> are where the schema's cross-schema access rules (EXISTS_IN /
+/// NOT_EXISTS_IN) look, checked against the schemas the entity was assembled with; null when the schema has no such rule
+/// or the transport didn't build them (<see cref="IAccessLookupStep"/> then checks them against the schema itself only).
 /// </summary>
 public sealed record EntityModel(
     SchemaDefinitionExtended Schema,
     ReferenceTargets? References,
-    IReadOnlyDictionary<string, SchemaDefinitionExtended>? Dtos = null);
+    IReadOnlyDictionary<string, SchemaDefinitionExtended>? Dtos = null,
+    AccessLookupTargets? LookupTargets = null);
 
 /// <summary>
 /// A filter as plain values only: string, numbers, bool, DateTime, <c>List&lt;object?&gt;</c> and nested

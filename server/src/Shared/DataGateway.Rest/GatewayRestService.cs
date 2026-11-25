@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Blocks.Genesis;
 using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.DataAccess.Evaluation;
 using Blocks.Genesis.Entities.Data;
@@ -30,6 +31,8 @@ namespace DataGateway.Rest;
 /// <item>the entity is loaded: unknown is 401 for an anonymous caller (so entities cannot be enumerated), 404 otherwise;</item>
 /// <item>the access gate checks the operation's access level(s), before any body is read or the engine runs, since
 /// the engine checks only Custom (row rule) access;</item>
+/// <item>the entity's cross-schema access rules (EXISTS_IN / NOT_EXISTS_IN) are resolved for the operation's policy
+/// operations (<see cref="RestPolicyOperations"/>), so the column-rule guard and the engine see the same answers;</item>
 /// <item>the request is parsed;</item>
 /// <item>the column-rule guard refuses a <c>where</c> / <c>order</c> on a protected field;</item>
 /// <item>a bulk update or delete needs a non-empty <c>where</c>, and reaches only rows the caller may also read
@@ -38,7 +41,8 @@ namespace DataGateway.Rest;
 /// <item>its result becomes the answer.</item>
 /// </list>
 /// A failure at any step is answered by <see cref="GatewayProblemMapper"/>, and every request leaves one request-log
-/// record (<see cref="RestOperationLog"/>).
+/// record (<see cref="RestOperationLog"/>). An access rule that couldn't be checked (<see cref="AccessCheckFailedException"/>)
+/// is answered with the entity's name only; its reason is logged.
 /// </summary>
 public sealed partial class GatewayRestService : IGatewayRestService
 {
@@ -51,6 +55,7 @@ public sealed partial class GatewayRestService : IGatewayRestService
     private readonly IEntityModelProvider _models;
     private readonly IDataAccessPolicyResolutionService _resolver;
     private readonly IAccessPrincipalAccessor _principals;
+    private readonly IAccessLookupStep _lookups;
     private readonly RestLimits _limits;
     private readonly ILogger<GatewayRestService> _logger;
 
@@ -60,7 +65,8 @@ public sealed partial class GatewayRestService : IGatewayRestService
         IDataAccessPolicyResolutionService resolver,
         IAccessPrincipalAccessor principals,
         IOptions<RestLimits> limits,
-        ILogger<GatewayRestService> logger)
+        ILogger<GatewayRestService> logger,
+        IAccessLookupStep? lookups = null)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _models = models ?? throw new ArgumentNullException(nameof(models));
@@ -68,6 +74,8 @@ public sealed partial class GatewayRestService : IGatewayRestService
         _principals = principals ?? throw new ArgumentNullException(nameof(principals));
         _limits = limits?.Value ?? new RestLimits();
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        // Without a step (built outside the container) an entity with cross-schema access rules is refused.
+        _lookups = lookups ?? UnavailableAccessLookupStep.Instance;
     }
 
     [GeneratedRegex("^[A-Za-z0-9_-]{1,64}$")]
@@ -206,15 +214,19 @@ public sealed partial class GatewayRestService : IGatewayRestService
         ArgumentNullException.ThrowIfNull(http);
         var operationName = RestRouteNames.OperationName(operation, entityName);
         var log = RestOperationLog.Begin(http, operation, operationName, entityName, body);
+        EntityModel? entity = null;
         try
         {
-            var entity = await ResolveEntityAsync(http, entityName, itemId);
+            entity = await ResolveEntityAsync(http, entityName, itemId);
             log.UseEntity(entity);
             CheckAccess(http, operation, entity.Schema);
-            return await run(entity, operationName);
+            // After the access gate, so a caller it refuses costs no lookup; before anything reads the policies.
+            var resolved = await _lookups.ResolveAsync(entity, RestPolicyOperations.For(operation), http.RequestAborted);
+            return await run(resolved, operationName);
         }
-        catch (Exception ex)
+        catch (Exception caught)
         {
+            var ex = caught is AccessCheckFailedException failed ? AccessCheckFailed(failed, entity, operationName) : caught;
             var result = GatewayProblemMapper.Map(ex, http);
             if (result.StatusCode >= StatusCodes.Status500InternalServerError)
                 _logger.LogError(ex, "REST {OperationName} failed unexpectedly", LogMasking.OneLine(operationName));
@@ -225,6 +237,20 @@ public sealed partial class GatewayRestService : IGatewayRestService
         {
             log.Finish();
         }
+    }
+
+    /// <summary>
+    /// The refusal of an access rule that couldn't be checked, naming the entity (the evaluators don't know it), with
+    /// its reason logged here only: the caller's message names the entity and nothing else.
+    /// </summary>
+    private AccessCheckFailedException AccessCheckFailed(AccessCheckFailedException failed, EntityModel? entity, string operationName)
+    {
+        var named = string.IsNullOrEmpty(failed.SchemaName) && entity is not null
+            ? new AccessCheckFailedException(entity.Schema.SchemaName, failed.Reason, failed)
+            : failed;
+        _logger.LogWarning(named, "REST {OperationName} refused: an access rule of {SchemaName} couldn't be checked: {Reason}",
+            LogMasking.OneLine(operationName), named.SchemaName, named.Reason);
+        return named;
     }
 
     /// <summary>Steps 1 to 4: blocks key, caller and tenant, item id, entity.</summary>

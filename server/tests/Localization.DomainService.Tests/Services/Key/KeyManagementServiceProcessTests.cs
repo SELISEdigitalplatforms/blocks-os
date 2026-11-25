@@ -316,10 +316,11 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task ChangeAll_ReturnsTrueWhenNoResources()
         {
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeysWithPage(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>().AsQueryable());
+            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeysAfterAsync(It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<string?>()))
+                .ReturnsAsync(new List<BlocksLanguageKey>());
+            // The source language must be configured (SPEC5 C1), otherwise the run ends before reading keys.
             _languageServiceMock.Setup(l => l.GetLanguagesAsync())
-                .ReturnsAsync(new List<Language>());
+                .ReturnsAsync(new List<Language> { new Language { LanguageCode = "en-US", LanguageName = "English" } });
 
             var result = await _service.ChangeAll(new TranslateAllEvent { DefaultLanguage = "en-US" });
 

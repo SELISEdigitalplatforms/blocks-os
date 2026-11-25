@@ -82,7 +82,7 @@ namespace Localization.DomainService.Tests.Services.Assistant
 
         private string LegacyPrompt(SuggestLanguageRequest request) =>
             AssistantService.GenerateSuggestTranslationContext(request,
-                AssistantService.BuildGlossaryContext(_repository.Object.GetGlobalAsync("").Result, request.DestinationLanguage));
+                AssistantService.BuildGlossaryContext(_repository.Object.GetGlobalAsync("").Result, request.DestinationLanguageCode, request.SourceText));
 
         [Theory]
         [InlineData("")]
@@ -139,7 +139,7 @@ namespace Localization.DomainService.Tests.Services.Assistant
                 .And.Contain("- Never use \"Werkbereich\".")
                 .And.NotContain("Glossary:");
             service.Prompts[1].Should().Contain("CORRECTION: Your previous answer broke these rules:");
-            service.Prompts[1].Should().EndWith("Translate the following from English to German: 'Open your Workspace'");
+            service.Prompts[1].Should().EndWith(TerminologyPromptBuilder.FinalLine(Request()));
             result.Content.Should().Be("Öffnen Sie Ihren Arbeitsbereich");
             result.AppliedTerms.Should().ContainSingle().Which.Should().BeEquivalentTo(new AppliedTerm
             {
@@ -250,7 +250,9 @@ namespace Localization.DomainService.Tests.Services.Assistant
 
             var result = await service.SuggestTranslation(Request(clientPrompt));
 
-            service.Prompts.Should().ContainSingle().Which.Should().StartWith(clientPrompt.TrimEnd());
+            // SPEC10 A7: the context is guidance on the key-context line, after the base instruction, sanitized to one line.
+            service.Prompts.Should().ContainSingle().Which.Should().StartWith(TerminologyPromptBuilder.DefaultInstruction + "\n"
+                + TerminologyPromptBuilder.KeyContextLine(clientPrompt) + "\n\n" + Heading + "\n- Translate \"Workspace\" as \"Arbeitsbereich\".");
             result.AppliedTerms.Should().ContainSingle(t => t.GlossaryId == "g1");
         }
 
@@ -262,7 +264,8 @@ namespace Localization.DomainService.Tests.Services.Assistant
 
             var result = await service.SuggestTranslation(Request(keyPrompt));
 
-            service.Prompts.Should().ContainSingle().Which.Should().StartWith(keyPrompt);
+            service.Prompts.Should().ContainSingle().Which.Should().StartWith(TerminologyPromptBuilder.DefaultInstruction + "\n"
+                + TerminologyPromptBuilder.KeyContextLine(keyPrompt) + "\n");
             result.AppliedTerms.Should().ContainSingle(t => t.GlossaryId == "g1");
         }
 

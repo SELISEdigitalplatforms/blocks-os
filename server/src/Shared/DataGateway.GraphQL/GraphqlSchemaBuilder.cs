@@ -1,6 +1,7 @@
 using Blocks.Genesis.Entities.Data;
 using Blocks.Genesis.DataAccess.Evaluation;
 using Blocks.Genesis.DataAccess;
+using Blocks.Genesis.DataAccess.Lookups;
 using Blocks.Genesis;
 using DataGateway.DomainService.GraphTypes;
 using DataGateway.DomainService.Helpers;
@@ -109,8 +110,10 @@ public class GraphqlSchemaBuilder
             // System entities a rule points at are targets too; a tenant schema of the same name comes first and wins.
             // Each holds only what a lookup may see, also when read from an older snapshot: a rule on anything else
             // fails the publish, and is otherwise left unchecked.
-            var systemTargets = source.SystemEntitySchemas.Select(SystemLookupTargets.Restrict).OfType<SchemaDefinition>().Select(SchemaAssembler.SystemTarget);
-            var references = ReferenceTargets.Build([.. schemas, .. systemTargets], strictReferences, _logger);
+            var systemTargets = source.SystemEntitySchemas.Select(SystemLookupTargets.Restrict).OfType<SchemaDefinition>().Select(SchemaAssembler.SystemTarget).ToList();
+            List<SchemaDefinitionExtended> candidates = [.. schemas, .. systemTargets];
+            var references = ReferenceTargets.Build(candidates, strictReferences, _logger);
+            var lookupTargets = BuildLookupTargets(dbSchemas, candidates);
             CheckVariables(schemas, strictReferences);
 
             // HotChocolate refuses a Query or Mutation type without fields, and only entities add them.
@@ -120,8 +123,8 @@ public class GraphqlSchemaBuilder
             }
             else
             {
-                schemaBuilder.AddQueryType(BuildQueryType(dbSchemas, outputTypes, entityFilterInputTypes));
-                schemaBuilder.AddMutationType(BuildMutationType(dbSchemas, insertInputTypes, updateInputTypes, deleteInputTypes, entityFilterInputTypes, references));
+                schemaBuilder.AddQueryType(BuildQueryType(dbSchemas, outputTypes, entityFilterInputTypes, lookupTargets));
+                schemaBuilder.AddMutationType(BuildMutationType(dbSchemas, insertInputTypes, updateInputTypes, deleteInputTypes, entityFilterInputTypes, references, lookupTargets));
             }
 
             _logger.LogDebug("GraphQL types built for tenant {TenantId}", tenantId);
@@ -136,6 +139,21 @@ public class GraphqlSchemaBuilder
             throw;
         }
 
+    }
+
+    /// <summary>
+    /// Where each entity's cross-schema access rules (EXISTS_IN / NOT_EXISTS_IN) look, checked against the same schema
+    /// instances and candidates as the reference targets, by the entity instance its root fields serve. Only entities
+    /// with such rules get an entry; every other entity's fields run exactly as before.
+    /// </summary>
+    private static Dictionary<SchemaDefinitionExtended, AccessLookupTargets> BuildLookupTargets(
+        IEnumerable<SchemaDefinitionExtended> entities,
+        IReadOnlyCollection<SchemaDefinitionExtended> candidates)
+    {
+        var targets = new Dictionary<SchemaDefinitionExtended, AccessLookupTargets>(ReferenceEqualityComparer.Instance);
+        foreach (var entity in entities.Where(AccessLookupPlanner.UsesLookups))
+            targets[entity] = AccessLookupTargets.Build(entity, candidates);
+        return targets;
     }
 
     /// <summary>
@@ -308,7 +326,8 @@ public class GraphqlSchemaBuilder
     private ObjectType BuildQueryType(
         IList<SchemaDefinitionExtended> schemas,
         Dictionary<string, QueryOutputType> dynamicTypes,
-        Dictionary<string, EntityFilterInputType> entityFilterInputTypes)
+        Dictionary<string, EntityFilterInputType> entityFilterInputTypes,
+        IReadOnlyDictionary<SchemaDefinitionExtended, AccessLookupTargets> lookupTargets)
     {
         return new ObjectType(descriptor =>
         {
@@ -319,7 +338,7 @@ public class GraphqlSchemaBuilder
                 if (schema.SchemaType == SchemaType.Dto)
                     continue;
                 var schemaName = schema.GetSchemaNameForProject();
-                _schemaResolver.ResolveQuerySchema(descriptor, schema, dynamicTypes, entityFilterInputTypes[schemaName]);
+                _schemaResolver.ResolveQuerySchema(descriptor, schema, dynamicTypes, entityFilterInputTypes[schemaName], lookupTargets.GetValueOrDefault(schema));
             }
         });
     }
@@ -380,7 +399,8 @@ public class GraphqlSchemaBuilder
         Dictionary<string, UpdateInputType> updateInputTypes,
         Dictionary<string, DeleteInputType> deleteInputTypes,
         Dictionary<string, EntityFilterInputType> entityFilterInputTypes,
-        ReferenceTargets references)
+        ReferenceTargets references,
+        IReadOnlyDictionary<SchemaDefinitionExtended, AccessLookupTargets> lookupTargets)
     {
         return new ObjectType(descriptor =>
         {
@@ -389,12 +409,13 @@ public class GraphqlSchemaBuilder
             foreach (var schema in schemas)
             {
                 var schemaName = schema.GetSchemaNameForProject();
-                _schemaResolver.ResolveInsertSchema(descriptor, schema, insertInputTypes[schemaName], references);
-                _schemaResolver.ResolveBulkInsertSchema(descriptor, schema, insertInputTypes[schemaName], references);
-                _schemaResolver.ResolveUpdateSchema(descriptor, schema, updateInputTypes[schemaName], entityFilterInputTypes[schemaName], references);
-                _schemaResolver.ResolveBulkUpdateSchema(descriptor, schema, updateInputTypes[schemaName], entityFilterInputTypes[schemaName], references);
-                _schemaResolver.ResolveDeleteSchema(descriptor, schema, deleteInputTypes[schemaName], entityFilterInputTypes[schemaName]);
-                _schemaResolver.ResolveBulkDeleteSchema(descriptor, schema, deleteInputTypes[schemaName], entityFilterInputTypes[schemaName]);
+                var targets = lookupTargets.GetValueOrDefault(schema);
+                _schemaResolver.ResolveInsertSchema(descriptor, schema, insertInputTypes[schemaName], references, targets);
+                _schemaResolver.ResolveBulkInsertSchema(descriptor, schema, insertInputTypes[schemaName], references, targets);
+                _schemaResolver.ResolveUpdateSchema(descriptor, schema, updateInputTypes[schemaName], entityFilterInputTypes[schemaName], references, targets);
+                _schemaResolver.ResolveBulkUpdateSchema(descriptor, schema, updateInputTypes[schemaName], entityFilterInputTypes[schemaName], references, targets);
+                _schemaResolver.ResolveDeleteSchema(descriptor, schema, deleteInputTypes[schemaName], entityFilterInputTypes[schemaName], targets);
+                _schemaResolver.ResolveBulkDeleteSchema(descriptor, schema, deleteInputTypes[schemaName], entityFilterInputTypes[schemaName], targets);
             }
         });
     }

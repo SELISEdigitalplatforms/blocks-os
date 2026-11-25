@@ -1,4 +1,6 @@
+import { summarizePolicyReference } from "@/components/policy-reference/policy-reference-summary";
 import {
+  CROSS_SCHEMA_OPERATOR_KEYS,
   LOGICAL_OPERATOR,
   NULL_OPERATORS,
   NUMBER_TO_OPERATOR,
@@ -63,6 +65,12 @@ const quoteList = (value: string | string[] | null | undefined): string => {
  */
 export function rulePhrase(rule: IPolicyRule): string {
   const left = `${LEFT_SOURCE_PHRASES[rule.leftSource] ?? ""} ${rule.leftOperand}`.trim();
+  const operatorKey = NUMBER_TO_OPERATOR[rule.operator] ?? "";
+
+  // "the record's DepartmentId is an Employee DepartmentId where UserId is the current user" (PD5).
+  if (rule.reference && CROSS_SCHEMA_OPERATOR_KEYS.includes(operatorKey)) {
+    return summarizePolicyReference(left, operatorKey as "EXISTS_IN" | "NOT_EXISTS_IN", rule.reference);
+  }
   const operator = READABLE_OPERATORS[rule.operator] ?? `operator(${rule.operator})`;
 
   if (NULL_OPERATORS.includes(NUMBER_TO_OPERATOR[rule.operator] ?? "")) {

@@ -7,6 +7,7 @@ switch-over steps around them are in `docs/rollout.md`.
 |---|---|
 | `seed-root.js` | Sets up the root database: `AllowedApis` entries, health-ping rows, managed services, and the secret document `blocks-secret-os-net-react` (merged inside the database from the five old secret documents). |
 | `seed-tenant-permissions.js` | Inserts the missing permission rows into every tenant's `Permissions` (insert only). |
+| `audit/2026-11-24-unknown-policy-operators.js` | Read-only audit: lists data access policy rules (`DataAccessPolicys`, nested groups and `Reference.Filter` included) whose `Operator` is not one of the 15 legacy names, and validation rules (`DataValidations`: each rule's `When` and `TargetFilter` groups) with an operator outside those 15 (EXISTS_IN / NOT_EXISTS_IN included, never valid there). Run on every environment before rollout; expected output: none. Same `ROOT_MONGO_URI` / `ROOT_DB` settings as above (optional `TENANT_IDS`, `DBS`). |
 
 Only the scripts are in git. **Seed files and exports never are.**
 

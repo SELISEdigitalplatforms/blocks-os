@@ -68,8 +68,9 @@ namespace Localization.DomainService.Tests.Services.Key
         private static KeyModel NewKey(string name = "race-key", bool publish = true) =>
             new() { KeyName = name, ModuleId = "m1", IsNewKey = true, ItemId = "", ShouldPublish = publish, Resources = Array.Empty<Resource>() };
 
+        // A new key is written insert-only, by its fresh _id (SPEC3), so the unique index is what rejects it.
         private void SaveRejectedFor(string keyName) =>
-            _keyRepository.Setup(r => r.SaveKeyAsync(It.Is<BlocksLanguageKey>(k => k.KeyName == keyName)))
+            _keyRepository.Setup(r => r.ReplaceKeyByIdAsync(It.Is<BlocksLanguageKey>(k => k.KeyName == keyName), true))
                 .ThrowsAsync(MongoExceptionFactory.DuplicateKeyWrite());
 
         private void VerifyNothingFollowedTheSave()
@@ -97,7 +98,7 @@ namespace Localization.DomainService.Tests.Services.Key
         [Fact]
         public async Task A_save_that_loses_mongos_own_upsert_retry_answers_like_the_key_validator()
         {
-            _keyRepository.Setup(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>())).ThrowsAsync(MongoExceptionFactory.ImmutableIdWrite());
+            _keyRepository.Setup(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), true)).ThrowsAsync(MongoExceptionFactory.ImmutableIdWrite());
 
             var response = await _service.SaveKeyAsync(NewKey());
 
@@ -143,7 +144,7 @@ namespace Localization.DomainService.Tests.Services.Key
         [Fact]
         public async Task Other_save_errors_keep_their_existing_handling()
         {
-            _keyRepository.Setup(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>())).ThrowsAsync(new InvalidOperationException("boom"));
+            _keyRepository.Setup(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), true)).ThrowsAsync(new InvalidOperationException("boom"));
 
             var response = await _service.SaveKeyAsync(NewKey());
 
