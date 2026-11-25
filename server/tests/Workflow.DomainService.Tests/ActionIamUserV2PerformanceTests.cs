@@ -32,9 +32,7 @@ namespace Workflow.DomainService.Tests
             { "authenticationType", "clientCredential" },
             { "clientId", "client-1" },
             { "operation", "assignRoles" },
-            { "userId", "{{ $json.id }}" },
-            { "organizationId", "org1" },
-            { "roles", "{{ $json.roles }}" },
+            { "payload", """{"userId": "{{ $json.id }}", "organizationId": "org1", "roles": {{ $json.roles }}, "notifyUser": true}""" },
         };
 
         private static List<WorkflowItemExecutionEntity> InputItems() => Enumerable.Range(0, Items).Select(i => new WorkflowItemExecutionEntity

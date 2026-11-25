@@ -101,10 +101,9 @@ export const useFormBuilder = ({
     dataRef.current = data;
   }, [data]);
 
-  // A `json-fields` field owns several parameter keys, so its value is a patch of them: each key is
-  // set, the field's side effects run as for any field, and dependent fields reset for every patched
-  // key. The field's own key is transient and never saved. A `rest-path` field sends a patch too: its
-  // own key, plus the query parameters when a pasted path carries them.
+  // A `rest-path` field owns several parameter keys, so its value is a patch of them: its own key,
+  // plus the query parameters when a pasted path carries them. Each key is set, the field's side
+  // effects run as for any field, and dependent fields reset for every patched key.
   const handlePatch = useCallback(
     (field: FieldSchema, value: unknown) => {
       const patch =
@@ -136,7 +135,7 @@ export const useFormBuilder = ({
 
   const handleChange = useCallback(
     (field: FieldSchema, value: unknown) => {
-      if (field.type === "json-fields" || field.type === "rest-path") {
+      if (field.type === "rest-path") {
         handlePatch(field, value);
         return;
       }
