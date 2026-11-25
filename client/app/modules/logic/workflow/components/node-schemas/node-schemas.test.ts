@@ -795,13 +795,12 @@ describe("data gateway trigger v1", () => {
 });
 
 describe("data action v1", () => {
-  it("puts the mode select first and defaults new nodes to Raw Query with empty REST fields (H1)", () => {
+  it("puts authentication first, then the mode select and the Raw Query switch, and defaults new nodes to Raw Query (H1)", () => {
     expect(NodeSchemaActionDataActionV1.schema.parameters.map((param) => param.key)).toEqual([
-      // Deprecation notice for the guided query fields; renders above the mode select.
-      "queryModeNotes",
-      "dataMode",
       "authenticationType",
       "clientId",
+      "dataMode",
+      "rawQueryMode",
       "rawQuery",
       "restMethod",
       "restPath",
@@ -838,41 +837,37 @@ describe("data action v1", () => {
 
   describe("mode select", () => {
     const mode = () => field(NodeSchemaActionDataActionV1, "dataMode");
-    const labels = async (data: AnyRec) =>
-      ((await mode().options(data, {})) as { label: string }[]).map((option) => option.label);
+    const options = () => mode().options as { label: string; value: string }[];
 
     it("is a transient select derived from the stored parameters", () => {
       expect(mode().type).toBe("select");
       expect(mode().transient).toBe(true);
       expect(mode().label).toBe("Mode");
       expect(mode().info).toBe("How the node talks to the Data gateway.");
-      expect(mode().optionsDependencies).toEqual(["requestMode", "rawQueryMode"]);
       expect(mode().defaultValue(NodeSchemaActionDataActionV1.defaults.parameters)).toBe("graphql");
       expect(mode().defaultValue({ requestMode: "rest", rawQueryMode: true })).toBe("rest");
-      expect(mode().defaultValue({ rawQueryMode: false, actionType: "deleteData" })).toBe("guided");
-      expect(mode().defaultValue({})).toBe("guided");
+      expect(mode().defaultValue({ rawQueryMode: false, actionType: "deleteData" })).toBe("graphql");
+      expect(mode().defaultValue({})).toBe("graphql");
     });
 
-    it("offers exactly Raw Query and REST API for a new or REST node (H1, C1)", async () => {
-      expect(await labels(NodeSchemaActionDataActionV1.defaults.parameters)).toEqual(["Raw Query (GraphQL)", "REST API"]);
-      expect(await labels({ requestMode: "rest", rawQueryMode: true })).toEqual(["Raw Query (GraphQL)", "REST API"]);
+    it("offers exactly GraphQL and REST API (H1, C1)", () => {
+      expect(options().map((o) => o.label)).toEqual(["GraphQL", "REST API"]);
+      expect(options().map((o) => o.value)).toEqual(["graphql", "rest"]);
     });
 
-    it("offers Guided only while a saved node is Guided (H12, C1)", async () => {
-      expect(await labels({ rawQueryMode: false, actionType: "deleteData", collectionName: "c" })).toEqual([
-        "Raw Query (GraphQL)",
-        "REST API",
-        "Guided (legacy)",
-      ]);
-      const values = ((await mode().options({ rawQueryMode: false }, {})) as { value: string }[]).map((o) => o.value);
-      expect(values).toEqual(["graphql", "rest", "guided"]);
-    });
-
-    it("stores requestMode and rawQueryMode, never dataMode (H2)", () => {
+    it("stores requestMode and turns the Raw Query switch on, never dataMode (H2)", () => {
       expect(mode().onChange("rest", {}, {})).toEqual({ requestMode: "rest", rawQueryMode: true });
       expect(mode().onChange("graphql", {}, {})).toEqual({ requestMode: "graphql", rawQueryMode: true });
-      expect(mode().onChange("guided", {}, {})).toEqual({ requestMode: "guided", rawQueryMode: false });
     });
+  });
+
+  it("the Raw Query switch shows for GraphQL only", () => {
+    const sw = field(NodeSchemaActionDataActionV1, "rawQueryMode");
+    expect(sw.type).toBe("switch");
+    expect(sw.label).toBe("Raw Query Mode");
+    expect(sw.hidden({ requestMode: "graphql", rawQueryMode: true })).toBe(false);
+    expect(sw.hidden({ rawQueryMode: false })).toBe(false);
+    expect(sw.hidden({ requestMode: "rest", rawQueryMode: true })).toBe(true);
   });
 
   describe("visibility by mode (H2, H3)", () => {
@@ -930,7 +925,9 @@ describe("data action v1", () => {
     const path = field(NodeSchemaActionDataActionV1, "restPath");
     expect(path.type).toBe("rest-path");
     expect(path.label).toBe("Path");
-    expect(path.placeholder).toBe("/EntityName");
+    expect(path.placeholder).toBe("EntityName");
+    // Entity names are typed, not loaded.
+    expect(path.options).toBeUndefined();
 
     const params = field(NodeSchemaActionDataActionV1, "restQueryParams");
     expect(params.type).toBe("key-value-pairs");
@@ -939,21 +936,6 @@ describe("data action v1", () => {
     expect(params.valueLabel).toBe("Value");
     expect(params.defaultValue).toEqual({});
     expect(params.info).toContain("hardDelete=true deletes permanently");
-  });
-
-  it("path options are entity names from one schema list call (H4)", async () => {
-    getSchemaList.mockResolvedValue({
-      data: { items: [{ collectionName: "c1", schemaName: "Orders", id: "1" }, { collectionName: "c2", schemaName: "", id: "2" }] },
-    });
-    const opts = await field(NodeSchemaActionDataActionV1, "restPath").options({}, { tenantId: "pk-1" });
-    expect(opts).toEqual([{ value: "Orders", label: "Orders" }]);
-    expect(getSchemaList).toHaveBeenCalledTimes(1);
-    expect(getSchemaList).toHaveBeenCalledWith(expect.objectContaining({ pageNo: 1, pageSize: 200, schemaType: 1 }));
-  });
-
-  it("the notes callout names the three modes", () => {
-    const notes = field(NodeSchemaActionDataActionV1, "queryModeNotes").displayValue() as { title: string };
-    expect(notes.title).toBe("Notes on query fields");
   });
 
   it("hides collection and action fields in raw query mode", () => {

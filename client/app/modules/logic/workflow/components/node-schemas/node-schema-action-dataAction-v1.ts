@@ -1,4 +1,3 @@
-import React from "react";
 import { tStatic } from "@seliseblocks/genesis-os";
 import { NodeGuideActionDataActionV1 } from "@/modules/logic/workflow/components/node-guides";
 import { NodeSchemaDefinition } from "@/modules/logic/workflow/components/node-schemas/node-schema.type";
@@ -11,21 +10,21 @@ import {
 } from "@/modules/logic/workflow/utils/resolve-schema-fields";
 import { dataService } from "@/modules/logic/workflow/services/data.service";
 import { authClientService } from "@/modules/logic/workflow/services/iam.service";
-import { renderRichText } from "@/modules/logic/lib/rich-text";
 import {
   dataActionMode,
-  dataActionModePatch,
-  dataActionModeValues,
+  dataActionRequestMode,
+  dataActionRequestModePatch,
+  DATA_ACTION_REQUEST_MODES,
   REST_METHODS,
   type DataActionMode,
+  type DataActionRequestMode,
 } from "@/modules/logic/workflow/utils/data-action-mode";
 
 const LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE = "logic.workflow.nodes.schemas";
 
-const MODE_LABEL_KEYS: Record<DataActionMode, string> = {
-  graphql: "NODE_SCHEMA_ACTION_DATA_ACTION_V1.MODE_RAW_QUERY_GRAPHQL",
+const MODE_LABEL_KEYS: Record<DataActionRequestMode, string> = {
+  graphql: "NODE_SCHEMA_ACTION_DATA_ACTION_V1.MODE_GRAPHQL",
   rest: "NODE_SCHEMA_ACTION_DATA_ACTION_V1.MODE_REST_API",
-  guided: "NODE_SCHEMA_ACTION_DATA_ACTION_V1.MODE_GUIDED_LEGACY",
 };
 
 /** Hides a field unless the node is in `mode` (see `dataActionMode`). */
@@ -38,35 +37,6 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
     category: "action",
     version: "v1",
     parameters: [
-      {
-        id: "query-mode-notes",
-        type: "callout-accordion-display",
-        key: "queryModeNotes",
-        displayValue: () => ({
-          title: tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.NOTES_ON_QUERY_FIELDS"),
-          description: React.createElement("span", null, ...renderRichText(tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.RAW_QUERY_IS_RECOMMENDED"), [(text: string) => React.createElement("code", { className: "bg-muted px-1.5 py-0.5 rounded-md text-sm font-mono text-primary font-semibold" }, text)])),
-        }),
-      },
-      {
-        // Derived from requestMode/rawQueryMode and never saved itself, so opening an older node writes nothing.
-        id: "dataMode",
-        type: "select",
-        get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.MODE"); },
-        get info() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.HOW_THE_NODE_TALKS"); },
-        key: "dataMode",
-        transient: true,
-        defaultValue: (data: Record<string, unknown>) => dataActionMode(data),
-        // Async so the list reloads when the mode changes: Guided disappears once a node leaves it.
-        options: (data) =>
-          Promise.resolve(
-            dataActionModeValues(data).map((mode) => ({
-              value: mode,
-              label: tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, MODE_LABEL_KEYS[mode]),
-            })),
-          ),
-        optionsDependencies: ["requestMode", "rawQueryMode"],
-        onChange: (value: unknown) => dataActionModePatch(value as DataActionMode),
-      },
       {
         id: "authenticationType",
         type: "select",
@@ -108,6 +78,30 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
         },
       },
       {
+        // Derived from requestMode and never saved itself, so opening an older node writes nothing.
+        id: "dataMode",
+        type: "select",
+        get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.MODE"); },
+        get info() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.HOW_THE_NODE_TALKS"); },
+        key: "dataMode",
+        transient: true,
+        defaultValue: (data: Record<string, unknown>) => dataActionRequestMode(data),
+        options: DATA_ACTION_REQUEST_MODES.map((mode) => ({
+          get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, MODE_LABEL_KEYS[mode]); },
+          value: mode,
+        })),
+        onChange: (value: unknown) => dataActionRequestModePatch(value as DataActionRequestMode),
+      },
+      {
+        // GraphQL only: on (the default) for a Raw Query, off for the Guided fields.
+        id: "rawQueryMode",
+        type: "switch",
+        get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.RAW_QUERY_MODE"); },
+        get info() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.ENTER_A_RAW_GRAPHQL"); },
+        key: "rawQueryMode",
+        hidden: (data: Record<string, unknown>) => dataActionMode(data) === "rest",
+      },
+      {
         id: "rawQuery",
         type: "graphql-code-editor",
         get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.RAW_QUERY"); },
@@ -133,22 +127,6 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
         get info() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.THE_PART_AFTER_THE"); },
         get placeholder() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_PLACEHOLDER"); },
         key: "restPath",
-        // Entity names for the path suggestions, loaded as the Collection select and the Data REST playground do.
-        options: (_data, _config) =>
-          dataService
-            .getSchemaList({
-              pageNo: 1,
-              pageSize: 200,
-              sortDescending: true,
-              sortBy: "CreatedDate",
-              keyword: "",
-              schemaType: 1,
-            })
-            .then((res) =>
-              res.data.items
-                .filter((item) => item.schemaName)
-                .map((item) => ({ value: item.schemaName, label: item.schemaName })),
-            ),
         hidden: unlessMode("rest"),
       },
       {

@@ -3,21 +3,21 @@ import { describe, expect, it } from "vitest";
 import { NodeGuideActionDataActionV1 } from "@/modules/logic/workflow/components/node-guides/node-guide-action-dataAction-v1";
 
 describe("NodeGuideActionDataActionV1 (H13)", () => {
-  it("explains the three modes, REST requests and the delegated token", () => {
+  it("explains GraphQL with the Raw Query switch, REST requests and the delegated token", () => {
     const { container } = render(<NodeGuideActionDataActionV1 />);
 
     expect(
-      screen.getByText(/with a GraphQL query \(Raw Query\) or a REST request \(REST API\)/),
+      screen.getByText(/with GraphQL \(a Raw Query, or the guided collection fields with Raw Query Mode off\) or a REST request \(REST API\)/),
     ).toBeTruthy();
-    expect(screen.getByText(/Choose a Mode\. Raw Query \(GraphQL\) is the default/)).toBeTruthy();
+    expect(screen.getByText(/Choose a Mode: GraphQL \(the default\) or REST API\. For GraphQL, keep Raw Query Mode on/)).toBeTruthy();
     expect(
-      screen.getByText(/For REST API, choose the Method, enter the Path after the gateway address/),
+      screen.getByText(/For REST API, choose the Method, type the Path after the gateway address \(for example Orders/),
     ).toBeTruthy();
     expect(
       screen.getByText(/pasting a path with \?… moves its parameters into Query Parameters/),
     ).toBeTruthy();
     expect(
-      screen.getByText(/Guided is a legacy mode, shown only for nodes already saved in it/),
+      screen.getByText(/turn Raw Query Mode off: select a Collection/),
     ).toBeTruthy();
     expect(screen.getByText(/REST API runs once for each input item/)).toBeTruthy();
     expect(screen.getByText(/soft unless Query Parameters has hardDelete=true/)).toBeTruthy();

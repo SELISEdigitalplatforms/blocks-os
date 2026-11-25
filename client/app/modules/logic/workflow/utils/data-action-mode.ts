@@ -1,5 +1,5 @@
 /**
- * The Data Action node's request mode (Raw Query over GraphQL, REST, or the legacy Guided mode) and the REST path
+ * The Data Action node's request mode (GraphQL, as a Raw Query or through the Guided fields, or REST) and the REST path
  * helpers its inspector uses. The path rules are the Data REST playground's own (`checkGatewayPath`), imported
  * read-only so the node and the playground accept the same paths; the server applies a copy of them on every run.
  */
@@ -11,7 +11,6 @@ import {
   type PathRefusal,
 } from "@/modules/data/data-gateway/rest/path-guard";
 import { splitRequestLine } from "@/modules/data/data-gateway/rest/request-line";
-import { GATEWAY_VERBS } from "@/modules/data/data-gateway/rest/route-segments";
 
 export type DataActionMode = "graphql" | "rest" | "guided";
 
@@ -33,21 +32,28 @@ export function dataActionMode(
   return parameters?.rawQueryMode === true ? "graphql" : "guided";
 }
 
-/** What choosing a mode stores. `rawQueryMode` stays in step so readers of the flag alone see "not Guided". */
-export function dataActionModePatch(mode: DataActionMode): {
-  requestMode: DataActionMode;
-  rawQueryMode: boolean;
-} {
-  return { requestMode: mode, rawQueryMode: mode !== "guided" };
+/** What the Mode select offers. Guided is not a choice of its own: it is GraphQL with the Raw Query switch off. */
+export type DataActionRequestMode = "graphql" | "rest";
+
+export const DATA_ACTION_REQUEST_MODES: readonly DataActionRequestMode[] = ["graphql", "rest"];
+
+/** The Mode select's value: REST, or GraphQL for both Raw Query and Guided. */
+export function dataActionRequestMode(
+  parameters: Record<string, unknown> | null | undefined,
+): DataActionRequestMode {
+  return dataActionMode(parameters) === "rest" ? "rest" : "graphql";
 }
 
-/** The modes offered: Raw Query and REST, plus Guided only while the node is still Guided. */
-export function dataActionModeValues(
-  parameters: Record<string, unknown> | null | undefined,
-): DataActionMode[] {
-  return dataActionMode(parameters) === "guided"
-    ? ["graphql", "rest", "guided"]
-    : ["graphql", "rest"];
+/**
+ * What choosing a Mode stores. Choosing GraphQL turns the Raw Query switch on (its default); the switch alone then
+ * moves the node between Raw Query and Guided. `rawQueryMode` stays true for REST so readers of the flag alone see
+ * "not Guided".
+ */
+export function dataActionRequestModePatch(mode: DataActionRequestMode): {
+  requestMode: DataActionRequestMode;
+  rawQueryMode: boolean;
+} {
+  return { requestMode: mode, rawQueryMode: true };
 }
 
 /** Why a REST path is refused: a playground refusal, or an `{itemId}` placeholder left in it. */
@@ -71,21 +77,18 @@ export function checkNodeRestPath(
   return hasItemIdPlaceholder(masked) ? "item-id" : null;
 }
 
-const ITEM_ID_PLACEHOLDER = "{itemId}";
+/** The path's fixed first character, shown as a block before the input rather than typed. */
+export const REST_PATH_PREFIX = "/";
 
-/**
- * Path suggestions, as the playground's request bar makes them: `/{name}` per entity, and once the first segment
- * (before any `:`) names an entity, its record route and its custom-method routes.
- */
-export function restPathSuggestions(path: string, entityNames: string[]): string[] {
-  const entityPaths = entityNames.map((name) => `/${name}`);
-  const first = (path.split("/")[1] ?? "").split(":")[0];
-  if (!entityNames.includes(first)) return entityPaths;
-  return [
-    ...entityPaths,
-    `/${first}/${ITEM_ID_PLACEHOLDER}`,
-    ...GATEWAY_VERBS.map((verb) => `/${first}:${verb}`),
-  ];
+/** What the input shows: the stored path without its leading `/` (only one, so a stored `//…` still shows its error). */
+export function restPathInputValue(stored: string): string {
+  return stored.startsWith(REST_PATH_PREFIX) ? stored.slice(REST_PATH_PREFIX.length) : stored;
+}
+
+/** What is stored for the text typed or pasted: `/` plus the text without any leading slashes, or "" when empty. */
+export function restPathFromInput(text: string): string {
+  const rest = text.replace(/^\/+/, "");
+  return rest === "" ? "" : REST_PATH_PREFIX + rest;
 }
 
 /**
