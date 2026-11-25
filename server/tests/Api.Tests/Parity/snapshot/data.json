@@ -582,6 +582,13 @@
   },
   {
     "area": "data",
+    "method": "POST",
+    "template": "api/schema-exchange/import/preview",
+    "anonymous": false,
+    "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaExchangeController.cs (SchemaExchangeController)"
+  },
+  {
+    "area": "data",
     "method": "DELETE",
     "template": "api/schemas",
     "anonymous": false,

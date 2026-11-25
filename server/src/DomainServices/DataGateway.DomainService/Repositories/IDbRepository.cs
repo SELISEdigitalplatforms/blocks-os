@@ -59,6 +59,9 @@ public interface IDbRepository
 
     Task<BsonDocument?> AggregateOneAsync<T>(BsonDocument[] pipeline, string databaseName = "")
         where T : GraphQlBaseEntity;
+
+    /// <summary>The first result of <paramref name="pipeline"/> on a named collection, cut off by the server after <paramref name="maxTime"/>.</summary>
+    Task<BsonDocument?> AggregateOneAsync(string collectionName, BsonDocument[] pipeline, TimeSpan maxTime, string databaseName = "", CancellationToken cancellationToken = default);
     #endregion
     #region Insert
     Task<T> InsertAsync<T>(T data, string databaseName = "") where T : GraphQlBaseEntity;

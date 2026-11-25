@@ -10,6 +10,8 @@
     <ProjectReference Include="..\..\Shared\Blocks.Notifications\Blocks.Notifications.csproj" />
     <!-- The data-source secrets use Blocks Secrets (the project, not the package). -->
     <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+    <!-- The schema import reads its file through Storage (IFileManagementService), in the Api and the worker. -->
+    <ProjectReference Include="..\Storage.DomainService\Storage.DomainService.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The unit tests cover a few internal helpers directly (e.g. introspection detection). -->

@@ -1,5 +1,6 @@
 using Blocks.Genesis;
 using DataGateway.DomainService.Models;
+using DataGateway.DomainService.Models.Import;
 using DataGateway.DomainService.Models.Responses;
 using DataGateway.DomainService.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -49,16 +50,39 @@ namespace Api.Controllers.Data
         }
 
         /// <summary>
-        /// Initiates an async import of schema definitions from a previously exported file.
-        /// The FileId must reference a file uploaded to blob storage via an export operation.
-        /// Returns immediately with acknowledgement. Import result is delivered via notification using MessageCoRelationId.
+        /// Reviews an import file against the project without writing anything: one row per schema of the file with
+        /// its status (new, same, changed, blocked), current fingerprint, required schemas, warnings and changes.
         /// </summary>
-        /// <param name="request">Import parameters: ProjectKey, FileId of the exported schema file, MessageCoRelationId.</param>
-        /// <returns>Returns Acknowledged=true when the import has been queued.</returns>
+        /// <param name="request">The FileId of the uploaded export file.</param>
+        /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
+        /// <returns>The review; 404 FILE_NOT_FOUND, 413 FILE_TOO_LARGE, 400 INVALID_FILE or CONTENT_HASH_MISMATCH.</returns>
+        [HttpPost("import/preview")]
+        [ProtectedEndPoint("blocks-data::schema-exchange::import-schemas")]
+        [ProducesResponseType(typeof(ServiceResponse<SchemaImportPreview>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
+        [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> PreviewImport([FromBody] SchemaImportPreviewRequest request, CancellationToken cancellationToken)
+        {
+            var response = await _schemaImportService.PreviewImportAsync(request, cancellationToken);
+            return StatusCode(response.HttpStatusCode, response);
+        }
+
+        /// <summary>
+        /// Applies a reviewed import: checks the selected schemas (each with the fingerprint the preview showed) against
+        /// the file and the project, then queues the import. The result is delivered via notification using MessageCoRelationId.
+        /// </summary>
+        /// <param name="request">FileId, ContentHash and Items from the preview, MessageCoRelationId.</param>
+        /// <returns>Acknowledged=true when queued; 400 PREVIEW_REQUIRED, SELECTION_INVALID or DEPENDENCY_NOT_SELECTED;
+        /// 409 FILE_CHANGED or SCHEMA_CHANGED_AFTER_PREVIEW; 404/413 as the preview.</returns>
         [HttpPost("import")]
         [ProtectedEndPoint("blocks-data::schema-exchange::import-schemas")]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status409Conflict)]
+        [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<IActionResult> ImportSchemas([FromBody] ImportSchemaRequest request)
         {

@@ -130,6 +130,7 @@ public static class SchemaExchangeCodec
             SchemaVersion = SchemaExportFile.CurrentVersion,
             Options = options,
             ExportedAt = Member(file, "ExportedAt") is JsonValue at && at.TryGetValue<DateTime>(out var exportedAt) ? exportedAt : null,
+            ContentHash = hash.ToLowerInvariant(),
             Schemas = schemasNode.Deserialize<List<SchemaExportDocument>>(_readOptions) ?? [],
         };
     }

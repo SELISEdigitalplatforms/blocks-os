@@ -25,6 +25,9 @@ public sealed class SchemaExportFile
     /// <summary>When the file was exported; null for a legacy file or when the file leaves it out.</summary>
     public DateTime? ExportedAt { get; init; }
 
+    /// <summary>The version 2 file's <c>ContentHash</c> as checked on reading (lower case); null for a legacy file.</summary>
+    public string? ContentHash { get; init; }
+
     public List<SchemaExportDocument> Schemas { get; init; } = [];
 
     public bool IsLegacy => SchemaVersion == LegacyVersion;
