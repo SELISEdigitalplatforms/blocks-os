@@ -128,7 +128,7 @@ namespace Workflow.DomainService.Tests
             var handler = new CaptureHandler("""{"ok":true}""");
             var node = new ActionHttpRequestV1Node(Factory(handler), Auth(delegatedToken),
                 Mock.Of<IClientCredentialTokenService>(), NullLogger<ActionHttpRequestV1Node>.Instance,
-                TestOutboundGuard.ResolvingTo());
+                TestOutboundGuard.ResolvingTo(), Mock.Of<IWorkflowFileResolver>());
             return (await node.RunAsync(Context(parameters)), handler);
         }
 

@@ -55,6 +55,19 @@ namespace Monitor.DomainService.Tests.Monitor
         }
 
         [Fact]
+        public async Task MonitorPingAsync_SuccessResponse_WritesNoInformationLog()
+        {
+            var config = new MonitorConfiguration { ItemId = "m1", Url = "http://svc", HttpMethodType = HttpMethodTypes.GET };
+            SetupHttp(null, new HttpResponseMessage(HttpStatusCode.OK));
+
+            await CreateSut().MonitorPingAsync(config);
+
+            // One line per check is Debug, so routine checks do not fill the stored (Information+) logs.
+            _logger.Verify(l => l.Log(It.Is<LogLevel>(x => x >= LogLevel.Information), It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+        }
+
+        [Fact]
         public async Task MonitorPingAsync_WhenResponseBodyPresent_ReadsContentIntoResponseMessage()
         {
             var config = new MonitorConfiguration { ItemId = "m1", Url = "http://svc" };

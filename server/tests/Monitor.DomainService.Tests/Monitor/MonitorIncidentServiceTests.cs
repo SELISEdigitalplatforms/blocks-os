@@ -25,6 +25,7 @@ namespace Monitor.DomainService.Tests.Monitor
         private readonly Mock<IMonitorIncidentRepoService> _incidentRepo = new();
         private readonly Mock<IMonitorConfigurationRepoService> _configRepo = new();
         private readonly Mock<IHttpHelperServices> _http = new();
+        private readonly Mock<ILogger<MonitorIncidentService>> _logger = new();
 
         public MonitorIncidentServiceTests()
         {
@@ -54,7 +55,7 @@ namespace Monitor.DomainService.Tests.Monitor
             var email = new EmailAlertService(new Mock<ILogger<EmailAlertService>>().Object, alertRepo, AlertMailTestDoubles.PasswordResolver());
 
             return new MonitorIncidentService(
-                _incidentRepo.Object, notification, _configRepo.Object, email, new Mock<ILogger<MonitorIncidentService>>().Object);
+                _incidentRepo.Object, notification, _configRepo.Object, email, _logger.Object);
         }
 
         private static MonitorConfiguration Config() =>
@@ -86,6 +87,22 @@ namespace Monitor.DomainService.Tests.Monitor
             // Ongoing incident: only in-memory fields updated; no new incident, no resolution.
             _incidentRepo.Verify(r => r.CreateIncidentAsync(It.IsAny<MonitorIncident>()), Times.Never);
             _incidentRepo.Verify(r => r.UpdateIncidentAsync(It.IsAny<MonitorIncident>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleIncidentAsync_WithActiveIncident_LogsOngoingAtDebugOnly()
+        {
+            _incidentRepo.Setup(r => r.GetActiveIncidentAsync("m1"))
+                .ReturnsAsync(new MonitorIncident { ItemId = "i1", MonitorId = "m1" });
+
+            await CreateSut().HandleIncidentAsync(Config(), Log(503));
+
+            // Runs on every check while the incident lasts, so it must not reach the stored (Information+) logs.
+            _logger.Verify(l => l.Log(LogLevel.Debug, It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((v, _) => v.ToString()!.Contains("Incident ongoing")),
+                It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+            _logger.Verify(l => l.Log(It.Is<LogLevel>(x => x >= LogLevel.Information), It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
         }
 
         [Fact]

@@ -257,5 +257,35 @@ namespace Workflow.DomainService.Tests
             sendMail.Parameters["EmailTemplate"].AsString.Should().Be("Welcome_dest-tenant");
             sendMail.Parameters["projectShortKey"].AsString.Should().Be("kept", "only Data Action nodes are cleaned");
         }
+
+        [Fact]
+        public void RewriteProjectIdentity_KeepsDataActionRestKeysUnchanged()
+        {
+            var restKeys = new BsonDocument
+            {
+                { "requestMode", "rest" },
+                { "rawQueryMode", true },
+                { "restMethod", "DELETE" },
+                { "restPath", "/Orders/{{$json.id}}" },
+                { "restQueryParams", new BsonDocument("hardDelete", "true") },
+                { "restBody", """{"where": {}}""" },
+            };
+            var dataAction = new NodeEntity
+            {
+                Id = "n1",
+                Name = "REST",
+                Category = "action",
+                Type = "dataAction",
+                Version = "v1",
+                Position = new Position { X = 0, Y = 0 },
+                Parameters = new BsonDocument(restKeys) { { "projectShortKey", "old-slug" } },
+            };
+
+            WorkflowImportMapper.RewriteProjectIdentity([dataAction], "dest-tenant");
+
+            foreach (var key in restKeys.Names)
+                dataAction.Parameters[key].Should().Be(restKeys[key]);
+            dataAction.Parameters.Names.Should().NotContain("projectShortKey");
+        }
     }
 }

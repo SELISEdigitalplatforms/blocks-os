@@ -1,6 +1,5 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
-using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
 
 namespace Workflow.DomainService.Nodes.ActionIamUserV2
@@ -38,10 +37,8 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
     }
 
     /// <summary>
-    /// Saved parameters of the IAM User node (v2). Text keys are expressions resolved per item. The list,
-    /// switch and number keys are <see cref="JToken"/>: a JSON value is a literal, a JSON string is an
-    /// expression resolved per item to that type; <c>null</c>, a blank string or a missing key means the
-    /// default. IAM's address comes from server configuration only, never from these parameters.
+    /// Saved parameters of the IAM User node (v2): how to authenticate, the operation and its request
+    /// payload. IAM's address comes from server configuration only, never from these parameters.
     /// </summary>
     public class ActionIamUserV2Parameters
     {
@@ -58,43 +55,13 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
 
         public IamUserOperation Operation { get; set; } = IamUserOperation.GetUsers;
 
-        /// <summary>Blank: the token's organization (Create: checked against the multi-org setting).</summary>
-        public string OrganizationId { get; set; } = string.Empty;
-
-        public string UserId { get; set; } = string.Empty;
-        public string Email { get; set; } = string.Empty;
-        public string FirstName { get; set; } = string.Empty;
-        public string LastName { get; set; } = string.Empty;
-        public string UserName { get; set; } = string.Empty;
-        public string PhoneNumber { get; set; } = string.Empty;
-        public string Language { get; set; } = string.Empty;
-
-        /// <summary>List of role slugs; default empty.</summary>
-        public JToken? Roles { get; set; }
-
-        /// <summary>Switch; default true. Sent as <c>sendMail</c>.</summary>
-        public JToken? SendActivationMail { get; set; }
-
-        /// <summary>Switch; default true. Create, Assign Roles and Revoke Access.</summary>
-        public JToken? NotifyUser { get; set; }
-
-        public string Reason { get; set; } = string.Empty;
-        public string SearchName { get; set; } = string.Empty;
-        public string SearchEmail { get; set; } = string.Empty;
-
-        /// <summary>List of IAM account states; default empty.</summary>
-        public JToken? AccountStates { get; set; }
-
-        /// <summary>List of role slugs to filter Get Users by; default empty.</summary>
-        public JToken? FilterRoles { get; set; }
-
-        /// <summary>Whole number, 0 or more; default 0 (zero-based).</summary>
-        public JToken? Page { get; set; }
-
-        /// <summary>Whole number, 1 to 100; default 10.</summary>
-        public JToken? PageSize { get; set; }
-
-        // Assign Roles always replaces the user's roles (IAM's users/access does that). Nodes saved with the
-        // old `roleMode` key still load: unknown keys are ignored.
+        /// <summary>
+        /// IAM's request for the operation, as JSON template text: <c>{{…}}</c> inside a string is filled in as
+        /// text, a bare <c>{{…}}</c> as a typed JSON value (a list stays a list). Filled in per item, then sent
+        /// to IAM as it is, except that blank text and null values are left out. Get User's <c>userId</c> and
+        /// Update User's <c>itemId</c> also name the user in the URL; Get User sends no body, only its
+        /// <c>organizationId</c> as a query parameter. Blank: <c>{}</c>.
+        /// </summary>
+        public string Payload { get; set; } = string.Empty;
     }
 }

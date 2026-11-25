@@ -329,7 +329,7 @@ namespace Workflow.DomainService.Tests
             clientCredential.Setup(c => c.GetTokenAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync("cc-1");
             var guard = resolvesTo is null ? TestOutboundGuard.ResolvingTo() : TestOutboundGuard.ResolvingTo(resolvesTo);
             var node = new ActionHttpRequestV1Node(factory, auth.Object, clientCredential.Object,
-                NullLogger<ActionHttpRequestV1Node>.Instance, guard);
+                NullLogger<ActionHttpRequestV1Node>.Instance, guard, Mock.Of<IWorkflowFileResolver>());
             var result = await node.RunAsync(Context(parameters));
             return new NodeRun(result, handler, factory, auth, clientCredential);
         }

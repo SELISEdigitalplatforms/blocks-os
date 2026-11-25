@@ -16,7 +16,7 @@ export function LmtServiceLogTraceRoute() {
   // Try to find the base service (removing -api/-worker suffix if present)
   const service = useMemo(() => {
     const baseServiceName = serviceName?.replace(/-api$/, "").replace(/-worker$/, "");
-    return getServices().find((item) => item.name === baseServiceName && item.showInLogs);
+    return getServices().find((item) => item.name === baseServiceName);
   }, [serviceName]);
 
   const id = traceId ?? "";

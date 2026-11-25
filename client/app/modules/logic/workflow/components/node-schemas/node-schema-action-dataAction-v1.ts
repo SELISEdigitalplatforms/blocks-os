@@ -12,8 +12,24 @@ import {
 import { dataService } from "@/modules/logic/workflow/services/data.service";
 import { authClientService } from "@/modules/logic/workflow/services/iam.service";
 import { renderRichText } from "@/modules/logic/lib/rich-text";
+import {
+  dataActionMode,
+  dataActionModePatch,
+  dataActionModeValues,
+  REST_METHODS,
+  type DataActionMode,
+} from "@/modules/logic/workflow/utils/data-action-mode";
 
 const LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE = "logic.workflow.nodes.schemas";
+
+const MODE_LABEL_KEYS: Record<DataActionMode, string> = {
+  graphql: "NODE_SCHEMA_ACTION_DATA_ACTION_V1.MODE_RAW_QUERY_GRAPHQL",
+  rest: "NODE_SCHEMA_ACTION_DATA_ACTION_V1.MODE_REST_API",
+  guided: "NODE_SCHEMA_ACTION_DATA_ACTION_V1.MODE_GUIDED_LEGACY",
+};
+
+/** Hides a field unless the node is in `mode` (see `dataActionMode`). */
+const unlessMode = (mode: DataActionMode) => (data: Record<string, unknown>) => dataActionMode(data) !== mode;
 
 export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
   guide: NodeGuideActionDataActionV1,
@@ -32,11 +48,24 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
         }),
       },
       {
-        id: "rawQueryMode",
-        type: "switch",
-        get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.RAW_QUERY_MODE"); },
-        get info() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.ENTER_A_RAW_GRAPHQL"); },
-        key: "rawQueryMode",
+        // Derived from requestMode/rawQueryMode and never saved itself, so opening an older node writes nothing.
+        id: "dataMode",
+        type: "select",
+        get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.MODE"); },
+        get info() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.HOW_THE_NODE_TALKS"); },
+        key: "dataMode",
+        transient: true,
+        defaultValue: (data: Record<string, unknown>) => dataActionMode(data),
+        // Async so the list reloads when the mode changes: Guided disappears once a node leaves it.
+        options: (data) =>
+          Promise.resolve(
+            dataActionModeValues(data).map((mode) => ({
+              value: mode,
+              label: tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, MODE_LABEL_KEYS[mode]),
+            })),
+          ),
+        optionsDependencies: ["requestMode", "rawQueryMode"],
+        onChange: (value: unknown) => dataActionModePatch(value as DataActionMode),
       },
       {
         id: "authenticationType",
@@ -84,11 +113,64 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
         get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.RAW_QUERY"); },
         get info() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.ENTER_THE_RAW_GRAPHQL"); },
         key: "rawQuery",
-        dependsOn: {
-          key: "rawQueryMode",
-          value: true,
-          operator: "equals",
-        },
+        hidden: unlessMode("graphql"),
+      },
+      {
+        id: "restMethod",
+        type: "select",
+        get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.METHOD"); },
+        get info() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.THE_HTTP_METHOD_AS"); },
+        key: "restMethod",
+        // Shown for nodes saved before REST mode, which have no restMethod; the server sends GET for them too.
+        defaultValue: "GET",
+        options: REST_METHODS.map((method) => ({ label: method, value: method })),
+        hidden: unlessMode("rest"),
+      },
+      {
+        id: "restPath",
+        type: "rest-path",
+        get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH"); },
+        get info() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.THE_PART_AFTER_THE"); },
+        get placeholder() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_PLACEHOLDER"); },
+        key: "restPath",
+        // Entity names for the path suggestions, loaded as the Collection select and the Data REST playground do.
+        options: (_data, _config) =>
+          dataService
+            .getSchemaList({
+              pageNo: 1,
+              pageSize: 200,
+              sortDescending: true,
+              sortBy: "CreatedDate",
+              keyword: "",
+              schemaType: 1,
+            })
+            .then((res) =>
+              res.data.items
+                .filter((item) => item.schemaName)
+                .map((item) => ({ value: item.schemaName, label: item.schemaName })),
+            ),
+        hidden: unlessMode("rest"),
+      },
+      {
+        id: "restQueryParams",
+        type: "key-value-pairs",
+        get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.QUERY_PARAMETERS"); },
+        get info() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.FOR_A_LIST_PAGENO"); },
+        key: "restQueryParams",
+        get keyLabel() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.NAME"); },
+        get valueLabel() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.VALUE"); },
+        defaultValue: {},
+        hidden: unlessMode("rest"),
+      },
+      {
+        id: "restBody",
+        type: "json-code-editor",
+        get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.BODY"); },
+        get info() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.JSON_BODY_SENT_FOR"); },
+        key: "restBody",
+        // Hidden, not dependsOn: changing the method keeps the stored body.
+        hidden: (data: Record<string, unknown>) =>
+          dataActionMode(data) !== "rest" || String(data.restMethod ?? "GET").toUpperCase() === "GET",
       },
       {
         id: "collection",
@@ -157,7 +239,7 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
             getFields: [],
           };
         },
-        hidden: (data: Record<string, unknown>) => data.rawQueryMode === true,
+        hidden: unlessMode("guided"),
       },
       {
         id: "actionType",
@@ -172,7 +254,7 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
           { get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.UPDATE_DATA"); }, value: "updateData" },
           { get label() { return tStatic(LOGIC_WORKFLOW_NODES_SCHEMAS_MODULE, "NODE_SCHEMA_ACTION_DATA_ACTION_V1.DELETE_DATA"); }, value: "deleteData" },
         ],
-        hidden: (data: Record<string, unknown>) => data.rawQueryMode === true,
+        hidden: unlessMode("guided"),
       },
       {
         id: "filter",
@@ -188,7 +270,7 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
           value: "insertData",
           operator: "notEquals",
         },
-        hidden: (data: Record<string, unknown>) => data.rawQueryMode === true,
+        hidden: unlessMode("guided"),
       },
       {
         id: "fieldMapping",
@@ -199,7 +281,7 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
         hidden: (data: Record<string, unknown>) => {
           const actionType = data.actionType as string;
           return (
-            data.rawQueryMode === true ||
+            dataActionMode(data) !== "guided" ||
             (actionType !== "insertData" && actionType !== "updateData")
           );
         },
@@ -215,15 +297,20 @@ export const NodeSchemaActionDataActionV1: NodeSchemaDefinition = {
           value: "getData",
           operator: "equals",
         },
-        hidden: (data: Record<string, unknown>) => data.rawQueryMode === true,
+        hidden: unlessMode("guided"),
       },
     ],
     settings: [],
   },
   defaults: {
     parameters: {
+      requestMode: "graphql",
       rawQueryMode: true,
       rawQuery: "",
+      restMethod: "GET",
+      restPath: "",
+      restQueryParams: {},
+      restBody: "",
       actionType: "getData",
       collectionName_composite: "",
       collectionName: "",
