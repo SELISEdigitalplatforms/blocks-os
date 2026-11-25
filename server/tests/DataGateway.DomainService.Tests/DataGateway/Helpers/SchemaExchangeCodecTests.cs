@@ -203,6 +203,17 @@ public class SchemaExchangeCodecTests
     }
 
     [Fact]
+    public void Read_OfAHugeVersionNumber_QuotesItCutShort()
+    {
+        var json = $$"""{"Format":"blocks.data.schema-export","SchemaVersion":{{new string('9', 500)}},"Options":["Schema"],"Schemas":[]}""";
+
+        var act = () => SchemaExchangeCodec.Read(Encoding.UTF8.GetBytes(json));
+
+        act.Should().Throw<SchemaImportValidationException>().Which.Errors.Should()
+            .Equal($"This file uses export version {new string('9', 20)}…, which this Blocks version cannot read.");
+    }
+
+    [Fact]
     public void Read_OfAFileEditedAfterExport_ReportsTheChange()
     {
         var text = Encoding.UTF8.GetString(SchemaExchangeCodec.Write(Documents(), SchemaExportOption.All, ExportedAt));

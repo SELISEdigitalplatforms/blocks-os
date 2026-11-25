@@ -106,7 +106,11 @@ public static class SchemaExchangeCodec
         if (Member(file, "SchemaVersion") is not JsonValue version || version.GetValueKind() != JsonValueKind.Number)
             throw Invalid(NotAnExportFile);
         if (!version.TryGetValue<int>(out var number) || number != SchemaExportFile.CurrentVersion)
-            throw Invalid(UnreadableVersion(version.ToJsonString()));
+        {
+            // The number as the file has it, cut short: it goes into the user's notification.
+            var text = version.ToJsonString();
+            throw Invalid(UnreadableVersion(text.Length <= 20 ? text : text[..20] + "…"));
+        }
 
         var optionsNode = Member(file, "Options");
         var options = ParseOptions(optionsNode) ?? throw Invalid(InvalidOptions);

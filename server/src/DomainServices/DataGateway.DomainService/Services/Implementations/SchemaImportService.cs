@@ -346,14 +346,10 @@ public class SchemaImportService : ISchemaImportService
             List<SchemaIndexResponse> stored = [];
             if (imported.StoredUnique is not null)
             {
-                var response = await indexes.Service.GetIndexesAsync(imported.Schema.ItemId, tenantId);
-                if (!response.IsSuccess)
-                {
-                    _logger.LogWarning("Schema import: could not read the indexes of {SchemaName} ({Code}); its unique indexes are left as they are",
-                        imported.Schema.SchemaName, ErrorCode(response));
+                var read = await ReadIndexesAsync(imported.Schema, indexes, tenantId);
+                if (read is null)
                     continue;
-                }
-                stored = response.Data?.Indexes ?? [];
+                stored = read;
             }
 
             foreach (var field in changed)
@@ -362,6 +358,25 @@ public class SchemaImportService : ISchemaImportService
         }
 
         return plans;
+    }
+
+    /// <summary>The schema's index rows, or null (logged) when they cannot be read: its unique indexes are then left as they are.</summary>
+    private async Task<List<SchemaIndexResponse>?> ReadIndexesAsync(SchemaDefinition schema, ImportIndexScope indexes, string tenantId)
+    {
+        try
+        {
+            var response = await indexes.Service.GetIndexesAsync(schema.ItemId, tenantId);
+            if (response.IsSuccess)
+                return response.Data?.Indexes ?? [];
+            _logger.LogWarning("Schema import: could not read the indexes of {SchemaName} ({Code}); its unique indexes are left as they are",
+                schema.SchemaName, ErrorCode(response));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Schema import: could not read the indexes of {SchemaName}; its unique indexes are left as they are", schema.SchemaName);
+        }
+
+        return null;
     }
 
     private async Task DropUniqueIndexesAsync(List<UniqueIndexPlan> plans, ImportIndexScope indexes, string tenantId)

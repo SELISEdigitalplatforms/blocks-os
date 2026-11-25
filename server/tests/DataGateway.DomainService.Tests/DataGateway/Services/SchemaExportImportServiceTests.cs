@@ -627,12 +627,16 @@ public class SchemaImportServiceTests
                 var rendered = RenderFilter(filter);
                 if (rendered.Contains("\"IsSystemEntity\" : true", StringComparison.Ordinal))
                     return [];
+                // Copies, as MongoDB returns: an import that changes what it read never changes what is stored.
                 if (rendered.Contains("$or", StringComparison.Ordinal))
-                    return stored.ToList();
-                return stored.Where(s => rendered.Contains($"\"{s.SchemaName}\"", StringComparison.Ordinal)).ToList();
+                    return stored.Select(Copy).ToList();
+                return stored.Where(s => rendered.Contains($"\"{s.SchemaName}\"", StringComparison.Ordinal)).Select(Copy).ToList();
             });
         return databases;
     }
+
+    private static SchemaDefinition Copy(SchemaDefinition schema) =>
+        MongoDB.Bson.Serialization.BsonSerializer.Deserialize<SchemaDefinition>(schema.ToBsonDocument());
 
     private Task<int> ImportAsync(params SchemaExportDocument[] docs) =>
         _service.ProcessImportAsync(new SchemaImportEvent { FileId = "f1", ProjectKey = "p" }, Json(docs.ToList()));
@@ -977,6 +981,18 @@ public class SchemaImportServiceTests
     }
 
     [Fact]
+    public async Task ProcessImport_UnreadableIndexes_LeaveThatSchemasIndexesAlone_AndTheImportSucceeds()
+    {
+        GivenStoredSchemas(Stored("c1", "Customer", new FieldDefinition { Name = "email", Type = "String", IsUniqueData = true }));
+        _indexes.Setup(i => i.GetIndexesAsync("c1", "p")).ThrowsAsync(new MongoException("read failed"));
+
+        var count = await _service.ProcessImportAsync(Event, Json(new List<SchemaExportDocument> { Doc("Customer", SchemaType.Entity, Field("email")) }));
+
+        count.Should().Be(1);
+        _indexes.Verify(i => i.DeleteIndexAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    [Fact]
     public async Task ProcessImport_DtoSchemas_GetNoIndexCall()
     {
         // C13
@@ -1043,6 +1059,7 @@ public class SchemaImportServiceTests
         var count = await _service.ProcessImportAsync(Event, file);
 
         count.Should().Be(1);
+        _indexes.Verify(i => i.GetIndexesAsync("c1", "p"), Times.Exactly(2), "the stored flag is still on at the redelivery");
         _indexes.Verify(i => i.DeleteIndexAsync("email_1", "p", false), Times.Once);
         _indexes.Verify(i => i.CreateIndexAsync(It.IsAny<CreateSchemaIndexRequest>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
         _repo.Verify(r => r.UpsertManyAsync(It.Is<List<SchemaDefinition>>(l => !l[0].Fields.Single(f => f.Name == "email").IsUniqueData), "p"), Times.Exactly(2));
