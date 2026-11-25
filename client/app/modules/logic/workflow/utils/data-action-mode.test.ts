@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  checkNodeRestPath,
   dataActionMode,
   dataActionRequestMode,
   dataActionRequestModePatch,
@@ -8,8 +7,6 @@ import {
   restPathInputValue,
   splitPastedRestPath,
 } from "@/modules/logic/workflow/utils/data-action-mode";
-
-const BASE = "https://console.example/api/data/gateway";
 
 describe("dataActionMode", () => {
   it.each([
@@ -42,48 +39,6 @@ describe("dataActionMode", () => {
   it("choosing a Mode stores requestMode and turns the Raw Query switch on", () => {
     expect(dataActionRequestModePatch("graphql")).toEqual({ requestMode: "graphql", rawQueryMode: true });
     expect(dataActionRequestModePatch("rest")).toEqual({ requestMode: "rest", rawQueryMode: true });
-  });
-});
-
-describe("checkNodeRestPath", () => {
-  it.each([
-    ["/Orders/../Users", "dot-segment"],
-    ["https://evil.example/x", "not-relative"],
-    ["//evil.example/x", "double-slash"],
-    ["/Orders/%2e%2e/Users", "dot-segment"],
-    ["/http:/x", "scheme"],
-    ["/Orders?pageNo=1", "query-or-fragment"],
-    ["/a\\b", "backslash"],
-    ["/a b", "control-or-space"],
-    ["/E/%zz", "bad-escape"],
-    ["Orders", "not-relative"],
-    ["/Orders/{itemId}", "item-id"],
-    ["/Orders/{{$json.id}}/..", "dot-segment"],
-  ])("refuses %s as %s", (path, problem) => {
-    expect(checkNodeRestPath(path, BASE)).toBe(problem);
-  });
-
-  it.each([
-    "",
-    "/Orders",
-    "/Orders:deleteMany",
-    "/Orders/{{ $json.id }}",
-    "/Orders/{{$json.id}}",
-    '/{{$node["Seed"].json.output.entity}}/{{$json.id}}',
-    "/{{$json.entity}}:query",
-    "/http:x",
-  ])("accepts %s", (path) => {
-    expect(checkNodeRestPath(path, BASE)).toBeNull();
-  });
-
-  it("masks each expression as one plain segment, so a value is never read as a slash", () => {
-    // Unmasked, the space inside the braces would be refused as control-or-space.
-    expect(checkNodeRestPath("/Orders/{{ $json.a b }}", BASE)).toBeNull();
-  });
-
-  it("defaults to the console's own gateway base", () => {
-    expect(checkNodeRestPath("/Orders")).toBeNull();
-    expect(checkNodeRestPath("/Orders/../x")).toBe("dot-segment");
   });
 });
 

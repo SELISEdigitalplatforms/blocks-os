@@ -1,7 +1,6 @@
 "use client";
 
-import { useId, type ClipboardEvent } from "react";
-import { useT } from "@seliseblocks/genesis-os";
+import { type ClipboardEvent } from "react";
 import { Input } from "@/components/ui-kits/input/input";
 import { cn } from "@/lib/utils";
 import { FieldProps } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field.types";
@@ -11,32 +10,17 @@ import {
   showsVariablePicker,
 } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/secret-picker";
 import {
-  checkNodeRestPath,
   REST_PATH_PREFIX,
   REST_QUERY_PARAMS_KEY,
   restPathFromInput,
   restPathInputValue,
   splitPastedRestPath,
-  type NodeRestPathProblem,
 } from "@/modules/logic/workflow/utils/data-action-mode";
-
-const PROBLEM_KEYS: Record<NodeRestPathProblem, string> = {
-  "not-relative": "NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_REFUSAL_NOT_RELATIVE",
-  backslash: "NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_REFUSAL_BACKSLASH",
-  "control-or-space": "NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_REFUSAL_CONTROL_OR_SPACE",
-  "query-or-fragment": "NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_REFUSAL_QUERY_OR_FRAGMENT",
-  "double-slash": "NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_REFUSAL_DOUBLE_SLASH",
-  "dot-segment": "NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_REFUSAL_DOT_SEGMENT",
-  "bad-escape": "NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_REFUSAL_BAD_ESCAPE",
-  scheme: "NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_REFUSAL_SCHEME",
-  "escapes-base": "NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_REFUSAL_ESCAPES_BASE",
-  "item-id": "NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_REFUSAL_ITEM_ID",
-};
 
 /**
  * The Data Action node's REST path: a text input after a fixed `/` block (as the webhook URL field shows `https://`).
- * The entity name is typed; no names are loaded or suggested. The Data REST playground's path check shows as you type
- * (display only; saving is not blocked). The stored path keeps its leading `/`; the input shows and edits the rest,
+ * The entity name is typed; no names are loaded or suggested. The path is not checked: whatever is typed is saved.
+ * The stored path keeps its leading `/`; the input shows and edits the rest,
  * and leading slashes typed or pasted are dropped. Its value is a patch of parameter keys, routed like `json-fields`:
  * typing writes the path; pasting a request line with `?…` writes the path and merges the pasted parameters into
  * Query Parameters in one change.
@@ -49,13 +33,10 @@ export const RestPathField = ({
   readOnly,
   variablePicker,
 }: FieldProps<unknown>) => {
-  const { t } = useT("logic.workflow.nodes.schemas");
-  const errorId = useId();
   const path = typeof value === "string" ? value : "";
   const shown = restPathInputValue(path);
   const locked = readOnly || field.disabled === true;
 
-  const problem = checkNodeRestPath(path);
   const writePath = (next: string) => onChange({ [field.key]: restPathFromInput(next) });
 
   const handlePaste = (event: ClipboardEvent<HTMLInputElement>) => {
@@ -64,7 +45,7 @@ export const RestPathField = ({
     const start = input.selectionStart ?? shown.length;
     const end = input.selectionEnd ?? start;
     const pasted = event.clipboardData.getData("text");
-    // Only a pasted "?" splits: one already typed into the path stays, with its error, as the spec asks.
+    // Only a pasted "?" splits: one already typed into the path stays in the path.
     if (!pasted.includes("?")) return;
     const split = splitPastedRestPath(
       restPathFromInput(shown.slice(0, start) + pasted + shown.slice(end)),
@@ -82,7 +63,6 @@ export const RestPathField = ({
       <div
         className={cn(
           "flex h-10 w-full overflow-hidden rounded-md border border-input bg-background ring-offset-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
-          problem && "border-destructive",
           field.disabled === true && "cursor-not-allowed opacity-50",
         )}
       >
@@ -111,18 +91,11 @@ export const RestPathField = ({
               placeholder={field.placeholder}
               disabled={field.disabled as boolean}
               readOnly={readOnly}
-              aria-invalid={problem !== null}
-              aria-describedby={problem ? errorId : undefined}
               className="h-full rounded-none border-0 focus-visible:ring-0 focus-visible:ring-offset-0 disabled:opacity-100"
             />
           </ExpressionHighlighter>
         </div>
       </div>
-      {problem && (
-        <p id={errorId} role="alert" className="mt-1 text-xs text-destructive">
-          {t(PROBLEM_KEYS[problem])}
-        </p>
-      )}
     </div>
   );
 };

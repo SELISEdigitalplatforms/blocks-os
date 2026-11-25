@@ -1,15 +1,8 @@
 /**
  * The Data Action node's request mode (GraphQL, as a Raw Query or through the Guided fields, or REST) and the REST path
- * helpers its inspector uses. The path rules are the Data REST playground's own (`checkGatewayPath`), imported
- * read-only so the node and the playground accept the same paths; the server applies a copy of them on every run.
+ * helpers its inspector uses. The inspector does not check the path; whatever is typed is saved as it is.
  */
 
-import { gatewayBaseUrl } from "@/modules/data/data-gateway/rest/gateway-base";
-import {
-  checkGatewayPath,
-  hasItemIdPlaceholder,
-  type PathRefusal,
-} from "@/modules/data/data-gateway/rest/path-guard";
 import { splitRequestLine } from "@/modules/data/data-gateway/rest/request-line";
 
 export type DataActionMode = "graphql" | "rest" | "guided";
@@ -56,31 +49,10 @@ export function dataActionRequestModePatch(mode: DataActionRequestMode): {
   return { requestMode: mode, rawQueryMode: true };
 }
 
-/** Why a REST path is refused: a playground refusal, or an `{itemId}` placeholder left in it. */
-export type NodeRestPathProblem = PathRefusal | "item-id";
-
-const EXPRESSION_TOKEN = /\{\{[^{}]+\}\}/g;
-
-/**
- * The problem with a REST path as typed, or null. Each `{{…}}` stands for one value, which the server encodes as one
- * segment, so it is checked as a plain `x`. An empty path is not reported here: the placeholder shows what to type,
- * and the server refuses it on a run.
- */
-export function checkNodeRestPath(
-  path: string,
-  base: string = gatewayBaseUrl(),
-): NodeRestPathProblem | null {
-  const masked = path.replace(EXPRESSION_TOKEN, "x");
-  if (masked === "") return null;
-  const check = checkGatewayPath(masked, base);
-  if (!check.ok) return check.refusal;
-  return hasItemIdPlaceholder(masked) ? "item-id" : null;
-}
-
 /** The path's fixed first character, shown as a block before the input rather than typed. */
 export const REST_PATH_PREFIX = "/";
 
-/** What the input shows: the stored path without its leading `/` (only one, so a stored `//…` still shows its error). */
+/** What the input shows: the stored path without its leading `/` (only one, so a stored `//…` still shows one). */
 export function restPathInputValue(stored: string): string {
   return stored.startsWith(REST_PATH_PREFIX) ? stored.slice(REST_PATH_PREFIX.length) : stored;
 }

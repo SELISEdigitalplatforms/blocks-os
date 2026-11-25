@@ -7,7 +7,6 @@ import { NodeSchemaActionDataActionV1 } from "@/modules/logic/workflow/component
 import type { FieldSchema } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field.types";
 import { FIELD_COMPONENTS_REGISTRY } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/fields";
 import { RestPathField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/rest-path-field";
-import schemasEn from "@/modules/logic/i18n/logic.workflow.nodes.schemas.en.json";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const cfg: any = { tenantId: "pk", workflowId: "wf", nodeId: "n1" };
@@ -120,74 +119,35 @@ describe("RestPathField typing and paste (H5)", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("does not split a typed ?, which shows its error instead", () => {
-    const { input, onChange, rerender } = renderField();
+  it("keeps a typed ? in the path, without a warning", () => {
+    const { input, onChange } = renderField();
     fireEvent.change(input, { target: { value: "Orders?pageNo=1" } });
     expect(onChange).toHaveBeenCalledWith({ restPath: "/Orders?pageNo=1" });
-
-    rerender(
-      <RestPathField
-        field={pathField()}
-        value="/Orders?pageNo=1"
-        onChange={onChange}
-        data={{}}
-        config={cfg}
-      />,
-    );
-    expect(screen.getByRole("alert").textContent).toBe(
-      "The path can't contain ? or #. Put query parameters in Query Parameters.",
-    );
   });
 });
 
-describe("RestPathField check (C2)", () => {
+describe("RestPathField takes any path", () => {
   it.each([
-    ["Orders", "The saved path doesn't start with /. Edit the path and the / is added."],
-    ["/a\\b", "The path has a backslash. Use / between segments."],
-    [
-      "/a b",
-      "The path has a space or control character. Remove it, or encode it (a space is %20).",
-    ],
-    ["/a#b", "The path can't contain ? or #. Put query parameters in Query Parameters."],
-    ["//evil.example/x", "The path has an empty segment (//). Remove the extra slash."],
-    ["/Orders/../x", "The path has a . or .. segment. Remove it."],
-    [
-      "/E/%zz",
-      "The path has a % that doesn't start a valid escape. Fix it, or encode the % as %25.",
-    ],
-    [
-      "/http:/x",
-      "The path looks like a full URL. Enter only the part after the gateway address, such as EntityName.",
-    ],
-    ["/Orders/{itemId}", "Replace {itemId} with a record id."],
-  ])("%s shows its message in an alert tied to the input", (value, message) => {
-    const { input } = renderField({ value });
-
-    const alert = screen.getByRole("alert");
-    expect(alert.textContent).toBe(message);
-    expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(input.getAttribute("aria-describedby")).toBe(alert.id);
-  });
-
-  it("has English text for escapes-base, which the console's own gateway base never produces", () => {
-    expect(schemasEn["NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_REFUSAL_ESCAPES_BASE"]).toBe(
-      "The path leads outside the gateway. Remove any encoded . or .. segments.",
-    );
-  });
-
-  it.each(["", "/Orders", "/Orders/{{ $json.id }}", "/Orders:deleteMany"])(
-    "%s shows no error",
+    "Orders",
+    "/a\\b",
+    "/a b",
+    "/a#b",
+    "//evil.example/x",
+    "/Orders/../x",
+    "/E/%zz",
+    "/http:/x",
+    "/Orders/{itemId}",
+  ])(
+    "%s shows no warning",
     (value) => {
       const { input } = renderField({ value });
       expect(screen.queryByRole("alert")).toBeNull();
-      expect(input.getAttribute("aria-invalid")).toBe("false");
-      expect(input.getAttribute("aria-describedby")).toBeNull();
+      expect(input.getAttribute("aria-invalid")).toBeNull();
     },
   );
 
-  it("read-only still shows the error and ignores a paste", () => {
-    const { input, onChange } = renderField({ value: "/Orders/../x", readOnly: true });
-    expect(screen.getByRole("alert")).toBeTruthy();
+  it("read-only ignores a paste", () => {
+    const { input, onChange } = renderField({ value: "/Orders", readOnly: true });
     paste(input, "/Orders?pageNo=1");
     expect(onChange).not.toHaveBeenCalled();
   });
