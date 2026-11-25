@@ -16,10 +16,12 @@ namespace Localization.Worker.Consumers
 
         public async Task Consume(TranslateBlocksLanguageKeyEvent @event)
         {
-            var response = await _keyManagementService.TranslateBlocksLanguageKey(@event);
+            var result = await _keyManagementService.TranslateBlocksLanguageKey(@event);
             await _keyManagementService.PublishTranslateBlocksLanguageKeyNotification(
-                    response: response,
-                    messageCoRelationId: @event.MessageCoRelationId
+                    response: result.Succeeded,
+                    messageCoRelationId: @event.MessageCoRelationId,
+                    skippedCount: result.SkippedCount,
+                    notTranslatedCount: result.NotTranslatedCount
                     );
         }
     }

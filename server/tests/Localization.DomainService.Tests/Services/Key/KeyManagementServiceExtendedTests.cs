@@ -1,3 +1,4 @@
+using Localization.DomainService.Tests.Shared;
 using Blocks.Genesis;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Services;
@@ -1699,8 +1700,7 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task UpdateResourceKey_WithOriginalKeys_CreatesTimelinesWithPrevious()
         {
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(1L);
+            _keyRepositoryMock.SetupTranslatedWrites();
             _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .Returns(Task.CompletedTask);
 
@@ -1723,30 +1723,27 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
-        public async Task UpdateResourceKey_WithoutOriginalKeys_CreatesTimelinesWithNull()
+        public async Task UpdateResourceKey_WithoutOriginalKeys_DoesNotWriteAndCountsSkipped()
         {
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(1L);
-            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
-                .Returns(Task.CompletedTask);
+            // SPEC4 C6: without the key as read there is no read timestamp to guard the write with.
+            _keyRepositoryMock.SetupTranslatedWrites();
 
             var resourceKeys = new List<BlocksLanguageKey>
             {
                 new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1" }
             };
 
-            await _service.UpdateResourceKey(resourceKeys, new TranslateAllEvent(), null);
+            var skipped = await _service.UpdateResourceKey(resourceKeys, new TranslateAllEvent(), null);
 
-            _keyTimelineRepositoryMock.Verify(t => t.BulkSaveKeyTimelinesAsync(
-                It.Is<List<KeyTimeline>>(l => l.Count == 1 && l[0].PreviousData == null && l[0].EntityId == "k1"),
-                It.IsAny<string>()), Times.Once);
+            skipped.Should().Be(1);
+            _keyRepositoryMock.Verify(r => r.UpdateTranslatedKeysAsync(It.IsAny<IReadOnlyList<TranslatedKeyWrite>>()), Times.Never);
+            _keyTimelineRepositoryMock.Verify(t => t.BulkSaveKeyTimelinesAsync(It.IsAny<List<KeyTimeline>>(), It.IsAny<string>()), Times.Never);
         }
 
         [Fact]
         public async Task UpdateResourceKey_TimelineException_DoesNotThrow()
         {
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(1L);
+            _keyRepositoryMock.SetupTranslatedWrites();
             _keyTimelineRepositoryMock.Setup(t => t.BulkSaveKeyTimelinesAsync(It.IsAny<List<KeyTimeline>>(), It.IsAny<string>()))
                 .ThrowsAsync(new Exception("timeline fail"));
 
@@ -1755,8 +1752,10 @@ namespace Localization.DomainService.Tests
                 new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1" }
             };
 
-            // Should not throw
-            await _service.UpdateResourceKey(resourceKeys, new TranslateAllEvent(), null);
+            // Should not throw (the key has its read snapshot, so it is written and its timeline attempted).
+            var originals = new Dictionary<string, BlocksLanguageKey> { ["k1"] = new() { ItemId = "k1" } };
+            (await _service.UpdateResourceKey(resourceKeys, new TranslateAllEvent(), originals)).Should().Be(0);
+            _keyTimelineRepositoryMock.Verify(t => t.BulkSaveKeyTimelinesAsync(It.IsAny<List<KeyTimeline>>(), It.IsAny<string>()), Times.Once);
         }
 
         #endregion
@@ -2134,41 +2133,41 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task PublishTranslateAllNotification_Success()
         {
-            _notificationServiceMock.Setup(n => n.NotifyTranslateAllEvent(true, "msg1"))
+            _notificationServiceMock.Setup(n => n.NotifyTranslateAllEvent(true, "msg1", 0, 0))
                 .ReturnsAsync(true);
 
-            await _service.PublishTranslateAllNotification(true, "msg1");
+            await _service.PublishTranslateAllNotification(true, "msg1", 0, 0);
 
-            _notificationServiceMock.Verify(n => n.NotifyTranslateAllEvent(true, "msg1"), Times.Once);
+            _notificationServiceMock.Verify(n => n.NotifyTranslateAllEvent(true, "msg1", 0, 0), Times.Once);
         }
 
         [Fact]
         public async Task PublishTranslateAllNotification_Failure()
         {
-            _notificationServiceMock.Setup(n => n.NotifyTranslateAllEvent(It.IsAny<bool>(), It.IsAny<string>()))
+            _notificationServiceMock.Setup(n => n.NotifyTranslateAllEvent(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
                 .ReturnsAsync(false);
 
-            await _service.PublishTranslateAllNotification(false, "msg1");
+            await _service.PublishTranslateAllNotification(false, "msg1", 0, 0);
         }
 
         [Fact]
         public async Task PublishTranslateBlocksLanguageKeyNotification_Success()
         {
-            _notificationServiceMock.Setup(n => n.NotifyTranslateBlocksLanguageKeyEvent(true, "msg1"))
+            _notificationServiceMock.Setup(n => n.NotifyTranslateBlocksLanguageKeyEvent(true, "msg1", 0, 0))
                 .ReturnsAsync(true);
 
-            await _service.PublishTranslateBlocksLanguageKeyNotification(true, "msg1");
+            await _service.PublishTranslateBlocksLanguageKeyNotification(true, "msg1", 0, 0);
 
-            _notificationServiceMock.Verify(n => n.NotifyTranslateBlocksLanguageKeyEvent(true, "msg1"), Times.Once);
+            _notificationServiceMock.Verify(n => n.NotifyTranslateBlocksLanguageKeyEvent(true, "msg1", 0, 0), Times.Once);
         }
 
         [Fact]
         public async Task PublishTranslateBlocksLanguageKeyNotification_Failure()
         {
-            _notificationServiceMock.Setup(n => n.NotifyTranslateBlocksLanguageKeyEvent(It.IsAny<bool>(), It.IsAny<string>()))
+            _notificationServiceMock.Setup(n => n.NotifyTranslateBlocksLanguageKeyEvent(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
                 .ReturnsAsync(false);
 
-            await _service.PublishTranslateBlocksLanguageKeyNotification(false, "msg1");
+            await _service.PublishTranslateBlocksLanguageKeyNotification(false, "msg1", 0, 0);
         }
 
         [Fact]

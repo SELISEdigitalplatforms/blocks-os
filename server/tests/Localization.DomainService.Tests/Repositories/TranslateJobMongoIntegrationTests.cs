@@ -205,7 +205,7 @@ namespace Localization.DomainService.Tests.Repositories
 
             var done = await service.ChangeAll(new TranslateAllEvent { MessageCoRelationId = "cor", ProjectKey = _tenantId, DefaultLanguage = "en-US", ModuleId = "m1" });
 
-            done.Should().BeTrue();
+            done.Succeeded.Should().BeTrue();
             calls.Should().HaveCount(2500).And.OnlyHaveUniqueItems();
             calls.Should().BeEquivalentTo(ids.Select(id => "Text " + id));
             var stored = await _keys.Find(k => k.ModuleId == "m1").ToListAsync();
@@ -259,7 +259,7 @@ namespace Localization.DomainService.Tests.Repositories
             var done = new List<int>();
             foreach (var batch in new[] { "b0", "b1", "b1", "b2" })
             {
-                done.Add((await repo.RecordBulkTranslateBatchAsync("op", batch, true)).Done);
+                done.Add((await repo.RecordBulkTranslateBatchAsync("op", batch, true, 0, 0)).Done);
             }
 
             done.Should().Equal(1, 2, 2, 3);
@@ -274,11 +274,11 @@ namespace Localization.DomainService.Tests.Repositories
         {
             var repo = KeyRepo();
 
-            (await repo.RecordBulkTranslateBatchAsync("op", "b0", false)).Failed.Should().Be(1);
-            var progress = await repo.RecordBulkTranslateBatchAsync("op", "b0", true);
+            (await repo.RecordBulkTranslateBatchAsync("op", "b0", false, 0, 0)).Failed.Should().Be(1);
+            var progress = await repo.RecordBulkTranslateBatchAsync("op", "b0", true, 0, 0);
 
             progress.Should().Be(new BulkTranslateProgress(1, 0, false));
-            (await repo.RecordBulkTranslateBatchAsync("op", "b1", false)).Should().Be(new BulkTranslateProgress(2, 1, false));
+            (await repo.RecordBulkTranslateBatchAsync("op", "b1", false, 0, 0)).Should().Be(new BulkTranslateProgress(2, 1, false));
         }
 
         [Fact]
@@ -287,7 +287,7 @@ namespace Localization.DomainService.Tests.Repositories
             for (var run = 0; run < 20; run++)
             {
                 var operationId = "op-" + run;
-                await KeyRepo().RecordBulkTranslateBatchAsync(operationId, "b0", true);
+                await KeyRepo().RecordBulkTranslateBatchAsync(operationId, "b0", true, 0, 0);
 
                 var claims = await Task.WhenAll(KeyRepo().TryCompleteBulkTranslateAsync(operationId), KeyRepo().TryCompleteBulkTranslateAsync(operationId));
 
@@ -299,15 +299,15 @@ namespace Localization.DomainService.Tests.Repositories
         public async Task C8_two_concurrent_deliveries_of_the_last_batch_notify_exactly_once()
         {
             var service = Service(new Mock<IAssistantService>().Object);
-            await service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(0), true);
-            await service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(1), true);
+            await service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(0), new TranslationRunResult(true, 0, 0, "en-US"));
+            await service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(1), new TranslationRunResult(true, 0, 0, "en-US"));
 
             var results = await Task.WhenAll(
-                service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), true),
-                service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), true));
+                service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US")),
+                service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US")));
 
             results.Count(r => r != null).Should().Be(1);
-            results.Single(r => r != null).Should().BeTrue();
+            results.Single(r => r != null)!.Succeeded.Should().BeTrue();
         }
 
         [Fact]
@@ -318,9 +318,9 @@ namespace Localization.DomainService.Tests.Repositories
             var results = new List<bool?>();
             foreach (var index in new[] { 0, 1, 1, 2 })
             {
-                results.Add(await service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(index), true));
+                results.Add((await service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(index), new TranslationRunResult(true, 0, 0, "en-US")))?.Succeeded);
             }
-            var late = await service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(0), true);
+            var late = await service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(0), new TranslationRunResult(true, 0, 0, "en-US"));
 
             results.Should().Equal(null, null, null, true);
             late.Should().BeNull();
@@ -334,10 +334,10 @@ namespace Localization.DomainService.Tests.Repositories
         public async Task C9_a_batch_recorded_after_the_completion_claim_keeps_Done_and_reports_Completed()
         {
             var repo = KeyRepo();
-            await repo.RecordBulkTranslateBatchAsync("op", "b0", true);
+            await repo.RecordBulkTranslateBatchAsync("op", "b0", true, 0, 0);
             (await repo.TryCompleteBulkTranslateAsync("op")).Should().BeTrue();
 
-            var progress = await repo.RecordBulkTranslateBatchAsync("op", "b0", true);
+            var progress = await repo.RecordBulkTranslateBatchAsync("op", "b0", true, 0, 0);
 
             progress.Should().Be(new BulkTranslateProgress(1, 0, true));
             (await repo.TryCompleteBulkTranslateAsync("op")).Should().BeFalse();
@@ -349,7 +349,7 @@ namespace Localization.DomainService.Tests.Repositories
         {
             await _progress.InsertOneAsync(new BsonDocument { { "_id", "op" }, { "Done", 2 }, { "Failed", 1 }, { "CreateDate", DateTime.UtcNow } });
 
-            var progress = await KeyRepo().RecordBulkTranslateBatchAsync("op", "b2", true);
+            var progress = await KeyRepo().RecordBulkTranslateBatchAsync("op", "b2", true, 0, 0);
 
             progress.Should().Be(new BulkTranslateProgress(3, 1, false));
         }
@@ -357,7 +357,7 @@ namespace Localization.DomainService.Tests.Repositories
         [Fact]
         public async Task H12_recording_a_batch_ensures_the_7_day_TTL_index_on_CreateDate()
         {
-            await KeyRepo().RecordBulkTranslateBatchAsync("op", "b0", true);
+            await KeyRepo().RecordBulkTranslateBatchAsync("op", "b0", true, 0, 0);
             await BulkTranslateProgressIndexInitializer.EnsureStarted(_tenantId, _progress, NullLogger.Instance);
 
             var indexes = await (await _progress.Indexes.ListAsync()).ToListAsync();

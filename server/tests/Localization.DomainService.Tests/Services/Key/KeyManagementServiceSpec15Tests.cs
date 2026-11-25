@@ -289,11 +289,12 @@ namespace Localization.DomainService.Tests.Services.Key
 
             var done = await _service.ChangeAll(new TranslateAllEvent { DefaultLanguage = "en-US", ModuleId = moduleId, ProjectKey = "spec15-keys" });
 
-            done.Should().BeTrue();
+            done.Succeeded.Should().BeTrue();
             _keyRepository.Verify(r => r.GetUilmResourceKeysAfterAsync(null, It.IsAny<int>(), moduleId), Times.Once);
             _keyRepository.Verify(r => r.GetUilmResourceKeysAfterAsync(It.IsAny<string?>(), It.IsAny<int>(), It.Is<string?>(m => m != moduleId)), Times.Never);
             _assistant.Verify(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()), Times.Never);
             _keyRepository.Verify(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()), Times.Never);
+            _keyRepository.Verify(r => r.UpdateTranslatedKeysAsync(It.IsAny<IReadOnlyList<TranslatedKeyWrite>>()), Times.Never);
         }
 
         [Fact]
