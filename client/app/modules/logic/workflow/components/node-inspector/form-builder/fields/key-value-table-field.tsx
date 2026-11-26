@@ -172,7 +172,6 @@ export const KeyValueTableField = ({
                 <Input
                   id={`${field.id}-key-${index}`}
                   value={pair.key}
-                  placeholder={keyLabel}
                   aria-label={`${keyLabel} ${index + 1}`}
                   onChange={(event) => update(index, { key: event.target.value })}
                   readOnly={readOnly}
@@ -187,7 +186,6 @@ export const KeyValueTableField = ({
               {...dropProps(`${index}-value`)}
             >
               <ExpressionInputField
-                placeholder={valueLabel}
                 value={pair.value}
                 onChange={(next) => update(index, { value: next })}
                 readOnly={readOnly}
