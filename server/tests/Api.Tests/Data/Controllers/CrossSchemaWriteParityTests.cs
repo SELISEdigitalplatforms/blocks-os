@@ -126,6 +126,58 @@ public sealed class CrossSchemaWriteParityTests(ApiFactory api) : IAsyncLifetime
         ShouldAgree(graphQl, rest, allowed, allowed ? Seed.Select(row => row.StartsWith(itemId + "|", StringComparison.Ordinal) ? row.Replace("|Task|", "|Changed|") : row) : Seed);
     }
 
+    /// <summary>
+    /// The row as it will be saved must match the Edit rule too: moving u1's own task to a team u1 isn't in is
+    /// refused as a validation error on both transports (REST 400), and nothing is written.
+    /// </summary>
+    [Fact]
+    public async Task Update_MovingOutOfOwnTeam_RefusedOnBothTransports()
+    {
+        var graphQl = await RunGraphQlAsync(
+            """mutation { updateXwTask(where: { ItemId: { eq: "t-a1" } }, input: { TeamId: "B" }) { acknowledged totalImpactedData } }""",
+            "updateXwTask");
+        var rest = await RunRestAsync(HttpMethod.Patch, "/api/data/gateway/XwTask/t-a1", """{ "TeamId": "B" }""");
+
+        ShouldAgree(graphQl, rest, false, Seed);
+        ShouldBeSavedRowRefusal(graphQl, rest);
+    }
+
+    [Fact]
+    public async Task UpdateMany_MovingOutOfOwnTeam_RefusedOnBothTransports()
+    {
+        var graphQl = await RunGraphQlAsync(
+            """mutation { updateManyXwTask(where: { Title: { eq: "Task" } }, input: { TeamId: "B" }) { acknowledged totalImpactedData } }""",
+            "updateManyXwTask");
+        var rest = await RunRestAsync(HttpMethod.Post, "/api/data/gateway/XwTask:updateMany",
+            """{ "where": { "Title": { "eq": "Task" } }, "input": { "TeamId": "B" } }""");
+
+        ShouldAgree(graphQl, rest, false, Seed);
+        ShouldBeSavedRowRefusal(graphQl, rest);
+        rest.Message.Should().Contain("Record t-a1: ");
+    }
+
+    [Fact]
+    public async Task Upsert_ExistingRecord_MovingOutOfOwnTeam_SameAsGraphQlUpdate()
+    {
+        var graphQl = await RunGraphQlAsync(
+            """mutation { updateXwTask(where: { ItemId: { eq: "t-a1" } }, input: { TeamId: "B", Title: "Changed" }) { acknowledged totalImpactedData } }""",
+            "updateXwTask");
+        var rest = await RunRestAsync(HttpMethod.Put, "/api/data/gateway/XwTask/t-a1", """{ "TeamId": "B", "Title": "Changed" }""");
+
+        ShouldAgree(graphQl, rest, false, Seed);
+        ShouldBeSavedRowRefusal(graphQl, rest);
+    }
+
+    private static void ShouldBeSavedRowRefusal(Outcome graphQl, Outcome rest)
+    {
+        const string expected = "You don't have permission to change TeamId to this value.";
+        graphQl.Code.Should().Be("VALIDATION_ERROR", graphQl.Body);
+        graphQl.Message.Should().Contain(expected, graphQl.Body);
+        rest.Status.Should().Be(HttpStatusCode.BadRequest, rest.Body);
+        rest.Code.Should().Be("VALIDATION_ERROR", rest.Body);
+        rest.Message.Should().Contain(expected, rest.Body);
+    }
+
     [Theory]
     [InlineData("t-a1", true)]
     [InlineData("t-b1", false)]
