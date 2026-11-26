@@ -84,6 +84,56 @@ const sendNotification = (payload: Record<string, unknown>) =>
     );
   });
 
+/**
+ * The `schema-import` window event exactly as genesis-os dispatches it (#113, D4): the hub message with camelCase keys
+ * and the PascalCase payload as a JSON string, plus the config that subscribed to the hub method.
+ */
+const sendGenesisEvent = (denormalizedPayload: string, responseKey: string) =>
+  act(() => {
+    window.dispatchEvent(
+      new CustomEvent("schema-import", {
+        detail: {
+          method: "schema-import",
+          message: {
+            notificationId: "n-1",
+            configurationName: "schema-import",
+            responseKey,
+            responseValue: "True",
+            denormalizedPayload,
+          },
+          timestamp: "2026-11-25T10:00:00.000Z",
+          config: { name: "schema-import", notifyMethod: "schema-import", scope: 1, isBuiltIn: true },
+        },
+      }),
+    );
+  });
+
+/** The Worker's success payload (SchemaImportEventConsumer), every key present. */
+const workerPayload = (correlationId: string | undefined, overrides: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    IsSuccess: true,
+    FileId: "f1",
+    ImportedSchemaCount: 1,
+    Errors: [],
+    CorrelationId: correlationId,
+    title: "Schema Import Completed",
+    description: "Schema import completed successfully.",
+    Created: ["Order"],
+    Updated: [],
+    Unchanged: ["Tag"],
+    Skipped: [{ SchemaName: "Old", Reason: "SCHEMA_CHANGED_AFTER_PREVIEW" }],
+    FailedIndexes: [],
+    ...overrides,
+  });
+
+/** Runs an import of the example review to Done ("Import started") and returns the correlation id it sent. */
+async function importToDone(user: ReturnType<typeof userEvent.setup>) {
+  await openReview(user);
+  await user.click(screen.getByRole("button", { name: "Import 3 schemas" }));
+  expect(await screen.findByTestId("import-started")).toHaveTextContent("Import started");
+  return mocks.importSchemaFile.mock.calls[0][0].messageCoRelationId as string;
+}
+
 describe("ImportSchemaModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -567,5 +617,121 @@ describe("ImportSchemaModal", () => {
     );
     expect(mocks.previewSchemaImport).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("import-review-summary")).toBeInTheDocument();
+  });
+
+  describe("with the exact genesis-os event (#113)", () => {
+    it("replaces Import started with what the import did, showing only the non-empty groups (H10, example 8)", async () => {
+      const user = userEvent.setup();
+      renderModal();
+      const id = await importToDone(user);
+
+      sendGenesisEvent(workerPayload(id), id);
+
+      expect(screen.queryByTestId("import-started")).not.toBeInTheDocument();
+      expect(screen.getByTestId("import-result")).toHaveTextContent("Import finished");
+      expect(
+        within(screen.getByTestId("import-result-created")).getByText("Order"),
+      ).toBeInTheDocument();
+      expect(
+        within(screen.getByTestId("import-result-unchanged")).getByText("Tag"),
+      ).toBeInTheDocument();
+      expect(
+        within(screen.getByTestId("import-result-skipped")).getByText("Old: Not imported"),
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId("import-result-updated")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("import-result-failed-indexes")).not.toBeInTheDocument();
+    });
+
+    it("shows a failed import and each of its errors (H11)", async () => {
+      const user = userEvent.setup();
+      renderModal();
+      const id = await importToDone(user);
+
+      sendGenesisEvent(
+        workerPayload(id, {
+          IsSuccess: false,
+          ImportedSchemaCount: 0,
+          Errors: ["Document[0]: bad.", "Document[1]: worse."],
+          description: "Schema import failed",
+          Created: [],
+          Unchanged: [],
+          Skipped: [],
+        }),
+        id,
+      );
+
+      expect(screen.getByTestId("import-failed")).toHaveTextContent("The import failed");
+      expect(screen.getByText("Document[0]: bad.")).toBeInTheDocument();
+      expect(screen.getByText("Document[1]: worse.")).toBeInTheDocument();
+    });
+
+    it("stays on Import started for another import's event or one without a correlation id, then takes its own (C15)", async () => {
+      const user = userEvent.setup();
+      renderModal();
+      const id = await importToDone(user);
+
+      sendGenesisEvent(workerPayload("c-2"), "c-2");
+      sendGenesisEvent(workerPayload(undefined), "");
+      expect(screen.getByTestId("import-started")).toHaveTextContent("Import started");
+
+      sendGenesisEvent(workerPayload(id), id);
+      expect(screen.getByTestId("import-result")).toHaveTextContent("Import finished");
+    });
+
+    it("shows Import finished with no groups for an old payload without the result lists (C16)", async () => {
+      const user = userEvent.setup();
+      renderModal();
+      const id = await importToDone(user);
+
+      sendGenesisEvent(
+        JSON.stringify({
+          IsSuccess: true,
+          FileId: "f1",
+          ImportedSchemaCount: 2,
+          Errors: [],
+          CorrelationId: id,
+          title: "Schema Import Completed",
+          description: "Schema import completed successfully.",
+        }),
+        id,
+      );
+
+      const result = screen.getByTestId("import-result");
+      expect(result).toHaveTextContent("Import finished");
+      expect(within(result).queryAllByRole("list")).toHaveLength(0);
+    });
+
+    it("stays on Import started and does not throw when the payload is not JSON (C17)", async () => {
+      const user = userEvent.setup();
+      renderModal();
+      const id = await importToDone(user);
+
+      // jsdom reports a listener's exception on the window "error" event instead of throwing from dispatchEvent.
+      const onError = vi.fn();
+      window.addEventListener("error", onError);
+      try {
+        sendGenesisEvent("{not json", id);
+      } finally {
+        window.removeEventListener("error", onError);
+      }
+      expect(onError).not.toHaveBeenCalled();
+      expect(screen.getByTestId("import-started")).toHaveTextContent("Import started");
+    });
+
+    it("reads the Worker's skipped reason code as its text", async () => {
+      const user = userEvent.setup();
+      renderModal();
+      const id = await importToDone(user);
+
+      // Example 8 carries the review step's SCHEMA_CHANGED_AFTER_PREVIEW; the Worker sends SchemaImportResult.ChangedAfterPreview.
+      sendGenesisEvent(
+        workerPayload(id, { Skipped: [{ SchemaName: "Old", Reason: "changedAfterPreview" }] }),
+        id,
+      );
+
+      expect(
+        within(screen.getByTestId("import-result-skipped")).getByText("Old: Changed after preview"),
+      ).toBeInTheDocument();
+    });
   });
 });

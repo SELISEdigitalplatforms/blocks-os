@@ -333,6 +333,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             // clients, which only ever reach RecordingHandler (never the network).
             TestOverrides.Wrap<Functions.DomainService.Services.IFunctionInvocationService>(services);
             TestOverrides.Wrap<DomainService.Notification.INotificationService>(services);
+            // os Notification/Gets binding (Api.Tests.Os.Notifications.NotificationGetsContractTests).
+            TestOverrides.Wrap<Configuration.DomainService.Shared.Services.IConfigurationService>(services);
             services.AddHttpClient(Mail.DomainService.Ses.SnsEventProcessor.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => RecordingHandler.Instance);
             services.AddHttpClient(Mail.DomainService.Ses.HttpSnsCertificateSource.HttpClientName)
