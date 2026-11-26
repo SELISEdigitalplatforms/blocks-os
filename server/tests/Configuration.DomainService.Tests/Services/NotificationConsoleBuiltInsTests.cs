@@ -218,8 +218,9 @@ namespace Configuration.DomainService.Tests.Services
         }
 
         [Fact]
-        public async Task Example_5_name_clash_and_case_insensitive_method_clash_drop_root_rows()
+        public async Task Example_5_Q3A_only_a_case_insensitive_method_clash_drops_a_root_row()
         {
+            // #113 Q3: A: the own schema-import row (method my-import) no longer hides the root schema-import row.
             using var _ = ConsoleInProject();
             OwnPage(
             [
@@ -230,8 +231,9 @@ namespace Configuration.DomainService.Tests.Services
 
             var response = await Service().GetNotificationConfigurationsAsync(Request());
 
-            Names(response).Should().Equal("schema-import", "x", "workflow-import");
+            Names(response).Should().Equal("schema-import", "x", "schema-import", "workflow-import");
             response.Configurations[0].NotifyMethod.Should().Be("my-import");
+            response.Configurations[2].NotifyMethod.Should().Be("schema-import");
         }
 
         [Fact]
@@ -372,15 +374,41 @@ namespace Configuration.DomainService.Tests.Services
         }
 
         [Fact]
-        public async Task C6_a_trimmed_own_name_shadows_the_root_row_and_names_compare_ordinally()
+        public async Task C6_Q3A_an_own_name_never_hides_a_root_row_only_its_method_does()
         {
             using var _ = ConsoleInProject();
-            OwnPage([Config(" schema-import ", notifyMethod: "own-method", builtIn: false, scope: NotificationScope.App)]);
-            RootHolds(Config("schema-import", day: 2), Config("Schema-Export", day: 1));
+            OwnPage(
+            [
+                Config(" schema-import ", notifyMethod: "own-method", builtIn: false, scope: NotificationScope.App),
+                Config("schema-export", notifyMethod: "schema-export", builtIn: false, scope: NotificationScope.App),
+            ]);
+            RootHolds(Config("schema-import", day: 2), Config("schema-export", day: 1));
 
             var response = await Service().GetNotificationConfigurationsAsync(Request());
 
-            Names(response).Should().Equal(" schema-import ", "Schema-Export");
+            // Same name, other method: appended. Same name and method: the own row wins.
+            Names(response).Should().Equal(" schema-import ", "schema-export", "schema-import");
+        }
+
+        [Fact]
+        public async Task Regression_Q3A_a_project_config_named_like_a_root_built_in_with_another_method_keeps_the_root_row()
+        {
+            // @Anubis308 (comment 7185519375): a project config with the same name as a root built-in hid the root row,
+            // so the console never listened for the built-in's method inside that project.
+            using var _ = ConsoleInProject();
+            var own = ProjectRows();
+            own.Add(Config("schema-import", notifyMethod: "project-import", builtIn: false, scope: NotificationScope.App));
+            OwnPage(own.ToList());
+            RootHolds(Config("schema-import"));
+
+            var response = await Service().GetNotificationConfigurationsAsync(Request());
+
+            response.Configurations.Take(17).Should().Equal(own);
+            response.Configurations.Should().HaveCount(18);
+            response.Configurations[17].Name.Should().Be("schema-import");
+            response.Configurations[17].NotifyMethod.Should().Be("schema-import");
+            response.Configurations.Select(c => c.NotifyMethod).Should().OnlyHaveUniqueItems();
+            response.TotalCount.Should().Be(17);
         }
 
         [Fact]

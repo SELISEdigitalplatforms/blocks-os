@@ -188,15 +188,15 @@ namespace Configuration.DomainService.Shared.Services
         }
 
         /// <summary>
-        /// R10: built-in Console rows with a hub method, newest first (ties by name), minus a row whose trimmed name an own
-        /// row has (ordinal, as KV keys) or whose trimmed method an own or earlier kept row has (case-insensitive: the
-        /// SignalR JS client lower-cases method names, so genesis-os never registers one twice).
+        /// R10: built-in Console rows with a hub method, newest first (ties by name), minus a row whose trimmed method an own
+        /// or earlier kept row has (case-insensitive: the SignalR JS client lower-cases method names, so genesis-os never
+        /// registers one twice). Only the method decides (#113 Q3: A): an own row with the same name but another method
+        /// does not hide the root row, or the console would never listen for that method in the project.
         /// </summary>
         private static List<NotificationConfiguration> SelectConsoleBuiltIns(
             IEnumerable<NotificationConfiguration> rootRows,
             IReadOnlyCollection<NotificationConfiguration> own)
         {
-            var names = own.Select(ConsoleNotificationConfigReader.NameOf).ToHashSet(StringComparer.Ordinal);
             var methods = own
                 .Where(c => !string.IsNullOrWhiteSpace(c.NotifyMethod))
                 .Select(c => c.NotifyMethod.Trim())
@@ -210,7 +210,7 @@ namespace Configuration.DomainService.Shared.Services
             var kept = new List<NotificationConfiguration>();
             foreach (var row in candidates)
             {
-                if (!names.Contains(ConsoleNotificationConfigReader.NameOf(row)) && methods.Add(row.NotifyMethod.Trim()))
+                if (methods.Add(row.NotifyMethod.Trim()))
                 {
                     kept.Add(row);
                 }
