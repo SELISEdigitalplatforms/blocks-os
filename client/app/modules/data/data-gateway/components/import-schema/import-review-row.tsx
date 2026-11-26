@@ -1,8 +1,12 @@
 import { ChevronDown, TriangleAlert } from "lucide-react";
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { useT } from "@seliseblocks/genesis-os/i18n";
-import { ImportStatusChip, ImportValuePair } from "@/components/import-review";
-import { IMPORT_REVIEW_MODULE } from "@/components/import-review/import-review.constants";
+import {
+  ImportChangeRow,
+  ImportDiffEditor,
+  ImportStatusChip,
+  ImportValuePair,
+} from "@/components/import-review";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import {
@@ -21,6 +25,12 @@ import {
   changeLabel,
   groupChanges,
 } from "@/modules/data/data-gateway/components/import-schema/change-labels";
+import {
+  changeDiffTexts,
+  isDiffChange,
+} from "@/modules/data/data-gateway/components/import-schema/change-values";
+import { ImportCompareJson } from "@/modules/data/data-gateway/components/import-schema/import-compare-json";
+import { ImportReadableValue } from "@/modules/data/data-gateway/components/import-schema/import-readable-value";
 
 const KIND_BADGES = {
   added: { variant: "info", key: "KIND_ADDED" },
@@ -28,50 +38,80 @@ const KIND_BADGES = {
   changed: { variant: "warning", key: "KIND_CHANGED" },
 } as const;
 
-const ChangeItem = ({ change }: { change: ISchemaImportChange }) => {
+/** Function's per-file diff height. */
+const CHANGE_DIFF_HEIGHT = 280;
+
+const KindBadge = ({ kind }: { kind: ISchemaImportChange["kind"] }) => {
   const { t } = useT("data.gateway.schema");
-  const badge = KIND_BADGES[change.kind] ?? KIND_BADGES.changed;
+  const badge = KIND_BADGES[kind] ?? KIND_BADGES.changed;
+  return (
+    <Badge variant={badge.variant} className="w-fit rounded-md px-2 py-0">
+      {t(`IMPORT_SCHEMA_MODAL.${badge.key}`)}
+    </Badge>
+  );
+};
+
+/** The diff of one changed value; rendered only while its row is open, so pretty-printing waits until then. */
+const ChangeDiff = ({ change, label }: { change: ISchemaImportChange; label: string }) => {
+  const { t } = useT("data.gateway.schema");
+  const { original, modified, language } = useMemo(
+    () => changeDiffTexts(change.mine, change.incoming),
+    [change.mine, change.incoming],
+  );
+  return (
+    <ImportDiffEditor
+      original={original}
+      modified={modified}
+      language={language}
+      height={CHANGE_DIFF_HEIGHT}
+      originalAriaLabel={t("IMPORT_SCHEMA_MODAL.CURRENT_VALUE_OF", { label })}
+      modifiedAriaLabel={t("IMPORT_SCHEMA_MODAL.INCOMING_VALUE_OF", { label })}
+    />
+  );
+};
+
+type ChangeItemProps = {
+  change: ISchemaImportChange;
+  /** Whether the change is shown as a diff (§6.3), worked out once per review by the row. */
+  isDiff: boolean;
+  openDiff: boolean;
+};
+
+const ChangeItem = ({ change, isDiff, openDiff }: ChangeItemProps) => {
+  const label = changeLabel(change);
+  if (isDiff)
+    return (
+      <li className="min-w-0" data-testid="import-review-change">
+        <ImportChangeRow
+          label={label}
+          aside={<KindBadge kind={change.kind} />}
+          wrapLabel
+          defaultOpen={openDiff}
+        >
+          <ChangeDiff change={change} label={label} />
+        </ImportChangeRow>
+      </li>
+    );
   return (
     <li
       className="flex min-w-0 flex-col gap-1.5 rounded-sm border border-border/40 p-2"
       data-testid="import-review-change"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 break-words text-xs font-medium">{changeLabel(change)}</span>
-        <Badge variant={badge.variant} className="w-fit rounded-md px-2 py-0">
-          {t(`IMPORT_SCHEMA_MODAL.${badge.key}`)}
-        </Badge>
+        <span className="min-w-0 break-words text-xs font-medium">{label}</span>
+        <KindBadge kind={change.kind} />
       </div>
       {change.kind === "changed" ? (
         <ImportValuePair mine={change.mine} incoming={change.incoming} />
       ) : (
-        <SingleValue
+        <ImportReadableValue
+          field={change.field}
+          label={label}
           side={change.kind === "added" ? "incoming" : "mine"}
           value={change.kind === "added" ? change.incoming : change.mine}
         />
       )}
     </li>
-  );
-};
-
-/** Added shows only the incoming value, removed only the current one, with ImportValuePair's titles and style. */
-const SingleValue = ({ side, value }: { side: "mine" | "incoming"; value: string | null }) => {
-  const { t } = useT(IMPORT_REVIEW_MODULE);
-  return (
-    <div className="min-w-0 text-xs">
-      <p className="mb-1 font-medium text-medium-emphasis">
-        {side === "mine"
-          ? t("IMPORT_VALUE_PAIR.MINE_HERE_NOW")
-          : t("IMPORT_VALUE_PAIR.INCOMING_FILE")}
-      </p>
-      {value === null ? (
-        <span className="italic text-muted-foreground">{t("IMPORT_VALUE_PAIR.NOT_SET")}</span>
-      ) : (
-        <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono">
-          {value}
-        </pre>
-      )}
-    </div>
   );
 };
 
@@ -105,6 +145,12 @@ export const ImportReviewRow = ({
   const blocked = row.status === "blocked";
   const expandable = row.status === "changed" && row.changes.length > 0;
   const statusKey = STATUS_LABEL_KEYS[row.status];
+  // Which changes are diffs, parsed once per review rather than on every render; a row with exactly one diff-type
+  // change shows that diff open (D7).
+  const diffChanges = useMemo(
+    () => new Set(expandable && expanded ? row.changes.filter(isDiffChange) : []),
+    [expandable, expanded, row.changes],
+  );
 
   return (
     <li
@@ -191,6 +237,7 @@ export const ImportReviewRow = ({
         {/* Collapsed rows render no change list (performance budget). */}
         {expandable && expanded && (
           <CollapsibleContent className="flex flex-col gap-3 border-t border-border/40 p-2.5">
+            <ImportCompareJson row={row} />
             {groupChanges(row.changes).map(({ group, changes }) => (
               <section
                 key={group}
@@ -202,7 +249,12 @@ export const ImportReviewRow = ({
                 </h4>
                 <ul className="flex flex-col gap-1.5">
                   {changes.map((change) => (
-                    <ChangeItem key={`${change.field}-${change.kind}`} change={change} />
+                    <ChangeItem
+                      key={`${change.field}-${change.kind}`}
+                      change={change}
+                      isDiff={diffChanges.has(change)}
+                      openDiff={diffChanges.size === 1}
+                    />
                   ))}
                 </ul>
               </section>

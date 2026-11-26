@@ -33,7 +33,7 @@ export const groupChanges = (changes: ISchemaImportChange[]) =>
   })).filter((entry) => entry.changes.length > 0);
 
 // Property names as the server writes them in `field:<name>.<property>` and `validation:<field>:<Rule>.<property>`.
-const FIELD_PROPERTY_KEYS: Record<string, string> = {
+export const FIELD_PROPERTY_KEYS: Record<string, string> = {
   type: "PROPERTY_TYPE",
   isArray: "PROPERTY_IS_ARRAY",
   enumValues: "PROPERTY_ENUM_VALUES",
@@ -50,7 +50,7 @@ const FIELD_PROPERTY_KEYS: Record<string, string> = {
   requiredOn: "PROPERTY_REQUIRED_ON",
 };
 
-const RULE_PROPERTY_KEYS: Record<string, string> = {
+export const RULE_PROPERTY_KEYS: Record<string, string> = {
   value: "PROPERTY_VALUE",
   secondaryValue: "PROPERTY_SECONDARY_VALUE",
   errorMessage: "PROPERTY_ERROR_MESSAGE",
@@ -58,6 +58,20 @@ const RULE_PROPERTY_KEYS: Record<string, string> = {
   evaluationVersion: "PROPERTY_EVALUATION_VERSION",
   when: "PROPERTY_WHEN",
   targetFilter: "PROPERTY_TARGET_FILTER",
+};
+
+// The properties of a policy and an index value (`policy:` and `index:` changes), in the order the review lists them.
+export const POLICY_PROPERTY_KEYS: Record<string, string> = {
+  isAllowPolicy: "PROPERTY_IS_ALLOW_POLICY",
+  policyDescription: "PROPERTY_DESCRIPTION",
+  priority: "PROPERTY_PRIORITY",
+  ruleGroup: "PROPERTY_RULE_GROUP",
+  fieldNames: "PROPERTY_FIELD_NAMES",
+};
+
+export const INDEX_PROPERTY_KEYS: Record<string, string> = {
+  fields: "PROPERTY_INDEX_FIELDS",
+  isUnique: "PROPERTY_IS_UNIQUE_DATA",
 };
 
 const SCHEMA_PROPERTY_KEYS: Record<string, string> = {

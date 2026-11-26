@@ -40,6 +40,17 @@ vi.mock("@/hooks/use-toast", () => ({
 
 vi.mock("@/lib/runtime-env", () => ({ getRuntimeEnv: () => mocks.runtimeUrl.value }));
 
+// Monaco as a plain element showing both texts (#132): what a diff shows is what these tests read.
+vi.mock("@/lib/monaco-bundled", () => ({}));
+vi.mock("@monaco-editor/react", () => ({
+  DiffEditor: ({ original, modified }: { original: string; modified: string }) => (
+    <div data-testid="mock-diff-editor">
+      <pre data-testid="diff-original">{original}</pre>
+      <pre data-testid="diff-modified">{modified}</pre>
+    </div>
+  ),
+}));
+
 import ImportSchemaModal from "@/modules/data/data-gateway/components/import-schema-modal";
 
 const failure = (status: number, entries: { propertyName: string; errorMessage: string }[] = []) =>
@@ -439,6 +450,68 @@ describe("ImportSchemaModal", () => {
     });
   });
 
+  it("is 1100px wide on Review changes only, 640px on Choose file and Done (#132 H10)", async () => {
+    const user = userEvent.setup();
+    renderModal();
+    expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-[640px]");
+    expect(screen.getByRole("dialog")).not.toHaveClass("w-[min(96vw,1100px)]");
+
+    await openReview(user);
+    expect(screen.getByRole("dialog")).toHaveClass("w-[min(96vw,1100px)]", "max-w-none");
+    expect(screen.getByRole("dialog")).not.toHaveClass("sm:max-w-[640px]");
+
+    await user.click(screen.getByRole("button", { name: "Import 3 schemas" }));
+    expect(await screen.findByTestId("import-started")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-[640px]");
+    expect(screen.getByRole("dialog")).not.toHaveClass("w-[min(96vw,1100px)]");
+  });
+
+  it("shows the refreshed review's JSON in an open Compare JSON and diff after a 409 (#132 C15)", async () => {
+    const user = userEvent.setup();
+    const withJson = (description: string) => {
+      const preview = examplePreview();
+      preview.rows[0] = {
+        ...preview.rows[0],
+        currentJson: `{"schema":{"description":"${description}"}}`,
+        incomingJson: '{"schema":{"description":"file"}}',
+        changes: [
+          {
+            field: "schema:description",
+            label: "",
+            kind: "changed",
+            mine: description,
+            incoming: "file\nsecond",
+          },
+        ],
+      };
+      return preview;
+    };
+    renderModal();
+    await openReview(user, withJson("before"));
+    await user.click(within(row("Order")).getByRole("button", { name: "Show changes for Order" }));
+    await user.click(screen.getByRole("button", { name: "Compare JSON for Order" }));
+    await waitFor(() => expect(screen.getAllByTestId("mock-diff-editor")).toHaveLength(2));
+    expect(screen.getAllByTestId("diff-original").map((el) => el.textContent)).toEqual([
+      '{\n  "schema": {\n    "description": "before"\n  }\n}',
+      "before",
+    ]);
+
+    mocks.importSchemaFile.mockRejectedValueOnce(
+      failure(409, [{ propertyName: "Order", errorMessage: "SCHEMA_CHANGED_AFTER_PREVIEW" }]),
+    );
+    mocks.previewSchemaImport.mockResolvedValueOnce({ isSuccess: true, data: withJson("after") });
+    await user.click(screen.getByRole("button", { name: "Import 3 schemas" }));
+
+    await waitFor(() => expect(mocks.previewSchemaImport).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("diff-original").map((el) => el.textContent)).toEqual([
+        '{\n  "schema": {\n    "description": "after"\n  }\n}',
+        "after",
+      ]),
+    );
+    expect(screen.queryByText(/before/)).not.toBeInTheDocument();
+  });
+
   it("on a refused selection shows the inline error above the list and runs the review again (C4)", async () => {
     const user = userEvent.setup();
     renderModal();
@@ -509,7 +582,10 @@ describe("ImportSchemaModal", () => {
     expect(within(indexes).getByText("Removed")).toBeInTheDocument();
     expect(within(indexes).getByText("Mine (here now)")).toBeInTheDocument();
     expect(within(indexes).queryByText("Incoming (file)")).not.toBeInTheDocument();
-    expect(within(indexes).getByText(/"name":"email_1"/)).toBeInTheDocument();
+    // The raw value moved behind Show JSON (#132 H9), pretty-printed.
+    expect(within(indexes).queryByText(/"name"/)).not.toBeInTheDocument();
+    await user.click(within(indexes).getByRole("button", { name: "Show JSON for Index email_1" }));
+    expect(within(indexes).getByText(/"name": "email_1"/)).toBeInTheDocument();
     expect(
       within(screen.getByTestId("import-review-group-fields")).getByText("Field email: unique"),
     ).toBeInTheDocument();

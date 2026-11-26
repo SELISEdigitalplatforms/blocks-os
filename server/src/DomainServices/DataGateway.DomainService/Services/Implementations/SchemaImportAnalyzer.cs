@@ -261,6 +261,8 @@ public class SchemaImportAnalyzer
 
         row.Current.Schema = Hash(currentSchemaNode);
         row.IncomingParts.Schema = Hash(incomingSchemaNode);
+        row.CurrentCompared.Schema = currentSchemaNode;
+        row.IncomingCompared.Schema = incomingSchemaNode;
         if (row.Current.Schema != row.IncomingParts.Schema)
             row.Changes.AddRange(SchemaChanges(currentSchemaNode!, incomingSchemaNode!, stored is null));
 
@@ -274,6 +276,8 @@ public class SchemaImportAnalyzer
             var incoming = row.IncomingPolicies.Select(PolicyItem).ToList();
             row.Current.Policies = HashItems(current);
             row.IncomingParts.Policies = HashItems(incoming);
+            row.CurrentCompared.Policies = current;
+            row.IncomingCompared.Policies = incoming;
             row.PolicyDiff = Match(current, incoming);
             if (row.Current.Policies != row.IncomingParts.Policies)
                 row.Changes.AddRange(WholeItemChanges(row.PolicyDiff, "policy:", p => $"Policy {p.PolicyName} ({p.Operation})"));
@@ -289,6 +293,8 @@ public class SchemaImportAnalyzer
             var incoming = row.IncomingValidations.SelectMany(p => p.Value.Select(r => RuleItem(p.Key, r))).ToList();
             row.Current.Validations = HashItems(current);
             row.IncomingParts.Validations = HashItems(incoming);
+            row.CurrentCompared.Validations = current;
+            row.IncomingCompared.Validations = incoming;
             if (row.Current.Validations != row.IncomingParts.Validations)
                 row.Changes.AddRange(PropertyChanges(Match(current, incoming), "validation:", r => $"Validation {r.Field} {r.Rule.Type}"));
         }
@@ -302,6 +308,8 @@ public class SchemaImportAnalyzer
             var incoming = (doc.Indexes ?? []).Select(i => IndexItem(i.Name, i.IsUnique, (i.Fields ?? []).Select(f => (f.FieldName, f.Direction < 0 ? -1 : 1)), (object)i)).ToList();
             row.Current.Indexes = HashItems(current);
             row.IncomingParts.Indexes = HashItems(incoming);
+            row.CurrentCompared.Indexes = current;
+            row.IncomingCompared.Indexes = incoming;
             var diff = Match(current, incoming);
             row.IndexesToDrop = diff.Removed.Select(i => (SchemaIndexDefinition)i.Value).ToList();
             row.IndexesToCreate = diff.Added.Select(i => (ExportIndexDefinition)i.Value).ToList();
@@ -789,23 +797,32 @@ public sealed class SchemaImportAnalysis
     public List<SchemaImportAnalysisRow> Rows { get; } = [];
 
     /// <summary>The review as the preview returns it.</summary>
-    public SchemaImportPreview ToPreview() => new()
+    public SchemaImportPreview ToPreview() => ToPreview(out _);
+
+    /// <summary>The review as the preview returns it, with what its compare JSON budget did (for the preview log).</summary>
+    public SchemaImportPreview ToPreview(out SchemaImportCompareJsonSummary compareJson)
     {
-        Format = File.IsLegacy ? "legacy" : "v2",
-        ContentHash = File.ContentHash,
-        Options = File.IsLegacy ? null : SchemaExchangeCodec.OptionNames(File.Options),
-        Rows = Rows.Select(r => new SchemaImportPreviewRow
+        var preview = new SchemaImportPreview
         {
-            SchemaName = r.SchemaName,
-            Status = r.Status,
-            ReasonCode = r.ReasonCode,
-            Reasons = r.Reasons,
-            CurrentFingerprint = r.CurrentFingerprint,
-            Requires = r.Requires,
-            Warnings = r.Warnings,
-            Changes = r.IsBlocked ? [] : r.Changes,
-        }).ToList(),
-    };
+            Format = File.IsLegacy ? "legacy" : "v2",
+            ContentHash = File.ContentHash,
+            Options = File.IsLegacy ? null : SchemaExchangeCodec.OptionNames(File.Options),
+            Rows = Rows.Select(r => new SchemaImportPreviewRow
+            {
+                SchemaName = r.SchemaName,
+                Status = r.Status,
+                ReasonCode = r.ReasonCode,
+                Reasons = r.Reasons,
+                CurrentFingerprint = r.CurrentFingerprint,
+                Requires = r.Requires,
+                Warnings = r.Warnings,
+                Changes = r.IsBlocked ? [] : r.Changes,
+            }).ToList(),
+        };
+        // Only rows that are still changed after the requires check get compare JSON (a dependency-blocked row has none).
+        compareJson = SchemaImportCompareJson.Fill(preview.Rows.Zip(Rows).Where(p => p.Second.Status == SchemaImportStatus.Changed));
+        return preview;
+    }
 }
 
 /// <summary>One schema of the file: its status, current and incoming part hashes, changes and what the job writes.</summary>
@@ -847,4 +864,8 @@ public sealed class SchemaImportAnalysisRow
     public List<SchemaIndexDefinition> CurrentIndexes { get; set; } = [];
     public List<SchemaIndexDefinition> IndexesToDrop { get; set; } = [];
     public List<ExportIndexDefinition> IndexesToCreate { get; set; } = [];
+
+    /// <summary>The compared state of each side (schema node and in-scope part items), kept for the preview's compare JSON only.</summary>
+    internal SchemaImportComparedState CurrentCompared { get; } = new();
+    internal SchemaImportComparedState IncomingCompared { get; } = new();
 }
