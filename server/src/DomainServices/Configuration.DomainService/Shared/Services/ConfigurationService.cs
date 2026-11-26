@@ -20,6 +20,7 @@ namespace Configuration.DomainService.Shared.Services
         private readonly ITenants _tenants;
         private readonly INotificationAudienceGrantGuard _grantGuard;
         private readonly INotificationPushOptionsService _pushOptions;
+        private readonly IConsoleNotificationConfigReader _consoleNotificationConfigReader;
         private readonly ILogger<ConfigurationService> _logger;
 
 
@@ -29,8 +30,10 @@ namespace Configuration.DomainService.Shared.Services
                                     ITenants tenants,
                                     INotificationAudienceGrantGuard grantGuard,
                                     INotificationPushOptionsService pushOptions,
+                                    IConsoleNotificationConfigReader consoleNotificationConfigReader,
                                     ILogger<ConfigurationService> logger)
         {
+            _consoleNotificationConfigReader = consoleNotificationConfigReader;
             _pushOptions = pushOptions;
             _grantGuard = grantGuard;
             _tenants = tenants;
@@ -121,7 +124,99 @@ namespace Configuration.DomainService.Shared.Services
 
         public async Task<GetNotificationConfigurationsResponse> GetNotificationConfigurationsAsync(GetNotificationConfigurationsRequest request)
         {
-            return await _configurationRepository.GetNotificationConfigurationsAsync(request);
+            var response = await _configurationRepository.GetNotificationConfigurationsAsync(request);
+            if (!request.IncludeConsoleBuiltIns || request.Page != 0 || response is null)
+            {
+                return response;
+            }
+
+            // After the repository call, so its KV and legacy answers get the same rows. TotalCount stays the own count
+            // and PageSize does not cut the appended rows.
+            var own = response.Configurations ?? new List<NotificationConfiguration>();
+            var appended = await GetConsoleBuiltInsAsync(own);
+            if (appended.Count > 0)
+            {
+                response.Configurations = own.Concat(appended).ToList();
+            }
+
+            return response;
+        }
+
+        /// <summary>
+        /// For a console caller, the root's built-in Console configs not already listed (R10), read and never copied.
+        /// Best effort: a failed lookup or read lists nothing more, never fails the request, and logs the error type only.
+        /// </summary>
+        private async Task<List<NotificationConfiguration>> GetConsoleBuiltInsAsync(List<NotificationConfiguration> own)
+        {
+            try
+            {
+                var rootTenant = TryGetConsoleCaller();
+                if (rootTenant is null)
+                {
+                    return new List<NotificationConfiguration>();
+                }
+
+                return SelectConsoleBuiltIns(await _consoleNotificationConfigReader.GetAsync(rootTenant), own);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Console notification configs not listed. ErrorType={ErrorType}", ex.GetType().Name);
+                return new List<NotificationConfiguration>();
+            }
+        }
+
+        /// <summary>
+        /// The caller's root tenant when the caller is the console (R9): its original tenant (its tenant when no original
+        /// tenant is set) is flagged <c>IsRootTenant</c>; otherwise null. Throws when the lookup does.
+        /// </summary>
+        private Tenant? TryGetConsoleCaller()
+        {
+            var context = BlocksContext.GetContext();
+            var tenantId = context?.OriginalTenantId;
+            if (string.IsNullOrWhiteSpace(tenantId))
+            {
+                tenantId = context?.TenantId;
+            }
+
+            if (string.IsNullOrWhiteSpace(tenantId))
+            {
+                return null;
+            }
+
+            var tenant = _tenants.GetTenantByID(tenantId);
+            return tenant?.IsRootTenant == true ? tenant : null;
+        }
+
+        /// <summary>
+        /// R10: built-in Console rows with a hub method, newest first (ties by name), minus a row whose trimmed method an own
+        /// or earlier kept row has (case-insensitive: the SignalR JS client lower-cases method names, so genesis-os never
+        /// registers one twice). Only the method decides (#113 Q3: A): an own row with the same name but another method
+        /// does not hide the root row, or the console would never listen for that method in the project.
+        /// </summary>
+        private static List<NotificationConfiguration> SelectConsoleBuiltIns(
+            IEnumerable<NotificationConfiguration> rootRows,
+            IReadOnlyCollection<NotificationConfiguration> own)
+        {
+            var methods = own
+                .Where(c => !string.IsNullOrWhiteSpace(c.NotifyMethod))
+                .Select(c => c.NotifyMethod.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var candidates = rootRows
+                .Where(r => r is { IsBuiltIn: true, Scope: NotificationScope.Console } && !string.IsNullOrWhiteSpace(r.NotifyMethod))
+                .OrderByDescending(r => r.CreatedDate)
+                .ThenBy(r => r.Name, StringComparer.Ordinal);
+
+            var kept = new List<NotificationConfiguration>();
+            foreach (var row in candidates)
+            {
+                if (methods.Add(row.NotifyMethod.Trim()))
+                {
+                    kept.Add(row);
+                }
+            }
+
+            return kept;
         }
 
         public async Task<NotificationConfigurationDetail?> GetNotificationConfigurationAsync(GetNotificationConfigurationRequest request)

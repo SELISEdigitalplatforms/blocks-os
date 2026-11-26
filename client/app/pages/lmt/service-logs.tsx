@@ -5,7 +5,6 @@ import {
   getLogServiceAiDescription,
   LOG_SERVICE_AI_QUERIES,
 } from "@blocks-lmt/constants/logs-service-meta.constant";
-import { getLmtLogCollections } from "@blocks-lmt/constants/logs-service-names.constant";
 import { getServices } from "@blocks-lmt/constants/services.constant";
 import { LogsViewer } from "@blocks-lmt/components";
 import { useMemo } from "react";
@@ -18,7 +17,7 @@ export function LmtServiceLogsRoute() {
   const LMT_BASE_PATH = useLmtBasePath();
 
   const service = useMemo(
-    () => getServices().find((item) => item.name === serviceName && item.showInLogs),
+    () => getServices().find((item) => item.name === serviceName),
     [serviceName],
   );
 
@@ -27,9 +26,8 @@ export function LmtServiceLogsRoute() {
       return [];
     }
 
-    const { api: apiServiceName, worker: workerServiceName } = getLmtLogCollections(
-      service.serviceName,
-    );
+    const apiServiceName = service.apiServiceNames[0];
+    const workerServiceName = service.workerServiceName;
 
     return [
       {

@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { differenceInCalendarDays, format, startOfDay, subDays } from "date-fns";
 import { useSearchParams } from "react-router";
 
-import { setBreadcrumbTitle } from "@/constants/breadcrumb-custom-title";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui-kits/tabs/tabs";
 import {
   Select,
@@ -52,11 +51,6 @@ export const GraphAnalytics = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
   const tab = isAnalyticsTab(requestedTab) ? requestedTab : "traffic";
-
-  useEffect(() => {
-    setBreadcrumbTitle("/app/data-gateway", t("GRAPH_ANALYTICS_PAGE.DATA_GATEWAY"));
-    setBreadcrumbTitle("/app/data-gateway/analytics", t("GRAPH_ANALYTICS_PAGE.ANALYTICS"));
-  }, [t]);
 
   // Keep even the default tab explicit in the URL, and repair stale/invalid tab links without
   // adding a redundant browser-history entry.

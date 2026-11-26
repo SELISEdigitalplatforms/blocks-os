@@ -137,6 +137,53 @@ public class NewRulesValidatorTests
         Save("Email", NotExistsIn("User")).Should().BeEmpty();
     }
 
+    // F2: Must (not) exist in, or any operator value outside Equal..Regex, is refused anywhere in a condition or filter.
+    public static TheoryData<PolicyOperator> NonLegacyOperators() => new()
+    {
+        PolicyOperator.EXISTS_IN, PolicyOperator.NOT_EXISTS_IN, (PolicyOperator)42,
+    };
+
+    private static PolicyRuleGroup WhereOp(string field, PolicyOperator op) => new()
+    {
+        Rules = [new() { LeftOperand = field, Operator = op, RightSource = ConditionSource.STATIC_VALUE, StaticValue = "x" }],
+    };
+
+    private List<string> Update(string field, params ValidationRuleRequest[] rules) =>
+        new UpdateDataValidationRequestValidator(_repo.Object)
+            .ValidateAsync(new UpdateDataValidationRequest { ItemId = "val-1", SchemaId = "inv", FieldName = field, Validations = [.. rules] })
+            .GetAwaiter().GetResult().Errors.Select(e => e.ErrorMessage).ToList();
+
+    [Theory]
+    [MemberData(nameof(NonLegacyOperators))]
+    public void Api_AnOperatorOutsideEqualToRegex_IsRefused_OnCreateAndUpdate(PolicyOperator op)
+    {
+        var when = new ValidationRuleRequest { Type = ValidationType.NotEmpty, When = WhereOp("Country", op) };
+        var nested = new ValidationRuleRequest
+        {
+            Type = ValidationType.NotEmpty,
+            When = new PolicyRuleGroup { NestedGroups = [new() { NestedGroups = [WhereOp("Country", op)] }] },
+        };
+        var filter = new ValidationRuleRequest { Type = ValidationType.NotExistsIn, Value = "Blocklist", SecondaryValue = "Email", TargetFilter = WhereOp("Email", op) };
+        foreach (var rule in new[] { when, nested, filter })
+        {
+            Save("Email", rule).Should().Contain(ValidationRuleCheck.OperatorNotAvailable);
+            Update("Email", rule).Should().Contain(ValidationRuleCheck.OperatorNotAvailable);
+        }
+    }
+
+    [Fact]
+    public void Api_EveryLegacyOperator_InAConditionOrFilter_GetsNoOperatorMessage()
+    {
+        foreach (var op in Enum.GetValues<PolicyOperator>().Where(o => o is >= PolicyOperator.EQUAL and <= PolicyOperator.REGEX))
+        {
+            Save("Email", new ValidationRuleRequest { Type = ValidationType.NotEmpty, When = WhereOp("Country", op) })
+                .Should().NotContain(ValidationRuleCheck.OperatorNotAvailable);
+            Update("Email", new ValidationRuleRequest { Type = ValidationType.NotExistsIn, Value = "Blocklist", SecondaryValue = "Email", TargetFilter = WhereOp("Email", op) })
+                .Should().NotContain(ValidationRuleCheck.OperatorNotAvailable);
+        }
+        Save("Email", new ValidationRuleRequest { Type = ValidationType.NotEmpty, When = Where("Country", "DE") }).Should().BeEmpty();
+    }
+
     // ── Import ──
 
     private void ProjectHas(params SchemaDefinition[] schemas) =>
@@ -178,6 +225,19 @@ public class NewRulesValidatorTests
                 new ExportValidationRule { Type = ValidationType.NotExistsIn, Value = "Blocklist", SecondaryValue = "Email" },
                 new ExportValidationRule { Type = ValidationType.NotExistsIn, Value = "Blocklist", SecondaryValue = "Email" }))
             .Should().Contain(e => e.EndsWith(DataValidationRequestValidatorMessages.OnlyOneMustNotExistIn));
+    }
+
+    [Theory]
+    [MemberData(nameof(NonLegacyOperators))]
+    public async Task Import_AnOperatorOutsideEqualToRegex_IsRefused(PolicyOperator op)
+    {
+        ProjectHas(Blocklist);
+        (await Import(new ExportValidationRule { Type = ValidationType.NotEmpty, When = WhereOp("Country", op) }))
+            .Should().Contain(e => e.EndsWith(ValidationRuleCheck.OperatorNotAvailable));
+        (await Import(new ExportValidationRule { Type = ValidationType.NotExistsIn, Value = "Blocklist", SecondaryValue = "Email", TargetFilter = WhereOp("Email", op) }))
+            .Should().Contain(e => e.EndsWith(ValidationRuleCheck.OperatorNotAvailable));
+        (await Import(new ExportValidationRule { Type = ValidationType.NotEmpty, When = WhereOp("Country", PolicyOperator.EQUAL) }))
+            .Should().BeEmpty();
     }
 
     // ── Publish ──

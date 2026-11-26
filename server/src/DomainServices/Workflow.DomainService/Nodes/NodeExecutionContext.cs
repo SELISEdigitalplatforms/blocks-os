@@ -21,6 +21,10 @@ namespace Workflow.DomainService.Nodes
         /// <summary>Id of the node being executed, for the same reason.</summary>
         public string NodeId { get; set; } = string.Empty;
         public required string TenantId { get; set; }
+
+        /// <summary>The workflow definition's organization (<c>default</c> in single-organization mode). A step
+        /// that reads files without a caller uses it when the run's own context carries no organization.</summary>
+        public string OrganizationId { get; set; } = string.Empty;
         public required BsonDocument Parameters { get; set; }
         public required IReadOnlyList<WorkflowItemExecutionEntity> InputItems { get; set; }
         public required int IterationCount { get; init; }

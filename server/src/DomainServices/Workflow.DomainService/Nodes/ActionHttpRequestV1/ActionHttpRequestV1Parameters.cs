@@ -1,3 +1,5 @@
+using Newtonsoft.Json.Linq;
+
 namespace Workflow.DomainService.Nodes.ActionHttpRequestV1
 {
     public class ActionHttpRequestV1Parameters
@@ -35,9 +37,19 @@ namespace Workflow.DomainService.Nodes.ActionHttpRequestV1
 
         public bool HaveBody { get; set; } = false;
 
-        public string BodyContentType { get; set; } = "json";
+        /// <summary>
+        /// How <see cref="Body"/> is sent. A missing, empty, non-string or unknown saved value reads as
+        /// <see cref="HttpBodyContentType.Json"/> (see <see cref="HttpBodyContentTypeConverter"/>).
+        /// </summary>
+        public HttpBodyContentType BodyContentType { get; set; } = HttpBodyContentType.Json;
 
-        public string Body { get; set; } = string.Empty;
+        /// <summary>
+        /// The one body parameter for every type. Its shape depends on <see cref="BodyContentType"/>: text for
+        /// JSON, text, XML, HTML and both binary types; an object of fields for form URL-encoded; a list of
+        /// <c>{ key, type, value }</c> parts for multipart. Read as a JSON value so any shape loads; the step
+        /// checks the shape before it sends anything.
+        /// </summary>
+        public JToken? Body { get; set; }
     }
 }
 

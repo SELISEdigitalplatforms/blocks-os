@@ -4,13 +4,19 @@ import { useState } from "react";
 import { ChevronRight, EyeOff } from "lucide-react";
 import { CopyToClipboardButton } from "@/components/copy-to-clipboard-button/copy-to-clipboard-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui-kits/tooltip/tooltip";
+import { withoutHidden } from "@/modules/data/data-gateway/components/schema-data/hidden-columns";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import { RecordRowMenu, type RowActions } from "@/modules/data/data-gateway/components/schema-data/record-row-menu";
 
 const DATA_GATEWAY_SCHEMA_MODULE = "data.gateway.schema";
 
 interface DataListViewProps {
   data: Record<string, unknown>[];
   piiFields?: Set<string>;
+  /** Fields the query needs but the user's projection left out (a forced `ItemId`). */
+  hiddenColumns?: ReadonlySet<string>;
+  /** Row actions; without them the cards render exactly as before. */
+  rowActions?: RowActions;
 }
 
 const PII_MASK = "••••••••";
@@ -39,7 +45,7 @@ function CollapsibleNested({
         <span>{label}</span>
         {itemCount !== undefined && (
           <span className="ml-1 text-muted-foreground/60">
-            {itemCount} {t("DATA_LIST_VIEW.ITEM")}{itemCount === 1 ? "" : "s"}
+            {t("DATA_LIST_VIEW.ITEM_COUNT", { count: itemCount })}
           </span>
         )}
       </button>
@@ -144,22 +150,35 @@ function NestedRecord({
   );
 }
 
-export function DataListView({ data, piiFields }: DataListViewProps) {
+export function DataListView({ data, piiFields, hiddenColumns, rowActions }: DataListViewProps) {
   return (
     <div className="space-y-3">
-      {data.map((item, index) => (
-        <div key={index} className="rounded-lg border border-border bg-card p-4 shadow-xs">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="rounded bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
-              #{index + 1}
-            </span>
-            <CopyToClipboardButton textToCopy={JSON.stringify(item, null, 2)}>
-              <span />
-            </CopyToClipboardButton>
+      {data.map((row, index) => {
+        const item = withoutHidden(row, hiddenColumns);
+        const copyButton = (
+          <CopyToClipboardButton textToCopy={JSON.stringify(item, null, 2)}>
+            <span />
+          </CopyToClipboardButton>
+        );
+        return (
+          <div key={index} className="rounded-lg border border-border bg-card p-4 shadow-xs">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="rounded bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
+                #{index + 1}
+              </span>
+              {rowActions ? (
+                <div className="flex items-center gap-1">
+                  <RecordRowMenu row={row} index={index} actions={rowActions} />
+                  {copyButton}
+                </div>
+              ) : (
+                copyButton
+              )}
+            </div>
+            <NestedRecord record={item} piiFields={piiFields} />
           </div>
-          <NestedRecord record={item} piiFields={piiFields} />
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

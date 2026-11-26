@@ -1,3 +1,4 @@
+using Localization.DomainService.Tests.Shared;
 using Blocks.Genesis;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Services;
@@ -298,8 +299,8 @@ namespace Localization.DomainService.Tests
             _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), ""))
                 .ReturnsAsync(currentKey);
 
-            _keyRepositoryMock.Setup(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>()))
-                .Returns(Task.CompletedTask);
+            _keyRepositoryMock.Setup(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), false))
+                .ReturnsAsync(true);
 
             _keyTimelineRepositoryMock.Setup(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .Returns(Task.CompletedTask);
@@ -307,7 +308,7 @@ namespace Localization.DomainService.Tests
             var result = await _service.RollbackAsync(request);
 
             result.IsSuccess.Should().BeTrue();
-            _keyRepositoryMock.Verify(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>()), Times.Once);
+            _keyRepositoryMock.Verify(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), false), Times.Once);
             _keyTimelineRepositoryMock.Verify(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()), Times.Once);
         }
 
@@ -341,7 +342,7 @@ namespace Localization.DomainService.Tests
             };
 
             _languageManagementServiceMock.Setup(m => m.GetLanguagesAsync())
-                .ReturnsAsync(new List<Language> { new Language { LanguageCode = "en-US", LanguageName = "English" } });
+                .ReturnsAsync(new List<Language> { new Language { LanguageCode = "en-US", LanguageName = "English", IsDefault = true } });
 
             _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(
                     It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
@@ -349,7 +350,7 @@ namespace Localization.DomainService.Tests
 
             var result = await _service.TranslateBlocksLanguageKey(request);
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
         }
 
         [Fact]
@@ -365,7 +366,7 @@ namespace Localization.DomainService.Tests
 
             var languages = new List<Language>
             {
-                new Language { LanguageCode = "en-US", LanguageName = "English" },
+                new Language { LanguageCode = "en-US", LanguageName = "English", IsDefault = true },
                 new Language { LanguageCode = "fr-FR", LanguageName = "French" }
             };
 
@@ -391,15 +392,14 @@ namespace Localization.DomainService.Tests
             _assistantServiceMock.Setup(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()))
                 .ReturnsAsync(new SuggestionResult { Content = "Bonjour" });
 
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(1);
+            _keyRepositoryMock.SetupTranslatedWrites();
 
             _keyTimelineRepositoryMock.Setup(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .Returns(Task.CompletedTask);
 
             var result = await _service.TranslateBlocksLanguageKey(request);
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
         }
 
         private BlocksLanguageKey SetupKeyWithWrongBengali(string? aiAnswer, List<BlocksLanguageKey> saved)
@@ -419,7 +419,7 @@ namespace Localization.DomainService.Tests
             _languageManagementServiceMock.Setup(m => m.GetLanguagesAsync())
                 .ReturnsAsync(new List<Language>
                 {
-                    new Language { LanguageCode = "en-US", LanguageName = "English" },
+                    new Language { LanguageCode = "en-US", LanguageName = "English", IsDefault = true },
                     new Language { LanguageCode = "bn-BD", LanguageName = "Bengali" }
                 });
             _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(
@@ -427,9 +427,7 @@ namespace Localization.DomainService.Tests
                 .ReturnsAsync(resourceKey);
             _assistantServiceMock.Setup(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()))
                 .ReturnsAsync(new SuggestionResult { Content = aiAnswer });
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
-                .Callback<List<BlocksLanguageKey>>(keys => saved.AddRange(keys))
-                .ReturnsAsync(1);
+            _keyRepositoryMock.SetupTranslatedWrites(saved);
             _keyTimelineRepositoryMock.Setup(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .Returns(Task.CompletedTask);
 
@@ -447,7 +445,7 @@ namespace Localization.DomainService.Tests
                 KeyId = "key-common", MessageCoRelationId = "corr-1", ProjectKey = "proj", DefaultLanguage = "en-US"
             });
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _assistantServiceMock.Verify(a => a.SuggestTranslation(It.Is<SuggestLanguageRequest>(q =>
                 q.SourceText == "common test" && q.DestinationLanguageCode == "bn-BD")), Times.Once);
             saved.Should().ContainSingle().Which.Resources
@@ -458,14 +456,17 @@ namespace Localization.DomainService.Tests
         public async Task TranslateBlocksLanguageKey_EmptyAiAnswerForExistingValue_KeepsTheValue()
         {
             var saved = new List<BlocksLanguageKey>();
-            SetupKeyWithWrongBengali("", saved);
+            var resourceKey = SetupKeyWithWrongBengali("", saved);
 
-            await _service.TranslateBlocksLanguageKey(new TranslateBlocksLanguageKeyEvent
+            var result = await _service.TranslateBlocksLanguageKey(new TranslateBlocksLanguageKeyEvent
             {
                 KeyId = "key-common", MessageCoRelationId = "corr-1", ProjectKey = "proj", DefaultLanguage = "en-US"
             });
 
-            saved.SelectMany(k => k.Resources).Single(r => r.Culture == "bn-BD").Value.Should().Be("change");
+            // SPEC4 C16/C17: the empty answer is not applied and, with nothing else applied, the key is not written.
+            saved.Should().BeEmpty();
+            resourceKey.Resources.Single(r => r.Culture == "bn-BD").Value.Should().Be("change");
+            result.NotTranslatedCount.Should().Be(1);
         }
 
         [Fact]
@@ -498,7 +499,7 @@ namespace Localization.DomainService.Tests
 
             var result = await _service.TranslateBlocksLanguageKey(request);
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
         }
 
         #endregion
@@ -530,45 +531,45 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task PublishTranslateAllNotification_Success_LogsInformation()
         {
-            _notificationServiceMock.Setup(n => n.NotifyTranslateAllEvent(true, "corr-1"))
+            _notificationServiceMock.Setup(n => n.NotifyTranslateAllEvent(true, "corr-1", 0, 0))
                 .ReturnsAsync(true);
 
-            await _service.PublishTranslateAllNotification(true, "corr-1");
+            await _service.PublishTranslateAllNotification(true, "corr-1", 0, 0);
 
-            _notificationServiceMock.Verify(n => n.NotifyTranslateAllEvent(true, "corr-1"), Times.Once);
+            _notificationServiceMock.Verify(n => n.NotifyTranslateAllEvent(true, "corr-1", 0, 0), Times.Once);
         }
 
         [Fact]
         public async Task PublishTranslateAllNotification_Failure_LogsError()
         {
-            _notificationServiceMock.Setup(n => n.NotifyTranslateAllEvent(true, "corr-1"))
+            _notificationServiceMock.Setup(n => n.NotifyTranslateAllEvent(true, "corr-1", 0, 0))
                 .ReturnsAsync(false);
 
-            await _service.PublishTranslateAllNotification(true, "corr-1");
+            await _service.PublishTranslateAllNotification(true, "corr-1", 0, 0);
 
-            _notificationServiceMock.Verify(n => n.NotifyTranslateAllEvent(true, "corr-1"), Times.Once);
+            _notificationServiceMock.Verify(n => n.NotifyTranslateAllEvent(true, "corr-1", 0, 0), Times.Once);
         }
 
         [Fact]
         public async Task PublishTranslateBlocksLanguageKeyNotification_Success_LogsInformation()
         {
-            _notificationServiceMock.Setup(n => n.NotifyTranslateBlocksLanguageKeyEvent(true, "corr-1"))
+            _notificationServiceMock.Setup(n => n.NotifyTranslateBlocksLanguageKeyEvent(true, "corr-1", 0, 0))
                 .ReturnsAsync(true);
 
-            await _service.PublishTranslateBlocksLanguageKeyNotification(true, "corr-1");
+            await _service.PublishTranslateBlocksLanguageKeyNotification(true, "corr-1", 0, 0);
 
-            _notificationServiceMock.Verify(n => n.NotifyTranslateBlocksLanguageKeyEvent(true, "corr-1"), Times.Once);
+            _notificationServiceMock.Verify(n => n.NotifyTranslateBlocksLanguageKeyEvent(true, "corr-1", 0, 0), Times.Once);
         }
 
         [Fact]
         public async Task PublishTranslateBlocksLanguageKeyNotification_Failure_LogsError()
         {
-            _notificationServiceMock.Setup(n => n.NotifyTranslateBlocksLanguageKeyEvent(true, "corr-1"))
+            _notificationServiceMock.Setup(n => n.NotifyTranslateBlocksLanguageKeyEvent(true, "corr-1", 0, 0))
                 .ReturnsAsync(false);
 
-            await _service.PublishTranslateBlocksLanguageKeyNotification(true, "corr-1");
+            await _service.PublishTranslateBlocksLanguageKeyNotification(true, "corr-1", 0, 0);
 
-            _notificationServiceMock.Verify(n => n.NotifyTranslateBlocksLanguageKeyEvent(true, "corr-1"), Times.Once);
+            _notificationServiceMock.Verify(n => n.NotifyTranslateBlocksLanguageKeyEvent(true, "corr-1", 0, 0), Times.Once);
         }
 
         [Fact]
@@ -891,16 +892,16 @@ namespace Localization.DomainService.Tests
         public async Task ChangeAll_NoResourceKeys_ReturnsTrue()
         {
             _languageManagementServiceMock.Setup(m => m.GetLanguagesAsync())
-                .ReturnsAsync(new List<Language> { new Language { LanguageCode = "en-US", LanguageName = "English" } });
+                .ReturnsAsync(new List<Language> { new Language { LanguageCode = "en-US", LanguageName = "English", IsDefault = true } });
 
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeysWithPage(0, 1000, It.IsAny<string?>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>().AsQueryable());
+            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeysAfterAsync(null, 1000, It.IsAny<string?>()))
+                .ReturnsAsync(new List<BlocksLanguageKey>());
 
             var request = new TranslateAllEvent { DefaultLanguage = "en-US", ProjectKey = "proj" };
 
             var result = await _service.ChangeAll(request);
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
         }
 
         [Fact]
@@ -908,7 +909,7 @@ namespace Localization.DomainService.Tests
         {
             var languages = new List<Language>
             {
-                new Language { LanguageCode = "en-US", LanguageName = "English" },
+                new Language { LanguageCode = "en-US", LanguageName = "English", IsDefault = true },
                 new Language { LanguageCode = "fr-FR", LanguageName = "French" }
             };
 
@@ -930,15 +931,14 @@ namespace Localization.DomainService.Tests
             _languageManagementServiceMock.Setup(m => m.GetLanguagesAsync())
                 .ReturnsAsync(languages);
 
-            _keyRepositoryMock.SetupSequence(r => r.GetUilmResourceKeysWithPage(It.IsAny<int>(), 1000, It.IsAny<string?>()))
-                .ReturnsAsync(resourceKeys.AsQueryable())
-                .ReturnsAsync(new List<BlocksLanguageKey>().AsQueryable());
+            _keyRepositoryMock.SetupSequence(r => r.GetUilmResourceKeysAfterAsync(It.IsAny<string?>(), 1000, It.IsAny<string?>()))
+                .ReturnsAsync(resourceKeys)
+                .ReturnsAsync(new List<BlocksLanguageKey>());
 
             _assistantServiceMock.Setup(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()))
                 .ReturnsAsync(new SuggestionResult { Content = "Bonjour" });
 
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(1);
+            _keyRepositoryMock.SetupTranslatedWrites();
 
             _keyTimelineRepositoryMock.Setup(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .Returns(Task.CompletedTask);
@@ -947,8 +947,8 @@ namespace Localization.DomainService.Tests
 
             var result = await _service.ChangeAll(request);
 
-            result.Should().BeTrue();
-            _keyRepositoryMock.Verify(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()), Times.Once);
+            result.Succeeded.Should().BeTrue();
+            _keyRepositoryMock.Verify(r => r.UpdateTranslatedKeysAsync(It.IsAny<IReadOnlyList<TranslatedKeyWrite>>()), Times.Once);
         }
 
         #endregion

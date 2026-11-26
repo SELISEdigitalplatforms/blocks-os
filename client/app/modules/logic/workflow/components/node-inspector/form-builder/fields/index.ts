@@ -13,6 +13,7 @@ export { GraphqlCodeEditor } from "@/modules/logic/workflow/components/node-insp
 export { CodeEditorField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/code-editor-field";
 export { KeyValueField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/key-value-field";
 export { KeyValuePairsField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/key-value-pairs-field";
+export { KeyValueTableField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/key-value-table-field";
 export { FixedKeyValuePairsField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/fixed-key-value-pairs-field";
 export { ConditionsField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/conditions-field";
 export { ArrayField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/array-field";

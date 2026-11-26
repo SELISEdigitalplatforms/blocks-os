@@ -11,6 +11,7 @@ import {
   draftFromRule,
   formatRuleSummary,
   getAllowedValidationTypes,
+  isOlderNotEmpty,
   isOlderReference,
   messageLeftToServer,
   ruleFromDraft,
@@ -114,9 +115,9 @@ describe("drafts and the rule sent", () => {
     expect(ruleFromDraft(draft({ type: T.LessThan, value: "{{Now-18y}}" }), "DateTime").value).toBe("{{Now-18y}}");
   });
 
-  it("a new rule gets the current version, 2", () => {
-    expect(CURRENT_EVALUATION_VERSION).toBe(2);
-    expect(ruleFromDraft(draft({ type: T.MaxLength, value: "5" }), "String").evaluationVersion).toBe(2);
+  it("a new rule gets the current version, 3", () => {
+    expect(CURRENT_EVALUATION_VERSION).toBe(3);
+    expect(ruleFromDraft(draft({ type: T.MaxLength, value: "5" }), "String").evaluationVersion).toBe(3);
   });
 
   it("an edited rule keeps its version, raised only as far as the edit needs (decision 5, R4)", () => {
@@ -136,9 +137,21 @@ describe("drafts and the rule sent", () => {
     const old = rule({ type: T.Reference, value: "Region", secondaryValue: "Code", evaluationVersion: 1 });
     expect(isOlderReference(old)).toBe(true);
     expect(ruleFromDraft(draftFromRule(old), "String").evaluationVersion).toBe(1);
-    expect(ruleFromDraft({ ...draftFromRule(old), useNewBehaviour: true }, "String").evaluationVersion).toBe(2);
+    expect(ruleFromDraft({ ...draftFromRule(old), useNewBehaviour: true }, "String").evaluationVersion).toBe(3);
     expect(isOlderReference(rule({ type: T.Reference, evaluationVersion: 2 }))).toBe(false);
     expect(isOlderReference(rule({ type: T.NotExistsIn, evaluationVersion: 0 }))).toBe(false);
+  });
+
+  it("an older Not empty rule, without a condition, moves to checking missing values only with the button", () => {
+    const old = rule({ type: T.NotEmpty, evaluationVersion: 2 });
+    expect(isOlderNotEmpty(old)).toBe(true);
+    expect(isOlderNotEmpty(rule({ type: T.NotEmpty }))).toBe(true);
+    expect(ruleFromDraft(draftFromRule(old), "String").evaluationVersion).toBe(2);
+    expect(ruleFromDraft({ ...draftFromRule(old), useNewBehaviour: true }, "String").evaluationVersion).toBe(3);
+    expect(isOlderNotEmpty(rule({ type: T.NotEmpty, evaluationVersion: 3 }))).toBe(false);
+    // A condition already fails a missing value, at any version.
+    expect(isOlderNotEmpty(rule({ type: T.NotEmpty, evaluationVersion: 1, when: { logicalOperator: 0, rules: [], nestedGroups: [] } }))).toBe(false);
+    expect(isOlderNotEmpty(rule({ type: T.MaxLength, value: 3, evaluationVersion: 0 }))).toBe(false);
   });
 
   it("sends a condition only when it is on, and a filter only on lookup rules", () => {
@@ -200,7 +213,7 @@ describe("found in review", () => {
 
   it("switching an edited rule to Exists in makes it a new Reference rule, at the current version", () => {
     const saved = draftFromRule(rule({ type: T.Equal, value: "x", evaluationVersion: 1 }));
-    expect(ruleFromDraft({ ...saved, type: T.Reference, value: "Customer" }, "String").evaluationVersion).toBe(2);
+    expect(ruleFromDraft({ ...saved, type: T.Reference, value: "Customer" }, "String").evaluationVersion).toBe(3);
   });
 
   it("raises the version only when the edit adds a variable, not for one the rule already held", () => {

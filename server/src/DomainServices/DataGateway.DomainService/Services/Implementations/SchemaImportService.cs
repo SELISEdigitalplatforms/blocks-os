@@ -5,78 +5,64 @@ using DataGateway.DomainService.Models.Constants;
 using DataGateway.DomainService.Models.Events;
 using DataGateway.DomainService.Mappers;
 using DataGateway.DomainService.Models.Export;
+using DataGateway.DomainService.Models.Import;
 using DataGateway.DomainService.Models.Responses;
 using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Repositories;
 using DataGateway.DomainService.Validators;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Blocks.Genesis.DataAccess.Evaluation;
+using SortDirection = DataGateway.DomainService.Models.SortDirection;
+using Blocks.Genesis.DataAccess.Rules;
+using DataGateway.DomainService.Schemas;
 using MongoDB.Driver;
-using System.Text.Json;
 using Blocks.Genesis.Entities.Data;
 
 namespace DataGateway.DomainService.Services;
 
-public class SchemaImportService : ISchemaImportService
+public partial class SchemaImportService : ISchemaImportService
 {
     private readonly IMessageClient _messageClient;
     private readonly IDbRepository _dbRepository;
     private readonly ILogger<SchemaImportService> _logger;
     private readonly SchemaImportValidator _schemaImportValidator;
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly SchemaImportAnalyzer _analyzer;
+    private readonly ISchemaImportFileReader? _fileReader;
 
     public SchemaImportService(
         IMessageClient messageClient,
         IDbRepository dbRepository,
         ILogger<SchemaImportService> logger,
-        SchemaImportValidator schemaImportValidator)
+        SchemaImportValidator schemaImportValidator,
+        IServiceScopeFactory scopeFactory,
+        SchemaImportAnalyzer? analyzer = null,
+        ISchemaImportFileReader? fileReader = null)
     {
         _messageClient = messageClient;
         _dbRepository = dbRepository;
         _logger = logger;
         _schemaImportValidator = schemaImportValidator;
+        _scopeFactory = scopeFactory;
+        _analyzer = analyzer ?? new SchemaImportAnalyzer(dbRepository, schemaImportValidator);
+        _fileReader = fileReader;
     }
 
     /// <inheritdoc />
-    public async Task<ServiceResponse<ActionResponse>> InitiateImportAsync(ImportSchemaRequest request)
-    {
-        var context = BlocksContext.GetContext();
-        var tenantId = context?.TenantId ?? string.Empty;
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+    public Task<int> ProcessImportAsync(SchemaImportEvent importEvent, byte[] jsonBytes) => ProcessImportAsync(importEvent, jsonBytes, null);
 
-        await _messageClient.SendToConsumerAsync(new ConsumerMessage<SchemaImportEvent>
-        {
-            ConsumerName = GraphQlConstant.DataGatewayQueueName,
-            Payload = new SchemaImportEvent
-            {
-                FileId = request.FileId,
-                ProjectKey = tenantId,
-                MessageCoRelationId = request.MessageCoRelationId,
-                CallerUserId = context?.UserId ?? string.Empty,
-                CallerTenantId = context?.OriginalTenantId ?? string.Empty,
-                CallerOrganizationId = context?.OrganizationId ?? string.Empty
-            }
-        });
-
-        _logger.LogInformation("Schema import initiated: fileId={FileId}, projectKey={ProjectKey}", request.FileId, tenantId);
-        return new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true, ItemId = request.FileId });
-    }
-
-    /// <inheritdoc />
-    public async Task<int> ProcessImportAsync(SchemaImportEvent importEvent, byte[] jsonBytes)
+    /// <summary>The import without a review (an event queued before it existed): every schema of the file; names the created and updated ones in <paramref name="result"/>.</summary>
+    private async Task<int> ProcessImportAsync(SchemaImportEvent importEvent, byte[] jsonBytes, SchemaImportResult? result)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(importEvent.ProjectKey);
-        // 1. Deserialize
-        List<SchemaExportDocument> documents;
-        try
-        {
-            documents = JsonSerializer.Deserialize<List<SchemaExportDocument>>(jsonBytes, new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true
-            }) ?? [];
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidOperationException($"Failed to deserialize import file for fileId={importEvent.FileId}: {ex.Message}", ex);
-        }
+        var tenantId = importEvent.ProjectKey;
+
+        // 1. Read the file: a version 2 object (checked: format, version, options, content hash) or the legacy array.
+        var file = SchemaExchangeCodec.Read(jsonBytes);
+        var documents = file.Schemas;
+        if (!file.IsLegacy)
+            DropPartsNotInOptions(documents, file.Options);
 
         if (documents.Count == 0)
         {
@@ -90,39 +76,78 @@ public class SchemaImportService : ISchemaImportService
         RestoreMissingReferenceFieldTypes(documents);
 
         // 2. Validate documents
-        var validationErrors = await _schemaImportValidator.ValidateAsync(documents, importEvent.ProjectKey);
+        var validationErrors = await _schemaImportValidator.ValidateAsync(documents, tenantId);
         if (validationErrors.Count > 0)
             throw new SchemaImportValidationException(validationErrors);
+        var crossSchemaErrors = (await SchemaImportCrossSchemaCheck.ValidateAsync(_dbRepository, documents, tenantId)).SelectMany(e => e).ToList();
+        if (crossSchemaErrors.Count > 0)
+            throw new SchemaImportValidationException(crossSchemaErrors);
 
-        // 3. Determine what's present in the file
-        bool hasAccessPolicies = documents.Any(d =>
-            (d.RowLevelPolicies != null && d.RowLevelPolicies.Count > 0) ||
-            d.Fields.Any(f => f.AccessPolicies != null));
+        // 3. Determine what to write: a version 2 file says so in its Options; a legacy file by its content.
+        bool hasAccessPolicies = file.IsLegacy
+            ? documents.Any(d => (d.RowLevelPolicies != null && d.RowLevelPolicies.Count > 0) || d.Fields.Any(f => f.AccessPolicies != null))
+            : file.Options.HasFlag(SchemaExportOption.AccessPolicies);
 
-        bool hasValidationRules = documents.Any(d =>
-            d.Fields.Any(f => f.ValidationRules != null));
+        bool hasValidationRules = file.IsLegacy
+            ? documents.Any(d => d.Fields.Any(f => f.ValidationRules != null))
+            : file.Options.HasFlag(SchemaExportOption.ValidationRules);
 
-        // 4. Bulk upsert all schemas, policies, validations, and change logs
-        var importedSchemas = await BulkUpsertSchemasAsync(documents, importEvent.ProjectKey);
+        // 4. Resolve the stored schemas, then the IsUniqueData transitions from them before anything is written.
+        //    Unique-index drops run before the schema upsert and creates after it (the field must exist), so a
+        //    redelivery after a drop finds the flag still on and the index already gone, and only writes the schema.
+        var importedSchemas = await ResolveSchemasAsync(documents, file.IsLegacy, tenantId);
+        await using var indexes = new ImportIndexScope(_scopeFactory);
+        var uniqueIndexPlans = file.Options.HasFlag(SchemaExportOption.Indexes)
+            ? []
+            : await PlanUniqueIndexesAsync(importedSchemas, indexes, tenantId);
+        await DropUniqueIndexesAsync(uniqueIndexPlans, indexes, tenantId);
+
+        await _dbRepository.UpsertManyAsync(importedSchemas.Select(x => x.Schema).ToList(), tenantId);
         var changeLogs = new List<SchemaChangeLog>();
 
         if (hasAccessPolicies)
-            await BulkUpsertAccessPoliciesAsync(importedSchemas, changeLogs, importEvent.ProjectKey);
+            await BulkUpsertAccessPoliciesAsync(importedSchemas, changeLogs, tenantId);
 
         if (hasValidationRules)
-            await BulkUpsertValidationsAsync(importedSchemas, changeLogs, importEvent.ProjectKey);
+            await BulkUpsertValidationsAsync(importedSchemas, changeLogs, tenantId);
 
         // Schema-level change logs
-        foreach (var (_, schema, changeType) in importedSchemas)
-            BuildChangeLog(schema.ItemId, changeType, changeLogs);
+        foreach (var imported in importedSchemas)
+            BuildChangeLog(imported.Schema.ItemId, imported.ChangeType, changeLogs);
 
-        await BulkInsertChangeLogsAsync(changeLogs, importEvent.ProjectKey);
+        await BulkInsertChangeLogsAsync(changeLogs, tenantId);
+
+        await CreateUniqueIndexesAsync(uniqueIndexPlans, indexes, tenantId);
+        await EnsureGeoJsonIndexesAsync(importedSchemas, tenantId);
+
+        foreach (var imported in importedSchemas)
+            (imported.ChangeType == SchemaChangeType.SchemaCreate ? result?.Created : result?.Updated)?.Add(imported.Schema.SchemaName);
 
         _logger.LogInformation("ProcessImportAsync: Imported {Count} schemas for fileId={FileId}", importedSchemas.Count, importEvent.FileId);
         return importedSchemas.Count;
     }
 
-    private static void RestoreMissingReferenceFieldTypes(List<SchemaExportDocument> documents)
+    /// <summary>
+    /// A version 2 file imports only the parts its Options name: the others are left out before validation, so they
+    /// are neither checked nor written.
+    /// </summary>
+    internal static void DropPartsNotInOptions(List<SchemaExportDocument> documents, SchemaExportOption options)
+    {
+        foreach (var doc in documents)
+        {
+            if (!options.HasFlag(SchemaExportOption.AccessPolicies))
+                doc.RowLevelPolicies = [];
+            foreach (var field in doc.Fields ?? [])
+            {
+                if (!options.HasFlag(SchemaExportOption.AccessPolicies))
+                    field.AccessPolicies = null;
+                if (!options.HasFlag(SchemaExportOption.ValidationRules))
+                    field.ValidationRules = null;
+            }
+        }
+    }
+
+    internal static void RestoreMissingReferenceFieldTypes(List<SchemaExportDocument> documents)
     {
         var schemasByName = documents
             .Where(document => !string.IsNullOrWhiteSpace(document.SchemaName))
@@ -131,8 +156,9 @@ public class SchemaImportService : ISchemaImportService
 
         foreach (var document in documents)
         {
-            foreach (var field in document.Fields.Where(field =>
-                         field.IsReferenceField && string.IsNullOrWhiteSpace(field.ReferenceFieldType)))
+            // A document without fields, or a field without a name, is refused by the validator; nothing to restore.
+            foreach (var field in (document.Fields ?? []).Where(field =>
+                         field.IsReferenceField && string.IsNullOrWhiteSpace(field.ReferenceFieldType) && !string.IsNullOrWhiteSpace(field.Name)))
             {
                 var pathSegments = field.Name.Split('.');
                 var containingSchema = document;
@@ -142,7 +168,7 @@ public class SchemaImportService : ISchemaImportService
                 // segment leads to the DTO that contains that scalar field.
                 for (var index = 0; index < pathSegments.Length - 1; index++)
                 {
-                    var reference = containingSchema.Fields.FirstOrDefault(candidate =>
+                    var reference = (containingSchema.Fields ?? []).FirstOrDefault(candidate =>
                         !candidate.IsReferenceField &&
                         string.Equals(candidate.Name, pathSegments[index], StringComparison.Ordinal));
 
@@ -163,11 +189,11 @@ public class SchemaImportService : ISchemaImportService
     }
 
     /// <summary>
-    /// Fetches all existing schemas in one query, applies in-memory updates, then bulk-upserts everything.
-    /// Returns a list of (document, resolved schema entity, change type) for downstream use.
+    /// Fetches all existing schemas in one query and applies the file to them in memory (written later by one
+    /// UpsertMany). Returns each document with its resolved schema, change type and the stored schema it updates.
+    /// A legacy file carries no RequiredOn: an existing field keeps the stored one, a new field gets None.
     /// </summary>
-    private async Task<List<(SchemaExportDocument Doc, SchemaDefinition Schema, SchemaChangeType ChangeType)>> BulkUpsertSchemasAsync(
-        List<SchemaExportDocument> documents, string tenantId)
+    private async Task<List<ImportedSchema>> ResolveSchemasAsync(List<SchemaExportDocument> documents, bool isLegacy, string tenantId)
     {
         var schemaNames = documents.Select(d => d.SchemaName).ToList();
         var existingSchemas = await _dbRepository.GetItemsAsync<SchemaDefinition, SchemaDefinition>(
@@ -184,17 +210,23 @@ public class SchemaImportService : ISchemaImportService
             throw new SchemaImportValidationException(duplicatedNames);
         var existingBySchemaName = groups.ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-        var toUpsert = new List<SchemaDefinition>();
-        var result = new List<(SchemaExportDocument, SchemaDefinition, SchemaChangeType)>();
+        var result = new List<ImportedSchema>();
 
         foreach (var doc in documents)
         {
             SchemaDefinition schema;
             SchemaChangeType changeType;
+            var mapped = doc.MapToSchemaDefinition();
 
             if (existingBySchemaName.TryGetValue(doc.SchemaName, out var existing))
             {
-                var mapped = doc.MapToSchemaDefinition();
+                var storedFields = existing.Fields
+                    .GroupBy(f => f.Name, StringComparer.Ordinal)
+                    .ToDictionary(g => g.Key, g => (g.First().IsUniqueData, g.First().RequiredOn), StringComparer.Ordinal);
+                if (isLegacy)
+                    foreach (var field in mapped.Fields)
+                        field.RequiredOn = storedFields.TryGetValue(field.Name, out var stored) ? stored.RequiredOn : RequiredOn.None;
+
                 existing.SchemaName = mapped.SchemaName;
                 existing.SchemaType = mapped.SchemaType;
                 existing.Description = mapped.Description;
@@ -205,24 +237,163 @@ public class SchemaImportService : ISchemaImportService
                 existing.Fields = mapped.Fields;
                 if (existing.SchemaType == SchemaType.Entity)
                     existing.AddDefaultFields();
-                schema = existing;
-                changeType = SchemaChangeType.SchemaUpdate;
-            }
-            else
-            {
-                schema = doc.MapToSchemaDefinition();
-                if (schema.SchemaType == SchemaType.Entity)
-                    schema.AddDefaultFields();
-                schema.InjectDefaultValue();
-                changeType = SchemaChangeType.SchemaCreate;
+                result.Add(new ImportedSchema(doc, existing, SchemaChangeType.SchemaUpdate,
+                    storedFields.ToDictionary(p => p.Key, p => p.Value.IsUniqueData, StringComparer.Ordinal)));
+                continue;
             }
 
-            toUpsert.Add(schema);
-            result.Add((doc, schema, changeType));
+            schema = mapped;
+            if (isLegacy)
+                foreach (var field in schema.Fields)
+                    field.RequiredOn = RequiredOn.None;
+            if (schema.SchemaType == SchemaType.Entity)
+                schema.AddDefaultFields();
+            schema.InjectDefaultValue();
+            changeType = SchemaChangeType.SchemaCreate;
+            result.Add(new ImportedSchema(doc, schema, changeType, null));
         }
 
-        await _dbRepository.UpsertManyAsync(toUpsert, tenantId);
         return result;
+    }
+
+    /// <summary>
+    /// The IsUniqueData rule of the field editor (SchemaDefinitionService.ReconcileUniqueFieldIndexesAsync), for a
+    /// legacy file or a version 2 file without Indexes: per field of the file, only a change of the flag against the
+    /// stored field (false for a new schema or field) creates or drops that field's own auto-managed index (unique,
+    /// on that field alone). No other index is ever dropped. Entity schemas only. The stored indexes are read once
+    /// per existing schema that has a change; a new schema has none.
+    /// </summary>
+    private async Task<List<UniqueIndexPlan>> PlanUniqueIndexesAsync(List<ImportedSchema> importedSchemas, ImportIndexScope indexes, string tenantId)
+    {
+        var plans = new List<UniqueIndexPlan>();
+        foreach (var imported in importedSchemas.Where(x => x.Schema.SchemaType == SchemaType.Entity))
+        {
+            var changed = imported.Doc.Fields
+                .Where(f => (imported.StoredUnique is not null && imported.StoredUnique.TryGetValue(f.Name, out var was) && was) != f.IsUniqueData)
+                .DistinctBy(f => f.Name, StringComparer.Ordinal)
+                .ToList();
+            if (changed.Count == 0)
+                continue;
+
+            List<SchemaIndexResponse> stored = [];
+            if (imported.StoredUnique is not null)
+            {
+                var read = await ReadIndexesAsync(imported.Schema, indexes, tenantId);
+                if (read is null)
+                    continue;
+                stored = read;
+            }
+
+            foreach (var field in changed)
+                plans.Add(new UniqueIndexPlan(imported.Schema, field.Name, field.IsUniqueData,
+                    stored.FirstOrDefault(i => i.IsUnique && i.Fields.Count == 1 && i.Fields[0].FieldName == field.Name)));
+        }
+
+        return plans;
+    }
+
+    /// <summary>The schema's index rows, or null (logged) when they cannot be read: its unique indexes are then left as they are.</summary>
+    private async Task<List<SchemaIndexResponse>?> ReadIndexesAsync(SchemaDefinition schema, ImportIndexScope indexes, string tenantId)
+    {
+        try
+        {
+            var response = await indexes.Service.GetIndexesAsync(schema.ItemId, tenantId);
+            if (response.IsSuccess)
+                return response.Data?.Indexes ?? [];
+            _logger.LogWarning("Schema import: could not read the indexes of {SchemaName} ({Code}); its unique indexes are left as they are",
+                schema.SchemaName, ErrorCode(response));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Schema import: could not read the indexes of {SchemaName}; its unique indexes are left as they are", schema.SchemaName);
+        }
+
+        return null;
+    }
+
+    private async Task DropUniqueIndexesAsync(List<UniqueIndexPlan> plans, ImportIndexScope indexes, string tenantId)
+    {
+        foreach (var plan in plans.Where(p => !p.IsUnique && p.AutoManagedIndex is not null))
+        {
+            try
+            {
+                var response = await indexes.Service.DeleteIndexAsync(plan.AutoManagedIndex!.ItemId, tenantId, notify: false);
+                if (!response.IsSuccess)
+                    LogIndexFailure("drop", plan, ErrorCode(response));
+            }
+            catch (Exception ex)
+            {
+                LogIndexFailure("drop", plan, ex.GetType().Name, ex);
+            }
+        }
+    }
+
+    private async Task CreateUniqueIndexesAsync(List<UniqueIndexPlan> plans, ImportIndexScope indexes, string tenantId)
+    {
+        foreach (var plan in plans.Where(p => p.IsUnique && p.AutoManagedIndex is null))
+        {
+            try
+            {
+                var response = await indexes.Service.CreateIndexAsync(new CreateSchemaIndexRequest
+                {
+                    SchemaDefinitionItemId = plan.Schema.ItemId,
+                    Fields = [new IndexFieldRequest { FieldName = plan.FieldName, Direction = SortDirection.ASC }],
+                    IsUnique = true
+                }, tenantId, notify: false);
+                if (!response.IsSuccess)
+                    LogIndexFailure("create", plan, ErrorCode(response));
+            }
+            catch (Exception ex)
+            {
+                LogIndexFailure("create", plan, ex.GetType().Name, ex);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Every top-level, non-array GeoJson field of an imported Entity schema gets its 2dsphere index (idempotent by
+    /// name, as the field editor creates it). Import never drops one. A failure is logged and the import goes on.
+    /// </summary>
+    private async Task EnsureGeoJsonIndexesAsync(List<ImportedSchema> importedSchemas, string tenantId)
+    {
+        foreach (var schema in importedSchemas.Select(x => x.Schema).Where(s => s.SchemaType == SchemaType.Entity))
+        {
+            foreach (var field in schema.Fields.Where(f => f.Type == GeoJsonValidator.TypeName && !f.IsArray && !f.Name.Contains('.')))
+            {
+                try
+                {
+                    await _dbRepository.CreateGeoIndexAsync(schema.CollectionName, field.Name, SchemaIndexService.GeoJsonIndexName(field.Name), tenantId);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Schema import: could not create the 2dsphere index of {SchemaName}.{FieldName}", schema.SchemaName, field.Name);
+                }
+            }
+        }
+    }
+
+    private void LogIndexFailure(string action, UniqueIndexPlan plan, string code, Exception? exception = null) =>
+        _logger.LogWarning(exception, "Schema import: unique index {Action} for {SchemaName}.{FieldName} failed ({Code}); the import goes on",
+            action, plan.Schema.SchemaName, plan.FieldName, code);
+
+    private static string ErrorCode<T>(ServiceResponse<T> response) =>
+        response.Message ?? response.Errors?.FirstOrDefault()?.ErrorMessage ?? response.HttpStatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>A document of the file with the schema it resolves to and the stored IsUniqueData per field (null for a new schema).</summary>
+    private sealed record ImportedSchema(SchemaExportDocument Doc, SchemaDefinition Schema, SchemaChangeType ChangeType, Dictionary<string, bool>? StoredUnique);
+
+    /// <summary>A field whose IsUniqueData changed: the flag it gets and its auto-managed index found before the upsert.</summary>
+    private sealed record UniqueIndexPlan(SchemaDefinition Schema, string FieldName, bool IsUnique, SchemaIndexResponse? AutoManagedIndex);
+
+    /// <summary>The import's own DI scope for the scoped index service, created only when an index call is needed.</summary>
+    private sealed class ImportIndexScope(IServiceScopeFactory scopeFactory) : IAsyncDisposable
+    {
+        private AsyncServiceScope? _scope;
+
+        public ISchemaIndexService Service =>
+            (_scope ??= scopeFactory.CreateAsyncScope()).ServiceProvider.GetRequiredService<ISchemaIndexService>();
+
+        public ValueTask DisposeAsync() => _scope?.DisposeAsync() ?? ValueTask.CompletedTask;
     }
 
     /// <summary>
@@ -230,7 +401,7 @@ public class SchemaImportService : ISchemaImportService
     /// then bulk-inserts all new policies.
     /// </summary>
     private async Task BulkUpsertAccessPoliciesAsync(
-        List<(SchemaExportDocument Doc, SchemaDefinition Schema, SchemaChangeType)> importedSchemas,
+        List<ImportedSchema> importedSchemas,
         List<SchemaChangeLog> changeLogs, string tenantId)
     {
         var schemaNames = importedSchemas.Select(x => x.Schema.SchemaName).ToList();
@@ -247,7 +418,7 @@ public class SchemaImportService : ISchemaImportService
 
         var toInsert = new List<DataAccessPolicy>();
 
-        foreach (var (doc, schema, _) in importedSchemas)
+        foreach (var (doc, schema, _, _) in importedSchemas)
         {
             foreach (var rls in doc.RowLevelPolicies ?? [])
             {
@@ -274,7 +445,7 @@ public class SchemaImportService : ISchemaImportService
     /// then bulk-updates existing and bulk-inserts new ones.
     /// </summary>
     private async Task BulkUpsertValidationsAsync(
-        List<(SchemaExportDocument Doc, SchemaDefinition Schema, SchemaChangeType)> importedSchemas,
+        List<ImportedSchema> importedSchemas,
         List<SchemaChangeLog> changeLogs, string tenantId)
     {
         var schemaIds = importedSchemas.Select(x => x.Schema.ItemId).ToList();
@@ -285,7 +456,7 @@ public class SchemaImportService : ISchemaImportService
         var toUpdate = new List<DataValidation>();
         var toInsert = new List<DataValidation>();
 
-        foreach (var (doc, schema, _) in importedSchemas)
+        foreach (var (doc, schema, _, _) in importedSchemas)
         {
             foreach (var field in doc.Fields.Where(f => f.ValidationRules != null))
             {

@@ -13,5 +13,12 @@ namespace Localization.DomainService.Shared.Events
         /// last batch to finish sends the completion notification. Null for a single event.
         /// </summary>
         public int? BatchCount { get; set; }
+
+        /// <summary>
+        /// The 0-based position of this event among the <see cref="BatchCount"/> events of the operation; it
+        /// identifies the batch, so a redelivered batch is counted once. Null for a single event, and on events
+        /// queued before this property existed (those are identified by their first key ID).
+        /// </summary>
+        public int? BatchIndex { get; set; }
     }
 }

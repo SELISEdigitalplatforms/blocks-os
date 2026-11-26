@@ -5,6 +5,7 @@ import { JsonCodeEditor } from "@/modules/logic/workflow/components/node-inspect
 import { GraphqlCodeEditor } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/graphql-code-editor-field";
 import { CodeEditorField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/code-editor-field";
 import { KeyValuePairsField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/key-value-pairs-field";
+import { KeyValueTableField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/key-value-table-field";
 import { KeyTypeValueField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/key-type-value-field";
 import { NumberField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/number-field";
 import { RadioField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/radio-field";
@@ -33,6 +34,7 @@ import { SwitchRulesField } from "@/modules/logic/workflow/components/node-inspe
 import { FilterConditionsField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/filter-conditions-field";
 import { JsonFieldsField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/json-fields-field";
 import { SearchableSelectField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/searchable-select-field";
+import { RestPathField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/rest-path-field";
 
 /**
  * Registry of all field components mapped by their field type.
@@ -57,6 +59,7 @@ export const FIELD_COMPONENTS_REGISTRY: Record<
   "graphql-code-editor": GraphqlCodeEditor,
   "code-editor": CodeEditorField,
   "key-value-pairs": KeyValuePairsField,
+  "key-value-table": KeyValueTableField,
   "fixed-key-value-pairs": FixedKeyValuePairsField,
   "key-type-value-pairs": KeyTypeValueField,
   conditions: ConditionsField,
@@ -77,6 +80,7 @@ export const FIELD_COMPONENTS_REGISTRY: Record<
   link: LinkField,
   "json-fields": JsonFieldsField,
   "searchable-select": SearchableSelectField,
+  "rest-path": RestPathField,
 };
 
 // DEADCODE 2026-07-29: extension hook with no callers in client, e2e or tests; commented pending review

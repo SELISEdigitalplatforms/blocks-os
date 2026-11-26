@@ -47,12 +47,35 @@ test.describe("Configuration", () => {
       });
     });
 
+    // The project's default before this test, restored before Arabic is deleted: the default language
+    // cannot be deleted (SPEC2), so the test must not leave Arabic as the default.
+    let originalDefault = "";
+
+    await test.step("Remember the current default language", async () => {
+      originalDefault = await config.getDefaultLanguageName();
+      expect(originalDefault).not.toBe("");
+      expect(originalDefault).not.toBe("Arabic");
+    });
+
     await test.step("Make Arabic the default language", async () => {
       await config.openMakeDefaultDialog("Arabic");
       await config.confirmMakeDefault();
-      await expect(config.page.getByRole("row").filter({ hasText: "Arabic" }).getByText("Default", { exact: true })).toBeVisible({
-        timeout: 10_000,
-      });
+      await config.expectDefaultLanguage("Arabic");
+      await config.page.keyboard.press("Escape");
+    });
+
+    await test.step("Deleting the default language is refused with a readable message", async () => {
+      await config.openDeleteDialog("Arabic");
+      await config.confirmDeleteLanguage();
+      await config.expectDefaultLanguageDeleteRefused();
+      await expect(config.page.getByRole("row").filter({ hasText: "Arabic" })).toBeVisible();
+      await config.closeDialogIfOpen();
+    });
+
+    await test.step("Restore the original default language", async () => {
+      await config.openMakeDefaultDialog(originalDefault);
+      await config.confirmMakeDefault();
+      await config.expectDefaultLanguage(originalDefault);
       await config.page.keyboard.press("Escape");
     });
 

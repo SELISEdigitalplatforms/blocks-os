@@ -3,11 +3,14 @@
 import { CopyToClipboardButton } from "@/components/copy-to-clipboard-button/copy-to-clipboard-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui-kits/tooltip/tooltip";
 import { EyeOff } from "lucide-react";
+import { withoutHidden } from "@/modules/data/data-gateway/components/schema-data/hidden-columns";
 import { tStatic } from "@seliseblocks/genesis-os/i18n";
 
 interface DataJsonViewProps {
   data: Record<string, unknown>[];
   piiFields?: Set<string>;
+  /** Keys the query needs but the user's projection left out (a forced `ItemId`). */
+  hiddenColumns?: ReadonlySet<string>;
 }
 
 const PII_MASK = "••••••••";
@@ -58,12 +61,13 @@ function renderJsonLines(item: Record<string, unknown>, piiFields: Set<string>):
   });
 }
 
-export function DataJsonView({ data, piiFields }: DataJsonViewProps) {
+export function DataJsonView({ data, piiFields, hiddenColumns }: DataJsonViewProps) {
   const hasPii = piiFields && piiFields.size > 0;
 
   return (
     <div className="space-y-2">
-      {data.map((item, index) => {
+      {data.map((row, index) => {
+        const item = withoutHidden(row, hiddenColumns);
         const maskedItem = hasPii ? maskPiiFields(item, piiFields) : item;
         return (
           <div key={index} className="w-full rounded-md border border-border bg-muted">

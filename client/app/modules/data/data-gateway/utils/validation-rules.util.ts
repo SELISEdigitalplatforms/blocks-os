@@ -197,6 +197,13 @@ export const isOlderReference = (rule: Pick<ISchemaFieldValidation, "type" | "ev
   rule.type === VALIDATION_TYPE.Reference && (rule.evaluationVersion ?? 0) < 2;
 
 /**
+ * A "Not empty" saved before version 3 and without a condition: an insert that leaves the property out still passes.
+ * A rule with a condition already fails a missing value, at any version.
+ */
+export const isOlderNotEmpty = (rule: Pick<ISchemaFieldValidation, "type" | "evaluationVersion" | "when">) =>
+  rule.type === VALIDATION_TYPE.NotEmpty && !rule.when && (rule.evaluationVersion ?? 0) < 3;
+
+/**
  * Comparison values may be one record variable, e.g. {{Employee.StartDate}}. Only text with "{{" or "}}"
  * is read as one, the same test the server makes, so fixed values stay fixed.
  */
@@ -429,9 +436,11 @@ function checkRuleValues(draft: RuleDraft, fieldType: string, variables?: RuleVa
 
 /**
  * The version rules added in the console are saved with. From 2, deleted target records no longer count for
- * Reference rules; every other rule type behaves as at version 1. A rule saved earlier keeps its version when edited.
+ * Reference rules; from 3, "Not empty" also fails a property an insert leaves out (Genesis
+ * `NotEmptyChecksMissingFromVersion`). Every other rule type behaves as at version 1. A rule saved earlier keeps its
+ * version when edited.
  */
-export const CURRENT_EVALUATION_VERSION = 2;
+export const CURRENT_EVALUATION_VERSION = 3;
 
 /**
  * The version a rule is saved with. A new rule gets the current one. An edited rule keeps its own (decision 5, R4),

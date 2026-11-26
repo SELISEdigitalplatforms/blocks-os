@@ -1,5 +1,6 @@
 using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.DataAccess.Evaluation;
+using Blocks.Genesis.DataAccess.Lookups;
 using Blocks.Genesis.Entities.Data;
 using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.GraphQL;
@@ -16,7 +17,9 @@ namespace DataGateway.DomainService.Services;
 /// <summary>
 /// The GraphQL adapter for queries: turns a resolver context into a <see cref="QueryCommand"/>, runs it
 /// through the gateway engine (which owns the access checks, RLS/CLS and the Mongo read) and turns a
-/// <see cref="GatewayException"/> into the GraphQL error the gateway has always returned.
+/// <see cref="GatewayException"/> into the GraphQL error the gateway has always returned. Before the engine runs, the
+/// schema's cross-schema access rules are resolved for READ (<see cref="IAccessLookupStep"/>); a schema without such
+/// rules goes through as it is.
 /// </summary>
 public class QueryService : IQueryService
 {
@@ -25,6 +28,8 @@ public class QueryService : IQueryService
 
     private readonly IDataAccessPolicyResolutionService _resolver;
     private readonly IAccessPrincipalAccessor _principals;
+    private readonly IAccessLookupStep _lookups;
+    private readonly ILogger<QueryService> _logger;
     private readonly MongoGatewayDataEngine _engine;
 
     public QueryService(
@@ -32,8 +37,9 @@ public class QueryService : IQueryService
         IDataAccessPolicyResolutionService resolver,
         IAccessPrincipalAccessor principals,
         ILogger<QueryService> logger,
-        IConfiguration configuration)
-        : this(repository, resolver, principals, logger, ReadMaxPageSize(configuration))
+        IConfiguration configuration,
+        IAccessLookupStep? lookups = null)
+        : this(repository, resolver, principals, logger, ReadMaxPageSize(configuration), lookups)
     {
     }
 
@@ -42,10 +48,14 @@ public class QueryService : IQueryService
         IDataAccessPolicyResolutionService resolver,
         IAccessPrincipalAccessor principals,
         ILogger<QueryService> logger,
-        int? maxPageSize = null)
+        int? maxPageSize = null,
+        IAccessLookupStep? lookups = null)
     {
         _resolver = resolver;
         _principals = principals;
+        _logger = logger;
+        // Without a step (built outside the container) a schema with cross-schema access rules is refused.
+        _lookups = lookups ?? UnavailableAccessLookupStep.Instance;
         _engine = new MongoGatewayDataEngine(repository, resolver, principals, logger, maxPageSize);
     }
 
@@ -53,13 +63,27 @@ public class QueryService : IQueryService
         configuration?.GetValue<int?>(MaxPageSizeKey);
 
     /// <inheritdoc />
+    public Task<QueryResponse<Dictionary<string, object>>> GetDataAsync(
+        IResolverContext ctx,
+        SchemaDefinitionExtended schema) =>
+        GetDataAsync(ctx, schema, lookupTargets: null);
+
+    /// <inheritdoc />
     public async Task<QueryResponse<Dictionary<string, object>>> GetDataAsync(
         IResolverContext ctx,
-        SchemaDefinitionExtended schema)
+        SchemaDefinitionExtended schema,
+        AccessLookupTargets? lookupTargets)
     {
         var command = BuildQueryCommand(ctx);
         return await GatewayExceptionTranslation.TranslateAsync(
-            () => _engine.QueryAsync(new EntityModel(schema, null), command));
+            async () =>
+            {
+                var entity = await _lookups.ResolveAsync(
+                    new EntityModel(schema, null, LookupTargets: lookupTargets), GatewayPolicyOperations.Read, ctx.RequestAborted);
+                return await _engine.QueryAsync(entity, command);
+            },
+            schema.SchemaName,
+            _logger);
     }
 
     /// <summary>

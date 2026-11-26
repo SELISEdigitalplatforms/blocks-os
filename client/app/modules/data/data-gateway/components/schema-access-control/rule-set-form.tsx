@@ -11,6 +11,11 @@ import {
 } from "@/components/ui-kits/form/form";
 import { Input } from "@/components/ui-kits/input/input";
 import {
+  policyReferenceBlock,
+  type PolicyReferenceTargetSchema,
+} from "@/components/policy-reference/policy-reference.model";
+import {
+  CROSS_SCHEMA_OPERATOR_KEYS,
   IN_OPERATORS,
   NULL_OPERATORS,
   POLICY_OPERATION,
@@ -22,6 +27,7 @@ import type { PresetRuleSet } from "@/modules/data/data-gateway/utils/access-pre
 import type {
   ICreatePolicyPayload,
   IPolicyItem,
+  IPolicyReference,
   IUpdatePolicyPayload,
 } from "@/modules/data/data-gateway/models/data-service";
 import {
@@ -81,9 +87,30 @@ const createRuleSetSchema = (valueSpecOf: (source: string, field: string) => Sta
       operator: z.string().min(1, tStatic(DATA_GATEWAY_ACCESS_MODULE, "RULE_SET_FORM.OPERATOR_IS_REQUIRED")),
       compareSource: z.string().default(""),
       compareValue: z.string().default(""),
+      // Kept, not stripped: only a lookup row has one, and the server checks its WHERE box.
+      // Taken as stored (target, field, WHERE box); the lookup branch below says what is missing.
+      reference: z.custom<IPolicyReference>((value) => typeof value === "object" && value !== null).optional(),
     })
     .superRefine((data, ctx) => {
       if (NULL_OPERATORS.includes(data.operator)) return;
+
+      // A lookup has no right side; it needs a schema to look into and a field to match.
+      if (CROSS_SCHEMA_OPERATOR_KEYS.includes(data.operator)) {
+        if (!data.reference?.schemaName) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: tStatic(DATA_GATEWAY_ACCESS_MODULE, "RULE_SET_FORM.LOOKUP_TARGET_REQUIRED"),
+            path: ["reference"],
+          });
+        } else if (!data.reference.fieldName) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: tStatic(DATA_GATEWAY_ACCESS_MODULE, "RULE_SET_FORM.LOOKUP_FIELD_REQUIRED"),
+            path: ["reference"],
+          });
+        }
+        return;
+      }
 
       const directValueOps = ["REGEX", "START_WITH", "END_WITH"];
       if (directValueOps.includes(data.operator)) {
@@ -189,6 +216,10 @@ interface RuleSetFormProps {
   /** The parent's most recent save result, shown in this footer's status
    *  slot instead of a toast — see `useTransientStatus`. */
   status?: TransientStatus | null;
+  /** The schemas a lookup may look into (Entities, then system entities); undefined while loading. */
+  referenceSchemas?: readonly PolicyReferenceTargetSchema[];
+  /** True for a system schema's policy, which may only look into system entities. */
+  isSystemSchema?: boolean;
 }
 
 export const RuleSetForm = ({
@@ -204,6 +235,8 @@ export const RuleSetForm = ({
   onStage,
   isSubmitting = false,
   status = null,
+  referenceSchemas,
+  isSystemSchema = false,
 }: RuleSetFormProps) => {
   const { t, language } = useT(DATA_GATEWAY_ACCESS_MODULE);
   const projectKey = useProjectStore().selectedProject?.tenantId || "";
@@ -288,9 +321,20 @@ export const RuleSetForm = ({
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   useFocusNewRow(fields, rowRefs);
 
+  /** Whether the "Another schema" operators can be used in this set, and if not why. */
+  const crossSchemaBlock = policyReferenceBlock({
+    // New rule sets are always allow; only a stored deny set (e.g. imported) is one.
+    isDenyPolicy: editingPolicy?.isAllowPolicy === false,
+  });
+
   const ruleBuilderCtx: RuleBuilderContext = {
     ...ruleBuilderHelpers,
     projectKey,
+    crossSchema: {
+      block: crossSchemaBlock,
+      schemas: referenceSchemas,
+      isSystemPolicy: isSystemSchema,
+    },
     openCell,
     setOpenCellSynced,
     openCellRef,
@@ -335,6 +379,7 @@ export const RuleSetForm = ({
   };
 
   const submitRuleSet = form.handleSubmit(onSubmit);
+
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
@@ -497,7 +542,9 @@ export const RuleSetForm = ({
                 {/* Sent the moment this is saved here — including the pending
                     access-level change first, if Custom was just picked — so
                     there's never a second, separate Save to remember. */}
-                {isSubmitting ? t("RULE_SET_FORM.SAVING") : t("RULE_SET_FORM.SAVES_IMMEDIATELY")}
+                {isSubmitting
+                  ? t("RULE_SET_FORM.SAVING")
+                  : t("RULE_SET_FORM.SAVES_IMMEDIATELY")}
               </span>
               <Button
                 type="button"

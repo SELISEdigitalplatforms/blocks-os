@@ -124,12 +124,41 @@ public class GqlDbRepository : IGqlDbRepository
     public async Task<List<BsonValue>> GetDistinctValuesAsync(string collectionName, string fieldName, IReadOnlyCollection<BsonValue> values, BsonDocument condition) =>
         await DistinctValuesAsync(await GetDatabaseAsync(), collectionName, fieldName, values, condition);
 
-    public Task<List<BsonValue>> GetDistinctValuesInDefaultDatabaseAsync(string collectionName, string fieldName, IReadOnlyCollection<BsonValue> values, BsonDocument? condition)
+    public Task<List<BsonValue>> GetDistinctValuesInDefaultDatabaseAsync(string collectionName, string fieldName, IReadOnlyCollection<BsonValue> values, BsonDocument? condition) =>
+        DistinctValuesAsync(GetDefaultDatabase(), collectionName, fieldName, values, condition);
+
+    public async Task<IReadOnlyList<BsonValue>> GetAccessLookupValuesAsync(string collectionName, string dbFieldName, BsonDocument match, int limit, bool defaultDatabase, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(collectionName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dbFieldName);
+        ArgumentNullException.ThrowIfNull(match);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+
+        // Routed exactly as the Reference rule lookups: a system entity's collection in the default database.
+        var database = defaultDatabase ? GetDefaultDatabase() : await GetDatabaseAsync();
+        using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
+        var pipeline = new[]
+        {
+            new BsonDocument("$match", match),
+            new BsonDocument("$group", new BsonDocument("_id", "$" + dbFieldName)),
+            new BsonDocument("$limit", limit),
+        };
+        using var cursor = await database.GetCollection<BsonDocument>(collectionName)
+            .AggregateAsync<BsonDocument>(pipeline, cancellationToken: cancellationToken);
+        var groups = await cursor.ToListAsync(cancellationToken);
+        return groups.Select(g => g["_id"]).ToList();
+    }
+
+    /// <summary>
+    /// The tenant's default database, whatever data source its own records use: where the platform services write the
+    /// system entities' collections.
+    /// </summary>
+    private IMongoDatabase GetDefaultDatabase()
     {
         var tenantId = TenantContext.GetTenantId();
         if (string.IsNullOrWhiteSpace(tenantId))
             tenantId = BlocksContext.GetContext()?.TenantId ?? string.Empty;
-        return DistinctValuesAsync(_dbContextProvider.GetDatabase(tenantId)!, collectionName, fieldName, values, condition);
+        return _dbContextProvider.GetDatabase(tenantId)!;
     }
 
     private static async Task<List<BsonValue>> DistinctValuesAsync(IMongoDatabase database, string collectionName, string fieldName, IReadOnlyCollection<BsonValue> values, BsonDocument? condition)

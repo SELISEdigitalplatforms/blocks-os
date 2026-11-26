@@ -2,15 +2,11 @@ import type { LogServiceRow } from "@blocks-lmt/models/log-entry.model";
 import type { LucideIcon } from "lucide-react";
 import {
   Bot,
-  Database,
-  Languages,
-  LineChart,
   Network,
   Palette,
   Rocket,
   Shield,
   Wrench,
-  Workflow,
 } from "lucide-react";
 import { tStatic } from "@seliseblocks/genesis-os";
 
@@ -19,10 +15,6 @@ const I18N_MODULE = "os.lmt";
 export const LOG_SERVICE_ICONS = {
   iam: Shield,
   os: Network,
-  monitor: LineChart,
-  localization: Languages,
-  data: Database,
-  logic: Workflow,
   release: Rocket,
   utilities: Wrench,
   studio: Palette,
@@ -39,35 +31,11 @@ export const getLogServices = (): LogServiceRow[] => [
     status: "running",
   },
   {
-    id: "blocks-os",
+    id: "blocks-os-net-react",
     name: "Blocks OS",
     routeSlug: "os",
     icon: "os",
     description: tStatic(I18N_MODULE, "LOGS_CONSTANT.CORE_PLATFORM_AND_WORKSPACE"),
-    status: "running",
-  },
-  {
-    id: "blocks-monitor",
-    name: "Blocks Monitor",
-    routeSlug: "monitor",
-    icon: "monitor",
-    description: tStatic(I18N_MODULE, "LOGS_CONSTANT.METRICS_ALERTS_AND_TRACE"),
-    status: "running",
-  },
-  {
-    id: "blocks-localization",
-    name: "Blocks Localization",
-    routeSlug: "localization",
-    icon: "localization",
-    description: tStatic(I18N_MODULE, "LOGS_CONSTANT.TRANSLATION_AND_LOCALE_DELIVERY"),
-    status: "running",
-  },
-  {
-    id: "blocks-data",
-    name: "Blocks Data",
-    routeSlug: "data",
-    icon: "data",
-    description: tStatic(I18N_MODULE, "LOGS_CONSTANT.STORAGE_SYNC_AND_DATA_PIPELINE"),
     status: "running",
   },
   {

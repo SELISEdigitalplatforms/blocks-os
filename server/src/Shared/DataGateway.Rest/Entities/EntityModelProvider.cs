@@ -1,4 +1,5 @@
 using Blocks.Genesis.DataAccess.Evaluation;
+using Blocks.Genesis.DataAccess.Lookups;
 using Blocks.Genesis.DataAccess.Rules;
 using Blocks.Genesis.Entities.Data;
 using DataGateway.DomainService.Gateway;
@@ -322,10 +323,16 @@ public sealed class EntityModelProvider : IEntityModelProvider, IDisposable
         var systemTargets = mini.SystemEntitySchemas
             .Select(SystemLookupTargets.Restrict)
             .OfType<SchemaDefinition>()
-            .Select(SchemaAssembler.SystemTarget);
-        var references = ReferenceTargets.Build([.. assembled, .. systemTargets], strict: false, _logger);
+            .Select(SchemaAssembler.SystemTarget)
+            .ToList();
+        List<SchemaDefinitionExtended> candidates = [.. assembled, .. systemTargets];
+        var references = ReferenceTargets.Build(candidates, strict: false, _logger);
 
-        return new EntityModel(entity, references, dtos);
+        // Where the entity's cross-schema access rules look, checked against the same schemas and built from the schema
+        // instance put in the model. None at all for a schema without such a rule: the model is as before.
+        var lookupTargets = AccessLookupPlanner.UsesLookups(entity) ? AccessLookupTargets.Build(entity, candidates) : null;
+
+        return new EntityModel(entity, references, dtos, lookupTargets);
     }
 
     public void Dispose()

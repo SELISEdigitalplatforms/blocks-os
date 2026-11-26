@@ -1,3 +1,4 @@
+using Localization.DomainService.Tests.Shared;
 using Blocks.Genesis;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Services;
@@ -303,12 +304,14 @@ namespace Localization.DomainService.Tests
                 Resources = new[] { new Resource { Culture = "en-US", Value = "Hello" } }
             };
 
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(1);
-            await _service.UpdateResourceKey(new List<BlocksLanguageKey> { resourceKey }, new TranslateAllEvent(), new Dictionary<string, BlocksLanguageKey>());
+            // SPEC4: the guarded write needs the key as read (its LastUpdateDate); written keys get a timeline entry.
+            _keyRepositoryMock.SetupTranslatedWrites();
+            var original = new BlocksLanguageKey { ItemId = "id-1", LastUpdateDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) };
+            await _service.UpdateResourceKey(new List<BlocksLanguageKey> { resourceKey }, new TranslateAllEvent(), new Dictionary<string, BlocksLanguageKey> { ["id-1"] = original });
 
             _keyTimelineRepositoryMock.Verify(t => t.BulkSaveKeyTimelinesAsync(
-                It.Is<List<KeyTimeline>>(l => l.Count == 1 && l[0].EntityId == "id-1" && l[0].CurrentData == resourceKey),
+                It.Is<List<KeyTimeline>>(l => l.Count == 1 && l[0].EntityId == "id-1" && l[0].CurrentData == resourceKey
+                    && l[0].PreviousData == original && l[0].CurrentData!.LastUpdateDate == TranslatedKeyWriteMock.WriteTime),
                 It.IsAny<string>()), Times.Once);
             _keyTimelineRepositoryMock.Verify(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()), Times.Never);
         }
@@ -316,14 +319,15 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task ChangeAll_ReturnsTrueWhenNoResources()
         {
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeysWithPage(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>().AsQueryable());
+            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeysAfterAsync(It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<string?>()))
+                .ReturnsAsync(new List<BlocksLanguageKey>());
+            // The source language must be configured (SPEC5 C1), otherwise the run ends before reading keys.
             _languageServiceMock.Setup(l => l.GetLanguagesAsync())
-                .ReturnsAsync(new List<Language>());
+                .ReturnsAsync(new List<Language> { new Language { LanguageCode = "en-US", LanguageName = "English", IsDefault = true } });
 
             var result = await _service.ChangeAll(new TranslateAllEvent { DefaultLanguage = "en-US" });
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
         }
 
         [Fact]

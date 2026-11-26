@@ -1,5 +1,3 @@
-import { getRuntimeEnv } from "@/lib/http-client";
-
 /**
  * Path prefixes of the logic console's endpoint constants. Each is relative to the client the service calls it with, so
  * the path after the base is the one the old logic console called after `/api`:
@@ -16,6 +14,3 @@ export const API_BASES = {
   OS: "",
   AGENTS: "/api",
 } as const;
-
-/** The agents service's API root (`<BLOCKS_AGENTS_BASE_URL>/api`), saved into an AI agent node's parameters. */
-export const agentsApiUrl = (): string => `${getRuntimeEnv("BLOCKS_AGENTS_BASE_URL") || ""}/api`;

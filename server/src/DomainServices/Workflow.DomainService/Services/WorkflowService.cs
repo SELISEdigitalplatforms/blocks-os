@@ -302,6 +302,7 @@ namespace Workflow.DomainService.Services
             _logger.LogInformation("Inserting workflow {WorkflowId} with {NodeCount} node(s)", model.ItemId, model.Nodes.Count);
             try
             {
+                WorkflowProcessor.Sanitize(model);
                 await _workflowRepository.CreateWorkflowAsync(model);
             }
             catch (InvalidOperationException ex) when (ex.InnerException is KeyNotFoundException)
@@ -358,6 +359,7 @@ namespace Workflow.DomainService.Services
                     CreatedBy = BlocksContext.GetContext().UserId ?? "",
                     LastUpdatedBy = BlocksContext.GetContext().UserId ?? ""
                 };
+                WorkflowProcessor.Sanitize(newWorkflow);
                 await _workflowRepository.CreateWorkflowAsync(newWorkflow);
                 _logger.LogInformation("Successfully duplicated workflow with new Id: {WorkflowId}", existingWorkflow.ItemId);
                 return new BaseMutationResponse
@@ -455,6 +457,7 @@ namespace Workflow.DomainService.Services
                 };
             }
             _logger.LogInformation("Successfully fetched workflow with Id: {WorkflowId}", dto.WorkflowId);
+            WorkflowProcessor.Sanitize(workflow);
 
             WorkflowVersionEntity publishedVersion = null;
             if (workflow.IsPublished && !string.IsNullOrEmpty(workflow.PublishedVersionId))
@@ -551,6 +554,7 @@ namespace Workflow.DomainService.Services
                     return CreateNodeMappingError(ex);
                 }
             }
+            WorkflowProcessor.Sanitize(workflow);
             workflow.LastUpdatedDate = DateTime.UtcNow;
             workflow.LastUpdatedBy = BlocksContext.GetContext().UserId ?? SystemUserId;
 
@@ -663,6 +667,8 @@ namespace Workflow.DomainService.Services
                 };
             }
 
+            // The version's snapshot is this same workflow object, so both are saved without the keys.
+            WorkflowProcessor.Sanitize(workflow);
             var version = new WorkflowVersionEntity
             {
                 ItemId = Guid.NewGuid().ToString().Replace("-", ""),
@@ -818,6 +824,7 @@ namespace Workflow.DomainService.Services
                 return scheduleError;
             }
 
+            WorkflowProcessor.Sanitize(workflow);
             workflow.IsDirty = false;
             workflow.IsPublished = true;
             workflow.LastPublishedVersionId = workflow.PublishedVersionId; // Store the previous published version ID
@@ -863,6 +870,7 @@ namespace Workflow.DomainService.Services
 
             var snapshotWorkflow = restoredVersion.Snapshot;
             var updatedWorkflow = snapshotWorkflow;
+            WorkflowProcessor.Sanitize(updatedWorkflow);
             updatedWorkflow.ItemId = workflow.ItemId;
             updatedWorkflow.IsDirty = true;
             updatedWorkflow.IsPublished = workflow.IsPublished;
@@ -949,6 +957,7 @@ namespace Workflow.DomainService.Services
                     Errors = new Dictionary<string, string> { { MessageKey, "Version not found" } }
                 };
             }
+            WorkflowProcessor.Sanitize(version);
             var snapShot = version.Snapshot;
             var versionedWorkflow = new WorkflowResponseDto
             {

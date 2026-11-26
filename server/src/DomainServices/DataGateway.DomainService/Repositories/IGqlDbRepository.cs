@@ -53,6 +53,17 @@ public interface IGqlDbRepository
     Task<List<BsonValue>> GetDistinctValuesInDefaultDatabaseAsync(string collectionName, string fieldName, IReadOnlyCollection<BsonValue> values, BsonDocument? condition) =>
         throw new NotSupportedException($"{GetType().Name} can't look values up in the default database.");
 
+    /// <summary>
+    /// An access lookup (cross-schema access policy rule): the distinct values of <paramref name="dbFieldName"/> among the
+    /// rows of <paramref name="collectionName"/> matching <paramref name="match"/>, at most <paramref name="limit"/> of
+    /// them, as stored. No policy of the caller is applied. <paramref name="defaultDatabase"/> reads the tenant's default
+    /// database (a system entity's collection) as <see cref="GetDistinctValuesInDefaultDatabaseAsync"/> does; otherwise
+    /// the tenant's own data source, as <see cref="GetDistinctValuesAsync(string, string, IReadOnlyCollection{BsonValue})"/>.
+    /// A repository that doesn't implement it refuses the lookup, so the request fails rather than skipping the rule.
+    /// </summary>
+    Task<IReadOnlyList<BsonValue>> GetAccessLookupValuesAsync(string collectionName, string dbFieldName, BsonDocument match, int limit, bool defaultDatabase, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException($"{GetType().Name} can't run access lookups.");
+
     Task<(List<BsonDocument> items, long count)> GetItemsWithCountAsync(string collectionName,
         FilterDefinition<BsonDocument> filter,
         BsonDocument? sort = null,

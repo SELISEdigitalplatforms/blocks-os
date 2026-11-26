@@ -61,6 +61,7 @@ namespace Configuration.DomainService.Tests.Services
             new Configuration.DomainService.Notification.Push.NotificationPushOptionsService(
                 new Configuration.DomainService.Notification.Push.NotificationPushOptionsRepository(_pushKv),
                 NullLogger<Configuration.DomainService.Notification.Push.NotificationPushOptionsService>.Instance),
+            Mock.Of<Configuration.DomainService.Notification.Services.IConsoleNotificationConfigReader>(MockBehavior.Strict),
             NullLogger<ConfigurationService>.Instance);
 
         private static Tenant NewTenant(string id, bool isRoot) => new()

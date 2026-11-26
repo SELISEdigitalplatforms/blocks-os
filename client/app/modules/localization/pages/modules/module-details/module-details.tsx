@@ -14,8 +14,7 @@ import {
 } from "@/components/ui-kits/table/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
-import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
-import { BREADCRUMB_CUSTOM_TITLES } from "@/constants/breadcrumb-custom-title";
+import { LocalizationBreadcrumb } from "@/modules/localization/components/shared/localization-breadcrumb/localization-breadcrumb";
 import { userLookupService } from "@/modules/localization/services/user-lookup.service";
 import {
   useGetLanguageModules,
@@ -364,11 +363,6 @@ export function ModuleDetails() {
     refetchOnMount: true,
   });
 
-  if (module?.moduleName) {
-    // eslint-disable-next-line react-hooks/immutability -- The breadcrumb reads this registry during the same render.
-    BREADCRUMB_CUSTOM_TITLES[`/app/:itemId/services/modules/${module.itemId}`] = module.moduleName;
-  }
-
   if (!moduleId) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -401,7 +395,7 @@ export function ModuleDetails() {
   return (
     <div>
       <div className="hidden md:flex">
-        <PageBreadcrumb />
+        <LocalizationBreadcrumb currentTitle={module?.moduleName} />
       </div>
       <div className="mt-5">
         <ModuleDetailsContent module={module} moduleId={moduleId} userMap={userMap} />

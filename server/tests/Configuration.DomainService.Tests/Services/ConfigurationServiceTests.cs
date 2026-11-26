@@ -34,6 +34,7 @@ namespace Configuration.DomainService.Tests.Services
             new Configuration.DomainService.Notification.Push.NotificationPushOptionsService(
                 new Configuration.DomainService.Notification.Push.NotificationPushOptionsRepository(_pushKv),
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<Configuration.DomainService.Notification.Push.NotificationPushOptionsService>.Instance),
+            Mock.Of<IConsoleNotificationConfigReader>(MockBehavior.Strict),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<ConfigurationService>.Instance);
 
         private static ValidationResult Valid() => new();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Braces, List, RefreshCw, Table2, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/modules/data/components/ui-kits/alert/alert";
 import { Button } from "@/components/ui-kits/button/button";
@@ -8,14 +8,27 @@ import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { useExecuteGraphQL } from "@/modules/data/data-gateway/hooks/use-configuration";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { HttpError } from "@/modules/data/lib/http";
+import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import {
   buildResolvedSelectionLines,
   parseFieldDoesNotExistErrors,
   resolveDataTabSelection,
+  withItemId,
   type DataTabField,
   type DataTabSelection,
   type FieldDoesNotExistError,
 } from "@/modules/data/data-gateway/utils/data-tab-selection";
+import {
+  resolvePublishedRecordShape,
+  type PublishedRecordShape,
+} from "@/modules/data/data-gateway/utils/published-record-shape";
+import { deleteRecord, recordPath } from "@/modules/data/data-gateway/rest/record-api";
+import { gatewayBaseUrl } from "@/modules/data/data-gateway/rest/gateway-base";
+import { checkGatewayPath } from "@/modules/data/data-gateway/rest/path-guard";
+import { describeWriteFailure, type Translate } from "@/modules/data/data-gateway/components/schema-data/record-form";
+import type { RowActions, RowWriteState } from "@/modules/data/data-gateway/components/schema-data/record-row-menu";
+import { DeleteRecordDialog } from "@/modules/data/data-gateway/components/schema-data/delete-record-dialog";
+import type { EditTarget } from "@/modules/data/data-gateway/components/schema-data/record-edit-drawer";
 import { DataListView } from "@/modules/data/data-gateway/components/schema-data/data-list-view";
 import { DataJsonView } from "@/modules/data/data-gateway/components/schema-data/data-json-view";
 import { DataTableView } from "@/modules/data/data-gateway/components/schema-data/data-table-view";
@@ -27,6 +40,11 @@ import { DataPagination } from "@/modules/data/data-gateway/components/schema-da
 import { useT, tStatic } from "@seliseblocks/genesis-os/i18n";
 
 const DATA_GATEWAY_SCHEMA_MODULE = "data.gateway.schema";
+
+// The edit drawer and Monaco load only when a drawer first opens.
+const RecordEditDrawer = lazy(
+  () => import("@/modules/data/data-gateway/components/schema-data/record-edit-drawer"),
+);
 
 type ViewMode = "list" | "json" | "table";
 
@@ -56,7 +74,17 @@ interface SchemaDataTabProps {
   rawIntrospection?: unknown;
   /** True while introspection has no data yet and a fetch is running. */
   introspectionPending?: boolean;
+  /** The schema's live state: true, false (not in the live version) or null/absent (no live version known). */
+  isLive?: boolean | null;
+  /** Fields marked PII in the saved schema; the edit drawer never reads or shows their values. */
+  piiFieldNames?: ReadonlySet<string>;
+  /** The schema has saved but unpublished changes; the drawer then notes that it shows the published fields. */
+  hasUnpublishedChanges?: boolean;
 }
+
+const NO_PII: ReadonlySet<string> = new Set();
+const ITEM_ID = "ItemId";
+const HIDDEN_ITEM_ID: ReadonlySet<string> = new Set([ITEM_ID]);
 
 type TabError =
   | { kind: "message"; message: string }
@@ -167,15 +195,61 @@ function buildFormSelectionLines(
   return buildSelectionFields(selectedFields, previewData);
 }
 
+/** The names a projection can pick from: the selectable fields when resolved, else the form fields. */
+function availableNames(selection: DataTabSelection, fields: TemplateField[]): string[] {
+  return (selection.status === "resolved" ? selection.selectable : fields).map((field) => field.name);
+}
+
+/** Every query selects `ItemId` when the projection would leave it out, so the row actions can address records. */
 function buildSelectionLines(
   selection: DataTabSelection,
   fields: TemplateField[],
   previewData: Record<string, unknown>,
   projectionFields?: string[],
 ): string[] {
+  const projection = withItemId(projectionFields, availableNames(selection, fields));
   return selection.status === "resolved"
-    ? buildResolvedSelectionLines(selection, projectionFields)
-    : buildFormSelectionLines(fields, previewData, projectionFields);
+    ? buildResolvedSelectionLines(selection, projection)
+    : buildFormSelectionLines(fields, previewData, projection);
+}
+
+/** The row id as the REST path uses it, or null when the row has none. */
+function rowItemId(row: Record<string, unknown>): string | null {
+  const id = row[ITEM_ID];
+  if (typeof id === "string" && id !== "") return id;
+  if (typeof id === "number") return String(id);
+  return null;
+}
+
+/**
+ * Whether Edit and Delete can be used for every row with an `ItemId` (spec §4, write state table).
+ *
+ * `isLive` null or absent means the server can't tell, not that nothing is published: its live catalog reads the
+ * published snapshot, and a tenant whose live version predates snapshots has none to read although the gateway
+ * serves it (`TenantSchemaConfigurator` bootstraps it from the drafts). The published introspection, which the
+ * gateway builds from what it serves (D11), then decides: entity on it -> writable; not on it -> nothing published.
+ */
+function tabWriteState(
+  isLive: boolean | null | undefined,
+  shape: PublishedRecordShape,
+  selection: DataTabSelection,
+  isWaitingForIntrospection: boolean,
+  t: Translate,
+): RowWriteState {
+  const disabled = (key: string): RowWriteState => ({ edit: false, delete: false, reason: t(key) });
+  if (isLive === false) return disabled("RECORD_ROW_MENU.NOT_LIVE");
+  const isLiveKnown = isLive === true;
+  if (shape.status === "not-on-gateway" || selection.status === "not-on-gateway") {
+    return disabled(isLiveKnown ? "RECORD_ROW_MENU.NOT_ON_GATEWAY" : "RECORD_ROW_MENU.NOTHING_PUBLISHED");
+  }
+  if (isWaitingForIntrospection) {
+    // Without a known live state, Delete waits too: only the introspection can show the schema is published.
+    return { edit: false, delete: isLiveKnown, reason: t("RECORD_ROW_MENU.LOADING_PUBLISHED_SCHEMA") };
+  }
+  if (shape.status !== "ok") {
+    return { edit: false, delete: isLiveKnown, reason: t("RECORD_ROW_MENU.PUBLISHED_SCHEMA_UNAVAILABLE") };
+  }
+  return { edit: true, delete: true };
 }
 
 /** Maps a failed request to what the error state shows; 404 and unknown errors keep today's text. */
@@ -408,6 +482,9 @@ export function SchemaDataTab({
   previewData,
   rawIntrospection,
   introspectionPending = false,
+  isLive,
+  piiFieldNames = NO_PII,
+  hasUnpublishedChanges = false,
 }: Readonly<SchemaDataTabProps>) {
   const { t } = useT(DATA_GATEWAY_SCHEMA_MODULE);
   const [viewMode, setViewMode] = useState<ViewMode>("table");
@@ -476,6 +553,17 @@ export function SchemaDataTab({
   useEffect(() => {
     currentSchemaRef.current = schemaName;
   }, [schemaName]);
+
+  // The published record shape for the edit drawer, read once per introspection and schema.
+  const publishedShape = useMemo(
+    () => resolvePublishedRecordShape(rawIntrospection, schemaName),
+    [rawIntrospection, schemaName],
+  );
+  // The drawer never masks less than the list: the saved PII flags plus what the tab already masks.
+  const drawerPii = useMemo(
+    () => new Set([...piiFieldNames, ...piiFields]),
+    [piiFieldNames, piiFields],
+  );
 
   // The last automatic query: which schema, selection and selection status it used.
   const lastAutoQueryRef = useRef<{
@@ -553,6 +641,16 @@ export function SchemaDataTab({
     }
   };
 
+  // Row actions: the record in the edit drawer or delete dialog. Each keeps its entity, so a schema switch
+  // can never send a write to another entity; the reset below also closes them.
+  const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
+  const [isDrawerLoaded, setIsDrawerLoaded] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ entity: string; itemId: string } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const focusReturnRef = useRef<{ trigger: HTMLElement | null; itemId: string } | null>(null);
+  const pendingFocusRef = useRef<string | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+
   // Reset the applied query on schema change (during render, so the new schema never renders
   // with the old filters), then fetch its first page.
   const [prevSchemaName, setPrevSchemaName] = useState<typeof schemaName | null>(null);
@@ -564,6 +662,8 @@ export function SchemaDataTab({
     setAppliedSortField("");
     setAppliedSortDirection("asc");
     setWaitExpiredFor(null);
+    setEditTarget(null);
+    setDeleteTarget(null);
     if (schemaName) {
       setIsLoading(true);
       setError(null);
@@ -648,6 +748,105 @@ export function SchemaDataTab({
     fetchData(1, pageSize, "", [], "", false);
   };
 
+  // ---- Row actions: edit drawer and delete dialog ------------------------------------------
+
+  // Writes finish after the click that started them; they refetch with the tab's state as it is then.
+  const fetchDataRef = useRef(fetchData);
+  useEffect(() => {
+    fetchDataRef.current = fetchData;
+  });
+  const refetchCurrentPage = (page?: number) => {
+    if (isMountedRef.current) fetchDataRef.current(page);
+  };
+
+  const writeState = tabWriteState(isLive, publishedShape, selection, isWaitingForIntrospection, t);
+
+  /** The row's id when a request may use it; otherwise a toast, and null. */
+  const usableItemId = (row: Record<string, unknown>): string | null => {
+    const id = rowItemId(row);
+    if (id === null) return null;
+    const path = recordPath(schemaName, id);
+    if (path === null || !checkGatewayPath(path, gatewayBaseUrl()).ok) {
+      showErrorToast({ title: t("RECORD_ACTIONS.ACTION_FAILED"), errors: [t("RECORD_ACTIONS.ID_CANT_BE_USED")] });
+      return null;
+    }
+    return id;
+  };
+
+  const rowActions: RowActions = {
+    getState: (row) =>
+      rowItemId(row) === null
+        ? { edit: false, delete: false, reason: t("RECORD_ROW_MENU.NO_ITEM_ID") }
+        : writeState,
+    onEdit: (row, _index, trigger) => {
+      const id = usableItemId(row);
+      if (id === null || publishedShape.status !== "ok") return;
+      focusReturnRef.current = { trigger, itemId: id };
+      setIsDrawerLoaded(true);
+      // The drawer keeps the shape it opened with, even if the introspection changes while it is open.
+      setEditTarget({ entity: schemaName, itemId: id, shape: publishedShape });
+    },
+    onDelete: (row, _index, trigger) => {
+      const id = usableItemId(row);
+      if (id === null) return;
+      focusReturnRef.current = { trigger, itemId: id };
+      setDeleteTarget({ entity: schemaName, itemId: id });
+    },
+  };
+
+  /** Focuses the "⋯" of the row with this id; false when no such row is on screen. */
+  const focusRowMenu = (itemId: string): boolean => {
+    const triggers = contentRef.current?.querySelectorAll<HTMLElement>("[data-row-menu-item-id]") ?? [];
+    const match = Array.from(triggers).find((el) => el.dataset.rowMenuItemId === itemId);
+    match?.focus();
+    return match !== undefined;
+  };
+
+  /**
+   * Focus goes back to the row's "⋯", or to the list when the row is gone (spec §4, accessibility). After a write the
+   * list reloads, so the row's new "⋯" is focused once the refetch has settled.
+   */
+  const restoreFocus = (event: Event) => {
+    event.preventDefault();
+    document.body.style.pointerEvents = "";
+    const target = focusReturnRef.current;
+    if (!target) return;
+    if (target.trigger?.isConnected) target.trigger.focus();
+    else if (isLoading) pendingFocusRef.current = target.itemId;
+    else if (!focusRowMenu(target.itemId)) contentRef.current?.focus();
+  };
+
+  useEffect(() => {
+    const itemId = pendingFocusRef.current;
+    if (isLoading || itemId === null) return;
+    pendingFocusRef.current = null;
+    if (!focusRowMenu(itemId)) contentRef.current?.focus();
+    // Runs when a refetch settles (isLoading off, new rows); focusRowMenu reads the DOM as it is then.
+  }, [isLoading, data]);
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || isDeleting) return;
+    // The page to show afterwards: the previous one when this was the only row of a later page.
+    const nextPage = data?.length === 1 && pageNo > 1 ? pageNo - 1 : pageNo;
+    setIsDeleting(true);
+    const result = await deleteRecord(deleteTarget.entity, deleteTarget.itemId);
+    if (!isMountedRef.current) return;
+    setIsDeleting(false);
+    if (result.ok) {
+      showSuccessToast({ description: t("DELETE_RECORD_DIALOG.RECORD_DELETED") });
+      setDeleteTarget(null);
+      if (nextPage !== pageNo) setPageNo(nextPage);
+      refetchCurrentPage(nextPage);
+      return;
+    }
+    const outcome = describeWriteFailure(result, [], t);
+    if (outcome.toast.length > 0) {
+      showErrorToast({ title: t("DELETE_RECORD_DIALOG.DELETE_FAILED"), errors: outcome.toast });
+    }
+    if (outcome.close) setDeleteTarget(null);
+    if (outcome.refetch) refetchCurrentPage();
+  };
+
   const isAnyFilterActive = !!(
     appliedQueryFilter ||
     appliedProjectionFields.length > 0 ||
@@ -658,6 +857,10 @@ export function SchemaDataTab({
     selection.status === "resolved" && !isWaitingForIntrospection && !error
       ? selection.missingFields
       : [];
+
+  // `ItemId` is selected for the row actions even when the projection leaves it out; it stays hidden then.
+  const effectiveProjection = withItemId(appliedProjectionFields, availableNames(selection, fields));
+  const hiddenColumns = effectiveProjection === appliedProjectionFields ? undefined : HIDDEN_ITEM_ID;
 
   const showContent = !isLoading && !error && data !== null;
   const hasData = showContent && data.length > 0;
@@ -744,20 +947,22 @@ export function SchemaDataTab({
 
       {/* Scrollable content */}
       <div
-        className={`min-h-0 flex-1 overflow-hidden ${viewMode === "table" ? "" : "overflow-y-auto overflow-x-hidden"}`}
+        ref={contentRef}
+        tabIndex={-1}
+        className={`min-h-0 flex-1 overflow-hidden focus:outline-none ${viewMode === "table" ? "" : "overflow-y-auto overflow-x-hidden"}`}
       >
         <div className={viewMode === "table" ? "h-full" : "pb-1"}>
           {isLoading && <LoadingSkeleton />}
           {!isLoading && error && <ErrorState error={error} />}
           {showContent && !hasData && <EmptyState />}
           {hasData && viewMode === "list" && (
-            <DataListView data={data} piiFields={piiFields} />
+            <DataListView data={data} piiFields={piiFields} hiddenColumns={hiddenColumns} rowActions={rowActions} />
           )}
           {hasData && viewMode === "json" && (
-            <DataJsonView data={data} piiFields={piiFields} />
+            <DataJsonView data={data} piiFields={piiFields} hiddenColumns={hiddenColumns} />
           )}
           {hasData && viewMode === "table" && (
-            <DataTableView data={data} piiFields={piiFields} />
+            <DataTableView data={data} piiFields={piiFields} hiddenColumns={hiddenColumns} rowActions={rowActions} />
           )}
         </div>
       </div>
@@ -774,6 +979,26 @@ export function SchemaDataTab({
           onPageSizeChange={handlePageSizeChange}
         />
       )}
+
+      {isDrawerLoaded && (
+        <Suspense fallback={null}>
+          <RecordEditDrawer
+            target={editTarget}
+            pii={drawerPii}
+            hasUnpublishedChanges={hasUnpublishedChanges}
+            onClose={() => setEditTarget(null)}
+            onRefetch={() => refetchCurrentPage()}
+            onCloseAutoFocus={restoreFocus}
+          />
+        </Suspense>
+      )}
+      <DeleteRecordDialog
+        open={deleteTarget !== null}
+        isDeleting={isDeleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDelete()}
+        onCloseAutoFocus={restoreFocus}
+      />
     </div>
   );
 }

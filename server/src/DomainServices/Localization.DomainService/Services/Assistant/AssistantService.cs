@@ -4,7 +4,9 @@ using Localization.DomainService.Shared.Entities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Polly.CircuitBreaker;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
@@ -34,6 +36,32 @@ namespace Localization.DomainService.Services
         /// <summary>Longest wait taken from a 429 Retry-After, for the retry and for the pause of new suggestions.</summary>
         public static readonly TimeSpan MaxThrottleWait = TimeSpan.FromSeconds(20);
 
+        /// <summary>
+        /// Configuration key: seconds one suggestion may wait in total for an Azure OpenAI call-gate slot (default 30,
+        /// 1 to 300). The wait does not count against the per-call limit or the suggestion budget.
+        /// </summary>
+        public const string GateWaitKey = "TranslationGateWaitSeconds";
+        public static readonly TimeSpan DefaultGateWaitLimit = TimeSpan.FromSeconds(30);
+
+        /// <summary>The legacy prompt's base instruction; it always comes first.</summary>
+        public const string LegacyInstruction =
+            "The requirement is to translate a user interface element of a webpage. Output only the translated text (no quotes, no explanation).";
+
+        /// <summary>Legacy-path cache of global and module glossary lists, per process.</summary>
+        public const int MaxLegacyGlossaryCacheEntries = 1000;
+        public static readonly TimeSpan LegacyGlossaryCacheTtl = GlossaryMatcherCache.Ttl;
+
+        /// <summary>HTTP statuses retried as transient; any other non-200 status is final.</summary>
+        private static readonly HashSet<HttpStatusCode> _retryableStatuses = new()
+        {
+            HttpStatusCode.RequestTimeout,
+            HttpStatusCode.TooManyRequests,
+            HttpStatusCode.InternalServerError,
+            HttpStatusCode.BadGateway,
+            HttpStatusCode.ServiceUnavailable,
+            HttpStatusCode.GatewayTimeout
+        };
+
         private readonly ILogger<AssistantService> _logger;
         private readonly IConfiguration _configuration;
         private readonly string _chatGptTemperature;
@@ -45,10 +73,16 @@ namespace Localization.DomainService.Services
         private readonly SemaphoreSlim _gate;
         private readonly IAssistantConcurrencyGate _callGate;
         private readonly TimeSpan _attemptTimeLimit;
+        private readonly TimeSpan _gateWaitLimit;
+        private readonly ConcurrentDictionary<LegacyCacheKey, LegacyCacheEntry> _legacyGlossaries = new();
         private long _throttledUntilUtcTicks;
 
         public int MaxConcurrency { get; }
         public TimeSpan AttemptTimeLimit => _attemptTimeLimit;
+        public TimeSpan GateWaitLimit => _gateWaitLimit;
+
+        /// <summary>Entries in the legacy-path glossary cache (tests).</summary>
+        internal int LegacyGlossaryCacheCount => _legacyGlossaries.Count;
         public AssistantService(
             ILogger<AssistantService> logger,
             IConfiguration configuration,
@@ -70,6 +104,7 @@ namespace Localization.DomainService.Services
             _timeProvider = timeProvider ?? TimeProvider.System;
             MaxConcurrency = ReadInt(_configuration?[MaxConcurrencyKey], DefaultMaxConcurrency, 1, 64);
             _attemptTimeLimit = TimeSpan.FromSeconds(ReadInt(_configuration?[AttemptTimeoutKey], (int)DefaultAttemptTimeLimit.TotalSeconds, 1, 30));
+            _gateWaitLimit = TimeSpan.FromSeconds(ReadInt(_configuration?[GateWaitKey], (int)DefaultGateWaitLimit.TotalSeconds, 1, 300));
             _gate = new SemaphoreSlim(MaxConcurrency, MaxConcurrency);
             _callGate = callGate ?? new SemaphoreAssistantConcurrencyGate();
         }
@@ -89,10 +124,17 @@ namespace Localization.DomainService.Services
             {
                 await WaitWhileThrottledAsync();
 
-                using var budget = new SuggestionBudget(_timeProvider);
+                using var budget = new SuggestionBudget(_timeProvider, _gateWaitLimit, ResolveTemperature(query));
                 try
                 {
-                    return await SuggestTranslation(query, budget);
+                    var result = await SuggestTranslation(query, budget);
+                    if (budget.GateTimedOut && budget.CallCount == 0)
+                    {
+                        // Never sent: report it as such instead of as an empty answer.
+                        result.Content = null;
+                        result.NotSent = true;
+                    }
+                    return result;
                 }
                 finally
                 {
@@ -205,34 +247,103 @@ namespace Localization.DomainService.Services
         {
             var projectKey =  BlocksContext.GetContext()?.TenantId ?? "";
 
-            // Tier 1: global glossaries
-            var globalGlossaries = await _glossaryRepository.GetGlobalAsync(projectKey);
-
-            // Tier 2: module-specific glossaries
-            var moduleGlossaries = !string.IsNullOrWhiteSpace(query.ModuleId)
-                ? await _glossaryRepository.GetByModuleIdAsync(projectKey, query.ModuleId)
-                : new List<Glossary>();
-
-            // Tier 3: key-specific glossaries
+            // Tier 1: key-specific glossaries, read every time (by id, tenant-scoped).
             var keyGlossaries = query.GlossaryIds != null && query.GlossaryIds.Any()
-                ? await _glossaryRepository.GetByIdsAsync(query.GlossaryIds)
+                ? await _glossaryRepository.GetByIdsAsync(query.GlossaryIds) ?? new List<Glossary>()
                 : new List<Glossary>();
 
-            // Merge and deduplicate by ItemId
-            var allGlossaries = globalGlossaries
+            // Tier 2: module-specific glossaries (cached per tenant and module).
+            var moduleGlossaries = !string.IsNullOrWhiteSpace(query.ModuleId)
+                ? await GetCachedGlossariesAsync(projectKey, query.ModuleId)
+                : new List<Glossary>();
+
+            // Tier 3: global glossaries (cached per tenant).
+            var globalGlossaries = await GetCachedGlossariesAsync(projectKey, null);
+
+            // Merge key -> module -> global and deduplicate by ItemId (first wins).
+            var allGlossaries = keyGlossaries
                 .Concat(moduleGlossaries)
-                .Concat(keyGlossaries)
+                .Concat(globalGlossaries)
+                .Where(g => g != null)
                 .GroupBy(g => g.ItemId)
                 .Select(g => g.First())
                 .ToList();
 
-            string glossaryContext = allGlossaries.Any()
-                ? BuildGlossaryContext(allGlossaries, query.DestinationLanguage)
-                : null;
+            var glossaryContext = BuildGlossaryContext(allGlossaries, query.DestinationLanguageCode, query.SourceText);
 
             var context = GenerateSuggestTranslationContext(query, glossaryContext);
 
             return await CompleteAsync(context, query, budget);
+        }
+
+        private readonly record struct LegacyCacheKey(string TenantId, string? ModuleId);
+
+        private sealed record LegacyCacheEntry(Lazy<Task<List<Glossary>>> Glossaries, DateTimeOffset LoadedAt);
+
+        /// <summary>
+        /// The global (<paramref name="moduleId"/> null) or module glossary list of a tenant, read at most once per
+        /// <see cref="LegacyGlossaryCacheTtl"/> in this process. An empty tenant id is never cached.
+        /// </summary>
+        private async Task<List<Glossary>> GetCachedGlossariesAsync(string tenantId, string? moduleId)
+        {
+            if (string.IsNullOrEmpty(tenantId))
+                return await LoadLegacyGlossariesAsync(tenantId, moduleId);
+
+            var key = new LegacyCacheKey(tenantId, moduleId);
+            var now = _timeProvider.GetUtcNow();
+            while (true)
+            {
+                if (_legacyGlossaries.TryGetValue(key, out var existing))
+                {
+                    if (now - existing.LoadedAt < LegacyGlossaryCacheTtl)
+                        return await ReadCachedAsync(key, existing);
+                    _legacyGlossaries.TryRemove(new KeyValuePair<LegacyCacheKey, LegacyCacheEntry>(key, existing));
+                    continue;
+                }
+
+                TrimLegacyCache(now);
+                var entry = new LegacyCacheEntry(new Lazy<Task<List<Glossary>>>(() => LoadLegacyGlossariesAsync(tenantId, moduleId)), now);
+                if (_legacyGlossaries.TryAdd(key, entry))
+                    return await ReadCachedAsync(key, entry);
+            }
+        }
+
+        private async Task<List<Glossary>> ReadCachedAsync(LegacyCacheKey key, LegacyCacheEntry entry)
+        {
+            try
+            {
+                return await entry.Glossaries.Value;
+            }
+            catch
+            {
+                // A failed read is not cached; the next suggestion reads again.
+                _legacyGlossaries.TryRemove(new KeyValuePair<LegacyCacheKey, LegacyCacheEntry>(key, entry));
+                throw;
+            }
+        }
+
+        private async Task<List<Glossary>> LoadLegacyGlossariesAsync(string tenantId, string? moduleId) =>
+            (moduleId == null
+                ? await _glossaryRepository.GetGlobalAsync(tenantId)
+                : await _glossaryRepository.GetByModuleIdAsync(tenantId, moduleId)) ?? new List<Glossary>();
+
+        /// <summary>Keeps the cache below its cap: expired entries go first, then the oldest.</summary>
+        private void TrimLegacyCache(DateTimeOffset now)
+        {
+            if (_legacyGlossaries.Count < MaxLegacyGlossaryCacheEntries)
+                return;
+
+            foreach (var pair in _legacyGlossaries)
+            {
+                if (now - pair.Value.LoadedAt >= LegacyGlossaryCacheTtl)
+                    _legacyGlossaries.TryRemove(pair);
+            }
+
+            var excess = _legacyGlossaries.Count - MaxLegacyGlossaryCacheEntries + 1;
+            if (excess <= 0)
+                return;
+            foreach (var pair in _legacyGlossaries.OrderBy(p => p.Value.LoadedAt).Take(excess).ToList())
+                _legacyGlossaries.TryRemove(pair);
         }
 
         /// <summary>
@@ -241,7 +352,7 @@ namespace Localization.DomainService.Services
         /// </summary>
         private async Task<string?> CompleteAsync(string context, SuggestLanguageRequest query, SuggestionBudget budget)
         {
-            var aiCompletionRequest = new AiCompletionRequest(context, ResolveTemperature(query)) { CancellationToken = budget.Token };
+            var aiCompletionRequest = new AiCompletionRequest(context, budget.Temperature) { CancellationToken = budget.Token };
 
             var output = await CompleteWithFailureRetriesAsync(aiCompletionRequest, query, budget);
             if (output == null || PlaceholdersMatch(query.SourceText, output))
@@ -262,27 +373,37 @@ namespace Localization.DomainService.Services
 
         private async Task<string?> CompleteWithFailureRetriesAsync(AiCompletionRequest aiCompletionRequest, SuggestLanguageRequest query, SuggestionBudget budget)
         {
-            if (!budget.TryStartCall())
-                return null;
-
             var call = await CallAiAsync(aiCompletionRequest, budget);
+            if (call.Final)
+                return null;
             var aiText = call.Text;
 
-            // AiCompletion returns null on failure (exception, non-200 or the per-call time limit). A 200 with
-            // empty content is the model's answer, and asking again gets the same answer, so only null is retried.
+            // AiCompletion returns null on failure. Only a retryable failure (408, 429, 5xx, a network error or the
+            // per-call time limit) is retried, and every retry counts toward the calls of the suggestion. A 200 with
+            // empty content is the model's answer, and asking again gets the same answer, so it is not retried.
             var retryCount = 0;
-            while (aiText == null && retryCount < MaxFailureRetries)
+            while (aiText == null && call.Failure != AiCallFailure.NonRetryable && retryCount < MaxFailureRetries)
             {
+                if (!budget.HasCallsLeft)
+                {
+                    // The cap is reached: the retry is refused at once, with no pause.
+                    budget.Stop();
+                    return null;
+                }
+
                 if (!await DelayAsync(RetryDelay(call.RetryAfter), budget))
                     return null;
 
                 call = await CallAiAsync(aiCompletionRequest, budget);
+                if (call.Final)
+                    return null;
                 aiText = call.Text;
                 retryCount++;
             }
             if (aiText == null)
             {
-                if (!budget.Stopped)
+                // A non-retryable failure was logged by AiCompletion.
+                if (call.Failure != AiCallFailure.NonRetryable && !budget.Stopped)
                     _logger.LogError("SuggestTranslation -> CallAiCompletion: Maximum Retry count reached");
                 return null;
             }
@@ -312,36 +433,145 @@ namespace Localization.DomainService.Services
             return wait > MaxThrottleWait ? MaxThrottleWait : wait;
         }
 
-        private readonly record struct AiCallResult(string? Text, TimeSpan? RetryAfter);
+        /// <summary>
+        /// The outcome of one call: the text, or the failure class with the Retry-After. <see cref="Final"/> means no
+        /// call was made or none may follow (the cap was reached, no gate slot came in time, or the budget ran out).
+        /// </summary>
+        private readonly record struct AiCallResult(string? Text, TimeSpan? RetryAfter, AiCallFailure? Failure, bool Final)
+        {
+            public static AiCallResult Ended => new(null, null, null, true);
+            public static AiCallResult Failed(AiCallFailure failure, TimeSpan? retryAfter = null) => new(null, retryAfter, failure, false);
+        }
 
         /// <summary>
-        /// One AI call, cancelled at the per-call limit (a hung connection then fails fast and is retried
-        /// instead of using up the whole suggestion budget) or at the suggestion deadline.
+        /// One AI call. The cap of <see cref="MaxAiCallsPerSuggestion"/> is checked before the call gate; the gate wait has
+        /// its own allowance and does not use the suggestion budget. Once a slot is held the call is counted, and it is
+        /// cancelled at the per-call limit (a hung connection then fails fast and is retried) or at the suggestion deadline.
+        /// The slot is held until AiCompletion has finished, whatever the outcome.
         /// </summary>
         private async Task<AiCallResult> CallAiAsync(AiCompletionRequest template, SuggestionBudget budget)
         {
-            if (budget.Expired)
-                return default;
+            if (budget.GateTimedOut || budget.Expired)
+                return AiCallResult.Ended;
+            if (!budget.HasCallsLeft)
+            {
+                // Refused before the gate: no wait, no pause, no retry.
+                budget.Stop();
+                return AiCallResult.Ended;
+            }
 
-            using var attemptLimit = new CancellationTokenSource(_attemptTimeLimit, _timeProvider);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, attemptLimit.Token);
-            var request = new AiCompletionRequest(template.Message, template.Temperature) { CancellationToken = linked.Token };
+            var slot = await EnterCallGateAsync(budget);
+            if (slot == null)
+                return budget.GateTimedOut || budget.Stopped ? AiCallResult.Ended : AiCallResult.Failed(AiCallFailure.Retryable);
+
+            if (budget.Expired)
+            {
+                slot.Dispose();
+                return AiCallResult.Ended;
+            }
+            budget.CountCall();
+
+            Task<string>? completion = null;
+            CancellationTokenSource? attemptLimit = null;
+            CancellationTokenSource? linked = null;
             try
             {
-                var text = await AiCompletion(request).WaitAsync(linked.Token);
-                return new AiCallResult(text, request.RetryAfter);
+                // The per-call timer starts only now that the slot is held.
+                attemptLimit = new CancellationTokenSource(_attemptTimeLimit, _timeProvider);
+                linked = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, attemptLimit.Token);
+                var request = new AiCompletionRequest(template.Message, template.Temperature) { CancellationToken = linked.Token };
+                completion = AiCompletion(request);
+                var text = await completion.WaitAsync(linked.Token);
+                return text != null
+                    ? new AiCallResult(text, request.RetryAfter, null, false)
+                    : AiCallResult.Failed(request.Failure ?? AiCallFailure.Retryable, request.RetryAfter);
             }
             catch (OperationCanceledException) when (budget.Token.IsCancellationRequested)
             {
                 budget.Stop();
-                return default;
+                return AiCallResult.Ended;
             }
-            catch (OperationCanceledException ex) when (attemptLimit.Token.IsCancellationRequested)
+            catch (OperationCanceledException ex) when (attemptLimit?.Token.IsCancellationRequested == true)
             {
                 _logger.LogWarning(ex, "SuggestTranslation: an AI call got no answer within {AttemptLimitMs} ms; cancelled and retried",
                     (long)_attemptTimeLimit.TotalMilliseconds);
-                return default;
+                return AiCallResult.Failed(AiCallFailure.Retryable);
             }
+            finally
+            {
+                ReleaseWhenDone(slot, completion, attemptLimit, linked);
+            }
+        }
+
+        /// <summary>Gives the slot back once AiCompletion has finished (at once when it has, or when it does).</summary>
+        private static void ReleaseWhenDone(IDisposable slot, Task? completion, CancellationTokenSource? attemptLimit, CancellationTokenSource? linked)
+        {
+            if (completion == null || completion.IsCompleted)
+            {
+                slot.Dispose();
+                linked?.Dispose();
+                attemptLimit?.Dispose();
+                return;
+            }
+
+            completion.ContinueWith(static (_, state) =>
+            {
+                var (s, l, a) = ((IDisposable, CancellationTokenSource?, CancellationTokenSource?))state!;
+                s.Dispose();
+                l?.Dispose();
+                a?.Dispose();
+            }, (slot, linked, attemptLimit), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        /// <summary>
+        /// Waits for a call-gate slot within what is left of the suggestion's gate allowance, with the budget deadline
+        /// suspended. Null when no slot came in time (<see cref="SuggestionBudget.GateTimedOut"/>, one warning), the
+        /// budget was stopped, or the gate failed.
+        /// </summary>
+        private async Task<IDisposable?> EnterCallGateAsync(SuggestionBudget budget)
+        {
+            var remaining = budget.GateWaitRemaining;
+            if (remaining <= TimeSpan.Zero)
+                return GateTimedOut(budget);
+
+            budget.SuspendDeadline();
+            var waitStarted = _timeProvider.GetTimestamp();
+            try
+            {
+                using var allowance = new CancellationTokenSource(remaining, _timeProvider);
+                using var waitToken = CancellationTokenSource.CreateLinkedTokenSource(allowance.Token, budget.Token);
+                try
+                {
+                    return await _callGate.EnterAsync(waitToken.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (allowance.IsCancellationRequested)
+                {
+                    return GateTimedOut(budget);
+                }
+                catch (OperationCanceledException) when (budget.Token.IsCancellationRequested)
+                {
+                    budget.Stop();
+                    return null;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogError(ex, "SuggestTranslation: the Azure OpenAI call gate failed; the call was not sent");
+                    return null;
+                }
+            }
+            finally
+            {
+                budget.AddGateWait(_timeProvider.GetElapsedTime(waitStarted));
+                budget.ResumeDeadline();
+            }
+        }
+
+        private IDisposable? GateTimedOut(SuggestionBudget budget)
+        {
+            budget.MarkGateTimedOut();
+            _logger.LogWarning("SuggestTranslation: no Azure OpenAI slot within {GateWaitMs} ms; the call was not sent",
+                (long)_gateWaitLimit.TotalMilliseconds);
+            return null;
         }
 
         private async Task<bool> DelayAsync(TimeSpan delay, SuggestionBudget budget)
@@ -363,56 +593,93 @@ namespace Localization.DomainService.Services
         protected virtual Task Delay(TimeSpan delay, CancellationToken cancellationToken) =>
             Task.Delay(delay, _timeProvider, cancellationToken);
 
+        /// <summary>
+        /// The request's temperature when it is finite and in [0, 1]; otherwise the configured <c>ChatGptTemperature</c>
+        /// (an out-of-range request value is logged once).
+        /// </summary>
         private double ResolveTemperature(SuggestLanguageRequest query)
         {
-            if (query.Temperature.HasValue)
-                return query.Temperature.Value;
+            if (query.Temperature is { } requested)
+            {
+                if (SuggestLanguageRequest.IsValidTemperature(requested))
+                    return requested;
+                _logger.LogWarning("SuggestTranslation: request temperature out of range; using the configured value");
+            }
             return double.TryParse(_chatGptTemperature, NumberStyles.Float, CultureInfo.InvariantCulture, out var temperature) ? temperature : 0;
         }
 
+        /// <summary>
+        /// The limits of one suggestion: at most <see cref="MaxAiCallsPerSuggestion"/> calls (every request handed to
+        /// Azure, retries included), <see cref="SuggestionTimeLimit"/> of active time (gate waiting excluded), and the
+        /// gate wait allowance.
+        /// </summary>
         private sealed class SuggestionBudget : IDisposable
         {
             private readonly TimeProvider _timeProvider;
             private readonly CancellationTokenSource _deadline;
-            private long? _startedAt;
+            private readonly TimeSpan _gateWaitLimit;
+            private TimeSpan _activeBefore;
+            private long? _activeSince;
+            private bool _started;
+            private TimeSpan _gateWaited;
 
-            public SuggestionBudget(TimeProvider timeProvider)
+            public SuggestionBudget(TimeProvider timeProvider, TimeSpan gateWaitLimit, double temperature)
             {
                 _timeProvider = timeProvider;
+                _gateWaitLimit = gateWaitLimit;
+                Temperature = temperature;
                 _deadline = new CancellationTokenSource(Timeout.InfiniteTimeSpan, timeProvider);
             }
 
+            public double Temperature { get; }
             public int CallCount { get; private set; }
             public bool Stopped { get; private set; }
+            public bool GateTimedOut { get; private set; }
             public CancellationToken Token => _deadline.Token;
-            public TimeSpan Elapsed => _startedAt.HasValue ? _timeProvider.GetElapsedTime(_startedAt.Value) : TimeSpan.Zero;
+            public bool HasCallsLeft => CallCount < MaxAiCallsPerSuggestion;
+            public TimeSpan GateWaitRemaining => _gateWaitLimit - _gateWaited;
+
+            /// <summary>Active time: from the first slot held, without the time spent waiting for slots.</summary>
+            public TimeSpan Elapsed => _activeBefore + (_activeSince.HasValue ? _timeProvider.GetElapsedTime(_activeSince.Value) : TimeSpan.Zero);
 
             public bool Expired
             {
                 get
                 {
-                    if (!_deadline.IsCancellationRequested && (!_startedAt.HasValue || Elapsed < SuggestionTimeLimit))
+                    if (!_deadline.IsCancellationRequested && (!_started || Elapsed < SuggestionTimeLimit))
                         return false;
                     Stop();
                     return true;
                 }
             }
 
-            public bool TryStartCall()
+            public void CountCall() => CallCount++;
+
+            /// <summary>Stops the deadline while waiting for a gate slot.</summary>
+            public void SuspendDeadline()
             {
-                if (Expired || CallCount >= MaxAiCallsPerSuggestion)
-                {
-                    Stop();
-                    return false;
-                }
-                if (!_startedAt.HasValue)
-                {
-                    _startedAt = _timeProvider.GetTimestamp();
-                    _deadline.CancelAfter(SuggestionTimeLimit);
-                }
-                CallCount++;
-                return true;
+                if (!_activeSince.HasValue)
+                    return;
+                _activeBefore += _timeProvider.GetElapsedTime(_activeSince.Value);
+                _activeSince = null;
+                if (!_deadline.IsCancellationRequested)
+                    _deadline.CancelAfter(Timeout.InfiniteTimeSpan);
             }
+
+            /// <summary>Starts (first slot) or re-arms the deadline with the active time left.</summary>
+            public void ResumeDeadline()
+            {
+                if (_activeSince.HasValue || _deadline.IsCancellationRequested)
+                    return;
+                _started = true;
+                _activeSince = _timeProvider.GetTimestamp();
+                var remaining = SuggestionTimeLimit - _activeBefore;
+                _deadline.CancelAfter(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+            }
+
+            public void AddGateWait(TimeSpan waited) => _gateWaited += waited;
+
+            public void MarkGateTimedOut() => GateTimedOut = true;
 
             public void Stop() => Stopped = true;
 
@@ -432,45 +699,116 @@ namespace Localization.DomainService.Services
             !string.IsNullOrWhiteSpace(translatedText) &&
             PlaceholderMask.GetTokens(sourceText).SequenceEqual(PlaceholderMask.GetTokens(translatedText));
 
+        /// <summary>
+        /// The legacy prompt: <see cref="LegacyInstruction"/> first, then the key-context line, the module line, the
+        /// glossary block, the placeholder line and the fenced final block. Glossary lines are dropped from the end until
+        /// everything before the final block is at most <see cref="TerminologyPromptBuilder.MaxPromptCharacters"/>.
+        /// </summary>
         public static string GenerateSuggestTranslationContext(SuggestLanguageRequest request, string? glossaryContext = null)
         {
-            var context = !string.IsNullOrWhiteSpace(request.ElementDetailContext) ? request.ElementDetailContext :
-                $"The requirement is to translate a user interface element of a webpage. Output only the translated text (no quotes, no explanation).";
+            ArgumentNullException.ThrowIfNull(request);
+            var head = new List<string> { LegacyInstruction };
+            var keyLine = TerminologyPromptBuilder.KeyContextLine(request.ElementDetailContext);
+            if (keyLine != null)
+                head.Add(keyLine);
             var moduleLine = TerminologyPromptBuilder.ModuleContextLine(request.ElementApplicationContext);
             if (moduleLine != null)
-            {
-                context += $"\n{moduleLine}\n";
-            }
-            if (!string.IsNullOrWhiteSpace(glossaryContext))
-            {
-                context += $"\n{glossaryContext}\n";
-            }
+                head.Add(moduleLine);
+
+            var tail = new List<string>();
             var placeholders = GetPlaceholders(request.SourceText).Distinct().Select(n => $"{{{{{n}}}}}").ToList();
             if (placeholders.Count > 0)
+                tail.Add($"Keep these placeholders exactly as written, untranslated: {string.Join(", ", placeholders)}.");
+
+            var glossaryLines = string.IsNullOrWhiteSpace(glossaryContext)
+                ? new List<string>()
+                : glossaryContext.Split('\n').Where(l => !string.IsNullOrWhiteSpace(l)).ToList();
+
+            var context = RenderLegacyContext(head, glossaryLines, tail);
+            while (context.Length > TerminologyPromptBuilder.MaxPromptCharacters && glossaryLines.Count > 0)
             {
-                context += $"Keep these placeholders exactly as written, untranslated: {string.Join(", ", placeholders)}.\n";
+                glossaryLines.RemoveAt(glossaryLines.Count - 1);
+                context = RenderLegacyContext(head, glossaryLines, tail);
             }
-            context += $"Translate the following from {request.CurrentLanguage} to {request.DestinationLanguage}: '{request.SourceText}'";
-            return context;
+
+            return context + TerminologyPromptBuilder.FinalLine(request);
         }
 
-        public static string BuildGlossaryContext(List<Glossary> glossaries, string targetLanguage)
+        private static string RenderLegacyContext(List<string> head, List<string> glossaryLines, List<string> tail)
         {
-            if (glossaries == null || !glossaries.Any())
+            var lines = new List<string>(head);
+            if (glossaryLines.Count > 0)
+            {
+                lines.Add("");
+                lines.AddRange(glossaryLines);
+            }
+            lines.AddRange(tail);
+            return string.Join("\n", lines) + "\n";
+        }
+
+        /// <summary>
+        /// The legacy glossary block: approved glossaries (no status counts as approved) whose name or a variant occurs
+        /// in <paramref name="sourceText"/>, in the given order (key, module, global), at most
+        /// <see cref="TerminologyPromptBuilder.MaxPromptGlossaries"/>, one sanitized line each with the approved translation
+        /// for <paramref name="targetCulture"/> under the translate rule. Empty when nothing matches.
+        /// </summary>
+        public static string BuildGlossaryContext(List<Glossary> glossaries, string? targetCulture, string? sourceText)
+        {
+            if (glossaries == null || glossaries.Count == 0 || string.IsNullOrEmpty(sourceText))
                 return string.Empty;
 
             var glossaryLines = new List<string>();
             foreach (var glossary in glossaries)
             {
-                var line = $"Glossary: {glossary.Name}";
-                if (!string.IsNullOrWhiteSpace(glossary.Type))
-                    line += $", Type: {glossary.Type}";
-                if (!string.IsNullOrWhiteSpace(glossary.Context))
-                    line += $", Context: {glossary.Context}";
+                if (glossaryLines.Count >= TerminologyPromptBuilder.MaxPromptGlossaries)
+                    break;
+                if (glossary == null || !IsApproved(glossary) || !OccursIn(glossary, sourceText))
+                    continue;
+
+                var name = TerminologyPromptBuilder.Sanitize(glossary.Name);
+                if (name.Length == 0)
+                    continue;
+                var line = $"Glossary: {name}";
+                var type = TerminologyPromptBuilder.Sanitize(glossary.Type);
+                if (type.Length > 0)
+                    line += $", Type: {type}";
+                var context = TerminologyPromptBuilder.Sanitize(glossary.Context, TerminologyPromptBuilder.MaxDefinitionCharacters);
+                if (context.Length > 0)
+                    line += $", Context: {context}";
+                var translation = TerminologyPromptBuilder.Sanitize(ApprovedTranslation(glossary, targetCulture));
+                if (translation.Length > 0)
+                    line += $", Translation: \"{translation}\"";
                 glossaryLines.Add(line);
             }
 
             return string.Join("\n", glossaryLines);
+        }
+
+        private static bool IsApproved(Glossary glossary)
+        {
+            GlossaryWireValues.TryParseStatus(glossary.Status, out var status);
+            return status == GlossaryStatus.Approved;
+        }
+
+        private static bool OccursIn(Glossary glossary, string sourceText)
+        {
+            var comparison = glossary.CaseSensitive == true ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            return new[] { glossary.Name }.Concat(glossary.Variants ?? Enumerable.Empty<string>())
+                .Any(term => !string.IsNullOrWhiteSpace(term) && sourceText.Contains(term.Trim(), comparison));
+        }
+
+        private static string? ApprovedTranslation(Glossary glossary, string? targetCulture)
+        {
+            GlossaryWireValues.TryParseRule(glossary.Rule, out var rule);
+            var terminology = new EffectiveTerminology
+            {
+                Rule = rule,
+                Translations = (glossary.Translations ?? new List<GlossaryTranslationDto>())
+                    .Where(t => t != null)
+                    .Select(t => new GlossaryTranslation { Language = t.Language ?? "", Value = t.Value ?? "", ForbiddenValues = t.ForbiddenValues ?? new List<string>() })
+                    .ToList()
+            };
+            return terminology.ActiveTranslation(targetCulture);
         }
 
         /// <summary>
@@ -487,7 +825,10 @@ namespace Localization.DomainService.Services
                 return string.Empty;
             }
 
-            var text = StripWrappingQuotes(aiText.Trim());
+            var text = aiText.Trim();
+            if (!(sourceText?.StartsWith('`') ?? false))
+                text = StripWrappingFence(text);
+            text = StripWrappingQuotes(text);
 
             var sourceHasColon = sourceText?.Contains(':') ?? false;
             if (!sourceHasColon && text.Contains(':'))
@@ -502,6 +843,15 @@ namespace Localization.DomainService.Services
             }
 
             return text.Trim();
+        }
+
+        private static readonly Regex _wrappingFence = new(@"^`{3,}\r?\n(?<inner>.*)\r?\n`{3,}$", RegexOptions.Singleline, TimeSpan.FromSeconds(1));
+
+        /// <summary>Removes one fence line pair wrapping the whole answer (the prompt sends the source text fenced).</summary>
+        private static string StripWrappingFence(string text)
+        {
+            var match = _wrappingFence.Match(text);
+            return match.Success ? match.Groups["inner"].Value.Trim() : text;
         }
 
         /// <summary>
@@ -519,12 +869,19 @@ namespace Localization.DomainService.Services
             return text;
         }
 
+        /// <summary>
+        /// One request to Azure OpenAI. Returns the answer, or null on failure with <see cref="AiCompletionRequest.Failure"/>
+        /// set: retryable for 408, 429, 5xx and network errors, non-retryable for any other status, a 200 without usable
+        /// content, and configuration errors. Rethrows <see cref="OperationCanceledException"/> when the request's token
+        /// was cancelled, so the caller logs the timeout once.
+        /// </summary>
         public virtual async Task<string> AiCompletion(AiCompletionRequest request)
         {
             try
             {
                 double.TryParse(_chatGptTemperature, NumberStyles.Float, CultureInfo.InvariantCulture, out var temperature);
                 TemperatureValidator(temperature);
+                TemperatureValidator(request.Temperature);
 
                 var encryptedSecret = GetEncryptedSecret();
                 if (string.IsNullOrEmpty(encryptedSecret))
@@ -550,14 +907,16 @@ namespace Localization.DomainService.Services
                 var httpRequest = PrepareHttpRequest(endpoint, HttpMethod.Post, JsonConvert.SerializeObject(payload));
                 var httpResponse = await MakeRequestAsync(httpRequest, secret, request.CancellationToken);
 
-                if (httpResponse != null && httpResponse.HttpStatusCode == HttpStatusCode.OK)
+                if (httpResponse == null)
                 {
-                    ChatGptAiCompletionRequestResponse respone = JsonConvert.DeserializeObject<ChatGptAiCompletionRequestResponse>(httpResponse.ResponseData);
-                    var responeMessage = respone.choices?.FirstOrDefault()?.message?.content;
-                    return responeMessage;
+                    request.Failure = AiCallFailure.Retryable;
+                    return null!;
                 }
 
-                if (httpResponse?.HttpStatusCode == HttpStatusCode.TooManyRequests)
+                if (httpResponse.HttpStatusCode == HttpStatusCode.OK)
+                    return ReadContent(request, (string?)httpResponse.ResponseData)!;
+
+                if (httpResponse.HttpStatusCode == HttpStatusCode.TooManyRequests)
                 {
                     request.RetryAfter = httpResponse.RetryAfter;
                     NoteThrottled(httpResponse.RetryAfter ?? FailureRetryDelay);
@@ -565,17 +924,84 @@ namespace Localization.DomainService.Services
                         (long?)httpResponse.RetryAfter?.TotalMilliseconds);
                 }
 
+                if (_retryableStatuses.Contains(httpResponse.HttpStatusCode))
+                {
+                    request.Failure = AiCallFailure.Retryable;
+                    return null!;
+                }
+
+                request.Failure = AiCallFailure.NonRetryable;
+                _logger.LogWarning("AiCompletion: Azure OpenAI answered {StatusCode} ({ErrorCode}); not retried",
+                    httpResponse.HttpStatusCode, ReadErrorCode((string?)httpResponse.ResponseData));
+                return null!;
             }
             catch (OperationCanceledException) when (request.CancellationToken.IsCancellationRequested)
             {
                 // Cancelled by the per-call or per-suggestion time limit: CallAiAsync logs that once, with no stack trace.
+                throw;
             }
             catch (Exception ex)
             {
+                request.Failure = IsRetryable(ex) ? AiCallFailure.Retryable : AiCallFailure.NonRetryable;
                 _logger.LogError(ex, "AiCompletionCommandHandler: Exception occurred");
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Network failures (and an HttpClient timeout) are transient; configuration errors (secret, endpoint, key, salt,
+        /// temperature, decryption) and an open circuit are not.
+        /// </summary>
+        private static bool IsRetryable(Exception ex) =>
+            ex is HttpRequestException or IOException or OperationCanceledException;
+
+        /// <summary>The answer of a 200; null and non-retryable when the body has no usable content.</summary>
+        private string? ReadContent(AiCompletionRequest request, string? body)
+        {
+            ChatGptAiCompletionRequestResponse? response = null;
+            try
+            {
+                response = string.IsNullOrWhiteSpace(body) ? null : JsonConvert.DeserializeObject<ChatGptAiCompletionRequestResponse>(body);
+            }
+            catch (JsonException)
+            {
+                // Unreadable body: handled below as "no content".
+            }
+
+            var choice = response?.choices?.FirstOrDefault();
+            var content = choice?.message?.content;
+            var finishReason = choice?.finish_reason;
+            if (content != null && !string.Equals(finishReason, "content_filter", StringComparison.OrdinalIgnoreCase))
+                return content;
+
+            request.Failure = AiCallFailure.NonRetryable;
+            _logger.LogWarning("AiCompletion: Azure OpenAI returned no content (finish reason {FinishReason}); not retried",
+                SafeCode(finishReason));
+            return null;
+        }
+
+        /// <summary><c>error.code</c> of an Azure error body, or <c>none</c>; never any other part of the body.</summary>
+        private static string ReadErrorCode(string? body)
+        {
+            if (string.IsNullOrWhiteSpace(body))
+                return "none";
+            try
+            {
+                return SafeCode(JObject.Parse(body).SelectToken("error.code")?.ToString());
+            }
+            catch (JsonException)
+            {
+                return "none";
+            }
+        }
+
+        /// <summary>A short machine code (letters, digits, '_', '-', '.') for a log, or <c>none</c>.</summary>
+        private static string SafeCode(string? code)
+        {
+            if (string.IsNullOrWhiteSpace(code) || code.Length > 64 || !code.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.'))
+                return "none";
+            return code;
         }
 
         /// <summary>
@@ -663,7 +1089,7 @@ namespace Localization.DomainService.Services
 
         private static void TemperatureValidator(double temperature)
         {
-            if (temperature < 0 || temperature > 1)
+            if (!SuggestLanguageRequest.IsValidTemperature(temperature))
             {
                 throw new ArgumentException("Invalid Temperature Value");
             }
@@ -728,15 +1154,12 @@ namespace Localization.DomainService.Services
 
                 ApplyApiKeyHeader(httpRequestMessage, secret);
 
-                // The gate covers the whole exchange with Azure OpenAI, the response body included.
-                using (await _callGate.EnterAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    requestResponse = await _httpClient.SendAsync(httpRequestMessage, cancellationToken);
+                // The call gate is held by CallAiAsync around the whole exchange, the response body included.
+                requestResponse = await _httpClient.SendAsync(httpRequestMessage, cancellationToken);
 
-                    response.HttpStatusCode = requestResponse.StatusCode;
-                    response.RetryAfter = ReadRetryAfter(requestResponse, _timeProvider.GetUtcNow());
-                    response.ResponseData = await requestResponse.Content.ReadAsStringAsync(cancellationToken);
-                }
+                response.HttpStatusCode = requestResponse.StatusCode;
+                response.RetryAfter = ReadRetryAfter(requestResponse, _timeProvider.GetUtcNow());
+                response.ResponseData = await requestResponse.Content.ReadAsStringAsync(cancellationToken);
 
                 _logger.LogInformation("Completed processing the API request. MethodType: {MethodType}, EndpointHost: {EndpointHost}, HttpStatusCode: {HttpStatusCode}",
                     httpRequestMessage.Method, endpointHost, response.HttpStatusCode);

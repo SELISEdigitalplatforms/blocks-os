@@ -4,6 +4,7 @@ using Workflow.DomainService.Dtos;
 using Workflow.DomainService.Repositories;
 using Workflow.DomainService.Entities;
 using Blocks.Genesis.Entities.Logic;
+using Workflow.DomainService.Utils;
 
 namespace Workflow.DomainService.Services
 {
@@ -39,6 +40,7 @@ namespace Workflow.DomainService.Services
                     Errors = new Dictionary<string, string> { { "Message", "Workflow not found" } }
                 };
             }
+            WorkflowProcessor.Sanitize(workflow);
             var version = new WorkflowVersionEntity
             {
                 ItemId = Guid.NewGuid().ToString().Replace("-", ""),
@@ -91,6 +93,8 @@ namespace Workflow.DomainService.Services
                 };
             }
 
+            // The whole version is written back, so an older snapshot is saved without the keys.
+            WorkflowProcessor.Sanitize(version);
             version.Name = dto.Name ?? version.Name;
             version.Description = dto.Description ?? version.Description;
             version.LastUpdatedDate = DateTime.UtcNow;

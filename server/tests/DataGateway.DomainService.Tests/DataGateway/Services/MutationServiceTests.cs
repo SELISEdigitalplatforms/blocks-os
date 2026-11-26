@@ -511,6 +511,60 @@ public class MutationServiceTests
         repo.Verify(r => r.UpdateManyAsync(It.IsAny<string>(), It.IsAny<BsonDocument>(), It.IsAny<BsonDocument>()), Times.Never);
     }
 
+    // Row (RLS) rules for Edit, checked on the row as it will be saved as well as on the stored row: an update may
+    // not move a row outside the caller's Edit rule ("only rows whose Email holds my user id", Email standing in for
+    // an owner field: the Person input type has no other text field).
+
+    private static SchemaDefinitionExtended OwnRowsSchema() => Schema(
+        edit: SchemaAccessLevel.Custom,
+        fields: new() { Field("Name"), Field("Age", "Int"), Field("Email") },
+        policies: new() { Policy(PolicyType.RLS, PolicyOperation.EDIT, [], Group(PolicyLogicalOperator.AND,
+            Rule(ConditionSource.SCHEMA_FIELD, "Email", PolicyOperator.EQUAL, ConditionSource.AUTH, "userid"))) });
+
+    private static BsonDocument OwnRow(string id, string email = "user-1") =>
+        new() { { GraphQlConstant.DbEntityIdFieldName, id }, { "Name", "Old" }, { "Email", email } };
+
+    [Fact]
+    public async Task UpdateAsync_MovingTheRowOutsideTheEditRule_IsRefused_AndNothingIsWritten()
+    {
+        var repo = RepoHolding(OwnRow("r1"));
+        var ctx = ContextWith(ObjectLiteral("{ Email: \"someone@else.io\" }"));
+
+        var act = () => NewService(repo, new Mock<IDataChangeEventPublisher>()).UpdateAsync(OwnRowsSchema(), ctx.Object, _insertInput);
+
+        var error = (await act.Should().ThrowAsync<GraphQLException>()).Which.Errors[0];
+        error.Code.Should().Be(GraphQlConstant.ValidationErrorErrorCode);
+        error.Message.Should().Contain("You don't have permission to change Email to this value");
+        repo.Verify(r => r.UpdateAsync(It.IsAny<string>(), It.IsAny<BsonDocument>(), It.IsAny<BsonDocument>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_StayingInsideTheEditRule_Saves()
+    {
+        var repo = RepoHolding(OwnRow("r1"));
+        var ctx = ContextWith(ObjectLiteral("{ Name: \"New\" }"));
+
+        await NewService(repo, new Mock<IDataChangeEventPublisher>()).UpdateAsync(OwnRowsSchema(), ctx.Object, _insertInput);
+
+        repo.Verify(r => r.UpdateAsync("Persons", It.IsAny<BsonDocument>(), It.Is<BsonDocument>(d => d["Name"] == "New")), Times.Once);
+    }
+
+    [Fact]
+    public async Task BulkUpdateAsync_RowsLeavingTheEditRule_RefuseTheWholeUpdate()
+    {
+        var repo = Repo();
+        repo.Setup(r => r.GetItemsAsync(It.IsAny<string>(), It.IsAny<FilterDefinition<BsonDocument>>(),
+                It.IsAny<BsonDocument>(), It.IsAny<BsonDocument>(), It.IsAny<int>(), It.IsAny<int>()))
+            .ReturnsAsync(new List<BsonDocument> { OwnRow("r1"), OwnRow("r2") });
+        var ctx = ContextWith(ObjectLiteral("{ Email: \"someone@else.io\" }"));
+
+        var act = () => NewService(repo, new Mock<IDataChangeEventPublisher>()).BulkUpdateAsync(OwnRowsSchema(), ctx.Object, _insertInput);
+
+        var message = (await act.Should().ThrowAsync<GraphQLException>()).Which.Errors[0].Message;
+        message.Should().Contain("Record r1: You don't have permission to change Email to this value");
+        repo.Verify(r => r.UpdateManyAsync(It.IsAny<string>(), It.IsAny<BsonDocument>(), It.IsAny<BsonDocument>()), Times.Never);
+    }
+
     [Fact]
     public async Task InsertAsync_ACreateRuleOnTheRecord_SeesCreatedByAsItWillBeStored()
     {

@@ -583,6 +583,80 @@ public class RestGraphQLParityTests
 
     // ---- running both sides ----
 
+    // ---- "Not empty" from evaluation version 3: a property an insert leaves out ----
+
+    private static LockInTenant TitleNotEmptyV3()
+    {
+        var tenant = LockInTenant.Standard;
+        tenant.Validations.Single(v => v.FieldName == "Title").Validations.Single().EvaluationVersion = 3;
+        return tenant;
+    }
+
+    [Fact]
+    public async Task NotEmptyV3_InsertWithoutTheProperty_Refused()
+    {
+        var (graphQl, rest) = await BothAsync(TitleNotEmptyV3, $$"""
+            mutation { insertProduct(input: { ItemId: "p9", Price: 5 }) { {{Single}} } }
+            """, Owner,
+            service => service.InsertAsync(Request("POST", "/api/gateway/Product", Owner), "Product", Json("""{ "ItemId": "p9", "Price": 5 }""")));
+
+        ShouldRefuseAlike(graphQl, rest, 400, "VALIDATION_ERROR");
+        ShouldHaveSameFieldErrors(graphQl, rest, ("Title", "NotEmpty"));
+        ShouldLeaveSameData(graphQl, rest);
+    }
+
+    [Fact]
+    public async Task NotEmptyOlderVersion_InsertWithoutTheProperty_StillAccepted()
+    {
+        var (graphQl, rest) = await BothAsync(() => LockInTenant.Standard, $$"""
+            mutation { insertProduct(input: { ItemId: "p9", Price: 5 }) { {{Single}} } }
+            """, Owner,
+            service => service.InsertAsync(Request("POST", "/api/gateway/Product", Owner), "Product", Json("""{ "ItemId": "p9", "Price": 5 }""")));
+
+        rest.Result.StatusCode.Should().Be(201);
+        ShouldMatchItemResult(graphQl, "insertProduct", rest);
+        ShouldLeaveSameData(graphQl, rest);
+    }
+
+    [Fact]
+    public async Task NotEmptyV3_UpdateWithoutTheProperty_Accepted()
+    {
+        var (graphQl, rest) = await BothAsync(TitleNotEmptyV3, $$"""
+            mutation { updateProduct(where: { ItemId: { eq: "p1" } }, input: { Price: 9 }) { {{Single}} } }
+            """, Owner,
+            service => service.UpdateAsync(Request("PATCH", "/api/gateway/Product/p1", Owner), "Product", "p1", Json("""{ "Price": 9 }""")));
+
+        rest.Result.StatusCode.Should().Be(200);
+        ShouldMatchItemResult(graphQl, "updateProduct", rest);
+        ShouldLeaveSameData(graphQl, rest);
+    }
+
+    [Fact]
+    public async Task NotEmptyV3_InsertMany_OneWithoutTheProperty_NothingWritten()
+    {
+        var (graphQl, rest) = await BothAsync(TitleNotEmptyV3, $$"""
+            mutation { insertManyProduct(input: [{ ItemId: "p7", Title: "Lamp" }, { ItemId: "p8", Price: 3 }]) { {{Bulk}} } }
+            """, Owner,
+            service => service.InsertManyAsync(Request("POST", "/api/gateway/Product:insertMany", Owner), "Product",
+                Json("""[{ "ItemId": "p7", "Title": "Lamp" }, { "ItemId": "p8", "Price": 3 }]""")));
+
+        ShouldRefuseAlike(graphQl, rest, 400, "VALIDATION_ERROR");
+        ShouldLeaveSameData(graphQl, rest);
+    }
+
+    [Fact]
+    public async Task NotEmptyV3_UpdateManyWithoutTheProperty_Accepted()
+    {
+        var (graphQl, rest) = await BothAsync(TitleNotEmptyV3, $$"""
+            mutation { updateManyProduct(where: { Status: { eq: Draft } }, input: { Stock: 1 }) { {{Single}} } }
+            """, Admin,
+            service => service.UpdateManyAsync(Request("POST", "/api/gateway/Product:updateMany", Admin), "Product",
+                Json("""{ "where": { "Status": { "eq": "Draft" } }, "input": { "Stock": 1 } }""")));
+
+        rest.Result.StatusCode.Should().Be(200);
+        ShouldLeaveSameData(graphQl, rest);
+    }
+
     /// <summary>What REST answered and the data it left behind, normalised as the lock-in harness normalises GraphQL's.</summary>
     private sealed record RestOutcome(RestResult Result, string MongoAfter);
 

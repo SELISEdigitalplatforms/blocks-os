@@ -94,7 +94,8 @@ namespace Monitor.DomainService.Monitor.Services
                 {
                     log.ResponseMessage = await httpResponse.Content.ReadAsStringAsync();
                 }
-                _logger.LogInformation("[{Url}] => {StatusCode} in {ResponseTimeMs}ms", config.Url, log.StatusCode, log.ResponseTimeMs);
+                // Debug: runs on every check; the result itself goes to incident handling and is returned to the caller.
+                _logger.LogDebug("[{Url}] => {StatusCode} in {ResponseTimeMs}ms", config.Url, log.StatusCode, log.ResponseTimeMs);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

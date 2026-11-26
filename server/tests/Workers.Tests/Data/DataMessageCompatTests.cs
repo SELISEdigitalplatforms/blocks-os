@@ -21,7 +21,17 @@ public class DataMessageCompatTests
         typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent),
     }.ToDictionary(t => t.Name);
 
-    public static TheoryData<string> Keys => new([.. Messages.Keys, "SchemaExportEvent.minimal"]);
+    public static TheoryData<string> Keys => new([.. Messages.Keys, "SchemaExportEvent.minimal", "SchemaExportEvent.schemanames", "SchemaImportEvent.items"]);
+
+    /// <summary>
+    /// Optional properties added to a type after the cut-off. The cut-off fixtures stay as they were (an old Api pod
+    /// never sends these); a new body with them has its own fixture.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> AddedSinceCutOff = new()
+    {
+        [nameof(SchemaExportEvent)] = [nameof(SchemaExportEvent.SchemaNames)],   // #97: export of selected schemas
+        [nameof(SchemaImportEvent)] = [nameof(SchemaImportEvent.ContentHash), nameof(SchemaImportEvent.Items)],   // #99: reviewed import
+    };
 
     private static string TypeName(string key) => key.Split('.')[0];
 
@@ -79,6 +89,53 @@ public class DataMessageCompatTests
         export.MessageCoRelationId.Should().BeNull();
     }
 
+    [Fact]
+    public async Task Old_export_body_exports_every_schema_and_a_new_one_carries_its_names()
+    {
+        var old = (SchemaExportEvent)await DeliverAsync(nameof(SchemaExportEvent));
+        var selected = (SchemaExportEvent)await DeliverAsync("SchemaExportEvent.schemanames");
+
+        old.SchemaNames.Should().BeNull();
+        selected.SchemaNames.Should().Equal("Order", "Customer");
+        selected.ExportOption.Should().Be(SchemaExportOption.All);
+    }
+
+    [Fact]
+    public async Task Old_import_body_has_no_items_so_it_takes_the_legacy_path_C14()
+    {
+        var old = (SchemaImportEvent)await DeliverAsync(nameof(SchemaImportEvent));
+
+        old.FileId.Should().Be("file-2");
+        old.Items.Should().BeNull();
+        old.ContentHash.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task New_import_body_carries_its_items_expected_parts_and_unique_index_ops_C14()
+    {
+        var reviewed = (SchemaImportEvent)await DeliverAsync("SchemaImportEvent.items");
+
+        reviewed.FileId.Should().Be("file-5");
+        reviewed.ContentHash.Should().Be("9c56cc51b374c3ba189210d5b6d4bf57790d351c96c47c02190ecf1e430635ab");
+        reviewed.Items.Should().NotBeNull();
+        reviewed.Items!.Select(i => i.SchemaName).Should().Equal("Order", "Customer");
+
+        var order = reviewed.Items[0];
+        order.ExpectedFingerprint.Should().Be("2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae");
+        order.ExpectedParts.Schema.Should().Be("fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9");
+        order.ExpectedParts.Policies.Should().Be("baa5a0964d3320fbc0c6a922140453c8513ea24ab8fd0577034804a967248096");
+        order.ExpectedParts.Validations.Should().BeNull();
+        order.ExpectedParts.Indexes.Should().BeNull();
+        order.UniqueIndexOps.Select(o => (o.FieldName, o.Op, o.IndexName)).Should().Equal(
+            ("email", UniqueIndexOp.Create, "email_1"),
+            ("phone", UniqueIndexOp.Drop, "phone_1"));
+
+        var customer = reviewed.Items[1];
+        customer.ExpectedFingerprint.Should().BeNull();
+        customer.ExpectedParts.Schema.Should().BeNull();
+        customer.UniqueIndexOps.Should().BeEmpty();
+    }
+
     [Theory]
     [MemberData(nameof(Keys))]
     public async Task Old_json_reaches_the_consumer_as_the_new_type(string key)
@@ -104,7 +161,7 @@ public class DataMessageCompatTests
         typeProperties.Should().Contain(fixtureProperties);
         if (key == name)
         {
-            fixtureProperties.Should().BeEquivalentTo(typeProperties);
+            fixtureProperties.Concat(AddedSinceCutOff.GetValueOrDefault(name, [])).Should().BeEquivalentTo(typeProperties);
         }
 
         foreach (var property in original.RootElement.EnumerateObject()

@@ -7,6 +7,7 @@ import {
   getNormalizeUsageMetricsData,
   defaultUsagesMetrics,
 } from "./usage.util";
+import { USAGES_SERVICE_MAP } from "@blocks-lmt/constants/usage.constant";
 
 describe("abbreviateNumber", () => {
   it("returns the plain number below 1000", () => {
@@ -123,7 +124,7 @@ describe("getNormalizeUsageMetricsData", () => {
           AverageThroughput: 178,
         },
         {
-          _id: "blocks-logic",
+          _id: "blocks-os-net-react",
           TotalRequests: 9,
           Status1xx: 0,
           Status2xx: 1,
@@ -146,10 +147,10 @@ describe("getNormalizeUsageMetricsData", () => {
     expect(result.services.iam?.worker.TotalRequests).toBe(96);
     expect(result.services.iam?.worker.PeakDuration).toBe(218393.264);
 
-    expect(result.services.logic?.api.TotalRequests).toBe(9);
-    expect(result.services.logic?.api.totalSuccess).toBe(1);
-    expect(result.services.logic?.api.totalError).toBe(8);
-    expect(result.services.logic?.api.Status5xx).toBe(8);
+    expect(result.services.os?.api.TotalRequests).toBe(9);
+    expect(result.services.os?.api.totalSuccess).toBe(1);
+    expect(result.services.os?.api.totalError).toBe(8);
+    expect(result.services.os?.api.Status5xx).toBe(8);
 
     expect(result.services.utilities?.api.TotalRequests).toBe(0);
     expect(result.services.utilities?.worker.TotalRequests).toBe(27);
@@ -164,7 +165,7 @@ describe("getNormalizeUsageMetricsData", () => {
     const result = getNormalizeUsageMetricsData(
       [
         {
-          _id: "blocks-monitor-api",
+          _id: "blocks-release-api",
           TotalRequests: 100,
           Status2xx: 80,
           Status4xx: 20,
@@ -174,10 +175,44 @@ describe("getNormalizeUsageMetricsData", () => {
       payload,
     );
 
-    expect(result.services.monitor?.api.TotalRequests).toBe(100);
+    expect(result.services.release?.api.TotalRequests).toBe(100);
     expect(result.accumulatedApiCall).toBe(100);
     expect(result.accumulatedSuccess).toBe(80);
     expect(result.accumulatedError).toBe(20);
     expect(defaultUsagesMetrics.TotalRequests).toBe(0);
+  });
+
+  it("maps the merged OS app and the agent service to their cards", () => {
+    const result = getNormalizeUsageMetricsData(
+      [
+        { _id: "blocks-os-net-react", TotalRequests: 5, Status2xx: 5 } as never,
+        { _id: "blocks-os-net-react-worker", TotalRequests: 7 } as never,
+        { _id: "selise-ai-api", TotalRequests: 3, Status2xx: 3 } as never,
+        { _id: "selise-ai-worker", TotalRequests: 2 } as never,
+      ],
+      payload,
+    );
+
+    expect(result.services.os?.api.TotalRequests).toBe(5);
+    expect(result.services.os?.worker.TotalRequests).toBe(7);
+    expect(result.services.agent?.api.TotalRequests).toBe(3);
+    expect(result.services.agent?.worker.TotalRequests).toBe(2);
+    expect(result.accumulatedApiCall).toBe(8);
+  });
+
+  it("has one card per service and none for the retired os, logic, data, localization, monitor and ai ids", () => {
+    expect(Object.keys(USAGES_SERVICE_MAP)).toEqual([
+      "iam",
+      "os",
+      "utilities",
+      "release",
+      "studio",
+      "agent",
+    ]);
+    const result = getNormalizeUsageMetricsData(
+      [{ _id: "blocks-logic", TotalRequests: 4, Status2xx: 4 } as never],
+      payload,
+    );
+    expect(result.accumulatedApiCall).toBe(0);
   });
 });

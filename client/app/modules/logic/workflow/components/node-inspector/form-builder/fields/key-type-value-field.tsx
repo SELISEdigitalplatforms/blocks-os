@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Input } from "@/components/ui-kits/input/input";
 import { Button } from "@/components/ui-kits/button/button";
 import { Trash2 } from "lucide-react";
-import { FieldProps } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field.types";
+import { FieldProps, SelectOption } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field.types";
 import { ExpressionInputField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/expression-input-field";
 import { cn } from "@/lib/utils";
 import { ExpressionHighlighter } from "@/modules/logic/workflow/components/node-inspector/form-builder/utils/expression-highlighter";
@@ -39,6 +39,13 @@ const DATA_TYPES = [
   { get label() { return tStatic(LOGIC_WORKFLOW_NODES_INSPECTOR_MODULE, "KEY_TYPE_VALUE_FIELD.DATE_TIME"); }, value: "datetime" },
 ];
 
+/**
+ * The row types: `field.options` when the schema lists them (e.g. HTTP Request multipart: Text / File),
+ * otherwise the Set Field data types. An option's `description` is the hint shown in that row's value.
+ */
+const rowTypes = (options: unknown): SelectOption[] =>
+  Array.isArray(options) && options.length > 0 ? (options as SelectOption[]) : DATA_TYPES;
+
 export const KeyTypeValueField = ({
   field,
   value,
@@ -49,13 +56,14 @@ export const KeyTypeValueField = ({
   variablePicker,
 }: FieldProps<KeyTypeValue[]>) => {
   const { t } = useT(LOGIC_WORKFLOW_NODES_INSPECTOR_MODULE);
+  const types = rowTypes(field.options);
   // Use array directly
   const pairs: KeyTypeValue[] = Array.isArray(value) ? value : [];
 
   const [keyValuePairs, setKeyValuePairs] = useState<KeyTypeValue[]>(pairs);
 
   const handleAddPair = () => {
-    const newPairs = [...keyValuePairs, { key: "", type: "string", value: "" }];
+    const newPairs = [...keyValuePairs, { key: "", type: String(types[0].value), value: "" }];
     setKeyValuePairs(newPairs);
     updateValue(newPairs);
   };
@@ -161,8 +169,8 @@ export const KeyTypeValueField = ({
                   <SelectValue placeholder={t("common:TYPE")} />
                 </SelectTrigger>
                 <SelectContent>
-                  {DATA_TYPES.map((type) => (
-                    <SelectItem key={type.value} value={type.value}>
+                  {types.map((type) => (
+                    <SelectItem key={String(type.value)} value={String(type.value)}>
                       {type.label}
                     </SelectItem>
                   ))}
@@ -182,7 +190,11 @@ export const KeyTypeValueField = ({
                 </ChipsInput>
               ) : (
                 <ExpressionInputField
-                  placeholder={field.keyLabel || t("KEY_TYPE_VALUE_FIELD.VALUE")}
+                  placeholder={
+                    types.find((type) => type.value === pair.type)?.description ||
+                    field.keyLabel ||
+                    t("KEY_TYPE_VALUE_FIELD.VALUE")
+                  }
                   value={pair.value as string}
                   onChange={(value) => handleValueChange(index, value)}
                   readOnly={readOnly}

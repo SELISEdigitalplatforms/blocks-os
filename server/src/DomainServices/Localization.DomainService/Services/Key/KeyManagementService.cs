@@ -99,21 +99,32 @@ namespace Localization.DomainService.Services
 
             try
             {
-                // Get existing key for timeline tracking
-                var existingRepoKey = await _keyRepository.GetKeyByNameAsync(key.KeyName, key.ModuleId);
-                BlocksLanguageKey? previousKey = null;
-                bool isNewKey = existingRepoKey == null;
+                await EnsureUniqueIndexesForWriteAsync();
 
-                if (!isNewKey && existingRepoKey != null)
+                var (target, collision) = await ResolveKeyTargetAsync(key);
+                if (collision)
                 {
-                    previousKey = existingRepoKey;
+                    // A rename or move onto a pair another key holds; nothing is written.
+                    return new ApiResponse(string.Empty, [DuplicateKeyFailure()]);
                 }
 
-                var repoKey = await MappedIntoRepoKeyAsync(key);
+                var isNewKey = target == null;
+                // MapIntoRepoKey changes the stored object it is given, so the timeline needs a copy taken first.
+                var previousKey = target == null ? null : DeepCopy(target);
+                var repoKey = MapIntoRepoKey(key, target, await ExistingGlossaryIdsAsync(key.GlossaryIds));
                 var violationsRecomputed = await RecomputeGlossaryViolationsAsync(repoKey);
-                if (isNewKey || key.GlossaryIdsOnly != true || !await _keyRepository.SetGlossaryIdsAsync(repoKey, violationsRecomputed))
+                if (isNewKey && key.IsNewKey == true)
+                    // Insert-only: the filter is the key's fresh _id, which matches no stored row, so a concurrent
+                    // create of the same pair can never be overwritten; the unique key index refuses it instead.
+                    await _keyRepository.ReplaceKeyByIdAsync(repoKey, upsert: true);
+                else if (isNewKey)
+                    // Not marked new but not found (for example deleted meanwhile): today's name-filtered upsert.
                     await _keyRepository.SaveKeyAsync(repoKey);
-                if (key != null && key.ShouldPublish == true)
+                else if (key.GlossaryIdsOnly != true || !await _keyRepository.SetGlossaryIdsAsync(repoKey, violationsRecomputed))
+                    // By _id, so a rename or move updates this key; an upsert re-creates it if it was deleted meanwhile.
+                    await _keyRepository.ReplaceKeyByIdAsync(repoKey, upsert: true);
+
+                if (key.ShouldPublish == true)
                 {
                     var request = new GenerateUilmFilesRequest
                     {
@@ -122,19 +133,27 @@ namespace Localization.DomainService.Services
                         ProjectKey = BlocksContext.GetContext().TenantId??""
                     };
                     await SendGenerateUilmFilesEvent(request);
+
+                    // A moved key must also drop out of its previous module's files.
+                    if (previousKey != null && previousKey.ModuleId != repoKey.ModuleId)
+                    {
+                        await SendGenerateUilmFilesEvent(new GenerateUilmFilesRequest
+                        {
+                            Guid = Guid.NewGuid().ToString(),
+                            ModuleId = previousKey.ModuleId,
+                            ProjectKey = BlocksContext.GetContext()?.TenantId ?? ""
+                        });
+                    }
                 }
 
                 // Create timeline entry
-                if (repoKey != null)
+                if (isNewKey)
                 {
-                    if (isNewKey)
-                    {
-                        await CreateKeyTimelineEntryAsync(null, repoKey, LogFromConstants.KeyCreate);
-                    }
-                    else
-                    {
-                        await CreateKeyTimelineEntryAsync(previousKey, repoKey, LogFromConstants.KeySave);
-                    }
+                    await CreateKeyTimelineEntryAsync(null, repoKey, LogFromConstants.KeyCreate);
+                }
+                else
+                {
+                    await CreateKeyTimelineEntryAsync(previousKey, repoKey, LogFromConstants.KeySave);
                 }
             }
             catch (Exception ex) when (DuplicateKeyRetry.IsDuplicateKey(ex))
@@ -156,9 +175,73 @@ namespace Localization.DomainService.Services
             return new ApiResponse();
         }
 
+        /// <summary>
+        /// The stored key a single save updates: the one with the request's <c>ItemId</c> for an existing key
+        /// (<c>IsNewKey</c> false), otherwise the one with the request's KeyName and ModuleId; null for a new key.
+        /// <c>Collision</c> is true when a rename or move would land on a pair another key holds, or when a new key's
+        /// pair was created by a concurrent save after validation.
+        /// At most one id read and one name read.
+        /// </summary>
+        private async Task<(BlocksLanguageKey? Target, bool Collision)> ResolveKeyTargetAsync(Key key)
+        {
+            BlocksLanguageKey? byId = null;
+            if (key.IsNewKey != true && !string.IsNullOrWhiteSpace(key.ItemId))
+            {
+                // The request tenant's database only, so an ItemId of another tenant is never found.
+                byId = (await _keyRepository.GetKeysByIdsAsync(new[] { key.ItemId }))?.FirstOrDefault();
+            }
+
+            if (byId == null)
+            {
+                var byName = await _keyRepository.GetKeyByNameAsync(key.KeyName, key.ModuleId);
+                // A new key never updates a stored one. The validator already refused an existing pair; finding one
+                // now means a concurrent save created it in between, which is the same duplicate. (A save that
+                // passes this read and still races is refused by the insert-only write and the unique index.)
+                return key.IsNewKey == true && byName != null ? (null, true) : (byName, false);
+            }
+
+            if (key.GlossaryIdsOnly == true || IsSamePair(byId, key))
+            {
+                return (byId, false);
+            }
+
+            var holder = await _keyRepository.GetKeyByNameAsync(key.KeyName, key.ModuleId);
+            return (byId, holder != null && holder.ItemId != byId.ItemId);
+        }
+
+        private static bool IsSamePair(BlocksLanguageKey stored, Key key) =>
+            stored.KeyName == key.KeyName && stored.ModuleId == key.ModuleId;
+
+        private static BlocksLanguageKey DeepCopy(BlocksLanguageKey key) =>
+            JsonConvert.DeserializeObject<BlocksLanguageKey>(JsonConvert.SerializeObject(key))!;
+
+        /// <summary>
+        /// Ensures the tenant's unique key and module indexes before a write, waiting at most
+        /// <see cref="LocalizationUniquenessRepository.EnsureWaitCap"/>. Never fails the write; skipped in hosts
+        /// that register no uniqueness repository.
+        /// </summary>
+        private async Task EnsureUniqueIndexesForWriteAsync()
+        {
+            var uniqueness = _serviceProvider?.GetService<ILocalizationUniquenessRepository>();
+            if (uniqueness == null) return;
+
+            try
+            {
+                await uniqueness.EnsureForWriteAsync(CurrentTenantId, LocalizationUniquenessRepository.EnsureWaitCap);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Unique indexes could not be ensured before a key save");
+            }
+        }
+
         public const int SaveKeysBatchSize = 500;
 
-        private sealed record PlannedKeySave(int Index, Key Key, BlocksLanguageKey? PreviousKey, BlocksLanguageKey RepoKey, bool GlossaryIdsOnly);
+        /// <param name="Identity">The stored key's id for an existing key, or the requested pair for a new one.</param>
+        /// <param name="FinalPair">The KeyName and ModuleId the key has after this save.</param>
+        /// <param name="MatchById">Written by <c>_id</c>: an existing key, which may be renamed or moved.</param>
+        private sealed record PlannedKeySave(int Index, Key Key, BlocksLanguageKey? PreviousKey, BlocksLanguageKey RepoKey, bool GlossaryIdsOnly,
+            string Identity, (string KeyName, string ModuleId) FinalPair, bool MatchById);
 
         public async Task<ApiResponse> SaveKeysAsync(List<Key> keys)
         {
@@ -170,21 +253,38 @@ namespace Localization.DomainService.Services
             var errors = new string?[keys.Count];
             var bulkOperationId = Guid.NewGuid().ToString();
             var existingGlossaryIds = await LoadExistingGlossaryIdsAsync(keys.SelectMany(k => k.GlossaryIds ?? new List<string>()));
+            await EnsureUniqueIndexesForWriteAsync();
 
-            // The last entry for a KeyName + ModuleId is the one stored; an earlier one counts as saved.
-            var planned = new Dictionary<(string KeyName, string ModuleId), PlannedKeySave>();
+            // The last entry for a stored key (or, for a new key, for its KeyName + ModuleId) is the one stored; an
+            // earlier one counts as saved. Two different keys ending at the same pair: the later entry is refused.
+            var planned = new Dictionary<string, PlannedKeySave>(StringComparer.Ordinal);
+            var claimedPairs = new Dictionary<(string KeyName, string ModuleId), string>();
             foreach (var chunk in Enumerable.Range(0, keys.Count).Chunk(SaveKeysBatchSize))
             {
                 foreach (var save in await PlanKeySavesAsync(keys, chunk, existingGlossaryIds, errors))
                 {
-                    var name = (save.Key.KeyName, save.Key.ModuleId);
-                    if (save.Key.GlossaryIdsOnly == true && planned.TryGetValue(name, out var earlier) && earlier.Key.GlossaryIdsOnly != true)
+                    if (save.Key.GlossaryIdsOnly == true && planned.TryGetValue(save.Identity, out var earlier) && earlier.Key.GlossaryIdsOnly != true)
                     {
                         // A tag-only entry after a full save of the same key keeps that save's resources.
                         earlier.RepoKey.GlossaryIds = save.RepoKey.GlossaryIds;
                         continue;
                     }
-                    planned[name] = save;
+
+                    if (claimedPairs.TryGetValue(save.FinalPair, out var owner) && owner != save.Identity)
+                    {
+                        var duplicate = DuplicateKeyFailure();
+                        errors[save.Index] = KeyErrorLine(save.Key, $"{duplicate.PropertyName}: {duplicate.ErrorMessage}");
+                        continue;
+                    }
+
+                    if (planned.TryGetValue(save.Identity, out var replaced) && replaced.FinalPair != save.FinalPair
+                        && claimedPairs.TryGetValue(replaced.FinalPair, out var replacedOwner) && replacedOwner == save.Identity)
+                    {
+                        claimedPairs.Remove(replaced.FinalPair);
+                    }
+
+                    claimedPairs[save.FinalPair] = save.Identity;
+                    planned[save.Identity] = save;
                 }
             }
 
@@ -218,9 +318,18 @@ namespace Localization.DomainService.Services
         {
             var planned = new List<PlannedKeySave>();
             List<BlocksLanguageKey> stored;
+            Dictionary<string, BlocksLanguageKey> storedById;
             try
             {
                 stored = await _keyRepository.GetKeysByNameAndModuleAsync(chunk.Select(i => (keys[i].KeyName, keys[i].ModuleId)).Distinct().ToList());
+
+                // One id read per chunk, for entries that name an existing key.
+                var ids = chunk.Where(i => IdentifiesExistingKey(keys[i])).Select(i => keys[i].ItemId!).Distinct(StringComparer.Ordinal).ToList();
+                storedById = ids.Count == 0
+                    ? new Dictionary<string, BlocksLanguageKey>(StringComparer.Ordinal)
+                    : ((await _keyRepository.GetKeysByIdsAsync(ids)) ?? new List<BlocksLanguageKey>())
+                        .GroupBy(k => k.ItemId, StringComparer.Ordinal)
+                        .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             }
             catch (Exception ex)
             {
@@ -237,18 +346,36 @@ namespace Localization.DomainService.Services
                 var key = keys[index];
                 try
                 {
-                    storedByName.TryGetValue((key.KeyName, key.ModuleId), out var storedKey);
-                    var validationErrors = await ValidateInBulkAsync(key, storedKey != null);
+                    storedByName.TryGetValue((key.KeyName, key.ModuleId), out var holder);
+                    BlocksLanguageKey? storedKey = null;
+                    if (IdentifiesExistingKey(key)) storedById.TryGetValue(key.ItemId!, out storedKey);
+                    storedKey ??= holder;
+
+                    var validationErrors = await ValidateInBulkAsync(key, holder != null);
                     if (validationErrors.Count > 0)
                     {
                         errors[index] = KeyErrorLine(key, string.Join("; ", validationErrors));
                         continue;
                     }
 
-                    var previousKey = storedKey == null ? null : JsonConvert.DeserializeObject<BlocksLanguageKey>(JsonConvert.SerializeObject(storedKey));
                     var glossaryIdsOnly = storedKey != null && key.GlossaryIdsOnly == true;
+                    // A rename or move is checked against the names stored before the batch, never against other
+                    // entries' new names, so swaps and chains onto a stored name are refused.
+                    if (storedKey != null && !glossaryIdsOnly && !IsSamePair(storedKey, key) && holder != null && holder.ItemId != storedKey.ItemId)
+                    {
+                        var duplicate = DuplicateKeyFailure();
+                        errors[index] = KeyErrorLine(key, $"{duplicate.PropertyName}: {duplicate.ErrorMessage}");
+                        continue;
+                    }
+
+                    var previousKey = storedKey == null ? null : DeepCopy(storedKey);
                     var repoKey = MapIntoRepoKey(key, storedKey, KeepExistingGlossaryIds(key.GlossaryIds, existingGlossaryIds));
-                    planned.Add(new PlannedKeySave(index, key, previousKey, repoKey, glossaryIdsOnly));
+                    var identity = storedKey != null ? "id:" + storedKey.ItemId : "new:" + key.ModuleId + "\u0000" + key.KeyName;
+                    planned.Add(new PlannedKeySave(index, key, previousKey, repoKey, glossaryIdsOnly,
+                        identity, (repoKey.KeyName, repoKey.ModuleId),
+                        // A stored key is replaced by its _id; a key marked new is written by its fresh _id, which
+                        // can only insert, so a concurrent create of the same pair is refused, never overwritten.
+                        MatchById: storedKey != null || key.IsNewKey == true));
                 }
                 catch (Exception ex)
                 {
@@ -258,6 +385,8 @@ namespace Localization.DomainService.Services
             }
             return planned;
         }
+
+        private static bool IdentifiesExistingKey(Key key) => key.IsNewKey != true && !string.IsNullOrWhiteSpace(key.ItemId);
 
         /// <summary>
         /// The validator's failures for a bulk entry, with the IsNewKey rule checked against the stored keys
@@ -289,7 +418,14 @@ namespace Localization.DomainService.Services
         /// </summary>
         private async Task SendModulePublishEventsAsync(List<PlannedKeySave> savedToPublish, string?[] errors)
         {
-            foreach (var module in savedToPublish.GroupBy(save => save.Key.ModuleId))
+            // A moved key is published in its previous module as well, so that module's files drop it.
+            var byModule = savedToPublish
+                .SelectMany(save => new[] { save.Key.ModuleId, save.PreviousKey?.ModuleId }
+                    .Where(moduleId => moduleId != null)
+                    .Distinct()
+                    .Select(moduleId => (ModuleId: moduleId!, Save: save)))
+                .GroupBy(entry => entry.ModuleId, entry => entry.Save);
+            foreach (var module in byModule)
             {
                 try
                 {
@@ -314,7 +450,7 @@ namespace Localization.DomainService.Services
             try
             {
                 failures = await _keyRepository.BulkSaveKeysAsync(batch
-                    .Select((save, i) => new KeyBulkSave(save.RepoKey, save.GlossaryIdsOnly, violationsRecomputed[i]))
+                    .Select((save, i) => new KeyBulkSave(save.RepoKey, save.GlossaryIdsOnly, violationsRecomputed[i], save.MatchById))
                     .ToList());
             }
             catch (Exception ex)
@@ -482,13 +618,7 @@ namespace Localization.DomainService.Services
         }
 
         // GlossaryViolations is deliberately not copied from the request: no client sends it, so the stored
-        // value survives a save (flag off) or is recomputed (flag on).
-        private async Task<BlocksLanguageKey> MappedIntoRepoKeyAsync(Key key)
-        {
-            var repoKey = await _keyRepository.GetKeyByNameAsync(key.KeyName, key.ModuleId);
-            return MapIntoRepoKey(key, repoKey, await ExistingGlossaryIdsAsync(key.GlossaryIds));
-        }
-
+        // value survives a save (flag off) or is recomputed (flag on). ItemId, CreateDate and TenantId of a stored key are kept.
         private static BlocksLanguageKey MapIntoRepoKey(Key key, BlocksLanguageKey? repoKey, List<string>? glossaryIds)
         {
             if (repoKey == null)
@@ -759,23 +889,43 @@ namespace Localization.DomainService.Services
             return target;
         }
 
-        public async Task<bool> ChangeAll(TranslateAllEvent request)
+        /// <summary>Keys per Translate All page (one read and one write-back per page).</summary>
+        public const int ChangeAllPageSize = 1000;
+
+        public async Task<TranslationRunResult> ChangeAll(TranslateAllEvent request)
         {
             List<Language> languageSetting = await _languageManagementService.GetLanguagesAsync();
 
-            var page = 0;
-            var pageSize = 1000;
+            // The source is the tenant's default language, resolved before any read: without one (or with an
+            // ambiguous one) the run ends here, with no AI call and no write.
+            var sourceLanguage = ResolveSourceLanguage(languageSetting, request.DefaultLanguage);
+            if (sourceLanguage == null)
+            {
+                return TranslationRunResult.Failed();
+            }
+            var planningRequest = WithSourceLanguage(request, sourceLanguage);
+            var skippedCount = 0;
+            var notTranslatedCount = 0;
+
+            var pageSize = ChangeAllPageSize;
             var changeAllOperationId = Guid.NewGuid().ToString();
+            string? afterItemId = null;
 
             while (true)
             {
+                // Keyset paging on _id: each key that exists for the whole run is visited exactly once, even while
+                // this loop (or a user) rewrites keys between reads.
+                var page = await _keyRepository.GetUilmResourceKeysAfterAsync(afterItemId, pageSize, request.ModuleId)
+                    ?? new List<BlocksLanguageKey>();
 
-                IQueryable<BlocksLanguageKey> dbResourceKeys = await _keyRepository.GetUilmResourceKeysWithPage(page, pageSize, request.ModuleId);
-
-                if (!dbResourceKeys.Any())
+                if (page.Count == 0)
                 {
                     break;
                 }
+
+                // Taken before processing: planning may fill in a missing ItemId on the in-memory key.
+                var lastItemId = page[^1].ItemId;
+                IQueryable<BlocksLanguageKey> dbResourceKeys = page.AsQueryable();
 
                 // Create deep copies of original keys for timeline tracking
                 var originalResourceKeys = new Dictionary<string, BlocksLanguageKey>();
@@ -788,24 +938,91 @@ namespace Localization.DomainService.Services
                     }
                 }
 
-                var resourceKeys = await ProcessChangeAll(request, dbResourceKeys, languageSetting);
+                var resourceKeys = new List<BlocksLanguageKey>();
+                var outcome = await ProcessResourceKeysAsync(dbResourceKeys.AsEnumerable().Select(key => (planningRequest, key)).ToList(), languageSetting, resourceKeys);
+                notTranslatedCount += outcome.NotTranslatedCount;
 
                 if (resourceKeys.Any())
                 {
-                    await UpdateResourceKey(resourceKeys, request, originalResourceKeys, changeAllOperationId);
+                    skippedCount += await UpdateResourceKey(resourceKeys, planningRequest, originalResourceKeys, changeAllOperationId, LogFromConstants.TranslateAll, outcome.ViolationCultures);
                 }
 
-                page++;
+                if (page.Count < pageSize || string.IsNullOrEmpty(lastItemId))
+                {
+                    break;
+                }
+
+                afterItemId = lastItemId;
             }
 
-            return true;
+            return new TranslationRunResult(true, skippedCount, notTranslatedCount, sourceLanguage);
         }
 
-        public async Task<bool> TranslateBlocksLanguageKey(TranslateBlocksLanguageKeyEvent request)
+        /// <summary>
+        /// The tenant's source language: its one default language (with a code and a name). With several defaults
+        /// (data from before one default was enforced), the one whose code is <paramref name="requestedLanguage"/>;
+        /// otherwise, or with none, null.
+        /// </summary>
+        public static string? FindSourceLanguage(List<Language>? languageSetting, string? requestedLanguage)
         {
+            var defaults = (languageSetting ?? new List<Language>())
+                .Where(l => l != null && l.IsDefault && !string.IsNullOrWhiteSpace(l.LanguageCode) && !string.IsNullOrWhiteSpace(l.LanguageName))
+                .ToList();
+            return defaults.Count switch
+            {
+                1 => defaults[0].LanguageCode,
+                > 1 => defaults.FirstOrDefault(l => string.Equals(l.LanguageCode, requestedLanguage, StringComparison.Ordinal))?.LanguageCode,
+                _ => null
+            };
+        }
+
+        /// <summary>
+        /// <see cref="FindSourceLanguage"/>, logged: an error when there is no unambiguous default, and the two codes
+        /// (no key data) when the event asked for another source than the tenant default.
+        /// </summary>
+        private string? ResolveSourceLanguage(List<Language>? languageSetting, string? requestedLanguage)
+        {
+            var sourceLanguage = FindSourceLanguage(languageSetting, requestedLanguage);
+            if (sourceLanguage == null)
+            {
+                _logger.LogError("Translate: no unambiguous default language for tenant {TenantId}", BlocksContext.GetContext()?.TenantId);
+                return null;
+            }
+
+            if (!string.Equals(sourceLanguage, requestedLanguage, StringComparison.Ordinal))
+            {
+                _logger.LogInformation("Translate: the event's source language {EventLanguage} differs from the tenant default {SourceLanguage}; translating from the tenant default",
+                    requestedLanguage, sourceLanguage);
+            }
+            return sourceLanguage;
+        }
+
+        /// <summary>A copy of <paramref name="request"/> that translates from <paramref name="sourceLanguage"/>; the event itself is left as it came.</summary>
+        private static TranslateAllEvent WithSourceLanguage(TranslateAllEvent request, string sourceLanguage) => new()
+        {
+            ModuleId = request.ModuleId,
+            MessageCoRelationId = request.MessageCoRelationId,
+            ProjectKey = request.ProjectKey,
+            DefaultLanguage = sourceLanguage,
+            RetranslateExisting = request.RetranslateExisting
+        };
+
+        /// <summary>The configured name of <paramref name="languageCode"/>, or null when it has no non-empty name.</summary>
+        private static string? GetSourceLanguageName(List<Language>? languageSetting, string? languageCode) =>
+            languageSetting?.FirstOrDefault(x => x != null && x.LanguageCode == languageCode && !string.IsNullOrWhiteSpace(x.LanguageName))?.LanguageName;
+
+        public async Task<TranslationRunResult> TranslateBlocksLanguageKey(TranslateBlocksLanguageKeyEvent request)
+        {
+            string? sourceLanguage = null;
             try
             {
                 List<Language> languageSetting = await _languageManagementService.GetLanguagesAsync();
+
+                sourceLanguage = ResolveSourceLanguage(languageSetting, request.DefaultLanguage);
+                if (sourceLanguage == null)
+                {
+                    return TranslationRunResult.Failed();
+                }
 
                 // Get the specific key by ID
                 var resourceKey = await _keyRepository.GetUilmResourceKey(
@@ -816,7 +1033,7 @@ namespace Localization.DomainService.Services
                 if (resourceKey == null)
                 {
                     _logger.LogWarning("TranslateBlocksLanguageKey: Key with ID {KeyId} not found", request.KeyId);
-                    return false;
+                    return TranslationRunResult.Failed(sourceLanguage);
                 }
 
                 // Create deep copy for timeline tracking
@@ -829,38 +1046,48 @@ namespace Localization.DomainService.Services
                 {
                     MessageCoRelationId = request.MessageCoRelationId,
                     ProjectKey = request.ProjectKey,
-                    DefaultLanguage = request.DefaultLanguage,
+                    DefaultLanguage = sourceLanguage,
                     ModuleId = resourceKey.ModuleId, // Use the ModuleId from the retrieved key
                     RetranslateExisting = true
                 };
 
-                await ProcessResourceKey(translateAllEvent, resourceKey, languageSetting, uilmResourceKeyList);
+                // Taken before processing: planning may fill in a missing ItemId on the in-memory key.
+                var readItemId = resourceKey.ItemId;
+                var outcome = await ProcessResourceKeysAsync(new List<(TranslateAllEvent, BlocksLanguageKey)> { (translateAllEvent, resourceKey) }, languageSetting, uilmResourceKeyList);
 
+                var skippedCount = 0;
                 if (uilmResourceKeyList.Any())
                 {
                     var originalResourceKeys = new Dictionary<string, BlocksLanguageKey>();
-                    if (originalKey != null)
+                    if (originalKey != null && !string.IsNullOrEmpty(readItemId))
                     {
-                        originalResourceKeys[resourceKey.ItemId] = originalKey;
+                        originalResourceKeys[readItemId] = originalKey;
                     }
 
-                    await UpdateResourceKey(uilmResourceKeyList, translateAllEvent, originalResourceKeys, null, LogFromConstants.TranslateKey);
+                    skippedCount = await UpdateResourceKey(uilmResourceKeyList, translateAllEvent, originalResourceKeys, null, LogFromConstants.TranslateKey, outcome.ViolationCultures);
                 }
 
-                return true;
+                return new TranslationRunResult(true, skippedCount, outcome.NotTranslatedCount, sourceLanguage);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error occurred while translating BlocksLanguageKey with ID {KeyId}", request.KeyId);
-                return false;
+                return TranslationRunResult.Failed(sourceLanguage);
             }
         }
 
-        public async Task<bool> TranslateBlocksLanguageKeys(TranslateBlocksLanguageKeysEvent request)
+        public async Task<TranslationRunResult> TranslateBlocksLanguageKeys(TranslateBlocksLanguageKeysEvent request)
         {
+            string? sourceLanguage = null;
             try
             {
                 List<Language> languageSetting = await _languageManagementService.GetLanguagesAsync();
+
+                sourceLanguage = ResolveSourceLanguage(languageSetting, request.DefaultLanguage);
+                if (sourceLanguage == null)
+                {
+                    return TranslationRunResult.Failed();
+                }
 
                 var uilmResourceKeyList = new List<BlocksLanguageKey>();
                 var originalResourceKeys = new Dictionary<string, BlocksLanguageKey>();
@@ -880,7 +1107,7 @@ namespace Localization.DomainService.Services
                     }
 
                     var originalKey = JsonConvert.DeserializeObject<BlocksLanguageKey>(JsonConvert.SerializeObject(resourceKey));
-                    if (originalKey != null)
+                    if (originalKey != null && !string.IsNullOrEmpty(resourceKey.ItemId))
                     {
                         originalResourceKeys[resourceKey.ItemId] = originalKey;
                     }
@@ -889,55 +1116,112 @@ namespace Localization.DomainService.Services
                     {
                         MessageCoRelationId = request.MessageCoRelationId,
                         ProjectKey = request.ProjectKey,
-                        DefaultLanguage = request.DefaultLanguage,
+                        DefaultLanguage = sourceLanguage,
                         ModuleId = resourceKey.ModuleId
                     };
 
                     keysToTranslate.Add((translateAllEvent, resourceKey));
                 }
 
-                await ProcessResourceKeysAsync(keysToTranslate, languageSetting, uilmResourceKeyList);
+                var outcome = await ProcessResourceKeysAsync(keysToTranslate, languageSetting, uilmResourceKeyList);
 
+                var skippedCount = 0;
                 if (uilmResourceKeyList.Any())
                 {
                     var translateAllEvent = new TranslateAllEvent
                     {
                         MessageCoRelationId = request.MessageCoRelationId,
                         ProjectKey = request.ProjectKey,
-                        DefaultLanguage = request.DefaultLanguage
+                        DefaultLanguage = sourceLanguage
                     };
 
-                    await UpdateResourceKey(uilmResourceKeyList, translateAllEvent, originalResourceKeys, request.OperationId, LogFromConstants.BulkTranslateKey);
+                    skippedCount = await UpdateResourceKey(uilmResourceKeyList, translateAllEvent, originalResourceKeys, request.OperationId, LogFromConstants.BulkTranslateKey, outcome.ViolationCultures);
                 }
 
-                return true;
+                return new TranslationRunResult(true, skippedCount, outcome.NotTranslatedCount, sourceLanguage);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error occurred while bulk translating BlocksLanguageKeys");
-                return false;
+                return TranslationRunResult.Failed(sourceLanguage);
             }
         }
 
-        public async Task<bool?> CompleteTranslateBlocksLanguageKeysBatchAsync(TranslateBlocksLanguageKeysEvent request, bool succeeded)
+        public async Task<TranslationRunResult?> CompleteTranslateBlocksLanguageKeysBatchAsync(TranslateBlocksLanguageKeysEvent request, TranslationRunResult result)
         {
+            ArgumentNullException.ThrowIfNull(result);
             var batchCount = request.BatchCount ?? 1;
-            if (batchCount <= 1) return succeeded;
+            if (batchCount <= 1) return result;
 
             try
             {
-                var progress = await _keyRepository.RecordBulkTranslateBatchAsync(request.OperationId, succeeded);
+                var progress = await _keyRepository.RecordBulkTranslateBatchAsync(request.OperationId, GetBulkTranslateBatchId(request), result.Succeeded,
+                    result.SkippedCount, result.NotTranslatedCount);
+
+                // Already claimed: a late redelivery after the completion notification was sent.
+                if (progress.Completed) return null;
                 if (progress.Done < batchCount) return null;
 
-                await _keyRepository.DeleteBulkTranslateProgressAsync(request.OperationId);
-                return progress.Failed == 0;
+                // Several deliveries can see the last batch; only the one that claims the completion notifies, with the
+                // totals over every batch's entry (a redelivered batch counts once).
+                return await TryClaimBulkTranslateCompletionAsync(request.OperationId, result.Succeeded) switch
+                {
+                    true => new TranslationRunResult(progress.Failed == 0, progress.Skipped, progress.NotTranslated, result.SourceLanguage),
+                    false => null,
+                    null => result with { SkippedCount = progress.Skipped, NotTranslatedCount = progress.NotTranslated }
+                };
             }
             catch (Exception ex)
             {
-                // Without the counter, notifying for this batch beats never notifying at all.
+                // Without the counter, notifying for this batch (with its own counts) beats never notifying at all.
                 _logger.LogError(ex, "Failed to record bulk translate batch for operation {OperationId}: {Error}", request.OperationId, ex.Message);
-                return succeeded;
+                return result;
             }
+        }
+
+        /// <summary>
+        /// Claims the completion once, retrying once on a database error. True: this caller claimed it; false:
+        /// already claimed; null: both attempts failed, so the caller notifies with its own batch result.
+        /// </summary>
+        private async Task<bool?> TryClaimBulkTranslateCompletionAsync(string operationId, bool succeeded)
+        {
+            try
+            {
+                return await _keyRepository.TryCompleteBulkTranslateAsync(operationId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to claim bulk translate completion for operation {OperationId}, retrying: {Error}", operationId, ex.Message);
+            }
+
+            try
+            {
+                return await _keyRepository.TryCompleteBulkTranslateAsync(operationId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to claim bulk translate completion for operation {OperationId} twice; notifying with this batch's result {Succeeded}: {Error}",
+                    operationId, succeeded, ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The batch's identity in its operation's progress document: "b" + <see cref="TranslateBlocksLanguageKeysEvent.BatchIndex"/>,
+        /// or, for events queued before BatchIndex existed, "k" + the lowercase hex SHA-256 of the first key ID (the
+        /// batches are disjoint, so the first ID identifies one). Both are valid MongoDB field names.
+        /// </summary>
+        public static string GetBulkTranslateBatchId(TranslateBlocksLanguageKeysEvent request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            if (request.BatchIndex.HasValue)
+            {
+                return "b" + request.BatchIndex.Value.ToString(CultureInfo.InvariantCulture);
+            }
+
+            var firstKeyId = request.KeyIds?.FirstOrDefault() ?? "";
+            var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(firstKeyId));
+            return "k" + Convert.ToHexString(hash).ToLowerInvariant();
         }
 
         public async Task<List<BlocksLanguageKey>> ProcessChangeAll(TranslateAllEvent request, IQueryable<BlocksLanguageKey> dbResourceKeys, List<Language> languageSetting)
@@ -961,16 +1245,47 @@ namespace Localization.DomainService.Services
             public Resource? DefaultResource { get; init; }
             public List<BlocksLanguageKey> ReservedKeywordKeys { get; } = new();
             public List<Resource> MissingResources { get; init; } = new();
+            /// <summary>Answers put on the key; a key with none (and no reserved-keyword change) is not written.</summary>
+            public int AppliedCount { get; set; }
+            /// <summary>At least one culture's answer was not sent or came back empty, so it was left as read.</summary>
+            public bool NotTranslated { get; set; }
+            /// <summary>Cultures whose violations a validated answer replaced.</summary>
+            public HashSet<string> ValidatedCultures { get; } = new(StringComparer.Ordinal);
+            /// <summary>Cultures whose text an unvalidated answer changed under glossary enforcement.</summary>
+            public HashSet<string> UnvalidatedCultures { get; } = new(StringComparer.Ordinal);
         }
 
         private readonly record struct MissingResourceTranslation(bool Translated, SuggestionResult? Suggestion);
+
+        /// <summary>What applying one answer did to the key.</summary>
+        private enum AppliedAnswer
+        {
+            /// <summary>Not sent, null or empty: the culture is left as read.</summary>
+            NotApplied,
+            /// <summary>Applied; violations untouched (enforcement off, or unvalidated text equal to the stored one).</summary>
+            Applied,
+            /// <summary>Applied with its validated violations replacing the culture's.</summary>
+            AppliedValidated,
+            /// <summary>Applied without validation under enforcement, changing the text: its violations must be recomputed.</summary>
+            AppliedUnvalidated
+        }
+
+        /// <summary>
+        /// The per-call result of <see cref="ProcessResourceKeysAsync"/>: keys left partly untranslated, and per
+        /// written key the cultures whose violations this run replaced, recomputed or removed.
+        /// </summary>
+        private sealed class TranslationOutcome
+        {
+            public int NotTranslatedCount { get; set; }
+            public Dictionary<string, IReadOnlyCollection<string>> ViolationCultures { get; } = new(StringComparer.Ordinal);
+        }
 
         /// <summary>
         /// Translates the missing resources of several keys. All the AI calls are started together and the
         /// assistant caps how many run at once; the answers are then applied one at a time, in key and
         /// language order, exactly as the one-call-at-a-time loop applied them. Only the waiting overlaps.
         /// </summary>
-        private async Task ProcessResourceKeysAsync(IReadOnlyList<(TranslateAllEvent Request, BlocksLanguageKey Key)> items,
+        private async Task<TranslationOutcome> ProcessResourceKeysAsync(IReadOnlyList<(TranslateAllEvent Request, BlocksLanguageKey Key)> items,
             List<Language> languageSetting, List<BlocksLanguageKey> uilmResourceKeyList)
         {
             var plans = items.Select(item => PlanResourceKey(item.Request, item.Key, languageSetting)).ToList();
@@ -980,9 +1295,12 @@ namespace Localization.DomainService.Services
                 FetchMissingResourceAsync(plan.Request, plan.Key, plan.DefaultResource, missing, languageSetting,
                     moduleDescriptions.GetValueOrDefault(plan.Key.ModuleId ?? "")))));
 
+            var outcome = new TranslationOutcome();
+            var writtenPlans = new List<KeyTranslationPlan>();
             var next = 0;
             foreach (var plan in plans)
             {
+                // Emptied reserved keywords are written (under the same guard as any key) even without an answer.
                 uilmResourceKeyList.AddRange(plan.ReservedKeywordKeys);
                 if (plan.MissingResources.Count == 0)
                 {
@@ -992,24 +1310,116 @@ namespace Localization.DomainService.Services
                 foreach (var missingResource in plan.MissingResources)
                 {
                     var translation = translations[next++];
-                    if (translation.Translated)
+                    if (!translation.Translated)
                     {
-                        ApplyMissingResource(plan.Key, missingResource, plan.Resources!, translation.Suggestion);
+                        continue;
+                    }
+
+                    switch (ApplyMissingResource(plan.Key, missingResource, plan.Resources!, translation.Suggestion))
+                    {
+                        case AppliedAnswer.NotApplied:
+                            plan.NotTranslated = true;
+                            break;
+                        case AppliedAnswer.AppliedValidated:
+                            plan.AppliedCount++;
+                            plan.ValidatedCultures.Add(missingResource.Culture);
+                            break;
+                        case AppliedAnswer.AppliedUnvalidated:
+                            plan.AppliedCount++;
+                            plan.UnvalidatedCultures.Add(missingResource.Culture);
+                            break;
+                        default:
+                            plan.AppliedCount++;
+                            break;
                     }
                 }
 
+                if (plan.NotTranslated)
+                {
+                    outcome.NotTranslatedCount++;
+                }
+
+                // Nothing applied: the key stays exactly as read (no write, no timeline entry).
+                if (plan.AppliedCount == 0)
+                {
+                    continue;
+                }
+
+                // LastUpdateDate is left as read here: the guarded write sets the write time.
                 plan.Key.Resources = plan.Resources!.ToArray();
-                plan.Key.LastUpdateDate = DateTime.Now;
                 plan.Key.ItemId = string.IsNullOrWhiteSpace(plan.Key.ItemId) ? Guid.NewGuid().ToString() : plan.Key.ItemId;
 
                 uilmResourceKeyList.Add(plan.Key);
+                writtenPlans.Add(plan);
+            }
+
+            await RecomputeUnvalidatedViolationsAsync(writtenPlans.Where(plan => plan.UnvalidatedCultures.Count > 0).ToList());
+
+            foreach (var plan in writtenPlans)
+            {
+                var cultures = plan.ValidatedCultures.Concat(plan.UnvalidatedCultures).Distinct(StringComparer.Ordinal).ToList();
+                if (cultures.Count > 0)
+                {
+                    outcome.ViolationCultures[plan.Key.ItemId] = cultures;
+                }
+            }
+
+            return outcome;
+        }
+
+        /// <summary>
+        /// Answers applied without validation under glossary enforcement leave violations that describe the old
+        /// text. One bulk recompute (matcher and validator, no AI) gives those keys new violations; only the cultures
+        /// applied without validation take them, the others keep what the key had. When a key's recompute fails,
+        /// its violations for those cultures are removed instead.
+        /// </summary>
+        private async Task RecomputeUnvalidatedViolationsAsync(List<KeyTranslationPlan> plans)
+        {
+            if (plans.Count == 0) return;
+
+            var keys = plans.Select(plan => plan.Key).ToList();
+            var before = keys.Select(key => key.GlossaryViolations?.ToList() ?? new List<KeyGlossaryViolation>()).ToList();
+            var recomputed = await RecomputeGlossaryViolationsAsync(keys);
+
+            for (var i = 0; i < plans.Count; i++)
+            {
+                var cultures = plans[i].UnvalidatedCultures;
+                var key = keys[i];
+                var fresh = recomputed[i]
+                    ? (key.GlossaryViolations ?? new List<KeyGlossaryViolation>()).Where(v => v != null && cultures.Contains(v.Culture)).ToList()
+                    : new List<KeyGlossaryViolation>();
+                if (!recomputed[i])
+                {
+                    _logger.LogWarning("Translate: glossary violations of key {ItemId} could not be recomputed; its violations for {CultureCount} retranslated cultures are removed",
+                        key.ItemId, cultures.Count);
+                }
+
+                key.GlossaryViolations = before[i].Where(v => v == null || !cultures.Contains(v.Culture)).Concat(fresh).ToList();
             }
         }
 
+        /// <summary>
+        /// Plans one key. A key whose planning throws gets an empty plan (no AI call, not written) so the rest of the
+        /// page goes on; the warning names its ItemId only.
+        /// </summary>
         private KeyTranslationPlan PlanResourceKey(TranslateAllEvent request, BlocksLanguageKey resourceKey, List<Language> languageSetting)
         {
+            try
+            {
+                return PlanResourceKeyCore(request, resourceKey, languageSetting);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Translate: planning key {ItemId} failed ({ExceptionType}); the key is skipped", resourceKey?.ItemId, ex.GetType().Name);
+                return new KeyTranslationPlan { Request = request, Key = resourceKey! };
+            }
+        }
+
+        private KeyTranslationPlan PlanResourceKeyCore(TranslateAllEvent request, BlocksLanguageKey resourceKey, List<Language> languageSetting)
+        {
             var keyName = resourceKey.KeyName;
-            var resources = resourceKey.Resources?.ToList();
+            // A key with no resources has no default value: it is skipped below, not written.
+            var resources = resourceKey.Resources?.ToList() ?? new List<Resource>();
             var reservedKeywordKeys = new List<BlocksLanguageKey>();
 
             EmptyResourcesThatHasReservedKeywords(reservedKeywordKeys, resourceKey, resources, request.DefaultLanguage);
@@ -1022,6 +1432,13 @@ namespace Localization.DomainService.Services
             {
                 missingResources = GetMissingResources(keyName, resources, defaultResource, request.DefaultLanguage, request.RetranslateExisting);
                 CompareAndAddResources(missingResources, resources, languageSetting);
+            }
+
+            // No configured source-language name: no AI call, and the key is left as it is (not written).
+            if (missingResources.Count > 0 && string.IsNullOrWhiteSpace(GetSourceLanguageName(languageSetting, request.DefaultLanguage)))
+            {
+                _logger.LogWarning("Translate: source language {Code} is not configured; key {ItemId} is not translated", request.DefaultLanguage, resourceKey.ItemId);
+                missingResources = new List<Resource>();
             }
 
             var plan = new KeyTranslationPlan
@@ -1123,25 +1540,45 @@ namespace Localization.DomainService.Services
                 return new MissingResourceTranslation(false, null);
             }
 
+            // The source is resolved like the destination: without its name the AI would be asked to translate "from  to ...".
+            if (string.IsNullOrEmpty(GetSourceLanguageName(languageSetting, request.DefaultLanguage)))
+            {
+                _logger.LogError("ChangeAll: No language name found for source languageCode {SourceCulture}", request.DefaultLanguage);
+                return new MissingResourceTranslation(false, null);
+            }
+
             var suggestion = await _assistantService.SuggestTranslation(ConstructQuery(request, resourceKey, defaultResource, missingResource, languageName, languageSetting, moduleDescription));
             return new MissingResourceTranslation(true, suggestion);
         }
 
-        /// <summary>Puts one answer on the key; runs one at a time, as it changes the key's resources and violations.</summary>
-        private void ApplyMissingResource(BlocksLanguageKey resourceKey, Resource missingResource, List<Resource> resources, SuggestionResult? suggestion)
+        /// <summary>
+        /// Puts one answer on the key; runs one at a time, as it changes the key's resources and violations. An
+        /// answer that was not sent, is null or is empty is not applied: the culture keeps the value it was read with
+        /// (empty stays empty, existing text stays) and its violations are untouched.
+        /// </summary>
+        private AppliedAnswer ApplyMissingResource(BlocksLanguageKey resourceKey, Resource missingResource, List<Resource> resources, SuggestionResult? suggestion)
         {
-            // An existing value being re-translated (TranslateKey): an empty answer must not wipe the text the user had.
-            // Empty resources (the only kind Translate All picks) are applied exactly as before.
-            if (!string.IsNullOrEmpty(missingResource.Value) && string.IsNullOrWhiteSpace(suggestion?.Content))
+            if (suggestion == null || suggestion.NotSent || string.IsNullOrWhiteSpace(suggestion.Content))
             {
-                return;
+                return AppliedAnswer.NotApplied;
             }
 
-            missingResource.Value = suggestion?.Content;
+            var previousValue = missingResource.Value;
+            missingResource.Value = suggestion.Content;
 
-            if (TerminologyService?.IsEnforcementEnabled == true && suggestion?.Validated == true && !string.IsNullOrEmpty(suggestion.Content))
+            var applied = AppliedAnswer.Applied;
+            if (TerminologyService?.IsEnforcementEnabled == true)
             {
-                ReplaceCultureGlossaryViolations(resourceKey, missingResource.Culture, suggestion.GlossaryViolations);
+                if (suggestion.Validated)
+                {
+                    ReplaceCultureGlossaryViolations(resourceKey, missingResource.Culture, suggestion.GlossaryViolations);
+                    applied = AppliedAnswer.AppliedValidated;
+                }
+                else if (!string.Equals(previousValue, suggestion.Content, StringComparison.Ordinal))
+                {
+                    // Legacy fallback answer: the culture's stored violations describe text that is being replaced.
+                    applied = AppliedAnswer.AppliedUnvalidated;
+                }
             }
 
             var matchedResource = resources.FirstOrDefault(x => x.Culture == missingResource.Culture);
@@ -1150,6 +1587,7 @@ namespace Localization.DomainService.Services
                 resources.Remove(matchedResource);
             }
             resources.Add(missingResource);
+            return applied;
         }
 
         /// <summary>
@@ -1176,7 +1614,7 @@ namespace Localization.DomainService.Services
                 ElementApplicationContext = moduleDescription,
                 SourceText = defaultResource?.Value,
                 DestinationLanguage = languageName,
-                CurrentLanguage = languageSetting?.FirstOrDefault(x => x.LanguageCode == request.DefaultLanguage).LanguageName,
+                CurrentLanguage = languageSetting?.FirstOrDefault(x => x.LanguageCode == request.DefaultLanguage)?.LanguageName,
                 GlossaryIds = resourceKey.GlossaryIds,
                 DestinationLanguageCode = missingResource.Culture,
                 CurrentLanguageCode = request.DefaultLanguage,
@@ -1197,46 +1635,102 @@ namespace Localization.DomainService.Services
             }
         }
 
-        public static bool HasKeywordValue(List<Resource> resources, string defaultLanguage)
+        public static bool HasKeywordValue(List<Resource>? resources, string defaultLanguage)
         {
+            if (resources == null) return false;
+
             var keywordResources = resources.FirstOrDefault(x => x.Culture == defaultLanguage && x.Value?.ToUpper() == "KEY_MISSING");
 
             return keywordResources != null;
         }
 
-        public async Task UpdateResourceKey(List<BlocksLanguageKey> resourceKeys, TranslateAllEvent request, Dictionary<string, BlocksLanguageKey>? originalResourceKeys = null, string? translateAllOperationId = null, string logFrom = null)
+        /// <summary>
+        /// The guarded write-back of translated keys: each key is written only while its stored LastUpdateDate is
+        /// still the one in <paramref name="originalResourceKeys"/> (read before the AI calls); a key without one is
+        /// not written. Timeline entries are written for written keys only. Returns the number of skipped keys.
+        /// </summary>
+        /// <param name="violationCultures">Per ItemId, the cultures whose violations this run replaced, recomputed or removed.</param>
+        public async Task<int> UpdateResourceKey(List<BlocksLanguageKey> resourceKeys, TranslateAllEvent request, Dictionary<string, BlocksLanguageKey>? originalResourceKeys = null,
+            string? translateAllOperationId = null, string logFrom = null, IReadOnlyDictionary<string, IReadOnlyCollection<string>>? violationCultures = null)
         {
             logFrom ??= LogFromConstants.TranslateAll;
             translateAllOperationId ??= Guid.NewGuid().ToString();
-            var updateCount = await _keyRepository.UpdateUilmResourceKeysForChangeAll(resourceKeys);
 
-            // One timeline entry per updated key, against the original key when there is one, written in one batch.
-            try
+            // One write per ItemId (the last wins), in first-seen order.
+            var keysById = new Dictionary<string, BlocksLanguageKey>(StringComparer.Ordinal);
+            var order = new List<string>();
+            var skippedCount = 0;
+            foreach (var resourceKey in resourceKeys.Where(key => key != null))
             {
-                var context = BlocksContext.GetContext();
-                var timelines = resourceKeys.Select(resourceKey => new KeyTimeline
+                if (string.IsNullOrEmpty(resourceKey.ItemId))
                 {
-                    EntityId = resourceKey.ItemId ?? "",
-                    CurrentData = resourceKey,
-                    PreviousData = originalResourceKeys != null && resourceKey.ItemId != null && originalResourceKeys.TryGetValue(resourceKey.ItemId, out var previousKey)
-                        ? previousKey
-                        : null,
-                    LogFrom = logFrom,
-                    UserId = context?.UserId ?? SystemUserId,
-                    CreateDate = DateTime.UtcNow,
-                    LastUpdateDate = DateTime.UtcNow,
-                    OperationId = translateAllOperationId
-                }).ToList();
-
-                await _keyTimelineRepository.BulkSaveKeyTimelinesAsync(timelines, context?.TenantId ?? "");
+                    skippedCount++;
+                    continue;
+                }
+                if (!keysById.ContainsKey(resourceKey.ItemId)) order.Add(resourceKey.ItemId);
+                keysById[resourceKey.ItemId] = resourceKey;
             }
-            catch (Exception ex)
+
+            var writes = new List<TranslatedKeyWrite>();
+            foreach (var itemId in order)
             {
-                // The keys are already saved; a timeline failure must not fail the translation.
-                _logger.LogError(ex, "Failed to create timeline entries for {Count} Keys during TranslateAll: {Error}", resourceKeys.Count, ex.Message);
+                if (originalResourceKeys == null || !originalResourceKeys.TryGetValue(itemId, out var originalKey) || originalKey == null)
+                {
+                    // Without the read timestamp the guard can't tell a concurrent change apart: never write blind.
+                    _logger.LogWarning("Translate: key {ItemId} has no read snapshot; it is not written", itemId);
+                    skippedCount++;
+                    continue;
+                }
+
+                IReadOnlyCollection<string> cultures = violationCultures != null && violationCultures.TryGetValue(itemId, out var changed) && changed != null
+                    ? changed
+                    : Array.Empty<string>();
+                writes.Add(new TranslatedKeyWrite(keysById[itemId], originalKey.LastUpdateDate, cultures));
             }
 
-            _logger.LogInformation("ChangeAll: Uilm Resource key updated: {UpdateCount}", updateCount);
+            var result = writes.Count > 0
+                ? await _keyRepository.UpdateTranslatedKeysAsync(writes)
+                : new TranslatedKeysWriteResult(Array.Empty<string>(), Array.Empty<string>(), default);
+            skippedCount += result.SkippedIds.Count;
+
+            // One timeline entry per written key, against the original key, written in one batch.
+            var writtenIds = result.WrittenIds.Where(keysById.ContainsKey).ToList();
+            foreach (var writtenId in writtenIds)
+            {
+                keysById[writtenId].LastUpdateDate = result.WriteTime;
+            }
+
+            if (writtenIds.Count > 0)
+            {
+                try
+                {
+                    var context = BlocksContext.GetContext();
+                    var timelines = writtenIds.Select(itemId => new KeyTimeline
+                    {
+                        EntityId = itemId,
+                        CurrentData = keysById[itemId],
+                        PreviousData = originalResourceKeys != null && originalResourceKeys.TryGetValue(itemId, out var previousKey)
+                            ? previousKey
+                            : null,
+                        LogFrom = logFrom,
+                        UserId = context?.UserId ?? SystemUserId,
+                        CreateDate = DateTime.UtcNow,
+                        LastUpdateDate = DateTime.UtcNow,
+                        OperationId = translateAllOperationId
+                    }).ToList();
+
+                    await _keyTimelineRepository.BulkSaveKeyTimelinesAsync(timelines, context?.TenantId ?? "");
+                }
+                catch (Exception ex)
+                {
+                    // The keys are already saved; a timeline failure must not fail the translation.
+                    _logger.LogError(ex, "Failed to create timeline entries for {Count} Keys during TranslateAll: {Error}", writtenIds.Count, ex.Message);
+                }
+            }
+
+            _logger.LogInformation("Translate: {WrittenCount} keys written, {SkippedCount} keys skipped because they changed or were deleted after they were read",
+                writtenIds.Count, skippedCount);
+            return skippedCount;
         }
 
         public async Task<bool> GenerateAsync(GenerateUilmFilesEvent command)
@@ -1532,8 +2026,9 @@ namespace Localization.DomainService.Services
             var batches = keyIds.Chunk(BulkKeyTarget.TranslateEventBatchSize).ToList();
 
             // Small events keep each message well under the broker's size limit; they share the operation.
-            foreach (var batch in batches)
+            for (var batchIndex = 0; batchIndex < batches.Count; batchIndex++)
             {
+                var batch = batches[batchIndex];
                 await _messageClient.SendToConsumerAsync(
                     new ConsumerMessage<TranslateBlocksLanguageKeysEvent>
                     {
@@ -1545,7 +2040,8 @@ namespace Localization.DomainService.Services
                             DefaultLanguage = request.DefaultLanguage,
                             KeyIds = batch.ToList(),
                             OperationId = operationId,
-                            BatchCount = batches.Count > 1 ? batches.Count : null
+                            BatchCount = batches.Count > 1 ? batches.Count : null,
+                            BatchIndex = batches.Count > 1 ? batchIndex : null
                         }
                     }
                 );
@@ -2788,6 +3284,13 @@ namespace Localization.DomainService.Services
         public async Task<bool> ExportUilmFile(UilmExportEvent request)
         {
             var languageSettings = await GetLanguageSetting();
+            if (languageSettings == null)
+            {
+                // Every format needs the default language's code; the consumer reports the failure.
+                _logger.LogError("Export {FileId} failed: tenant has no default language", request.FileId);
+                return false;
+            }
+
             var languageApplications = await GetLanguageApplications(request.AppIds);
             var languageResourceKeys = await GetLanguageResourceKeys(request.AppIds,request.StartDate,request.EndDate);
 
@@ -3152,9 +3655,9 @@ namespace Localization.DomainService.Services
             }
         }
 
-        public async Task PublishTranslateAllNotification(bool response, string? messageCoRelationId)
+        public async Task PublishTranslateAllNotification(bool response, string? messageCoRelationId, int skippedCount, int notTranslatedCount)
         {
-            var result = await _notificationService.NotifyTranslateAllEvent(response, messageCoRelationId);
+            var result = await _notificationService.NotifyTranslateAllEvent(response, messageCoRelationId, skippedCount, notTranslatedCount);
             if (result)
             {
                 _logger.LogInformation("Notification: sent succussfully for TranslateAllEvent with messageCoRelationId: {MessageCoRelationId}", messageCoRelationId);
@@ -3165,9 +3668,9 @@ namespace Localization.DomainService.Services
             }
         }
 
-        public async Task PublishTranslateBlocksLanguageKeyNotification(bool response, string? messageCoRelationId)
+        public async Task PublishTranslateBlocksLanguageKeyNotification(bool response, string? messageCoRelationId, int skippedCount, int notTranslatedCount)
         {
-            var result = await _notificationService.NotifyTranslateBlocksLanguageKeyEvent(response, messageCoRelationId);
+            var result = await _notificationService.NotifyTranslateBlocksLanguageKeyEvent(response, messageCoRelationId, skippedCount, notTranslatedCount);
             if (result)
             {
                 _logger.LogInformation("Notification: sent successfully for TranslateBlocksLanguageKeyEvent with messageCoRelationId: {MessageCoRelationId}", messageCoRelationId);
@@ -3316,6 +3819,29 @@ namespace Localization.DomainService.Services
                     };
                 }
 
+                if (!string.IsNullOrEmpty(timeline.PreviousData.ModuleId) && timeline.PreviousData.ModuleId != currentKey.ModuleId)
+                {
+                    _logger.LogWarning("Rollback rejected - the entry moved the key to another module. ItemId: {ItemId}", request.ItemId);
+                    return new BaseMutationResponse
+                    {
+                        IsSuccess = false,
+                        Errors = new Dictionary<string, string>
+                        {
+                            { ItemIdErrorKey, "A move cannot be reverted. Move the key back to its previous module instead." }
+                        }
+                    };
+                }
+
+                if (timeline.PreviousData.KeyName != currentKey.KeyName)
+                {
+                    var holder = await _keyRepository.GetKeyByNameAsync(timeline.PreviousData.KeyName, currentKey.ModuleId);
+                    if (holder != null && holder.ItemId != currentKey.ItemId)
+                    {
+                        _logger.LogWarning("Rollback rejected - another key holds the previous name. ItemId: {ItemId}", request.ItemId);
+                        return RollbackDuplicateNameFailure();
+                    }
+                }
+
                 // Store current state for timeline
                 var rollbackFromKey = GetBlocksLanguageKey(currentKey);
 
@@ -3326,8 +3852,27 @@ namespace Localization.DomainService.Services
                 currentKey.IsPartiallyTranslated = timeline.PreviousData.IsPartiallyTranslated;
                 currentKey.LastUpdateDate = DateTime.UtcNow;
 
-                // Save the rolled back key
-                await _keyRepository.SaveKeyAsync(currentKey);
+                // Save the rolled back key by _id: the key was just read, and its name may differ from the stored one.
+                try
+                {
+                    if (!await _keyRepository.ReplaceKeyByIdAsync(currentKey, upsert: false))
+                    {
+                        _logger.LogWarning("Rollback failed - Key was deleted meanwhile. ItemId: {ItemId}", request.ItemId);
+                        return new BaseMutationResponse
+                        {
+                            IsSuccess = false,
+                            Errors = new Dictionary<string, string> { { "Key", "Key not found in database" } }
+                        };
+                    }
+                }
+                catch (Exception ex) when (DuplicateKeyRetry.IsDuplicateKey(ex))
+                {
+                    // A concurrent save took the previous name. The exception repeats that name, so it is not logged.
+#pragma warning disable S6667
+                    _logger.LogWarning("A key rollback was rejected by the unique key index");
+#pragma warning restore S6667
+                    return RollbackDuplicateNameFailure();
+                }
 
                 // Create timeline entry for the rollback operation
                 await CreateKeyTimelineEntryAsync(rollbackFromKey, currentKey, LogFromConstants.Rollback);
@@ -3352,6 +3897,12 @@ namespace Localization.DomainService.Services
                 };
             }
         }
+
+        private static BaseMutationResponse RollbackDuplicateNameFailure() => new()
+        {
+            IsSuccess = false,
+            Errors = new Dictionary<string, string> { { nameof(Key.KeyName), DuplicateKeyMessage } }
+        };
 
         private async Task CreateKeyTimelineEntryAsync(BlocksLanguageKey? previousKey, BlocksLanguageKey? currentKey, string logFrom, string? operationId = null, string? entityId = null)
         {
