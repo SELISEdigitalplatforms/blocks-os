@@ -184,7 +184,7 @@ public class SchemaIndexServiceTests
 
         result.IsSuccess.Should().BeTrue();
         capturedKeys.Should().Equal(("lastName", 1), ("age", -1));
-        _changeLog.Verify(c => c.CreateSchemaChangeLogAsync("schema-1", SchemaChangeType.SchemaIndexCreate), Times.Once);
+        _changeLog.Verify(c => c.CreateSchemaChangeLogAsync("schema-1", SchemaChangeType.SchemaIndexCreate, "", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -424,7 +424,7 @@ public class SchemaIndexServiceTests
 
         result.IsSuccess.Should().BeTrue();
         _repo.Verify(r => r.DropIndexAsync("Customers", "email_1", ""), Times.Once);
-        _changeLog.Verify(c => c.CreateSchemaChangeLogAsync("schema-1", SchemaChangeType.SchemaIndexDelete), Times.Once);
+        _changeLog.Verify(c => c.CreateSchemaChangeLogAsync("schema-1", SchemaChangeType.SchemaIndexDelete, "", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

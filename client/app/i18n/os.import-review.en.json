@@ -1,0 +1,17 @@
+{
+  "IMPORT_CHANGE_ROW.HIDE_DIFF_FOR": "Hide diff for {{label}}",
+  "IMPORT_CHANGE_ROW.SHOW_DIFF_FOR": "Show diff for {{label}}",
+  "IMPORT_CHOICE_TOGGLE.INCOMING": "Incoming",
+  "IMPORT_CHOICE_TOGGLE.MINE": "Mine",
+  "IMPORT_CHOICE_TOGGLE.USE_FOR": "Use for {{label}}",
+  "IMPORT_STATUS_CHIP.BLOCKED": "Blocked",
+  "IMPORT_STATUS_CHIP.CHANGED": "Changed",
+  "IMPORT_STATUS_CHIP.NEW": "New",
+  "IMPORT_STATUS_CHIP.SAME": "Same",
+  "IMPORT_STEPS.CHOOSE_FILE": "Choose file",
+  "IMPORT_STEPS.IMPORT_STEPS": "Import steps",
+  "IMPORT_STEPS.REVIEW_CHANGES": "Review changes",
+  "IMPORT_VALUE_PAIR.INCOMING_FILE": "Incoming (file)",
+  "IMPORT_VALUE_PAIR.MINE_HERE_NOW": "Mine (here now)",
+  "IMPORT_VALUE_PAIR.NOT_SET": "not set"
+}

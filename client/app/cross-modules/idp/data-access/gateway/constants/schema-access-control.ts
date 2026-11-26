@@ -1,4 +1,4 @@
-import { labelledOption, lazyLabels } from "../utils/gateway-i18n";
+import { gt, labelledOption, lazyLabels } from "../utils/gateway-i18n";
 
 const KEY_SOURCE_AUTH = "SCHEMA_ACCESS_CONTROL.SOURCE_AUTH";
 const KEY_SOURCE_SCHEMA_FIELDS = "SCHEMA_ACCESS_CONTROL.SOURCE_SCHEMA_FIELDS";
@@ -129,6 +129,23 @@ export const RULE_OPERATORS = [
   // labelledOption("SCHEMA_ACCESS_CONTROL.OPERATOR_REGEX", { value: "REGEX" }),
 ];
 
+/** Operator keys of the cross-schema rules: a lookup in another schema (`IPolicyRule.reference`), no right side. */
+export const CROSS_SCHEMA_OPERATOR_KEYS: readonly string[] = ["EXISTS_IN", "NOT_EXISTS_IN"];
+
+/** The operator menu's "Another schema" group, after every other operator. */
+export const CROSS_SCHEMA_OPERATORS = [
+  {
+    get label() { return gt("SCHEMA_ACCESS_CONTROL.OPERATOR_EXISTS_IN"); },
+    get hint() { return gt("RULE_CONDITION_ROW.EXISTS_IN_HINT"); },
+    value: "EXISTS_IN",
+  },
+  {
+    get label() { return gt("SCHEMA_ACCESS_CONTROL.OPERATOR_NOT_EXISTS_IN"); },
+    get hint() { return gt("RULE_CONDITION_ROW.NOT_EXISTS_IN_HINT"); },
+    value: "NOT_EXISTS_IN",
+  },
+];
+
 /** Numeric mappings matching the API contract */
 export const SOURCE_TYPE_TO_NUMBER: Record<string, number> = {
   [RULE_SOURCE_TYPES.AUTH]: 0,
@@ -152,6 +169,9 @@ export const OPERATOR_TO_NUMBER: Record<string, number> = {
   IS_NULL: 12,
   IS_NOT_NULL: 13,
   REGEX: 14,
+  /** Cross-schema: a row exists in another schema whose field matches (see IPolicyRule.reference). */
+  EXISTS_IN: 15,
+  NOT_EXISTS_IN: 16,
 };
 
 /** Reverse mappings: number → source-type string key (for prefilling forms) */
@@ -178,6 +198,8 @@ export const NUMBER_TO_OPERATOR: Record<number, string> = {
   12: "IS_NULL",
   13: "IS_NOT_NULL",
   14: "REGEX",
+  15: "EXISTS_IN",
+  16: "NOT_EXISTS_IN",
 };
 
 export const LOGICAL_OPERATOR = {

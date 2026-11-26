@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   buildResolvedSelectionLines,
+  buildTypeMap,
+  findItemType,
+  objectFields,
   parseFieldDoesNotExistErrors,
+  readSchema,
   resolveDataTabSelection,
+  withItemId,
   type DataTabField,
   type DataTabSelection,
 } from "@/modules/data/data-gateway/utils/data-tab-selection";
@@ -375,5 +380,58 @@ describe("parseFieldDoesNotExistErrors", () => {
     ["a message with extra text", [{ message: "Oops: Field `X` does not exist on type `A`." }]],
   ])("gives null for %s", (_label, errors) => {
     expect(parseFieldDoesNotExistErrors(errors)).toBeNull();
+  });
+});
+
+describe("withItemId (H12)", () => {
+  const available = ["ItemId", "Name", "Age"];
+
+  it("H12: keeps an undefined projection unchanged", () => {
+    expect(withItemId(undefined, available)).toBeUndefined();
+  });
+
+  it("H12: keeps an empty projection unchanged", () => {
+    const projection: string[] = [];
+    expect(withItemId(projection, available)).toBe(projection);
+  });
+
+  it("H12: keeps a projection that already has ItemId unchanged", () => {
+    const projection = ["Name", "ItemId"];
+    expect(withItemId(projection, available)).toBe(projection);
+  });
+
+  it("H12: keeps the projection when ItemId is not available", () => {
+    const projection = ["Name"];
+    expect(withItemId(projection, ["Name", "Age"])).toBe(projection);
+  });
+
+  it("H12: keeps a projection that matches nothing available, so it still falls back to every field", () => {
+    const projection = ["Missing"];
+    expect(withItemId(projection, available)).toBe(projection);
+  });
+
+  it("H12: adds ItemId at the end of a projection that leaves it out", () => {
+    const projection = ["Name", "Age"];
+    expect(withItemId(projection, available)).toEqual(["Name", "Age", "ItemId"]);
+    expect(projection).toEqual(["Name", "Age"]);
+  });
+});
+
+describe("exported introspection helpers", () => {
+  it("read the schema, map the types and find the item type", () => {
+    const schema = readSchema(introspection([field("ItemId", scalar()), field("Name", scalar())]));
+    expect(schema?.queryTypeName).toBe("Query");
+    const typeMap = buildTypeMap(schema?.types ?? []);
+    const queryFields = objectFields(typeMap.get("Query"));
+    expect(queryFields?.map((f) => f.name)).toEqual(["getAttendances"]);
+    const itemType = findItemType(queryFields![0], typeMap);
+    expect(itemType?.itemTypeName).toBe("Attendance");
+    expect(itemType?.itemFields.map((f) => f.name)).toEqual(["ItemId", "Name"]);
+  });
+
+  it("give null for unexpected shapes", () => {
+    expect(readSchema(undefined)).toBeNull();
+    expect(objectFields(undefined)).toBeNull();
+    expect(findItemType({ name: "getX", type: scalar() } as never, new Map())).toBeNull();
   });
 });

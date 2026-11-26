@@ -125,6 +125,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
 
         var result = await _repository.UpdateAsync(schema);
         await RenameReferenceTargetsAsync(previousSchemaName, schema.SchemaName);
+        await RenamePolicyReferenceTargetsAsync(previousSchemaName, schema.SchemaName);
         await RenameValidationVariablePrefixAsync(schema.ItemId, previousSchemaName, schema.SchemaName);
         await _schemaChangeLogService.CreateSchemaChangeLogAsync(schema.ItemId, SchemaChangeType.SchemaUpdate);
         await _schemaChangeLogService.NotifyChangedAsync(schema, SchemaChangeType.SchemaUpdate);
@@ -486,6 +487,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         RenameVariablePrefix(schema, previousSchemaName);
         var result = await _repository.UpdateAsync(schema);
         await RenameReferenceTargetsAsync(previousSchemaName, schema.SchemaName);
+        await RenamePolicyReferenceTargetsAsync(previousSchemaName, schema.SchemaName);
         await RenameValidationVariablePrefixAsync(schema.ItemId, previousSchemaName, schema.SchemaName);
         await _schemaChangeLogService.CreateSchemaChangeLogAsync(schema.ItemId, SchemaChangeType.SchemaUpdate);
         await _schemaChangeLogService.NotifyChangedAsync(schema, SchemaChangeType.SchemaUpdate);
@@ -870,6 +872,105 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         await _repository.UpdateManyAsync(validations);
         _logger.LogInformation("Reference validations on {Count} fields now point at {NewName} (was {PreviousName})",
             validations.Count, newName, previousName);
+    }
+
+    /// <summary>
+    /// Access policy rules that look into a schema (EXISTS_IN / NOT_EXISTS_IN) name it in their Reference, so a rename
+    /// carries them over; otherwise they would fail closed on the missing name. Works on the raw documents and sets only
+    /// the exact Reference.SchemaName paths that match, so nothing else in a policy changes. Soft-deleted policies are left alone.
+    /// Field renames are not rewritten here: such a rule fails closed with a warning, by design.
+    /// </summary>
+    private async Task RenamePolicyReferenceTargetsAsync(string previousName, string newName)
+    {
+        if (string.Equals(previousName, newName, StringComparison.Ordinal))
+            return;
+
+        const string collection = "DataAccessPolicys";
+        var filter = new BsonDocument(nameof(DataAccessPolicy.IsDeleted), new BsonDocument("$ne", true));
+        var policies = await _repository.GetItemsAsync(collection, filter, null, null, 0, 0);
+        if (policies is null || policies.Count == 0)
+            return;
+
+        var schemaIds = new HashSet<string>(StringComparer.Ordinal);
+        var changed = 0;
+        foreach (var listed in policies)
+        {
+            var policy = listed;
+            for (var attempt = 1; ; attempt++)
+            {
+                var paths = ReferencePaths(policy, previousName);
+                if (paths.Count == 0)
+                    break;
+
+                // Each path must still hold the old name: a concurrent edit that reordered the rules would otherwise
+                // move this name onto another rule's Reference. On a miss the policy is read again and retried.
+                var id = policy[GraphQlConstant.DbEntityIdFieldName];
+                var guarded = new BsonDocument(GraphQlConstant.DbEntityIdFieldName, id);
+                foreach (var path in paths)
+                    guarded[path] = previousName;
+                var update = Builders<BsonDocument>.Update.Combine(paths.Select(path => Builders<BsonDocument>.Update.Set(path, newName)));
+                if (await _repository.FindOneAndUpdateAsync(collection, guarded, update) is not null)
+                {
+                    changed++;
+                    if (policy.TryGetValue(nameof(DataAccessPolicy.SchemaId), out var schemaId) && schemaId.IsString && !string.IsNullOrEmpty(schemaId.AsString))
+                        schemaIds.Add(schemaId.AsString);
+                    break;
+                }
+                if (attempt == MaxRenameAttempts)
+                {
+                    _logger.LogWarning("Policy {PolicyId} kept changing while {PreviousName} was renamed to {NewName}; its cross-schema rules were not rewritten",
+                        id, previousName, newName);
+                    break;
+                }
+                var current = await _repository.GetItemsAsync(collection,
+                    new BsonDocument { { GraphQlConstant.DbEntityIdFieldName, id }, { nameof(DataAccessPolicy.IsDeleted), new BsonDocument("$ne", true) } }, null, null, 0, 1);
+                if (current is not { Count: > 0 })
+                    break;
+                policy = current[0];
+            }
+        }
+
+        foreach (var schemaId in schemaIds)
+            await _schemaChangeLogService.CreateSchemaChangeLogAsync(schemaId, SchemaChangeType.SchemaPolicyUpdate);
+        if (changed > 0)
+            _logger.LogInformation("Cross-schema access rules on {Count} policies now point at {NewName} (was {PreviousName})",
+                changed, newName, previousName);
+    }
+
+    private const int MaxRenameAttempts = 3;
+
+    private static List<string> ReferencePaths(BsonDocument policy, string previousName)
+    {
+        var paths = new List<string>();
+        if (policy.TryGetValue(nameof(DataAccessPolicy.RuleGroup), out var ruleGroup) && ruleGroup.IsBsonDocument)
+            CollectReferencePaths(ruleGroup.AsBsonDocument, nameof(DataAccessPolicy.RuleGroup), previousName, paths);
+        return paths;
+    }
+
+    /// <summary>The dotted paths of every Rules[i].Reference.SchemaName in the group (and its nested groups) equal to <paramref name="previousName"/>.</summary>
+    private static void CollectReferencePaths(BsonDocument group, string path, string previousName, List<string> paths)
+    {
+        if (group.TryGetValue(nameof(PolicyRuleGroup.Rules), out var rules) && rules.IsBsonArray)
+        {
+            for (var i = 0; i < rules.AsBsonArray.Count; i++)
+            {
+                if (rules.AsBsonArray[i] is BsonDocument rule
+                    && rule.TryGetValue(nameof(PolicyRule.Reference), out var reference) && reference.IsBsonDocument
+                    && reference.AsBsonDocument.TryGetValue(nameof(PolicyReference.SchemaName), out var name)
+                    && name.IsString && string.Equals(name.AsString, previousName, StringComparison.Ordinal))
+                {
+                    paths.Add($"{path}.{nameof(PolicyRuleGroup.Rules)}.{i}.{nameof(PolicyRule.Reference)}.{nameof(PolicyReference.SchemaName)}");
+                }
+            }
+        }
+        if (group.TryGetValue(nameof(PolicyRuleGroup.NestedGroups), out var nested) && nested.IsBsonArray)
+        {
+            for (var j = 0; j < nested.AsBsonArray.Count; j++)
+            {
+                if (nested.AsBsonArray[j] is BsonDocument child)
+                    CollectReferencePaths(child, $"{path}.{nameof(PolicyRuleGroup.NestedGroups)}.{j}", previousName, paths);
+            }
+        }
     }
 
     private async Task<bool> IsSystemCollectionNameAsync(string? collectionName, SchemaType schemaType)

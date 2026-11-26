@@ -1,4 +1,5 @@
 using Blocks.Genesis.DataAccess.Evaluation;
+using Blocks.Genesis.DataAccess.Lookups;
 using DataGateway.DomainService.GraphTypes;
 using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Middlewares;
@@ -12,6 +13,12 @@ using Blocks.Genesis.DataAccess.Rules;
 
 namespace DataGateway.DomainService.Resolvers;
 
+/// <summary>
+/// Adds each entity's root fields and their resolvers. <c>lookupTargets</c> are where the schema's cross-schema access
+/// rules (EXISTS_IN / NOT_EXISTS_IN) look, built with the schema build (null for a schema without such rules): every
+/// root field of the schema hands them to the service, which resolves the rules before the engine runs. A schema
+/// without such rules calls the services exactly as before.
+/// </summary>
 public class SchemaResolver
 {
     private readonly IMutationService _mutationService;
@@ -28,7 +35,8 @@ public class SchemaResolver
         IObjectTypeDescriptor descriptor,
         SchemaDefinitionExtended schema,
         Dictionary<string, QueryOutputType> dynamicTypes,
-        EntityFilterInputType filterInputType)
+        EntityFilterInputType filterInputType,
+        AccessLookupTargets? lookupTargets = null)
     {
         var schemaName = schema.GetSchemaNameForProject();
         var fieldName = $"get{schemaName}s";
@@ -41,15 +49,17 @@ public class SchemaResolver
             .Argument(GraphQlConstant.OrderFieldName, a => a.Type(new ListTypeNode(new NonNullTypeNode(new NamedTypeNode("DynamicSortInput")))).Description("Sort the results by a list of dynamic sort input."))
             .Argument(GraphQlConstant.PagingFieldName, a => a.Type<PaginationInputType>().Description("Paginate the results by a page number and page size."))
             .Type(responseType)
-            .Resolve(async (IResolverContext ctx) =>
-                await _queryService.GetDataAsync(ctx, schema));
+            .Resolve(async (IResolverContext ctx) => lookupTargets is null
+                ? await _queryService.GetDataAsync(ctx, schema)
+                : await _queryService.GetDataAsync(ctx, schema, lookupTargets));
     }
 
     public void ResolveInsertSchema(
         IObjectTypeDescriptor descriptor,
         SchemaDefinitionExtended schema,
         InputObjectType inputType,
-        ReferenceTargets? references = null)
+        ReferenceTargets? references = null,
+        AccessLookupTargets? lookupTargets = null)
     {
         var schemaName = schema.GetSchemaNameForProject();
         var fieldName = $"insert{schemaName}";
@@ -58,7 +68,9 @@ public class SchemaResolver
             .UseWriteSchemaAccess(schema)
             .Argument(GraphQlConstant.InputFieldName, a => a.Type(inputType).Description("The input data to insert."))
             .Type<ObjectType<ActionResponse>>()
-            .Resolve(async ctx => await _mutationService.InsertAsync(schema, ctx, inputType, references));
+            .Resolve(async ctx => lookupTargets is null
+                ? await _mutationService.InsertAsync(schema, ctx, inputType, references)
+                : await _mutationService.InsertAsync(schema, ctx, inputType, references, lookupTargets));
     }
 
     public void ResolveUpdateSchema(
@@ -66,7 +78,8 @@ public class SchemaResolver
         SchemaDefinitionExtended schema,
         InputObjectType inputType,
         EntityFilterInputType filterInputType,
-        ReferenceTargets? references = null)
+        ReferenceTargets? references = null,
+        AccessLookupTargets? lookupTargets = null)
     {
         var schemaName = schema.GetSchemaNameForProject();
         var fieldName = $"update{schemaName}";
@@ -77,14 +90,17 @@ public class SchemaResolver
             .Argument(GraphQlConstant.WhereFieldName, a => a.Type(filterInputType).Description("Filter the results by a MongoDB filter document."))
             .Argument(GraphQlConstant.InputFieldName, a => a.Type(inputType).Description("The input data to update."))
             .Type<ObjectType<ActionResponse>>()
-            .Resolve(async ctx => await _mutationService.UpdateAsync(schema, ctx, inputType, references));
+            .Resolve(async ctx => lookupTargets is null
+                ? await _mutationService.UpdateAsync(schema, ctx, inputType, references)
+                : await _mutationService.UpdateAsync(schema, ctx, inputType, references, lookupTargets));
     }
 
     public void ResolveDeleteSchema(
         IObjectTypeDescriptor descriptor,
         SchemaDefinitionExtended schema,
         InputObjectType inputType,
-        EntityFilterInputType filterInputType)
+        EntityFilterInputType filterInputType,
+        AccessLookupTargets? lookupTargets = null)
     {
         var schemaName = schema.GetSchemaNameForProject();
         var fieldName = $"delete{schemaName}";
@@ -96,14 +112,17 @@ public class SchemaResolver
             .Argument(GraphQlConstant.InputFieldName, a => a.Type(inputType).Description("The input data to delete."))
             .Description($"Delete {schemaName} items.")
             .Type<ObjectType<ActionResponse>>()
-            .Resolve(async ctx => await _mutationService.DeleteAsync(schema, ctx, inputType));
+            .Resolve(async ctx => lookupTargets is null
+                ? await _mutationService.DeleteAsync(schema, ctx, inputType)
+                : await _mutationService.DeleteAsync(schema, ctx, inputType, lookupTargets));
     }
 
     public void ResolveBulkDeleteSchema(
         IObjectTypeDescriptor descriptor,
         SchemaDefinitionExtended schema,
         InputObjectType inputType,
-        EntityFilterInputType filterInputType)
+        EntityFilterInputType filterInputType,
+        AccessLookupTargets? lookupTargets = null)
     {
         var schemaName = schema.GetSchemaNameForProject();
         var fieldName = $"deleteMany{schemaName}";
@@ -115,14 +134,17 @@ public class SchemaResolver
             .Argument(GraphQlConstant.InputFieldName, a => a.Type(inputType).Description("The input data to delete."))
             .Description($"Delete {schemaName} items.")
             .Type<ObjectType<ActionResponse>>()
-            .Resolve(async ctx => await _mutationService.BulkDeleteAsync(schema, ctx, inputType));
+            .Resolve(async ctx => lookupTargets is null
+                ? await _mutationService.BulkDeleteAsync(schema, ctx, inputType)
+                : await _mutationService.BulkDeleteAsync(schema, ctx, inputType, lookupTargets));
     }
 
     public void ResolveBulkInsertSchema(
         IObjectTypeDescriptor descriptor,
         SchemaDefinitionExtended schema,
         InputObjectType inputType,
-        ReferenceTargets? references = null)
+        ReferenceTargets? references = null,
+        AccessLookupTargets? lookupTargets = null)
     {
         var schemaName = schema.GetSchemaNameForProject();
         var fieldName = $"insertMany{schemaName}";
@@ -132,7 +154,9 @@ public class SchemaResolver
             .Argument(GraphQlConstant.InputFieldName, a => a.Type(new ListTypeNode(new NamedTypeNode($"{schemaName}InsertInput"))).Description("The input data to bulk insert."))
             .Description($"Bulk insert {schemaName} items.")
             .Type<ObjectType<BulkActionResponse>>()
-            .Resolve(async ctx => await _mutationService.BulkInsertAsync(schema, ctx, inputType, references));
+            .Resolve(async ctx => lookupTargets is null
+                ? await _mutationService.BulkInsertAsync(schema, ctx, inputType, references)
+                : await _mutationService.BulkInsertAsync(schema, ctx, inputType, references, lookupTargets));
     }
 
     public void ResolveBulkUpdateSchema(
@@ -140,7 +164,8 @@ public class SchemaResolver
         SchemaDefinitionExtended schema,
         InputObjectType inputType,
         EntityFilterInputType filterInputType,
-        ReferenceTargets? references = null)
+        ReferenceTargets? references = null,
+        AccessLookupTargets? lookupTargets = null)
     {
         var schemaName = schema.GetSchemaNameForProject();
         var fieldName = $"updateMany{schemaName}";
@@ -152,6 +177,8 @@ public class SchemaResolver
             .Argument(GraphQlConstant.InputFieldName, a => a.Type(inputType).Description("The input data to bulk update."))
             .Description($"Bulk update {schemaName} items matching the filter.")
             .Type<ObjectType<ActionResponse>>()
-            .Resolve(async ctx => await _mutationService.BulkUpdateAsync(schema, ctx, inputType, references));
+            .Resolve(async ctx => lookupTargets is null
+                ? await _mutationService.BulkUpdateAsync(schema, ctx, inputType, references)
+                : await _mutationService.BulkUpdateAsync(schema, ctx, inputType, references, lookupTargets));
     }
 }

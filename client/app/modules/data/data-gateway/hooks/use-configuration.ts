@@ -686,6 +686,19 @@ export const useReferenceTargets = (keyword: string, enabled = true, schemaName?
     staleTime: 60_000,
   });
 
+/**
+ * The schemas an "exists in another schema" rule may look into, for the access rule editor: Entities then system
+ * entities. Fetched only while `enabled` (the editor is open); undefined until they arrive.
+ */
+export const useReferenceSchemas = (enabled: boolean) => {
+  const { data: targets } = useReferenceTargets("", enabled);
+  const groups = targets?.data;
+  return useMemo(
+    () => (groups ? [...(groups.entities ?? []), ...(groups.systemEntities ?? [])] : undefined),
+    [groups],
+  );
+};
+
 export const useSetFieldDefault = () => {
   const queryClient = useQueryClient();
   const projectKey = getProjectKey();
@@ -865,6 +878,13 @@ export const useDeleteSchemaIndex = () => {
     },
   });
 };
+
+/** The import review of an uploaded file. A mutation: it runs on the admin's click, never in the background. */
+export const usePreviewSchemaImport = () =>
+  useMutation({
+    mutationKey: ["preview-schema-import"],
+    mutationFn: configurationService.previewSchemaImport,
+  });
 
 export const useImportSchemaFile = (_payload: IImportFile) => {
   const queryClient = useQueryClient();

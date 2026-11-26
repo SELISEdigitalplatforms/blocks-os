@@ -18,20 +18,126 @@ namespace Localization.DomainService.Repositories
         private const int IndexOptionsConflictCode = 85;
         private const int IndexKeySpecsConflictCode = 86;
 
+        /// <summary>How long the save paths wait for a tenant's first ensure before writing anyway.</summary>
+        public static readonly TimeSpan EnsureWaitCap = TimeSpan.FromSeconds(2);
+
+        /// <summary>How long the save paths trust a "not enforced" result before checking the tenant again.</summary>
+        public static readonly TimeSpan NotEnforcedRecheckInterval = TimeSpan.FromMinutes(15);
+
         // Only confirmed indexes are cached, so a tenant that was skipped is checked again next time.
         private static readonly ConcurrentDictionary<string, (bool Keys, bool Modules)> EnforcedByTenant = new();
 
+        // When a save-path attempt last left a tenant not enforced (UTC). Explicit EnsureUniqueIndexesAsync calls ignore it.
+        private static readonly ConcurrentDictionary<string, DateTime> _notEnforcedSince = new();
+
+        // One save-path attempt per tenant at a time; removed when it completes.
+        private static readonly ConcurrentDictionary<string, Lazy<WriteEnsureAttempt>> _inFlight = new();
+
         private readonly IDbContextProvider _dbContextProvider;
         private readonly ILogger<LocalizationUniquenessRepository> _logger;
+        private readonly TimeProvider _timeProvider;
 
-        public LocalizationUniquenessRepository(IDbContextProvider dbContextProvider, ILogger<LocalizationUniquenessRepository> logger)
+        public LocalizationUniquenessRepository(IDbContextProvider dbContextProvider, ILogger<LocalizationUniquenessRepository> logger,
+            TimeProvider? timeProvider = null)
         {
             _dbContextProvider = dbContextProvider;
             _logger = logger;
+            _timeProvider = timeProvider ?? TimeProvider.System;
         }
 
         /// <summary>Forgets every cached result. Tests use it to start from a known state.</summary>
-        public static void ClearEnforcementCache() => EnforcedByTenant.Clear();
+        public static void ClearEnforcementCache()
+        {
+            EnforcedByTenant.Clear();
+            _notEnforcedSince.Clear();
+            _inFlight.Clear();
+        }
+
+        private sealed class WriteEnsureAttempt
+        {
+            public required Task Task { get; init; }
+            private int _timeoutLogged;
+
+            /// <summary>True for the first caller only, so a timeout is logged once per attempt.</summary>
+            public bool ClaimTimeoutLog() => Interlocked.Exchange(ref _timeoutLogged, 1) == 0;
+        }
+
+        public async Task EnsureForWriteAsync(string tenantId, TimeSpan maxWait)
+        {
+            if (EnforcedByTenant.TryGetValue(tenantId, out var cached) && cached.Keys && cached.Modules)
+            {
+                return;
+            }
+
+            if (_notEnforcedSince.TryGetValue(tenantId, out var since) && UtcNow - since < NotEnforcedRecheckInterval)
+            {
+                return;
+            }
+
+            WriteEnsureAttempt attempt;
+            try
+            {
+                Lazy<WriteEnsureAttempt> entry = null!;
+                entry = new Lazy<WriteEnsureAttempt>(() => new WriteEnsureAttempt { Task = RunWriteEnsureAsync(tenantId, entry) });
+                attempt = _inFlight.GetOrAdd(tenantId, entry).Value;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Unique indexes could not be ensured for tenant {TenantId}; the write continues without them", tenantId);
+                return;
+            }
+
+            try
+            {
+                // Waiting never cancels the attempt; one that outlasts the cap finishes in the background.
+                await attempt.Task.WaitAsync(maxWait, _timeProvider);
+            }
+            catch (TimeoutException)
+            {
+                if (attempt.ClaimTimeoutLog())
+                {
+                    _logger.LogWarning(
+                        "Unique indexes for tenant {TenantId} were not ready within {MaxWait}; the write continues and the indexes are finished in the background",
+                        tenantId, maxWait);
+                }
+            }
+            catch (Exception ex)
+            {
+                // RunWriteEnsureAsync handles its own errors; this is only a safety net.
+                _logger.LogError(ex, "Unique indexes could not be ensured for tenant {TenantId}; the write continues without them", tenantId);
+            }
+        }
+
+        private DateTime UtcNow => _timeProvider.GetUtcNow().UtcDateTime;
+
+        private async Task RunWriteEnsureAsync(string tenantId, Lazy<WriteEnsureAttempt> entry)
+        {
+            // Run off the caller's thread, so the caller's wait cap applies from the start.
+            await Task.Yield();
+            try
+            {
+                var response = await EnsureUniqueIndexesAsync(tenantId);
+                if (response.KeyUniquenessEnforced && response.ModuleUniquenessEnforced)
+                {
+                    _notEnforcedSince.TryRemove(tenantId, out _);
+                }
+                else
+                {
+                    // EnsureUniqueIndexesAsync already logged why (tenant id and group count only).
+                    _notEnforcedSince[tenantId] = UtcNow;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Unique indexes could not be ensured for tenant {TenantId}; writes continue without them", tenantId);
+                _notEnforcedSince[tenantId] = UtcNow;
+            }
+            finally
+            {
+                // Only drop this attempt's entry, never one a later attempt already added.
+                _inFlight.TryRemove(new KeyValuePair<string, Lazy<WriteEnsureAttempt>>(tenantId, entry));
+            }
+        }
 
         public async Task<GetDuplicateSummaryResponse> GetDuplicateSummaryAsync(string tenantId)
         {

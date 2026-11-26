@@ -23,7 +23,7 @@ import { storageService } from "@/modules/data/storage/services/storage.service"
 import { useQueryClient } from "@tanstack/react-query";
 import { DialogTrigger } from "@radix-ui/react-dialog";
 import { Download } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { useSchemaExport } from "@/modules/data/data-gateway/hooks/use-configuration";
 import {
@@ -31,6 +31,8 @@ import {
   SchemaExportOptionValue,
 } from "@/modules/data/data-gateway/models/data-service";
 import { useT, tStatic } from "@seliseblocks/genesis-os/i18n";
+import SchemaExportPicker, { type SchemaExportScope } from "./schema-export-picker";
+import { compareSchemaNames } from "./schema-references";
 
 const DATA_GATEWAY_SCHEMA_MODULE = "data.gateway.schema";
 
@@ -38,8 +40,29 @@ const exportFormats = [{ id: "json", label: "JSON" }] as const;
 
 type ExportFormatId = (typeof exportFormats)[number]["id"];
 
-const OPTIONAL_KEYS = ["accessPolicies", "validationRules"] as const;
+const OPTIONAL_KEYS = ["accessPolicies", "validationRules", "indexes"] as const;
 type OptionalExportKey = (typeof OPTIONAL_KEYS)[number];
+
+/** The flag each optional row adds to `exportOption`. */
+const OPTION_FLAGS: Record<OptionalExportKey, SchemaExportOptionValue> = {
+  accessPolicies: SchemaExportOption.AccessPolicies,
+  validationRules: SchemaExportOption.ValidationRules,
+  indexes: SchemaExportOption.Indexes,
+};
+
+/** Every row is ticked when the modal opens and after an export (D2). */
+const defaultSelectedKeys = (): Set<string> => new Set(["schema", ...OPTIONAL_KEYS]);
+
+const STEP_SCHEMAS = 1;
+const STEP_INCLUDE = 2;
+const STEP_FILE_TYPE = 3;
+
+/** i18n keys of the step headings (A1: "Schemas", "Include", "File type"). */
+const STEP_HEADINGS: Record<number, string> = {
+  [STEP_SCHEMAS]: "EXPORT_SCHEMA_MODAL.STEP_SCHEMAS",
+  [STEP_INCLUDE]: "EXPORT_SCHEMA_MODAL.STEP_INCLUDE",
+  [STEP_FILE_TYPE]: "EXPORT_SCHEMA_MODAL.STEP_FILE_TYPE",
+};
 
 interface ExportOptionRow {
   key: "schema" | OptionalExportKey;
@@ -67,23 +90,23 @@ const EXPORT_OPTIONS: ExportOptionRow[] = [
     get description() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "EXPORT_SCHEMA_MODAL.PER_FIELD_VALIDATION_RULES"); },
     alwaysSelected: false,
   },
+  {
+    key: "indexes",
+    get label() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "EXPORT_SCHEMA_MODAL.INDEXES"); },
+    get description() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "EXPORT_SCHEMA_MODAL.INDEX_DEFINITIONS_OF_EACH_SCHEMA"); },
+    alwaysSelected: false,
+  },
 ];
 
+/** The bitwise OR of the ticked optional rows' flags; all three ticked is `All` (7). */
 function calculateExportOption(
-  selectedKeys: Set<string>,
+  selectedKeys: ReadonlySet<string>,
 ): SchemaExportOptionValue {
-  const hasAccessPolicies = selectedKeys.has("accessPolicies");
-  const hasValidationRules = selectedKeys.has("validationRules");
-  if (hasAccessPolicies && hasValidationRules) {
-    return SchemaExportOption.All;
+  let option: SchemaExportOptionValue = SchemaExportOption.Schema;
+  for (const key of OPTIONAL_KEYS) {
+    if (selectedKeys.has(key)) option |= OPTION_FLAGS[key];
   }
-  if (hasAccessPolicies) {
-    return SchemaExportOption.AccessPolicies;
-  }
-  if (hasValidationRules) {
-    return SchemaExportOption.ValidationRules;
-  }
-  return SchemaExportOption.Schema;
+  return option;
 }
 
 function areAllOptionalSelected(selectedKeys: Set<string>): boolean {
@@ -118,22 +141,42 @@ function extractExportFileIdFromNotification(
   }
 }
 
+/** Calls `onOpen` once each time the dialog content mounts, i.e. each time the dialog opens. */
+function OnDialogOpen({ onOpen }: Readonly<{ onOpen: () => void }>) {
+  useEffect(() => {
+    onOpen();
+  }, [onOpen]);
+  return null;
+}
+
 export default function ExportSchemaModal({
   onClose,
 }: {
   onClose: () => void;
 }) {
   const { t } = useT(DATA_GATEWAY_SCHEMA_MODULE);
-  const [currentStep, setCurrentStep] = useState(1);
+  const [currentStep, setCurrentStep] = useState(STEP_SCHEMAS);
   const projectKey = useProjectStore().selectedProject?.tenantId || "";
 
-  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(
-    new Set(["schema"]),
-  );
+  const [scope, setScope] = useState<SchemaExportScope>("all");
+  const [selectedNames, setSelectedNames] = useState<Set<string>>(() => new Set());
+  /** Bumped each time the dialog opens: the picker loads its list once per session. */
+  const [sessionId, setSessionId] = useState(0);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(defaultSelectedKeys);
   const [selectedFormat, setSelectedFormat] = useState<ExportFormatId>(
     exportFormats[0].id,
   );
   const [downloadChecked, setDownloadChecked] = useState(true);
+
+  /** Each opening starts from the defaults (H1, D2) with a new list session. */
+  const startSession = useCallback(() => {
+    setSessionId((id) => id + 1);
+    setCurrentStep(STEP_SCHEMAS);
+    setScope("all");
+    setSelectedNames(new Set());
+    setSelectedKeys(defaultSelectedKeys());
+    setDownloadChecked(true);
+  }, []);
 
   const queryClient = useQueryClient();
   const { mutateAsync: exportSchemaAsync, isPending: isExporting } =
@@ -224,22 +267,34 @@ export default function ExportSchemaModal({
     });
   }, []);
 
-  const handleSelectFileType = () => {
-    setCurrentStep(2);
+  /** Each step's heading; focus moves to it when the step changes (not when the dialog opens). */
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const stepChangedRef = useRef(false);
+  useEffect(() => {
+    if (!stepChangedRef.current) return;
+    stepChangedRef.current = false;
+    stepHeadingRef.current?.focus();
+  }, [currentStep]);
+
+  const goToStep = (step: number) => {
+    stepChangedRef.current = true;
+    setCurrentStep(step);
   };
 
-  const handleBack = () => {
-    setCurrentStep(1);
-  };
+  const isNextDisabled = scope === "selected" && selectedNames.size === 0;
 
   const handleExport = async () => {
     try {
       const exportOption = calculateExportOption(selectedKeys);
+      // All schemas omits the field; Selected sends exactly the ticked names (Set: unique), sorted.
+      const schemaNames =
+        scope === "selected" ? [...selectedNames].sort(compareSchemaNames) : undefined;
 
       const exportResponse = await exportSchemaAsync({
         projectKey,
         messageCoRelationId: uuidv4(),
         exportOption,
+        ...(schemaNames ? { schemaNames } : {}),
       });
 
       if (!exportResponse.isSuccess) {
@@ -261,8 +316,10 @@ export default function ExportSchemaModal({
       pendingExportFileIdsRef.current.clear();
       pendingExportFileIdsRef.current.add(itemId);
 
-      setCurrentStep(1);
-      setSelectedKeys(new Set(["schema"]));
+      setCurrentStep(STEP_SCHEMAS);
+      setScope("all");
+      setSelectedNames(new Set());
+      setSelectedKeys(defaultSelectedKeys());
       setDownloadChecked(false);
       onClose();
     } catch (error) {
@@ -282,6 +339,7 @@ export default function ExportSchemaModal({
 
   return (
     <DialogContent className="flex max-h-[85vh] flex-col overflow-hidden rounded-sm border border-border/40 sm:max-w-[420px]">
+      <OnDialogOpen onOpen={startSession} />
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <Download className="h-4 w-4 text-indigo-400" />
@@ -293,7 +351,24 @@ export default function ExportSchemaModal({
       </DialogHeader>
 
       <div className="flex-1 overflow-y-auto">
-        <Stepperwithoutindicator currentStep={currentStep} stepNumber={1}>
+        <h3 ref={stepHeadingRef} tabIndex={-1} className="pb-2 text-sm font-medium text-foreground/80 outline-none">
+          {t(STEP_HEADINGS[currentStep])}
+        </h3>
+
+        <Stepperwithoutindicator currentStep={currentStep} stepNumber={STEP_SCHEMAS}>
+          <div className="py-1">
+            <SchemaExportPicker
+              projectKey={projectKey}
+              sessionId={sessionId}
+              scope={scope}
+              onScopeChange={setScope}
+              selectedNames={selectedNames}
+              onSelectedNamesChange={setSelectedNames}
+            />
+          </div>
+        </Stepperwithoutindicator>
+
+        <Stepperwithoutindicator currentStep={currentStep} stepNumber={STEP_INCLUDE}>
           <div className="space-y-3 py-1">
             {/* Select all row */}
             <div className="flex items-center gap-3 border-b border-border/30 pb-3">
@@ -343,7 +418,7 @@ export default function ExportSchemaModal({
           </div>
         </Stepperwithoutindicator>
 
-        <Stepperwithoutindicator currentStep={currentStep} stepNumber={2}>
+        <Stepperwithoutindicator currentStep={currentStep} stepNumber={STEP_FILE_TYPE}>
           <div className="space-y-4 py-1 pr-2">
             <RadioGroup value={selectedFormat} onValueChange={(val) => setSelectedFormat(val as ExportFormatId)} className="space-y-2">
               {exportFormats.map((fmt) => (
@@ -365,10 +440,10 @@ export default function ExportSchemaModal({
       </div>
 
       <div className="mt-auto border-t border-border/40 pt-4">
-        {currentStep === 1 ? (
+        {currentStep === STEP_SCHEMAS ? (
           <div className="flex flex-row-reverse gap-2">
-            <Button size="sm" className="shadow-[0_0_12px_-2px_rgba(99,102,241,0.3)]" onClick={handleSelectFileType}>
-              {t("EXPORT_SCHEMA_MODAL.SELECT_FILE_TYPE")}
+            <Button size="sm" className="shadow-[0_0_12px_-2px_rgba(99,102,241,0.3)]" onClick={() => goToStep(STEP_INCLUDE)} disabled={isNextDisabled}>
+              {t("EXPORT_SCHEMA_MODAL.NEXT")}
             </Button>
             <DialogTrigger asChild>
               <Button variant="ghost" size="sm" className="border border-border/40 text-muted-foreground/70">{t("common:CANCEL")}</Button>
@@ -380,10 +455,16 @@ export default function ExportSchemaModal({
               <Button variant="ghost" size="sm" className="border border-border/40 text-muted-foreground/70">{t("common:CANCEL")}</Button>
             </DialogTrigger>
             <div className="flex gap-2">
-              <Button size="sm" variant="ghost" className="border border-border/40" onClick={handleBack}>{t("common:BACK")}</Button>
-              <Button size="sm" className="shadow-[0_0_12px_-2px_rgba(99,102,241,0.3)]" onClick={handleExport} disabled={!downloadChecked || isExporting}>
-                {isExporting ? t("EXPORT_SCHEMA_MODAL.EXPORTING") : t("EXPORT_SCHEMA_MODAL.EXPORT")}
-              </Button>
+              <Button size="sm" variant="ghost" className="border border-border/40" onClick={() => goToStep(currentStep - 1)}>{t("common:BACK")}</Button>
+              {currentStep === STEP_INCLUDE ? (
+                <Button size="sm" className="shadow-[0_0_12px_-2px_rgba(99,102,241,0.3)]" onClick={() => goToStep(STEP_FILE_TYPE)}>
+                  {t("EXPORT_SCHEMA_MODAL.SELECT_FILE_TYPE")}
+                </Button>
+              ) : (
+                <Button size="sm" className="shadow-[0_0_12px_-2px_rgba(99,102,241,0.3)]" onClick={handleExport} disabled={!downloadChecked || isExporting}>
+                  {isExporting ? t("EXPORT_SCHEMA_MODAL.EXPORTING") : t("EXPORT_SCHEMA_MODAL.EXPORT")}
+                </Button>
+              )}
             </div>
           </div>
         )}

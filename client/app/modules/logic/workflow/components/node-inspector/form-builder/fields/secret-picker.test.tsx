@@ -83,6 +83,30 @@ describe("secret picker on workflow fields", () => {
     expect(screen.getByRole("option", { name: "stripe-api-key" })).toBeTruthy();
   });
 
+  it("shows a shortened id only beside names shared by more than one secret", async () => {
+    const { MOCK_SECRETS } = await import("@/modules/logic/proxy/test-support/mock-secret-service");
+    const twin = { id: "0a1b2c3d4e5f60718293", name: "stripe-api-key", tags: [] };
+    MOCK_SECRETS.push(twin);
+    try {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      renderWithProviders(
+        <TextField field={field()} value="" onChange={onChange} data={{}} config={cfg} />,
+      );
+
+      await user.click(pickers()[0]);
+      await screen.findByRole("option", { name: /^stripe-api-key\s*\(0a1b2c3d…\)$/ });
+      expect(screen.getByRole("option", { name: /^stripe-api-key\s*\(s-1\)$/ })).toBeTruthy();
+      expect(screen.getByRole("option", { name: "sendgrid-api-key" })).toBeTruthy();
+
+      // Either twin still inserts the name token.
+      await user.click(screen.getByRole("option", { name: /^stripe-api-key\s*\(0a1b2c3d…\)$/ }));
+      expect(onChange).toHaveBeenLastCalledWith(TOKEN);
+    } finally {
+      MOCK_SECRETS.splice(MOCK_SECRETS.indexOf(twin), 1);
+    }
+  });
+
   it("is hidden when opted out, read-only, disabled, or copyable", () => {
     const { rerender } = renderWithProviders(
       <TextField

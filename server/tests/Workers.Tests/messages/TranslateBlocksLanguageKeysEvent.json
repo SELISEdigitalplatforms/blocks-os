@@ -7,5 +7,6 @@
     "value-KeyIds1"
   ],
   "OperationId": "value-OperationId",
-  "BatchCount": 8
+  "BatchCount": 8,
+  "BatchIndex": 3
 }

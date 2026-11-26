@@ -7,11 +7,14 @@ import type {
   FieldSchema,
   JsonFieldGroup,
   JsonFieldRow,
-  SearchOptionsPage,
-  SearchOptionsRequest,
 } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field.types";
 import { FIELD_COMPONENTS_REGISTRY } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/fields";
 import { JsonFieldsField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/json-fields-field";
+import {
+  buildJsonFieldsPayload,
+  parseJsonFieldsPayload,
+  setPathValue,
+} from "@/modules/logic/workflow/components/node-inspector/form-builder/utils/json-fields-payload";
 import {
   REMOTE_SEARCH_DEBOUNCE_MS,
   REMOTE_SEARCH_PAGE_SIZE,
@@ -39,85 +42,89 @@ vi.mock("@/modules/logic/workflow/components/node-inspector/form-builder/utils/e
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const cfg: any = { tenantId: "pk", workflowId: "wf", nodeId: "n1" };
 
-const REMOTE_TOTAL = 35;
-const remoteItems = Array.from({ length: REMOTE_TOTAL }, (_, i) => ({ value: `r${i}`, label: `Remote ${i}` }));
-
-/** A stub returning 35 items in pages of 20. */
-const pagedLoader = () =>
-  vi.fn(async (req: SearchOptionsRequest): Promise<SearchOptionsPage> => {
-    const start = req.page * req.pageSize;
-    return { options: remoteItems.slice(start, start + req.pageSize), totalCount: REMOTE_TOTAL };
-  });
-
-type Loader = (req: SearchOptionsRequest) => Promise<SearchOptionsPage>;
-
-const buildRows =
-  (searchOptions: Loader = pagedLoader()) =>
-  (): Array<JsonFieldRow | JsonFieldGroup> => [
-    { key: "organizationId", kind: "text", defaultValue: "", required: true },
-    {
-      key: "email",
-      kind: "text",
-      defaultValue: "",
-      required: true,
-      info: "The user's email",
-    },
-    {
-      key: "roles",
-      kind: "list",
-      defaultValue: [],
-      allowCustom: true,
-      options: [
-        { value: "editor", label: "Editor" },
-        { value: "viewer", label: "Viewer" },
-      ],
-    },
-    { key: "remoteRoles", kind: "list", defaultValue: [], allowCustom: true, searchOptions },
-    {
-      group: "paging",
-      info: "Page settings",
-      rows: [
-        { key: "page", kind: "int", defaultValue: 0 },
-        { key: "pageSize", kind: "int", defaultValue: 10 },
-      ],
-    },
-    { key: "notifyUser", kind: "bool", defaultValue: true },
-    {
-      key: "roleMode",
-      kind: "enum",
-      defaultValue: "add",
-      options: [
-        { value: "add", label: "Add", description: "Keep the existing roles" },
-        { value: "replace", label: "Replace" },
-      ],
-    },
-    { key: "userName", kind: "text", defaultValue: "", optional: true },
-    { key: "phoneNumber", kind: "text", defaultValue: "", optional: true },
-  ];
+const buildRows = () => (): Array<JsonFieldRow | JsonFieldGroup> => [
+  { key: "organizationId", kind: "text", defaultValue: "", required: true },
+  {
+    key: "email",
+    kind: "text",
+    defaultValue: "",
+    required: true,
+    info: "The user's email",
+  },
+  { key: "roles", kind: "list", defaultValue: [] },
+  {
+    group: "paging",
+    info: "Page settings",
+    rows: [
+      { key: "page", kind: "int", defaultValue: 0 },
+      { key: "pageSize", kind: "int", defaultValue: 10 },
+    ],
+  },
+  { key: "notifyUser", kind: "bool", defaultValue: true },
+  {
+    key: "roleMode",
+    kind: "enum",
+    defaultValue: "add",
+    options: [
+      { value: "add", label: "Add", description: "Keep the existing roles" },
+      { value: "replace", label: "Replace" },
+    ],
+  },
+  { key: "userName", kind: "text", defaultValue: "", optional: true },
+  { key: "phoneNumber", kind: "text", defaultValue: "", optional: true },
+];
 
 const makeField = (extra: Partial<FieldSchema> = {}): FieldSchema => ({
   id: "ops",
-  key: "fields",
+  key: "payload",
   type: "json-fields",
   label: "Fields",
-  transient: true,
   rows: buildRows(),
   ...extra,
 });
 
-/** Holds the node data and applies each patch, as the form builder does. */
+/** The payload's leaves by path (`key`, or `group.key`); lists are leaves. */
+const leaves = (values: Record<string, unknown>, prefix = ""): Record<string, unknown> =>
+  Object.entries(values).reduce<Record<string, unknown>>((all, [key, value]) => {
+    const path = prefix + key;
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      return { ...all, ...leaves(value as Record<string, unknown>, `${path}.`) };
+    }
+    return { ...all, [path]: value };
+  }, {});
+
+/** The leaves that differ between two payloads, the previous one read with every row's default. */
+const changedLeaves = (field: FieldSchema, data: Record<string, unknown>, previous: unknown, next: string) => {
+  const items = field.rows?.(data, {}) ?? [];
+  const before = leaves(parseJsonFieldsPayload(buildJsonFieldsPayload(items, parseJsonFieldsPayload(previous))));
+  const after = leaves(parseJsonFieldsPayload(next));
+  return Object.fromEntries(
+    Object.entries(after).filter(([path, value]) => JSON.stringify(before[path]) !== JSON.stringify(value)),
+  );
+};
+
+/** Initial row values by path, as a saved payload. */
+const payloadOf = (initial: Record<string, unknown>) =>
+  JSON.stringify(Object.entries(initial).reduce((values, [path, value]) => setPathValue(values, path, value), {}));
+
+/**
+ * Holds the node data and saves the payload, as the form builder does. `spy` gets the leaves each write
+ * changed, `saved` the payload text itself.
+ */
 const Harness = ({
   field,
   initial,
   spy,
+  saved,
   readOnly,
 }: {
   field: FieldSchema;
   initial: Record<string, unknown>;
   spy: (patch: Record<string, unknown>) => void;
+  saved: (payload: string) => void;
   readOnly?: boolean;
 }) => {
-  const [data, setData] = React.useState(initial);
+  const [data, setData] = React.useState<Record<string, unknown>>(() => ({ payload: payloadOf(initial) }));
   return (
     <JsonFieldsField
       field={field}
@@ -125,9 +132,10 @@ const Harness = ({
       data={data}
       config={cfg}
       readOnly={readOnly}
-      onChange={(patch) => {
-        spy(patch as Record<string, unknown>);
-        setData((prev) => ({ ...prev, ...(patch as Record<string, unknown>) }));
+      onChange={(payload) => {
+        saved(payload as string);
+        spy(changedLeaves(field, data, data.payload, payload as string));
+        setData((prev) => ({ ...prev, payload }));
       }}
     />
   );
@@ -135,16 +143,31 @@ const Harness = ({
 
 const setup = (opts: { field?: FieldSchema; initial?: Record<string, unknown>; readOnly?: boolean } = {}) => {
   const spy = vi.fn();
+  const saved = vi.fn();
   const view = renderWithProviders(
-    <Harness field={opts.field ?? makeField()} initial={opts.initial ?? {}} spy={spy} readOnly={opts.readOnly} />,
+    <Harness
+      field={opts.field ?? makeField()}
+      initial={opts.initial ?? {}}
+      spy={spy}
+      saved={saved}
+      readOnly={opts.readOnly}
+    />,
   );
-  return { spy, ...view };
+  return { spy, saved, ...view };
 };
 
 const block = () => screen.getByRole("group", { name: "Fields" });
 const lineElements = () => Array.from(block().querySelectorAll("[data-json-line]")) as HTMLElement[];
-const lineOf = (key: string) => screen.getByTestId(`json-row-${key}`).closest("[data-json-line]") as HTMLElement;
-const rowOf = (key: string) => screen.getByTestId(`json-row-${key}`);
+/** A row by its key; a group's row is matched by its path's last part (`json-row-<group>.<key>`). */
+const ROW_TEST_ID_PREFIX = "json-row-";
+const rowTestId = (key: string) => (testId: string) => {
+  if (!testId.startsWith(ROW_TEST_ID_PREFIX) || !testId.endsWith(key)) return false;
+  const group = testId.slice(ROW_TEST_ID_PREFIX.length, testId.length - key.length);
+  return group === "" || /^\w+\.$/.test(group);
+};
+const lineOf = (key: string) => screen.getByTestId(rowTestId(key)).closest("[data-json-line]") as HTMLElement;
+const rowOf = (key: string) => screen.getByTestId(rowTestId(key));
+const chipInput = (label: string) => screen.getByRole("textbox", { name: `Add a value to ${label}` }) as HTMLInputElement;
 const textInput = (label: string) => screen.getByRole("textbox", { name: label }) as HTMLTextAreaElement;
 const fxButton = (label: string) => screen.getByRole("button", { name: `Use an expression for ${label}` });
 
@@ -173,18 +196,18 @@ describe("JsonFieldsField", () => {
     expect(FIELD_COMPONENTS_REGISTRY["json-fields"]).toBe(JsonFieldsField);
     setup();
     const lines = lineElements();
-    expect(lines).toHaveLength(13);
+    expect(lines).toHaveLength(12);
     expect(lines.map((line) => line.firstElementChild?.textContent)).toEqual(
-      Array.from({ length: 13 }, (_, i) => String(i + 1)),
+      Array.from({ length: 12 }, (_, i) => String(i + 1)),
     );
     expect(lines[0].textContent).toBe("1{");
-    expect(lines[12].textContent).toBe("13}");
-    expect(lines[5].textContent).toContain('"paging":{');
-    expect(lines[8].textContent).toBe("9},");
-    expect(lines[11].textContent).toContain("// add:");
+    expect(lines[11].textContent).toBe("12}");
+    expect(lines[4].textContent).toContain('"paging":{');
+    expect(lines[7].textContent).toBe("8},");
+    expect(lines[10].textContent).toContain("// add:");
 
     const hasComma = (key: string) => within(lineOf(key)).queryByText(",") !== null;
-    for (const key of ["organizationId", "email", "roles", "remoteRoles", "page", "notifyUser"]) {
+    for (const key of ["organizationId", "email", "roles", "page", "notifyUser"]) {
       expect(hasComma(key)).toBe(true);
     }
     // The last row of the group and of the block have none.
@@ -265,180 +288,71 @@ describe("JsonFieldsField", () => {
     expect(block().firstElementChild?.className).toContain("overflow-x-auto");
   });
 
-  it("H3: picks options, adds custom text and removes chips, in order and without duplicates", async () => {
+  it("H3: Enter adds typed text as a chip, trimmed and once; × and Backspace remove chips", async () => {
     const user = userEvent.setup();
     const { spy } = setup();
-    await user.click(screen.getByRole("button", { name: "Add a value to roles" }));
-    await user.click(await screen.findByRole("option", { name: "Editor" }));
+    const input = chipInput("roles");
+    expect(input.placeholder).toBe("add…");
+    await user.type(input, "  editor  {Enter}");
     expect(spy).toHaveBeenLastCalledWith({ roles: ["editor"] });
-    // The popover stays open for more picks.
-    await user.click(screen.getByRole("option", { name: "Viewer" }));
-    expect(spy).toHaveBeenLastCalledWith({ roles: ["editor", "viewer"] });
+    expect(chipInput("roles").value).toBe("");
+    // `{{` types one literal `{` in user-event.
+    await user.type(chipInput("roles"), "{{{{ $json.role }}{Enter}");
+    expect(spy).toHaveBeenLastCalledWith({ roles: ["editor", "{{ $json.role }}"] });
+    // An expression chip is marked as one.
+    expect(within(rowOf("roles")).getByText("{{ $json.role }}").closest("[data-json-chip]")?.className).toContain("bg-primary/10");
 
-    const search = screen.getByPlaceholderText("Search…");
-    await user.type(search, "billing-x{Enter}");
-    expect(spy).toHaveBeenLastCalledWith({ roles: ["editor", "viewer", "billing-x"] });
     spy.mockClear();
-    await user.type(search, "billing-x{Enter}");
+    await user.type(chipInput("roles"), "editor{Enter}");
+    await user.type(chipInput("roles"), "   {Enter}");
     expect(spy).not.toHaveBeenCalled();
 
-    await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "Remove Editor" }));
-    expect(spy).toHaveBeenLastCalledWith({ roles: ["viewer", "billing-x"] });
-    // Chips show the option label, else the raw value.
-    expect(within(rowOf("roles")).getByText("Viewer")).toBeTruthy();
-    expect(within(rowOf("roles")).getByText("billing-x")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Remove editor" }));
+    expect(spy).toHaveBeenLastCalledWith({ roles: ["{{ $json.role }}"] });
+    chipInput("roles").focus();
+    await user.keyboard("{Backspace}");
+    expect(spy).toHaveBeenLastCalledWith({ roles: [] });
   });
 
-  it("H3: filters static options and shows 'No results.' when nothing matches", async () => {
-    const user = userEvent.setup();
-    setup();
-    await user.click(screen.getByRole("button", { name: "Add a value to roles" }));
-    await user.type(screen.getByPlaceholderText("Search…"), "vie");
-    expect(screen.queryByRole("option", { name: "Editor" })).toBeNull();
-    expect(screen.getByRole("option", { name: "Viewer" })).toBeTruthy();
-    await user.type(screen.getByPlaceholderText("Search…"), "zzz");
-    expect(screen.getByText("No results.")).toBeTruthy();
+  it("H3: text left in a chip input is added when it loses focus", () => {
+    const { spy } = setup();
+    fireEvent.change(chipInput("roles"), { target: { value: "viewer" } });
+    expect(spy).not.toHaveBeenCalled();
+    fireEvent.blur(chipInput("roles"));
+    expect(spy).toHaveBeenLastCalledWith({ roles: ["viewer"] });
   });
 
-  it("H4: loads nothing until opened, then searches once per 500 ms pause and pages on scroll", async () => {
-    vi.useFakeTimers();
-    const loader = pagedLoader();
-    setup({ field: makeField({ rows: buildRows(loader) }) });
-    expect(loader).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Add a value to remoteRoles" }));
-    await act(async () => {});
-    expect(loader).toHaveBeenCalledTimes(1);
-    expect(loader.mock.calls[0][0]).toEqual({ search: "", page: 0, pageSize: 20 });
-    expect(screen.getAllByRole("option")).toHaveLength(20);
-
-    const search = screen.getByPlaceholderText("Search…");
-    fireEvent.change(search, { target: { value: " R" } });
-    fireEvent.change(search, { target: { value: " Re " } });
-    await act(async () => vi.advanceTimersByTime(REMOTE_SEARCH_DEBOUNCE_MS - 1));
-    expect(loader).toHaveBeenCalledTimes(1);
-    await act(async () => vi.advanceTimersByTime(1));
-    expect(loader).toHaveBeenCalledTimes(2);
-    expect(loader.mock.calls[1][0]).toEqual({ search: "Re", page: 0, pageSize: 20 });
-
-    const list = document.querySelector("[cmdk-list]") as HTMLElement;
-    Object.defineProperty(list, "scrollHeight", { value: 1000, configurable: true });
-    Object.defineProperty(list, "clientHeight", { value: 200, configurable: true });
-    // Further than 32 px from the bottom: no page.
-    list.scrollTop = 760;
-    fireEvent.scroll(list);
-    expect(loader).toHaveBeenCalledTimes(2);
-    list.scrollTop = 770;
-    fireEvent.scroll(list);
-    await act(async () => {});
-    expect(loader).toHaveBeenCalledTimes(3);
-    expect(loader.mock.calls[2][0]).toEqual({ search: "Re", page: 1, pageSize: 20 });
-    expect(screen.getAllByRole("option")).toHaveLength(REMOTE_TOTAL);
-    // 35 of 35 loaded: no more pages.
-    fireEvent.scroll(list);
-    await act(async () => {});
-    expect(loader).toHaveBeenCalledTimes(3);
-  });
-
-  it("C3: drops an older search's late response and never loads two pages at once", async () => {
-    vi.useFakeTimers();
-    const pending: Array<{ req: SearchOptionsRequest; resolve: (page: SearchOptionsPage) => void }> = [];
-    const loader = vi.fn(
-      (req: SearchOptionsRequest) =>
-        new Promise<SearchOptionsPage>((resolve) => {
-          pending.push({ req, resolve });
-        }),
-    );
-    setup({ field: makeField({ rows: buildRows(loader) }) });
-    fireEvent.click(screen.getByRole("button", { name: "Add a value to remoteRoles" }));
-    await act(async () => {});
-    const page = (prefix: string, n: number) => ({
-      options: Array.from({ length: n }, (_, i) => ({ value: `${prefix}${i}`, label: `${prefix} ${i}` })),
-      totalCount: 100,
-    });
-
-    const search = screen.getByPlaceholderText("Search…");
-    fireEvent.change(search, { target: { value: "old" } });
-    await act(async () => vi.advanceTimersByTime(REMOTE_SEARCH_DEBOUNCE_MS));
-    fireEvent.change(search, { target: { value: "new" } });
-    await act(async () => vi.advanceTimersByTime(REMOTE_SEARCH_DEBOUNCE_MS));
-    expect(pending.map((p) => p.req.search)).toEqual(["", "old", "new"]);
-
-    await act(async () => pending[2].resolve(page("new", 20)));
-    await act(async () => pending[1].resolve(page("old", 20)));
-    await act(async () => pending[0].resolve(page("first", 20)));
-    expect(screen.getByRole("option", { name: "new 0" })).toBeTruthy();
-    expect(screen.queryByRole("option", { name: "old 0" })).toBeNull();
-    expect(screen.queryByRole("option", { name: "first 0" })).toBeNull();
-
-    const list = document.querySelector("[cmdk-list]") as HTMLElement;
-    Object.defineProperty(list, "scrollHeight", { value: 1000, configurable: true });
-    Object.defineProperty(list, "clientHeight", { value: 1000, configurable: true });
-    fireEvent.scroll(list);
-    fireEvent.scroll(list);
-    await act(async () => {});
-    expect(loader).toHaveBeenCalledTimes(4);
-    expect(pending[3].req).toEqual({ search: "new", page: 1, pageSize: 20 });
-  });
-
-  it("C2: a failed first load shows 'No results.' and keeps the value; a failed later page keeps the pages", async () => {
-    vi.useFakeTimers();
-    let failFirst = true;
-    const loader = vi.fn(async (req: SearchOptionsRequest): Promise<SearchOptionsPage> => {
-      if (req.page === 0 && failFirst) throw new Error("IAM down");
-      if (req.page > 0) throw new Error("page failed");
-      return { options: remoteItems.slice(0, 20), totalCount: REMOTE_TOTAL };
-    });
-    const { spy } = setup({ field: makeField({ rows: buildRows(loader) }), initial: { remoteRoles: ["kept"] } });
-    const trigger = screen.getByRole("button", { name: "Add a value to remoteRoles" });
-    fireEvent.click(trigger);
-    await act(async () => {});
-    expect(screen.getByText("No results.")).toBeTruthy();
-    expect(document.querySelector(".animate-spin")).toBeNull();
-    expect(within(rowOf("remoteRoles")).getByText("kept")).toBeTruthy();
-
-    // The next opening tries again.
-    failFirst = false;
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-    await act(async () => {});
-    fireEvent.click(trigger);
-    await act(async () => {});
-    expect(screen.getAllByRole("option")).toHaveLength(20);
-
-    const list = document.querySelector("[cmdk-list]") as HTMLElement;
-    Object.defineProperty(list, "scrollHeight", { value: 100, configurable: true });
-    Object.defineProperty(list, "clientHeight", { value: 100, configurable: true });
-    fireEvent.scroll(list);
-    await act(async () => {});
-    expect(screen.getAllByRole("option")).toHaveLength(20);
-    const calls = loader.mock.calls.length;
-    fireEvent.scroll(list);
-    await act(async () => {});
-    expect(loader.mock.calls.length).toBe(calls);
+  it("H3: a drop on a list adds the dropped text as one chip", () => {
+    const { spy } = setup({ initial: { roles: ["editor"] } });
+    fireEvent.drop(rowOf("roles"), { dataTransfer: transfer(["text/plain"], "{{ $json.role }}") });
+    expect(spy).toHaveBeenLastCalledWith({ roles: ["editor", "{{ $json.role }}"] });
+    spy.mockClear();
+    fireEvent.drop(rowOf("roles"), { dataTransfer: transfer(["text/plain"], "editor") });
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("clears a list picker's loaded pages when an optionsDependencies key changes", async () => {
-    const loader = vi.fn(async (_req: SearchOptionsRequest, data: Record<string, unknown>) => ({
-      options: [{ value: `${data.organizationId}-role`, label: `Role of ${data.organizationId || "none"}` }],
-      totalCount: 1,
-    }));
-    const rows = (): JsonFieldRow[] => [
-      { key: "organizationId", kind: "text", defaultValue: "" },
-      { key: "roles", kind: "list", defaultValue: [], searchOptions: loader, optionsDependencies: ["organizationId"] },
-    ];
+  it("saves the whole payload as template text: fx lists, switches and numbers bare, text quoted", async () => {
     const user = userEvent.setup();
-    setup({ field: makeField({ rows }), initial: { organizationId: "org1" } });
-    await user.click(screen.getByRole("button", { name: "Add a value to roles" }));
-    expect(await screen.findByRole("option", { name: "Role of org1" })).toBeTruthy();
-    await user.keyboard("{Escape}");
-
-    fireEvent.change(textInput("organizationId"), { target: { value: "org2" } });
-    await user.click(screen.getByRole("button", { name: "Add a value to roles" }));
-    expect(await screen.findByRole("option", { name: "Role of org2" })).toBeTruthy();
-    expect(screen.queryByRole("option", { name: "Role of org1" })).toBeNull();
-    expect(loader).toHaveBeenCalledTimes(2);
+    const { saved } = setup({ initial: { roles: "{{ $json.roles }}", "paging.page": "{{ $json.p }}" } });
+    fireEvent.change(textInput("email"), { target: { value: 'a"b {{ $json.x }}' } });
+    const text = saved.mock.lastCall![0] as string;
+    expect(text).toContain('"roles": {{ $json.roles }}');
+    expect(text).toContain('"page": {{ $json.p }}');
+    expect(text).toContain('"email": "a\\"b {{ $json.x }}"');
+    expect(parseJsonFieldsPayload(text)).toEqual({
+      organizationId: "",
+      email: 'a"b {{ $json.x }}',
+      roles: "{{ $json.roles }}",
+      paging: { page: "{{ $json.p }}", pageSize: 10 },
+      notifyUser: true,
+      roleMode: "add",
+      userName: "",
+      phoneNumber: "",
+    });
+    // An fx value that is not one whole expression is saved as a string.
+    await user.click(fxButton("notifyUser"));
+    fireEvent.change(textInput("notifyUser"), { target: { value: "{{ $json.a }} x" } });
+    expect(saved.mock.lastCall![0]).toContain('"notifyUser": "{{ $json.a }} x"');
   });
 
   it("H5: flips a bool by click and Space, stores a typed number and an enum option", async () => {
@@ -455,7 +369,7 @@ describe("JsonFieldsField", () => {
     expect(spy).toHaveBeenLastCalledWith({ notifyUser: false });
 
     fireEvent.change(screen.getByRole("textbox", { name: "page" }), { target: { value: "3" } });
-    expect(spy).toHaveBeenLastCalledWith({ page: 3 });
+    expect(spy).toHaveBeenLastCalledWith({ "paging.page": 3 });
 
     await user.click(screen.getByRole("button", { name: "roleMode" }));
     expect(screen.getByText("Keep the existing roles")).toBeTruthy();
@@ -465,14 +379,14 @@ describe("JsonFieldsField", () => {
   });
 
   it("D8: an int input writes nothing while empty or partial, and the default on blur", () => {
-    const { spy } = setup({ initial: { pageSize: 25 } });
+    const { spy } = setup({ initial: { "paging.pageSize": 25 } });
     const input = screen.getByRole("textbox", { name: "pageSize" }) as HTMLInputElement;
     fireEvent.change(input, { target: { value: "" } });
     fireEvent.change(input, { target: { value: "-" } });
     expect(spy).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "" } });
     fireEvent.blur(input);
-    expect(spy).toHaveBeenLastCalledWith({ pageSize: 10 });
+    expect(spy).toHaveBeenLastCalledWith({ "paging.pageSize": 10 });
     expect(input.value).toBe("10");
   });
 
@@ -502,14 +416,14 @@ describe("JsonFieldsField", () => {
 
     // A drop on an int row replaces its value with the expression.
     fireEvent.drop(rowOf("pageSize"), { dataTransfer: transfer(["text/plain"], "{{ $json.size }}") });
-    expect(spy).toHaveBeenLastCalledWith({ pageSize: "{{ $json.size }}" });
+    expect(spy).toHaveBeenLastCalledWith({ "paging.pageSize": "{{ $json.size }}" });
     expect(textInput("pageSize").value).toBe("{{ $json.size }}");
 
     // Example 3: typing {{ in an int row carries the text into fx.
     const page = screen.getByRole("textbox", { name: "page" });
     page.focus();
     fireEvent.change(page, { target: { value: "{{" } });
-    expect(spy).toHaveBeenLastCalledWith({ page: "{{" });
+    expect(spy).toHaveBeenLastCalledWith({ "paging.page": "{{" });
     expect(textInput("page").value).toBe("{{");
     expect(fxButton("page").getAttribute("aria-pressed")).toBe("true");
     expect(document.activeElement).toBe(textInput("page"));
@@ -517,7 +431,7 @@ describe("JsonFieldsField", () => {
 
   it("H7: string values of list, bool and int rows and non-option enum strings open in fx", () => {
     setup({
-      initial: { roles: "{{ $json.roles }}", notifyUser: "{{ $json.n }}", page: "{{ $json.p }}", roleMode: "" },
+      initial: { roles: "{{ $json.roles }}", notifyUser: "{{ $json.n }}", "paging.page": "{{ $json.p }}", roleMode: "" },
     });
     for (const key of ["roles", "notifyUser", "page", "roleMode"]) {
       expect(fxButton(key).getAttribute("aria-pressed")).toBe("true");
@@ -567,11 +481,10 @@ describe("JsonFieldsField", () => {
     expect(screen.getByRole("switch", { name: "notifyUser" })).toBeTruthy();
   });
 
-  it("Example 7: one edit writes exactly one patch of that key", async () => {
+  it("Example 7: one edit writes once and changes only that key", async () => {
     const user = userEvent.setup();
     const { spy } = setup();
-    await user.click(screen.getByRole("button", { name: "Add a value to roles" }));
-    await user.click(await screen.findByRole("option", { name: "Editor" }));
+    await user.type(chipInput("roles"), "editor{Enter}");
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0][0]).toEqual({ roles: ["editor"] });
   });
@@ -587,14 +500,13 @@ describe("JsonFieldsField", () => {
   });
 
   it("C4: shows defaults for missing and null values without writing them", async () => {
-    const { spy } = setup({ initial: { notifyUser: null, page: null, roles: null } });
+    const { spy } = setup({ initial: { notifyUser: null, "paging.page": null, roles: null } });
     await act(async () => {});
     expect(screen.getByRole("switch", { name: "notifyUser" }).textContent).toBe("true");
     expect((screen.getByRole("textbox", { name: "page" }) as HTMLInputElement).value).toBe("0");
     expect((screen.getByRole("textbox", { name: "pageSize" }) as HTMLInputElement).value).toBe("10");
     expect(screen.getByRole("button", { name: "roleMode" }).textContent).toContain('"add"');
-    // The add button is a bare +, also while the list is empty.
-    expect(screen.getByRole("button", { name: "Add a value to roles" }).textContent).toBe("");
+    expect(chipInput("roles").value).toBe("");
     expect(spy).not.toHaveBeenCalled();
   });
 
@@ -611,12 +523,12 @@ describe("JsonFieldsField", () => {
     expect(within(block()).getByRole("switch", { name: "notifyUser" })).toHaveProperty("disabled", true);
     expect(screen.queryByRole("button", { name: /insert a configuration variable/i })).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Add a value to roles" }));
-    expect(screen.queryByRole("option")).toBeNull();
+    await user.type(chipInput("roles"), "x{Enter}");
     fireEvent.dragOver(rowOf("email"), { dataTransfer: transfer(["text/plain"], "x") });
     expect(rowOf("email").className).not.toContain("bg-primary/10");
     fireEvent.drop(rowOf("email"), { dataTransfer: transfer(["text/plain"], "x") });
     fireEvent.drop(rowOf("page"), { dataTransfer: transfer(["text/plain"], "x") });
+    fireEvent.drop(rowOf("roles"), { dataTransfer: transfer(["text/plain"], "x") });
     expect(spy).not.toHaveBeenCalled();
   });
 
@@ -675,7 +587,7 @@ describe("JsonFieldsField", () => {
     const { spy } = setup({ field: makeField({ variablePicker: false }) });
     textInput("organizationId").focus();
     const order: string[] = [];
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 19; i++) {
       const el = document.activeElement as HTMLElement;
       order.push(el.getAttribute("aria-label") ?? el.textContent ?? "");
       await user.tab();
@@ -686,9 +598,6 @@ describe("JsonFieldsField", () => {
       "Add a value to roles",
       "Use an expression for roles",
       "Remove roles",
-      "Add a value to remoteRoles",
-      "Use an expression for remoteRoles",
-      "Remove remoteRoles",
       "page",
       "Use an expression for page",
       "Remove page",
@@ -712,14 +621,6 @@ describe("JsonFieldsField", () => {
     await user.keyboard("{ArrowDown}{Enter}");
     expect(spy).toHaveBeenLastCalledWith({ roleMode: "replace" });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "roleMode" })));
-
-    const listTrigger = screen.getByRole("button", { name: "Add a value to roles" });
-    listTrigger.focus();
-    await user.keyboard("{Enter}");
-    await screen.findByRole("option", { name: "Editor" });
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("option", { name: "Editor" })).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(listTrigger));
   });
 
   it("H8: an optional row stays shown while edited, also when it turns empty or switches to fx", async () => {
@@ -742,23 +643,10 @@ describe("JsonFieldsField", () => {
     expect(screen.queryByTestId("json-row-limit")).toBeNull();
   });
 
-  it("H3: Enter on text naming an option adds that option once", async () => {
-    const user = userEvent.setup();
-    const { spy } = setup({ initial: { roles: ["editor"] } });
-    await user.click(screen.getByRole("button", { name: "Add a value to roles" }));
-    const search = screen.getByPlaceholderText("Search…");
-    await user.type(search, "viewer{Enter}");
-    expect(spy).toHaveBeenLastCalledWith({ roles: ["editor", "viewer"] });
-    spy.mockClear();
-    // Already selected: Enter keeps it rather than toggling it off.
-    await user.type(search, "Editor{Enter}");
-    expect(spy).not.toHaveBeenCalled();
-  });
-
   it("shows duplicate stored list values once, without writing", async () => {
     const { spy } = setup({ initial: { roles: ["editor", "editor", "x"] } });
     await act(async () => {});
-    expect(within(rowOf("roles")).getAllByText("Editor")).toHaveLength(1);
+    expect(within(rowOf("roles")).getAllByText("editor")).toHaveLength(1);
     expect(spy).not.toHaveBeenCalled();
   });
 

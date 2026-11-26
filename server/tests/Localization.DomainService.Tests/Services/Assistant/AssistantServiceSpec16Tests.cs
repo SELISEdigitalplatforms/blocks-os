@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
+using Localization.DomainService.Tests.Terminology;
 using static Localization.DomainService.Tests.Terminology.TerminologyTestData;
 
 namespace Localization.DomainService.Tests.Services.Assistant
@@ -53,7 +54,8 @@ namespace Localization.DomainService.Tests.Services.Assistant
         {
             var context = AssistantService.GenerateSuggestTranslationContext(WithContext(Description, "A pricing tier label."));
 
-            context.Should().StartWith("A pricing tier label.\n" + ModuleLine(Description) + "\n");
+            context.Should().StartWith(AssistantService.LegacyInstruction + "\n" + TerminologyPromptBuilder.KeyContextLabel + "A pricing tier label.\n"
+                + ModuleLine(Description) + "\n");
         }
 
         [Theory]
@@ -87,14 +89,21 @@ namespace Localization.DomainService.Tests.Services.Assistant
         [Fact]
         public void C7_the_module_line_is_dropped_before_any_glossary_line()
         {
-            var longDetail = new string('x', TerminologyPromptBuilder.MaxPromptCharacters - 300);
-            var request = WithContext(new string('d', 500), longDetail);
+            // SPEC10: the key context is capped at 1,000 characters, so long glossary lines fill the prompt instead.
+            var glossaries = Enumerable.Range(0, 34)
+                .Select(i => TerminologyTestData.Glossary($"g{i:D2}", $"term{i:D2}", Meta(new { translations = Map(("de-DE", new string('w', 160))) })))
+                .ToArray();
+            var source = string.Join(" ", glossaries.Select(g => g.Name));
+            var request = WithContext(new string('d', 500), new string('x', 1500));
+            request.SourceText = source;
 
-            var prompt = TerminologyPromptBuilder.Build(request, Match(new[] { Workspace() }, "Open your Workspace"));
+            var prompt = TerminologyPromptBuilder.Build(request, Match(glossaries, source));
 
+            prompt.Context.Length.Should().BeLessThanOrEqualTo(TerminologyPromptBuilder.MaxPromptCharacters);
             prompt.Context.Should().NotContain(TerminologyPromptBuilder.ModuleContextLabel);
+            prompt.Context.Should().Contain(TerminologyPromptBuilder.KeyContextLabel + new string('x', SuggestLanguageRequest.MaxDetailContextLength) + "\n");
             prompt.Context.Should().Contain(TerminologyPromptBuilder.RulesHeading);
-            prompt.AppliedTerms.Should().ContainSingle();
+            prompt.AppliedTerms.Should().HaveCount(34);
         }
     }
 }

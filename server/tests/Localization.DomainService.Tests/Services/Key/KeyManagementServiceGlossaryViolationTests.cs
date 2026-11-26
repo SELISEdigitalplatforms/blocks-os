@@ -173,7 +173,7 @@ namespace Localization.DomainService.Tests.Services.Key
             var stored = KeyWithViolations(Stored("de-DE", "g1"));
             BlocksLanguageKey? saved = null;
             _keyRepository.Setup(r => r.GetKeyByNameAsync("open", "m1")).ReturnsAsync(stored);
-            _keyRepository.Setup(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>())).Callback<BlocksLanguageKey>(k => saved = k).Returns(Task.CompletedTask);
+            _keyRepository.Setup(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), true)).Callback<BlocksLanguageKey, bool>((k, _) => saved = k).ReturnsAsync(true);
 
             await _service.SaveKeyAsync(Save());
 
@@ -190,7 +190,7 @@ namespace Localization.DomainService.Tests.Services.Key
             _terminology.Setup(t => t.ComputeKeyViolationsAsync(It.IsAny<BlocksLanguageKey>())).ReturnsAsync(recomputed);
             BlocksLanguageKey? saved = null;
             _keyRepository.Setup(r => r.GetKeyByNameAsync("open", "m1")).ReturnsAsync(KeyWithViolations(Stored("de-DE", "g-old")));
-            _keyRepository.Setup(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>())).Callback<BlocksLanguageKey>(k => saved = k).Returns(Task.CompletedTask);
+            _keyRepository.Setup(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), true)).Callback<BlocksLanguageKey, bool>((k, _) => saved = k).ReturnsAsync(true);
 
             await _service.SaveKeyAsync(Save());
 
@@ -205,7 +205,7 @@ namespace Localization.DomainService.Tests.Services.Key
             _terminology.Setup(t => t.ComputeKeyViolationsAsync(It.IsAny<BlocksLanguageKey>())).ThrowsAsync(new InvalidOperationException("db down"));
             BlocksLanguageKey? saved = null;
             _keyRepository.Setup(r => r.GetKeyByNameAsync("open", "m1")).ReturnsAsync(KeyWithViolations(Stored("de-DE", "g-old")));
-            _keyRepository.Setup(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>())).Callback<BlocksLanguageKey>(k => saved = k).Returns(Task.CompletedTask);
+            _keyRepository.Setup(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), true)).Callback<BlocksLanguageKey, bool>((k, _) => saved = k).ReturnsAsync(true);
 
             var result = await _service.SaveKeyAsync(Save());
 
@@ -253,7 +253,7 @@ namespace Localization.DomainService.Tests.Services.Key
             var stored = KeyWithViolations();
             BlocksLanguageKey? saved = null;
             _keyRepository.Setup(r => r.GetKeyByNameAsync("open", "m1")).ReturnsAsync(stored);
-            _keyRepository.Setup(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>())).Callback<BlocksLanguageKey>(k => saved = k).Returns(Task.CompletedTask);
+            _keyRepository.Setup(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), true)).Callback<BlocksLanguageKey, bool>((k, _) => saved = k).ReturnsAsync(true);
 
             await _service.SaveKeyAsync(Save());
 

@@ -91,7 +91,7 @@ export interface IGetSchemaListPayload {
   pageNo: number;
   pageSize: number;
   sortDescending?: boolean;
-  sortBy?: "CreatedDate";
+  sortBy?: "CreatedDate" | "SchemaName";
   schemaName?: string;
   projectKey: string;
   schemaType?: string | number;
@@ -399,6 +399,13 @@ export interface IDeleteMockDataPayload {
 
 export interface IDeleteMockDataResponse extends ISetDataAccessResponse {}
 
+/** What an EXISTS_IN / NOT_EXISTS_IN rule looks up: rows of another schema whose field matches, optionally narrowed by a filter. */
+export interface IPolicyReference {
+  schemaName: string;
+  fieldName: string;
+  filter?: IPolicyRuleGroup;
+}
+
 /** Policy rule within a rule group */
 export interface IPolicyRule {
   leftSource: number;
@@ -409,6 +416,8 @@ export interface IPolicyRule {
   rightOperands?: string[];
   staticValue: string | string[] | null;
   description?: string;
+  /** Only on EXISTS_IN / NOT_EXISTS_IN rules. */
+  reference?: IPolicyReference;
 }
 
 /** A group of rules with a logical operator */
@@ -612,7 +621,10 @@ export interface IDeleteSchemaIndexPayload {
 }
 
 // ── Schema Export ──────────────────────────────────────────────────────────
-/** Mirrors backend `SchemaExportOption`. Value `All` (3) includes both optional sections together. */
+/**
+ * Mirrors backend `SchemaExportOption`, a set of flags: the schema is always exported, and each optional
+ * section adds its bit. `All` (7) is every optional section together.
+ */
 export const SchemaExportOption = {
   /** Schema structure and field access levels (Read/Write/Edit/Delete) from schema definition */
   Schema: 0,
@@ -620,20 +632,22 @@ export const SchemaExportOption = {
   AccessPolicies: 1,
   /** Include per-field validation rules */
   ValidationRules: 2,
-  /** Schema plus all optional sections (AccessPolicies + ValidationRules) */
-  All: 3,
+  /** Include each schema's index definitions */
+  Indexes: 4,
+  /** Schema plus all optional sections (AccessPolicies | ValidationRules | Indexes) */
+  All: 7,
 } as const;
 
-export type SchemaExportOptionValue = (typeof SchemaExportOption)[keyof typeof SchemaExportOption];
+/** A bitwise OR of `SchemaExportOption` flags, from `Schema` (0) to `All` (7). */
+export type SchemaExportOptionValue = number;
 
 export interface ISchemaExportPayload {
   projectKey: string;
   messageCoRelationId: string;
-  /**
-   * Export scope: `Schema` (0) is schema-only; `AccessPolicies` (1) or `ValidationRules` (2) for a single
-   * extra section; `All` (3) when both policies and validations are included.
-   */
+  /** The OR of the ticked `SchemaExportOption` flags; `Schema` (0) is schema-only, `All` (7) everything. */
   exportOption: SchemaExportOptionValue;
+  /** Exact schema names to export, sorted and unique. Omitted to export every non-system schema. */
+  schemaNames?: string[];
 }
 
 export interface ISchemaExportResponseData {

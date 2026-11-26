@@ -76,6 +76,45 @@ public sealed class ReverseMessageCompatTests
         missing.Should().BeEmpty("the old consumer type reads every one of these members");
     }
 
+    /// <summary>
+    /// The pre-#99 <c>SchemaImportEvent</c>, member for member as <c>messages/SchemaImportEvent.json</c> holds it: what an
+    /// old worker pod reads during a rolling deploy (D34b). It has neither ContentHash nor Items.
+    /// </summary>
+    private sealed class CutOffSchemaImportEvent
+    {
+        public required string FileId { get; set; }
+        public required string ProjectKey { get; set; }
+        public string? MessageCoRelationId { get; set; }
+        public string? CallerUserId { get; set; }
+        public string? CallerTenantId { get; set; }
+        public string? CallerOrganizationId { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    }
+
+    [Fact]
+    public void A_reviewed_import_the_new_api_publishes_is_read_by_the_old_worker_type_without_error_D34b()
+    {
+        using var cutOff = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "messages", "SchemaImportEvent.json")));
+        typeof(CutOffSchemaImportEvent).GetProperties().Select(p => p.Name)
+            .Should().BeEquivalentTo(cutOff.RootElement.EnumerateObject().Select(p => p.Name), "the stand-in has exactly the cut-off members");
+
+        // As the new Api sends it: the new type serialized, with Items, ExpectedParts and UniqueIndexOps.
+        var reviewed = JsonSerializer.Deserialize<SchemaImportEvent>(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "messages", "SchemaImportEvent.items.json")))!;
+        var published = JsonSerializer.Serialize(reviewed);
+        published.Should().Contain("\"Items\"").And.Contain("\"UniqueIndexOps\"").And.Contain("\"ExpectedParts\"");
+
+        var old = JsonSerializer.Deserialize<CutOffSchemaImportEvent>(published)!;
+
+        old.FileId.Should().Be("file-5");
+        old.ProjectKey.Should().Be("project-1");
+        old.MessageCoRelationId.Should().Be("correlation-5");
+        old.CallerUserId.Should().Be("user-1");
+        old.CallerTenantId.Should().Be("tenant-1");
+        old.CallerOrganizationId.Should().Be("org-1");
+        old.CreatedAt.Should().Be(new DateTime(2026, 11, 25, 12, 0, 0, DateTimeKind.Utc));
+    }
+
     private static void Compare(JsonElement old, JsonElement sent, string path, List<string> problems)
     {
         if (old.ValueKind != sent.ValueKind && !(IsBoolean(old) && IsBoolean(sent)))

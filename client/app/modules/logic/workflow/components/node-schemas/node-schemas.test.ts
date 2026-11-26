@@ -80,9 +80,8 @@ import { NodeSchemaLogicFilterV2 } from "@/modules/logic/workflow/components/nod
 import { NodeGuideLogicFilterV2, NodeGuideActionIamUserV2 } from "@/modules/logic/workflow/components/node-guides";
 import {
   NodeSchemaActionIamUserV2,
-  iamUserOperationDefaults,
+  iamUserPayload,
   iamUserRows,
-  searchIamRoles,
 } from "@/modules/logic/workflow/components/node-schemas/node-schema-action-iamUser-v2";
 import { NodeDefinitions } from "@/modules/logic/workflow/components/node-library-panel/node-definitions";
 import { createElement, isValidElement } from "react";
@@ -384,10 +383,11 @@ describe("ai agent v1", () => {
     });
   });
 
-  it("transform injects the agents API base", () => {
+  it("saves no agents API base: the server reads it from its own configuration", () => {
     const node = { id: "n", parameters: { input: "hi" } } as never;
     const out = NodeSchemaActionAiAgentV1.transform?.(node) as AnyRec;
-    expect((out.parameters as AnyRec).ApiBaseUrl).toBeDefined();
+    expect(out.parameters as AnyRec).not.toHaveProperty("ApiBaseUrl");
+    expect(NodeSchemaActionAiAgentV1.defaults.parameters).not.toHaveProperty("ApiBaseUrl");
   });
 });
 
@@ -796,13 +796,12 @@ describe("data gateway trigger v1", () => {
 });
 
 describe("data action v1", () => {
-  it("puts the mode select first and defaults new nodes to Raw Query with empty REST fields (H1)", () => {
+  it("puts authentication first, then the mode select and the Raw Query switch, and defaults new nodes to Raw Query (H1)", () => {
     expect(NodeSchemaActionDataActionV1.schema.parameters.map((param) => param.key)).toEqual([
-      // Deprecation notice for the guided query fields; renders above the mode select.
-      "queryModeNotes",
-      "dataMode",
       "authenticationType",
       "clientId",
+      "dataMode",
+      "rawQueryMode",
       "rawQuery",
       "restMethod",
       "restPath",
@@ -839,41 +838,37 @@ describe("data action v1", () => {
 
   describe("mode select", () => {
     const mode = () => field(NodeSchemaActionDataActionV1, "dataMode");
-    const labels = async (data: AnyRec) =>
-      ((await mode().options(data, {})) as { label: string }[]).map((option) => option.label);
+    const options = () => mode().options as { label: string; value: string }[];
 
     it("is a transient select derived from the stored parameters", () => {
       expect(mode().type).toBe("select");
       expect(mode().transient).toBe(true);
       expect(mode().label).toBe("Mode");
       expect(mode().info).toBe("How the node talks to the Data gateway.");
-      expect(mode().optionsDependencies).toEqual(["requestMode", "rawQueryMode"]);
       expect(mode().defaultValue(NodeSchemaActionDataActionV1.defaults.parameters)).toBe("graphql");
       expect(mode().defaultValue({ requestMode: "rest", rawQueryMode: true })).toBe("rest");
-      expect(mode().defaultValue({ rawQueryMode: false, actionType: "deleteData" })).toBe("guided");
-      expect(mode().defaultValue({})).toBe("guided");
+      expect(mode().defaultValue({ rawQueryMode: false, actionType: "deleteData" })).toBe("graphql");
+      expect(mode().defaultValue({})).toBe("graphql");
     });
 
-    it("offers exactly Raw Query and REST API for a new or REST node (H1, C1)", async () => {
-      expect(await labels(NodeSchemaActionDataActionV1.defaults.parameters)).toEqual(["Raw Query (GraphQL)", "REST API"]);
-      expect(await labels({ requestMode: "rest", rawQueryMode: true })).toEqual(["Raw Query (GraphQL)", "REST API"]);
+    it("offers exactly GraphQL and REST API (H1, C1)", () => {
+      expect(options().map((o) => o.label)).toEqual(["GraphQL", "REST API"]);
+      expect(options().map((o) => o.value)).toEqual(["graphql", "rest"]);
     });
 
-    it("offers Guided only while a saved node is Guided (H12, C1)", async () => {
-      expect(await labels({ rawQueryMode: false, actionType: "deleteData", collectionName: "c" })).toEqual([
-        "Raw Query (GraphQL)",
-        "REST API",
-        "Guided (legacy)",
-      ]);
-      const values = ((await mode().options({ rawQueryMode: false }, {})) as { value: string }[]).map((o) => o.value);
-      expect(values).toEqual(["graphql", "rest", "guided"]);
-    });
-
-    it("stores requestMode and rawQueryMode, never dataMode (H2)", () => {
+    it("stores requestMode and turns the Raw Query switch on, never dataMode (H2)", () => {
       expect(mode().onChange("rest", {}, {})).toEqual({ requestMode: "rest", rawQueryMode: true });
       expect(mode().onChange("graphql", {}, {})).toEqual({ requestMode: "graphql", rawQueryMode: true });
-      expect(mode().onChange("guided", {}, {})).toEqual({ requestMode: "guided", rawQueryMode: false });
     });
+  });
+
+  it("the Raw Query switch shows for GraphQL only", () => {
+    const sw = field(NodeSchemaActionDataActionV1, "rawQueryMode");
+    expect(sw.type).toBe("switch");
+    expect(sw.label).toBe("Raw Query Mode");
+    expect(sw.hidden({ requestMode: "graphql", rawQueryMode: true })).toBe(false);
+    expect(sw.hidden({ rawQueryMode: false })).toBe(false);
+    expect(sw.hidden({ requestMode: "rest", rawQueryMode: true })).toBe(true);
   });
 
   describe("visibility by mode (H2, H3)", () => {
@@ -922,7 +917,7 @@ describe("data action v1", () => {
     });
   });
 
-  it("REST fields use the existing field types with literal method tokens", () => {
+  it("REST fields use the expected field types with literal method tokens", () => {
     const method = field(NodeSchemaActionDataActionV1, "restMethod");
     expect(method.type).toBe("select");
     expect(method.label).toBe("Method");
@@ -931,30 +926,17 @@ describe("data action v1", () => {
     const path = field(NodeSchemaActionDataActionV1, "restPath");
     expect(path.type).toBe("rest-path");
     expect(path.label).toBe("Path");
-    expect(path.placeholder).toBe("/EntityName");
+    expect(path.placeholder).toBe("EntityName");
+    // Entity names are typed, not loaded.
+    expect(path.options).toBeUndefined();
 
     const params = field(NodeSchemaActionDataActionV1, "restQueryParams");
-    expect(params.type).toBe("key-value-pairs");
+    expect(params.type).toBe("key-value-table");
     expect(params.label).toBe("Query Parameters");
     expect(params.keyLabel).toBe("Name");
     expect(params.valueLabel).toBe("Value");
     expect(params.defaultValue).toEqual({});
     expect(params.info).toContain("hardDelete=true deletes permanently");
-  });
-
-  it("path options are entity names from one schema list call (H4)", async () => {
-    getSchemaList.mockResolvedValue({
-      data: { items: [{ collectionName: "c1", schemaName: "Orders", id: "1" }, { collectionName: "c2", schemaName: "", id: "2" }] },
-    });
-    const opts = await field(NodeSchemaActionDataActionV1, "restPath").options({}, { tenantId: "pk-1" });
-    expect(opts).toEqual([{ value: "Orders", label: "Orders" }]);
-    expect(getSchemaList).toHaveBeenCalledTimes(1);
-    expect(getSchemaList).toHaveBeenCalledWith(expect.objectContaining({ pageNo: 1, pageSize: 200, schemaType: 1 }));
-  });
-
-  it("the notes callout names the three modes", () => {
-    const notes = field(NodeSchemaActionDataActionV1, "queryModeNotes").displayValue() as { title: string };
-    expect(notes.title).toBe("Notes on query fields");
   });
 
   it("hides collection and action fields in raw query mode", () => {
@@ -1486,32 +1468,31 @@ describe("logic/filter v2 (SPEC9)", () => {
 
 describe("action/iamUser v2 (logic#424)", () => {
   const schema = NodeSchemaActionIamUserV2;
-  type Row = { key: string; label?: string; kind: string; required?: boolean; optional?: boolean; info?: string; comment?: AnyRec };
+  type Row = { key: string; label?: string; kind: string; required?: boolean; optional?: boolean; info?: string; defaultValue?: unknown };
   type Group = { group: string; rows: Row[] };
   const param = (key: string) => schema.schema.parameters.find((f) => f.key === key)!;
-  const rowsOf = (operation: string, context: AnyRec = {}, data: AnyRec = {}) =>
-    iamUserRows({ ...iamUserOperationDefaults(), operation, ...data }, context) as Array<Row | Group>;
+  const rowsOf = (operation: string, context: AnyRec = {}) => iamUserRows({ operation }, context) as Array<Row | Group>;
   const flat = (items: Array<Row | Group>): Row[] => items.flatMap((item) => ("group" in item ? item.rows : [item]));
   const rowKeys = (operation: string) => flat(rowsOf(operation)).map((row) => row.key);
   const row = (operation: string, key: string, context: AnyRec = {}) => flat(rowsOf(operation, context)).find((r) => r.key === key)!;
 
-  const OPERATION_DEFAULTS = {
-    organizationId: "", userId: "", email: "", firstName: "", lastName: "", userName: "", phoneNumber: "", language: "",
-    roles: [], sendActivationMail: true, notifyUser: true, reason: "", searchName: "", searchEmail: "",
-    accountStates: [], filterRoles: [], page: 0, pageSize: 10,
-  };
-
-  it("H1/H2: a v2-only action schema with the §6 defaults and no base URL", () => {
+  it("H1/H2: a v2-only action schema whose defaults are Get Users' IAM request, with no base URL", () => {
     expect(schema.schema).toMatchObject({ type: "iamUser", category: "action", version: "v2", settings: [] });
-    expect(schema.defaults.parameters).toEqual({
-      authenticationType: "clientCredential", clientId: "", operation: "getUsers", ...OPERATION_DEFAULTS,
+    const defaults = schema.defaults.parameters;
+    expect(Object.keys(defaults)).toEqual(["authenticationType", "clientId", "operation", "payload"]);
+    expect(defaults).toMatchObject({ authenticationType: "clientCredential", clientId: "", operation: "getUsers" });
+    expect(JSON.parse(defaults.payload as string)).toEqual({
+      filter: { name: "", email: "", accountStates: [], roles: [], organizationIds: [] },
+      page: 0,
+      pageSize: 10,
+      sort: { property: "CreatedDate", isDescending: true },
     });
     expect(schema.guide).toBe(NodeGuideActionIamUserV2);
     expect(schema.schema.parameters.map((f) => [f.key, f.type])).toEqual([
       ["authenticationType", "select"],
       ["clientId", "searchable-select"],
       ["operation", "select"],
-      ["fields", "json-fields"],
+      ["payload", "json-fields"],
     ]);
   });
 
@@ -1524,17 +1505,6 @@ describe("action/iamUser v2 (logic#424)", () => {
     expect(card.description).toBe(
       "Create, update, activate, deactivate and read your project's users, and manage their roles and access.",
     );
-  });
-
-  it("H1/D6: transform saves no base URL and gives each new node its own lists", () => {
-    const base = { id: "n", position: { x: 0, y: 0 }, data: {}, parameters: schema.defaults.parameters } as never;
-    const a = schema.transform!(base);
-    const b = schema.transform!(base);
-    expect(a.parameters).toEqual(schema.defaults.parameters);
-    expect("apiBaseUrl" in (a.parameters as AnyRec)).toBe(false);
-    expect((a.parameters as AnyRec).roles).not.toBe((b.parameters as AnyRec).roles);
-    expect((a.parameters as AnyRec).roles).not.toBe(schema.defaults.parameters.roles);
-    expect(schema.transform!({ id: "x" } as never)).toEqual({ id: "x", parameters: {} });
   });
 
   it("C1: authentication offers Client Credential and Blocks Authentication only, no None", () => {
@@ -1559,114 +1529,96 @@ describe("action/iamUser v2 (logic#424)", () => {
     expect(field.unmatchedLabel!("c9")).toBe("Not found or inactive (c9)");
   });
 
-  it("C21: the operation select lists the 8 operations (Get Users first) and resets every operation field", () => {
+  it("C21: the operation select lists the 8 operations (Get Users first) and starts the new operation's payload", () => {
     const field = param("operation");
     expect(field.defaultValue).toBe("getUsers");
     expect((field.options as { value: string }[]).map((o) => o.value)).toEqual([
       "getUsers", "getUser", "createUser", "updateUser", "activateUser", "deactivateUser", "assignRoles", "revokeAccess",
     ]);
-    const reset = field.onChange!("createUser", { operation: "createUser", userId: "u1", roles: ["a"] }, {} as never) as AnyRec;
-    expect(reset).toEqual(OPERATION_DEFAULTS);
-    expect(Object.values(reset)).not.toContain(null);
-    expect(reset.roles).not.toBe(iamUserOperationDefaults().roles);
+    const reset = field.onChange!("createUser", { operation: "createUser", payload: '{"userId":"u1"}' }, {} as never) as AnyRec;
+    expect(reset).toEqual({ payload: iamUserPayload("createUser") });
+    expect(JSON.parse(reset.payload as string)).toEqual({
+      organizationId: "", email: "", firstName: "", lastName: "", userName: "", phoneNumber: "", language: "",
+      roles: [], permissions: [], sendMail: true, notifyUser: true,
+    });
   });
 
-  it("H16: the Fields block is one transient json-fields field", () => {
-    expect(param("fields")).toMatchObject({ type: "json-fields", transient: true, label: "Fields" });
+  it("H16: the Fields block is one saved json-fields field holding the payload", () => {
+    expect(param("payload")).toMatchObject({ type: "json-fields", label: "Fields" });
+    expect(param("payload").transient).toBeUndefined();
   });
 
-  it("H16: each operation shows exactly its §4 rows, optional rows and kinds", () => {
+  it("H16: each operation shows exactly IAM's request keys, optional rows and kinds", () => {
     expect(rowKeys("createUser")).toEqual([
-      "organizationId", "email", "firstName", "lastName", "userName", "phoneNumber", "language", "roles", "sendActivationMail", "notifyUser",
+      "organizationId", "email", "firstName", "lastName", "userName", "phoneNumber", "language", "roles", "permissions", "sendMail", "notifyUser",
     ]);
-    expect(flat(rowsOf("createUser")).filter((r) => r.optional).map((r) => r.key)).toEqual(["userName", "phoneNumber", "language"]);
-    expect(rowKeys("updateUser")).toEqual(["userId", "organizationId", "firstName", "lastName", "phoneNumber", "language"]);
+    expect(flat(rowsOf("createUser")).filter((r) => r.optional).map((r) => r.key)).toEqual(["userName", "phoneNumber", "language", "permissions"]);
+    expect(rowKeys("updateUser")).toEqual(["itemId", "organizationId", "firstName", "lastName", "phoneNumber", "language"]);
     expect(flat(rowsOf("updateUser")).filter((r) => r.optional).map((r) => r.key)).toEqual(["lastName", "phoneNumber", "language"]);
+    expect(row("updateUser", "itemId").required).toBe(true);
     expect(row("updateUser", "firstName").info).toBe("Blank keeps the current value. This node cannot clear a field.");
     expect(rowKeys("activateUser")).toEqual(["userId", "reason"]);
     expect(row("activateUser", "reason")).toMatchObject({ required: true, info: "At least 3 characters after trimming." });
     expect(rowKeys("deactivateUser")).toEqual(["userId"]);
     expect(rowKeys("getUser")).toEqual(["userId", "organizationId"]);
-    expect(rowKeys("assignRoles")).toEqual(["userId", "organizationId", "roles", "notifyUser"]);
+    expect(rowKeys("assignRoles")).toEqual(["userId", "organizationId", "roles", "permissions", "notifyUser"]);
     expect(rowKeys("revokeAccess")).toEqual(["userId", "organizationId", "notifyUser"]);
     expect(rowKeys("unknown")).toEqual([]);
 
     const getUsers = rowsOf("getUsers");
-    expect(getUsers.map((item) => ("group" in item ? item.group : item.key))).toEqual(["organizationId", "filter", "page", "pageSize"]);
-    const filter = getUsers[1] as Group;
-    expect(filter.rows.map((r) => [r.key, r.label, r.kind])).toEqual([
-      ["searchName", "name", "text"],
-      ["searchEmail", "email", "text"],
-      ["accountStates", undefined, "list"],
-      ["filterRoles", "roles", "list"],
+    expect(getUsers.map((item) => ("group" in item ? item.group : item.key))).toEqual(["filter", "page", "pageSize", "sort"]);
+    expect((getUsers[3] as Group).rows.map((r) => [r.key, r.kind, r.defaultValue])).toEqual([
+      ["property", "text", "CreatedDate"],
+      ["isDescending", "bool", true],
     ]);
-    expect((filter.rows[2] as unknown as { options: { value: string }[] }).options.map((o) => o.value)).toEqual([
-      "Active", "PendingVerification", "Suspended", "Deactivated", "LockedOut",
+    const filter = getUsers[0] as Group;
+    expect(filter.rows.map((r) => [r.key, r.kind])).toEqual([
+      ["name", "text"],
+      ["email", "text"],
+      ["accountStates", "list"],
+      ["roles", "list"],
+      ["organizationIds", "list"],
     ]);
     expect(row("getUsers", "page")).toMatchObject({ kind: "int", defaultValue: 0, info: "0-based." });
     expect(row("getUsers", "pageSize")).toMatchObject({ kind: "int", defaultValue: 10, info: "1 to 100." });
-    for (const operation of ["updateUser", "activateUser", "deactivateUser", "getUser", "assignRoles", "revokeAccess"]) {
+    for (const operation of ["activateUser", "deactivateUser", "getUser", "assignRoles", "revokeAccess"]) {
       expect(row(operation, "userId").required).toBe(true);
     }
-    expect(row("createUser", "sendActivationMail")).toMatchObject({ kind: "bool", defaultValue: true });
+    expect(row("createUser", "sendMail")).toMatchObject({ kind: "bool", defaultValue: true });
     const notifyInfos = ["createUser", "assignRoles", "revokeAccess"].map((operation) => row(operation, "notifyUser").info);
     expect(new Set(notifyInfos).size).toBe(3);
-    expect(row("getUser", "organizationId").info).toBe(
-      "Organization ID. Blank = the token's organization (the client credential's or the signed-in user's).",
-    );
-  });
-
-  it("H16: Fields carries no comment lines; that guidance lives in the guide", () => {
-    for (const operation of ["createUser", "assignRoles"]) {
-      for (const r of flat(rowsOf(operation))) expect(r.comment).toBeUndefined();
-    }
     expect(row("assignRoles", "roles").required).toBe(true);
     expect(row("createUser", "roles").required).toBe(false);
+  });
+
+  it("H17: lists are free chips with no options or remote search", () => {
+    for (const operation of ["createUser", "assignRoles", "getUsers"]) {
+      for (const r of flat(rowsOf(operation)).filter((entry) => entry.kind === "list")) {
+        expect(r).toMatchObject({ defaultValue: [] });
+        expect("options" in r || "searchOptions" in r).toBe(false);
+      }
+    }
+  });
+
+  it("every operation's default payload is valid JSON with one key per row", () => {
+    for (const operation of ["getUsers", "getUser", "createUser", "updateUser", "activateUser", "deactivateUser", "assignRoles", "revokeAccess"]) {
+      const parsed = JSON.parse(iamUserPayload(operation)) as AnyRec;
+      expect(Object.keys(parsed)).toEqual(rowsOf(operation).map((item) => ("group" in item ? item.group : item.key)));
+    }
+    expect(iamUserPayload("unknown")).toBe("{}");
   });
 
   it("H18: Create's organization is required unless the tenant is known to be single-org", () => {
     expect(row("createUser", "organizationId", { isMultiOrgEnabled: true }).required).toBe(true);
     expect(row("createUser", "organizationId", {}).required).toBe(true);
     expect(row("createUser", "organizationId", { isMultiOrgEnabled: false }).required).toBe(false);
-    expect(row("createUser", "organizationId").info).toBe(
-      "Organization the new user joins. Required when multi-org is enabled. Use `default` for the Default organization.",
-    );
     expect(row("createUser", "organizationId").kind).toBe("text");
   });
 
   it("H18: rowsContext reads the organization settings once", async () => {
     getOrganizationConfig.mockResolvedValue({ isMultiOrgEnabled: false, other: 1 });
-    await expect(param("fields").rowsContext!({} as never)).resolves.toEqual({ isMultiOrgEnabled: false });
+    await expect(param("payload").rowsContext!({} as never)).resolves.toEqual({ isMultiOrgEnabled: false });
     expect(getOrganizationConfig).toHaveBeenCalledTimes(1);
-  });
-
-  it("H17: role pickers search IAM, sending organizationId only for a non-blank literal", async () => {
-    getRoles.mockResolvedValue({ data: [{ slug: "editor", name: "Editor" }, { slug: "x", name: "" }], totalCount: 21 });
-    const request = { search: "ed", page: 1, pageSize: 20 };
-
-    await expect(searchIamRoles(request, { organizationId: " org1 " })).resolves.toEqual({
-      options: [{ label: "Editor", value: "editor" }, { label: "x", value: "x" }],
-      totalCount: 21,
-    });
-    expect(getRoles).toHaveBeenLastCalledWith({ search: "ed", page: 1, pageSize: 20, organizationId: "org1" });
-
-    for (const organizationId of ["", "  ", "{{ $json.org }}", undefined, 5]) {
-      await searchIamRoles(request, { organizationId });
-      expect(getRoles).toHaveBeenLastCalledWith({ search: "ed", page: 1, pageSize: 20 });
-    }
-
-    getRoles.mockResolvedValue({});
-    await expect(searchIamRoles(request, {})).resolves.toEqual({ options: [], totalCount: 0 });
-
-    for (const [operation, key] of [["createUser", "roles"], ["assignRoles", "roles"], ["getUsers", "filterRoles"]]) {
-      expect(row(operation, key)).toMatchObject({
-        kind: "list",
-        searchOptions: searchIamRoles,
-        optionsDependencies: ["organizationId"],
-        allowCustom: true,
-        info: "Roles are listed for the organization when your account can see it. Pick from the list, type a role slug and press Enter, or use fx for an expression that resolves to a list.",
-      });
-    }
   });
 
   it("guide: explains authentication, operations, errors and the action loop", () => {

@@ -29,6 +29,7 @@ public static class SchemaImportMapping
         EnumValues = f.EnumValues ?? [],
         IsPIIData = f.IsPIIData,
         IsUniqueData = f.IsUniqueData,
+        RequiredOn = f.RequiredOn,
         Description = f.Description,
         IsReferenceField = f.IsReferenceField,
         ReferenceFieldType = f.ReferenceFieldType,

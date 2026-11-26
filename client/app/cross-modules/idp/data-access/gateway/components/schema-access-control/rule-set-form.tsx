@@ -11,6 +11,11 @@ import {
 } from "@/components/ui-kits/form/form";
 import { Input } from "@/components/ui-kits/input/input";
 import {
+  policyReferenceBlock,
+  type PolicyReferenceTargetSchema,
+} from "@/components/policy-reference/policy-reference.model";
+import {
+  CROSS_SCHEMA_OPERATOR_KEYS,
   getAuthAttributeName,
   isAuthAttributeField,
   NULL_OPERATORS,
@@ -23,6 +28,7 @@ import { gt, lazyLabels } from "@blocks-idp/data-access/gateway/utils/gateway-i1
 import type {
   ICreatePolicyPayload,
   IPolicyItem,
+  IPolicyReference,
   IUpdatePolicyPayload,
 } from "@blocks-idp/data-access/gateway/models/data-service";
 import {
@@ -61,6 +67,9 @@ const createRuleRowSchema = () =>
       operator: z.string().min(1, gt("RULE_SET_FORM.ERROR_OPERATOR_REQUIRED")),
       compareSource: z.string().default(""),
       compareValue: z.string().default(""),
+      // Kept, not stripped: only a lookup row has one, and the server checks its WHERE box.
+      // Taken as stored (target, field, WHERE box); the lookup branch below says what is missing.
+      reference: z.custom<IPolicyReference>((value) => typeof value === "object" && value !== null).optional(),
     })
     .superRefine((data, ctx) => {
       // An access attribute is `attributes.<name>`; the name must be typed and a plain identifier.
@@ -75,6 +84,24 @@ const createRuleRowSchema = () =>
         });
       }
       if (NULL_OPERATORS.includes(data.operator)) return;
+
+      // A lookup has no right side; it needs a schema to look into and a field to match.
+      if (CROSS_SCHEMA_OPERATOR_KEYS.includes(data.operator)) {
+        if (!data.reference?.schemaName) {
+          ctx.addIssue({
+            code: "custom",
+            message: gt("RULE_SET_FORM.ERROR_LOOKUP_TARGET_REQUIRED"),
+            path: ["reference"],
+          });
+        } else if (!data.reference.fieldName) {
+          ctx.addIssue({
+            code: "custom",
+            message: gt("RULE_SET_FORM.ERROR_LOOKUP_FIELD_REQUIRED"),
+            path: ["reference"],
+          });
+        }
+        return;
+      }
 
       if (
         data.compareSource === RULE_SOURCE_TYPES.AUTH &&
@@ -195,6 +222,8 @@ interface RuleSetFormProps {
   /** The parent's most recent save result, shown in this footer's status
    *  slot instead of a toast — see `useTransientStatus`. */
   status?: TransientStatus | null;
+  /** The schemas a lookup may look into (the system entities); undefined while loading. */
+  referenceSchemas?: readonly PolicyReferenceTargetSchema[];
 }
 
 export const RuleSetForm = ({
@@ -210,6 +239,7 @@ export const RuleSetForm = ({
   onStage,
   isSubmitting = false,
   status = null,
+  referenceSchemas,
 }: RuleSetFormProps) => {
   const { t, language } = useT("os.idp.gateway");
   const projectKey = useProjectStore().selectedProject?.tenantId || "";
@@ -277,10 +307,21 @@ export const RuleSetForm = ({
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   useFocusNewRow(fields, rowRefs);
 
+  /** Whether the "Another schema" operators can be used in this set, and if not why. */
+  const crossSchemaBlock = policyReferenceBlock({
+    // New rule sets are always allow; only a stored deny set (e.g. imported) is one.
+    isDenyPolicy: editingPolicy?.isAllowPolicy === false,
+  });
+
   /** The option lists and type rules every condition row picks from, root or nested. */
   const ruleBuilderCtx: RuleBuilderContext = {
     ...createRuleBuilderHelpers(schemaFields, schemaName),
     projectKey,
+    crossSchema: {
+      block: crossSchemaBlock,
+      schemas: referenceSchemas,
+      isSystemPolicy: true,
+    },
     openCell,
     setOpenCellSynced,
     openCellRef,
@@ -325,6 +366,7 @@ export const RuleSetForm = ({
   };
 
   const submitRuleSet = form.handleSubmit(onSubmit);
+
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
@@ -494,7 +536,9 @@ export const RuleSetForm = ({
                 {/* Sent the moment this is saved here — including the pending
                     access-level change first, if Custom was just picked — so
                     there's never a second, separate Save to remember. */}
-                {isSubmitting ? t("RULE_SET_FORM.SAVING") : t("RULE_SET_FORM.SAVES_IMMEDIATELY")}
+                {isSubmitting
+                  ? t("RULE_SET_FORM.SAVING")
+                  : t("RULE_SET_FORM.SAVES_IMMEDIATELY")}
               </span>
               <Button
                 type="button"

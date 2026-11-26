@@ -5,6 +5,7 @@ import { JsonCodeEditor } from "@/modules/logic/workflow/components/node-inspect
 import { GraphqlCodeEditor } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/graphql-code-editor-field";
 import { CodeEditorField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/code-editor-field";
 import { KeyValuePairsField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/key-value-pairs-field";
+import { KeyValueTableField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/key-value-table-field";
 import { KeyTypeValueField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/key-type-value-field";
 import { NumberField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/number-field";
 import { RadioField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/radio-field";
@@ -58,6 +59,7 @@ export const FIELD_COMPONENTS_REGISTRY: Record<
   "graphql-code-editor": GraphqlCodeEditor,
   "code-editor": CodeEditorField,
   "key-value-pairs": KeyValuePairsField,
+  "key-value-table": KeyValueTableField,
   "fixed-key-value-pairs": FixedKeyValuePairsField,
   "key-type-value-pairs": KeyTypeValueField,
   conditions: ConditionsField,

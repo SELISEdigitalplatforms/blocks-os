@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Blocks.Genesis;
 using Blocks.Genesis.DataAccess.Rules;
 using Blocks.Genesis.Entities.Data;
@@ -314,7 +315,7 @@ public class SystemReferenceTargetsTests
     public async Task Import_IntoAnExistingSchema_KeepsTheFilesDescription()
     {
         await _db.GetCollection<SchemaDefinition>("SchemaDefinitions").InsertOneAsync(Entity("sch-order", "Order", description: "Old"));
-        var import = new SchemaImportService(Mock.Of<IMessageClient>(), _repository, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repository));
+        var import = new SchemaImportService(Mock.Of<IMessageClient>(), _repository, NullLogger<SchemaImportService>.Instance, new SchemaImportValidator(_repository), Mock.Of<IServiceScopeFactory>());
         var documents = new List<SchemaExportDocument>
         {
             new() { SchemaName = "Order", CollectionName = "Orders", SchemaType = SchemaType.Entity, Description = "Orders placed online", Fields = [new ExportFieldDefinition { Name = "Email", Type = "String" }] },

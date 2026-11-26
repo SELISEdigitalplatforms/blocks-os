@@ -1,0 +1,32 @@
+{
+  "FileId": "file-5",
+  "ProjectKey": "project-1",
+  "MessageCoRelationId": "correlation-5",
+  "CallerUserId": "user-1",
+  "CallerTenantId": "tenant-1",
+  "CallerOrganizationId": "org-1",
+  "CreatedAt": "2026-11-25T12:00:00Z",
+  "ContentHash": "9c56cc51b374c3ba189210d5b6d4bf57790d351c96c47c02190ecf1e430635ab",
+  "Items": [
+    {
+      "SchemaName": "Order",
+      "ExpectedFingerprint": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+      "ExpectedParts": {
+        "Schema": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9",
+        "Policies": "baa5a0964d3320fbc0c6a922140453c8513ea24ab8fd0577034804a967248096",
+        "Validations": null,
+        "Indexes": null
+      },
+      "UniqueIndexOps": [
+        { "FieldName": "email", "Op": "create", "IndexName": "email_1" },
+        { "FieldName": "phone", "Op": "drop", "IndexName": "phone_1" }
+      ]
+    },
+    {
+      "SchemaName": "Customer",
+      "ExpectedFingerprint": null,
+      "ExpectedParts": { "Schema": null, "Policies": null, "Validations": null, "Indexes": null },
+      "UniqueIndexOps": []
+    }
+  ]
+}

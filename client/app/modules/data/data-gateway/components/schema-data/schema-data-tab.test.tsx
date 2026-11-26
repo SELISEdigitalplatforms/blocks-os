@@ -900,3 +900,737 @@ describe("SchemaDataTab drift handling", () => {
     expect(executeGraphQL).toHaveBeenCalledTimes(1);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Row actions: write state, delete flow, edit drawer (record actions)
+// ---------------------------------------------------------------------------
+
+const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock("@/hooks/use-toast", () => ({
+  toast: vi.fn(),
+  useToast: () => ({ toast: vi.fn() }),
+  showSuccessToast: toasts.success,
+  showInfoToast: vi.fn(),
+  showErrorToast: toasts.error,
+}));
+
+vi.mock("@/lib/runtime-env", () => ({
+  getRuntimeEnv: (key: string) => (key === "BLOCKS_X_BLOCKS_KEY" ? "key-123" : ""),
+}));
+
+const getMockData = vi.hoisted(() => vi.fn());
+vi.mock("@/modules/data/data-gateway/services/configuration.service", () => ({
+  configurationService: { getMockData },
+}));
+
+// The drawer's JSON fields use Monaco; none of these fixtures has one, but keep Monaco out of jsdom regardless.
+vi.mock("@/modules/data/data-gateway/components/playground/monaco-editor", () => ({
+  PlaygroundMonacoEditor: ({ path }: { path?: string }) => <textarea aria-label="JSON editor" data-path={path} readOnly />,
+  usePlaygroundMonacoTheme: () => "light",
+}));
+
+const GATEWAY = `${window.location.origin}/api/data/gateway`;
+const fetchMock = vi.fn();
+
+const scalar = (name: string): Ref => ({ kind: "SCALAR", name, ofType: null });
+
+/**
+ * `Query.getUsers → UserList { items: [User], totalCount }`, `User` with the given fields and, unless left out,
+ * `UserUpdateInput` with the given input fields.
+ */
+function recordIntrospection({
+  userFields = ["ItemId", "name", "email", "CreatedDate"],
+  updateFields = ["name", "email"] as string[] | null,
+  listField = "getUsers",
+}: { userFields?: string[]; updateFields?: string[] | null; listField?: string } = {}) {
+  const types: unknown[] = [
+    { kind: "OBJECT", name: "Query", fields: [gqlField(listField, objectRef("UserList"))] },
+    {
+      kind: "OBJECT",
+      name: "UserList",
+      fields: [gqlField("items", listRef(objectRef("User"))), gqlField("totalCount", scalar("Int"))],
+    },
+    {
+      kind: "OBJECT",
+      name: "User",
+      fields: userFields.map((name) => gqlField(name, name === "CreatedDate" ? scalar("DateTime") : scalarRef)),
+    },
+    scalar("String"),
+    scalar("Int"),
+    scalar("DateTime"),
+  ];
+  if (updateFields) {
+    types.push({
+      kind: "INPUT_OBJECT",
+      name: "UserUpdateInput",
+      inputFields: updateFields.map((name) => ({ name, type: scalarRef })),
+    });
+  }
+  return { data: { __schema: { queryType: { name: "Query" }, types } } };
+}
+
+const recordFields = [
+  { name: "ItemId", isArray: false },
+  { name: "name", isArray: false },
+  { name: "email", isArray: false },
+];
+
+const OK_INTROSPECTION = recordIntrospection();
+const NO_UPDATE_INPUT = recordIntrospection({ updateFields: null });
+const NOT_ON_GATEWAY = recordIntrospection({ listField: "getOrders" });
+
+const ALICE = { ItemId: "a1", name: "Alice", email: "alice@example.com" };
+const BOB = { ItemId: "b2", name: "Bob", email: "bob@example.com" };
+
+function renderRecordTab(overrides: Partial<TabProps> = {}) {
+  const props: TabProps = {
+    schemaName: "User",
+    fields: recordFields,
+    previewData: {},
+    rawIntrospection: OK_INTROSPECTION,
+    isLive: true,
+    ...overrides,
+  };
+  const view = render(
+    <TooltipProvider>
+      <SchemaDataTab {...props} />
+    </TooltipProvider>,
+  );
+  const rerender = (next: Partial<TabProps>) =>
+    view.rerender(
+      <TooltipProvider>
+        <SchemaDataTab {...props} {...next} />
+      </TooltipProvider>,
+    );
+  return { ...view, rerender };
+}
+
+const reply = (status: number, body = "", contentType = "application/json") =>
+  new Response(body, { status, headers: { "Content-Type": contentType } });
+const problem = (status: number, detail: string, extra: Record<string, unknown> = {}) =>
+  reply(status, JSON.stringify({ status, title: "Error", detail, ...extra }), "application/problem+json");
+
+const menuTrigger = (row: number) => screen.getByRole("button", { name: `Actions for row ${row}` });
+const deleteDialog = () => screen.queryByRole("dialog", { name: "Delete this record?" });
+
+async function chooseRowAction(user: ReturnType<typeof userEvent.setup>, row: number, action: "Edit" | "Delete") {
+  await user.click(menuTrigger(row));
+  await user.click(await screen.findByRole("menuitem", { name: action }));
+}
+
+const REASONS = {
+  noItemId: "This record has no ItemId.",
+  notLive: "This schema isn't in the published version. Publish it to edit or delete records.",
+  nothingPublished: "Nothing is published for this schema yet. Publish it to edit or delete records.",
+  notOnGateway: "The published schema doesn't include this schema yet.",
+  loading: "Loading the published schema…",
+  unavailable:
+    "The published schema couldn't be loaded, so records can't be edited. Reload the page to try again.",
+};
+
+type Expected = { edit: boolean; del: boolean; reason?: string };
+
+/** Opens row 1's menu, checks both items and the reason, clicks the disabled ones, then closes it with Esc. */
+async function expectMenuState(user: ReturnType<typeof userEvent.setup>, expected: Expected, row = 1) {
+  await user.click(menuTrigger(row));
+  const menu = await screen.findByRole("menu");
+  const edit = within(menu).getByRole("menuitem", { name: "Edit" });
+  const del = within(menu).getByRole("menuitem", { name: "Delete" });
+  for (const [item, enabled] of [
+    [edit, expected.edit],
+    [del, expected.del],
+  ] as const) {
+    if (enabled) {
+      expect(item).not.toHaveAttribute("aria-disabled");
+    } else {
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      expect(item).toHaveAccessibleDescription(expected.reason!);
+      await user.click(item);
+    }
+  }
+  if (expected.reason) {
+    expect(within(menu).getByText(expected.reason)).toBeInTheDocument();
+  } else {
+    expect(menu.querySelector("p")).toBeNull();
+  }
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  // Disabled items send nothing and open nothing (C7, C8).
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(deleteDialog()).not.toBeInTheDocument();
+}
+
+describe("SchemaDataTab record actions", () => {
+  beforeEach(() => {
+    executeGraphQL.mockReset();
+    executeGraphQL.mockResolvedValue(rowsResponse([ALICE, BOB]));
+    projection.fields = ["name"];
+    fetchMock.mockReset();
+    getMockData.mockReset();
+    toasts.success.mockReset();
+    toasts.error.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("C16/perf 1: loading the tab sends only the list query and no REST call", async () => {
+    renderRecordTab();
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+    await act(async () => {});
+    expect(executeGraphQL).toHaveBeenCalledTimes(1);
+    expect(lastQuery()).toContain("getUsers(");
+    expect(fetchMock).not.toHaveBeenCalled();
+    // The menu is rendered per row, but nothing is requested until an action is used.
+    expect(screen.getAllByRole("button", { name: /Actions for row/ })).toHaveLength(2);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("H2: the list view has a row menu and the JSON view none", async () => {
+    const user = userEvent.setup();
+    renderRecordTab();
+    await screen.findByText("Alice");
+    await user.click(screen.getByRole("button", { name: "List view" }));
+    expect(await screen.findAllByRole("button", { name: /Actions for row/ })).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "JSON view" }));
+    await screen.findByText("#1");
+    expect(screen.queryByRole("button", { name: /Actions for row/ })).not.toBeInTheDocument();
+  });
+
+  // -------------------------------------------------------------------------
+  // Write-state truth table (spec §4): isLive × published shape × unpublished changes
+  // -------------------------------------------------------------------------
+
+  type ShapeCase = "ok" | "unavailable" | "unavailable-after-wait" | "pending" | "not-on-gateway";
+
+  /**
+   * Renders the tab in the given published-shape state with rows on screen. "pending" can't have rows on the first
+   * load (the tab waits for the introspection), so the rows load first and the introspection then becomes pending
+   * again, which is the state the menu reads (`isWaitingForIntrospection`). "unavailable-after-wait" uses fake timers
+   * to let the 15 s wait expire with no introspection.
+   */
+  async function renderInShape(shape: ShapeCase, props: Partial<TabProps>) {
+    if (shape === "unavailable-after-wait") {
+      vi.useFakeTimers();
+      const view = renderRecordTab({ ...props, rawIntrospection: undefined, introspectionPending: true });
+      expect(executeGraphQL).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(15_000);
+      });
+      vi.useRealTimers();
+      await screen.findByText("Alice");
+      return view;
+    }
+    if (shape === "pending") {
+      const view = renderRecordTab({ ...props, rawIntrospection: undefined, introspectionPending: false });
+      await screen.findByText("Alice");
+      view.rerender({ rawIntrospection: undefined, introspectionPending: true });
+      return view;
+    }
+    const rawIntrospection = {
+      ok: OK_INTROSPECTION,
+      unavailable: NO_UPDATE_INPUT,
+      "not-on-gateway": NOT_ON_GATEWAY,
+    }[shape];
+    const view = renderRecordTab({ ...props, rawIntrospection });
+    await screen.findByText("Alice");
+    return view;
+  }
+
+  /** isLive null/absent = the server can't tell; the published introspection then decides (#55 rework). */
+  function expectedFor(isLive: boolean | null | undefined, shape: ShapeCase): Expected {
+    if (isLive === false) return { edit: false, del: false, reason: REASONS.notLive };
+    const known = isLive === true;
+    switch (shape) {
+      case "ok":
+        return { edit: true, del: true };
+      case "not-on-gateway":
+        return { edit: false, del: false, reason: known ? REASONS.notOnGateway : REASONS.nothingPublished };
+      case "pending":
+        return { edit: false, del: known, reason: REASONS.loading };
+      default:
+        return { edit: false, del: known, reason: REASONS.unavailable };
+    }
+  }
+
+  const LIVE_STATES = [true, false, null, undefined] as const;
+  const SHAPES: ShapeCase[] = ["ok", "unavailable", "unavailable-after-wait", "pending", "not-on-gateway"];
+  const truthTable = LIVE_STATES.flatMap((isLive) =>
+    SHAPES.flatMap((shape) => [false, true].map((hasUnpublishedChanges) => ({ isLive, shape, hasUnpublishedChanges }))),
+  );
+
+  it.each(truthTable)(
+    "C7/C8/C9/H17: isLive=$isLive, shape=$shape, unpublished=$hasUnpublishedChanges",
+    async ({ isLive, shape, hasUnpublishedChanges }) => {
+      const user = userEvent.setup();
+      await renderInShape(shape, { isLive, hasUnpublishedChanges });
+      await expectMenuState(user, expectedFor(isLive, shape));
+    },
+  );
+
+  it.each([null, undefined])(
+    "regression (#55 comment 7157827187): isLive=%s (server can't tell) with the entity on the published gateway enables Edit and Delete",
+    async (isLive) => {
+      const user = userEvent.setup();
+      await renderInShape("ok", { isLive });
+      await expectMenuState(user, { edit: true, del: true });
+    },
+  );
+
+  it("C9: Edit turns on once a usable introspection arrives after the pending state", async () => {
+    const user = userEvent.setup();
+    const view = await renderInShape("pending", {});
+    await expectMenuState(user, { edit: false, del: true, reason: REASONS.loading });
+    view.rerender({ rawIntrospection: OK_INTROSPECTION, introspectionPending: false });
+    await expectMenuState(user, { edit: true, del: true });
+  });
+
+  it("C9: Delete still works while the published shape is unavailable", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(reply(200, '{"acknowledged":true,"itemId":"a1"}'));
+    renderRecordTab({ rawIntrospection: undefined });
+    await screen.findByText("Alice");
+    await chooseRowAction(user, 1, "Delete");
+    await user.click(within(deleteDialog()!).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(toasts.success).toHaveBeenCalledWith({ description: "Record deleted" }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${GATEWAY}/User/a1`);
+  });
+
+  it("C15: a row without ItemId has both items disabled with its reason, even when writes are allowed", async () => {
+    const user = userEvent.setup();
+    executeGraphQL.mockResolvedValue(rowsResponse([{ name: "NoId" }, BOB]));
+    renderRecordTab({ hasUnpublishedChanges: true });
+    await screen.findByText("NoId");
+    await expectMenuState(user, { edit: false, del: false, reason: REASONS.noItemId }, 1);
+    await expectMenuState(user, { edit: true, del: true }, 2);
+  });
+
+  it("C15: a numeric ItemId is usable", async () => {
+    const user = userEvent.setup();
+    executeGraphQL.mockResolvedValue(rowsResponse([{ ItemId: 7, name: "Seven" }]));
+    fetchMock.mockResolvedValue(reply(200, '{"acknowledged":true,"itemId":"7"}'));
+    renderRecordTab();
+    await screen.findByText("Seven");
+    await chooseRowAction(user, 1, "Delete");
+    await user.click(within(deleteDialog()!).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0][0]).toBe(`${GATEWAY}/User/7`);
+  });
+
+  // -------------------------------------------------------------------------
+  // Delete flow
+  // -------------------------------------------------------------------------
+
+  it("H9/H10: confirming sends one DELETE with no query and no body, toasts and refetches the same page once", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(reply(200, '{"acknowledged":true,"itemId":"a1"}'));
+    renderRecordTab();
+    await screen.findByText("Alice");
+    const firstQuery = lastQuery();
+
+    await chooseRowAction(user, 1, "Delete");
+    const dialog = await screen.findByRole("dialog", { name: "Delete this record?" });
+    expect(dialog).toHaveTextContent(/archived/);
+    expect(dialog).toHaveTextContent(/can't be restored/);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    executeGraphQL.mockResolvedValue(rowsResponse([BOB]));
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(toasts.success).toHaveBeenCalledWith({ description: "Record deleted" }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${GATEWAY}/User/a1`);
+    expect(url).not.toContain("?");
+    expect(init.method).toBe("DELETE");
+    expect(init.body).toBeUndefined();
+    expect(JSON.stringify(init)).not.toContain("hardDelete");
+
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(2));
+    expect(lastQuery()).toBe(firstQuery);
+    expect(lastQuery()).toContain("pageNo: 1");
+    await waitFor(() => expect(screen.queryByText("Alice")).not.toBeInTheDocument());
+    expect(screen.getByText("Bob")).toBeInTheDocument();
+    expect(deleteDialog()).not.toBeInTheDocument();
+    expect(toasts.error).not.toHaveBeenCalled();
+  });
+
+  it("H11: deleting the only row of page 2 refetches page 1", async () => {
+    const user = userEvent.setup();
+    executeGraphQL.mockImplementation(({ query }: { query: string }) =>
+      Promise.resolve(query.includes("pageNo: 2") ? rowsResponse([BOB], 11) : rowsResponse([ALICE], 11)),
+    );
+    fetchMock.mockResolvedValue(reply(200, '{"acknowledged":true,"itemId":"b2"}'));
+    renderRecordTab();
+    await screen.findByText("Alice");
+    await user.click(screen.getByText("next-page"));
+    await screen.findByText("Bob");
+    expect(lastQuery()).toContain("pageNo: 2");
+    const callsBefore = executeGraphQL.mock.calls.length;
+
+    await chooseRowAction(user, 1, "Delete");
+    await user.click(within(deleteDialog()!).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(callsBefore + 1));
+    expect(fetchMock.mock.calls[0][0]).toBe(`${GATEWAY}/User/b2`);
+    expect(lastQuery()).toContain("pageNo: 1");
+    expect(lastQuery()).not.toContain("pageNo: 2");
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+    await act(async () => {});
+    expect(executeGraphQL).toHaveBeenCalledTimes(callsBefore + 1);
+  });
+
+  it("H11: deleting one of several rows on page 2 stays on page 2", async () => {
+    const user = userEvent.setup();
+    executeGraphQL.mockImplementation(({ query }: { query: string }) =>
+      Promise.resolve(query.includes("pageNo: 2") ? rowsResponse([ALICE, BOB], 12) : rowsResponse([ALICE], 12)),
+    );
+    fetchMock.mockResolvedValue(reply(200, '{"acknowledged":true,"itemId":"a1"}'));
+    renderRecordTab();
+    await screen.findByText("Alice");
+    await user.click(screen.getByText("next-page"));
+    await screen.findByText("Bob");
+    const callsBefore = executeGraphQL.mock.calls.length;
+
+    await chooseRowAction(user, 1, "Delete");
+    await user.click(within(deleteDialog()!).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(callsBefore + 1));
+    expect(lastQuery()).toContain("pageNo: 2");
+  });
+
+  it("C3: a 404 shows the detail, closes the dialog and refetches once", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(problem(404, "No record with this id was found."));
+    renderRecordTab();
+    await screen.findByText("Alice");
+
+    await chooseRowAction(user, 1, "Delete");
+    await user.click(within(deleteDialog()!).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith({
+        title: "Couldn't delete the record",
+        errors: ["No record with this id was found."],
+      }),
+    );
+    await waitFor(() => expect(deleteDialog()).not.toBeInTheDocument());
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(executeGraphQL).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(toasts.success).not.toHaveBeenCalled();
+  });
+
+  it("C5: a 500 shows the detail and trace id, keeps the dialog open and does not refetch", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(problem(500, "Something failed.", { traceId: "trace-1" }));
+    renderRecordTab();
+    await screen.findByText("Alice");
+
+    await chooseRowAction(user, 1, "Delete");
+    await user.click(within(deleteDialog()!).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith({
+        title: "Couldn't delete the record",
+        errors: ["Something failed.", "Trace ID: trace-1"],
+      }),
+    );
+    const dialog = deleteDialog()!;
+    expect(dialog).toBeInTheDocument();
+    // The buttons are usable again once the request settled.
+    expect(within(dialog).getByRole("button", { name: "Delete" })).toBeEnabled();
+    await act(async () => {});
+    expect(executeGraphQL).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("C6: no response shows the 'didn't complete' toast, refetches once and keeps the dialog", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderRecordTab();
+    await screen.findByText("Alice");
+
+    await chooseRowAction(user, 1, "Delete");
+    await user.click(within(deleteDialog()!).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith({
+        title: "Couldn't delete the record",
+        errors: [
+          "The request didn't complete. The list was refreshed; check whether the change was saved.",
+        ],
+      }),
+    );
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(executeGraphQL).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(deleteDialog()).toBeInTheDocument();
+  });
+
+  it("C13: while the DELETE is pending both dialog buttons are disabled and a second click sends nothing", async () => {
+    const user = userEvent.setup();
+    const pending = deferred<Response>();
+    fetchMock.mockReturnValue(pending.promise);
+    renderRecordTab();
+    await screen.findByText("Alice");
+
+    await chooseRowAction(user, 1, "Delete");
+    const dialog = deleteDialog()!;
+    const confirm = within(dialog).getByRole("button", { name: "Delete" });
+    await user.click(confirm);
+    await waitFor(() => expect(confirm).toBeDisabled());
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await user.click(confirm);
+    await user.keyboard("{Escape}");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(deleteDialog()).toBeInTheDocument();
+
+    await act(async () => pending.resolve(reply(200, '{"acknowledged":true,"itemId":"a1"}')));
+    await waitFor(() => expect(deleteDialog()).not.toBeInTheDocument());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("C18: cancelling the delete dialog sends nothing and returns focus to the row's menu button", async () => {
+    const user = userEvent.setup();
+    renderRecordTab();
+    await screen.findByText("Alice");
+
+    await chooseRowAction(user, 2, "Delete");
+    await user.click(within(deleteDialog()!).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(deleteDialog()).not.toBeInTheDocument());
+    await waitFor(() => expect(menuTrigger(2)).toHaveFocus());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(executeGraphQL).toHaveBeenCalledTimes(1);
+  });
+
+  it("C18: after a delete removes the row, focus moves to the content container", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(reply(200, '{"acknowledged":true,"itemId":"b2"}'));
+    renderRecordTab();
+    await screen.findByText("Bob");
+
+    executeGraphQL.mockResolvedValue(rowsResponse([ALICE]));
+    await chooseRowAction(user, 2, "Delete");
+    await user.click(within(deleteDialog()!).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByText("Bob")).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toHaveAttribute("tabindex", "-1"));
+    expect(screen.queryByRole("button", { name: "Actions for row 2" })).not.toBeInTheDocument();
+  });
+
+  it("C18: after a 404 delete reloads the list with the row still there, focus returns to that row's menu", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(reply(404, problem(404, "No record with this id was found.")));
+    renderRecordTab();
+    await screen.findByText("Bob");
+
+    await chooseRowAction(user, 2, "Delete");
+    await user.click(within(deleteDialog()!).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deleteDialog()).not.toBeInTheDocument());
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(menuTrigger(2)).toHaveFocus());
+  });
+
+  it("a schema switch closes an open delete dialog, so no write goes to the other entity", async () => {
+    const user = userEvent.setup();
+    const view = renderRecordTab();
+    await screen.findByText("Bob");
+
+    await chooseRowAction(user, 2, "Delete");
+    expect(deleteDialog()).toBeInTheDocument();
+    view.rerender({ schemaName: "Order" });
+    await waitFor(() => expect(deleteDialog()).not.toBeInTheDocument());
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("C15: an id that can't be encoded (lone surrogate) shows the id toast and sends nothing", async () => {
+    const user = userEvent.setup();
+    executeGraphQL.mockResolvedValue(rowsResponse([{ ItemId: "a\uD800", name: "Odd" }]));
+    renderRecordTab();
+    await screen.findByText("Odd");
+
+    await chooseRowAction(user, 1, "Delete");
+    expect(deleteDialog()).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(toasts.error).toHaveBeenCalledWith(
+      expect.objectContaining({ errors: ["This record's id can't be used in a request."] }),
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // Unsafe ids and hidden ItemId
+  // -------------------------------------------------------------------------
+
+  it("C15: an unsafe id shows the 'id can't be used' toast on Edit and Delete and sends nothing", async () => {
+    const user = userEvent.setup();
+    executeGraphQL.mockResolvedValue(rowsResponse([{ ItemId: "..", name: "Dots" }]));
+    renderRecordTab();
+    await screen.findByText("Dots");
+
+    await chooseRowAction(user, 1, "Edit");
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith({
+        title: "Couldn't use this record",
+        errors: ["This record's id can't be used in a request."],
+      }),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await chooseRowAction(user, 1, "Delete");
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledTimes(2));
+    expect(deleteDialog()).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(executeGraphQL).toHaveBeenCalledTimes(1);
+  });
+
+  it("H12: a projection without ItemId still selects it, hides it as a column and keeps the row actions working", async () => {
+    const user = userEvent.setup();
+    projection.fields = ["name"];
+    fetchMock.mockResolvedValue(reply(200, '{"acknowledged":true,"itemId":"a1"}'));
+    renderRecordTab();
+    await screen.findByText("Alice");
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent?.trim())).toEqual([
+      "#",
+      "Actions",
+      "ItemId",
+      "name",
+      "email",
+    ]);
+
+    executeGraphQL.mockResolvedValue(rowsResponse([{ name: "Alice", ItemId: "a1" }, { name: "Bob", ItemId: "b2" }]));
+    await user.click(screen.getByText("apply-projection"));
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(2));
+    expect(selectedNames(lastQuery())).toEqual(["ItemId", "name"]);
+    await waitFor(() =>
+      expect(screen.getAllByRole("columnheader").map((h) => h.textContent?.trim())).toEqual(["#", "Actions", "name"]),
+    );
+    expect(screen.queryByText("a1")).not.toBeInTheDocument();
+
+    // The list and JSON views hide it too.
+    await user.click(screen.getByRole("button", { name: "List view" }));
+    await screen.findAllByRole("button", { name: /Actions for row/ });
+    expect(screen.queryByText("ItemId")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "JSON view" }));
+    await screen.findByText("#1");
+    expect(screen.queryByText(/"ItemId"/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Table view" }));
+    await screen.findByText("Alice");
+
+    await chooseRowAction(user, 1, "Delete");
+    await user.click(within(deleteDialog()!).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0][0]).toBe(`${GATEWAY}/User/a1`);
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(3));
+    expect(selectedNames(lastQuery())).toEqual(["ItemId", "name"]);
+  });
+
+  it("H12: the form-built query also adds ItemId to a projection that leaves it out", async () => {
+    const user = userEvent.setup();
+    projection.fields = ["name"];
+    renderRecordTab({ rawIntrospection: undefined });
+    await screen.findByText("Alice");
+    await user.click(screen.getByText("apply-projection"));
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(2));
+    expect(selectedNames(lastQuery())).toEqual(["ItemId", "name"]);
+  });
+
+  it("H12: a projection that keeps ItemId shows it as a column", async () => {
+    const user = userEvent.setup();
+    projection.fields = ["ItemId", "name"];
+    renderRecordTab();
+    await screen.findByText("Alice");
+    executeGraphQL.mockResolvedValue(rowsResponse([{ ItemId: "a1", name: "Alice" }]));
+    await user.click(screen.getByText("apply-projection"));
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.getAllByRole("columnheader").map((h) => h.textContent?.trim())).toEqual([
+        "#",
+        "Actions",
+        "ItemId",
+        "name",
+      ]),
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // Edit drawer
+  // -------------------------------------------------------------------------
+
+  it("H3/H17/H20: Edit opens the lazy drawer with one GET, and a re-seeded introspection rebuilds the next drawer", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(reply(200, '{"ItemId":"a1","name":"Alice","age":"30","CreatedDate":"2024-01-02T03:04:05Z"}')),
+    );
+    const view = renderRecordTab({ piiFieldNames: new Set(["email"]), hasUnpublishedChanges: true });
+    await screen.findByText("Alice");
+
+    await chooseRowAction(user, 1, "Edit");
+    const drawer = await screen.findByRole("dialog", { name: "Edit record" });
+    await within(drawer).findByLabelText(/^name/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.method).toBe("GET");
+    const parsed = new URL(url);
+    expect(`${parsed.origin}${parsed.pathname}`).toBe(`${GATEWAY}/User/a1`);
+    // PII is never selected.
+    expect(parsed.searchParams.get("select")?.split(",")).toEqual(["ItemId", "name", "CreatedDate"]);
+    expect(within(drawer).getByText("a1")).toBeInTheDocument();
+    expect(within(drawer).getByText(/Fields come from the published schema/)).toBeInTheDocument();
+    expect(within(drawer).getByLabelText(/^name/)).toHaveValue("Alice");
+    expect(within(drawer).getByLabelText(/^email/)).toHaveAttribute("type", "password");
+    expect(within(drawer).queryByLabelText(/^age/)).not.toBeInTheDocument();
+    expect(executeGraphQL).toHaveBeenCalledTimes(1);
+
+    await user.click(within(drawer).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit record" })).not.toBeInTheDocument());
+
+    // A publish in this session re-seeds the introspection with a new UpdateInput field.
+    view.rerender({
+      piiFieldNames: new Set(["email"]),
+      hasUnpublishedChanges: false,
+      rawIntrospection: recordIntrospection({
+        userFields: ["ItemId", "name", "email", "age", "CreatedDate"],
+        updateFields: ["name", "email", "age"],
+      }),
+    });
+
+    await chooseRowAction(user, 1, "Edit");
+    const next = await screen.findByRole("dialog", { name: "Edit record" });
+    expect(await within(next).findByLabelText(/^age/)).toHaveValue("30");
+    expect(within(next).queryByText(/Fields come from the published schema/)).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const nextUrl = new URL(fetchMock.mock.calls[1][0] as string);
+    expect(nextUrl.searchParams.get("select")?.split(",")).toEqual(["ItemId", "name", "age", "CreatedDate"]);
+  });
+
+  it("C18: closing the drawer returns focus to the row's menu button", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(reply(200, '{"ItemId":"b2","name":"Bob"}'));
+    renderRecordTab();
+    await screen.findByText("Bob");
+
+    await chooseRowAction(user, 2, "Edit");
+    const drawer = await screen.findByRole("dialog", { name: "Edit record" });
+    await within(drawer).findByLabelText(/^name/);
+    await user.click(within(drawer).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit record" })).not.toBeInTheDocument());
+    await waitFor(() => expect(menuTrigger(2)).toHaveFocus());
+  });
+
+  it("C3: a 404 on the drawer's GET closes it and refetches the list once", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(problem(404, "No record with this id was found."));
+    renderRecordTab();
+    await screen.findByText("Alice");
+
+    await chooseRowAction(user, 1, "Edit");
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit record" })).not.toBeInTheDocument());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

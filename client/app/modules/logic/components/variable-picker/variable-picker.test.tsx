@@ -138,14 +138,38 @@ describe("VariablePicker", () => {
 });
 
 describe("VariablePicker — what it is allowed to render", () => {
-  it("renders names and tags, and never an id", () => {
+  it("renders names and tags, and no id while every name is unique", () => {
     const { container } = render(<VariablePicker variables={VARIABLES} onPick={vi.fn()} />);
 
-    // The ids are the one thing in the row that must not reach the DOM.
+    // Ids stay out of the DOM unless a name collision needs them to tell rows apart.
     VARIABLES.forEach((variable) => {
       expect(container.textContent).not.toContain(variable.id);
       expect(container.innerHTML).not.toContain(`>${variable.id}<`);
     });
     expect(container.textContent).toContain("stripe-api-key");
+  });
+
+  it("shows a shortened id beside names shared by more than one variable, and only those", () => {
+    const variables: SecretListItem[] = [
+      { id: "6f1c2b9e-aaaa-4bbb-8ccc-000000000001", name: "api-key", tags: [] },
+      { id: "9d3e7a10-aaaa-4bbb-8ccc-000000000002", name: "API-Key", tags: [] },
+      { id: "c0ffee00-aaaa-4bbb-8ccc-000000000003", name: "other-key", tags: [] },
+    ];
+    render(<VariablePicker variables={variables} onPick={vi.fn()} />);
+
+    expect(options()).toEqual(["api-key(6f1c2b9e…)", "API-Key(9d3e7a10…)", "other-key"]);
+    expect(screen.getByTitle(variables[0].id)).toBeTruthy();
+  });
+
+  it("keeps the id on a duplicate even when search hides its twin", async () => {
+    const variables: SecretListItem[] = [
+      { id: "s1", name: "api-key", tags: ["a"] },
+      { id: "s2", name: "api-key", tags: ["b"] },
+    ];
+    render(<VariablePicker variables={variables} onPick={vi.fn()} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "a" }));
+
+    expect(options()).toEqual(["api-key(s1)a"]);
   });
 });

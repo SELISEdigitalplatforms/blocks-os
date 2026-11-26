@@ -12,10 +12,18 @@ import { CopyToClipboardButton } from "@/components/copy-to-clipboard-button/cop
 import { EyeOff } from "lucide-react";
 import { readonlyPropertyNames } from "@/modules/data/data-gateway/constants/input-restrictions";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import {
+  RecordRowMenu,
+  type RowActions,
+} from "@/modules/data/data-gateway/components/schema-data/record-row-menu";
 
 interface DataTableViewProps {
   data: Record<string, unknown>[];
   piiFields?: Set<string>;
+  /** Columns the query needs but the user's projection left out (a forced `ItemId`). */
+  hiddenColumns?: ReadonlySet<string>;
+  /** Row actions; without them the table renders exactly as before. */
+  rowActions?: RowActions;
 }
 
 const TOOLTIP_MAX_LENGTH = 300;
@@ -32,9 +40,11 @@ function truncateTooltip(text: string): string {
   return text.slice(0, TOOLTIP_MAX_LENGTH) + "…";
 }
 
-export function DataTableView({ data, piiFields }: DataTableViewProps) {
+export function DataTableView({ data, piiFields, hiddenColumns, rowActions }: DataTableViewProps) {
   const { t } = useT("data.gateway.schema");
-  const rawColumns = data.length > 0 ? Object.keys(data[0]) : [];
+  const rawColumns = (data.length > 0 ? Object.keys(data[0]) : []).filter(
+    (c) => !hiddenColumns?.has(c),
+  );
   const columns = [
     ...rawColumns.filter((c) => c === "ItemId"),
     ...rawColumns.filter((c) => c !== "ItemId" && !readonlyPropertyNames.includes(c)),
@@ -47,6 +57,11 @@ export function DataTableView({ data, piiFields }: DataTableViewProps) {
         <TableHeader className="sticky top-0 z-10 bg-background">
           <TableRow>
             <TableHead className="w-10 shrink-0 bg-background text-muted-foreground">#</TableHead>
+            {rowActions && (
+              <TableHead className="w-10 shrink-0 bg-background">
+                <span className="sr-only">{t("DATA_TABLE_VIEW.ACTIONS")}</span>
+              </TableHead>
+            )}
             {columns.map((col) => (
               <TableHead
                 key={col}
@@ -71,6 +86,11 @@ export function DataTableView({ data, piiFields }: DataTableViewProps) {
           {data.map((row, rowIdx) => (
             <TableRow key={rowIdx}>
               <TableCell className="text-xs text-muted-foreground">{rowIdx + 1}</TableCell>
+              {rowActions && (
+                <TableCell className="w-10 px-1 align-top">
+                  <RecordRowMenu row={row} index={rowIdx} actions={rowActions} />
+                </TableCell>
+              )}
               {columns.map((col) => {
                 if (piiFields?.has(col)) {
                   return (

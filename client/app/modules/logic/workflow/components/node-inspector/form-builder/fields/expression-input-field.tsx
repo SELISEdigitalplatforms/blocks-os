@@ -92,9 +92,12 @@ export const ExpressionInputField = ({
   placeholder="",
   variablePicker = true,
   pickerLabel,
+  wrapperClassName,
 }: FieldProps<string> & {
   /** Accessible-name suffix for the picker, e.g. "row 2 value". */
   pickerLabel?: string;
+  /** Extra classes for the highlighter's wrapper, e.g. a transparent one inside a table cell. */
+  wrapperClassName?: string;
 }) => {
   const { t } = useT("logic.workflow.nodes.inspector");
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -284,6 +287,7 @@ export const ExpressionInputField = ({
       <ExpressionHighlighter
         value={(value as string) || ""}
         isMultiline={false}
+        wrapperClassName={wrapperClassName}
         variablePicker={
           picker ? { target: pickerTarget(field, pickerLabel), onChange: (next) => onChange(next) } : null
         }

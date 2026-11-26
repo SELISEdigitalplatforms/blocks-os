@@ -58,6 +58,13 @@ public static class ServiceRegistry
         serviceCollection.AddHttpClient<IRegexAssistantService, RegexAssistantService>();
         serviceCollection.AddSingleton<ISchemaExportService, SchemaExportService>();
         serviceCollection.AddSingleton<SchemaImportValidator>();
+        serviceCollection.AddSingleton<ISchemaImportDuplicateChecker, SchemaImportDuplicateChecker>();
+        serviceCollection.AddSingleton(sp => new SchemaImportAnalyzer(
+            sp.GetRequiredService<IDbRepository>(),
+            sp.GetRequiredService<SchemaImportValidator>(),
+            sp.GetRequiredService<ISchemaImportDuplicateChecker>(),
+            sp.GetService<IConfiguration>()));
+        serviceCollection.AddSingleton<ISchemaImportFileReader, SchemaImportFileReader>();
         serviceCollection.AddSingleton<ISchemaImportService, SchemaImportService>();
         serviceCollection.AddSingleton<IGqlDbRepository, GqlDbRepository>();
 
@@ -81,6 +88,7 @@ public static class ServiceRegistry
         #endregion
 
     }
+
     public static void RegisterGatewayServices(this IServiceCollection serviceCollection)
     {
         serviceCollection.AddSingleton<IGqlDbRepository, GqlDbRepository>();
@@ -100,6 +108,12 @@ public static class ServiceRegistry
             sp.GetRequiredService<IDataChangeEventPublisher>(),
             sp.GetRequiredService<IMutationNotifier>(),
             sp.GetRequiredService<IAfterWriteQueue>()));
+        // Cross-schema access rules: the gateway's own runner, registered as itself so the Genesis IAccessLookupRunner /
+        // AccessLookupResolver registered by AddBlocksDataAccess (for DataAccessResolver) stay as they are; the step
+        // builds its resolver on this runner. The step's per-request memo lives in HttpContext.Items.
+        serviceCollection.AddHttpContextAccessor();
+        serviceCollection.AddSingleton<GatewayAccessLookupRunner>();
+        serviceCollection.AddSingleton<IAccessLookupStep, AccessLookupStep>();
         serviceCollection.AddSingleton<ISchemaVersionStore, SchemaVersionStore>();
         serviceCollection.AddSingleton<ISchemaSnapshotStore>(sp => new SchemaSnapshotStore(sp.GetRequiredService<IDbRepository>()));
         serviceCollection.AddSingleton<IEntityViewStore>(sp => new EntityViewStore(sp.GetRequiredService<IDbRepository>()));

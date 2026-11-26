@@ -13,6 +13,12 @@ public interface ISchemaChangeLogService
     Task<SchemaChangeLog> CreateSchemaChangeLogAsync(string schemaId, SchemaChangeType changeType, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Creates a schema change log entry in the given database (a project key), for work that runs outside a
+    /// request's tenant context, such as a schema import job. An empty name means the request's database.
+    /// </summary>
+    Task<SchemaChangeLog> CreateSchemaChangeLogAsync(string schemaId, SchemaChangeType changeType, string databaseName, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Tells the people who own the schema (creator and last editor, not the actor) that it changed. Best effort:
     /// never throws, so the schema change is never turned into a failure.
     /// </summary>

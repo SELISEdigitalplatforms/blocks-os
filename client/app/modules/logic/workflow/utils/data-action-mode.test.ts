@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  checkNodeRestPath,
   dataActionMode,
-  dataActionModePatch,
-  dataActionModeValues,
-  restPathSuggestions,
+  dataActionRequestMode,
+  dataActionRequestModePatch,
+  restPathFromInput,
+  restPathInputValue,
   splitPastedRestPath,
 } from "@/modules/logic/workflow/utils/data-action-mode";
-
-const BASE = "https://console.example/api/data/gateway";
 
 describe("dataActionMode", () => {
   it.each([
@@ -31,93 +29,38 @@ describe("dataActionMode", () => {
     expect(dataActionMode(parameters as Record<string, unknown> | null | undefined)).toBe(mode);
   });
 
-  it("stores requestMode and keeps rawQueryMode in step", () => {
-    expect(dataActionModePatch("graphql")).toEqual({ requestMode: "graphql", rawQueryMode: true });
-    expect(dataActionModePatch("rest")).toEqual({ requestMode: "rest", rawQueryMode: true });
-    expect(dataActionModePatch("guided")).toEqual({ requestMode: "guided", rawQueryMode: false });
+  it("the Mode select shows GraphQL for Raw Query and Guided", () => {
+    expect(dataActionRequestMode({ requestMode: "graphql", rawQueryMode: true })).toBe("graphql");
+    expect(dataActionRequestMode({ rawQueryMode: false })).toBe("graphql");
+    expect(dataActionRequestMode({})).toBe("graphql");
+    expect(dataActionRequestMode({ requestMode: "rest", rawQueryMode: true })).toBe("rest");
   });
 
-  it("offers Guided only while the node is Guided", () => {
-    expect(dataActionModeValues({ requestMode: "graphql", rawQueryMode: true })).toEqual([
-      "graphql",
-      "rest",
-    ]);
-    expect(dataActionModeValues({ requestMode: "rest", rawQueryMode: true })).toEqual([
-      "graphql",
-      "rest",
-    ]);
-    expect(dataActionModeValues({ rawQueryMode: false })).toEqual(["graphql", "rest", "guided"]);
-    expect(dataActionModeValues({})).toEqual(["graphql", "rest", "guided"]);
+  it("choosing a Mode stores requestMode and turns the Raw Query switch on", () => {
+    expect(dataActionRequestModePatch("graphql")).toEqual({ requestMode: "graphql", rawQueryMode: true });
+    expect(dataActionRequestModePatch("rest")).toEqual({ requestMode: "rest", rawQueryMode: true });
   });
 });
 
-describe("checkNodeRestPath", () => {
+describe("rest path prefix", () => {
   it.each([
-    ["/Orders/../Users", "dot-segment"],
-    ["https://evil.example/x", "not-relative"],
-    ["//evil.example/x", "double-slash"],
-    ["/Orders/%2e%2e/Users", "dot-segment"],
-    ["/http:/x", "scheme"],
-    ["/Orders?pageNo=1", "query-or-fragment"],
-    ["/a\\b", "backslash"],
-    ["/a b", "control-or-space"],
-    ["/E/%zz", "bad-escape"],
-    ["Orders", "not-relative"],
-    ["/Orders/{itemId}", "item-id"],
-    ["/Orders/{{$json.id}}/..", "dot-segment"],
-  ])("refuses %s as %s", (path, problem) => {
-    expect(checkNodeRestPath(path, BASE)).toBe(problem);
+    ["/Orders", "Orders"],
+    ["//evil", "/evil"],
+    ["Orders", "Orders"],
+    ["", ""],
+  ])("stored %j shows as %j", (stored, shown) => {
+    expect(restPathInputValue(stored)).toBe(shown);
   });
 
   it.each([
-    "",
-    "/Orders",
-    "/Orders:deleteMany",
-    "/Orders/{{ $json.id }}",
-    "/Orders/{{$json.id}}",
-    '/{{$node["Seed"].json.output.entity}}/{{$json.id}}',
-    "/{{$json.entity}}:query",
-    "/http:x",
-  ])("accepts %s", (path) => {
-    expect(checkNodeRestPath(path, BASE)).toBeNull();
-  });
-
-  it("masks each expression as one plain segment, so a value is never read as a slash", () => {
-    // Unmasked, the space inside the braces would be refused as control-or-space.
-    expect(checkNodeRestPath("/Orders/{{ $json.a b }}", BASE)).toBeNull();
-  });
-
-  it("defaults to the console's own gateway base", () => {
-    expect(checkNodeRestPath("/Orders")).toBeNull();
-    expect(checkNodeRestPath("/Orders/../x")).toBe("dot-segment");
-  });
-});
-
-describe("restPathSuggestions", () => {
-  const names = ["Orders", "Users"];
-
-  it("offers one path per entity before the first segment names one", () => {
-    expect(restPathSuggestions("", names)).toEqual(["/Orders", "/Users"]);
-    expect(restPathSuggestions("/Ord", names)).toEqual(["/Orders", "/Users"]);
-  });
-
-  it("adds the record and custom-method routes once the first segment names an entity", () => {
-    const routes = [
-      "/Orders",
-      "/Users",
-      "/Orders/{itemId}",
-      "/Orders:query",
-      "/Orders:insertMany",
-      "/Orders:updateMany",
-      "/Orders:deleteMany",
-    ];
-    expect(restPathSuggestions("/Orders", names)).toEqual(routes);
-    expect(restPathSuggestions("/Orders:del", names)).toEqual(routes);
-    expect(restPathSuggestions("/Orders/1", names)).toEqual(routes);
-  });
-
-  it("is empty without entity names", () => {
-    expect(restPathSuggestions("/Orders", [])).toEqual([]);
+    ["Orders", "/Orders"],
+    ["/Orders", "/Orders"],
+    ["///Orders/1", "/Orders/1"],
+    ["{{ $json.name }}", "/{{ $json.name }}"],
+    ["", ""],
+    ["/", ""],
+  ])("typed %j stores %j", (typed, stored) => {
+    expect(restPathFromInput(typed)).toBe(stored);
   });
 });
 

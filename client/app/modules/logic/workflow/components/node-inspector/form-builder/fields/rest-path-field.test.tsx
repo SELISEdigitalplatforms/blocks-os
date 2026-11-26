@@ -4,29 +4,19 @@ import { describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 import { FormBuilder } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-builder";
 import { NodeSchemaActionDataActionV1 } from "@/modules/logic/workflow/components/node-schemas/node-schema-action-dataAction-v1";
-import type {
-  FieldSchema,
-  SelectOption,
-} from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field.types";
+import type { FieldSchema } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field.types";
 import { FIELD_COMPONENTS_REGISTRY } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/fields";
 import { RestPathField } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/rest-path-field";
-import schemasEn from "@/modules/logic/i18n/logic.workflow.nodes.schemas.en.json";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const cfg: any = { tenantId: "pk", workflowId: "wf", nodeId: "n1" };
-
-const entities = (): Promise<SelectOption[]> =>
-  Promise.resolve([
-    { value: "Orders", label: "Orders" },
-    { value: "Users", label: "Users" },
-  ]);
 
 const pathField = (extra: Partial<FieldSchema> = {}): FieldSchema => ({
   id: "restPath",
   key: "restPath",
   type: "rest-path",
   label: "Path",
-  placeholder: "/EntityName",
+  placeholder: "EntityName",
   ...extra,
 });
 
@@ -53,67 +43,42 @@ const renderField = ({
       readOnly={readOnly}
     />,
   );
-  return { ...view, input: screen.getByRole("combobox") as HTMLInputElement, onChange };
+  return { ...view, input: screen.getByRole("textbox") as HTMLInputElement, onChange };
 };
-
-const suggestionValues = (container: HTMLElement) =>
-  Array.from(container.querySelectorAll("datalist option")).map((option) =>
-    option.getAttribute("value"),
-  );
 
 const paste = (input: HTMLInputElement, text: string) =>
   fireEvent.paste(input, { clipboardData: { getData: () => text } });
 
-describe("RestPathField suggestions (H4)", () => {
-  it("offers one path per entity, then the entity's routes once the first segment names it", async () => {
-    const options = vi.fn(entities);
-    const { container, input, rerender } = renderField({ field: pathField({ options }) });
-
-    await waitFor(() => expect(suggestionValues(container)).toEqual(["/Orders", "/Users"]));
-    expect(input.getAttribute("list")).toBe(container.querySelector("datalist")?.id);
-
-    rerender(
-      <RestPathField
-        field={pathField({ options })}
-        value="/Orders"
-        onChange={vi.fn()}
-        data={{}}
-        config={cfg}
-      />,
-    );
-    expect(suggestionValues(container)).toEqual([
-      "/Orders",
-      "/Users",
-      "/Orders/{itemId}",
-      "/Orders:query",
-      "/Orders:insertMany",
-      "/Orders:updateMany",
-      "/Orders:deleteMany",
-    ]);
-    // §5 budget 3: one load per mount, whatever is typed.
-    expect(options).toHaveBeenCalledTimes(1);
+describe("RestPathField prefix (H4)", () => {
+  it("shows a fixed / block and the stored path without it", () => {
+    const { container, input } = renderField({ value: "/Orders" });
+    const prefix = container.querySelector("span[aria-hidden]");
+    expect(prefix?.textContent).toBe("/");
+    expect(input.value).toBe("Orders");
   });
 
-  it("shows no suggestions and no error while the names fail to load", async () => {
-    const options = vi.fn(() => Promise.reject(new Error("down")));
-    const { container } = renderField({ field: pathField({ options }) });
-
-    await waitFor(() => expect(options).toHaveBeenCalled());
-    expect(suggestionValues(container)).toEqual([]);
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("works without an options loader", () => {
-    const { container } = renderField();
-    expect(suggestionValues(container)).toEqual([]);
+  it("offers no suggestions and loads no names", () => {
+    const options = vi.fn();
+    const { container, input } = renderField({ value: "/Orders", field: pathField({ options }) });
+    expect(container.querySelector("datalist")).toBeNull();
+    expect(input.getAttribute("list")).toBeNull();
+    expect(options).not.toHaveBeenCalled();
   });
 });
 
 describe("RestPathField typing and paste (H5)", () => {
-  it("writes the typed path as a patch of its own key", () => {
+  it("writes the typed path, with its leading /, as a patch of its own key", () => {
     const { input, onChange } = renderField();
-    fireEvent.change(input, { target: { value: "/Orders" } });
+    fireEvent.change(input, { target: { value: "Orders" } });
     expect(onChange).toHaveBeenCalledWith({ restPath: "/Orders" });
+  });
+
+  it("drops leading slashes typed into the input, and clearing it stores an empty path", () => {
+    const { input, onChange } = renderField({ value: "/Orders" });
+    fireEvent.change(input, { target: { value: "//Orders/1" } });
+    expect(onChange).toHaveBeenLastCalledWith({ restPath: "/Orders/1" });
+    fireEvent.change(input, { target: { value: "" } });
+    expect(onChange).toHaveBeenLastCalledWith({ restPath: "" });
   });
 
   it("Example 8: a pasted request line fills the path and merges its parameters in one change", () => {
@@ -132,7 +97,7 @@ describe("RestPathField typing and paste (H5)", () => {
 
   it("splits the whole value with the paste in place of the selection", () => {
     const { input, onChange } = renderField({ value: "/Old" });
-    input.setSelectionRange(1, 4);
+    input.setSelectionRange(0, 3);
 
     paste(input, "Orders?a=1");
 
@@ -147,81 +112,42 @@ describe("RestPathField typing and paste (H5)", () => {
 
   it("does not split a ? typed earlier when the pasted text has none", () => {
     const { input, onChange } = renderField({ value: "/Orders?x" });
-    input.setSelectionRange(9, 9);
+    input.setSelectionRange(8, 8);
 
     paste(input, "1");
 
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("does not split a typed ?, which shows its error instead", () => {
-    const { input, onChange, rerender } = renderField();
-    fireEvent.change(input, { target: { value: "/Orders?pageNo=1" } });
+  it("keeps a typed ? in the path, without a warning", () => {
+    const { input, onChange } = renderField();
+    fireEvent.change(input, { target: { value: "Orders?pageNo=1" } });
     expect(onChange).toHaveBeenCalledWith({ restPath: "/Orders?pageNo=1" });
-
-    rerender(
-      <RestPathField
-        field={pathField()}
-        value="/Orders?pageNo=1"
-        onChange={onChange}
-        data={{}}
-        config={cfg}
-      />,
-    );
-    expect(screen.getByRole("alert").textContent).toBe(
-      "The path can't contain ? or #. Put query parameters in Query Parameters.",
-    );
   });
 });
 
-describe("RestPathField check (C2)", () => {
+describe("RestPathField takes any path", () => {
   it.each([
-    ["Orders", "The path doesn't start with /. Start it with / and the entity name."],
-    ["/a\\b", "The path has a backslash. Use / between segments."],
-    [
-      "/a b",
-      "The path has a space or control character. Remove it, or encode it (a space is %20).",
-    ],
-    ["/a#b", "The path can't contain ? or #. Put query parameters in Query Parameters."],
-    ["//evil.example/x", "The path has an empty segment (//). Remove the extra slash."],
-    ["/Orders/../x", "The path has a . or .. segment. Remove it."],
-    [
-      "/E/%zz",
-      "The path has a % that doesn't start a valid escape. Fix it, or encode the % as %25.",
-    ],
-    [
-      "/http:/x",
-      "The path looks like a full URL. Enter only the part after the gateway address, such as /EntityName.",
-    ],
-    ["/Orders/{itemId}", "Replace {itemId} with a record id."],
-  ])("%s shows its message in an alert tied to the input", (value, message) => {
-    const { input } = renderField({ value });
-
-    const alert = screen.getByRole("alert");
-    expect(alert.textContent).toBe(message);
-    expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(input.getAttribute("aria-describedby")).toBe(alert.id);
-  });
-
-  it("has English text for escapes-base, which the console's own gateway base never produces", () => {
-    expect(schemasEn["NODE_SCHEMA_ACTION_DATA_ACTION_V1.PATH_REFUSAL_ESCAPES_BASE"]).toBe(
-      "The path leads outside the gateway. Remove any encoded . or .. segments.",
-    );
-  });
-
-  it.each(["", "/Orders", "/Orders/{{ $json.id }}", "/Orders:deleteMany"])(
-    "%s shows no error",
+    "Orders",
+    "/a\\b",
+    "/a b",
+    "/a#b",
+    "//evil.example/x",
+    "/Orders/../x",
+    "/E/%zz",
+    "/http:/x",
+    "/Orders/{itemId}",
+  ])(
+    "%s shows no warning",
     (value) => {
       const { input } = renderField({ value });
       expect(screen.queryByRole("alert")).toBeNull();
-      expect(input.getAttribute("aria-invalid")).toBe("false");
-      expect(input.getAttribute("aria-describedby")).toBeNull();
+      expect(input.getAttribute("aria-invalid")).toBeNull();
     },
   );
 
-  it("read-only still shows the error and ignores a paste", () => {
-    const { input, onChange } = renderField({ value: "/Orders/../x", readOnly: true });
-    expect(screen.getByRole("alert")).toBeTruthy();
+  it("read-only ignores a paste", () => {
+    const { input, onChange } = renderField({ value: "/Orders", readOnly: true });
     paste(input, "/Orders?pageNo=1");
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -260,7 +186,7 @@ describe("rest-path in the form builder", () => {
     const spy = vi.fn();
     renderWithProviders(<Harness onChangeSpy={spy} />);
 
-    paste(screen.getByRole("combobox") as HTMLInputElement, "/Orders?pageNo=2");
+    paste(screen.getByRole("textbox") as HTMLInputElement, "/Orders?pageNo=2");
 
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy).toHaveBeenCalledWith({
@@ -274,7 +200,7 @@ describe("rest-path in the form builder", () => {
     const spy = vi.fn();
     renderWithProviders(<Harness onChangeSpy={spy} />);
 
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "/O" } });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "O" } });
 
     expect(spy).toHaveBeenCalledWith({
       restPath: "/O",
@@ -284,7 +210,7 @@ describe("rest-path in the form builder", () => {
   });
 });
 
-describe("Data Action mode select in the form builder (H2, H12, C1)", () => {
+describe("Data Action mode select in the form builder (H2, C1)", () => {
   const modeField = () =>
     NodeSchemaActionDataActionV1.schema.parameters.find(
       (f) => f.key === "dataMode",
@@ -323,20 +249,19 @@ describe("Data Action mode select in the form builder (H2, H12, C1)", () => {
     return () => screen.getAllByRole("option").map((option) => option.textContent);
   };
 
-  it("opens a saved Guided node as Guided with three options and writes nothing", async () => {
+  it("opens a saved Guided node as GraphQL with two options and writes nothing", async () => {
     const spy = vi.fn();
     renderWithProviders(
       <ModeHarness initial={{ rawQueryMode: false, actionType: "deleteData" }} onChangeSpy={spy} />,
     );
 
+    expect(document.getElementById("dataMode")?.textContent).toContain("GraphQL");
     const options = await openModeList();
-    await waitFor(() =>
-      expect(options()).toEqual(["Raw Query (GraphQL)", "REST API", "Guided (legacy)"]),
-    );
+    await waitFor(() => expect(options()).toEqual(["GraphQL", "REST API"]));
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("choosing REST API stores requestMode and rawQueryMode only, then drops Guided", async () => {
+  it("choosing REST API stores requestMode and rawQueryMode only", async () => {
     const spy = vi.fn();
     renderWithProviders(
       <ModeHarness initial={{ rawQueryMode: false, actionType: "deleteData" }} onChangeSpy={spy} />,
@@ -351,9 +276,6 @@ describe("Data Action mode select in the form builder (H2, H12, C1)", () => {
       requestMode: "rest",
     });
     expect("dataMode" in spy.mock.calls[0][0]).toBe(false);
-
-    const options = await openModeList();
-    await waitFor(() => expect(options()).toEqual(["Raw Query (GraphQL)", "REST API"]));
   });
 
   it("shows GET for a node saved before REST mode, without writing it", async () => {

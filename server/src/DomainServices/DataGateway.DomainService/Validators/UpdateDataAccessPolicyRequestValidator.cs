@@ -40,6 +40,14 @@ public class UpdateDataAccessPolicyRequestValidator : AbstractValidator<UpdateDa
         {
             RuleFor(x => x.RuleGroup!)
                 .SetValidator(new PolicyRuleGroupValidator());
+
+            // Allow when not given here; the service checks again with the stored policy's value.
+            RuleFor(x => x.RuleGroup)
+                .Custom((ruleGroup, context) =>
+                {
+                    foreach (var problem in PolicyLookupShape.Problems(ruleGroup, context.InstanceToValidate.IsAllowPolicy ?? true))
+                        context.AddFailure(nameof(UpdateDataAccessPolicyRequest.RuleGroup), problem);
+                });
         });
     }
 }

@@ -2,6 +2,7 @@ using Blocks.Genesis;
 using Blocks.Notifications;
 using Blocks.Genesis.Notifications;
 using DataGateway.DomainService.Models.Events;
+using DataGateway.DomainService.Models.Import;
 using DataGateway.DomainService.Notifications;
 using DataGateway.DomainService.Services;
 using DataGateway.DomainService.Validators;
@@ -49,7 +50,8 @@ public class SchemaImportEventConsumerTests
         public SchemaImportEventConsumer Consumer { get; }
 
         public Harness(
-            Func<HttpRequestMessage, HttpResponseMessage>? responder = null)
+            Func<HttpRequestMessage, HttpResponseMessage>? responder = null,
+            ISchemaImportService? importService = null)
         {
             Handler = new StubHandler(responder ?? (_ => new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -67,12 +69,20 @@ public class SchemaImportEventConsumerTests
 
             ImportService.Setup(s => s.ProcessImportAsync(It.IsAny<SchemaImportEvent>(), It.IsAny<byte[]>()))
                          .ReturnsAsync(4);
+            // An event without Items takes the legacy path: ImportAsync runs the whole-file import and names what it wrote.
+            ImportService.Setup(s => s.ImportAsync(It.IsAny<SchemaImportEvent>(), It.IsAny<byte[]>()))
+                         .Returns(async (SchemaImportEvent e, byte[] bytes) =>
+                         {
+                             var count = await ImportService.Object.ProcessImportAsync(e, bytes);
+                             var result = new SchemaImportResult();
+                             result.Created.AddRange(Enumerable.Range(1, count).Select(i => $"Schema{i}"));
+                             return result;
+                         });
 
             Consumer = new SchemaImportEventConsumer(
-                ImportService.Object,
-                FileManagement.Object,
+                importService ?? ImportService.Object,
+                new SchemaImportFileReader(FileManagement.Object, factory.Object, NullLogger<SchemaImportFileReader>.Instance),
                 new BuiltInNotificationSender(publisher.Object),
-                factory.Object,
                 NullLogger<SchemaImportEventConsumer>.Instance);
         }
     }
@@ -211,5 +221,33 @@ public class SchemaImportEventConsumerTests
         var payload = Payload(h.Published.Single());
         payload.GetProperty("IsSuccess").GetBoolean().Should().BeFalse();
         payload.GetProperty("Errors").GetArrayLength().Should().Be(0);
+    }
+
+    // ---- #97: the import's own file errors reach the user (C4, C5) ----
+
+    private static Func<HttpRequestMessage, HttpResponseMessage> Serving(string json) =>
+        _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+
+    [Theory]
+    [InlineData("""{"Format":"blocks.data.schema-export","SchemaVersion":2,"Options":["Schema"],"ContentHash":"0000","Schemas":[]}""", "The file was changed after it was exported. Export it again.")]
+    [InlineData("""{"Format":"something-else","SchemaVersion":2,"Options":["Schema"],"Schemas":[]}""", "The file is not a Blocks schema export file.")]
+    [InlineData("""{"Format":"blocks.data.schema-export","SchemaVersion":3,"Options":["Schema"],"Schemas":[]}""", "This file uses export version 3, which this Blocks version cannot read.")]
+    [InlineData("""{"Format":"blocks.data.schema-export","SchemaVersion":2,"Options":["Schema","All"],"Schemas":[]}""", "The file's Options are not valid.")]
+    public async Task Consume_AnUnreadableVersion2File_NotifiesFailureWithTheFileMessage_AndWritesNothing(string json, string message)
+    {
+        var repository = new Mock<DataGateway.DomainService.Repositories.IDbRepository>(MockBehavior.Strict);
+        var scopes = new Mock<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(MockBehavior.Strict);
+        var importService = new SchemaImportService(Mock.Of<IMessageClient>(), repository.Object, NullLogger<SchemaImportService>.Instance,
+            new SchemaImportValidator(repository.Object), scopes.Object);
+        var h = new Harness(Serving(json), importService);
+
+        await h.Consumer.Consume(Event());
+
+        var payload = Payload(h.Published.Single());
+        payload.GetProperty("IsSuccess").GetBoolean().Should().BeFalse();
+        payload.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()).Should().Equal(message);
+        payload.GetProperty("description").GetString().Should().Be("Schema import failed");
+        repository.VerifyNoOtherCalls();
+        scopes.VerifyNoOtherCalls();
     }
 }
