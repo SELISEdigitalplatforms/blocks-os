@@ -103,6 +103,8 @@ namespace Workflow.DomainService.Services
 
         public async Task<WorkflowExecutionEntity> CreateExecutionAsync(WorkflowEntity workflowSnapshot, TriggerMetadata triggerMetadata, WorkflowExecutionMode executionMode = WorkflowExecutionMode.Test)
         {
+            // An older version may still hold the keys; the run reads the secret from IAM by clientId.
+            WorkflowProcessor.Sanitize(workflowSnapshot);
             var execution = new WorkflowExecutionEntity
             {
                 Id = Guid.NewGuid().ToString().Replace("-", ""),
@@ -796,6 +798,7 @@ namespace Workflow.DomainService.Services
             // Get all workflow items - frontend will organize them into input/output structure
             var allItems = await _executionRepository.GetAllItemsByExecutionIdAsync(dto.ExecutionId, tenantId);
 
+            WorkflowProcessor.Sanitize(execution);
             var nodes = execution.WorkflowSnapshot.Nodes.Select(item => new NodeDto
             {
                 Id = item.Id,
@@ -901,6 +904,7 @@ namespace Workflow.DomainService.Services
             }
             var allItems = await _executionRepository.GetAllItemsByExecutionIdAsync(execution.Id, tenantId);
 
+            WorkflowProcessor.Sanitize(execution);
             var nodes = execution.WorkflowSnapshot.Nodes.Select(item => new NodeDto
             {
                 Id = item.Id,
