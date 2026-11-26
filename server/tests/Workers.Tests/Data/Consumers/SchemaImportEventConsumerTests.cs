@@ -250,4 +250,75 @@ public class SchemaImportEventConsumerTests
         repository.VerifyNoOtherCalls();
         scopes.VerifyNoOtherCalls();
     }
+
+    // ---- #113: the exact payload the console's Done step parses (H12, H13; story #112 R2) ----
+
+    private static readonly string[] PayloadKeys =
+        ["IsSuccess", "FileId", "ImportedSchemaCount", "Errors", "CorrelationId", "title", "description",
+         "Created", "Updated", "Unchanged", "Skipped", "FailedIndexes"];
+
+    private static IEnumerable<string> Keys(JsonElement element) => element.EnumerateObject().Select(p => p.Name);
+
+    [Fact]
+    public async Task Consume_Success_PublishesSchemaImportToTheCallerTenant_WithExactlyThePayloadKeys()
+    {
+        var importService = new Mock<ISchemaImportService>();
+        importService.Setup(s => s.ImportAsync(It.IsAny<SchemaImportEvent>(), It.IsAny<byte[]>()))
+                     .ReturnsAsync(() =>
+                     {
+                         var result = new SchemaImportResult();
+                         result.Created.Add("Order");
+                         result.Unchanged.Add("Tag");
+                         result.Skipped.Add(new SchemaImportSkipped("Old", SchemaImportResult.ChangedAfterPreview));
+                         result.FailedIndexes.Add(new SchemaImportFailedIndex("Order", "email_1", "UNIQUE_INDEX_CONFLICT"));
+                         return result;
+                     });
+        var h = new Harness(importService: importService.Object);
+
+        await h.Consumer.Consume(Event());
+
+        var request = h.Published.Single();
+        request.Name.Should().Be("schema-import");
+        request.TenantId.Should().Be("tenant-1");
+        request.ResponseKey.Should().Be("corr-1");
+        request.ResponseValue.Should().Be(true.ToString());
+        var payload = Payload(request);
+        Keys(payload).Should().Equal(PayloadKeys);
+        payload.GetProperty("IsSuccess").GetBoolean().Should().BeTrue();
+        payload.GetProperty("ImportedSchemaCount").GetInt32().Should().Be(1);
+        payload.GetProperty("Created").EnumerateArray().Select(e => e.GetString()).Should().Equal("Order");
+        payload.GetProperty("Updated").GetArrayLength().Should().Be(0);
+        payload.GetProperty("Unchanged").EnumerateArray().Select(e => e.GetString()).Should().Equal("Tag");
+        var skipped = payload.GetProperty("Skipped").EnumerateArray().Single();
+        Keys(skipped).Should().Equal("SchemaName", "Reason");
+        skipped.GetProperty("SchemaName").GetString().Should().Be("Old");
+        skipped.GetProperty("Reason").GetString().Should().Be(SchemaImportResult.ChangedAfterPreview);
+        var failedIndex = payload.GetProperty("FailedIndexes").EnumerateArray().Single();
+        Keys(failedIndex).Should().Equal("SchemaName", "IndexName", "Reason");
+        failedIndex.GetProperty("IndexName").GetString().Should().Be("email_1");
+    }
+
+    [Fact]
+    public async Task Consume_ValidationFailure_PublishesTheSameKeys_WithErrorsInOrder_AndEmptyLists()
+    {
+        var h = new Harness();
+        h.ImportService.Setup(s => s.ProcessImportAsync(It.IsAny<SchemaImportEvent>(), It.IsAny<byte[]>()))
+                       .ThrowsAsync(new SchemaImportValidationException(["first", "second"]));
+
+        await h.Consumer.Consume(Event());
+
+        var request = h.Published.Single();
+        request.Name.Should().Be("schema-import");
+        request.TenantId.Should().Be("tenant-1");
+        request.ResponseKey.Should().Be("corr-1");
+        request.ResponseValue.Should().Be(false.ToString());
+        var payload = Payload(request);
+        Keys(payload).Should().Equal(PayloadKeys);
+        payload.GetProperty("IsSuccess").GetBoolean().Should().BeFalse();
+        payload.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()).Should().Equal("first", "second");
+        foreach (var list in new[] { "Created", "Updated", "Unchanged", "Skipped", "FailedIndexes" })
+        {
+            payload.GetProperty(list).GetArrayLength().Should().Be(0, list);
+        }
+    }
 }
