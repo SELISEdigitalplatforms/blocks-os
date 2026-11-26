@@ -59,7 +59,8 @@ cluster is reported as failed: run the script against that cluster too.
 
 Genesis 4.6.6 is on NuGet (released 2026-11-25 from blocks-genesis-net #217 and #219). The Genesis release workflow
 picks the next version itself, so the feature shipped as 4.6.6, not the 4.7.0 named during development. This repo
-(`server` and `sandbox/src`), blocks-iam and blocks-release pin 4.6.6.
+(`server` and `sandbox/src`), blocks-iam and blocks-release pin 4.6.6. This repo has since moved to 4.6.7 (2026-11-26:
+"Not empty" from evaluation version 3, blocks-genesis-net #221); 4.6.6 stays the minimum for cross-schema rules.
 
 ## 4. Every platform service on Genesis 4.6.6 first
 
