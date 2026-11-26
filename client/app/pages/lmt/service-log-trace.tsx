@@ -26,7 +26,9 @@ export function LmtServiceLogTraceRoute() {
     ...(serviceName
       ? {
           [`${LMT_BASE_PATH}/logs/${serviceName}`]: service?.label ?? serviceName,
-          [`${LMT_BASE_PATH}/logs/${serviceName}/trace`]: t("SERVICE_LOG_TRACE.TRACE"),
+          // `.../trace` has no page of its own (only `.../trace/:traceId` is routed), so the crumb is hidden
+          // rather than linking to a missing route.
+          [`${LMT_BASE_PATH}/logs/${serviceName}/trace`]: null,
         }
       : {}),
   };

@@ -1,18 +1,21 @@
 "use client";
 
 import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
-import { setBreadcrumbTitle } from "@/constants/breadcrumb-custom-title";
 import { LogsViewer } from "@/modules/data/service-logs";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
 export const DataServiceLogs = () => {
   const { t } = useT("data.gateway.analytics");
-  setBreadcrumbTitle("/app/data-gateway", t("DATA_SERVICE_LOGS.DATA_GATEWAY"));
-  setBreadcrumbTitle("/app/data-gateway/logs", t("DATA_SERVICE_LOGS.LOGS"));
+  // Keyed without the project id: the breadcrumb looks titles up by `/app/<area>/...`. Passed as props so render
+  // stays pure (no write to the shared title registry).
+  const breadcrumbTitles = {
+    "/app/data-gateway": t("DATA_SERVICE_LOGS.DATA_GATEWAY"),
+    "/app/data-gateway/logs": t("DATA_SERVICE_LOGS.LOGS"),
+  };
 
   return (
     <div>
-      <PageBreadcrumb breadcrumbIndex={3} />
+      <PageBreadcrumb breadcrumbIndex={3} customTitles={breadcrumbTitles} />
       <LogsViewer
         services={[
           {
