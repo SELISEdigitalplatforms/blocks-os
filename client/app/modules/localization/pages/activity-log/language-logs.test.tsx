@@ -16,6 +16,10 @@ describe("language-module/language-logs", () => {
         <LanguageLogs />
       </MemoryRouter>,
     );
-    expect(screen.getByText("Activity log")).toBeTruthy();
+    // The card title and the breadcrumb's current page, which follows "Translations".
+    expect(screen.getAllByText("Activity log")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Translations" }).getAttribute("href")).toBe(
+      "/app/abc/services/language",
+    );
   });
 });

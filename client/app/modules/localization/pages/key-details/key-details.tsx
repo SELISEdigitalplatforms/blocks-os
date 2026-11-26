@@ -10,7 +10,7 @@ import { Button } from "@/components/ui-kits/button/button";
 import { EllipsisVertical, Trash, Wand } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useQueryState } from "nuqs";
-import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
+import { LocalizationBreadcrumb } from "@/modules/localization/components/shared/localization-breadcrumb/localization-breadcrumb";
 import {
   Dialog,
   DialogContent,
@@ -21,7 +21,6 @@ import {
 } from "@/components/ui-kits/dialog/dialog";
 import { Label } from "@/components/ui-kits/label/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui-kits/tabs/tabs";
-import { BREADCRUMB_CUSTOM_TITLES } from "@/constants/breadcrumb-custom-title";
 import {
   IBlocksLanguageKey,
   IGetTimelineResponse,
@@ -76,13 +75,6 @@ const KeyDetails = () => {
 
   // Pagination/filter state
   const [filter, setFilter] = useState({ page: 0, pageSize: 10 });
-
-  // Set breadcrumb title synchronously when key details are available
-  if (keyDetails?.keyName) {
-    // eslint-disable-next-line react-hooks/immutability -- The breadcrumb reads this registry during the same render.
-    BREADCRUMB_CUSTOM_TITLES[`/app/:itemId/services/language/translations/${keyDetails.itemId}`] =
-      keyDetails.keyName;
-  }
 
   // Fetch timeline with current pagination
   const { data: keyTimelineData, isLoading } = useGetLanguageKeysTimeline(
@@ -259,7 +251,7 @@ const KeyDetails = () => {
   return (
     <div>
       <div className="hidden md:flex">
-        <PageBreadcrumb />
+        <LocalizationBreadcrumb currentTitle={keyDetails.keyName} />
       </div>
       <h1 className="mt-5 text-2xl font-semibold">{keyDetails.keyName}</h1>
       <Tabs defaultValue={tabId} className="mt-5">
