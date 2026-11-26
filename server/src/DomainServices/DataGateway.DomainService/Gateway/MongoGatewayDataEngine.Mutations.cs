@@ -31,6 +31,7 @@ public sealed partial class MongoGatewayDataEngine
     private const string OperationLabelCreate = "CREATE";
     private const string OperationLabelUpdate = "UPDATE";
     private const string ColumnAccessValidationType = "ColumnAccess";
+    private const string RowAccessValidationType = "RowAccess";
     private const string OperationLabelDelete = "DELETE";
 
     private const string NoEventPublisherMessage = "MongoGatewayDataEngine was created without an event publisher";
@@ -151,6 +152,8 @@ public sealed partial class MongoGatewayDataEngine
         input.InjectDefaultValueOnUpdate();
 
         var document = InputToBsonDocument(input);
+        var editRules = EvaluateRlsPolicies(schema, PolicyOperation.EDIT);
+        ThrowIfSavedRowsRefused(schema, [(null, RefusedOnSavedRow(schema, editRules, existingDocument, document))]);
         gatewayOperation.CollectionName = schema.CollectionName;
         gatewayOperation.MongoQuery = new BsonDocument { { "filter", filter }, { "update", document } }.ToString();
         ActionResponse response;
@@ -428,6 +431,12 @@ public sealed partial class MongoGatewayDataEngine
         input.InjectDefaultValueOnUpdate();
 
         var document = InputToBsonDocument(input);
+        var editRules = EvaluateRlsPolicies(schema, PolicyOperation.EDIT);
+        // As for column rules: one record that would leave the Edit rule refuses the whole update.
+        ThrowIfSavedRowsRefused(
+            schema,
+            existingDocuments.Select(stored =>
+                ((string?)$"Record {stored[GraphQlConstant.DbEntityIdFieldName]}", RefusedOnSavedRow(schema, editRules, stored, document))).ToList());
         gatewayOperation.MongoQuery = new BsonDocument { { "filter", filter }, { "update", document } }.ToString();
         ActionResponse response;
         try
@@ -1013,6 +1022,58 @@ public sealed partial class MongoGatewayDataEngine
     /// <summary>Fields whose value this update changes and that a column rule for Edit refuses on the stored record.</summary>
     private List<string> RefusedOnEdit(SchemaDefinitionExtended schema, Dictionary<string, object?> input, BsonDocument stored) =>
         ClsWriteGuard.RefusedPaths(_principals.Current, schema, PolicyOperation.EDIT, ClsWriteGuard.ChangedPaths(input, stored), WriteRules.ToRecord(stored));
+
+    /// <summary>
+    /// The row rules for Edit, checked on the row as it will be saved. The stored row was already found through the
+    /// same rules (the update's filter), which only proves the caller may edit the row as it is: without this check an
+    /// update could move a row outside the caller's rule (for example to another team's employee). The saved row is
+    /// the stored one with <paramref name="update"/> applied as <c>$set</c> applies it, stamps and organization
+    /// included, and is matched against the same combined filter (allow and deny rules, lookups resolved); a rule
+    /// that can't be matched in memory refuses the row. Empty when the row passes, or when the rules don't apply
+    /// (Edit level not Custom, root tenant). Otherwise the changed fields the rules read, or every changed field when
+    /// none of them is read (a rule on a stamped field, say).
+    /// </summary>
+    private List<string> RefusedOnSavedRow(SchemaDefinitionExtended schema, PolicyEvaluationResult editRules, BsonDocument stored, BsonDocument update)
+    {
+        var saved = stored.DeepClone().AsBsonDocument;
+        foreach (var element in update)
+            saved[element.Name] = element.Value;
+
+        var request = new SchemaAccessRequest(_principals.Current, schema, PolicyOperation.EDIT);
+        if (_resolver.CheckRow(request, editRules, saved).IsAccessGranted)
+            return [];
+
+        var changed = update.Names.Where(name => !BsonValue.Equals(stored.GetValue(name, null), update[name])).ToList();
+        HashSet<string> read;
+        try
+        {
+            read = BsonFilterMatcher.ReferencedPaths(editRules.DataFilter);
+        }
+        catch (NotSupportedException)
+        {
+            read = [];
+        }
+        var named = changed.Where(name => read.Any(path => path == name || path.StartsWith(name + ".", StringComparison.Ordinal))).ToList();
+        return named.Count > 0 ? named : changed.Count > 0 ? changed : [.. update.Names];
+    }
+
+    /// <summary>Refuses the whole update when a saved row would leave the caller's Edit rule, naming the fields. Nothing is written.</summary>
+    private void ThrowIfSavedRowsRefused(SchemaDefinitionExtended schema, IReadOnlyList<(string? Item, List<string> Fields)> refused)
+    {
+        var result = new DataValidationResult();
+        foreach (var (item, fields) in refused)
+        {
+            var prefix = item is null ? string.Empty : $"{item}: ";
+            foreach (var field in fields.Select(MutationInputHelper.ToSchemaPath).Distinct())
+                result.AddError(field, $"{prefix}You don't have permission to change {field} to this value.", RowAccessValidationType);
+        }
+        if (result.IsValid)
+            return;
+
+        _logger.LogWarning("Row access refused for {Op} on schema {SchemaName}: the saved row would leave the Edit rule. {Errors}",
+            OperationLabelUpdate, schema.SchemaName, result.ErrorMessage);
+        GatewayValidationError.Throw(result);
+    }
 
     /// <summary>
     /// Refuses the whole write when a column rule refuses a field the client sent, naming each field (and, in a batch,
