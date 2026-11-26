@@ -1,11 +1,51 @@
-import type { DiffEditorProps } from "@monaco-editor/react";
+import type { DiffEditorProps, DiffOnMount } from "@monaco-editor/react";
 import { useT } from "@seliseblocks/genesis-os";
 import { useTheme } from "@seliseblocks/genesis-os/hooks";
-import { type ComponentType, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentType,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { IMPORT_REVIEW_MODULE } from "@/components/import-review/import-review.constants";
 
 /** At or below this editor width Monaco shows the diff inline; set explicitly so the caption can follow it. */
 const INLINE_BREAKPOINT = 900;
+
+/** Unchanged lines fold away like a code review diff: 3 lines of context, a bar to reveal the rest. */
+const HIDE_UNCHANGED_REGIONS = {
+  enabled: true,
+  contextLineCount: 3,
+  minimumLineCount: 3,
+  revealLineCount: 20,
+};
+
+type InnerEditor = ReturnType<Parameters<DiffOnMount>[0]["getOriginalEditor"]>;
+
+/**
+ * Keeps an inner editor's accessible name. Monaco 0.52 applies `originalAriaLabel`/`modifiedAriaLabel` only when
+ * the editors are created; its option sync re-runs on layout changes (such as the inline breakpoint) and then
+ * writes an empty `ariaLabel`, which leaves the textarea unnamed. Put the label back whenever it changes.
+ */
+const pinAriaLabel = (
+  editor: InnerEditor,
+  ariaLabelOption: Parameters<InnerEditor["getOption"]>[0],
+  label: () => string,
+) => {
+  const apply = () => {
+    if (editor.getOption(ariaLabelOption) !== label()) editor.updateOptions({ ariaLabel: label() });
+  };
+  apply();
+  // Disposed with the editor.
+  editor.onDidChangeConfiguration((event) => {
+    if (event.hasChanged(ariaLabelOption)) apply();
+  });
+};
 
 const DiffLoadFailed = () => {
   const { t } = useT(IMPORT_REVIEW_MODULE);
@@ -80,9 +120,22 @@ export const ImportDiffEditor = ({
       modifiedAriaLabel,
       useInlineViewWhenSpaceIsLimited: true,
       renderSideBySideInlineBreakpoint: INLINE_BREAKPOINT,
+      hideUnchangedRegions: HIDE_UNCHANGED_REGIONS,
     }),
     [originalAriaLabel, modifiedAriaLabel],
   );
+
+  // The latest labels, read by the pinned editors without re-mounting them. A layout effect runs before the
+  // editor wrapper's own option update (a passive effect), so a new label is never overwritten by the old one.
+  const labels = useRef({ original: originalAriaLabel, modified: modifiedAriaLabel });
+  useLayoutEffect(() => {
+    labels.current = { original: originalAriaLabel, modified: modifiedAriaLabel };
+  }, [originalAriaLabel, modifiedAriaLabel]);
+  const handleMount = useCallback<DiffOnMount>((diffEditor, monaco) => {
+    const ariaLabelOption = monaco.editor.EditorOption.ariaLabel;
+    pinAriaLabel(diffEditor.getOriginalEditor(), ariaLabelOption, () => labels.current.original);
+    pinAriaLabel(diffEditor.getModifiedEditor(), ariaLabelOption, () => labels.current.modified);
+  }, []);
 
   const inline = width !== null && width <= INLINE_BREAKPOINT;
   return (
@@ -102,6 +155,7 @@ export const ImportDiffEditor = ({
             original={original}
             modified={modified}
             options={options}
+            onMount={handleMount}
           />
         </Suspense>
       </div>

@@ -274,6 +274,8 @@ describe("ImportReviewRow diffs, readable values and Compare JSON (#132)", () =>
     await user.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
     expect(button).toHaveTextContent("Hide JSON");
+    // The accessible name follows the visible text (WCAG 2.5.3).
+    expect(button).toHaveAccessibleName("Hide JSON for Order");
     expect(document.getElementById(button.getAttribute("aria-controls") ?? "")).toContainElement(
       await screen.findByTestId("mock-diff-editor"),
     );
@@ -288,6 +290,7 @@ describe("ImportReviewRow diffs, readable values and Compare JSON (#132)", () =>
 
     await user.click(button);
     expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveAccessibleName("Compare JSON for Order");
     expect(editors()).toHaveLength(0);
   });
 

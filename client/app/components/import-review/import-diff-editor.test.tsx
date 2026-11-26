@@ -87,7 +87,90 @@ describe("ImportDiffEditor", () => {
         modifiedAriaLabel: "Incoming value of X",
         useInlineViewWhenSpaceIsLimited: true,
         renderSideBySideInlineBreakpoint: 900,
+        hideUnchangedRegions: {
+          enabled: true,
+          contextLineCount: 3,
+          minimumLineCount: 3,
+          revealLineCount: 20,
+        },
       },
+    });
+  });
+
+  describe("accessible names of the two editors", () => {
+    // Monaco's EditorOption.ariaLabel, as the mounted monaco instance exposes it.
+    const ARIA_LABEL = 4;
+    const monacoApi = { editor: { EditorOption: { ariaLabel: ARIA_LABEL } } };
+
+    /** An inner editor with Monaco's ariaLabel option and its change event. */
+    const innerEditor = () => {
+      let ariaLabel = "";
+      const listeners: Array<(event: { hasChanged: (option: number) => boolean }) => void> = [];
+      return {
+        get ariaLabel() {
+          return ariaLabel;
+        },
+        getOption: () => ariaLabel,
+        updateOptions: (options: { ariaLabel?: string }) => {
+          if (options.ariaLabel === undefined || options.ariaLabel === ariaLabel) return;
+          ariaLabel = options.ariaLabel;
+          listeners.forEach((listener) =>
+            listener({ hasChanged: (option) => option === ARIA_LABEL }),
+          );
+        },
+        onDidChangeConfiguration: (
+          listener: (event: { hasChanged: (option: number) => boolean }) => void,
+        ) => {
+          listeners.push(listener);
+          return { dispose: () => undefined };
+        },
+      };
+    };
+
+    const mount = () => {
+      const original = innerEditor();
+      const modified = innerEditor();
+      const diffEditor = { getOriginalEditor: () => original, getModifiedEditor: () => modified };
+      act(() => lastProps().onMount(diffEditor, monacoApi));
+      return { original, modified };
+    };
+
+    it("names each side on mount and keeps the name when Monaco's option sync clears it", async () => {
+      renderEditor();
+      await screen.findByTestId("mock-diff-editor");
+      const { original, modified } = mount();
+
+      expect(original.ariaLabel).toBe("Current value of X");
+      expect(modified.ariaLabel).toBe("Incoming value of X");
+
+      // Monaco 0.52 re-syncs the inner editors on layout changes and writes an empty ariaLabel.
+      original.updateOptions({ ariaLabel: "" });
+      modified.updateOptions({ ariaLabel: "" });
+
+      expect(original.ariaLabel).toBe("Current value of X");
+      expect(modified.ariaLabel).toBe("Incoming value of X");
+    });
+
+    it("keeps the newest names after the labels change", async () => {
+      const view = renderEditor();
+      await screen.findByTestId("mock-diff-editor");
+      const { original, modified } = mount();
+
+      view.rerender(
+        <ImportDiffEditor
+          original="a"
+          modified="b"
+          language="json"
+          height={280}
+          originalAriaLabel="Current value of Y"
+          modifiedAriaLabel="Incoming value of Y"
+        />,
+      );
+      original.updateOptions({ ariaLabel: "" });
+      modified.updateOptions({ ariaLabel: "" });
+
+      expect(original.ariaLabel).toBe("Current value of Y");
+      expect(modified.ariaLabel).toBe("Incoming value of Y");
     });
   });
 
