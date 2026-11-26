@@ -57,7 +57,12 @@ export const ImportCompareJson = ({ row }: { row: ISchemaImportPreviewRow }) => 
         className="w-fit"
         aria-expanded={open}
         aria-controls={contentId}
-        aria-label={t("IMPORT_SCHEMA_MODAL.COMPARE_JSON_FOR", { name: row.schemaName })}
+        // The name starts with the visible text in both states (WCAG 2.5.3, label in name).
+        aria-label={
+          open
+            ? t("IMPORT_SCHEMA_MODAL.HIDE_JSON_FOR", { label: row.schemaName })
+            : t("IMPORT_SCHEMA_MODAL.COMPARE_JSON_FOR", { name: row.schemaName })
+        }
         onClick={() => setOpen((current) => !current)}
       >
         {open ? t("IMPORT_SCHEMA_MODAL.HIDE_JSON") : t("IMPORT_SCHEMA_MODAL.COMPARE_JSON")}
