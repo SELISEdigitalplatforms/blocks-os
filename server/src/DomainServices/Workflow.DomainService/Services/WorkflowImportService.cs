@@ -114,6 +114,7 @@ namespace Workflow.DomainService.Services
                     LastUpdatedBy = userId,
                 };
 
+                WorkflowProcessor.Sanitize(model);
                 await _workflowRepository.CreateWorkflowAsync(model);
 
                 await _notificationService.NotifyImportAsync(
