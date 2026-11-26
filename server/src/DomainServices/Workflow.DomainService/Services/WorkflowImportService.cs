@@ -22,7 +22,6 @@ namespace Workflow.DomainService.Services
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IWorkflowRepository _workflowRepository;
         private readonly IWorkflowNotificationService _notificationService;
-        private readonly IWorkflowImportTenantSlugResolver _tenantSlugResolver;
         private readonly ILogger<WorkflowImportService> _logger;
 
         public WorkflowImportService(
@@ -31,7 +30,6 @@ namespace Workflow.DomainService.Services
             IHttpClientFactory httpClientFactory,
             IWorkflowRepository workflowRepository,
             IWorkflowNotificationService notificationService,
-            IWorkflowImportTenantSlugResolver tenantSlugResolver,
             ILogger<WorkflowImportService> logger)
         {
             _messageClient = messageClient;
@@ -39,7 +37,6 @@ namespace Workflow.DomainService.Services
             _httpClientFactory = httpClientFactory;
             _workflowRepository = workflowRepository;
             _notificationService = notificationService;
-            _tenantSlugResolver = tenantSlugResolver;
             _logger = logger;
         }
 
@@ -94,8 +91,7 @@ namespace Workflow.DomainService.Services
                 }
 
                 var remapped = WorkflowImportMapper.RemapAndSanitise(preflight.Root);
-                var tenantSlug = await _tenantSlugResolver.ResolveAsync(evt.TenantId);
-                WorkflowImportMapper.RewriteProjectIdentity(remapped.Nodes, evt.TenantId, tenantSlug);
+                WorkflowImportMapper.RewriteProjectIdentity(remapped.Nodes, evt.TenantId);
 
                 var userId = string.IsNullOrWhiteSpace(evt.UserId) ? "system" : evt.UserId;
                 var model = new WorkflowEntity
@@ -118,6 +114,7 @@ namespace Workflow.DomainService.Services
                     LastUpdatedBy = userId,
                 };
 
+                WorkflowProcessor.Sanitize(model);
                 await _workflowRepository.CreateWorkflowAsync(model);
 
                 await _notificationService.NotifyImportAsync(

@@ -1,5 +1,5 @@
 import React, { useRef } from "react";
-import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
+import { LocalizationBreadcrumb } from "@/modules/localization/components/shared/localization-breadcrumb/localization-breadcrumb";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
 import {
@@ -30,7 +30,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/modules/localization/components/shared/tooltip/tooltip";
-import { BREADCRUMB_CUSTOM_TITLES } from "@/constants/breadcrumb-custom-title";
 import { toast } from "@/hooks/use-toast";
 import { getHttpErrorMessage } from "@/modules/localization/lib/error";
 import { cn } from "@/lib/utils";
@@ -119,7 +118,7 @@ function AddNewLanguageKeySkeleton() {
   return (
     <div>
       <div className="hidden pl-5 md:flex">
-        <PageBreadcrumb />
+        <LocalizationBreadcrumb currentTitle={t("ADD_NEW_LANGUAGE_KEY.NEW_KEY_BREADCRUMB")} />
       </div>
       <div className="mt-4 h-[calc(100vh-10px)] flex-1 overflow-scroll">
         <div className="flex-1 md:px-5">
@@ -204,7 +203,6 @@ function AddNewLanguageKey() {
     fix,
   } = useGlossarySuggestionRows();
 
-  BREADCRUMB_CUSTOM_TITLES["/app/:itemId/services/language/translations/new-key"] = t("ADD_NEW_LANGUAGE_KEY.NEW_KEY_BREADCRUMB");
   const form = useForm<FormValues>({
     defaultValues: {
       keyName: "",
@@ -402,7 +400,7 @@ function AddNewLanguageKey() {
   return (
     <div className="">
       <div className="hidden pl-5 md:flex">
-        <PageBreadcrumb />
+        <LocalizationBreadcrumb currentTitle={t("ADD_NEW_LANGUAGE_KEY.NEW_KEY_BREADCRUMB")} />
       </div>
       {/* <div className="ml-10 hidden min-h-screen max-w-80 flex-col gap-5 bg-background p-5 pt-24 md:flex">
         <div className="mx-2 my-3">
@@ -637,7 +635,6 @@ function AddNewLanguageKey() {
                                 size="sm"
                                 variant="outline"
                                 className="h-7 gap-1"
-                                // eslint-disable-next-line react-hooks/incompatible-library -- react-hook-form's watch() keeps the button state in sync with the source value.
                                 disabled={isLoading || !form.watch().resources[0].value} // Only this row's request disables it.
                                 onClick={autoTranslate(index)}
                               >

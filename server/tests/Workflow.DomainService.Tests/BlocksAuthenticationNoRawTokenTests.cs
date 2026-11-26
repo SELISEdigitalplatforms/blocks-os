@@ -128,7 +128,7 @@ namespace Workflow.DomainService.Tests
             var handler = new CaptureHandler("""{"ok":true}""");
             var node = new ActionHttpRequestV1Node(Factory(handler), Auth(delegatedToken),
                 Mock.Of<IClientCredentialTokenService>(), NullLogger<ActionHttpRequestV1Node>.Instance,
-                TestOutboundGuard.ResolvingTo());
+                TestOutboundGuard.ResolvingTo(), Mock.Of<IWorkflowFileResolver>());
             return (await node.RunAsync(Context(parameters)), handler);
         }
 
@@ -220,14 +220,15 @@ namespace Workflow.DomainService.Tests
         {
             var handler = new CaptureHandler("""{"data":{"getTasks":{"items":[{"ItemId":"1"}],"totalCount":1}}}""");
             var node = new ActionDataV1Node(Factory(handler), Mock.Of<IClientCredentialTokenService>(),
-                Auth(delegatedToken), new ConfigurationBuilder().Build(), NullLogger<ActionDataV1Node>.Instance,
+                Auth(delegatedToken), new ConfigurationBuilder()
+                    .AddInMemoryCollection(new Dictionary<string, string?> { [ActionDataV1Node.PublicApiBaseUrlSetting] = "https://api.seliseblocks.com" })
+                    .Build(), NullLogger<ActionDataV1Node>.Instance,
                 TestOutboundGuard.ResolvingTo());
             var parameters = new BsonDocument
             {
                 { "CollectionName", "Tasks" },
                 { "SchemaName", "Task" },
                 { "ActionType", "getData" },
-                { "ApiBaseUrl", "https://api.seliseblocks.com" },
                 { "AuthenticationType", authenticationType },
             };
             return (await node.RunAsync(Context(parameters)), handler);

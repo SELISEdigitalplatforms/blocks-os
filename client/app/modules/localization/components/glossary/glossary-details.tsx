@@ -47,8 +47,7 @@ import {
   Trash,
   TriangleAlert,
 } from "lucide-react";
-import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
-import { BREADCRUMB_CUSTOM_TITLES } from "@/constants/breadcrumb-custom-title";
+import { LocalizationBreadcrumb } from "@/modules/localization/components/shared/localization-breadcrumb/localization-breadcrumb";
 import { showErrorToast, toast } from "@/hooks/use-toast";
 import { formatErrorMessage, getHttpErrorMessage } from "@/modules/localization/lib/error";
 import {
@@ -469,7 +468,6 @@ const TaggedKeyIssue = ({ glossaryKey, glossaryId }: Readonly<{ glossaryKey: IBl
       <TooltipContent className="max-w-sm text-left">
         <ul className="space-y-0.5">
           {getGlossaryIssueLines(violations).map((line, index) => (
-            // eslint-disable-next-line react/no-array-index-key
             <li key={`${index}-${line}`}>{line}</li>
           ))}
         </ul>
@@ -589,11 +587,6 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
     keysPage * keysPageSize >= taggedKeysTotal
   ) {
     setKeysPage(Math.max(0, Math.ceil(taggedKeysTotal / keysPageSize) - 1));
-  }
-
-  if (glossary?.name) {
-    // eslint-disable-next-line react-hooks/immutability -- The breadcrumb reads this registry during the same render.
-    BREADCRUMB_CUSTOM_TITLES[`/app/:itemId/services/glossary/${glossary.itemId}`] = glossary.name;
   }
 
   if (isLoading) return <GlossaryDetailsSkeleton />;
@@ -858,7 +851,7 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
   return (
     <div>
       <div className="hidden md:flex">
-        <PageBreadcrumb />
+        <LocalizationBreadcrumb currentTitle={glossary?.name} />
       </div>
 
       <div className="mt-5 flex items-start justify-between gap-4">
@@ -1021,7 +1014,6 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
                 <DetailField label={t("GLOSSARY_DETAILS.USAGE_EXAMPLES")}>
                   <ul className="list-disc space-y-1 pl-5 text-base text-medium-emphasis">
                     {usageExamples.map((example, index) => (
-                      // eslint-disable-next-line react/no-array-index-key
                       <li key={`${index}-${example}`} className="break-words">
                         {example}
                       </li>

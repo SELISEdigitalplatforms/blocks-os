@@ -56,6 +56,7 @@ namespace Configuration.DomainService.Shared.Utilities
             serviceCollection.AddSingleton<IIamClient, IamClient>();
             serviceCollection.AddSingleton<INotificationAudienceGrantGuard, NotificationAudienceGrantGuard>();
             serviceCollection.AddSingleton<ILogicNotificationReader, LogicNotificationReader>();
+            serviceCollection.AddSingleton<IConsoleNotificationConfigReader, ConsoleNotificationConfigReader>();
             serviceCollection.AddSingleton<INotificationPushOptionsRepository, NotificationPushOptionsRepository>();
             serviceCollection.AddSingleton<INotificationPushOptionsService, NotificationPushOptionsService>();
             serviceCollection.AddSingleton<IIntegrationRateLimiter, IntegrationRateLimiter>();

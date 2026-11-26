@@ -54,7 +54,6 @@ export function GlossaryIssueBadge({
           <ul className="space-y-0.5">
             {lines.map((line, index) => (
               // Lines can repeat (same message in two rows); the index keeps keys unique.
-              // eslint-disable-next-line react/no-array-index-key
               <li key={`${index}-${line}`}>{line}</li>
             ))}
           </ul>

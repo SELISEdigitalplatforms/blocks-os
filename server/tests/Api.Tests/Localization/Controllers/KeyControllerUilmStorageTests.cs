@@ -147,22 +147,5 @@ namespace Api.Tests.Localization.Controllers
             parameters[0].GetCustomAttribute<FromBodyAttribute>()!.EmptyBodyBehavior.Should().Be(Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow);
             parameters[1].GetCustomAttribute<FromServicesAttribute>().Should().NotBeNull();
         }
-
-        [Fact]
-        public void PermissionSeed_ContainsTheMaintenanceEndpoint()
-        {
-            var directory = new DirectoryInfo(AppContext.BaseDirectory);
-            while (directory != null && !File.Exists(Path.Combine(directory.FullName, "seed", "localization-permissions.upsert.json")))
-                directory = directory.Parent;
-            var path = Path.Combine(directory!.FullName, "seed", "localization-permissions.upsert.json");
-            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
-
-            var entry = document.RootElement.EnumerateArray()
-                .Single(e => e.GetProperty("Resource").GetString() == "blocks-localization::key::runuilmmaintenance");
-            entry.GetProperty("Type").GetString().Should().Be("Endpoint");
-            entry.GetProperty("ResourceGroup").GetString().Should().Be("localization");
-            entry.GetProperty("PermissionSeverity").GetString().Should().Be("Medium");
-            entry.GetProperty("IsBuiltIn").GetBoolean().Should().BeTrue();
-        }
     }
 }

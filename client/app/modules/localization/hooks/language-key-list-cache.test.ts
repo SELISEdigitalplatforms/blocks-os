@@ -79,6 +79,22 @@ describe("refreshLanguageKeyLists", () => {
     expect(data.pages.map((page) => page.totalCount)).toEqual([2, 2]);
   });
 
+  it("reloads the All view from its first chunk when every loaded row was removed", () => {
+    const queryClient = seed();
+    refreshLanguageKeyLists(queryClient, removeLanguageKeyRows(["a", "b", "c", "d"]));
+
+    expect(queryClient.getQueryData(allViewKey)).toBeUndefined();
+  });
+
+  it("keeps an already empty All view when nothing was removed", () => {
+    const queryClient = seed();
+    const empty = { pages: [{ totalCount: 0, keys: [] }], pageParams: [null] };
+    queryClient.setQueryData(allViewKey, empty);
+    refreshLanguageKeyLists(queryClient, removeLanguageKeyRows(["a"]));
+
+    expect(queryClient.getQueryData(allViewKey)).toEqual(empty);
+  });
+
   it("replaces an edited row in place and keeps the total", () => {
     const queryClient = seed();
     refreshLanguageKeyLists(

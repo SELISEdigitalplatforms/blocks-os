@@ -67,7 +67,28 @@ namespace Localization.DomainService.Services.HelperService
             return result1 != null && result1.isSuccess;
         }
 
-        public async Task<bool> NotifyTranslateAllEvent(bool response, string? messageCoRelationId)
+        public const string TranslateAllDescription = "Completed translation for all keys";
+        public const string TranslateKeyDescription = "Completed translation for specific language key";
+
+        /// <summary>
+        /// The completion description: <paramref name="baseText"/>, then the skipped keys and the keys that could not
+        /// be fully translated when there are any. With neither, the text is unchanged.
+        /// </summary>
+        public static string BuildTranslationDescription(string baseText, int skippedCount, int notTranslatedCount)
+        {
+            var description = baseText;
+            if (skippedCount > 0)
+            {
+                description += $"; {skippedCount} keys were skipped because they changed during translation";
+            }
+            if (notTranslatedCount > 0)
+            {
+                description += $"; {notTranslatedCount} keys could not be fully translated and can be translated again";
+            }
+            return description;
+        }
+
+        public async Task<bool> NotifyTranslateAllEvent(bool response, string? messageCoRelationId, int skippedCount, int notTranslatedCount)
         {
             var requestData = new
             {
@@ -77,8 +98,10 @@ namespace Localization.DomainService.Services.HelperService
                 DenormalizedPayload = JsonSerializer.Serialize(new
                 {
                     IsSuccess = response,
+                    SkippedCount = Math.Max(skippedCount, 0),
+                    NotTranslatedCount = Math.Max(notTranslatedCount, 0),
                     title = "Translation Completed",
-                    description = "Completed translation for all keys"
+                    description = BuildTranslationDescription(TranslateAllDescription, skippedCount, notTranslatedCount)
                 }),
                 SaveDenormalizedPayloadAsAnObject = false,
                 ConfigurationName = "translate-all",
@@ -105,7 +128,7 @@ namespace Localization.DomainService.Services.HelperService
             return result1 != null && result1.isSuccess;
         }
 
-        public async Task<bool> NotifyTranslateBlocksLanguageKeyEvent(bool response, string? messageCoRelationId)
+        public async Task<bool> NotifyTranslateBlocksLanguageKeyEvent(bool response, string? messageCoRelationId, int skippedCount, int notTranslatedCount)
         {
             var requestData = new
             {
@@ -115,8 +138,10 @@ namespace Localization.DomainService.Services.HelperService
                 DenormalizedPayload = JsonSerializer.Serialize(new
                 {
                     IsSuccess = response,
+                    SkippedCount = Math.Max(skippedCount, 0),
+                    NotTranslatedCount = Math.Max(notTranslatedCount, 0),
                     title = "Key Translation Completed",
-                    description = "Completed translation for specific language key"
+                    description = BuildTranslationDescription(TranslateKeyDescription, skippedCount, notTranslatedCount)
                 }),
                 SaveDenormalizedPayloadAsAnObject = false,
                 ConfigurationName = "translate-all",

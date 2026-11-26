@@ -39,6 +39,16 @@ public sealed class SwaggerDocumentTests(ApiFactory api)
     }
 
     [Theory]
+    [MemberData(nameof(DocumentNames))]
+    public void Document_title_is_the_product_name(string documentName)
+    {
+        var provider = api.Services.GetRequiredService<ISwaggerProvider>();
+
+        provider.GetSwagger(documentName).Info.Title.Should().Be("Blocks OS Latest",
+            "every document shows the product name; the UI's definition list names the area");
+    }
+
+    [Theory]
     [MemberData(nameof(AreaNames))]
     public async Task Area_document_is_served_anonymously_and_holds_exactly_its_area(string area)
     {

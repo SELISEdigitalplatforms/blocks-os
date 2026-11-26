@@ -19,27 +19,24 @@ Hosts per environment (the os host in the steps below is the one of that environ
 
 (Confirm against the ingress files devops supplies; the table follows the hosts in the old repos' settings and tests.)
 
-## Tools
+## Database setup
 
-Run by someone with database access. **Connection strings go in environment variables only, never in a command line,
-an argument or a file**: the scripts run as `mongosh --nodb --file <script>` and open `ROOT_MONGO_URI`/`ROOT_DB`
-themselves.
+Two mongosh scripts in `db-scripts/`, run by someone with database access (details and the seed file formats:
+`db-scripts/README.md`):
 
-| Tool | What | Where |
-|---|---|---|
-| `SecretsMerge write`, `check` | writes / compares the secret document `blocks-secret-os-net-react` | `tools/SecretsMerge` |
-| `tools/allowlist-twins.js` | adds the `api/<area>/` twins to `IdentityConfigurations.AllowedApis` | mongosh |
-| `tools/env-setup/health-ping-rows.js` | health-ping row; `DISABLE_OLD_SERVICES=true` / `ENABLE_OLD_SERVICES=true` | mongosh |
-| `tools/env-setup/localization-permissions.js` | inserts missing `blocks-localization::*` rows per tenant (insert only) | mongosh |
-| `tools/env-setup/preflight.js` | read-only: lists what is missing | mongosh |
-| `tools/env-setup/reverse.js` | the exact undo of an apply run, from its `CHANGE` lines (`CHANGES_FILE`) | mongosh |
-| `tools/alias-table` | per old host alias table from today's ingress files | `dotnet run` |
+| Script | What |
+|---|---|
+| `db-scripts/seed-root.js` | the root database: `AllowedApis` entries, health-ping rows (and, later, `healthChecksOff`), managed services, and the secret document `blocks-secret-os-net-react`, merged inside the database from the five old ones |
+| `db-scripts/seed-tenant-permissions.js` | inserts the missing permission rows into every tenant (insert only) |
 
-All mongosh scripts:
+The seed files are prepared per environment from exports of the root collections (`IdentityConfigurations`,
+`BlocksServicesHealthConfigurations`, `BlocksManagedServices`) and kept in `db-scripts/seed/`, which git ignores. They
+are never committed. **Connection strings go in environment variables only, never in a command line, an argument or a
+file**: the scripts run as `mongosh --nodb --file <script>` and open `ROOT_MONGO_URI`/`ROOT_DB` themselves.
 
     read -rs -p "ROOT_MONGO_URI: " ROOT_MONGO_URI && export ROOT_MONGO_URI    # or: export ROOT_MONGO_URI="$(cat /run/secrets/<name>)"
-    export ROOT_DB=<root database> SNAPSHOT_DIR=server/tests/Api.Tests/Parity/snapshot
-    mongosh --nodb --quiet --file tools/env-setup/preflight.js
+    export ROOT_DB=<root database> SEED_FILE=db-scripts/seed/<env>-root.json
+    mongosh --nodb --quiet --file db-scripts/seed-root.js
 
 Read the connection string from a prompt or a secret file, never write it as `ROOT_MONGO_URI=mongodb://user:pass@... cmd`
 on the command line: that puts the credentials in the shell history and in the process list (`ps`) for anyone on the machine.
@@ -48,38 +45,40 @@ on the command line: that puts the credentials in the shell history and in the p
   you mean to change>` and `EXPECTED_HOST=<a host of ROOT_MONGO_URI>`; a value that does not match is refused. The
   database name alone cannot tell dev from stg from prod (the same name may exist on each); the host does. Always do a
   dry run first and read it.
-- Every change is printed as a `CHANGE {json}` line (`applied` true or false): twin added, row inserted (with `_id`),
-  health row switched on or off (by `ServiceName`). Keep the output of each environment with the change: `reverse.js` reads
-  those lines (`CHANGES_FILE=<file>`) and undoes exactly them: removes the twins added, deletes the permission rows
-  inserted (by database and `_id`), deletes the inserted health row, and re-enables exactly the health rows that were
-  switched off. It is a dry run by default too. `ENABLE_OLD_SERVICES=true` is the blunt version (all five old rows on);
-  `reverse.js` is the exact one.
-- `localization-permissions.js` only inserts. It never edits an existing row (roles, archived flags and edited
+- Each item is printed on one line (`would add`, `added`, `already there`, `refused`, ...) followed by a totals line; any
+  refusal exits 1. A second run reports everything as `already there`. Keep the output of each apply run in
+  `db-scripts/output/` (ignored by git): it names every row and entry that was added or switched off.
+- Everything the scripts add is additive and the old services ignore it, so there is no undo script. To take something
+  back, remove it by hand by the names the saved output lists.
+- `seed-tenant-permissions.js` only inserts. It never edits an existing row (roles, archived flags and edited
   descriptions stay) and it refuses tenants on another cluster unless `SKIP_TENANTS=<ids>` lists them (run it against
   that cluster instead).
 
 ## Preconditions (checklist, per environment; all ticked before step 1)
 
 - [ ] All build-out steps of design §6.1 done and deployed to this environment; tests and endpoint parity green.
-- [ ] Secret document `blocks-secret-os-net-react` written and `SecretsMerge check` exits 0 in this environment.
-- [ ] Allow-list twins added (`allowlist-twins.js` with `APPLY=true`, exit 0; old entries kept; the document's `_id`
-      is in its output; there is exactly one `IdentityConfigurations` document).
-- [ ] Health-ping row for `blocks-os-net-react` added (`health-ping-rows.js`).
-- [ ] Localization permissions seeded (`localization-permissions.js`); tenants on other clusters done there or listed.
+- [ ] `seed-root.js` applied in this environment (exit 0): the secret document `blocks-secret-os-net-react` written, the
+      `api/<area>/` entries of the seed file in `IdentityConfigurations.AllowedApis` (old entries kept; there is exactly
+      one `IdentityConfigurations` document), the health-ping row for `blocks-os-net-react` added.
+- [ ] Tenant permissions seeded (`seed-tenant-permissions.js`, exit 0); tenants on other clusters done there or listed.
 - [ ] **OIDC redirect URI checked:** the new console's exact redirect URI (os host, the console's callback path, as the
       built console sends it) is registered on the os OIDC client (`BLOCKS_OS_CLIENT_ID`). Confirm in the IAM client
       configuration, not by assuming the old os callback is the same.
 - [ ] **LMT managed-service registration** (design §10.3): if the Api ships logs over the bus
       (`ServiceBusConnectionString` set), `blocks-os-net-react` is registered in `BlocksManagedServices` (topic
       `lmt-blocks-os-net-react`) through os's RegisterService flow. Skip when it is not set.
-- [ ] `BLOCKS_VAULT_TYPE` on the Api and workers is set as it is today.
+- [ ] `BLOCKS_VAULT_TYPE` on the Api and both workers is set as it is today.
 - [ ] In-cluster callers inventoried and every k8s-name caller repointed (`docs/in-cluster-callers.md`, section 2 filled).
 - [ ] `UserRateLimitPerSecond` on the Api set to the sum of today's five services' values.
 - [ ] The database user of the secret's `DatabaseConnectionString` may create and write `blocks_logic_scheduler`
-      (Hangfire's database, created on the scheduler worker's first start; `docs/devops-handoff.md`, Scheduler.Worker).
-- [ ] `preflight.js` prints `preflight clean` (exit 0). **Run it again just before step 3.**
-- [ ] Alias tables generated from today's ingress files and reviewed; devops has the handoff.
-- [ ] The compatibility gate (Task 28, design §11.1) passed in stg: required before prod step 3.
+      (Hangfire's database, created on the worker's first start with the scheduler part; `docs/devops-handoff.md`, scheduler part).
+- [ ] A dry run of both scripts changes nothing: `seed-root.js` ends with `0 would change, ... 0 refused` (the secret
+      document `already there (matches a fresh merge)`) and `seed-tenant-permissions.js` with `0 rows would be added`.
+      Read-only, in the root database: `KeyValueStores` has the entry `actions`, and `LmtArchiveRestoreConfigurations`
+      has a document (Api startup fails without it). **Do the dry runs again just before step 3.**
+- [ ] Alias tables for the old hosts written from the route tables in `docs/devops-handoff.md`, checked against today's
+      ingress files and reviewed; devops has the handoff.
+- [ ] Compatibility checked by testing in dev and stg (design §11.1, `docs/compatibility.md`): required before prod step 3.
 - [ ] Old logic Api heartbeat checker: the hotfix below is deployed to the old logic repo (logged in
       `docs/hotfix-log.md`), or the team has decided to keep the checker until step 7.2.
 
@@ -101,18 +100,44 @@ on the command line: that puts the credentials in the shell history and in the p
     If the team decides not to deploy it, the old logic pods stay a pre-existing source of false "No ping" incidents until
     step 7.2 stops them (`docs/compatibility.md`, "Known pre-existing behaviour").
 
-- [ ] **Sandbox runner smoke test in dev:** the function runner's Genesis went from 4.5.7 to 4.6.4 (a runtime change for a
+- [ ] **Sandbox runner smoke test in dev:** the function runner's Genesis went from 4.5.7 to 4.6.5 (a runtime change for a
       deployed component). Deploy it to the dev VM (`sandbox/deploy.sh`) and run one function end to end from the dev
       console (build, run, read its logs) before relying on it.
 - [ ] **Heartbeat ping URLs known:** devops reads the monitor's `AlertServiceUrl` per environment (the host the
       handed-out ping URLs `{AlertServiceUrl}/{id}` use) and today's os ingress for an `/api/Health` rule, and notes
       them for 3c. Every ping path form in the 3b table is moved in 3c and back in rollback step 2 whatever the answer;
       the note says which ones carry traffic.
+- [ ] **Worker health rows seeded before 3c:** `blocks-os-net-react-worker` and `blocks-os-net-react-lmt-worker` rows in
+      `BlocksServicesHealthConfigurations`, each copied from this environment's `blocks-data-worker` row with a new
+      `ServiceName` and `ItemId` (`db-scripts/README.md`, "Worker health rows"). 3c starts the worker.
+- [ ] **LMT managed-service registration for both worker names:** if logs go over the bus (`ServiceBusConnectionString`
+      set), `blocks-os-net-react-worker` and `blocks-os-net-react-lmt-worker` are registered in `BlocksManagedServices`
+      (topics `lmt-blocks-os-net-react-worker`, `lmt-blocks-os-net-react-lmt-worker`), as for the Api above. Skip when it
+      is not set.
+- [ ] **No per-area Identifier keys for os or logic (read-only):** the merged worker gives logic's Identifier services
+      os's view (`WorkerComposition.SharedServiceOwners`): an `Areas:Logic:*` value for one of them would no longer be
+      read, and an `Areas:Os:*` value would now apply to logic too. Check
+      that `blocks-secret-os-net-react` has no `Areas:Os:*` or `Areas:Logic:*` key for an Identifier setting
+      (`KbtclIdentifier`, `IamDomain`, `IamCookieDomain`, `RootTenantId`, `NotificationServiceUrl`, `FrontendRuntime:*`,
+      `InvitationLifetimeInMinutes`, the LMT Azure settings). Key names only, in the root database:
+
+          const d = db.KeyValueStores.findOne({ Key: "blocks-secret-os-net-react" });
+          ["Os", "Logic"].forEach(a => print(a, Object.keys(((d.Value || {}).Areas || {})[a] || {})));
+
+      If one is listed, decide with the team before step 4 (move it to the top level, or keep os's value).
+- [ ] **Genesis 4.6.5 behaviour in dev (Api and workers):** the merged worker needs 4.6.5 (`MessageContext.Queue`), and
+      one version per package moves every host to it. Besides the source queue it changes, for the Api: an access token
+      issued before IAM took access away, disabled the organization or switched the session's organization is refused
+      with 401 `access_changed` (the client refreshes); a tenant with no database routing gets 403
+      `tenant_database_unavailable` from the quota check instead of a 500; a Mongo connection error on a request the
+      client abandoned is a 499, not a 500; a Redis failure on the JWT certificate cache falls back to loading the
+      certificate; data gateway nested list filters. In dev, sign in, switch organization once and use the console, and
+      watch Rollbar for new 401/403s before step 3b.
 - [ ] Rollback steps below read by the people on call.
 
 ## Switch-over
 
-1. **Deploy** blocks-os-net-react: Api up, all nine workers at 0 replicas. (gitops files are in `deploy/gitops/`.)
+1. **Deploy** blocks-os-net-react: Api up, the two workers (`blocks-os-net-react-worker`, `blocks-os-net-react-lmt-worker`) at 0 replicas. (values files in `l0-yml-argo-helm`, both added before the merge; rules in `docs/devops-handoff.md`, "Worker hosts: two instead of nine".)
 2. **SES alias first. (devops)** On the mailbox host add `/SesEvents/Receive` to `/logic/SesEvents/Receive`
    (SNS subscription unchanged). Send a test SES event and confirm it reaches the new Api, so no event is lost when
    MailBoxSyncService stops in step 4.
@@ -154,7 +179,7 @@ on the command line: that puts the credentials in the shell history and in the p
      side that receives the pings, and only there. Today the old monitor **Api** runs a heartbeat checker, and the old
      monitor **worker** (`blocks-monitor-worker`) runs the outbound monitor scheduler (`MonitorSchedulerBackgroundWorker`,
      it pings every outbound monitor), a heartbeat checker (`HealthCheckBackgroundWorker`) and the monitor config-update
-     consumer. The new Monitor.Worker runs the scheduler and the heartbeat checker under one Redis lease. The old checkers
+     consumer. The new worker's monitor part runs the scheduler and the heartbeat checker under one Redis lease; here the worker runs with `Worker__Modules=monitor`, so only that part starts. The old checkers
      learn of pings in-process, the new one only through Redis. A checker that runs where the pings do not arrive raises a
      false "No ping" incident (with alert mails) for every heartbeat monitor, and two running sides also ping every
      outbound monitor twice.
@@ -163,7 +188,7 @@ on the command line: that puts the credentials in the shell history and in the p
      client pings every interval I; a checker's deadline for a monitor is its last ping (or its own start) plus I plus
      the monitor's grace. When the pings move away from a running checker, its last ping was at most I ago, so its
      deadline is at most G away: if it still runs G later, it raises a false "No ping" (with alert mails). Read G just
-     before 3c: `preflight.js` prints it (`INFO heartbeat-grace`), or, read-only, in the root database:
+     before 3c, read-only, in the root database:
 
          db.MonitorConfigurations.aggregate([{ $match: { IsActive: true, MonitorConfigurationType: 1 } },
            { $group: { _id: null, monitors: { $sum: 1 }, shortestGrace: { $min: "$GracePeriodInSeconds" } } }])
@@ -178,11 +203,14 @@ on the command line: that puts the credentials in the shell history and in the p
         host to the new console: pings now land in the new Api (Redis), and the old checkers still run;
      2. scale the **old monitor Api to 0** and the **old monitor worker to 0** (both), and check that neither has a pod
         (`kubectl -n <ns> get pods -l app=<old-monitor-api>` and `-l app=<old-monitor-worker>` print nothing);
-     3. **start the new Monitor.Worker** (the first new worker; the others wait for step 4). It reads the pings that
+     3. **switch off the old monitor worker's health row** (`blocks-monitor-worker` in `healthChecksOff`, `db-scripts/README.md`)
+        right after 3c.2 confirms it has no pod, so it raises no "No ping" incident between now and step 4; then
+        **start the new worker with `Worker__Modules=monitor`** (only its monitor part runs; the other parts wait for step 4). It reads the pings that
         arrived since 3c.1 from Redis and counts from its start.
 
      **Checkers first (no false incident), whenever G is shorter than the switch takes:** do 3c.2 (stop both old monitor
-     deployments, check no pod), then 3c.1 (move the routes), then 3c.3 (start Monitor.Worker). No checker runs while
+     deployments, check no pod) and **switch off `blocks-monitor-worker`'s health row right after 3c.2** confirms it has
+     no pod, then 3c.1 (move the routes), then 3c.3 (start the worker with `Worker__Modules=monitor`). No checker runs while
      the pings move, and the new checker counts from its start, so no "No ping" is raised. The cost: heartbeat pings
      sent between 3c.2 and 3c.1 fail (the old monitor has no pod), so announce to the monitor users that pings may fail
      for those minutes; the clients' next pings succeed.
@@ -194,23 +222,30 @@ on the command line: that puts the credentials in the shell history and in the p
    (`Workers.Tests/ReverseMessageCompatTests` checks that every member of each cut-off message type is still sent, with
    the same JSON kind), but keep this window short: go on to step 4 the same day.
 4. **Workers.** Stop the old workers that still run (all but the old monitor worker, which stopped in 3c) and
-   MailBoxSyncService. Stop the old scheduler fully first and **check it**
+   MailBoxSyncService. Switch off the other old workers' health rows (`healthChecksOff`; `blocks-monitor-worker` was
+   switched off in 3c) in the same step, once their pods are down, so they raise no "No ping" incidents (`db-scripts/README.md`; keep the output). On Azure Service Bus nothing is
+   created, deleted or purged: the old and new workers share the topic subscriptions (`<topic>_sub_`, handoff "Azure
+   Service Bus: topic subscriptions"). Stop the old scheduler fully first and **check it**
    before starting any new worker: (1) the old scheduler deployment has 0 replicas and no pod, for example
    `kubectl -n <ns> get pods -l app=<old-scheduler>` prints nothing and `kubectl get deploy <old-scheduler>` shows
    0/0; (2) its queue `blcoks_logic_scheduler_job_registry_listener` has 0 consumers in the broker (Service Bus: the
-   subscription's active-consumer view or the portal; RabbitMQ: `rabbitmqctl list_consumers`). Only then start the other new
-   workers (the new scheduler included; Monitor.Worker already runs, 3c). **(devops)** Point the os host's ingress at blocks-os-net-react (apply the
+   subscription's active-consumer view or the portal; RabbitMQ: `rabbitmqctl list_consumers`). Only then **remove
+   `Worker__Modules`** from the worker (restart it) so every part runs, the scheduler included (the monitor part has run
+   since 3c), and start the LMT worker. **(devops)** Point the os host's ingress at blocks-os-net-react (apply the
    os-host ingress settings from the handoff); the old os Api pod stops here (no parallel run for os).
 5. **Old Api pods stay.** The old data, logic, localization Api pods keep serving their old consoles (their `/api` is
    aliased) until the team decides to shut them down. Do not stop them now. (The old monitor Api and worker are already at 0, step 3c.)
 6. **Old deploys off.** Disable the old repos' automatic deploys (manual, per the team).
 7. **When the team decides** to shut the old services down, in this order:
-   1. run `SecretsMerge check` **before** the old pods stop (secret changes made to the old documents while they ran must
-      be in the new one);
+   1. run `seed-root.js` (a dry run) **before** the old pods stop: it compares the secret document with a fresh merge of
+      the old ones and names every key that drifted. Secret changes made to the old documents while they ran must be in
+      the new one: copy them by hand, or run it with `REPLACE_SECRET_DOCUMENT=true` and `APPLY=true` (keys left to a
+      person, the manual ones, are kept);
    2. stop the old Api pods **(devops)**, and redirect the old console hosts: `/app/*` to `<os host>/app/go/<area>/*`;
-   3. only after the pods are down, set `DISABLE_OLD_SERVICES=true` and run `health-ping-rows.js` with `APPLY=true` (old
-      health rows off, not deleted; each is named in the output; keep the output for `reverse.js`). A row switched off
-      while its pod still runs hides a real outage;
+   3. only after the pods are down, list the old services in the seed file's `healthChecksOff` (`blocks-os`,
+      `blocks-data`, `blocks-logic`, `blocks-localization`, `blocks-monitor-api`) and run `seed-root.js` with `APPLY=true`
+      (old health rows off, not deleted; each is named in the output; keep it in `db-scripts/output/`). A row switched
+      off while its pod still runs hides a real outage;
    4. keep the aliases. The permanent ones (paths outside systems store) must never be removed: logic webhooks
       (`/api/Workflow/Webhook*`), data zip download (`/api/objects/download-zip`), localization UILM files and
       `/api/Language/Gets`, `/api/Module/Gets`, monitor `/api/Health/Ping/{id}`, `/ping`, SES. Function and proxy URLs go
@@ -231,13 +266,16 @@ The rule: bring the old services up and check they answer **before** any ingress
 no path is ever left without an owner. Do these in order.
 
 1. **Start the old services, with the aliases still in place.**
-   - Stop the new workers except the new Monitor.Worker (step 2 stops it); stop the new scheduler first.
+   - Set `Worker__Modules=monitor` on the new worker (restart it) before stopping it, so only its monitor part runs and the scheduler stops first; stop the LMT worker. Step 2 stops the worker itself.
+   - Switch the other old workers' health rows back on (see "Health rows" below); `blocks-monitor-worker`'s goes back on with its restart in step 2.
+   - On Azure Service Bus nothing is purged: the old os worker reads the same subscription the new worker consumed (`blocks_migration_topic_sub_`), and what the new worker handled is gone from it.
    - Start the old workers except the old monitor worker (step 2), the old scheduler last (after checking nothing else consumes its queue).
    - **Start MailBoxSyncService (old).** The SES alias on the mailbox host stays until step 4.
    - Start the old os Api pod; restart the old data, logic and localization Api pods.
 2. **Monitor in one step: pings and checker move back together.** Do these back to back, in this order:
-   1. stop the new Monitor.Worker and check it has no pod (no checker runs now; pings still land in the new Api);
-   2. scale the old monitor Api and the old monitor worker back up (both were stopped in 3c) and check them by their own
+   1. stop the new worker (still with `Worker__Modules=monitor`) and check it has no pod (no checker runs now; pings still land in the new Api);
+   2. scale the old monitor Api and the old monitor worker back up (both were stopped in 3c), switch the `blocks-monitor-worker`
+      health row back on (as in "Health rows" below), and check them by their own
       pod or service address (`/ping`, `GET /api/Health/Ping/<any id>`); they load the monitors and start their checkers;
    3. **(devops)** move **every** ping path back (the table in 3b, last column): `monitor/v4/*` back to the old monitor,
       the `<area>/v4/Health/Ping*` exceptions back to the old hosts, the monitor host's alias table removed, the other
@@ -250,7 +288,7 @@ no path is ever left without an owner. Do these in order.
    cannot, use the checkers-first order: 2.1, then 2.3 (route back; pings to the old monitor fail until it runs), then
    2.2 (start the old monitor Api and worker, which count from their start and get the pings), and check them by their
    pod address right after; announce the minutes of failing pings. If something fails at 2.2, start the new
-   Monitor.Worker again and stop (in the checkers-first order, move the routes forward again first). Monitor is done
+   worker (`Worker__Modules=monitor`) again and stop (in the checkers-first order, move the routes forward again first). Monitor is done
    here and is left out of steps 3 and 4. The old logic Api pods keep the hotfix, if it was deployed: the old monitor
    services check heartbeats, as they did before.
 3. **Verify the old services answer** before any switch: call one real route on each old service **by its own pod or
@@ -267,12 +305,12 @@ no path is ever left without an owner. Do these in order.
    SES event to confirm it still arrives.
 5. **Secrets:** any secret changed only in `blocks-secret-os-net-react` since switch-over (the list kept above) is copied
    back into the old document(s) by hand; the old documents were never written to by the new service.
-6. **Health rows:** if `DISABLE_OLD_SERVICES` was run, undo exactly that with `reverse.js` on the saved output (or
-   `ENABLE_OLD_SERVICES=true` for all five old rows), with `APPLY=true`. Set the new row to `HealthCheckEnabled=false` if
-   its alerts are unwanted.
-7. Data, queues, Redis keys and permission strings keep their names, so nothing is migrated back. The allow-list twins,
-   the health row and the added permission rows stay (or `reverse.js` removes them from the saved output): the old
-   services ignore them. Messages the new workers handled are gone from the queues, and documents they wrote are in the
+6. **Health rows:** if the old rows (the Api's and the nine old workers') were switched off (`healthChecksOff`), switch exactly the rows that run's saved
+   output names back on, by hand: `db.BlocksServicesHealthConfigurations.updateMany({ ServiceName: { $in: [<names>] } },
+   { $set: { HealthCheckEnabled: true } })`. Set the new row to `HealthCheckEnabled=false` if its alerts are unwanted.
+7. Data, queues, Redis keys and permission strings keep their names, so nothing is migrated back. The allow-list entries,
+   the health row and the added permission rows stay (or are removed by hand, by the names the saved output lists): the
+   old services ignore them. Messages the new workers handled are gone from the queues, and documents they wrote are in the
    shared collections where the old services read them; check any scheduled work that ran on the new side once (jobs
    are not repeated by the old scheduler automatically).
 
@@ -280,10 +318,10 @@ no path is ever left without an owner. Do these in order.
 
 - Hotfixes go to blocks-os-net-react only (`docs/hotfix-log.md`).
 - Follow-ups for the team: remove the five old secret documents; optional clean-up of `MonitorConfigurations` ping URLs,
-  workflow nodes' `ApiBaseUrl`, vault `AllowedCorsOrigins`; remove non-permanent aliases when no caller remains.
+  workflow nodes' `ApiBaseUrl` (AI Agent, IAM User; Data Action ignores it), vault `AllowedCorsOrigins`; remove non-permanent aliases when no caller remains.
 - IAM's `TenantPermissionPropagator` writes `Type` and `PermissionSeverity` as strings, while its typed queries filter on
-  ints. `localization-permissions.js` writes the ints Genesis reads; settle in IAM which form is right.
+  ints. `seed-tenant-permissions.js` writes the ints Genesis reads; settle in IAM which form is right.
 - Confirm the root tenant's `DBName` per environment (the scripts work from `Tenants`, including the root tenant, on the
   root's server).
-- Only organisation `default` permission rows are seeded; tenants with other organisations get no
+- The permission rows prepared so far are for organisation `default` only; tenants with other organisations get no
   `blocks-localization::*` rows for them.

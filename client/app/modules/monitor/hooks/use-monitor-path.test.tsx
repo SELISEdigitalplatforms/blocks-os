@@ -18,7 +18,7 @@ const at = (url: string) =>
 describe("useMonitorPath", () => {
   it("builds paths under the environment's monitor area", () => {
     const { result } = renderHook(() => useMonitorPath(), {
-      wrapper: at("/app/env-1/monitor/repos"),
+      wrapper: at("/app/env-1/monitor/alert-recipients"),
     });
 
     expect(result.current("monitor/m-1")).toBe("/app/env-1/monitor/monitor/m-1");
@@ -28,6 +28,6 @@ describe("useMonitorPath", () => {
   it("ignores a leading slash on the sub-path", () => {
     const { result } = renderHook(() => useMonitorPath(), { wrapper: at("/app/env-1/monitor") });
 
-    expect(result.current("/repos")).toBe("/app/env-1/monitor/repos");
+    expect(result.current("/alert-recipients")).toBe("/app/env-1/monitor/alert-recipients");
   });
 });

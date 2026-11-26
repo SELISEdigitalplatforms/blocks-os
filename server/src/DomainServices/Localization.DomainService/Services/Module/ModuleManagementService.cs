@@ -17,6 +17,7 @@ namespace Localization.DomainService.Services
         private readonly IKeyRepository _keyRepository;
         private readonly IKeyTimelineRepository _keyTimelineRepository;
         private readonly IGlossaryChangeNotifier? _glossaryChangeNotifier;
+        private readonly ILocalizationUniquenessRepository? _uniquenessRepository;
 
         private const string ItemIdErrorKey = "ItemId";
         private const string TargetModuleIdErrorKey = "TargetModuleId";
@@ -28,7 +29,8 @@ namespace Localization.DomainService.Services
                                       IGlossaryRepository glossaryRepository,
                                       IKeyRepository keyRepository,
                                       IKeyTimelineRepository keyTimelineRepository,
-                                      IGlossaryChangeNotifier? glossaryChangeNotifier = null)
+                                      IGlossaryChangeNotifier? glossaryChangeNotifier = null,
+                                      ILocalizationUniquenessRepository? uniquenessRepository = null)
         {
             _validator = validator;
             _moduleRepository = moduleRepository;
@@ -38,6 +40,7 @@ namespace Localization.DomainService.Services
             _keyRepository = keyRepository;
             _keyTimelineRepository = keyTimelineRepository;
             _glossaryChangeNotifier = glossaryChangeNotifier;
+            _uniquenessRepository = uniquenessRepository;
         }
 
         public async Task<ApiResponse> SaveModuleAsync(SaveModuleRequest module)
@@ -46,6 +49,8 @@ namespace Localization.DomainService.Services
 
             if (!validationResult.IsValid)
                 return new ApiResponse(string.Empty, validationResult.Errors);
+
+            await EnsureUniqueIndexesForWriteAsync();
 
             try
             {
@@ -68,6 +73,25 @@ namespace Localization.DomainService.Services
             }
 
             return new ApiResponse();
+        }
+
+        /// <summary>
+        /// Ensures the tenant's unique key and module indexes before the write, waiting at most
+        /// <see cref="LocalizationUniquenessRepository.EnsureWaitCap"/>. Never fails the save.
+        /// </summary>
+        private async Task EnsureUniqueIndexesForWriteAsync()
+        {
+            var tenantId = BlocksContext.GetContext()?.TenantId;
+            if (_uniquenessRepository == null || string.IsNullOrEmpty(tenantId)) return;
+
+            try
+            {
+                await _uniquenessRepository.EnsureForWriteAsync(tenantId, LocalizationUniquenessRepository.EnsureWaitCap);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Unique indexes could not be ensured before a module save");
+            }
         }
 
         public async Task<List<BlocksLanguageModule>> GetModulesAsync(string? moduleId = null)

@@ -6,10 +6,28 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
     /// </summary>
     public class ActionDataV1Parameters
     {
+        /// <summary>
+        /// "rest" (any case) runs the REST mode. Any other value, or none (nodes saved before REST mode), leaves
+        /// <see cref="RawQueryMode"/> to choose between Raw Query and Guided. The editor writes "graphql", "rest" or "guided".
+        /// </summary>
+        public string RequestMode { get; set; } = string.Empty;
 
+        /// <summary>Kept in sync by the editor's Mode select: true for Raw Query and REST, false for Guided.</summary>
         public bool RawQueryMode { get; set; } = false;
 
         public string RawQuery { get; set; } = string.Empty;
+
+        /// <summary>REST mode: GET, POST, PATCH, PUT or DELETE (any case).</summary>
+        public string RestMethod { get; set; } = "GET";
+
+        /// <summary>REST mode: the path after the gateway address, e.g. <c>/Orders/{{$json.id}}</c>.</summary>
+        public string RestPath { get; set; } = string.Empty;
+
+        /// <summary>REST mode: query parameter names and values, in the order sent; both may hold <c>{{…}}</c>.</summary>
+        public Dictionary<string, string> RestQueryParams { get; set; } = new Dictionary<string, string>();
+
+        /// <summary>REST mode: a JSON template, sent for every method but GET when it is not blank.</summary>
+        public string RestBody { get; set; } = string.Empty;
         /// <summary>
         /// The collection/schema name to operate on (e.g., "Tasks")
         /// </summary>
@@ -19,15 +37,6 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
         /// The schema display name
         /// </summary>
         public string SchemaName { get; set; } = string.Empty;
-
-        /// <summary>
-        /// The project/tenant key
-        /// </summary>
-
-        /// <summary>
-        /// The project short key (slug) for UDS API calls
-        /// </summary>
-        public string ProjectShortKey { get; set; } = string.Empty;
 
         /// <summary>
         /// Authentication type: "clientCredential" or "blocksAuthentication"
@@ -66,11 +75,6 @@ namespace Workflow.DomainService.Nodes.ActionDataV1
         /// When empty, only _id is fetched.
         /// </summary>
         public List<string>? GetFields { get; set; }
-
-        /// <summary>
-        /// Base URL for UDS API (injected via transform)
-        /// </summary>
-        public string ApiBaseUrl { get; set; } = string.Empty;
 
         public List<SchemaField>? SchemaFields { get; set; } = new List<SchemaField>();
     }

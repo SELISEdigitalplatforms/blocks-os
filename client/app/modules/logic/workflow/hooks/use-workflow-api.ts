@@ -32,6 +32,11 @@ export const useGetWorkflowById = (payload: IGetWorkflowByIdPayload) => {
     queryKey: ["workflow", payload],
     queryFn: () => workflowService.getWorkflowById(payload),
     enabled: !!payload.id,
+    // The details page waits for `isFetchedAfterMount` before rendering the editor, so every mount must
+    // fetch again: with the app-wide 60s staleTime, reopening a workflow within a minute served the cached
+    // copy, never fetched, and left the page on its loader.
+    staleTime: 0,
+    refetchOnMount: "always",
     // Coming back to the window must not reload the open workflow over the editor's state.
     refetchOnWindowFocus: false,
   });

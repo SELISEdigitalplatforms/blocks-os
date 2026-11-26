@@ -25,15 +25,8 @@
     <Project Path="src/Hosts/Api/Api.csproj" />
   </Folder>
   <Folder Name="/src/Hosts/Workers/">
-    <Project Path="src/Hosts/Workers/Data.Worker/Data.Worker.csproj" />
-    <Project Path="src/Hosts/Workers/Lmt.ArchiveRestore.Worker/Lmt.ArchiveRestore.Worker.csproj" />
-    <Project Path="src/Hosts/Workers/Lmt.ManagedService.Worker/Lmt.ManagedService.Worker.csproj" />
-    <Project Path="src/Hosts/Workers/Localization.Worker/Localization.Worker.csproj" />
-    <Project Path="src/Hosts/Workers/Logic.Worker/Logic.Worker.csproj" />
-    <Project Path="src/Hosts/Workers/MailBoxSync.Worker/MailBoxSync.Worker.csproj" />
-    <Project Path="src/Hosts/Workers/Monitor.Worker/Monitor.Worker.csproj" />
-    <Project Path="src/Hosts/Workers/Os.Worker/Os.Worker.csproj" />
-    <Project Path="src/Hosts/Workers/Scheduler.Worker/Scheduler.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Lmt.Worker/Lmt.Worker.csproj" />
+    <Project Path="src/Hosts/Workers/Worker/Worker.csproj" />
   </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/Blocks.DataAccess/Blocks.DataAccess.csproj" />
@@ -73,16 +66,5 @@
     <Project Path="../sandbox/src/Blocks.FunctionRunner/Blocks.FunctionRunner.csproj" />
     <Project Path="../sandbox/src/Blocks.FunctionRunner.Cli/Blocks.FunctionRunner.Cli.csproj" />
     <Project Path="../sandbox/src/Blocks.FunctionRunner.Tests/Blocks.FunctionRunner.Tests.csproj" />
-  </Folder>
-  <Folder Name="/tools/">
-    <Project Path="../tools/alias-table.Tests/AliasTable.Tests.csproj" />
-    <Project Path="../tools/alias-table/AliasTable.csproj" />
-    <Project Path="../tools/env-setup.Tests/EnvSetup.Tests.csproj" />
-    <Project Path="../tools/EndpointSnapshot/EndpointSnapshot.csproj" />
-    <Project Path="../tools/EndpointSnapshot.Tests/EndpointSnapshot.Tests.csproj" />
-    <Project Path="../tools/SecretsMerge/SecretsMerge.csproj" />
-    <Project Path="../tools/SecretsMerge.Tests/SecretsMerge.Tests.csproj" />
-    <Project Path="../tools/CompatReplay/CompatReplay.csproj" />
-    <Project Path="../tools/CompatReplay.Tests/CompatReplay.Tests.csproj" />
   </Folder>
 </Solution>

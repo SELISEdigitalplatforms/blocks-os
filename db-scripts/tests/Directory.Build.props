@@ -1,0 +1,9 @@
+<Project>
+  <!-- db-scripts/ sits outside server/, so MSBuild's upward search never reaches server/Directory.Build.props.
+       Import it explicitly so the tests build with the same target framework and analyzers. -->
+  <Import Project="$(MSBuildThisFileDirectory)..\..\server\Directory.Build.props" />
+  <PropertyGroup>
+    <!-- Tests of the database scripts, not shipped API surface: library-design and test-naming analyzers do not apply. -->
+    <NoWarn>$(NoWarn);CA1707;CA1515;CA1307;CA1308;CA1062;CA1303;CA1305;CA1031;CA2007;CA1861;IDE1006</NoWarn>
+  </PropertyGroup>
+</Project>

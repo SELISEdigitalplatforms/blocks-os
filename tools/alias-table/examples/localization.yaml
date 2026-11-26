@@ -1,7 +1,0 @@
-# Reference input, not a real ingress.
-host: localization.example.com
-area: localization
-paths:
-  - /api
-  - /api/Key/GetUilmFile
-  - /ping

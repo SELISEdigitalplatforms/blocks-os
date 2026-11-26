@@ -670,10 +670,10 @@ namespace Api.Tests.Monitor.Controllers
             // H3 package pin
             var propsPath = LocateDirectoryPackagesProps();
             var props = File.ReadAllText(propsPath);
-            // One version per package (design 6.4): ReleaseDriver.OS 4.0.5 and Genesis.OS 4.6.4, the highest in use
+            // One version per package (design 6.4): ReleaseDriver.OS 4.0.5 and Genesis.OS 4.6.6, the highest in use
             // (monitor was on 4.0.3 / 4.5.7 at the cut-off).
             props.Should().Contain("Include=\"SeliseBlocks.ReleaseDriver.OS\" Version=\"4.0.5\"");
-            props.Should().Contain("Include=\"SeliseBlocks.Genesis.OS\" Version=\"4.6.4\"");
+            props.Should().Contain("Include=\"SeliseBlocks.Genesis.OS\" Version=\"4.6.6\"");
         }
 
         private static string LocateDirectoryPackagesProps()

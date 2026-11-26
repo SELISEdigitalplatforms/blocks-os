@@ -12,7 +12,6 @@ import {
   LocalizationModuleDetailPage,
   LocalizationModulesPage,
   LocalizationNewKeyPage,
-  LocalizationWordPressPluginGuidePage,
 } from "./pages/localization-page-layout/localization-page-layout";
 
 /**
@@ -23,7 +22,6 @@ export const routes: RouteObject[] = [
   { path: "services/language", element: <LocalizationLanguageHomePage /> },
   { path: "services/configure", element: <LocalizationConfigurePage /> },
   { path: "services/extension-guides", element: <LocalizationExtensionGuidesPage /> },
-  { path: "services/wordpress-plugin-guide", element: <LocalizationWordPressPluginGuidePage /> },
   { path: "services/modules", element: <LocalizationModulesPage /> },
   { path: "services/modules/:moduleId", element: <LocalizationModuleDetailPage /> },
   { path: "services/language/export-history", element: <LocalizationExportHistoryPage /> },

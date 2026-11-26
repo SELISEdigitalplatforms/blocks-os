@@ -177,6 +177,47 @@ export class ConfigurationPage {
     await dialog.getByRole("button", { name: "Delete" }).click();
   }
 
+  /** The row showing the "Default" badge. */
+  getDefaultLanguageRow() {
+    return this.page
+      .getByRole("row")
+      .filter({ has: this.page.getByText("Default", { exact: true }) });
+  }
+
+  /** The name of the current default language, read from the row with the "Default" badge. */
+  async getDefaultLanguageName() {
+    const defaultRow = this.getDefaultLanguageRow();
+    await expect(defaultRow).toHaveCount(1, { timeout: 15_000 });
+    const name = await defaultRow.getByRole("cell").first().locator("span").first().innerText();
+    return name.trim();
+  }
+
+  async expectDefaultLanguage(languageName: string) {
+    await expect(
+      this.page.getByRole("row").filter({ hasText: languageName }).getByText("Default", { exact: true }),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(this.getDefaultLanguageRow()).toHaveCount(1);
+  }
+
+  /** The server refuses to delete the default language; the toast shows its message, not raw JSON. */
+  async expectDefaultLanguageDeleteRefused() {
+    await expect(
+      this.page.getByText("The default language cannot be deleted. Set another language as default first.", {
+        exact: true,
+      }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(this.page.getByText(/"languageName"/)).toHaveCount(0);
+  }
+
+  /** A failed delete leaves its confirmation dialog open. */
+  async closeDialogIfOpen() {
+    const dialog = this.page.getByRole("dialog");
+    if (await dialog.isVisible().catch(() => false)) {
+      await this.page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden({ timeout: 10_000 });
+    }
+  }
+
   async waitForDeleteResult(languageName: string) {
     const languageRow = this.page.getByRole("row").filter({ hasText: languageName });
     await expect

@@ -14,9 +14,12 @@ vi.mock("@seliseblocks/genesis-os", async () => ({
   useProjectStore: () => ({ selectedProject: { tenantId: "t1" } }),
 }));
 vi.mock("@/modules/data/hooks/use-scoped-path", () => ({
-  useOsSecretManagementUrl: () => "http://os/app/p-1/secret-management/data-gateway",
+  useDataGatewayPath: () => "/app/p-1/data-gateway",
 }));
-vi.mock("@/lib/runtime-env", () => ({ getRuntimeEnv: () => "http://api" }));
+vi.mock("@/lib/runtime-env", () => ({
+  getRuntimeEnv: (key: string) =>
+    key === "BLOCKS_PUBLIC_API_BASE_URL" ? "https://api.test" : "http://console",
+}));
 vi.mock("@/modules/data/data-gateway/components/export-schema/export-schema-modal", () => ({
   default: () => <div data-testid="export-modal" />,
 }));
@@ -65,22 +68,22 @@ describe("DataGatewayUtilities", () => {
 
     await user.click(utilityButton(/API Docs/));
 
-    expect(openSpy).toHaveBeenCalledWith("http://api/swagger/index.html", "_blank");
+    expect(openSpy).toHaveBeenCalledWith(
+      "https://api.test/data/v4/swagger/index.html?urls.primaryName=data",
+      "_blank",
+    );
     openSpy.mockRestore();
   });
 
-  it("opens the Blocks OS data-gateway config page in a new tab from Configure", async () => {
+  it("opens the gateway's own configuration page from Configure", async () => {
     const user = userEvent.setup();
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
     renderUtilities();
 
     await user.click(utilityButton(/Configure/));
 
-    expect(openSpy).toHaveBeenCalledWith(
-      "http://os/app/p-1/secret-management/data-gateway",
-      "_blank",
-    );
-    expect(navigateMock).not.toHaveBeenCalled();
+    expect(navigateMock).toHaveBeenCalledWith("/app/p-1/data-gateway/configuration");
+    expect(openSpy).not.toHaveBeenCalled();
     openSpy.mockRestore();
   });
 

@@ -58,8 +58,10 @@ namespace Mail.DomainService.Mails
         public Task<BaseMutationResponse> ProcessMailAsync(SendMail request) => ProcessSendMailAsync(request, CallerOrganization());
 
         // Queue producers (IAM invites, password resets, workflows, functions, ...) can set any context, so a queued
-        // mail never picks an organization's template: it always uses the Default organization's.
-        public Task<BaseMutationResponse> ProcessQueuedMailAsync(SendMail request) => ProcessSendMailAsync(request, MailOrganization.Default);
+        // mail never takes its organization from the context: it uses the organization the message names, or the
+        // Default organization when it names none. The template lookup falls back to the Default organization's.
+        public Task<BaseMutationResponse> ProcessQueuedMailAsync(SendMail request) =>
+            ProcessSendMailAsync(request, MailOrganization.Normalize(request.OrganizationId));
 
         private async Task<BaseMutationResponse> ProcessSendMailAsync(SendMail request, string organizationId)
         {
@@ -86,8 +88,8 @@ namespace Mail.DomainService.Mails
         }
 
         /// <summary>
-        /// The organization in the caller's token, or the Default organization when it has none. No request field
-        /// sets the organization.
+        /// The organization in the caller's token, or the Default organization when it has none. Over HTTP no request
+        /// field sets the organization; <see cref="SendMail.OrganizationId"/> is read only from the queue.
         /// </summary>
         private static string CallerOrganization() => MailOrganization.Normalize(BlocksContext.GetContext()?.OrganizationId);
 

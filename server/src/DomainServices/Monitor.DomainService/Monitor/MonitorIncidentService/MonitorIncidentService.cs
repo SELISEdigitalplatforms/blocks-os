@@ -76,7 +76,8 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
                     {
                         activeIncident.LastStatusCode = response.StatusCode;
                         activeIncident.FailureReason = response.ResponseMessage;
-                        _logger.LogInformation("Incident ongoing for {Url}", config.Url);
+                        // Debug: repeats on every check while the incident lasts; its start is logged once as a warning.
+                        _logger.LogDebug("Incident ongoing for {Url}", config.Url);
                     }
                 }
                 else

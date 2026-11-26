@@ -29,7 +29,7 @@ import {
 } from "@/components/ui-kits/table/table";
 import { useStoragePath } from "@/modules/data/hooks/use-scoped-path";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
-import { getRuntimeEnv } from "@/lib/runtime-env";
+import { getAreaSwaggerUrl } from "@/lib/area-swagger";
 import { CreateDmsNewDirectory } from "@/modules/data/storage/components/create-new-directory-modal/create-dms-new-directory";
 import { FilePreviewModal } from "@/modules/data/storage/components/file-preview-modal";
 import { UploadDmsFileModal } from "@/modules/data/storage/components/upload-dms-file-modal";
@@ -658,7 +658,7 @@ export function StorageDetail() {
             variant="outline"
             size="sm"
             onClick={() =>
-              window.open(`${getRuntimeEnv("BLOCKS_DATA_BASE_URL")}/swagger/index.html`, "_blank")
+              window.open(getAreaSwaggerUrl("data"), "_blank")
             }
           >
             {t("STORAGE_DETAIL.API_DOCS")}

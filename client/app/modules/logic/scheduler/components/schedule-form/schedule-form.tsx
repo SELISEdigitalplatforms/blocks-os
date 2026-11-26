@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Resolver, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { format } from "date-fns";
@@ -47,6 +47,8 @@ import { IBaseResponse, ISchedule } from "@/modules/logic/scheduler/types/schedu
 import { UTC } from "@/modules/logic/scheduler/utils/timezone";
 import { TimezoneSelect } from "@/modules/logic/scheduler/components/timezone-select";
 import { ScheduleNextRuns } from "@/modules/logic/scheduler/components/schedule-next-runs";
+import { SecretPickerSlot } from "@/modules/logic/scheduler/components/schedule-form/secret-picker-slot";
+import { payloadTokenInsert } from "@/modules/logic/scheduler/utils/payload-var-token";
 import {
   CRON_PRESETS,
   scheduleFormDefaultValues,
@@ -187,7 +189,55 @@ export const ScheduleForm = ({
     }
   }, [isEdit, schedule, form]);
 
+  // The payload editor and the header value inputs, so a picked secret lands where the user is working.
+  const payloadEditorRef = useRef<Parameters<OnMount>[0] | null>(null);
+  const payloadFocusedRef = useRef(false);
+  const headerValueRefs = useRef<(HTMLInputElement | null)[]>([]);
+
+  // A header value pick replaces the whole value, as the workflow inspector's key button does.
+  const pickHeaderValue = (index: number, onChange: (value: string) => void, token: string) => {
+    onChange(token);
+    setTimeout(() => {
+      const input = headerValueRefs.current[index];
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(token.length, token.length);
+    }, 0);
+  };
+
+  // A payload pick goes in at the editor's selection (or the end, if it was never focused); the
+  // editor's own onChange then updates the form. The server resolves a token only inside a JSON
+  // string, so outside one the token goes in already quoted.
+  const pickPayload = (token: string) => {
+    const editor = payloadEditorRef.current;
+    const model = editor?.getModel();
+    if (!editor || !model) {
+      const current = form.getValues("payload") ?? "";
+      form.setValue("payload", `${current}${payloadTokenInsert(current, current.length, token)}`, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+      return;
+    }
+    const end = model.getFullModelRange().getEndPosition();
+    const range = (payloadFocusedRef.current && editor.getSelection()) || {
+      startLineNumber: end.lineNumber,
+      startColumn: end.column,
+      endLineNumber: end.lineNumber,
+      endColumn: end.column,
+    };
+    const offset = model.getOffsetAt({ lineNumber: range.startLineNumber, column: range.startColumn });
+    const text = payloadTokenInsert(model.getValue(), offset, token);
+    editor.executeEdits("secret-picker", [{ range, text, forceMoveMarkers: true }]);
+    editor.focus();
+  };
+
   const handleEditorMount: OnMount = (editor) => {
+    payloadEditorRef.current = editor;
+    payloadFocusedRef.current = false;
+    editor.onDidFocusEditorText(() => {
+      payloadFocusedRef.current = true;
+    });
     const container = editor.getContainerDomNode();
     const stopKeyPropagation = (event: KeyboardEvent) => event.stopPropagation();
     const textarea = container.querySelector<HTMLTextAreaElement>("textarea.inputarea");
@@ -592,13 +642,23 @@ export const ScheduleForm = ({
                               control={form.control}
                               name={`webhook.headers.${index}.value`}
                               render={({ field }) => (
-                                <FormControl>
-                                  <Input
-                                    placeholder={t("SCHEDULE_FORM.HEADER_VALUE")}
-                                    className="font-mono text-xs"
-                                    {...field}
+                                <div className="group/var relative w-full">
+                                  <FormControl>
+                                    <Input
+                                      placeholder={t("SCHEDULE_FORM.HEADER_VALUE")}
+                                      className="font-mono text-xs pr-9"
+                                      {...field}
+                                      ref={(element) => {
+                                        field.ref(element);
+                                        headerValueRefs.current[index] = element;
+                                      }}
+                                    />
+                                  </FormControl>
+                                  <SecretPickerSlot
+                                    target={t("SCHEDULE_FORM.HEADER_VALUE_ROW", { value: index + 1 })}
+                                    onPick={(token) => pickHeaderValue(index, field.onChange, token)}
                                   />
-                                </FormControl>
+                                </div>
                               )}
                             />
                             <Button
@@ -647,25 +707,28 @@ export const ScheduleForm = ({
                   name="payload"
                   render={({ field }) => (
                     <FormItem>
-                      <FormControl>
-                        <Editor
-                          height="180px"
-                          language="json"
-                          theme={monacoTheme}
-                          value={field.value}
-                          onChange={(next) => field.onChange(next ?? "")}
-                          onMount={handleEditorMount}
-                          options={{
-                            minimap: { enabled: false },
-                            fontSize: 13,
-                            scrollBeyondLastLine: false,
-                            automaticLayout: true,
-                            fixedOverflowWidgets: true,
-                            tabSize: 2,
-                          }}
-                          className="overflow-hidden rounded-lg border"
-                        />
-                      </FormControl>
+                      <div className="group/var relative">
+                        <FormControl>
+                          <Editor
+                            height="180px"
+                            language="json"
+                            theme={monacoTheme}
+                            value={field.value}
+                            onChange={(next) => field.onChange(next ?? "")}
+                            onMount={handleEditorMount}
+                            options={{
+                              minimap: { enabled: false },
+                              fontSize: 13,
+                              scrollBeyondLastLine: false,
+                              automaticLayout: true,
+                              fixedOverflowWidgets: true,
+                              tabSize: 2,
+                            }}
+                            className="overflow-hidden rounded-lg border"
+                          />
+                        </FormControl>
+                        <SecretPickerSlot target={t("SCHEDULE_FORM.PAYLOAD")} onPick={pickPayload} multiline />
+                      </div>
                       <FormMessage />
                     </FormItem>
                   )}

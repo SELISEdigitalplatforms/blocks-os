@@ -79,10 +79,52 @@ describe("WebhookFormDialog", () => {
     await user.click(await screen.findByRole("button", { name: SAVE_WEBHOOK }));
 
     expect(await screen.findByText("Enter a name.")).toBeTruthy();
-    expect(screen.getByText("The URL must start with https://")).toBeTruthy();
+    expect(screen.getByText("Enter the endpoint URL.")).toBeTruthy();
     expect(screen.getByText("Enter a signing secret.")).toBeTruthy();
     expect(screen.getByText("Choose at least one action.")).toBeTruthy();
     expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it("shows https:// in front of the URL field and drops it from a pasted full URL", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    const url = (await screen.findByLabelText("Endpoint URL")) as HTMLInputElement;
+
+    expect(screen.getByText("https://")).toBeTruthy();
+    await user.type(url, "old.example.com");
+    await user.click(url);
+    await user.paste("  https://crm.acme.com/hook\n");
+
+    expect(url.value).toBe("crm.acme.com/hook");
+  });
+
+  it("refuses a pasted http:// URL instead of turning it into https", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    const url = await screen.findByLabelText("Endpoint URL");
+
+    await user.click(url);
+    await user.paste(["http", "crm.acme.com"].join("://"));
+    await user.click(screen.getByRole("button", { name: SAVE_WEBHOOK }));
+
+    expect(await screen.findByText("Only https:// URLs are allowed.")).toBeTruthy();
+    expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it("explains in a box when no action has Webhook turned on", async () => {
+    const user = userEvent.setup();
+    vi.mocked(http.get).mockResolvedValue(
+      sampleActions.map((action) => ({ ...action, webhook: false })),
+    );
+    renderDialog();
+
+    expect(await screen.findByText("No actions available")).toBeTruthy();
+    expect(
+      screen.queryByText("Only actions with Webhook turned on in Actions are listed."),
+    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: SAVE_WEBHOOK }));
+    await screen.findByText("Enter a name.");
+    expect(screen.queryByText("Choose at least one action.")).toBeNull();
   });
 
   it("on edit keeps the current secret when the field stays empty", async () => {

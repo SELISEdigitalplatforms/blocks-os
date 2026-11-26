@@ -1,11 +1,10 @@
 "use client";
 
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Loader2, Plus, X } from "lucide-react";
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, X } from "lucide-react";
 import {
   Command,
   CommandGroup,
-  CommandInput,
   CommandItem,
   CommandList,
 } from "@/components/ui-kits/command/command";
@@ -18,28 +17,25 @@ import {
   JsonFieldGroup,
   JsonFieldKind,
   JsonFieldRow,
-  SearchOptionsPage,
-  SearchOptionsRequest,
-  SelectOption,
 } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field.types";
 import { ExpressionHighlighter, VariablePickerConfig } from "@/modules/logic/workflow/components/node-inspector/form-builder/utils/expression-highlighter";
 import {
-  REMOTE_SEARCH_DEBOUNCE_MS,
-  REMOTE_SEARCH_PAGE_SIZE,
-  REMOTE_SEARCH_SCROLL_THRESHOLD_PX,
-} from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/remote-search.constants";
+  buildJsonFieldsPayload,
+  flattenRows,
+  getPathValue,
+  isFieldGroup,
+  parseJsonFieldsPayload,
+  rowPath,
+  setPathValue,
+} from "@/modules/logic/workflow/components/node-inspector/form-builder/utils/json-fields-payload";
 import { SecretPicker, showsVariablePicker } from "@/modules/logic/workflow/components/node-inspector/form-builder/fields/secret-picker";
 
 type Translate = (key: string, values?: Readonly<Record<string, string | number>>) => string;
-type FieldConfig = FieldProps["config"];
 type Mode = "fixed" | "fx";
 
 /** The label of a row's expression toggle. A code token like the braces and commas, not prose. */
 const EXPRESSION_TOKEN = "fx";
 const NO_DATA: Record<string, unknown> = {};
-
-const isGroup = (item: JsonFieldRow | JsonFieldGroup): item is JsonFieldGroup =>
-  "group" in item && Array.isArray(item.rows);
 
 const sameValue = (a: unknown, b: unknown): boolean => {
   if (Array.isArray(a) && Array.isArray(b)) {
@@ -107,9 +103,6 @@ const rowSignature = (row: JsonFieldRow) =>
     row.optional,
     row.info,
     row.options,
-    row.allowCustom,
-    row.optionsDependencies,
-    !!row.searchOptions,
   ]);
 
 const kindDescription = (row: JsonFieldRow, t: Translate) => {
@@ -258,302 +251,93 @@ const KeyButton = ({ picker, controlId }: Readonly<{ picker: VariablePickerConfi
   );
 };
 
-// ── Remote search for list pickers ───────────────────────────────────────────────────────────
-
-type Loader = (request: SearchOptionsRequest) => Promise<SearchOptionsPage> | undefined;
-
-/** One option per value; the first occurrence wins. */
-const dedupe = (options: SelectOption[]): SelectOption[] => {
-  const seen = new Set<string>();
-  return options.filter((option) => {
-    const key = String(option.value);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-};
-
-/**
- * The `conditional-multiselect` remote-search rules for a list picker: nothing loads until the
- * popover opens; the trimmed search is sent after a 500 ms pause; 20 options per page; the next page
- * loads near the bottom of the list; a response from an older search or dependency state is dropped;
- * one page at a time. A failed first page shows no options, a failed later page keeps the earlier ones
- * and stops paging. A change of `depKey` clears the loaded pages.
- */
-const useRemoteOptions = (enabled: boolean, open: boolean, searchInput: string, depKey: string, load: Loader) => {
-  const [search, setSearch] = useState("");
-  const [result, setResult] = useState<{ key: string; options: SelectOption[] }>({
-    key: "",
-    options: [],
-  });
-  const [settledKey, setSettledKey] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [labels, setLabels] = useState<Record<string, string>>({});
-  const requestedKeyRef = useRef<string | null>(null);
-  const generationRef = useRef(0);
-  const pageRef = useRef(0);
-  const rawCountRef = useRef(0);
-  const hasMoreRef = useRef(false);
-  const loadingMoreRef = useRef(false);
-  const loadRef = useRef(load);
-  useLayoutEffect(() => {
-    loadRef.current = load;
-  });
-
-  const key = `${depKey}\u0000${search}`;
-
-  useEffect(() => {
-    if (!enabled) return;
-    const handle = setTimeout(() => setSearch(searchInput.trim()), REMOTE_SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(handle);
-  }, [searchInput, enabled]);
-
-  const applyPage = (requestKey: string, page: SearchOptionsPage, pageIndex: number, append: boolean) => {
-    const options = page?.options ?? [];
-    const total = Number.isFinite(page?.totalCount) && page.totalCount > 0 ? page.totalCount : 0;
-    pageRef.current = pageIndex;
-    rawCountRef.current = (append ? rawCountRef.current : 0) + options.length;
-    // A short page ends paging even if the total says otherwise.
-    hasMoreRef.current = options.length >= REMOTE_SEARCH_PAGE_SIZE && rawCountRef.current < total;
-    if (options.length > 0) {
-      setLabels((prev) => {
-        const next = { ...prev };
-        for (const option of options) next[String(option.value)] = option.label;
-        return next;
-      });
-    }
-    setResult((prev) => ({
-      key: requestKey,
-      options: dedupe(append && prev.key === requestKey ? [...prev.options, ...options] : options),
-    }));
-  };
-
-  // Page 0 when the popover is open and the search or the dependencies changed since the last load.
-  useEffect(() => {
-    if (!enabled || !open || requestedKeyRef.current === key) return;
-    requestedKeyRef.current = key;
-    const generation = ++generationRef.current;
-    loadingMoreRef.current = false;
-    hasMoreRef.current = false;
-    Promise.resolve()
-      .then(() => loadRef.current({ search, page: 0, pageSize: REMOTE_SEARCH_PAGE_SIZE }))
-      .then((page) => {
-        if (generation !== generationRef.current) return;
-        applyPage(key, page as SearchOptionsPage, 0, false);
-      })
-      .catch(() => {
-        if (generation !== generationRef.current) return;
-        // Nothing to show; the next opening tries again.
-        requestedKeyRef.current = null;
-        setResult({ key, options: [] });
-      })
-      .finally(() => {
-        if (generation !== generationRef.current) return;
-        setLoadingMore(false);
-        setSettledKey(key);
-      });
-    // `applyPage` only uses refs and state setters.
-     
-  }, [enabled, open, key, search]);
-
-  // Drop responses that arrive after unmount.
-  useEffect(
-    () => () => {
-      generationRef.current += 1;
-    },
-    [],
-  );
-
-  const loading = enabled && open && settledKey !== key;
-
-  const loadNextPage = () => {
-    if (!enabled || loading || loadingMoreRef.current || !hasMoreRef.current) return;
-    const generation = generationRef.current;
-    const nextPage = pageRef.current + 1;
-    loadingMoreRef.current = true;
-    setLoadingMore(true);
-    Promise.resolve()
-      .then(() => loadRef.current({ search, page: nextPage, pageSize: REMOTE_SEARCH_PAGE_SIZE }))
-      .then((page) => {
-        if (generation !== generationRef.current) return;
-        applyPage(key, page as SearchOptionsPage, nextPage, true);
-      })
-      .catch(() => {
-        if (generation !== generationRef.current) return;
-        hasMoreRef.current = false;
-      })
-      .finally(() => {
-        if (generation !== generationRef.current) return;
-        loadingMoreRef.current = false;
-        setLoadingMore(false);
-      });
-  };
-
-  const onScroll = (event: React.UIEvent<HTMLDivElement>) => {
-    const el = event.currentTarget;
-    if (el.scrollTop + el.clientHeight >= el.scrollHeight - REMOTE_SEARCH_SCROLL_THRESHOLD_PX) {
-      loadNextPage();
-    }
-  };
-
-  return {
-    options: result.key.startsWith(`${depKey}\u0000`) ? result.options : [],
-    labels,
-    loading,
-    loadingMore,
-    onScroll,
-  };
-};
-
-/** A loading indicator with an accessible name. */
-const Spinner = ({ className, label }: Readonly<{ className: string; label: string }>) => (
-  <output className={cn("flex justify-center", className)}>
-    <Loader2 className="h-4 w-4 animate-spin opacity-50" />
-    <span className="sr-only">{label}</span>
-  </output>
-);
-
 // ── Value controls ───────────────────────────────────────────────────────────────────────────
 
 interface ListValueProps {
-  row: JsonFieldRow;
+  id: string;
   label: string;
   values: string[];
   disabled: boolean;
-  depKey: string;
   describedBy: string;
-  load: Loader;
   onValues: (next: string[]) => void;
   t: Translate;
 }
 
-const ListValue = ({ row, label, values, disabled, depKey, describedBy, load, onValues, t }: Readonly<ListValueProps>) => {
-  const [open, setOpen] = useState(false);
-  const [searchInput, setSearchInput] = useState("");
-  const isRemote = !!row.searchOptions;
-  const remote = useRemoteOptions(isRemote, open, searchInput, depKey, load);
-  const staticOptions = row.options ?? [];
+/**
+ * A list as chips. Text typed in the trailing input becomes one entry on Enter (or when the input loses
+ * focus); Backspace in the empty input removes the last entry. An entry may hold `{{ … }}` expressions,
+ * which the server fills in as text. Entries are trimmed and kept once.
+ */
+const ListValue = ({ id, label, values, disabled, describedBy, onValues, t }: Readonly<ListValueProps>) => {
+  const [draft, setDraft] = useState("");
 
-  const query = searchInput.trim().toLowerCase();
-  const options = isRemote
-    ? remote.options
-    : staticOptions.filter(
-        (option) =>
-          !query ||
-          option.label.toLowerCase().includes(query) ||
-          String(option.value).toLowerCase().includes(query),
-      );
-
-  const labelFor = (value: string) =>
-    staticOptions.find((option) => String(option.value) === value)?.label ??
-    remote.labels[value] ??
-    value;
-
-  const toggle = (value: string) => {
-    if (disabled) return;
-    onValues(values.includes(value) ? values.filter((v) => v !== value) : [...values, value]);
+  const commit = () => {
+    const text = draft.trim();
+    setDraft("");
+    if (!text || disabled || values.includes(text)) return;
+    onValues([...values, text]);
   };
 
-  const addCustom = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Enter" || !row.allowCustom || disabled) return;
-    const text = searchInput.trim();
-    if (!text) return;
-    // Text naming an option adds that option; any other text is added as typed.
-    const match = [...staticOptions, ...remote.options].find(
-      (option) => String(option.value) === text || option.label.toLowerCase() === text.toLowerCase(),
-    );
-    const value = match ? String(match.value) : text;
-    // Handled here: cmdk skips its own Enter (toggling the highlighted item) once this is prevented.
-    event.preventDefault();
-    if (!values.includes(value)) onValues([...values, value]);
-    setSearchInput("");
+  const remove = (value: string) => {
+    if (!disabled) onValues(values.filter((v) => v !== value));
   };
 
-  // The `+` sits right after `[`, so it and its picker stay put as values are added.
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5">
       <span className="text-low-emphasis">[</span>
-      <Popover open={open} onOpenChange={(next) => setOpen(next && !disabled)}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            data-json-value="list"
-            disabled={disabled}
-            aria-label={t("JSON_FIELDS_FIELD.ADD_VALUE", { label })}
-            aria-describedby={describedBy}
-            className={DASHED_BUTTON_CLASSES}
-          >
-            <Plus className="h-3 w-3" aria-hidden="true" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent className="w-64 p-0" align="start" collisionPadding={8}>
-          <Command shouldFilter={false}>
-            <CommandInput
-              placeholder={t("JSON_FIELDS_FIELD.SEARCH")}
-              value={searchInput}
-              onValueChange={setSearchInput}
-              onKeyDown={addCustom}
-              className="h-9"
-            />
-            <CommandList onScroll={isRemote ? remote.onScroll : undefined}>
-              {isRemote && remote.loading && <Spinner className="py-6" label={t("common:LOADING")} />}
-              {!(isRemote && remote.loading) && options.length === 0 && (
-                <output className="block py-6 text-center text-sm">{t("JSON_FIELDS_FIELD.NO_RESULTS")}</output>
-              )}
-              <CommandGroup>
-                {options.map((option) => {
-                  const value = String(option.value);
-                  const selected = values.includes(value);
-                  return (
-                    <CommandItem
-                      key={value}
-                      value={value}
-                      disabled={option.disabled}
-                      onSelect={() => toggle(value)}
-                      className="gap-2"
-                    >
-                      <span
-                        className={cn(
-                          "flex h-4 w-4 items-center justify-center rounded-[4px] border",
-                          selected ? "border-primary bg-primary text-primary-foreground" : "border-muted",
-                        )}
-                      >
-                        {selected && <Check className="h-3 w-3" strokeWidth={3} />}
-                      </span>
-                      <span className="truncate">{option.label}</span>
-                    </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-              {isRemote && remote.loadingMore && <Spinner className="py-2" label={t("common:LOADING")} />}
-            </CommandList>
-          </Command>
-        </PopoverContent>
-      </Popover>
       {values.map((value) => (
         <span
           key={value}
+          data-json-chip
           className={cn(
-            "inline-flex max-w-56 items-center rounded-sm border border-input bg-background py-0 pl-1.5 pr-0.5 leading-[22px]",
+            "inline-flex max-w-56 items-center rounded-sm border border-input py-0 pl-1.5 pr-0.5 leading-[22px]",
+            value.includes("{{") ? "bg-primary/10" : "bg-background",
             STRING_CLASSES,
           )}
         >
           <span aria-hidden="true">&quot;</span>
-          <span className="truncate">{labelFor(value)}</span>
+          <span className="truncate">{value}</span>
           <span aria-hidden="true" className="mr-1">
             &quot;
           </span>
           <button
             type="button"
             disabled={disabled}
-            aria-label={t("JSON_FIELDS_FIELD.REMOVE_VALUE", { value: labelFor(value) })}
-            onClick={() => toggle(value)}
+            aria-label={t("JSON_FIELDS_FIELD.REMOVE_VALUE", { value })}
+            onClick={() => remove(value)}
             className="grid h-4 w-4 place-items-center rounded-sm text-low-emphasis hover:bg-muted hover:text-high-emphasis focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
           >
             <X className="h-3 w-3" />
           </button>
         </span>
       ))}
+      <input
+        id={id}
+        type="text"
+        data-json-value="list"
+        value={draft}
+        disabled={disabled}
+        placeholder={t("JSON_FIELDS_FIELD.ADD_ENTRY")}
+        aria-label={t("JSON_FIELDS_FIELD.ADD_VALUE", { label })}
+        aria-describedby={describedBy}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commit();
+          } else if (event.key === "Backspace" && draft === "" && values.length > 0) {
+            event.preventDefault();
+            remove(values[values.length - 1]);
+          }
+        }}
+        onBlur={commit}
+        size={Math.max(draft.length, t("JSON_FIELDS_FIELD.ADD_ENTRY").length, 1)}
+        className={cn(
+          "h-6 rounded-sm bg-transparent px-1.5 font-mono text-sm leading-6 outline-hidden placeholder:italic placeholder:text-low-emphasis focus:bg-background focus:ring-1 focus:ring-input disabled:cursor-not-allowed",
+          STRING_CLASSES,
+        )}
+      />
       <span className="text-low-emphasis">]</span>
     </span>
   );
@@ -690,11 +474,8 @@ const IntValue = ({ id, label, value, disabled, describedBy, onNumber, onExpress
 /** Stable per-block helpers handed to every row, so a keystroke in one row re-renders only that row. */
 interface RowContext {
   fieldId: string;
-  write: (key: string, value: unknown) => void;
-  getRow: (key: string) => JsonFieldRow | undefined;
-  dataRef: React.RefObject<Record<string, unknown>>;
-  configRef: React.RefObject<FieldConfig>;
-  removeRow: (row: JsonFieldRow) => void;
+  write: (path: string, value: unknown) => void;
+  removeRow: (path: string, row: JsonFieldRow) => void;
   pickerTarget: (row: JsonFieldRow) => string;
 }
 
@@ -706,9 +487,7 @@ interface RowControlProps {
   label: string;
   describedBy: string;
   disabled: boolean;
-  depKey: string;
   picker: VariablePickerConfig | null;
-  load: Loader;
   write: (next: unknown) => void;
   onExpressionTyped: (text: string) => void;
 }
@@ -722,9 +501,7 @@ const RowControl = ({
   label,
   describedBy,
   disabled,
-  depKey,
   picker,
-  load,
   write,
   onExpressionTyped,
 }: Readonly<RowControlProps>) => {
@@ -774,13 +551,11 @@ const RowControl = ({
     case "list":
       return (
         <ListValue
-          row={row}
+          id={id}
           label={label}
           values={value as string[]}
           disabled={disabled}
-          depKey={depKey}
           describedBy={describedBy}
-          load={load}
           onValues={write}
           t={t}
         />
@@ -834,9 +609,10 @@ const RowControl = ({
 
 interface RowLineProps {
   row: JsonFieldRow;
+  /** The row's place in the payload (`key`, or `group.key`). */
+  path: string;
   signature: string;
   stored: unknown;
-  depKey: string;
   disabled: boolean;
   picker: boolean;
   focusRequest: number;
@@ -852,13 +628,17 @@ type Caret = { start: number; end: number };
 
 /**
  * The text a drop leaves in a row. With a caret the author placed in the row's text input, the text
- * goes there (replacing a selection). Otherwise it is appended to a text row's value with a space, and
- * replaces the value of any other row.
+ * goes there (replacing a selection). Otherwise it is appended to a text row's value with a space, is
+ * added as one entry of a list, and replaces the value of any other row.
  */
 const droppedValue = (row: JsonFieldRow, mode: Mode, value: unknown, text: string, caret: Caret | null) => {
   const current = toText(value);
   if (caret && (row.kind === "text" || mode === "fx")) {
     return current.slice(0, caret.start) + text + current.slice(caret.end);
+  }
+  if (row.kind === "list" && mode === "fixed" && Array.isArray(value)) {
+    const entry = text.trim();
+    return !entry || value.includes(entry) ? value : [...value, entry];
   }
   if (row.kind !== "text") return text;
   return current ? `${current} ${text}` : text;
@@ -873,8 +653,8 @@ const authorCaret = (container: HTMLElement): { input: HTMLTextAreaElement; care
 
 const RowLineImpl = ({
   row,
+  path,
   stored,
-  depKey,
   disabled,
   picker,
   focusRequest,
@@ -886,10 +666,10 @@ const RowLineImpl = ({
   const [dragOver, setDragOver] = useState(false);
   const { mode, value } = resolveRow(row, stored);
   const label = row.label || row.key;
-  const id = valueControlId(context.fieldId, row.key);
+  const id = valueControlId(context.fieldId, path);
   const describedBy = `${id}-help`;
   const write = (next: unknown) => {
-    if (!disabled) context.write(row.key, next);
+    if (!disabled) context.write(path, next);
   };
 
   // Focus the value after `// add:` shows the row, and the expression input after the author switched
@@ -908,12 +688,6 @@ const RowLineImpl = ({
     write(next);
   };
 
-  const loadOptions = useCallback<Loader>(
-    (request) =>
-      context.getRow(row.key)?.searchOptions?.(request, context.dataRef.current ?? NO_DATA, context.configRef.current),
-    [context, row.key],
-  );
-
   // The whole row is a drop target. Its handlers are attached natively: the row is a layout element,
   // and dropping is a pointer-only shortcut (every value can also be typed).
   const dropState = useRef({ disabled, dragOver, onDropText: (_text: string) => {} });
@@ -924,7 +698,9 @@ const RowLineImpl = ({
       onDropText: (text) => {
         const container = containerRef.current;
         const target = container ? authorCaret(container) : null;
-        write(droppedValue(row, mode, value, text, target?.caret ?? null));
+        const next = droppedValue(row, mode, value, text, target?.caret ?? null);
+        // Nothing changed (e.g. a list entry that is already there): don't mark the node unsaved.
+        if (next !== value) write(next);
         if (!target) return;
         // Back in the input, with the caret after the dropped text.
         const end = target.caret.start + text.length;
@@ -977,7 +753,7 @@ const RowLineImpl = ({
   return (
     <div
       ref={containerRef}
-      data-testid={`json-row-${row.key}`}
+      data-testid={`json-row-${path}`}
       data-dragover={dragOver}
       className={cn("group/row flex flex-1 items-center self-stretch rounded-sm", dragOver && "bg-primary/10")}
     >
@@ -1010,9 +786,7 @@ const RowLineImpl = ({
         label={label}
         describedBy={describedBy}
         disabled={disabled}
-        depKey={depKey}
         picker={picker ? { target: context.pickerTarget(row), onChange: write } : null}
-        load={loadOptions}
         write={write}
         onExpressionTyped={writeAndFocusFx}
       />
@@ -1036,7 +810,7 @@ const RowLineImpl = ({
             type="button"
             disabled={disabled}
             aria-label={t("JSON_FIELDS_FIELD.REMOVE_ROW", { label })}
-            onClick={() => context.removeRow(row)}
+            onClick={() => context.removeRow(path, row)}
             className={ACTION_CLASSES}
           >
             <X className="h-3.5 w-3.5" />
@@ -1055,8 +829,8 @@ const RowLine = memo(
   RowLineImpl,
   (prev, next) =>
     prev.signature === next.signature &&
+    prev.path === next.path &&
     sameValue(prev.stored, next.stored) &&
-    prev.depKey === next.depKey &&
     prev.disabled === next.disabled &&
     prev.picker === next.picker &&
     prev.focusRequest === next.focusRequest &&
@@ -1068,9 +842,9 @@ const RowLine = memo(
 
 type Line =
   | { type: "brace"; text: string; depth: number; key: string }
-  | { type: "row"; row: JsonFieldRow; depth: number; comma: boolean }
+  | { type: "row"; row: JsonFieldRow; path: string; depth: number; comma: boolean }
   | { type: "group"; group: JsonFieldGroup; depth: number }
-  | { type: "add"; rows: JsonFieldRow[]; depth: number };
+  | { type: "add"; rows: Array<{ path: string; row: JsonFieldRow }>; depth: number };
 
 const COMMA = <span className="text-low-emphasis">,</span>;
 const INDENT_CLASSES = ["pl-0", "pl-[18px]", "pl-9"];
@@ -1079,32 +853,33 @@ const INDENT_CLASSES = ["pl-0", "pl-[18px]", "pl-9"];
  * The block's lines: braces, visible rows (groups nested, a comma after all but the last at each
  * level), and one `// add:` line for every hidden row.
  */
-const buildLines = (items: Array<JsonFieldRow | JsonFieldGroup>, isHidden: (row: JsonFieldRow) => boolean): Line[] => {
+const buildLines = (
+  items: Array<JsonFieldRow | JsonFieldGroup>,
+  isHidden: (row: JsonFieldRow, path: string) => boolean,
+): Line[] => {
   const lines: Line[] = [{ type: "brace", text: "{", depth: 0, key: "open" }];
-  const waiting: JsonFieldRow[] = [];
-  const keepVisible = (row: JsonFieldRow) => {
-    if (!isHidden(row)) return true;
-    waiting.push(row);
+  const waiting: Array<{ path: string; row: JsonFieldRow }> = [];
+  const keepVisible = (row: JsonFieldRow, group?: JsonFieldGroup) => {
+    const path = rowPath(row, group);
+    if (!isHidden(row, path)) return true;
+    waiting.push({ path, row });
     return false;
   };
   const visible = items.flatMap((item): Array<JsonFieldRow | JsonFieldGroup> => {
-    if (!isGroup(item)) return keepVisible(item) ? [item] : [];
-    const rows = item.rows.filter(keepVisible);
+    if (!isFieldGroup(item)) return keepVisible(item) ? [item] : [];
+    const rows = item.rows.filter((row) => keepVisible(row, item));
     return rows.length > 0 ? [{ ...item, rows }] : [];
   });
-  const pushRows = (rows: JsonFieldRow[], depth: number, lastAtLevel: boolean) => {
-    rows.forEach((row, index) => {
-      lines.push({ type: "row", row, depth, comma: !(lastAtLevel && index === rows.length - 1) });
-    });
-  };
   visible.forEach((item, index) => {
     const last = index === visible.length - 1;
-    if (isGroup(item)) {
+    if (isFieldGroup(item)) {
       lines.push({ type: "group", group: item, depth: 1 });
-      pushRows(item.rows, 2, true);
+      item.rows.forEach((row, rowIndex) => {
+        lines.push({ type: "row", row, path: rowPath(row, item), depth: 2, comma: rowIndex < item.rows.length - 1 });
+      });
       lines.push({ type: "brace", text: last ? "}" : "},", depth: 1, key: `close-${item.group}` });
     } else {
-      pushRows([item], 1, last);
+      lines.push({ type: "row", row: item, path: rowPath(item), depth: 1, comma: !last });
     }
   });
   if (waiting.length > 0) lines.push({ type: "add", rows: waiting, depth: 1 });
@@ -1119,7 +894,7 @@ const lineKey = (line: Line) => {
     case "group":
       return `group-${line.group.group}`;
     case "row":
-      return `row-${line.row.key}`;
+      return `row-${line.path}`;
     default:
       return "add";
   }
@@ -1149,19 +924,24 @@ const AddLine = ({
   disabled,
   onShow,
   t,
-}: Readonly<{ rows: JsonFieldRow[]; disabled: boolean; onShow: (key: string) => void; t: Translate }>) => (
+}: Readonly<{
+  rows: Array<{ path: string; row: JsonFieldRow }>;
+  disabled: boolean;
+  onShow: (path: string) => void;
+  t: Translate;
+}>) => (
   <span className="inline-flex items-center gap-1.5 whitespace-nowrap py-1 italic text-muted-foreground">
     <span className="mr-0.5">
       {"// "}
       {t("JSON_FIELDS_FIELD.ADD")}:
     </span>
-    {rows.map((row) => (
+    {rows.map(({ path, row }) => (
       <button
-        key={row.key}
+        key={path}
         type="button"
-        data-add-key={row.key}
+        data-add-key={path}
         disabled={disabled}
-        onClick={() => onShow(row.key)}
+        onClick={() => onShow(path)}
         className={DASHED_BUTTON_CLASSES}
       >
         {row.label || row.key}
@@ -1171,7 +951,7 @@ const AddLine = ({
 );
 
 /** Loads `rowsContext` once per mount: `{}` until it resolves, and kept on failure (no retry). */
-const useRowsContext = (load: FieldProps["field"]["rowsContext"], configRef: React.RefObject<FieldConfig>) => {
+const useRowsContext = (load: FieldProps["field"]["rowsContext"], configRef: React.RefObject<FieldProps["config"]>) => {
   const [rowsContext, setRowsContext] = useState<Record<string, unknown>>(NO_DATA);
   const loadRef = useRef(load);
   const mounted = useRef(false);
@@ -1207,9 +987,10 @@ const without = (set: Set<string>, key: string) => {
 const including = (set: Set<string>, key: string) => (set.has(key) ? set : new Set(set).add(key));
 
 /**
- * `json-fields`: a node's operation parameters as one compact JSON-styled block. Each row reads and
- * writes its own parameter key (`data[row.key]`); `onChange` receives a patch of those keys, and the
- * field's own key is never written. A row's mode (literal or `fx` expression) comes from the stored
+ * `json-fields`: a node's request payload as one compact JSON-styled block. The block owns one
+ * parameter, `data[field.key]`: the payload as JSON template text (see `json-fields-payload`). Each row
+ * reads and writes its key of that payload; every write saves the whole payload again, with each row's
+ * value or default in display order. A row's mode (literal or `fx` expression) comes from the saved
  * value's JSON type.
  */
 export const JsonFieldsField = ({
@@ -1224,15 +1005,12 @@ export const JsonFieldsField = ({
   const disabled = field.disabled === true || !!readOnly;
   const picker = showsVariablePicker(field, readOnly, variablePicker);
 
-  const dataRef = useRef(data);
   const configRef = useRef(config);
   const onChangeRef = useRef(onChange);
   const disabledRef = useRef(disabled);
-  const rowsByKey = useRef(new Map<string, JsonFieldRow>());
   const blockRef = useRef<HTMLFieldSetElement | null>(null);
   const pendingAddFocus = useRef<string | null>(null);
   useLayoutEffect(() => {
-    dataRef.current = data;
     configRef.current = config;
     onChangeRef.current = onChange;
     disabledRef.current = disabled;
@@ -1241,18 +1019,16 @@ export const JsonFieldsField = ({
   const rowsContext = useRowsContext(field.rowsContext, configRef);
   const buildRows = field.rows;
   const items = useMemo(() => buildRows?.(data, rowsContext) ?? [], [buildRows, data, rowsContext]);
+  const saved = data[field.key];
+  const values = useMemo(() => parseJsonFieldsPayload(saved), [saved]);
 
-  // Rows read their latest schema (loaders, `when`) through `getRow`, since memoised rows skip renders.
-  const rowsMap = useMemo(() => {
-    const map = new Map<string, JsonFieldRow>();
-    for (const item of items) {
-      for (const row of isGroup(item) ? item.rows : [item]) map.set(row.key, row);
-    }
-    return map;
-  }, [items]);
+  // Writes build on the latest rows and values, including writes not yet rendered.
+  const latest = useRef({ items, values });
   useLayoutEffect(() => {
-    rowsByKey.current = rowsMap;
-  }, [rowsMap]);
+    latest.current = { items, values };
+  }, [items, values]);
+
+  const rowsMap = useMemo(() => new Map(flattenRows(items).map(({ path, row }) => [path, row])), [items]);
 
   // UI state only, never saved. `added`: optional rows shown in this session (through `// add:` or an
   // edit). `removed`: other rows the author removed with ×, waiting on `// add:` until shown again.
@@ -1279,53 +1055,52 @@ export const JsonFieldsField = ({
       ?.focus();
   });
 
-  const showRow = (key: string) => {
+  const showRow = (path: string) => {
     if (disabled) return;
-    setRemoved((prev) => without(prev, key));
-    if (rowsMap.get(key)?.optional) setAdded((prev) => including(prev, key));
-    setFocusRequests((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
+    setRemoved((prev) => without(prev, path));
+    if (rowsMap.get(path)?.optional) setAdded((prev) => including(prev, path));
+    setFocusRequests((prev) => ({ ...prev, [path]: (prev[path] ?? 0) + 1 }));
   };
 
-  const rowContext = useMemo<RowContext>(
-    () => ({
+  const rowContext = useMemo<RowContext>(() => {
+    const save = (path: string, value: unknown) => {
+      const next = setPathValue(latest.current.values, path, value);
+      latest.current = { ...latest.current, values: next };
+      onChangeRef.current(buildJsonFieldsPayload(latest.current.items, next));
+    };
+    return {
       fieldId: field.id,
-      write: (key, value) => {
+      write: (path, value) => {
         if (disabledRef.current) return;
         // A row stays shown while the author edits it, even when the value becomes empty.
-        setRemoved((prev) => without(prev, key));
-        if (rowsByKey.current.get(key)?.optional) setAdded((prev) => including(prev, key));
-        onChangeRef.current({ [key]: value });
+        setRemoved((prev) => without(prev, path));
+        const row = flattenRows(latest.current.items).find((entry) => entry.path === path)?.row;
+        if (row?.optional) setAdded((prev) => including(prev, path));
+        save(path, value);
       },
-      getRow: (key) => rowsByKey.current.get(key),
-      dataRef,
-      configRef,
-      removeRow: (row) => {
+      removeRow: (path, row) => {
         if (disabledRef.current || row.required) return;
-        setAdded((prev) => without(prev, row.key));
-        if (!row.optional) setRemoved((prev) => including(prev, row.key));
+        setAdded((prev) => without(prev, path));
+        if (!row.optional) setRemoved((prev) => including(prev, path));
         setFocusRequests((prev) => {
           const next = { ...prev };
-          delete next[row.key];
+          delete next[path];
           return next;
         });
-        pendingAddFocus.current = row.key;
-        onChangeRef.current({ [row.key]: row.defaultValue });
+        pendingAddFocus.current = path;
+        save(path, row.defaultValue);
       },
       pickerTarget: (row) => [field.label || field.key, row.label || row.key].join(" "),
-    }),
-    [field.id, field.label, field.key],
-  );
+    };
+  }, [field.id, field.label, field.key]);
 
   const lines = buildLines(
     items,
-    (row) =>
+    (row, path) =>
       !row.required &&
-      isEmptyValue(row, data[row.key]) &&
-      (removed.has(row.key) || (!!row.optional && !added.has(row.key))),
+      isEmptyValue(row, getPathValue(values, path)) &&
+      (removed.has(path) || (!!row.optional && !added.has(path))),
   );
-
-  const depKeyOf = (row: JsonFieldRow) =>
-    row.optionsDependencies ? JSON.stringify(row.optionsDependencies.map((key) => data[key])) : "";
 
   const renderLine = (line: Line) => {
     switch (line.type) {
@@ -1337,12 +1112,12 @@ export const JsonFieldsField = ({
         return (
           <RowLine
             row={line.row}
+            path={line.path}
             signature={rowSignature(line.row)}
-            stored={data[line.row.key]}
-            depKey={depKeyOf(line.row)}
+            stored={getPathValue(values, line.path)}
             disabled={disabled}
             picker={picker}
-            focusRequest={focusRequests[line.row.key] ?? 0}
+            focusRequest={focusRequests[line.path] ?? 0}
             context={rowContext}
             trailing={line.comma ? COMMA : null}
           />
@@ -1351,7 +1126,6 @@ export const JsonFieldsField = ({
         return <AddLine rows={line.rows} disabled={disabled} onShow={showRow} t={t} />;
     }
   };
-
   return (
     <fieldset
       ref={blockRef}

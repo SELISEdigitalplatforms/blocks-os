@@ -435,5 +435,40 @@ describe("ConfigurationService", () => {
         payload,
       );
     });
+
+    it("sends the reviewed selection: fileId, contentHash and the ticked items with their fingerprints (H6)", async () => {
+      const payload = {
+        messageCoRelationId: "c1",
+        fileId: "f1",
+        projectKey: "pk",
+        contentHash: "h1",
+        items: [
+          { schemaName: "Order", expectedFingerprint: "fp-order" },
+          { schemaName: "Customer", expectedFingerprint: null },
+        ],
+      };
+      vi.mocked(http.post).mockResolvedValue({ isSuccess: true });
+
+      await configurationService.importSchemaFile(payload);
+
+      expect(http.post).toHaveBeenCalledTimes(1);
+      expect(http.post).toHaveBeenCalledWith(`${API_BASES.UDS}/schema-exchange/import`, payload);
+    });
+  });
+
+  // ─── previewSchemaImport ────────────────────────────────────────────────────
+  describe("previewSchemaImport", () => {
+    it("POSTs the file id to the import preview endpoint once and returns the review", async () => {
+      const response = { isSuccess: true, data: { format: "legacy", contentHash: null, options: null, rows: [] } };
+      vi.mocked(http.post).mockResolvedValue(response);
+
+      const result = await configurationService.previewSchemaImport({ fileId: "f1" });
+
+      expect(http.post).toHaveBeenCalledTimes(1);
+      expect(http.post).toHaveBeenCalledWith(`${API_BASES.UDS}/schema-exchange/import/preview`, {
+        fileId: "f1",
+      });
+      expect(result).toBe(response);
+    });
   });
 });

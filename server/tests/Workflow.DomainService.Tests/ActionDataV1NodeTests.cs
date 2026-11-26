@@ -69,7 +69,9 @@ namespace Workflow.DomainService.Tests
                 factory.Object,
                 new Mock<IClientCredentialTokenService>().Object,
                 new Mock<IWorkflowAuthService>().Object,
-                new ConfigurationBuilder().Build(),
+                new ConfigurationBuilder()
+                    .AddInMemoryCollection(new Dictionary<string, string?> { [ActionDataV1Node.PublicApiBaseUrlSetting] = "https://api.seliseblocks.com" })
+                    .Build(),
                 NullLogger<ActionDataV1Node>.Instance,
                 TestOutboundGuard.ResolvingTo());
 
@@ -111,7 +113,9 @@ namespace Workflow.DomainService.Tests
                 factory.Object,
                 tokenService.Object,
                 new Mock<IWorkflowAuthService>().Object,
-                new ConfigurationBuilder().Build(),
+                new ConfigurationBuilder()
+                    .AddInMemoryCollection(new Dictionary<string, string?> { [ActionDataV1Node.PublicApiBaseUrlSetting] = "https://api.seliseblocks.com" })
+                    .Build(),
                 NullLogger<ActionDataV1Node>.Instance,
                 TestOutboundGuard.ResolvingTo());
 
@@ -157,7 +161,9 @@ namespace Workflow.DomainService.Tests
                 factory.Object,
                 tokenService.Object,
                 new Mock<IWorkflowAuthService>().Object,
-                new ConfigurationBuilder().Build(),
+                new ConfigurationBuilder()
+                    .AddInMemoryCollection(new Dictionary<string, string?> { [ActionDataV1Node.PublicApiBaseUrlSetting] = "https://api.seliseblocks.com" })
+                    .Build(),
                 NullLogger<ActionDataV1Node>.Instance,
                 TestOutboundGuard.ResolvingTo());
 
@@ -165,7 +171,7 @@ namespace Workflow.DomainService.Tests
             result.IsSuccess.Should().BeTrue();
 
             handler.Request.Should().NotBeNull();
-            handler.Request!.RequestUri!.AbsolutePath.Should().Be("/api/gateway");
+            handler.Request!.RequestUri!.AbsolutePath.Should().Be("/data/v4/gateway");
 
             return new CapturedRequest(
                 tokenClientId,
@@ -181,7 +187,6 @@ namespace Workflow.DomainService.Tests
                 { "CollectionName", "Tasks" },
                 { "SchemaName", "Task" },
                 { "ActionType", "getData" },
-                { "ApiBaseUrl", "https://api.seliseblocks.com" },
                 { "AuthenticationType", clientCredential ? "clientCredential" : "" },
                 { "ClientId", clientCredential ? "client-1" : "" },
                 // What older editors saved once IAM stopped returning secrets: must be ignored.

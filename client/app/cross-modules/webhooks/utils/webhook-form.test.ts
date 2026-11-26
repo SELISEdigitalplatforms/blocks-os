@@ -3,6 +3,9 @@ import { makeWebhook, SIGNING_SECRET } from "../test-utils/__mocks__";
 import {
   createWebhookFormSchema,
   fieldErrorForCode,
+  hasUrlScheme,
+  stripHttpsPrefix,
+  toFullUrl,
   toSavePayload,
   toWebhookFormValues,
   type WebhookFormValues,
@@ -51,6 +54,27 @@ describe("createWebhookFormSchema", () => {
 
     expect(failedFields(schema, { ...valid, url: INSECURE_URL })).toEqual(["url"]);
     expect(failedFields(schema, { ...valid, actions: [] })).toEqual(["actions"]);
+  });
+
+  it("accepts the URL without its https:// prefix, as the field holds it", () => {
+    expect(
+      failedFields(createWebhookFormSchema(false), { ...valid, url: "crm.acme.com/hook" }),
+    ).toEqual([]);
+  });
+
+  it("refuses an empty, non-https or malformed URL", () => {
+    const schema = createWebhookFormSchema(false);
+
+    for (const url of [
+      "",
+      "   ",
+      "https://",
+      "ftp://crm.acme.com",
+      "crm acme.com",
+      "crm.acme.com:99999",
+    ]) {
+      expect(failedFields(schema, { ...valid, url }), url).toEqual(["url"]);
+    }
   });
 
   it("refuses a blank name", () => {
@@ -128,5 +152,31 @@ describe("fieldErrorForCode", () => {
 
   it("leaves other codes to a toast", () => {
     expect(fieldErrorForCode("WEBHOOK_NOT_FOUND")).toBeNull();
+  });
+});
+
+describe("URL field helpers", () => {
+  it("drops a leading https:// however it got there", () => {
+    expect(stripHttpsPrefix("https://crm.acme.com/hook")).toBe("crm.acme.com/hook");
+    expect(stripHttpsPrefix("HTTPS://crm.acme.com")).toBe("crm.acme.com");
+    expect(stripHttpsPrefix("  https://https://crm.acme.com")).toBe("crm.acme.com");
+    expect(stripHttpsPrefix("//crm.acme.com")).toBe("crm.acme.com");
+    expect(stripHttpsPrefix("crm.acme.com/https://x")).toBe("crm.acme.com/https://x");
+  });
+
+  it("keeps another scheme so the check can refuse it", () => {
+    expect(stripHttpsPrefix(INSECURE_URL)).toBe(INSECURE_URL);
+    expect(hasUrlScheme(INSECURE_URL)).toBe(true);
+    expect(hasUrlScheme(" https://crm.acme.com")).toBe(true);
+    expect(hasUrlScheme("crm.acme.com")).toBe(false);
+  });
+
+  it("adds https:// exactly once when saving", () => {
+    expect(toFullUrl("crm.acme.com/hook")).toBe("https://crm.acme.com/hook");
+    expect(toFullUrl(" https://crm.acme.com/hook ")).toBe("https://crm.acme.com/hook");
+  });
+
+  it("loads a saved URL without its prefix", () => {
+    expect(toWebhookFormValues(makeWebhook(), []).url).toBe("crm.acme.com/hooks/blocks");
   });
 });

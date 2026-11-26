@@ -6,8 +6,6 @@ import AlertRecipientsPage from "./pages/alert-recipients";
 import IncidentPage from "./pages/incidents";
 import MonitorPage from "./pages/monitor";
 import MonitorDetailsPage from "./pages/monitor/details";
-import ReposPage from "./pages/repos";
-import RepoDetailsPage from "./pages/repos/details";
 
 /**
  * The monitor area's console routes (the old monitor console's routed pages). Relative paths: the
@@ -31,9 +29,6 @@ export const routes: RouteObject[] = [
       { path: "monitor/:id", element: <MonitorDetailsPage /> },
       { path: "monitor/incidents/:id", element: <IncidentPage /> },
       { path: "alert-recipients", element: <AlertRecipientsPage /> },
-      { path: "repos", element: <ReposPage /> },
-      { path: "repo/:repoId", element: <RepoDetailsPage /> },
-      { path: "repos/:repoId", element: <RepoDetailsPage /> },
     ],
   },
 ];

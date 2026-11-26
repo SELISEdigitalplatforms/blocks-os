@@ -19,6 +19,20 @@ namespace Proxy.DomainService
     /// </summary>
     public static class ProxyServiceCollectionExtensions
     {
+        /// <summary>
+        /// The <c>{{$VAR.name}}</c> resolver alone, for hosts that resolve configuration variables without the
+        /// rest of the proxy (Scheduler.Worker's webhook schedules). Needs <c>AddBlocksSecrets()</c> for the scoped
+        /// <c>ISecretService</c>.
+        /// </summary>
+        public static IServiceCollection AddProxyVariableResolver(this IServiceCollection services)
+        {
+            services.AddMemoryCache();
+            services.AddSingleton<IProxyVariableResolver, ProxyVariableResolver>();
+            services.AddOptions<ProxyVariableResolverOptions>();
+            return services;
+        }
+
+
         public static IServiceCollection AddProxyServices(this IServiceCollection services)
         {
             // A pinnable clock for the rolling 24h windows in Phase 3 reads (kept injectable for tests).
@@ -47,9 +61,7 @@ namespace Proxy.DomainService
             // behind a short-TTL per-tenant cache. AddBlocksSecrets() registers ISecretService as scoped, so
             // the singleton resolver opens a scope per ResolveAsync rather than capturing SecretStoreContext.
             // If AddProxyServices() is ever used without AddBlocksSecrets(), the first resolve throws.
-            services.AddMemoryCache();
-            services.AddSingleton<IProxyVariableResolver, ProxyVariableResolver>();
-            services.AddOptions<ProxyVariableResolverOptions>();
+            services.AddProxyVariableResolver();
 
             // SSRF guard: rejects private / loopback / link-local upstream targets at config-write and again
             // (post-DNS) just before the send.

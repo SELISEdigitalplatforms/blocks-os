@@ -1,6 +1,9 @@
 import { FilterChangeHandler } from "@/components/filter-toolbar";
+import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
-import { useOsSecretManagementUrl, useStoragePath } from "@/modules/data/hooks/use-scoped-path";
+import { SaveStorageConfiguration } from "@/cross-modules/storage/pages/storage-configuration/save-storage-configuration/save-storage-configuration";
+import type { IStorageConfiguration as ISavableStorageConfiguration } from "@/cross-modules/storage/models/storage.model";
+import { useStoragePath } from "@/modules/data/hooks/use-scoped-path";
 import { useGetStorageConfigurations } from "@/modules/data/storage/hooks/use-storage-configuration";
 import { IStorageConfiguration } from "@/modules/data/storage/models/storage.model";
 import { useMemo, useState } from "react";
@@ -41,6 +44,16 @@ const mapConfigurationToCardData = (
   subtitle: storageSubtitle(config.storageStrategy),
 });
 
+/**
+ * The list and the save dialog read the same Storage Gets response; the dialog only knows the
+ * provider as "AWS", which older configurations report as "Amazon".
+ */
+const toSavableConfiguration = (config: IStorageConfiguration): ISavableStorageConfiguration =>
+  ({
+    ...config,
+    storageStrategy: config.storageStrategy === "Amazon" ? "AWS" : config.storageStrategy,
+  }) as ISavableStorageConfiguration;
+
 export function StorageContentsWrapper() {
   // Use useLocation to react to URL changes
   const location = useLocation();
@@ -61,7 +74,10 @@ export function StorageContents() {
   const { t } = useT(DATA_STORAGE_MODULE);
   const navigate = useNavigate();
   const storagePath = useStoragePath();
-  const osConfigUrl = useOsSecretManagementUrl("storage");
+  // Add (no configuration) and Edit (one configuration) share the dialog, as on the OS storage page.
+  const [saveDialogOpen, setSaveDialogOpen] = useState<boolean>(false);
+  const [editingStorage, setEditingStorage] =
+    useState<IStorageConfiguration | null>(null);
   const [detailsOpen, setDetailsOpen] = useState<boolean>(false);
   const [selectedStorage, setSelectedStorage] =
     useState<IStorageConfiguration | null>(null);
@@ -112,6 +128,19 @@ export function StorageContents() {
     return filteredConfigurations.map(mapConfigurationToCardData);
   }, [configurations, filters]);
 
+  const handleAddConfiguration = () => {
+    setEditingStorage(null);
+    setSaveDialogOpen(true);
+  };
+
+  const handleEdit = (id: string) => {
+    const storage = configurations.find((config) => config.itemId === id);
+    if (storage) {
+      setEditingStorage(storage);
+      setSaveDialogOpen(true);
+    }
+  };
+
   const handleViewDetails = (id: string) => {
     const storage = configurations.find((config) => config.itemId === id);
     if (storage) {
@@ -127,7 +156,7 @@ export function StorageContents() {
           filters={filters}
           onChange={onChange}
           onReset={onReset}
-          onAddConfiguration={() => window.open(osConfigUrl, "_blank")}
+          onAddConfiguration={handleAddConfiguration}
           onConnectStorage={() => console.error("Connect to storage")}
         />
 
@@ -158,6 +187,7 @@ export function StorageContents() {
                 data={storage}
                 onClick={handleCardClick}
                 onViewDetails={handleViewDetails}
+                onEdit={handleEdit}
                 onRemove={handleRemove}
                 // onDisconnect={handleDisconnect}
               />
@@ -173,11 +203,28 @@ export function StorageContents() {
         )}
       </div>
 
+      <Dialog
+        open={saveDialogOpen}
+        onOpenChange={(nextOpen) => {
+          setSaveDialogOpen(nextOpen);
+          if (!nextOpen) setEditingStorage(null);
+        }}
+      >
+        <SaveStorageConfiguration
+          configuration={editingStorage ? toSavableConfiguration(editingStorage) : undefined}
+          onClose={setSaveDialogOpen}
+        />
+      </Dialog>
 
       <StorageDetailsDrawer
         open={detailsOpen}
         onOpenChange={setDetailsOpen}
         storage={selectedStorage}
+        // Close the drawer first: the dialog and the drawer are both modal.
+        onEdit={(storage) => {
+          setDetailsOpen(false);
+          handleEdit(storage.itemId);
+        }}
       />
     </div>
   );

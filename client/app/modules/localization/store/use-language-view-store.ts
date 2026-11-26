@@ -248,3 +248,41 @@ export const updateLanguageViewTenantId = (tenantId: string) => {
   // After setting tenantId, manually rehydrate to get the correct tenant's settings
   rehydrateLanguageViewStore();
 };
+
+/** The part of the view that is saved, in the cookie and on the server. */
+export type LanguageView = {
+  selectedLanguages: string[];
+  selectedOptionalColumns: string[];
+};
+
+/** The server key for one project's view (`UserPreferenceKeys.LanguageView` on the server). */
+export const languageViewPreferenceKey = (tenantId: string) => `language-view:${tenantId}` as const;
+
+/** The view as the server keeps it. */
+export const serializeLanguageView = ({
+  selectedLanguages,
+  selectedOptionalColumns,
+}: LanguageView) => JSON.stringify({ selectedLanguages, selectedOptionalColumns });
+
+const isStringList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((entry) => typeof entry === "string");
+
+/**
+ * A saved view, or null when there's none or it isn't one (a newer shape, a bad write).
+ * Entries that aren't a valid language code or optional column are dropped, as on the cookie.
+ */
+export function parseLanguageView(saved: string | null): LanguageView | null {
+  if (!saved) return null;
+  try {
+    const value: unknown = JSON.parse(saved);
+    if (typeof value !== "object" || value === null) return null;
+    const { selectedLanguages, selectedOptionalColumns } = value as Record<string, unknown>;
+    if (!isStringList(selectedLanguages) || !isStringList(selectedOptionalColumns)) return null;
+    return {
+      selectedLanguages: selectedLanguages.filter(isValidLanguageCode),
+      selectedOptionalColumns: selectedOptionalColumns.filter(isValidOptionalColumn),
+    };
+  } catch {
+    return null;
+  }
+}

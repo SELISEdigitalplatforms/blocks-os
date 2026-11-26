@@ -12,7 +12,7 @@ import {
 } from "@/components/ui-kits/table/table";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFieldArray, useForm } from "react-hook-form";
 import { readonlyPropertyNames } from "@/modules/data/data-gateway/constants/input-restrictions";
 import {
@@ -86,6 +86,10 @@ import { findChildSchemaByType } from "@/modules/data/data-gateway/utils/schema-
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
 const FIELD_ON_SCHEMANAME_KEY = "SCHEMA_STRUCTURE.FIELD_ON_SCHEMANAME";
+
+/** Names of the saved schema's fields marked PII; the Data tab's edit drawer never reads or shows their values. */
+const piiFieldNamesOf = (fields: IField[] | undefined): ReadonlySet<string> =>
+  new Set((fields ?? []).filter((field) => field.isPIIData).map((field) => field.name));
 
 /**
  * Radix ScrollArea only scrolls sideways when a horizontal scrollbar is mounted, so the
@@ -348,6 +352,7 @@ export default function SchemaStructureTable(props: SchemaStructureTableProps) {
   // The preview's REST samples: DTO-typed fields take their children from the project's schemas.
   const { allSchemas } = useRestSchemas(projectKey);
   const pendingSchemaIds = usePendingSchemaIds(projectKey);
+  const savedPiiFieldNames = useMemo(() => piiFieldNamesOf(schemaDetails.fields), [schemaDetails.fields]);
 
   const bulkOperations = useBulkOperations({
     fields,
@@ -897,6 +902,9 @@ export default function SchemaStructureTable(props: SchemaStructureTableProps) {
                 // Pending = no data yet and a fetch running. Written without `&&` so this
                 // component's cognitive complexity stays as it is.
                 introspectionPending={[isGatewayIntrospectionPending, isGatewayIntrospectionFetching].every(Boolean)}
+                isLive={schemaDetails.isLive}
+                piiFieldNames={savedPiiFieldNames}
+                hasUnpublishedChanges={pendingSchemaIds.has(schemaDetails.id)}
               />
             </div>
           )}

@@ -17,7 +17,7 @@ namespace Scheduler.DomainService.Tests
     /// method/URL usage, tenant-context bypass, and the fire-and-forget contract
     /// (non-2xx and network failures are logged, never thrown, so Hangfire does not retry).
     /// </summary>
-    public class SchedulePublisherServiceTests : IDisposable
+    public partial class SchedulePublisherServiceTests : IDisposable
     {
         private readonly Mock<IScheduleRepository> _scheduleRepository = new();
         private readonly Mock<IMessageClient> _messageClient = new();
@@ -50,7 +50,8 @@ namespace Scheduler.DomainService.Tests
             bool fail = false,
             Func<HttpResponseMessage>? respond = null,
             Exception? throws = null,
-            bool snapshotFails = false)
+            bool snapshotFails = false,
+            Proxy.DomainService.Services.IProxyVariableResolver? resolver = null)
         {
             _service?.Dispose();
             var handler = new StubHandler(code, _sent, fail, respond, throws, _events);
@@ -62,7 +63,8 @@ namespace Scheduler.DomainService.Tests
                 _tenants.Object,
                 _recorder.Object,
                 _clock,
-                snapshotFails);
+                snapshotFails,
+                resolver);
             _service = service;
             return service;
         }
@@ -114,7 +116,8 @@ namespace Scheduler.DomainService.Tests
             ITenants tenants,
             IScheduleExecutionRecorder recorder,
             TimeProvider timeProvider,
-            bool snapshotFails) : SchedulePublisherService(logger, scheduleRepository, messageClient, tenants, recorder, timeProvider)
+            bool snapshotFails,
+            Proxy.DomainService.Services.IProxyVariableResolver? resolver = null) : SchedulePublisherService(logger, scheduleRepository, messageClient, tenants, recorder, timeProvider, resolver)
         {
             // Exposes the internal HTTP client construction for testing by replacing the
             // client's handler through the protected hook below.

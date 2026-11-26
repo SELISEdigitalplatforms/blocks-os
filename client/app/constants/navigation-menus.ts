@@ -261,30 +261,6 @@ export const navigationMenus: Menu[] = [
         type: "menu",
       },
       {
-        id: "storage",
-        get name() {
-          return navText("NAVIGATION_MENUS.STORAGE");
-        },
-        path: "/app/secret-management/storage",
-        icon: Database,
-        get desc() {
-          return navText("NAVIGATION_MENUS.FILE_AND_OBJECT_STORAGE");
-        },
-        type: "menu",
-      },
-      {
-        id: "data-gateway",
-        get name() {
-          return navText("NAVIGATION_MENUS.DATA_GATEWAY");
-        },
-        path: "/app/secret-management/data-gateway",
-        icon: Network,
-        get desc() {
-          return navText("NAVIGATION_MENUS.PER_PROJECT_DATA_SOURCE_CONFIGURATION");
-        },
-        type: "menu",
-      },
-      {
         id: "actions",
         get name() {
           return navText("NAVIGATION_MENUS.ACTIONS");
@@ -347,18 +323,6 @@ export const navigationMenus: Menu[] = [
       return navText("NAVIGATION_MENUS.MANAGE_API_KEYS_AND_SETTINGS");
     },
     disabled: true, // Temporarily disabled
-  },
-  {
-    id: "service-identity__email-management",
-    type: "menu",
-    get name() {
-      return navText("NAVIGATION_MENUS.EMAIL_MANAGEMENT");
-    },
-    path: "/app/email-management",
-    icon: Mail,
-    get desc() {
-      return navText("NAVIGATION_MENUS.MANAGE_EMAIL_TEMPLATES_AND_MAILBOX");
-    },
   },
   {
     id: "service-identity__authentication",
@@ -483,6 +447,62 @@ export const navigationMenus: Menu[] = [
       // },
     ],
   },
+  { type: "separator", id: "separator-data" },
+  {
+    id: "service-data",
+    type: "menu",
+    get name() {
+      return navText("NAVIGATION_MENUS.DATA");
+    },
+    path: "/app/data-gateway",
+    icon: Database,
+    get desc() {
+      return navText("NAVIGATION_MENUS.DATA_GATEWAY_AND_STORAGE_CONSOLE");
+    },
+    children: [
+      {
+        id: "data-console__data-gateway",
+        type: "menu",
+        get name() {
+          return navText("NAVIGATION_MENUS.DATA_GATEWAY");
+        },
+        path: "/app/data-gateway",
+        icon: Network,
+        get desc() {
+          return navText("NAVIGATION_MENUS.PER_PROJECT_DATA_SOURCE_CONFIGURATION");
+        },
+      },
+      {
+        id: "data-console__storage",
+        type: "menu",
+        get name() {
+          return navText("NAVIGATION_MENUS.STORAGE");
+        },
+        path: "/app/storage",
+        icon: Layers,
+        get desc() {
+          return navText("NAVIGATION_MENUS.FILE_AND_OBJECT_STORAGE");
+        },
+      },
+    ],
+  },
+  { type: "separator", id: "separator-logic" },
+  logicMenuGroup,
+  { type: "separator", id: "separator-localization" },
+  localizationMenuGroup,
+  { type: "separator", id: "separator-email-management" },
+  {
+    id: "service-identity__email-management",
+    type: "menu",
+    get name() {
+      return navText("NAVIGATION_MENUS.EMAIL_MANAGEMENT");
+    },
+    path: "/app/email-management",
+    icon: Mail,
+    get desc() {
+      return navText("NAVIGATION_MENUS.MANAGE_EMAIL_TEMPLATES_AND_MAILBOX");
+    },
+  },
   { type: "separator", id: "separator-monitor" },
   monitorMenuGroup,
   { type: "separator", id: "separator-lmt" },
@@ -533,45 +553,6 @@ export const navigationMenus: Menu[] = [
       },
     ],
   },
-  { type: "separator", id: "separator-data" },
-  {
-    id: "service-data",
-    type: "menu",
-    get name() {
-      return navText("NAVIGATION_MENUS.DATA");
-    },
-    path: "/app/data-gateway",
-    icon: Database,
-    get desc() {
-      return navText("NAVIGATION_MENUS.DATA_GATEWAY_AND_STORAGE_CONSOLE");
-    },
-    children: [
-      {
-        id: "data-console__data-gateway",
-        type: "menu",
-        get name() {
-          return navText("NAVIGATION_MENUS.DATA_GATEWAY");
-        },
-        path: "/app/data-gateway",
-        icon: Network,
-        get desc() {
-          return navText("NAVIGATION_MENUS.PER_PROJECT_DATA_SOURCE_CONFIGURATION");
-        },
-      },
-      {
-        id: "data-console__storage",
-        type: "menu",
-        get name() {
-          return navText("NAVIGATION_MENUS.STORAGE");
-        },
-        path: "/app/storage",
-        icon: Layers,
-        get desc() {
-          return navText("NAVIGATION_MENUS.FILE_AND_OBJECT_STORAGE");
-        },
-      },
-    ],
-  },
   { type: "separator", id: "separator-ai-credits" },
   {
     id: "ai-credits",
@@ -585,8 +566,4 @@ export const navigationMenus: Menu[] = [
       return navText("NAVIGATION_MENUS.AGENT_CREDIT_BALANCE_FOR_THIS");
     },
   },
-  { type: "separator", id: "separator-localization" },
-  localizationMenuGroup,
-  { type: "separator", id: "separator-logic" },
-  logicMenuGroup,
 ];

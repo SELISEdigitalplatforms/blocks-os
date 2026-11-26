@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), del: vi.fn() }));
 vi.mock("@/lib/http/http-client", () => ({ http: { get: h.get, post: h.post, delete: h.del } }));
 vi.mock("@/lib/runtime-env", () => ({ getRuntimeEnv: () => "https://logic.example/" }));
+vi.mock("@seliseblocks/genesis-os/lib", () => ({ getMergedAreaBaseUrl: () => "https://logic.example/" }));
 
 import { pushRuntimeService } from "./push-runtime.service";
 

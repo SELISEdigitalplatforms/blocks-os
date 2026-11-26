@@ -806,7 +806,7 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
-        public async Task LanguageRepository_SaveAsync_UsesUpsertReplace()
+        public async Task LanguageRepository_InsertAsync_InsertsWithoutUpsert()
         {
             var dbContextProvider = new Mock<IDbContextProvider>();
             var database = new Mock<IMongoDatabase>();
@@ -815,34 +815,19 @@ namespace Localization.DomainService.Tests
             dbContextProvider.Setup(x => x.GetDatabase(It.IsAny<string>())).Returns(database.Object);
             database.Setup(x => x.GetCollection<BlocksLanguage>("BlocksLanguages", It.IsAny<MongoCollectionSettings>()))
                 .Returns(collection.Object);
-            collection.Setup(x => x.ReplaceOneAsync(
-                    It.IsAny<FilterDefinition<BlocksLanguage>>(),
-                    It.IsAny<BlocksLanguage>(),
-                    It.IsAny<ReplaceOptions>(),
-                    It.IsAny<CancellationToken>()))
-                .ReturnsAsync(Mock.Of<ReplaceOneResult>());
 
             var repository = new LanguageRepository(dbContextProvider.Object);
-            var language = new BlocksLanguage
-            {
-                ItemId = "lang-1",
-                LanguageName = "English",
-                LanguageCode = "en",
-                IsDefault = true
-            };
+            var language = new BlocksLanguage { ItemId = "lang-1", LanguageName = "English", LanguageCode = "en-US" };
 
-            await repository.SaveAsync(language);
+            await repository.InsertAsync(language);
 
-            collection.Verify(x => x.ReplaceOneAsync(
-                    It.IsAny<FilterDefinition<BlocksLanguage>>(),
-                    language,
-                    It.Is<ReplaceOptions>(o => o.IsUpsert),
-                    It.IsAny<CancellationToken>()),
-                Times.Once);
+            collection.Verify(x => x.InsertOneAsync(language, It.IsAny<InsertOneOptions>(), It.IsAny<CancellationToken>()), Times.Once);
+            collection.Verify(x => x.ReplaceOneAsync(It.IsAny<FilterDefinition<BlocksLanguage>>(), It.IsAny<BlocksLanguage>(),
+                It.IsAny<ReplaceOptions>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
-        public async Task LanguageRepository_DeleteAsync_DeletesByLanguageName()
+        public async Task LanguageRepository_DeleteNonDefaultAsync_DeletesOneById()
         {
             var dbContextProvider = new Mock<IDbContextProvider>();
             var database = new Mock<IMongoDatabase>();
@@ -854,12 +839,13 @@ namespace Localization.DomainService.Tests
             collection.Setup(x => x.DeleteOneAsync(
                     It.IsAny<FilterDefinition<BlocksLanguage>>(),
                     It.IsAny<CancellationToken>()))
-                .ReturnsAsync(Mock.Of<DeleteResult>());
+                .ReturnsAsync(new DeleteResult.Acknowledged(1));
 
             var repository = new LanguageRepository(dbContextProvider.Object);
 
-            await repository.DeleteAsync("English");
+            var deleted = await repository.DeleteNonDefaultAsync("lang-1");
 
+            deleted.Should().BeTrue();
             collection.Verify(x => x.DeleteOneAsync(
                     It.IsAny<FilterDefinition<BlocksLanguage>>(),
                     It.IsAny<CancellationToken>()),
@@ -867,7 +853,7 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
-        public async Task LanguageRepository_RemoveDefault_UpdatesOtherLanguagesToFalse()
+        public async Task LanguageRepository_ClearDefaultExceptAsync_UpdatesOtherDefaults()
         {
             var dbContextProvider = new Mock<IDbContextProvider>();
             var database = new Mock<IMongoDatabase>();
@@ -884,15 +870,8 @@ namespace Localization.DomainService.Tests
                 .ReturnsAsync(Mock.Of<UpdateResult>());
 
             var repository = new LanguageRepository(dbContextProvider.Object);
-            var language = new BlocksLanguage
-            {
-                ItemId = "lang-1",
-                LanguageName = "English",
-                LanguageCode = "en",
-                IsDefault = true
-            };
 
-            await repository.RemoveDefault(language);
+            await repository.ClearDefaultExceptAsync("lang-1");
 
             collection.Verify(x => x.UpdateManyAsync(
                     It.IsAny<FilterDefinition<BlocksLanguage>>(),

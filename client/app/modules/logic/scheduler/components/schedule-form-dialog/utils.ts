@@ -5,6 +5,7 @@ import { isParseableUrl } from "@/modules/logic/lib/url";
 import { formatInZone, UTC, zonedDateToUtcIso } from "@/modules/logic/scheduler/utils/timezone";
 import { validateCronExpression } from "@/modules/logic/scheduler/components/schedule-form-dialog/cron-validation";
 import { tStatic } from "@seliseblocks/genesis-os";
+import { payloadJsonError } from "@/modules/logic/scheduler/utils/payload-var-token";
 
 const LOGIC_SCHEDULER_MODULE = "logic.scheduler";
 
@@ -45,18 +46,17 @@ export const scheduleFormSchema = z
         const error = validateCronExpression(value);
         if (error) ctx.addIssue({ code: z.ZodIssueCode.custom, message: error });
       }),
-    payload: z.string().refine(
-      (value) => {
-        if (!value.trim()) return true;
-        try {
-          JSON.parse(value);
-          return true;
-        } catch {
-          return false;
-        }
-      },
-      { error: () => tStatic(LOGIC_SCHEDULER_MODULE, "UTILS.PAYLOAD_MUST_BE_VALID") },
-    ),
+    payload: z.string().superRefine((value, ctx) => {
+      const error = payloadJsonError(value);
+      if (!error) return;
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          error === "bare-token"
+            ? tStatic(LOGIC_SCHEDULER_MODULE, "UTILS.PAYLOAD_VARIABLE_NEEDS_QUOTES", { token: "{{$VAR.name}}" })
+            : tStatic(LOGIC_SCHEDULER_MODULE, "UTILS.PAYLOAD_MUST_BE_VALID"),
+      });
+    }),
     startDate: z.string().optional(),
     endDate: z.string().optional(),
     timeZone: z.string().min(1, { error: () => tStatic(LOGIC_SCHEDULER_MODULE, "UTILS.TIMEZONE_IS_REQUIRED") }),

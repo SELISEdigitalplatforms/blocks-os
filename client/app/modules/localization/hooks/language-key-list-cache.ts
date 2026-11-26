@@ -35,26 +35,40 @@ export const refreshLanguageKeyLists = (queryClient: QueryClient, allView: AllVi
     return;
   }
 
-  queryClient.setQueriesData<InfiniteData<IBlocksLanguageKeyResponse>>(
-    { queryKey: localizationQueryKeys.languageKeys.infinitePrefix },
-    (data) => {
-      if (!data) return data;
-      let removed = 0;
-      const pages = data.pages.map((page) => {
-        const keys = allView(page.keys);
-        removed += page.keys.length - keys.length;
-        return { ...page, keys };
-      });
-      if (removed === 0) return { ...data, pages };
-      return {
-        ...data,
-        pages: pages.map((page) => ({
-          ...page,
-          totalCount: page.totalCount === null ? null : Math.max(page.totalCount - removed, 0),
-        })),
-      };
-    },
-  );
+  // A view whose every loaded row was removed has nothing left to scroll, so it would never ask for
+  // the keys after it and would show as empty; it reloads from its first chunk instead.
+  const emptiedQueryKeys: QueryKey[] = [];
+  const queries = queryClient.getQueriesData<InfiniteData<IBlocksLanguageKeyResponse>>({
+    queryKey: localizationQueryKeys.languageKeys.infinitePrefix,
+  });
+  for (const [queryKey, data] of queries) {
+    if (!data) continue;
+    let removed = 0;
+    const pages = data.pages.map((page) => {
+      const keys = allView(page.keys);
+      removed += page.keys.length - keys.length;
+      return { ...page, keys };
+    });
+    if (removed > 0 && pages.every((page) => page.keys.length === 0)) {
+      emptiedQueryKeys.push(queryKey);
+      continue;
+    }
+    queryClient.setQueryData<InfiniteData<IBlocksLanguageKeyResponse>>(
+      queryKey,
+      removed === 0
+        ? { ...data, pages }
+        : {
+            ...data,
+            pages: pages.map((page) => ({
+              ...page,
+              totalCount: page.totalCount === null ? null : Math.max(page.totalCount - removed, 0),
+            })),
+          },
+    );
+  }
+  for (const queryKey of emptiedQueryKeys) {
+    void queryClient.resetQueries({ queryKey, exact: true });
+  }
 };
 
 /**

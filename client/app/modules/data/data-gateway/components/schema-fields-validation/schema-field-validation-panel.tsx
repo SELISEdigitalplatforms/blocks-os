@@ -33,6 +33,7 @@ import {
   isInsideListOfObjects,
   messageLeftToServer,
   isLookupType,
+  isOlderNotEmpty,
   isOlderReference,
   ruleFromDraft,
   ruleScope,
@@ -205,6 +206,7 @@ function RuleCard({
             </div>
           )}
           {isOlderReference(rule) && <p className="mt-1 text-[11px] text-muted-foreground">{tx("SCHEMA_FIELD_VALIDATION_PANEL.DELETED_RECORDS_COUNT_OLDER_RULE")}</p>}
+          {isOlderNotEmpty(rule) && <p className="mt-1 text-[11px] text-muted-foreground">{tx("SCHEMA_FIELD_VALIDATION_PANEL.MISSING_VALUES_PASS_OLDER_RULE")}</p>}
           {rule.errorMessage && <p className="mt-1 text-[11.5px] text-muted-foreground">“{rule.errorMessage}”</p>}
         </div>
         <Tooltip>
@@ -614,6 +616,7 @@ export function SchemaFieldValidationPanel({
                 fieldName={fieldName}
                 error={showDraftError && draftError !== whenError ? draftError : null}
                 olderReference={!!editedRule && isOlderReference(editedRule)}
+                olderNotEmpty={!!editedRule && isOlderNotEmpty(editedRule)}
                 showConditionErrors={showDraftError}
                 patternAction={
                   isRegex ? (

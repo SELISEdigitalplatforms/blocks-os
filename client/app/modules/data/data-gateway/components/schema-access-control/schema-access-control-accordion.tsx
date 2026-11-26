@@ -10,7 +10,13 @@ import {
 import { Input } from "@/components/ui-kits/input/input";
 import { cn } from "@/lib/utils";
 import { useProjectStore } from "@seliseblocks/genesis-os";
-import { LOGICAL_OPERATOR } from "@/modules/data/data-gateway/constants/schema-access-control";
+import { lookupRules } from "@/components/policy-reference/policy-reference.model";
+import { compactPolicyReference } from "@/components/policy-reference/policy-reference-summary";
+import {
+  CROSS_SCHEMA_OPERATOR_KEYS,
+  LOGICAL_OPERATOR,
+  NUMBER_TO_OPERATOR,
+} from "@/modules/data/data-gateway/constants/schema-access-control";
 import { useDeletePolicy } from "@/modules/data/data-gateway/hooks/use-configuration";
 import type { IPolicyItem } from "@/modules/data/data-gateway/models/data-service";
 import { ruleSetLines } from "@/modules/data/data-gateway/utils/access-phrase";
@@ -172,6 +178,16 @@ export const SchemaAccessControlAccordion = ({
             const matchModeLabel = matchesAll
               ? t("SCHEMA_ACCESS_CONTROL_ACCORDION.MATCH_ALL")
               : t("SCHEMA_ACCESS_CONTROL_ACCORDION.MATCH_ANY");
+            // A set with "exists in" rules says each of them on one line under its name.
+            const lookupLines = lookupRules(policy.ruleGroup, (rule) =>
+              CROSS_SCHEMA_OPERATOR_KEYS.includes(NUMBER_TO_OPERATOR[rule.operator] ?? ""),
+            ).map((rule) =>
+              compactPolicyReference(
+                rule.leftOperand,
+                NUMBER_TO_OPERATOR[rule.operator] as "EXISTS_IN" | "NOT_EXISTS_IN",
+                rule.reference!,
+              ),
+            );
 
             return (
               <li
@@ -192,10 +208,17 @@ export const SchemaAccessControlAccordion = ({
                       )}
                       aria-hidden
                     />
-                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                      {policy.policyName}
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-xs font-medium text-foreground">
+                        {policy.policyName}
+                      </span>
+                      {lookupLines.map((line) => (
+                        <span key={line} className="truncate text-[11px] text-muted-foreground">
+                          {line}
+                        </span>
+                      ))}
                     </span>
-                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                    <span className="shrink-0 self-start text-[11px] text-muted-foreground">
                       {rulesLabel}
                       {groupsLabel} · {matchModeLabel}
                     </span>

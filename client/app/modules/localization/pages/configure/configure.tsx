@@ -57,6 +57,7 @@ import { toast } from "@/hooks/use-toast";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { tStatic, useT } from "@seliseblocks/genesis-os/i18n";
 import { cn } from "@/lib/utils";
+import { formatErrorMessage, getHttpErrorMessage } from "@/modules/localization/lib/error";
 
 const COMMON_SUCCESS = "common:SUCCESS";
 const COMMON_ERROR = "common:ERROR";
@@ -363,10 +364,11 @@ function Configure() {
         });
       }
     } catch (error) {
+      // A 4xx is thrown as an HttpError whose message is raw JSON; show the server's message instead.
       toast({
         variant: "destructive",
         title: t(COMMON_ERROR),
-        description: getDeleteLanguageErrorMessage(error),
+        description: getHttpErrorMessage(error),
       });
     }
   };
@@ -388,14 +390,14 @@ function Configure() {
         toast({
           variant: "destructive",
           title: t(COMMON_ERROR),
-          description: JSON.stringify(res?.errors),
+          description: formatErrorMessage(res?.errors),
         });
       }
     } catch (error) {
       toast({
         variant: "destructive",
         title: t(COMMON_ERROR),
-        description: JSON.stringify(error),
+        description: getHttpErrorMessage(error),
       });
     }
   };
@@ -468,7 +470,6 @@ function Configure() {
       },
     },
   ];
-  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table's useReactTable is the table API this component is built on.
   const table = useReactTable({
     data: languageListData || [],
     columns,

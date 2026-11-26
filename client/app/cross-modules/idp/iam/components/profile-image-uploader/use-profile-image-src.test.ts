@@ -11,8 +11,9 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/http/http-client", () => ({
   http: { get: (...args: unknown[]) => h.get(...args) },
 }));
-vi.mock("@/lib/runtime-env", () => ({
-  getRuntimeEnv: (key: string) => (key === "BLOCKS_LOGIC_BASE_URL" ? h.logicBaseUrl : undefined),
+// The logic area's base: BLOCKS_LOGIC_BASE_URL while set, else the os host (genesis-os resolves it).
+vi.mock("@seliseblocks/genesis-os/lib", () => ({
+  getMergedAreaBaseUrl: (key: string) => (key === "BLOCKS_LOGIC_BASE_URL" ? (h.logicBaseUrl ?? "") : ""),
 }));
 
 import { useProfileImageSrc } from "./use-profile-image-src";

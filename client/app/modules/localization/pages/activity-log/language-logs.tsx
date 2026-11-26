@@ -1,5 +1,5 @@
 import { useT } from "@seliseblocks/genesis-os/i18n";
-import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
+import { LocalizationBreadcrumb } from "@/modules/localization/components/shared/localization-breadcrumb/localization-breadcrumb";
 import LocalizationTimeline from "../localization-timeline/localization-timeline";
 
 const MODULE = "localization.tools";
@@ -9,7 +9,7 @@ export function LanguageLogs() {
   return (
     <div className="flex h-full w-full min-w-0 flex-col gap-5 p-6">
       <div className="hidden md:block">
-        <PageBreadcrumb breadcrumbIndex={2} />
+        <LocalizationBreadcrumb currentTitle={t("LANGUAGE_LOGS.TITLE")} />
       </div>
       <LocalizationTimeline
         timelineQuery={{}}

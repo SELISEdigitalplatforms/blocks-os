@@ -46,3 +46,9 @@ appsettings.*.local.json
 
 # Console build output (written by client build)
 server/src/Hosts/Api/wwwroot/
+
+# Seed files of the database scripts (prepared per environment from exports) and their run output; never in git
+db-scripts/seed/
+db-scripts/output/
+# Tenant exports for the golden tests (customer data, e.g. the Almora dump in db-scripts/almora/dg); never in git
+db-scripts/almora/

@@ -104,6 +104,7 @@ import { DuplicateKeysChips } from "./components/duplicate-keys-chips";
 import { BulkEditKeysDialog } from "./components/bulk-edit-keys-dialog";
 import { useLanguageTableColumns } from "./hooks/use-language-table-columns";
 import { useLanguageKeysQueries } from "./hooks/use-language-keys-queries";
+import { useLanguageViewPreferenceSync } from "@/modules/localization/hooks/use-language-view-preference-sync";
 import {
   getImportFileLabel,
   useLanguageImportProgress,
@@ -871,6 +872,8 @@ export function LanguageTable() {
   const { isPending: isBulkTranslatingKeys, mutateAsync: bulkTranslateAsync } =
     useTranslateLanguageKeys();
   const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
+  // The view is kept per user and project on the blocks-os server; the cookie is this browser's copy.
+  const isViewPreferenceSettled = useLanguageViewPreferenceSync(tenantId);
 
   // Poll for translation completion when a key translation is in progress
   useTranslateKeyWithPolling(pollingKeyId || "", tenantId, () => {
@@ -1002,7 +1005,8 @@ export function LanguageTable() {
   };
 
   useEffect(() => {
-    if (!languageListData?.length || !isHydrated) return;
+    // Wait for the saved view too, so the defaults never overwrite it.
+    if (!languageListData?.length || !isHydrated || !isViewPreferenceSettled) return;
 
     const current = selectedLanguagesRef.current;
     const availableLanguageCodes = languageListData.map((lang) => lang.languageCode);
@@ -1019,7 +1023,14 @@ export function LanguageTable() {
         .map((lang) => lang.languageCode);
       setSelectedLanguages(defaultLanguages.length > 0 ? defaultLanguages : availableLanguageCodes);
     }
-  }, [languageListData, setSelectedLanguages, tenantId, isHydrated, hasStoredViewSettings]);
+  }, [
+    languageListData,
+    setSelectedLanguages,
+    tenantId,
+    isHydrated,
+    hasStoredViewSettings,
+    isViewPreferenceSettled,
+  ]);
 
   const handleRowClick = useCallback(
     (keyId: number | string) => {
@@ -1102,7 +1113,6 @@ export function LanguageTable() {
     return () => observer.disconnect();
   }, []);
 
-  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
     data: tableData,
     columns,

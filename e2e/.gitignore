@@ -14,12 +14,18 @@ node_modules/
 /fixtures/*.json
 /fixtures/.run.lock
 
+# Suite folders with their own playwright.config.ts: session, project and account fixtures
+# (e.g. localization/fixtures/Uilm_template.json), and their default Playwright output.
+/logic/fixtures/
+/localization/fixtures/
+/logic/test-results/
+/localization/test-results/
+/logic/playwright-report/
+/localization/playwright-report/
+
 # Local secrets — never commit real credentials
 .env.e2e
 !.env.e2e.example
 
 .rtk/
 .specify/
-
-# Two-replica suite: the per-run token-signing key (playwright.replicas.config.ts)
-/.replicas-run/

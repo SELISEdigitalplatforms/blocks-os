@@ -1,13 +1,11 @@
-import { getRuntimeEnv, tStatic } from "@seliseblocks/genesis-os";
+import { tStatic } from "@seliseblocks/genesis-os";
 import { NodeGuideActionIamUserV2 } from "@/modules/logic/workflow/components/node-guides";
 import { NodeSchemaDefinition } from "@/modules/logic/workflow/components/node-schemas/node-schema.type";
 import type {
   JsonFieldGroup,
   JsonFieldRow,
-  SearchOptionsPage,
-  SearchOptionsRequest,
-  SelectOption,
 } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field.types";
+import { buildJsonFieldsPayload } from "@/modules/logic/workflow/components/node-inspector/form-builder/utils/json-fields-payload";
 import { authClientService, iamService } from "@/modules/logic/workflow/services/iam.service";
 import {
   IAM_USER_AUTHENTICATION_TYPES,
@@ -38,81 +36,6 @@ const OPERATION_LABEL_KEYS: Record<IamUserOperation, string> = {
   revokeAccess: "REVOKE_ACCESS",
 };
 
-/** IAM's account states, shown as IAM's own codes. */
-export const IAM_ACCOUNT_STATES = ["Active", "PendingVerification", "Suspended", "Deactivated", "LockedOut"] as const;
-
-/** §6 defaults of every key the Fields block edits, as a fresh object so no two nodes share a list. */
-export const iamUserOperationDefaults = (): Record<string, unknown> => ({
-  organizationId: "",
-  userId: "",
-  email: "",
-  firstName: "",
-  lastName: "",
-  userName: "",
-  phoneNumber: "",
-  language: "",
-  roles: [],
-  sendActivationMail: true,
-  notifyUser: true,
-  reason: "",
-  searchName: "",
-  searchEmail: "",
-  accountStates: [],
-  filterRoles: [],
-  page: 0,
-  pageSize: 10,
-  roleMode: "add",
-});
-
-/**
- * §6 defaults of the whole node. `apiBaseUrl` is stamped by `transform` from `BLOCKS_IAM_BASE_URL`, as the
- * Data Action node does with `BLOCKS_DATA_BASE_URL`; the server falls back to its `IamBaseUrl` setting.
- */
-const iamUserDefaults = (): Record<string, unknown> => ({
-  authenticationType: "clientCredential",
-  clientId: "",
-  operation: "getUsers",
-  ...iamUserOperationDefaults(),
-  apiBaseUrl: "",
-});
-
-/**
- * The role picker's page request. `organizationId` is sent only when the parameter is a non-blank literal;
- * otherwise (blank or an expression) IAM lists the editor user's organization roles.
- */
-export const searchIamRoles = (
-  request: SearchOptionsRequest,
-  data: Record<string, unknown>,
-): Promise<SearchOptionsPage> => {
-  const organizationId = typeof data.organizationId === "string" ? data.organizationId.trim() : "";
-  const literal = organizationId !== "" && !organizationId.includes("{{");
-  return iamService
-    .getRoles({
-      search: request.search,
-      page: request.page,
-      pageSize: request.pageSize,
-      ...(literal ? { organizationId } : {}),
-    })
-    .then((res) => ({
-      options: (res.data ?? []).map((role) => ({ label: role.name || role.slug, value: role.slug })),
-      totalCount: res.totalCount ?? 0,
-    }));
-};
-
-const roleRow = (key: string, label: string, required: boolean): JsonFieldRow => ({
-  key,
-  label,
-  kind: "list",
-  defaultValue: [],
-  required,
-  get info() {
-    return text("ROLES_INFO");
-  },
-  searchOptions: searchIamRoles,
-  optionsDependencies: ["organizationId"],
-  allowCustom: true,
-});
-
 const textRow = (key: string, extra: Partial<JsonFieldRow> = {}): JsonFieldRow => ({
   key,
   kind: "text",
@@ -120,26 +43,33 @@ const textRow = (key: string, extra: Partial<JsonFieldRow> = {}): JsonFieldRow =
   ...extra,
 });
 
+/** A list of text, edited as chips (type and press Enter); `fx` takes an expression for the whole list. */
+const listRow = (key: string, extra: Partial<JsonFieldRow> = {}): JsonFieldRow => ({
+  key,
+  kind: "list",
+  defaultValue: [],
+  ...extra,
+});
+
+const boolRow = (key: string, info: string): JsonFieldRow => ({ key, kind: "bool", defaultValue: true, info });
+
 const userIdRow = () => textRow("userId", { required: true });
 
 const organizationRow = () => textRow("organizationId", { info: text("ORGANIZATION_ID_INFO") });
 
-const notifyRow = (infoKey: string): JsonFieldRow => ({
-  key: "notifyUser",
-  kind: "bool",
-  defaultValue: true,
-  info: text(infoKey),
-});
+const rolesRow = (required: boolean) => listRow("roles", { required, info: text("ROLES_INFO") });
+
+const permissionsRow = () => listRow("permissions", { optional: true, info: text("PERMISSIONS_INFO") });
 
 /** Update: a blank text row keeps the current value. */
 const updateTextRow = (key: string, optional: boolean) =>
   textRow(key, { optional, info: text("UPDATE_TEXT_INFO") });
 
-const accountStateOptions = (): SelectOption[] => IAM_ACCOUNT_STATES.map((state) => ({ label: state, value: state }));
-
 /**
- * The Fields block's rows for an operation (§4). `context.isMultiOrgEnabled` comes from the organization
- * settings: anything but `false` (not loaded yet, failed, or true) marks Create's organization required.
+ * The Fields block's rows for an operation: IAM's own request for it, key for key. `userId` (Get User)
+ * and `itemId` (Update User) also name the user in the request URL, and Get User's `organizationId` goes
+ * in its query. `context.isMultiOrgEnabled` comes from the organization settings: anything but `false`
+ * (not loaded yet, failed, or true) marks Create's organization required.
  */
 export const iamUserRows = (
   data: Record<string, unknown>,
@@ -158,13 +88,14 @@ export const iamUserRows = (
         textRow("userName", { optional: true }),
         textRow("phoneNumber", { optional: true }),
         textRow("language", { optional: true }),
-        roleRow("roles", "roles", false),
-        { key: "sendActivationMail", kind: "bool", defaultValue: true, info: text("SEND_ACTIVATION_MAIL_INFO") },
-        notifyRow("NOTIFY_USER_CREATE_INFO"),
+        rolesRow(false),
+        permissionsRow(),
+        boolRow("sendMail", text("SEND_MAIL_INFO")),
+        boolRow("notifyUser", text("NOTIFY_USER_CREATE_INFO")),
       ];
     case "updateUser":
       return [
-        userIdRow(),
+        textRow("itemId", { required: true, info: text("ITEM_ID_INFO") }),
         organizationRow(),
         updateTextRow("firstName", false),
         updateTextRow("lastName", true),
@@ -181,41 +112,56 @@ export const iamUserRows = (
       return [
         userIdRow(),
         organizationRow(),
-        {
-          key: "roleMode",
-          kind: "enum",
-          defaultValue: "add",
-          required: true,
-          options: [
-            { value: "add", label: text("ROLE_MODE_ADD") },
-            { value: "replace", label: text("ROLE_MODE_REPLACE") },
-          ],
-        },
-        roleRow("roles", "roles", true),
-        notifyRow("NOTIFY_USER_ASSIGN_INFO"),
+        // IAM replaces the user's roles with exactly these.
+        rolesRow(true),
+        permissionsRow(),
+        boolRow("notifyUser", text("NOTIFY_USER_ASSIGN_INFO")),
       ];
     case "revokeAccess":
-      return [userIdRow(), organizationRow(), notifyRow("NOTIFY_USER_REVOKE_INFO")];
+      return [userIdRow(), organizationRow(), boolRow("notifyUser", text("NOTIFY_USER_REVOKE_INFO"))];
     case "getUsers":
       return [
-        organizationRow(),
         {
           group: "filter",
           rows: [
-            textRow("searchName", { label: "name" }),
-            textRow("searchEmail", { label: "email" }),
-            { key: "accountStates", kind: "list", defaultValue: [], options: accountStateOptions() },
-            roleRow("filterRoles", "roles", false),
+            textRow("name"),
+            textRow("email"),
+            listRow("accountStates", { info: text("ACCOUNT_STATES_INFO") }),
+            listRow("roles", { info: text("ROLES_INFO") }),
+            listRow("organizationIds", { info: text("ORGANIZATION_IDS_INFO") }),
           ],
         },
         { key: "page", kind: "int", defaultValue: 0, info: text("PAGE_INFO") },
         { key: "pageSize", kind: "int", defaultValue: 10, info: text("PAGE_SIZE_INFO") },
+        // IAM pages users by this sort; sent as it is (newest first by default).
+        {
+          group: "sort",
+          rows: [
+            textRow("property", { defaultValue: "CreatedDate", info: text("SORT_PROPERTY_INFO") }),
+            { key: "isDescending", kind: "bool", defaultValue: true, info: text("SORT_DESCENDING_INFO") },
+          ],
+        },
       ];
     default:
       // An unknown saved operation shows no rows; the server fails the node.
       return [];
   }
 };
+
+/** The payload of a fresh operation: every key of its IAM request at its default. */
+export const iamUserPayload = (operation: unknown): string =>
+  buildJsonFieldsPayload(iamUserRows({ operation }, {}), {});
+
+/**
+ * Defaults of the whole node. No base URL: the server takes IAM's address from its own configuration and
+ * ignores any `apiBaseUrl` an older editor saved on the node.
+ */
+const iamUserDefaults = (): Record<string, unknown> => ({
+  authenticationType: "clientCredential",
+  clientId: "",
+  operation: "getUsers",
+  payload: iamUserPayload("getUsers"),
+});
 
 /** The organization settings for the Create marker; a failed read leaves `{}` (treated as multi-org). */
 const loadOrganizationSettings = (): Promise<Record<string, unknown>> =>
@@ -294,8 +240,8 @@ export const NodeSchemaActionIamUserV2: NodeSchemaDefinition = {
             return text(OPERATION_LABEL_KEYS[value]);
           },
         })),
-        // Every operation field goes back to its default, never null (C21).
-        onChange: () => iamUserOperationDefaults(),
+        // A new operation starts from its own request, every key at its default.
+        onChange: (value) => ({ payload: iamUserPayload(value) }),
       },
       {
         id: "fields",
@@ -303,8 +249,7 @@ export const NodeSchemaActionIamUserV2: NodeSchemaDefinition = {
         get label() {
           return text("FIELDS");
         },
-        key: "fields",
-        transient: true,
+        key: "payload",
         rows: iamUserRows,
         rowsContext: loadOrganizationSettings,
       },
@@ -312,17 +257,11 @@ export const NodeSchemaActionIamUserV2: NodeSchemaDefinition = {
     settings: [],
   },
   defaults: {
-    parameters: iamUserDefaults(),
+    // Built on read: the rows' info text is translated, so nothing runs at import.
+    get parameters() {
+      return iamUserDefaults();
+    },
     settings: {},
   },
-  // Copies lists, so new nodes never share the defaults' arrays, and stamps IAM's base URL.
-  transform: (node) => ({
-    ...node,
-    parameters: {
-      ...Object.fromEntries(
-        Object.entries(node.parameters ?? {}).map(([key, value]) => [key, Array.isArray(value) ? [...value] : value]),
-      ),
-      apiBaseUrl: getRuntimeEnv("BLOCKS_IAM_BASE_URL") || "",
-    },
-  }),
+  transform: (node) => node,
 };

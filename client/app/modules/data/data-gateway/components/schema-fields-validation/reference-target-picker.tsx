@@ -19,27 +19,12 @@ import { useReferenceTargets } from "@/modules/data/data-gateway/hooks/use-confi
 import type { IReferenceTargetSchema } from "@/modules/data/data-gateway/models/data-service";
 import { DEFAULT_REFERENCE_FIELD } from "@/modules/data/data-gateway/utils/validation-rules.util";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import { compatibleTargetFields } from "@/components/policy-reference/policy-reference.model";
 
-const TEXT_TYPES = ["String", "ID", "Enum"];
 const NUMBER_TYPES = ["Int", "Float"];
 
-/**
- * Fields of the target a value of `sourceType` may be matched against: single values of the same
- * kind (text with text, numbers with numbers). ItemId is a text id on every row.
- */
-function typeFamily(type: string): string[] {
-  if (TEXT_TYPES.includes(type)) return TEXT_TYPES;
-  if (NUMBER_TYPES.includes(type)) return NUMBER_TYPES;
-  return [];
-}
-
-export function compatibleTargetFields(target: { fields?: { name: string; type: string; isArray: boolean }[] } | undefined, sourceType: string): string[] {
-  const family = typeFamily(sourceType);
-  const names = (target?.fields ?? [])
-    .filter((f) => !f.isArray && family.includes(f.type) && f.name !== DEFAULT_REFERENCE_FIELD)
-    .map((f) => f.name);
-  return family === TEXT_TYPES ? [DEFAULT_REFERENCE_FIELD, ...names] : names;
-}
+// Shared with the access policies' "exists in another schema" picker; kept exported here for existing callers.
+export { compatibleTargetFields };
 
 /** The chosen target schema with its fields, looked up by its exact name; undefined until it is known. */
 export function useReferenceTarget(schemaName: string): IReferenceTargetSchema | undefined {

@@ -2,8 +2,20 @@
 
 Open items found in review that are not blocking the merge.
 
+- **A handler's `IConfiguration` depends on how many parts consume (minor).** With several consuming parts the router
+  builds each handler that takes `IConfiguration` with its part's area view; with one consuming part
+  (`Worker__Modules=os`, say) the part's own registration is kept and gets the root configuration, as in the old host.
+  Only os's `MigrationCompletionConsumer` takes `IConfiguration`, and it reads `RootTenantId`, a top-level key, so it
+  gets the same value either way unless someone adds `Areas:Os:RootTenantId`. If more handlers take `IConfiguration`,
+  give the one-part path the area view too (`QueueRouting.RestoreHandlers`).
+- **Service Bus topic subscriptions are shared across hosts (pre-existing).** Genesis names a subscription
+  `<topic>_sub_<MessageConfiguration.ServiceName>` and leaves `ServiceName` empty, and no host here sets it, so every host
+  (and any Genesis service elsewhere) that declares a topic uses `<topic>_sub_`, and those that consume it compete for its
+  messages. Consider setting `ServiceName` per host in a separate change; that would then need a subscription migration
+  (create the per-host subscriptions, switch the consumers, drain and delete the shared one).
+
 - **Sandbox VM deploy workflow not carried over.** The old logic repo deployed the sandbox runner to a VM with its own
-  workflow (next to its `sandbox-ci`). Only the CI part came over (the `pr-checks` job now runs the sandbox runtime
+  workflow (next to its `sandbox-ci`). Only the CI part came over (the `pr-backend` job now runs the sandbox runtime
   `node --test` tests and the Redis-backed dotnet tests). The VM deploy workflow is not in this repo and has no owner yet:
   someone has to decide whether it is ported, replaced by the image/GitOps flow, or retired.
 - **Workflow import is not redelivery-safe (Task 21).** `WorkflowImportConsumer` (Logic.Worker) imports again on every
@@ -18,98 +30,31 @@ Open items found in review that are not blocking the merge.
   documents may have none; the retry path rewrites the key on the same document to `{runId}-{attempt}`, still unique), created additively by the worker as the
   MailBoxSync index is (skip and warn per tenant when existing duplicates refuse the build), and catch the duplicate-key
   error as "already started".
-- **Owner: stg compat-run owner, to assign. A person must review the 23 conservative CompatReplay GET denials before the stg run.**
-  `a1818db1` denied 23 GETs that the name-based write scan flags after the phase 5 merge (`tools/CompatReplay/read-allowlist.json`,
-  `deniedGets`, reason "conservative: name collision in scan ... review before the stg run"). Most are probably name collisions, and
-  several are client-hot reads; while denied they are not replayed, so the compatibility gate says nothing about them. For each,
-  read the code that answers it in `server/src` and either keep it denied with the write it does, or move it to `getReviewedSafe`
-  with the reason it does not write. Six of them were reviewed safe before the merge.
-  - logic `GET api/Functions/Get`
-  - logic `GET api/Language/Gets`
-  - logic `GET api/Mail/GetMailBoxMail`
-  - logic `GET api/Mail/Gets`
-  - logic `GET api/Monitor/GetIncidentList`
-  - logic `GET api/Monitor/GetMonitorDetails`
-  - logic `GET api/Notification/Get`
-  - logic `GET api/Notification/Gets`
-  - logic `GET api/Notifier/devices/all`
-  - logic `GET api/Notifier/push-status`
-  - logic `GET api/Project/Get`
-  - logic `GET api/Project/Gets`
-  - logic `GET api/Secret/GetAll`
-  - logic `GET api/Storage/GetFile`
-  - logic `GET api/Template/Gets`
-  - os `GET api/Actions/Gets`
-  - os `GET api/Mail/GetMailBoxMails`
-  - os `GET api/Mail/GetTemplates`
-  - os `GET api/Notification/Get`
-  - os `GET api/Secrets/tags`
-  - os `GET api/Storage/Get`
-  - os `GET api/Storage/Gets`
-  - os `GET api/Webhooks/Gets`
-- **Owner: stg compat-run owner, to assign. Review the 32 more conservative CompatReplay GET denials of Task 26 before the stg run.** Since Task 26
-  the write scan reads every area in `server/src` (it read data, localization and monitor in their old `import/` copies; for
-  data that stopped at the controller body). Its name-based hits put these on `deniedGets` with the reason "conservative: name
-  collision in scan; flagged when the scan moved to server/src (Task 26) ..." (most reach a unique index only by name; reviewed
-  reasons from before are kept in the text). They include client-hot reads: the UILM file GETs (`Key/GetUilmFile`,
-  `Key/GetCloudUilmFile`, `Key/GetUilmManifest`), `Language/Gets`, `Module/Gets`, data's file and object GETs. Same review as above.
-  - data `GET api/directory/get-directory`
-  - data `GET api/files/DownloadFile`
-  - data `GET api/files/GetFile`
-  - data `GET api/files/GetFileVersions`
-  - data `GET api/files/download-file`
-  - data `GET api/files/get-file`
-  - data `GET api/files/get-file-versions`
-  - data `GET api/graph-log/analytics`
-  - data `GET api/graph-log/history`
-  - data `GET api/mock-data`
-  - data `GET api/objects/get-access-policies`
-  - data `GET api/objects/get-objects`
-  - data `GET api/objects/get-shared-objects`
-  - data `GET api/objects/get-trash`
-  - data `GET api/objects/search-objects`
-  - data `GET api/schemas/aggregation`
-  - localization `GET api/Glossary/GetSuggestedGlossaries`
-  - localization `GET api/Glossary/Gets`
-  - localization `GET api/Language/GetLanguagesForCurrentTenant`
-  - localization `GET api/Language/Gets`
-  - localization `GET api/Module/GetModulesForCurrentTenant`
-  - localization `GET api/Module/Gets`
-  - monitor `GET api/Monitor/GetAlertRecipientSuggestions`
-  - monitor `GET api/Monitor/GetAlertRecipients`
-  - monitor `GET api/Monitor/GetIncidentList`
-  - monitor `GET api/Monitor/GetMonitorDetails`
-  - monitor `GET api/Monitor/GetMonitorDownTime`
-  - monitor `GET api/Monitor/GetMonitorResponseTime`
-
-  These 4 were on `getReviewedSafe` before Task 26 and are now denied (their earlier review is kept in the reason text);
-  a reviewer can start from it:
-  - localization `GET api/Key/GetCloudUilmFile`
-  - localization `GET api/Key/GetUilmFile`
-  - localization `GET api/Key/GetUilmManifest`
-  - monitor `GET api/Monitor/ExportUptimeReport`
-
-  With both lists, 55 GETs (23 + 32) are denied conservatively and not replayed until reviewed. Many of the 32 come from
-  name collisions across areas that only exist now that one tree holds all five (for example `ExportUptimeReport`
-  "reaches" `FunctionVersionRepository` and `ProxyRepository`); scoping the deep reach to the declared receiver type, or
-  to the area's own domain services, before the review would shrink the list.
+- **Owner: stg testing owner, to assign. Compatibility testing in dev and stg writes only to a test tenant.** Some GET
+  routes may write (audit rows, lazily created indexes), so the dev and stg compatibility testing (`docs/compatibility.md`)
+  runs on a test tenant, never one with live customer data.
 - **The 7 `MailController` cases of `MailTemplateTextSendPathTests`: none remain.** Task 26 moved them to
   `Api.Tests/Logic/Controllers/MailTemplateTextSendPathTests` (see docs/test-exclusions.md); nothing to do.
 - **Owner: _(to assign)_. The existing e2e suites need dev-IAM credentials.** Every UI suite in `e2e/` (os, data,
   localization, logic, monitor) signs in through the external dev-IAM OIDC login with `E2E_USERNAME`/`E2E_PASSWORD`
   (`e2e/support/login-helper.ts`), and the "API" specs (`logic/05-api`, `localization/08-uilm-storage`) reuse that
-  session, so none of them runs against a local stack or in CI without a real account. Task 26's two-replica suite
-  (`e2e/playwright.replicas.config.ts`) mints its own tokens instead and stubs IAM's session calls. To decide: give
-  the feature suites the same minted-token login for local runs, or a dedicated test account in a secret store for CI.
+  session, so none of them runs against a local stack or in CI without a real account. To decide: a minted-token
+  login for local runs (as `Api.Tests`' `ApiFactory` does), or a dedicated test account in a secret store for CI.
+
+## Worker messages: one message per action (option 2), not planned
+
+Recorded 2026-11-22 with the two-worker change (`vaultS/projects/blocks-os-net-react/specs/2026-11-22-two-workers-design.md`,
+section 3). `BlocksAction` and `PublishScheduleCommand` each have two consumers in the merged worker, so the worker picks
+the consumer by the queue a message came from (option 1, with a small Genesis change). Option 2 would have Genesis send
+one message per action to one queue. **Not planned.** Every sending service (IAM, agents, utilities, release, studio, the
+Api) would need the new Genesis and a per-environment switch, for little gain over option 1 (fewer small messages).
 
 ## Monitor uptime report PDF in the real Api image
 
-The Api image's build fails without Liberation Sans and `Asia/Dhaka` (`deploy/Dockerfile.api`), and the replicas
-workflow checks the font in the built image. No test calls `GET /api/monitor/Monitor/ExportUptimeReport` inside the real
-image, so a missing glyph or another PdfSharp runtime dependency would still show only at run time. Follow-up: in the
-two-replica e2e (`e2e/replicas`, real images), seed one monitor through the Api, call `ExportUptimeReport` and expect
-`application/pdf` with a `%PDF` body. Not done in the final review rounds: it needs a seeded monitor and the full
-ten-image run (about 15 minutes, manual workflow).
+The Api image's build fails without Liberation Sans and `Asia/Dhaka` (`deploy/Dockerfile.api`). No test calls `GET /api/monitor/Monitor/ExportUptimeReport` inside the real
+image, so a missing glyph or another PdfSharp runtime dependency would still show only at run time. Follow-up: against
+the real Api image, seed one monitor through the Api, call `ExportUptimeReport` and expect `application/pdf` with a
+`%PDF` body. Not done: it needs a seeded monitor and a running image.
 
 ## Upstream proposal: genesis `AppSwitcher` with in-app items and a hide list
 
@@ -120,10 +65,12 @@ Every tile of `APP_SWITCHER_DATA` calls IAM `/api/idp/initiate` with that app's 
 filter is the runtime key `BLOCKS_ALLOWED_SERVICES` (a comma list of service ids such as `blocks-agents`).
 
 **Why it matters here.** The merged console is one app: os, data, logic, localization and monitor are routes, not hosts.
-A tile for them should navigate inside the app (no IAM call, no reload). Until genesis can do that, the console has its own
-launcher for the five areas (`client/app/shell/app-launcher.tsx`), fixed in the bottom-right corner so it does not cover
-the header controls. `BLOCKS_ALLOWED_SERVICES` defaults (in the Api, `FrontendRuntimeValues.AllowedServices`) to the external apps, so
-genesis's switcher shows only those. Two grid buttons exist, in two places, which is the cost of the workaround.
+A tile for them should navigate inside the app (no IAM call, no reload). The five areas are reached through the
+environment's left menu (Data, Logic, Localization, Monitor groups next to os's pages); the floating launcher that also
+listed them was removed as redundant. `BLOCKS_ALLOWED_SERVICES` must list only the external apps so genesis's switcher
+does not send the five areas to their old hosts: the Api defaults to them when the key is empty
+(`FrontendRuntimeValues.AllowedServices`), and the merged secret document's value (copied from the old consoles, which
+name the five areas) is set to them by hand in each environment.
 
 **Proposal.**
 1. `AppSwitcher` (and the headers that render it) accepts `items`: entries with `to` (an in-app path, followed with the
@@ -133,8 +80,7 @@ genesis's switcher shows only those. Two grid buttons exist, in two places, whic
    that do not apply.
 3. A way to place the switcher: either a header slot or `hideAppSwitcher`, so the host can render it where it wants.
 
-**When it lands.** Delete `client/app/shell/app-launcher.tsx`, pass the five area entries to the header, and drop the
-`BLOCKS_ALLOWED_SERVICES` default from the Api.
+**When it lands.** Pass the five area entries to the header, and drop the `BLOCKS_ALLOWED_SERVICES` default from the Api.
 
 Note: `blocks-iam` is in the Api default for forward compatibility; genesis 4.5 has no IAM tile in `APP_SWITCHER_DATA`, so
 IAM is in the console itself, not a separate app: the side-nav group "Identity Access" of an environment, at

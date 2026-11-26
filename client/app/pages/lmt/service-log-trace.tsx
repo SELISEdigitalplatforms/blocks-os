@@ -16,7 +16,7 @@ export function LmtServiceLogTraceRoute() {
   // Try to find the base service (removing -api/-worker suffix if present)
   const service = useMemo(() => {
     const baseServiceName = serviceName?.replace(/-api$/, "").replace(/-worker$/, "");
-    return getServices().find((item) => item.name === baseServiceName && item.showInLogs);
+    return getServices().find((item) => item.name === baseServiceName);
   }, [serviceName]);
 
   const id = traceId ?? "";
@@ -26,7 +26,9 @@ export function LmtServiceLogTraceRoute() {
     ...(serviceName
       ? {
           [`${LMT_BASE_PATH}/logs/${serviceName}`]: service?.label ?? serviceName,
-          [`${LMT_BASE_PATH}/logs/${serviceName}/trace`]: t("SERVICE_LOG_TRACE.TRACE"),
+          // `.../trace` has no page of its own (only `.../trace/:traceId` is routed), so the crumb is hidden
+          // rather than linking to a missing route.
+          [`${LMT_BASE_PATH}/logs/${serviceName}/trace`]: null,
         }
       : {}),
   };

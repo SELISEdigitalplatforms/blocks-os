@@ -1,10 +1,12 @@
+using System.Text.RegularExpressions;
 using Blocks.Genesis;
 
 namespace Identifier.DomainService.Preference
 {
     /// <summary>
-    /// The settings a user may keep through <c>UserPreference</c>. A fixed list, so the
-    /// key-value store only ever holds what a console screen actually reads back.
+    /// The settings a user may keep through <c>UserPreference</c>. A fixed list (plus the
+    /// per-project <see cref="LanguageViewPrefix"/> family), so the key-value store only ever
+    /// holds what a console screen actually reads back.
     /// </summary>
     public static class UserPreferenceKeys
     {
@@ -15,6 +17,30 @@ namespace Identifier.DomainService.Preference
         {
             SidebarLayout,
         };
+
+        /// <summary>
+        /// The Localization (<c>/services/language</c>) table's view, one per project: which
+        /// language columns and optional columns are shown. Saved under
+        /// <c>language-view:{projectKey}</c>, a row per project, so two tabs on different
+        /// projects never overwrite each other's view.
+        /// </summary>
+        public const string LanguageViewPrefix = "language-view:";
+
+        /// <summary>The key for one project's language view.</summary>
+        public static string LanguageView(string projectKey) => LanguageViewPrefix + projectKey;
+
+        // A project key: letters, digits, '-' and '_', so the key can't smuggle in a separator.
+        private static readonly Regex ProjectKeyPattern =
+            new("^[A-Za-z0-9_-]{1,64}$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+        /// <summary>True for a fixed key in <see cref="All"/> or a well-formed per-project key.</summary>
+        public static bool IsKnown(string? key)
+        {
+            if (string.IsNullOrEmpty(key)) return false;
+            if (All.Contains(key)) return true;
+            return key.StartsWith(LanguageViewPrefix, StringComparison.Ordinal)
+                && ProjectKeyPattern.IsMatch(key[LanguageViewPrefix.Length..]);
+        }
 
         /// <summary>Largest value accepted, in characters. A layout is a few hundred.</summary>
         public const int MaxValueLength = 16 * 1024;

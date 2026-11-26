@@ -31,7 +31,7 @@ describe("StorageFiltersToolbar", () => {
     const user = userEvent.setup();
     const props = renderToolbar();
     await user.click(screen.getByRole("button", { name: /^Add$/ }));
-    await user.click(await screen.findByText("Configure in Blocks OS"));
+    await user.click(await screen.findByText("Add Configuration"));
     expect(props.onAddConfiguration).toHaveBeenCalledTimes(1);
   });
 });

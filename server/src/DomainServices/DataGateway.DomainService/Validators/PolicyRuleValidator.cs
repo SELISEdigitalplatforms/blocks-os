@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using FluentValidation;
 using DataGateway.DomainService.Entities;
+using Blocks.Genesis.DataAccess.Rules;
 using Blocks.Genesis.Entities.Data;
 
 namespace DataGateway.DomainService.Validators;
@@ -43,21 +44,15 @@ public class PolicyRuleValidator : AbstractValidator<PolicyRule>
 /// <summary>
 /// The Auth value names a data-access policy may use. A policy is evaluated by
 /// Blocks.Genesis <c>DataAccessPolicyHelper.GetTokenValue</c>; any other name resolves to
-/// nothing at runtime. Keep this list and <see cref="StaticValuePattern"/> in sync with
-/// <c>DataAccessPolicyHelper.GetTokenValue</c> and <c>DataAccessPolicyHelper.ExpressionPattern</c>.
+/// nothing at runtime. The names are Genesis' one list, <see cref="PolicyLookupRuleCheck.AcceptedAuthNames"/>
+/// (also used for a cross-schema rule's WHERE box). Keep <see cref="StaticValuePattern"/> in sync with
+/// <c>DataAccessPolicyHelper.ExpressionPattern</c>.
 /// </summary>
 public static class PolicyAuthNames
 {
-    // Lower-case forms, matched after ToLowerInvariant() exactly as the runtime does.
-    private static readonly HashSet<string> Accepted = new(StringComparer.Ordinal)
-    {
-        "userid", "id", "sub",
-        "email",
-        "tenantid", "tenant",
-        "roles", "role",
-        "permissions", "permission",
-        "organizationid", "organization",
-    };
+    // Lower-case forms, matched ordinally after ToLowerInvariant() exactly as the runtime does.
+    private static readonly HashSet<string> Accepted =
+        new(PolicyLookupRuleCheck.AcceptedAuthNames.Select(name => name.ToLowerInvariant()), StringComparer.Ordinal);
 
     /// <summary>Same pattern as the runtime's static-value expression (first match only).</summary>
     private static readonly Regex StaticValuePattern =
@@ -91,4 +86,15 @@ public static class PolicyAuthNames
         var context = match.Groups[1].Value.ToLowerInvariant();
         return context is "token" or "auth" ? match.Groups[2].Value : null;
     }
+}
+
+/// <summary>
+/// The shape of a policy's cross-schema rules (EXISTS_IN / NOT_EXISTS_IN, <see cref="PolicyLookupRuleCheck.Shape"/>),
+/// checked the same way by the policy API and schema import. Nothing for a rule group without such rules, so every
+/// other policy is validated exactly as before.
+/// </summary>
+public static class PolicyLookupShape
+{
+    public static IReadOnlyList<string> Problems(PolicyRuleGroup? ruleGroup, bool isAllowPolicy) =>
+        ruleGroup is null ? [] : PolicyLookupRuleCheck.Shape(new DataAccessPolicy { RuleGroup = ruleGroup, IsAllowPolicy = isAllowPolicy });
 }

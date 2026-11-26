@@ -491,27 +491,6 @@ namespace Api.Tests.Localization.Controllers
                 .And.Contain("\"forbiddenValues\":[\"API\"]");
         }
 
-        [Fact]
-        public void PermissionSeed_ContainsTheMigrateEndpoint()
-        {
-            var path = Path.Combine(FindServerDirectory(), "seed", "localization-permissions.upsert.json");
-            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
-
-            var entry = document.RootElement.EnumerateArray()
-                .Single(e => e.GetProperty("Resource").GetString() == "blocks-localization::glossary::migrate");
-            entry.GetProperty("Type").GetString().Should().Be("Endpoint");
-            entry.GetProperty("PermissionSeverity").GetString().Should().Be("High");
-            entry.GetProperty("ResourceGroup").GetString().Should().Be("localization");
-        }
-
-        private static string FindServerDirectory()
-        {
-            var directory = new DirectoryInfo(AppContext.BaseDirectory);
-            while (directory != null && !File.Exists(Path.Combine(directory.FullName, "seed", "localization-permissions.upsert.json")))
-                directory = directory.Parent;
-            return directory?.FullName ?? throw new DirectoryNotFoundException("server/seed not found");
-        }
-
         #endregion
 
         #region Match (SPEC6 C5)

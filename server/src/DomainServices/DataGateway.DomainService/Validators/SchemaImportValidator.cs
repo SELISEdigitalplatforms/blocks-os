@@ -3,6 +3,7 @@ using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Mappers;
 using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Models.Export;
+using DataGateway.DomainService.Models.Import;
 using DataGateway.DomainService.Repositories;
 using FluentValidation;
 using MongoDB.Driver;
@@ -49,9 +50,16 @@ public class SchemaImportValidator
 
     /// <param name="documents">The import file's documents.</param>
     /// <param name="tenantId">The tenant database to read existing schemas from; empty resolves it from the request context.</param>
-    public async Task<List<string>> ValidateAsync(List<SchemaExportDocument> documents, string? tenantId = null)
+    public async Task<List<string>> ValidateAsync(List<SchemaExportDocument> documents, string? tenantId = null) =>
+        (await ValidateByDocumentAsync(documents, tenantId)).SelectMany(e => e).ToList();
+
+    /// <summary>
+    /// The same checks as <see cref="ValidateAsync"/>, with the messages (unchanged, prefixed <c>Document[i]</c>) grouped
+    /// by document: element <c>i</c> holds the errors of <c>documents[i]</c>, so the import review blocks only that row.
+    /// </summary>
+    public async Task<List<List<string>>> ValidateByDocumentAsync(List<SchemaExportDocument> documents, string? tenantId = null)
     {
-        var errors = new List<string>();
+        var result = new List<List<string>>(documents.Count);
         var databaseName = tenantId ?? string.Empty;
         var context = await LoadContextAsync(documents, databaseName);
         var seenSchemaNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -59,13 +67,35 @@ public class SchemaImportValidator
 
         for (int i = 0; i < documents.Count; i++)
         {
+            var errors = new List<string>();
             var prefix = $"Document[{i}]";
             ValidateDocument(documents[i], prefix, context, seenSchemaNames, errors);
             ValidateCollectionNameConflict(documents[i], prefix, context.CollectionNameOwners, seenNewCollectionNames, errors);
+            result.Add(errors);
         }
 
-        return errors;
+        return result;
     }
+
+    /// <summary>
+    /// The review's reason code for one of this validator's messages: the reserved-collection, collection-conflict and
+    /// duplicate-name rules have their own codes, every other message is <c>invalid</c>.
+    /// </summary>
+    public static string ReasonCodeOf(string message)
+    {
+        if (message.EndsWith(DuplicateSchemaNameSuffix, StringComparison.Ordinal))
+            return SchemaImportReasonCode.DuplicateInFile;
+        if (message.EndsWith(ReservedCollectionSuffix, StringComparison.Ordinal))
+            return SchemaImportReasonCode.ReservedCollectionName;
+        if (message.EndsWith(DuplicateCollectionSuffix, StringComparison.Ordinal) || message.Contains(CollectionOwnedInfix, StringComparison.Ordinal))
+            return SchemaImportReasonCode.CollectionNameConflict;
+        return SchemaImportReasonCode.Invalid;
+    }
+
+    private const string DuplicateSchemaNameSuffix = "is used by more than one document in this import file. Schema names must be unique.";
+    private const string ReservedCollectionSuffix = "is reserved by a system entity.";
+    private const string DuplicateCollectionSuffix = "is used by more than one document in this import file.";
+    private const string CollectionOwnedInfix = "' is already used by schema '";
 
     private async Task<ImportContext> LoadContextAsync(List<SchemaExportDocument> documents, string databaseName)
     {
@@ -160,9 +190,9 @@ public class SchemaImportValidator
 
         var key = doc.CollectionName.Trim();
         if (owners.OwnerByCollectionName.TryGetValue(key, out var owner))
-            errors.Add($"{prefix}: CollectionName '{doc.CollectionName}' is already used by schema '{owner}'.");
+            errors.Add($"{prefix}: CollectionName '{doc.CollectionName}{CollectionOwnedInfix}{owner}'.");
         if (!seenNewCollectionNames.Add(key))
-            errors.Add($"{prefix}: CollectionName '{doc.CollectionName}' is used by more than one document in this import file.");
+            errors.Add($"{prefix}: CollectionName '{doc.CollectionName}' {DuplicateCollectionSuffix}");
     }
 
     private async Task<HashSet<string>> LoadExistingCustomSchemaNamesAsync(List<string> referencedNonScalarTypes, string databaseName)
@@ -216,7 +246,7 @@ public class SchemaImportValidator
         }
 
         if (!seenSchemaNames.Add(doc.SchemaName))
-            errors.Add($"{prefix}: SchemaName '{doc.SchemaName}' is used by more than one document in this import file. Schema names must be unique.");
+            errors.Add($"{prefix}: SchemaName '{doc.SchemaName}' {DuplicateSchemaNameSuffix}");
 
         if (doc.SchemaName.Length > 50)
             errors.Add($"{prefix}: SchemaName '{doc.SchemaName}' must be between 1 and 50 characters.");
@@ -239,7 +269,7 @@ public class SchemaImportValidator
         else if (!SchemaValidatorHelper.IsAllowedCollectionName(doc.CollectionName, doc.SchemaType))
             errors.Add($"{prefix}: CollectionName '{doc.CollectionName}' may only contain letters, numbers, and underscore, and cannot start with a number.");
         if (systemCollectionNames.Contains(doc.CollectionName.Trim()))
-            errors.Add($"{prefix}: CollectionName '{doc.CollectionName}' is reserved by a system entity.");
+            errors.Add($"{prefix}: CollectionName '{doc.CollectionName}' {ReservedCollectionSuffix}");
     }
 
     private static void ValidateField(
@@ -469,6 +499,10 @@ public class SchemaImportValidator
         var result = RuleGroupValidator.Validate(policy.RuleGroup);
         foreach (var failure in result.Errors)
             errors.Add($"{prefix}.RuleGroup.{failure.PropertyName}: {failure.ErrorMessage}");
+
+        // Cross-schema rules: their shape here, their targets in SchemaImportService.
+        foreach (var problem in PolicyLookupShape.Problems(policy.RuleGroup, policy.IsAllowPolicy))
+            errors.Add($"{prefix}.RuleGroup: {problem}");
     }
 
     private static string GetTypeSuggestionHint(string type) => type.Trim().ToLowerInvariant() switch

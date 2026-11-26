@@ -1,0 +1,183 @@
+using Blocks.Genesis;
+using Blocks.Hosting.Workers;
+using Data.Worker.Consumers.Schemas;
+using DataGateway.DomainService.Models.Events;
+using FluentAssertions;
+using Localization.DomainService.Shared.Events;
+using Localization.Worker.Consumers;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Workers.Tests.Composition;
+
+/// <summary>
+/// In the merged worker Genesis applies one concurrency setting to every queue, so each heavy consumer runs inside a
+/// per-kind <see cref="HeavyJobGate"/>. The real consumers need storage, so the cap is proven at the consumer boundary
+/// with a blocking inner job, and the registrations are checked to put each heavy event behind its gate.
+/// </summary>
+public class HeavyConsumerCapTests
+{
+    // Heavy consumers and their kinds (assistant: already capped by IAssistantConcurrencyGate, not listed).
+    public static readonly Dictionary<string, Type> EventByKind = new()
+    {
+        ["GenerateUilmFiles"] = typeof(GenerateUilmFilesEvent),
+        ["TranslateAll"] = typeof(TranslateAllEvent),
+        ["UilmImport"] = typeof(UilmImportEvent),
+        ["UilmExport"] = typeof(UilmExportEvent),
+        ["EnvironmentDataMigration"] = typeof(Localization.DomainService.Shared.Events.EnvironmentDataMigrationEvent),
+        ["SchemaImport"] = typeof(SchemaImportEvent),
+        ["SchemaExport"] = typeof(SchemaExportEvent),
+    };
+
+    public static TheoryData<string> Kinds => new(EventByKind.Keys);
+
+    private static ServiceCollection Registrations(IDictionary<string, string?>? config = null)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(config ?? new Dictionary<string, string?>()).Build());
+        services.AddHeavyLocalizationConsumers();
+        services.AddHeavySchemaConsumers();
+        return services;
+    }
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public void Heavy_consumer_is_registered_behind_its_gate(string kind)
+    {
+        var eventType = EventByKind[kind];
+        var services = Registrations();
+
+        var descriptor = services.Single(d => d.ServiceType == typeof(IConsumer<>).MakeGenericType(eventType));
+        // Genesis's RoutingTable reads ImplementationType only; a factory registration would be dropped as "No consumer found".
+        descriptor.ImplementationFactory.Should().BeNull();
+        descriptor.ImplementationType.Should().NotBeNull();
+        descriptor.ImplementationType!.Should().BeAssignableTo(typeof(IConsumer<>).MakeGenericType(eventType));
+        descriptor.ImplementationType.IsGenericType.Should().BeTrue();
+        descriptor.ImplementationType.GetGenericTypeDefinition().Should().Be(typeof(GatedConsumer<,>));
+        services.Should().ContainSingle(d => d.IsKeyedService && Equals(d.ServiceKey, kind) && d.ServiceType == typeof(HeavyJobGate));
+    }
+
+    [Fact]
+    public void Genesis_routing_table_finds_a_route_for_each_heavy_event()
+    {
+        var routes = new RoutingTable(Registrations()).Routes;
+
+        foreach (var eventType in EventByKind.Values)
+            routes.Should().ContainKey(eventType.Name);
+    }
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public void Gate_defaults_to_two_and_reads_the_configured_max(string kind)
+    {
+        using var defaults = Registrations().BuildServiceProvider();
+        defaults.GetRequiredKeyedService<HeavyJobGate>(kind).Max.Should().Be(2);
+
+        using var configured = Registrations(new Dictionary<string, string?> { [$"Worker:HeavyJobs:{kind}:Max"] = "1" }).BuildServiceProvider();
+        configured.GetRequiredKeyedService<HeavyJobGate>(kind).Max.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("two")]
+    [InlineData("1.5")]
+    public async Task A_bad_max_stops_the_host_at_start_naming_the_setting(string value)
+    {
+        // Without the check a bad value fails only when the first heavy message arrives, and Genesis's dispatcher logs
+        // and drops that message (no redelivery).
+        using var provider = Registrations(new Dictionary<string, string?> { ["Worker:HeavyJobs:UilmImport:Max"] = value }).BuildServiceProvider();
+        var check = provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<HeavyJobGateCheck>().Single();
+
+        var thrown = await check.Invoking(c => c.StartAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
+        thrown.Which.Message.Should().Be($"Worker:HeavyJobs:UilmImport:Max is '{value}': it must be a whole number of 1 or more.");
+    }
+
+    [Fact]
+    public async Task Good_or_missing_max_values_start()
+    {
+        using var provider = Registrations(new Dictionary<string, string?> { ["Worker:HeavyJobs:SchemaExport:Max"] = "5" }).BuildServiceProvider();
+
+        var checks = provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<HeavyJobGateCheck>().ToList();
+        checks.Should().ContainSingle("the check is registered once, however many kinds there are");
+        await checks[0].Invoking(c => c.StartAsync(CancellationToken.None)).Should().NotThrowAsync();
+        provider.GetRequiredKeyedService<HeavyJobGate>("SchemaExport").Max.Should().Be(5);
+    }
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public async Task Heavy_consumer_runs_at_most_the_cap(string kind)
+    {
+        var inner = new BlockingConsumer();
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddGatedConsumer<TestEvent, BlockingConsumer>(kind);
+        services.AddSingleton(inner);
+        using var provider = services.BuildServiceProvider();
+        var consumer = provider.GetRequiredService<IConsumer<TestEvent>>();
+
+        var first = consumer.Consume(new TestEvent());
+        var second = consumer.Consume(new TestEvent());
+        var third = consumer.Consume(new TestEvent());
+
+        await inner.WaitUntilRunning(2);
+        await Task.Delay(100);
+        inner.Running.Should().Be(2, "the third message waits for a free slot");
+        inner.Started.Should().Be(2);
+
+        inner.ReleaseOne();
+        await inner.WaitUntilStarted(3);
+        inner.MaxRunning.Should().Be(2);
+
+        inner.ReleaseOne();
+        inner.ReleaseOne();
+        await Task.WhenAll(first, second, third).WaitAsync(TimeSpan.FromSeconds(5));
+        inner.MaxRunning.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Failed_job_frees_its_slot()
+    {
+        var gate = new HeavyJobGate(1);
+        var act = () => gate.RunAsync(() => throw new InvalidOperationException("boom"));
+        await act.Should().ThrowAsync<InvalidOperationException>();
+
+        await gate.RunAsync(() => Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    public sealed class TestEvent;
+
+    public sealed class BlockingConsumer : IConsumer<TestEvent>
+    {
+        private readonly SemaphoreSlim _release = new(0);
+        private int _running, _started, _max;
+
+        public int Running => Volatile.Read(ref _running);
+        public int Started => Volatile.Read(ref _started);
+        public int MaxRunning => Volatile.Read(ref _max);
+
+        public async Task Consume(TestEvent context)
+        {
+            var now = Interlocked.Increment(ref _running);
+            Interlocked.Increment(ref _started);
+            int seen;
+            while (now > (seen = Volatile.Read(ref _max)) && Interlocked.CompareExchange(ref _max, now, seen) != seen) { }
+            try { await _release.WaitAsync(); }
+            finally { Interlocked.Decrement(ref _running); }
+        }
+
+        public void ReleaseOne() => _release.Release();
+        public Task WaitUntilRunning(int n) => Poll(() => Running >= n);
+        public Task WaitUntilStarted(int n) => Poll(() => Started >= n);
+
+        private static async Task Poll(Func<bool> condition)
+        {
+            var until = DateTime.UtcNow.AddSeconds(5);
+            while (!condition())
+            {
+                if (DateTime.UtcNow > until) throw new TimeoutException();
+                await Task.Delay(10);
+            }
+        }
+    }
+}

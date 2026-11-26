@@ -19,6 +19,8 @@ namespace Workers.Tests.LocalizationHost
         private readonly Mock<IActionPublisher> _actions = new();
         private readonly List<(string Action, string Json)> _published = new();
 
+        private static TranslationRunResult Run(bool succeeded) => new(succeeded, 0, 0, null);
+
         public ConsumerTests()
         {
             _actions.Setup(a => a.PublishAsync(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -57,27 +59,203 @@ namespace Workers.Tests.LocalizationHost
         public async Task TranslateAllEventConsumer_Consume_ChangesPublishesAndCallsWebhook()
         {
             var evt = new TranslateAllEvent { MessageCoRelationId = "cor-1", ProjectKey = "p1", DefaultLanguage = "en" };
-            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(Run(true));
 
-            var consumer = new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object);
+            var consumer = new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, new Mock<ILogger<TranslateAllEventConsumer>>().Object);
             await consumer.Consume(evt);
 
             _keyManagementService.Verify(x => x.ChangeAll(evt), Times.Once);
-            _keyManagementService.Verify(x => x.PublishTranslateAllNotification(true, "cor-1"), Times.Once);
+            _keyManagementService.Verify(x => x.PublishTranslateAllNotification(true, "cor-1", 0, 0), Times.Once);
             _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
             _published.Should().ContainSingle().Which.Should().Be(("localization.translation.completed",
-                "{\"moduleId\":null,\"projectKey\":\"p1\",\"defaultLanguage\":\"en\",\"isSuccess\":true}"));
+                "{\"moduleId\":null,\"projectKey\":\"p1\",\"defaultLanguage\":\"en\",\"isSuccess\":true,\"skippedCount\":0}"));
         }
 
         [Fact]
         public async Task TranslateAllEventConsumer_Consume_WhenChangeAllFails_PublishesIsSuccessFalse()
         {
             var evt = new TranslateAllEvent { MessageCoRelationId = "cor-1", ProjectKey = "p1", DefaultLanguage = "en" };
-            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(false);
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(Run(false));
 
-            await new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object).Consume(evt);
+            await new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, new Mock<ILogger<TranslateAllEventConsumer>>().Object).Consume(evt);
 
             _published.Should().ContainSingle().Which.Json.Should().Contain("\"isSuccess\":false");
+        }
+
+        // ---- SPEC5: Translate All always reports how it ended ----
+
+        private sealed class CapturingLogger<T> : ILogger<T>
+        {
+            public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = new();
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                Entries.Add((logLevel, formatter(state, exception), exception));
+        }
+
+        private static TranslateAllEvent TranslateAll() =>
+            new() { MessageCoRelationId = "cor-1", ProjectKey = "p1", ModuleId = "m1", DefaultLanguage = "en-US" };
+
+        [Fact]
+        public async Task Spec5_H1_TranslateAll_success_sends_notification_action_and_webhook_once_with_true()
+        {
+            var evt = TranslateAll();
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(Run(true));
+            object? webhookBody = null;
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Callback<object>(b => webhookBody = b).ReturnsAsync(true);
+
+            await new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, new CapturingLogger<TranslateAllEventConsumer>()).Consume(evt);
+
+            _keyManagementService.Verify(x => x.PublishTranslateAllNotification(true, "cor-1", 0, 0), Times.Once);
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+            JsonSerializer.Serialize(webhookBody).Should().Contain("\"Response\":true");
+            _published.Should().ContainSingle().Which.Should().Be(("localization.translation.completed",
+                "{\"moduleId\":\"m1\",\"projectKey\":\"p1\",\"defaultLanguage\":\"en-US\",\"isSuccess\":true,\"skippedCount\":0}"));
+        }
+
+        [Fact]
+        public async Task Spec5_C2_when_ChangeAll_throws_all_three_signals_report_false_and_the_log_has_no_exception_text()
+        {
+            var evt = TranslateAll();
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ThrowsAsync(new InvalidOperationException("secret key text Save_Button"));
+            object? webhookBody = null;
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Callback<object>(b => webhookBody = b).ReturnsAsync(true);
+            var logger = new CapturingLogger<TranslateAllEventConsumer>();
+
+            var act = () => new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, logger).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _keyManagementService.Verify(x => x.PublishTranslateAllNotification(false, "cor-1", 0, 0), Times.Once);
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+            JsonSerializer.Serialize(webhookBody).Should().Contain("\"Response\":false");
+            _published.Should().ContainSingle().Which.Json.Should().Contain("\"isSuccess\":false");
+            var error = logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error).Subject;
+            error.Message.Should().Contain("cor-1").And.Contain("p1").And.Contain("m1").And.Contain(nameof(InvalidOperationException))
+                .And.NotContain("Save_Button");
+            error.Exception.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task Spec5_C3_when_the_notification_throws_the_action_and_webhook_are_still_sent_without_rethrow()
+        {
+            var evt = TranslateAll();
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(Run(true));
+            _keyManagementService.Setup(x => x.PublishTranslateAllNotification(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>())).ThrowsAsync(new Exception("broker down"));
+
+            var act = () => new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, new CapturingLogger<TranslateAllEventConsumer>()).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _published.Should().ContainSingle().Which.Json.Should().Contain("\"isSuccess\":true");
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task Spec5_C3_when_the_action_and_webhook_throw_the_consumer_does_not_rethrow()
+        {
+            var evt = TranslateAll();
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(Run(true));
+            _actions.Setup(a => a.PublishAsync(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new Exception("action down"));
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).ThrowsAsync(new Exception("webhook down"));
+            var logger = new CapturingLogger<TranslateAllEventConsumer>();
+
+            var act = () => new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, logger).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _keyManagementService.Verify(x => x.PublishTranslateAllNotification(true, "cor-1", 0, 0), Times.Once);
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+            logger.Entries.Where(e => e.Level == LogLevel.Error).Should().HaveCount(2);
+        }
+
+        [Fact]
+        public async Task Spec5_the_action_is_published_before_the_webhook_is_awaited()
+        {
+            var evt = TranslateAll();
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(Run(true));
+            var webhook = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Returns(webhook.Task);
+
+            var consume = new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, new CapturingLogger<TranslateAllEventConsumer>()).Consume(evt);
+
+            consume.IsCompleted.Should().BeFalse();
+            _keyManagementService.Verify(x => x.PublishTranslateAllNotification(true, "cor-1", 0, 0), Times.Once);
+            _published.Should().ContainSingle().Which.Action.Should().Be("localization.translation.completed");
+            webhook.SetResult(true);
+            await consume;
+        }
+
+        // ---- SPEC4 H11: the resolved source language and the skipped count reach every signal ----
+
+        [Fact]
+        public async Task Spec4_H11_TranslateAll_reports_the_resolved_source_and_the_counts_and_keeps_the_webhook_Response_a_bool()
+        {
+            var evt = TranslateAll();
+            evt.DefaultLanguage = "de-DE";
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(new TranslationRunResult(true, 2, 1, "en-US"));
+            object? webhookBody = null;
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Callback<object>(b => webhookBody = b).ReturnsAsync(true);
+
+            await new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, new CapturingLogger<TranslateAllEventConsumer>()).Consume(evt);
+
+            _keyManagementService.Verify(x => x.PublishTranslateAllNotification(true, "cor-1", 2, 1), Times.Once);
+            _published.Should().ContainSingle().Which.Should().Be(("localization.translation.completed",
+                "{\"moduleId\":\"m1\",\"projectKey\":\"p1\",\"defaultLanguage\":\"en-US\",\"isSuccess\":true,\"skippedCount\":2}"));
+            using var webhook = JsonDocument.Parse(JsonSerializer.Serialize(webhookBody));
+            webhook.RootElement.GetProperty("Response").ValueKind.Should().Be(JsonValueKind.True);
+            webhook.RootElement.GetProperty("TranslateAllEvent").GetProperty("DefaultLanguage").GetString().Should().Be("de-DE", "the event is reported as it came");
+        }
+
+        [Fact]
+        public async Task Spec4_H11_a_failed_run_without_a_source_reports_the_events_language_and_zero_skipped()
+        {
+            var evt = TranslateAll();
+            _keyManagementService.Setup(x => x.ChangeAll(evt)).ReturnsAsync(TranslationRunResult.Failed());
+            object? webhookBody = null;
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Callback<object>(b => webhookBody = b).ReturnsAsync(true);
+
+            await new TranslateAllEventConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object, new CapturingLogger<TranslateAllEventConsumer>()).Consume(evt);
+
+            _keyManagementService.Verify(x => x.PublishTranslateAllNotification(false, "cor-1", 0, 0), Times.Once);
+            _published.Should().ContainSingle().Which.Json.Should().Be(
+                "{\"moduleId\":\"m1\",\"projectKey\":\"p1\",\"defaultLanguage\":\"en-US\",\"isSuccess\":false,\"skippedCount\":0}");
+            JsonSerializer.Serialize(webhookBody).Should().Contain("\"Response\":false");
+        }
+
+        [Fact]
+        public async Task Spec4_the_Translate_Key_consumer_passes_the_counts_to_the_notification()
+        {
+            var evt = new TranslateBlocksLanguageKeyEvent { MessageCoRelationId = "cor-2", KeyId = "k1", DefaultLanguage = "de-DE" };
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKey(evt)).ReturnsAsync(new TranslationRunResult(true, 1, 1, "en-US"));
+
+            await new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object).Consume(evt);
+
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(true, "cor-2", 1, 1), Times.Once);
+        }
+
+        [Fact]
+        public async Task Spec4_H10_a_split_bulk_translate_notifies_the_totals_of_every_batch()
+        {
+            var evt = new TranslateBlocksLanguageKeysEvent { MessageCoRelationId = "cor-7", KeyIds = new List<string> { "k1" }, DefaultLanguage = "en-US", OperationId = "op-7", BatchCount = 3 };
+            var own = new TranslationRunResult(true, 1, 0, "en-US");
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(own);
+            _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, own)).ReturnsAsync(new TranslationRunResult(true, 3, 2, "en-US"));
+
+            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object).Consume(evt);
+
+            _keyManagementService.Verify(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, own), Times.Once);
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(true, "cor-7", 3, 2), Times.Once);
+        }
+
+        [Fact]
+        public async Task Spec4_a_single_bulk_translate_event_notifies_its_own_counts()
+        {
+            var evt = new TranslateBlocksLanguageKeysEvent { MessageCoRelationId = "cor-8", KeyIds = new List<string> { "k1" }, DefaultLanguage = "en-US", OperationId = "op-8" };
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(new TranslationRunResult(true, 2, 0, "en-US"));
+
+            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object).Consume(evt);
+
+            _keyManagementService.Verify(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(It.IsAny<TranslateBlocksLanguageKeysEvent>(), It.IsAny<TranslationRunResult>()), Times.Never);
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(true, "cor-8", 2, 0), Times.Once);
         }
 
         [Fact]
@@ -96,50 +274,50 @@ namespace Workers.Tests.LocalizationHost
         public async Task TranslateBlocksLanguageKeyEventConsumer_Consume_TranslatesAndPublishes()
         {
             var evt = new TranslateBlocksLanguageKeyEvent { MessageCoRelationId = "cor-2", KeyId = "k1", DefaultLanguage = "en" };
-            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKey(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKey(evt)).ReturnsAsync(Run(true));
 
             var consumer = new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object);
             await consumer.Consume(evt);
 
             _keyManagementService.Verify(x => x.TranslateBlocksLanguageKey(evt), Times.Once);
-            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(true, "cor-2"), Times.Once);
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(true, "cor-2", 0, 0), Times.Once);
         }
 
         [Fact]
         public async Task TranslateBlocksLanguageKeysEventConsumer_Consume_TranslatesAndPublishes()
         {
             var evt = new TranslateBlocksLanguageKeysEvent { MessageCoRelationId = "cor-3", KeyIds = new List<string> { "k1" }, DefaultLanguage = "en", OperationId = "op-1" };
-            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(false);
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(Run(false));
 
             var consumer = new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object);
             await consumer.Consume(evt);
 
             _keyManagementService.Verify(x => x.TranslateBlocksLanguageKeys(evt), Times.Once);
-            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-3"), Times.Once);
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-3", 0, 0), Times.Once);
         }
 
         [Fact]
         public async Task TranslateBlocksLanguageKeysEventConsumer_SplitRequest_WaitsForTheLastBatch()
         {
             var evt = new TranslateBlocksLanguageKeysEvent { MessageCoRelationId = "cor-5", KeyIds = new List<string> { "k1" }, DefaultLanguage = "en", OperationId = "op-2", BatchCount = 3 };
-            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(true);
-            _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, true)).ReturnsAsync((bool?)null);
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(Run(true));
+            _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, It.Is<TranslationRunResult>(r => r.Succeeded))).ReturnsAsync((TranslationRunResult?)null);
 
             await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object).Consume(evt);
 
-            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(It.IsAny<bool>(), It.IsAny<string?>()), Times.Never);
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
         }
 
         [Fact]
         public async Task TranslateBlocksLanguageKeysEventConsumer_SplitRequest_LastBatchNotifiesTheOverallResult()
         {
             var evt = new TranslateBlocksLanguageKeysEvent { MessageCoRelationId = "cor-6", KeyIds = new List<string> { "k1" }, DefaultLanguage = "en", OperationId = "op-3", BatchCount = 3 };
-            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(true);
-            _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, true)).ReturnsAsync(false);
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(Run(true));
+            _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, It.Is<TranslationRunResult>(r => r.Succeeded))).ReturnsAsync(Run(false));
 
             await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object).Consume(evt);
 
-            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-6"), Times.Once);
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-6", 0, 0), Times.Once);
         }
 
         [Fact]

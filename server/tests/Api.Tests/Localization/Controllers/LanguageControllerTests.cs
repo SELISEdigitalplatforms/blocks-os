@@ -241,5 +241,47 @@ namespace Api.Tests.Localization.Controllers
             result.Should().BeOfType<BadRequestObjectResult>();
             _languageManagementServiceMock.Verify(x => x.SetDefaultLanguage(It.IsAny<SetDefaultLanguageRequest>()), Times.Never);
         }
+
+        #region Default-language refusals (SPEC2 C5, C7)
+
+        [Fact]
+        public async Task Delete_TheDefaultLanguage_ReturnsBadRequestWithTheServiceError()
+        {
+            var request = new DeleteLanguageRequest { LanguageName = "English" };
+            var refused = new BaseMutationResponse
+            {
+                IsSuccess = false,
+                Errors = new Dictionary<string, string>
+                {
+                    { "languageName", "The default language cannot be deleted. Set another language as default first." }
+                }
+            };
+            _languageManagementServiceMock.Setup(x => x.DeleteAsync(request)).ReturnsAsync(refused);
+
+            var result = await _controller.Delete(request);
+
+            result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeSameAs(refused);
+        }
+
+        [Fact]
+        public async Task SetDefault_Conflict_ReturnsBadRequestWithTheServiceError()
+        {
+            var request = new SetDefaultLanguageRequest { LanguageName = "German" };
+            var conflict = new BaseMutationResponse
+            {
+                IsSuccess = false,
+                Errors = new Dictionary<string, string>
+                {
+                    { "languageName", "The default language was changed at the same time. Reload and try again." }
+                }
+            };
+            _languageManagementServiceMock.Setup(x => x.SetDefaultLanguage(request)).ReturnsAsync(conflict);
+
+            var result = await _controller.SetDefault(request);
+
+            result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeSameAs(conflict);
+        }
+
+        #endregion
     }
 }

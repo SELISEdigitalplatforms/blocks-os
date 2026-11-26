@@ -1,0 +1,11 @@
+{
+  "FileId": "file-4",
+  "ProjectKey": "project-1",
+  "MessageCoRelationId": "correlation-4",
+  "ExportOption": 7,
+  "SchemaNames": ["Order", "Customer"],
+  "CallerUserId": "user-1",
+  "CallerTenantId": "tenant-1",
+  "CallerOrganizationId": "org-1",
+  "CreatedAt": "2026-11-25T10:00:00Z"
+}

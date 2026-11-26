@@ -87,52 +87,13 @@ E2E_FEATURES=all npm run test:features
 **These suites need dev-IAM credentials.** Every UI suite here (os, data, localization, logic, monitor) signs in
 through the external dev-IAM OIDC login with `E2E_USERNAME` / `E2E_PASSWORD` (`support/login-helper.ts`), and the
 "API" specs (`logic/05-api`, `localization/08-uilm-storage`) reuse that signed-in session. None of them can run
-against a local stack as written; the two-replica suite below is the one that needs no IAM.
+against a local stack as written.
 
-### Two-replica suite (local, no IAM, no credentials)
+### Other suite folders
 
-`playwright.replicas.config.ts` runs against `deploy/compose.replicas.yml`: Api x2 behind a round-robin nginx, each of
-the nine workers x2, one Mongo, Redis and RabbitMQ. The compose `seed` job writes the service secret document and a
-test tenant; `replicas/global-setup.ts` makes a fresh RSA key and certificate per run, stores the certificate where
-Genesis reads the tenant's token-signing certificate (Redis `tetocertpublic::<tenant>`), and the tests mint RS256
-tokens with it, as `Api.Tests`' `ApiFactory` does. Genesis's real JwtBearer and grant checks run; grants are
-`Permissions` rows the tests add.
-
-```bash
-export DOCKER_HOST=unix:///run/user/1000/docker.sock   # rootless Docker, if that is yours
-docker build -f deploy/Dockerfile.api -t blocks-os-net-react-api:replicas .
-docker build -f deploy/Dockerfile.os-worker -t blocks-os-net-react-os-worker:replicas .
-docker build -f deploy/compose.replicas.workers.Dockerfile -t blocks-os-net-react-workers:replicas .
-docker compose -f deploy/compose.replicas.yml --env-file deploy/compose.replicas.env.example up -d
-cd e2e && npm ci
-npx playwright test -c playwright.replicas.config.ts
-docker compose -f ../deploy/compose.replicas.yml down -v
-```
-
-The Api and Os.Worker run from their real deploy images; the other eight workers from one compose-only image, to save
-disk (about 1.2 GB per real worker build). `deploy/compose.replicas.real-images.yml` swaps in all nine real worker
-images, and the manual workflow `.github/workflows/replicas-e2e.yml` builds the ten images and runs the suite that way.
-Each .NET container is limited to 400 MB.
-
-Projects:
-- `api`: every read gives the same whole JSON body from api-1, api-2 and the proxy (several each for data, logic and
-  monitor); in each area a write through one replica is read back, the same, through the other and the proxy.
-- `concurrency` (about 4 minutes, read from state, not logs): a schedule every minute calls the webhook sink once per
-  occurrence, claims each occurrence once in `scheduler.occurrences`, writes one `ScheduleExecutions` row per occurrence
-  and misses none; the monitor leader lease, sampled every 500 ms for over 2 minutes, has one holder, and a silent
-  heartbeat raises one incident under it; killing the holder hands the lease over within 2 x ttl. These check the
-  wiring on shared stores; `HangfireOccurrenceTests`, `HangfireScaleOutTests` and `MonitorLeaderServiceTests` in
-  `Workers.Tests` pin the guards themselves.
-- `limits`: Kestrel's body limits on the real Api: 100 MiB upload passes and 102 MiB is 413; a 40 MiB logic webhook is
-  accepted on the area path and the old path; a data REST body of 10 MiB passes and 10 MiB + 1 byte is 413; an action
-  without its own limit keeps the 30,000,000-byte default. Refusals before the body is read are asked with
-  `Expect: 100-continue` of each replica directly: without it the client may see EPIPE, and nginx in front sometimes
-  answers 502 instead of the 413.
-- `console`: the launcher and one page per area load through the proxy with a minted token; IAM's session calls are
-  stubbed. Set `REPLICAS_CHROMIUM_PATH` to use a Chromium already on the machine instead of the pinned build.
-
-Not covered: MailBoxSync needs a mailbox configuration and Microsoft Graph access through IAM (its lock and index are
-covered by `Workers.Tests` `MailBoxSyncLockTests` and `InboundMailIndexTests`).
+`data/`, `logic/` and `localization/` each have their own `playwright.config.ts` and account, and run separately:
+`npx playwright test -c <folder>/playwright.config.ts` (or `npm run test:logic`, `npm run test:localization`). See each
+folder's README.
 
 ### Target: a running Api
 

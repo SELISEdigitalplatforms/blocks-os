@@ -1492,7 +1492,6 @@ const GlossaryEditorForm: FC<GlossaryEditorFormProps> = ({
                         <div className="grid gap-2">
                           {field.value.map((example, index) => (
                             // Examples have no ids; the index is their position in the list.
-                            // eslint-disable-next-line react/no-array-index-key
                             <div key={index} className="flex items-center gap-2">
                               <Input
                                 aria-label={t("GLOSSARY_EDITOR_SHEET.USAGE_EXAMPLE", {

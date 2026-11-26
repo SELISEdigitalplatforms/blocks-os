@@ -8,6 +8,7 @@ vi.mock("@/hooks/use-toast", () => ({
 import {
   parseSchemaImportNotification,
   resetHandledImportNotifications,
+  schemaImportResultLists,
   showSchemaImportFailure,
 } from "@/modules/data/data-gateway/utils/schema-import-notification";
 
@@ -85,6 +86,51 @@ describe("schema-import notification handling", () => {
       showSchemaImportFailure({ IsSuccess: false, CorrelationId: "c1", Errors: [REASON] });
 
       expect(showErrorToast).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("schemaImportResultLists", () => {
+    it("reads the result lists of a reviewed import (example 4)", () => {
+      const payload = parseSchemaImportNotification({
+        message: {
+          denormalizedPayload: JSON.stringify({
+            IsSuccess: true,
+            CorrelationId: "c1",
+            Created: ["Customer"],
+            Updated: ["Order"],
+            Unchanged: ["Tag"],
+            Skipped: [{ SchemaName: "Old", Reason: "changedAfterPreview" }],
+            FailedIndexes: [{ SchemaName: "Order", IndexName: "email_1", Reason: "UNIQUE_INDEX_CONFLICT" }],
+          }),
+        },
+      } as never)!;
+
+      expect(schemaImportResultLists(payload)).toEqual({
+        created: ["Customer"],
+        updated: ["Order"],
+        unchanged: ["Tag"],
+        skipped: [{ SchemaName: "Old", Reason: "changedAfterPreview" }],
+        failedIndexes: [{ SchemaName: "Order", IndexName: "email_1", Reason: "UNIQUE_INDEX_CONFLICT" }],
+      });
+    });
+
+    it("reads an old payload without lists as empty lists (C8)", () => {
+      const payload = parseSchemaImportNotification({
+        message: { denormalizedPayload: { IsSuccess: true, FileId: "f1", ImportedSchemaCount: 2 } },
+      } as never)!;
+
+      expect(payload.IsSuccess).toBe(true);
+      expect(schemaImportResultLists(payload)).toEqual({
+        created: [],
+        updated: [],
+        unchanged: [],
+        skipped: [],
+        failedIndexes: [],
+      });
+    });
+
+    it("reads a malformed list as empty", () => {
+      expect(schemaImportResultLists({ IsSuccess: true, Created: "Customer" as never }).created).toEqual([]);
     });
   });
 });

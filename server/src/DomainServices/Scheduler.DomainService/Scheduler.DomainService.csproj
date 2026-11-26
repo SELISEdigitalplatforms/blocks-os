@@ -8,6 +8,8 @@
     <ProjectReference Include="..\..\Shared\Blocks.Notifications\Blocks.Notifications.csproj" />
     <!-- Per-schedule Redis lock for every apply (design §9.2). -->
     <ProjectReference Include="..\..\Shared\Blocks.Distributed\Blocks.Distributed.csproj" />
+    <!-- {{$VAR.name}} in webhook headers / payload: the same grammar, resolver and redactor as Proxy and Workflow. -->
+    <ProjectReference Include="..\Proxy.DomainService\Proxy.DomainService.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -284,16 +284,17 @@ namespace Localization.DomainService.Tests.Services.Key
                 new() { LanguageCode = "en-US", LanguageName = "English", IsDefault = true },
                 new() { LanguageCode = "de-DE", LanguageName = "German" }
             });
-            _keyRepository.Setup(r => r.GetUilmResourceKeysWithPage(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>().AsQueryable());
+            _keyRepository.Setup(r => r.GetUilmResourceKeysAfterAsync(It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<string?>()))
+                .ReturnsAsync(new List<BlocksLanguageKey>());
 
             var done = await _service.ChangeAll(new TranslateAllEvent { DefaultLanguage = "en-US", ModuleId = moduleId, ProjectKey = "spec15-keys" });
 
-            done.Should().BeTrue();
-            _keyRepository.Verify(r => r.GetUilmResourceKeysWithPage(0, It.IsAny<int>(), moduleId), Times.Once);
-            _keyRepository.Verify(r => r.GetUilmResourceKeysWithPage(It.IsAny<int>(), It.IsAny<int>(), It.Is<string?>(m => m != moduleId)), Times.Never);
+            done.Succeeded.Should().BeTrue();
+            _keyRepository.Verify(r => r.GetUilmResourceKeysAfterAsync(null, It.IsAny<int>(), moduleId), Times.Once);
+            _keyRepository.Verify(r => r.GetUilmResourceKeysAfterAsync(It.IsAny<string?>(), It.IsAny<int>(), It.Is<string?>(m => m != moduleId)), Times.Never);
             _assistant.Verify(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()), Times.Never);
             _keyRepository.Verify(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()), Times.Never);
+            _keyRepository.Verify(r => r.UpdateTranslatedKeysAsync(It.IsAny<IReadOnlyList<TranslatedKeyWrite>>()), Times.Never);
         }
 
         [Fact]

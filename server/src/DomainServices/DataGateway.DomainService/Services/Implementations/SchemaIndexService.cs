@@ -34,13 +34,16 @@ public class SchemaIndexService : ISchemaIndexService
         _schemaChangeLogService = schemaChangeLogService ?? throw new ArgumentNullException(nameof(schemaChangeLogService));
     }
 
-    public async Task<ServiceResponse<ActionResponse>> CreateIndexAsync(CreateSchemaIndexRequest request)
+    public Task<ServiceResponse<ActionResponse>> CreateIndexAsync(CreateSchemaIndexRequest request) =>
+        CreateIndexAsync(request, string.Empty, notify: true);
+
+    public async Task<ServiceResponse<ActionResponse>> CreateIndexAsync(CreateSchemaIndexRequest request, string databaseName, bool notify)
     {
         var validationResult = await _requestValidator.ValidateAsync(request);
         if (!validationResult.IsValid)
             return new ServiceResponse<ActionResponse>().SetErrors(validationResult.Errors);
 
-        var schema = await _repository.GetItemAsync<SchemaDefinition>(request.SchemaDefinitionItemId);
+        var schema = await _repository.GetItemAsync<SchemaDefinition>(request.SchemaDefinitionItemId, databaseName);
         if (schema == null || schema.IsSystemEntity)
             return new ServiceResponse<ActionResponse>().SetErrorMessage("SCHEMA_NOT_FOUND").SetHttpStatusCode(404);
 
@@ -56,7 +59,7 @@ public class SchemaIndexService : ISchemaIndexService
                 .SetErrorMessage($"FIELD_NOT_INDEXABLE: {string.Join(", ", ineligibleFieldNames)}")
                 .SetHttpStatusCode(400);
 
-        var existingIndexes = await GetIndexEntitiesAsync(schema.ItemId);
+        var existingIndexes = await GetIndexEntitiesAsync(schema.ItemId, databaseName);
         if (existingIndexes.Count >= MaxIndexesPerSchema)
             return new ServiceResponse<ActionResponse>().SetErrorMessage("INDEX_LIMIT_REACHED").SetHttpStatusCode(400);
 
@@ -72,7 +75,7 @@ public class SchemaIndexService : ISchemaIndexService
 
         try
         {
-            await _repository.CreateIndexAsync(schema.CollectionName, keys, request.IsUnique, indexName);
+            await _repository.CreateIndexAsync(schema.CollectionName, keys, request.IsUnique, indexName, databaseName);
         }
         catch (MongoCommandException ex) when (ex.Code == 11000 || ex.Message.Contains("E11000", StringComparison.OrdinalIgnoreCase))
         {
@@ -87,24 +90,28 @@ public class SchemaIndexService : ISchemaIndexService
             Fields = keys.Select(k => new IndexFieldSpec { FieldName = k.FieldName, Direction = k.Direction }).ToList()
         };
         indexDefinition.InjectDefaultValue();
-        var inserted = await _repository.InsertAsync(indexDefinition);
-        await _schemaChangeLogService.CreateSchemaChangeLogAsync(schema.ItemId, SchemaChangeType.SchemaIndexCreate);
-        await _schemaChangeLogService.NotifyChangedAsync(schema, SchemaChangeType.SchemaIndexCreate);
+        var inserted = await _repository.InsertAsync(indexDefinition, databaseName);
+        await _schemaChangeLogService.CreateSchemaChangeLogAsync(schema.ItemId, SchemaChangeType.SchemaIndexCreate, databaseName);
+        if (notify)
+            await _schemaChangeLogService.NotifyChangedAsync(schema, SchemaChangeType.SchemaIndexCreate);
 
         return new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true, ItemId = inserted.ItemId });
     }
 
-    public async Task<ServiceResponse<SchemaIndexListResponse>> GetIndexesAsync(string schemaDefinitionItemId)
+    public Task<ServiceResponse<SchemaIndexListResponse>> GetIndexesAsync(string schemaDefinitionItemId) =>
+        GetIndexesAsync(schemaDefinitionItemId, string.Empty);
+
+    public async Task<ServiceResponse<SchemaIndexListResponse>> GetIndexesAsync(string schemaDefinitionItemId, string databaseName)
     {
-        var schema = await _repository.GetItemAsync<SchemaDefinition>(schemaDefinitionItemId);
+        var schema = await _repository.GetItemAsync<SchemaDefinition>(schemaDefinitionItemId, databaseName);
         if (schema == null || schema.IsSystemEntity)
             return new ServiceResponse<SchemaIndexListResponse>().SetErrorMessage("SCHEMA_NOT_FOUND").SetHttpStatusCode(404);
 
-        var indexes = await GetIndexEntitiesAsync(schema.ItemId);
+        var indexes = await GetIndexEntitiesAsync(schema.ItemId, databaseName);
         var response = new SchemaIndexListResponse
         {
             Indexes = indexes.Select(MapToResponse).ToList(),
-            SystemIndexes = await GetSystemIndexesAsync(schema),
+            SystemIndexes = await GetSystemIndexesAsync(schema, databaseName),
         };
         return new ServiceResponse<SchemaIndexListResponse>().SetSuccess(response);
     }
@@ -114,7 +121,7 @@ public class SchemaIndexService : ISchemaIndexService
     /// list rather than inferred from the field list, so an index that failed to build is not shown.
     /// Listing is best-effort: a failure yields none instead of failing the whole index list.
     /// </summary>
-    private async Task<List<SchemaIndexResponse>> GetSystemIndexesAsync(SchemaDefinition schema)
+    private async Task<List<SchemaIndexResponse>> GetSystemIndexesAsync(SchemaDefinition schema, string databaseName)
     {
         if (schema.SchemaType != SchemaType.Entity)
             return [];
@@ -126,7 +133,7 @@ public class SchemaIndexService : ISchemaIndexService
         List<string> existing;
         try
         {
-            existing = await _repository.ListIndexNamesAsync(schema.CollectionName) ?? [];
+            existing = await _repository.ListIndexNamesAsync(schema.CollectionName, databaseName) ?? [];
         }
         catch (MongoException)
         {
@@ -145,22 +152,25 @@ public class SchemaIndexService : ISchemaIndexService
             .ToList();
     }
 
-    public async Task<ServiceResponse<ActionResponse>> DeleteIndexAsync(string itemId)
+    public Task<ServiceResponse<ActionResponse>> DeleteIndexAsync(string itemId) =>
+        DeleteIndexAsync(itemId, string.Empty, notify: true);
+
+    public async Task<ServiceResponse<ActionResponse>> DeleteIndexAsync(string itemId, string databaseName, bool notify)
     {
-        var indexDefinition = await _repository.GetItemAsync<SchemaIndexDefinition>(itemId);
+        var indexDefinition = await _repository.GetItemAsync<SchemaIndexDefinition>(itemId, databaseName);
         if (indexDefinition == null)
             return new ServiceResponse<ActionResponse>().SetErrorMessage("INDEX_NOT_FOUND").SetHttpStatusCode(404);
 
-        var schema = await _repository.GetItemAsync<SchemaDefinition>(indexDefinition.SchemaDefinitionItemId);
+        var schema = await _repository.GetItemAsync<SchemaDefinition>(indexDefinition.SchemaDefinitionItemId, databaseName);
         if (schema is { IsSystemEntity: true })
             return new ServiceResponse<ActionResponse>().SetErrorMessage("INDEX_NOT_FOUND").SetHttpStatusCode(404);
         if (schema != null)
-            await _repository.DropIndexAsync(schema.CollectionName, indexDefinition.Name);
+            await _repository.DropIndexAsync(schema.CollectionName, indexDefinition.Name, databaseName);
 
         var filter = Builders<SchemaIndexDefinition>.Filter.Eq(x => x.ItemId, indexDefinition.ItemId);
-        await _repository.DeleteAsync(filter);
-        await _schemaChangeLogService.CreateSchemaChangeLogAsync(indexDefinition.SchemaDefinitionItemId, SchemaChangeType.SchemaIndexDelete);
-        if (schema is not null)
+        await _repository.DeleteAsync(filter, databaseName);
+        await _schemaChangeLogService.CreateSchemaChangeLogAsync(indexDefinition.SchemaDefinitionItemId, SchemaChangeType.SchemaIndexDelete, databaseName);
+        if (notify && schema is not null)
             await _schemaChangeLogService.NotifyChangedAsync(schema, SchemaChangeType.SchemaIndexDelete);
 
         return new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true, ItemId = indexDefinition.ItemId });
@@ -187,7 +197,8 @@ public class SchemaIndexService : ISchemaIndexService
     /// <summary>Deterministic per field; shared with SchemaDefinitionService, which creates the index.</summary>
     internal static string GeoJsonIndexName(string fieldName) => $"{fieldName}_2dsphere";
 
-    private static string BuildIndexName(List<(string FieldName, int Direction)> keys) =>
+    /// <summary>The name an index gets when none is given; shared with the import review, which lists the IsUniqueData index it would create.</summary>
+    internal static string BuildIndexName(List<(string FieldName, int Direction)> keys) =>
         string.Join("_", keys.Select(k => $"{k.FieldName}_{k.Direction}"));
 
     private static bool HasSameKeys(SchemaIndexDefinition index, List<(string FieldName, int Direction)> keys) =>
@@ -195,10 +206,10 @@ public class SchemaIndexService : ISchemaIndexService
         index.Fields.Zip(keys).All(pair =>
             pair.First.FieldName == pair.Second.FieldName && pair.First.Direction == pair.Second.Direction);
 
-    private async Task<List<SchemaIndexDefinition>> GetIndexEntitiesAsync(string schemaDefinitionItemId)
+    private async Task<List<SchemaIndexDefinition>> GetIndexEntitiesAsync(string schemaDefinitionItemId, string databaseName)
     {
         var filter = new BsonDocument(nameof(SchemaIndexDefinition.SchemaDefinitionItemId), schemaDefinitionItemId);
-        return await _repository.GetItemsAsync<SchemaIndexDefinition>(filter, null, null, 0, 1000);
+        return await _repository.GetItemsAsync<SchemaIndexDefinition>(filter, null, null, 0, 1000, databaseName);
     }
 
     private static SchemaIndexResponse MapToResponse(SchemaIndexDefinition index) => new()
