@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowLeft, Download, FileX } from "lucide-react";
-import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
+import { LocalizationBreadcrumb } from "@/modules/localization/components/shared/localization-breadcrumb/localization-breadcrumb";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card } from "@/components/ui-kits/card/card";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
@@ -164,7 +164,7 @@ export const ExportHistory = () => {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageBreadcrumb />
+      <LocalizationBreadcrumb />
 
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={() => window.history.back()}>
