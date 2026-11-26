@@ -101,6 +101,60 @@ namespace Identifier.DomainService.Tests.Services
         }
 
         [Fact]
+        public async Task SaveAsync_KeepsALanguageViewPerProject()
+        {
+            using var _ = new BlocksTestContext(userId: "user-7", impersonated: true);
+            const string view = "{\"selectedLanguages\":[\"en-US\"],\"selectedOptionalColumns\":[]}";
+
+            var response = await Service().SaveAsync(new SaveUserPreferenceRequest
+            {
+                Key = UserPreferenceKeys.LanguageView("4F6A2B9C0D1E"),
+                Value = view,
+            });
+
+            response.IsSuccess.Should().BeTrue();
+            _store.Verify(s => s.SetAsync("user-preference::user-7::language-view:4F6A2B9C0D1E", view, false, It.IsAny<CancellationToken>()), Times.Once);
+            _store.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task GetAsync_ReadsALanguageViewFromTheRootStore()
+        {
+            using var _ = new BlocksTestContext(userId: "user-7", impersonated: true);
+            _store.Setup(s => s.GetAsync<string>("user-preference::user-7::language-view:proj_1", false, It.IsAny<CancellationToken>())).ReturnsAsync("{}");
+
+            var response = await Service().GetAsync(new GetUserPreferenceRequest { Key = "language-view:proj_1" });
+
+            response.IsSuccess.Should().BeTrue();
+            response.Value.Should().Be("{}");
+        }
+
+        [Theory]
+        [InlineData("language-view:")]
+        [InlineData("language-view")]
+        [InlineData("language-view:a::b")]
+        [InlineData("language-view:a/b")]
+        [InlineData("language-view:a b")]
+        [InlineData("Language-View:abc")]
+        public async Task GetAsync_RejectsAMalformedLanguageViewKey(string key)
+        {
+            using var _ = new BlocksTestContext();
+
+            var response = await Service().GetAsync(new GetUserPreferenceRequest { Key = key });
+
+            response.IsSuccess.Should().BeFalse();
+            response.Errors.Should().ContainKey("Key");
+            _store.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public void IsKnown_CapsTheProjectKeyLength()
+        {
+            UserPreferenceKeys.IsKnown(UserPreferenceKeys.LanguageView(new string('a', 64))).Should().BeTrue();
+            UserPreferenceKeys.IsKnown(UserPreferenceKeys.LanguageView(new string('a', 65))).Should().BeFalse();
+        }
+
+        [Fact]
         public async Task SaveAsync_RejectsAValueOverTheSizeLimit()
         {
             using var _ = new BlocksTestContext();

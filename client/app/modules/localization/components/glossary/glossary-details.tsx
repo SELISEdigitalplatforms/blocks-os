@@ -47,8 +47,7 @@ import {
   Trash,
   TriangleAlert,
 } from "lucide-react";
-import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
-import { BREADCRUMB_CUSTOM_TITLES } from "@/constants/breadcrumb-custom-title";
+import { LocalizationBreadcrumb } from "@/modules/localization/components/shared/localization-breadcrumb/localization-breadcrumb";
 import { showErrorToast, toast } from "@/hooks/use-toast";
 import { formatErrorMessage, getHttpErrorMessage } from "@/modules/localization/lib/error";
 import {
@@ -590,11 +589,6 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
     setKeysPage(Math.max(0, Math.ceil(taggedKeysTotal / keysPageSize) - 1));
   }
 
-  if (glossary?.name) {
-    // eslint-disable-next-line react-hooks/immutability -- The breadcrumb reads this registry during the same render.
-    BREADCRUMB_CUSTOM_TITLES[`/app/:itemId/services/glossary/${glossary.itemId}`] = glossary.name;
-  }
-
   if (isLoading) return <GlossaryDetailsSkeleton />;
 
   if (!glossary && isError && !isNotFoundError(error)) {
@@ -857,7 +851,7 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
   return (
     <div>
       <div className="hidden md:flex">
-        <PageBreadcrumb />
+        <LocalizationBreadcrumb currentTitle={glossary?.name} />
       </div>
 
       <div className="mt-5 flex items-start justify-between gap-4">

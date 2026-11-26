@@ -4,8 +4,16 @@ import { describe, expect, it, vi } from "vitest";
 const logsViewerProps = vi.fn();
 
 vi.mock("@/components/breadcrumb/breadcrumb", () => ({
-  default: ({ breadcrumbIndex }: { breadcrumbIndex: number }) => (
-    <nav data-testid="breadcrumb">index:{breadcrumbIndex}</nav>
+  default: ({
+    breadcrumbIndex,
+    customTitles,
+  }: {
+    breadcrumbIndex: number;
+    customTitles?: Record<string, string | null>;
+  }) => (
+    <nav data-testid="breadcrumb" data-titles={JSON.stringify(customTitles)}>
+      index:{breadcrumbIndex}
+    </nav>
   ),
 }));
 
@@ -32,6 +40,15 @@ describe("DataServiceLogs", () => {
     render(<DataServiceLogs />);
     expect(screen.getByTestId("breadcrumb")).toHaveTextContent("index:3");
     expect(screen.getByTestId("logs-viewer")).toBeInTheDocument();
+  });
+
+  it("passes the Data Gateway and Logs titles as props instead of writing the shared registry", async () => {
+    const { BREADCRUMB_CUSTOM_TITLES } = await import("@/constants/breadcrumb-custom-title");
+    render(<DataServiceLogs />);
+    const titles = JSON.parse(screen.getByTestId("breadcrumb").dataset.titles ?? "{}");
+    expect(Object.keys(titles)).toEqual(["/app/data-gateway", "/app/data-gateway/logs"]);
+    expect(titles["/app/data-gateway/logs"]).toBeTruthy();
+    expect(BREADCRUMB_CUSTOM_TITLES).not.toHaveProperty("/app/data-gateway/logs");
   });
 
   it("passes the Api and Worker services plus predefined queries", () => {

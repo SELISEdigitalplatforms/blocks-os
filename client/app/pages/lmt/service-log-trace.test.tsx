@@ -33,6 +33,16 @@ describe("LmtServiceLogTraceRoute", () => {
     expect(h.traceProps?.logsTraceBreadcrumbHref).toBe("/app/lmt/logs/iam-api/trace/trace-9");
   });
 
+  it("names the logs and service crumbs and hides the unrouted .../trace crumb", () => {
+    render(<LmtServiceLogTraceRoute />);
+    expect(h.traceProps?.breadcrumbTitles).toEqual({
+      "/app/lmt/logs": "Logs",
+      "/app/lmt/logs/iam-api": "IAM",
+      // null hides the crumb: only .../trace/:traceId is a route, so a link to .../trace would leave the project.
+      "/app/lmt/logs/iam-api/trace": null,
+    });
+  });
+
   it("leaves the breadcrumb href undefined when the trace id is missing", () => {
     h.params = { serviceName: "iam-api", traceId: "" as unknown as string };
     render(<LmtServiceLogTraceRoute />);
