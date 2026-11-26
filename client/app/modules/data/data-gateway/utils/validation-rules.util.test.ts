@@ -84,8 +84,8 @@ describe("ruleFromDraft", () => {
     expect(ruleFromDraft(draft({ type: T.NotEmpty, value: "ignored" }), "String").value).toBeNull();
   });
 
-  it("marks every new rule it builds as the current version, 2 (lists checked item by item; plan decision 2)", () => {
-    expect(ruleFromDraft(draft({ type: T.MaxLength, value: "20" }), "String").evaluationVersion).toBe(2);
+  it("marks every new rule it builds as the current version, 3 (lists checked item by item; plan decision 2)", () => {
+    expect(ruleFromDraft(draft({ type: T.MaxLength, value: "20" }), "String").evaluationVersion).toBe(3);
   });
 
   it("defaults a Reference's target field to ItemId", () => {

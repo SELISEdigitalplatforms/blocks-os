@@ -133,7 +133,7 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
         expect.objectContaining({
           itemId: "v1",
           // The existing rule is sent back untouched (no version added); only the new one is version 1.
-          validations: [notEmpty, expect.objectContaining({ type: 2, value: 3, secondaryValue: null, evaluationVersion: 2 })],
+          validations: [notEmpty, expect.objectContaining({ type: 2, value: 3, secondaryValue: null, evaluationVersion: 3 })],
         }),
       ),
     );
@@ -335,7 +335,7 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
       await waitFor(() =>
         expect(createValidation).toHaveBeenCalledWith(
           expect.objectContaining({
-            validations: [expect.objectContaining({ type: 7, value: "{{Employee.StartDate}}", evaluationVersion: 2 })],
+            validations: [expect.objectContaining({ type: 7, value: "{{Employee.StartDate}}", evaluationVersion: 3 })],
           }),
         ),
       );

@@ -161,7 +161,7 @@ describe("SchemaFieldValidationPanel: the newer rules", () => {
     await user.click(screen.getByRole("button", { name: "Add validation" }));
 
     await waitFor(() => expect(createValidation).toHaveBeenCalled());
-    expect(sent(createValidation)[0]).toEqual(expect.objectContaining({ type: 13, value: ["Draft", "Approved"], evaluationVersion: 2 }));
+    expect(sent(createValidation)[0]).toEqual(expect.objectContaining({ type: 13, value: ["Draft", "Approved"], evaluationVersion: 3 }));
     expect(sent(createValidation)[0]).not.toHaveProperty("when");
   });
 
@@ -298,7 +298,40 @@ describe("SchemaFieldValidationPanel: the newer rules", () => {
     await user.click(screen.getByRole("button", { name: "Save validation" }));
 
     await waitFor(() => expect(updateValidation).toHaveBeenCalled());
-    expect(sent(updateValidation)[0]).toEqual(expect.objectContaining({ type: 12, evaluationVersion: 2 }));
+    expect(sent(updateValidation)[0]).toEqual(expect.objectContaining({ type: 12, evaluationVersion: 3 }));
+  });
+
+  it("an older Not empty rule lets a missing value through until the button is used", async () => {
+    const user = userEvent.setup();
+    renderPanel({ validations: [{ type: 0, value: null, secondaryValue: null, errorMessage: "Name is required", isActive: true, evaluationVersion: 2 }] });
+    expect(screen.getByText("A missing value passes on insert · older rule")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Edit validation" }));
+    expect(screen.getByText(/This rule was saved before missing values were checked/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Use the new behaviour" }));
+    expect(screen.getByText(/is refused once the rule is saved/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save validation" }));
+
+    await waitFor(() => expect(updateValidation).toHaveBeenCalled());
+    expect(sent(updateValidation)[0]).toEqual(expect.objectContaining({ type: 0, evaluationVersion: 3 }));
+  });
+
+  it("saving an older Not empty rule without the button keeps its version", async () => {
+    const user = userEvent.setup();
+    renderPanel({ validations: [{ type: 0, value: null, secondaryValue: null, errorMessage: "Name is required", isActive: true, evaluationVersion: 1 }] });
+    await user.click(screen.getByRole("button", { name: "Edit validation" }));
+    const message = screen.getByLabelText("Message shown when it fails");
+    await user.clear(message);
+    await user.type(message, "Name can't be empty");
+    await user.click(screen.getByRole("button", { name: "Save validation" }));
+
+    await waitFor(() => expect(updateValidation).toHaveBeenCalled());
+    expect(sent(updateValidation)[0]).toEqual(expect.objectContaining({ evaluationVersion: 1, errorMessage: "Name can't be empty" }));
+  });
+
+  it("a new Not empty rule shows no older-rule note", () => {
+    renderPanel({ validations: [{ type: 0, value: null, secondaryValue: null, errorMessage: "Name is required", isActive: true, evaluationVersion: 3 }] });
+    expect(screen.queryByText("A missing value passes on insert · older rule")).not.toBeInTheDocument();
   });
 
   it("saving an older Reference rule without the button keeps its version", async () => {
