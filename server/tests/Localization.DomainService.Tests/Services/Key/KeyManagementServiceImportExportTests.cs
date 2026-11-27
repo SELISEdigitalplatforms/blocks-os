@@ -12,15 +12,19 @@ using FluentValidation;
 using Microsoft.Extensions.Logging;
 using Moq;
 using StorageDriver;
+using System.Net;
 using System.Reflection;
 using System.Text;
+using Microsoft.Extensions.Logging.Abstractions;
+using MongoDB.Bson;
+using MongoDB.Driver;
 using Xunit;
 using BlocksLanguageKey = Localization.DomainService.Repositories.BlocksLanguageKey;
 using KeyModel = Localization.DomainService.Services.Key;
 
 namespace Localization.DomainService.Tests
 {
-    public class KeyManagementServiceImportExportTests
+    public sealed class KeyManagementServiceImportExportTests : IDisposable
     {
         private readonly Mock<IKeyRepository> _keyRepositoryMock;
         private readonly Mock<IKeyTimelineRepository> _keyTimelineRepositoryMock;
@@ -35,6 +39,7 @@ namespace Localization.DomainService.Tests
         private readonly StorageHelper _storageHelper;
         private readonly Mock<INotificationService> _notificationServiceMock;
         private readonly Mock<IGlossaryRepository> _glossaryRepositoryMock;
+        private readonly Mock<ILogger<KeyManagementService>> _loggerMock = new();
         private readonly KeyManagementService _service;
 
         public KeyManagementServiceImportExportTests()
@@ -60,7 +65,7 @@ namespace Localization.DomainService.Tests
                 _keyTimelineRepositoryMock.Object,
                 _lfgHistoryMock.Object,
                 _validatorMock.Object,
-                new Mock<ILogger<KeyManagementService>>().Object,
+                _loggerMock.Object,
                 _languageServiceMock.Object,
                 _moduleServiceMock.Object,
                 _messageClientMock.Object,
@@ -259,6 +264,7 @@ namespace Localization.DomainService.Tests
             var result = await InvokeImport("ImportExcelFile", stream, File("uilm.xlsx"));
 
             result.Should().BeFalse();
+            VerifyNoWrites();
         }
 
         // ---- ImportCsvFile / ImportJsonFile (private) ----
@@ -291,6 +297,7 @@ namespace Localization.DomainService.Tests
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(""));
             var result = await InvokeImport("ImportCsvFile", stream, File("uilm.csv"));
             result.Should().BeFalse();
+            VerifyNoWrites();
         }
 
         [Fact]
@@ -321,6 +328,7 @@ namespace Localization.DomainService.Tests
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes("{ not json"));
             var result = await InvokeImport("ImportJsonFile", stream, File("uilm.json"));
             result.Should().BeFalse();
+            VerifyNoWrites();
         }
 
         // ---- ImportXlfFile (private) ----
@@ -482,6 +490,475 @@ namespace Localization.DomainService.Tests
             result.Should().BeFalse();
         }
 
+        // ---- SPEC7: import parsing and failure reporting ----
+
+        private StubHandler? _download;
+
+        public void Dispose() => _download?.Dispose();
+
+        private sealed class StubHandler : HttpMessageHandler
+        {
+            private readonly HttpStatusCode _status;
+            private readonly byte[] _content;
+            public List<HttpRequestMessage> Requests { get; } = new();
+
+            public StubHandler(HttpStatusCode status, byte[] content)
+            {
+                _status = status;
+                _content = content;
+            }
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                Requests.Add(request);
+                return Task.FromResult(new HttpResponseMessage(_status) { Content = new ByteArrayContent(_content) });
+            }
+        }
+
+        /// <summary>Serves <paramref name="content"/> as the stored file <paramref name="name"/> through a stubbed IHttpClientFactory.</summary>
+        private void ArrangeDownload(string name, byte[] content, HttpStatusCode status = HttpStatusCode.OK)
+        {
+            _storageDriverServiceMock.Setup(s => s.GetUrlForDownloadFileAsync(It.IsAny<GetFileRequest>()))
+                .ReturnsAsync(new FileResponse { Name = name, ItemId = "file-1", Url = "https://storage.test/file-1" });
+            _download?.Dispose();
+            var handler = _download = new StubHandler(status, content);
+            var factory = new Mock<IHttpClientFactory>();
+            factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler, disposeHandler: false));
+            _serviceProviderMock.Setup(s => s.GetService(typeof(IHttpClientFactory))).Returns(factory.Object);
+        }
+
+        private void ArrangeDownload(string name, string content, HttpStatusCode status = HttpStatusCode.OK)
+            => ArrangeDownload(name, Encoding.UTF8.GetBytes(content), status);
+
+        private static UilmImportEvent ImportRequest() => new() { FileId = "file-1", ProjectKey = "proj" };
+
+        /// <summary>An empty tenant: no modules, no keys; every write succeeds.</summary>
+        private void ArrangeEmptyTenant()
+        {
+            _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(
+                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
+                .ReturnsAsync(new List<BlocksLanguageModule>());
+            _moduleServiceMock.Setup(m => m.GetModulesAsync()).ReturnsAsync(new List<BlocksLanguageModule>());
+            _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(
+                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(),
+                    It.IsAny<string>()))
+                .ReturnsAsync((BlocksLanguageKey?)null);
+            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(
+                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(),
+                    It.IsAny<string>()))
+                .ReturnsAsync(new List<BlocksLanguageKey>());
+            _keyRepositoryMock.Setup(r => r.InsertModulesSkippingTakenNamesAsync(It.IsAny<List<BlocksLanguageModule>>()))
+                .ReturnsAsync(new List<BlocksLanguageModule>());
+            _keyRepositoryMock.Setup(r => r.UpsertResourceKeysWithMergeAsync(It.IsAny<IEnumerable<BlocksLanguageKey>>(), It.IsAny<string?>()))
+                .ReturnsAsync((1L, 0L));
+            _languageServiceMock.Setup(s => s.GetLanguagesAsync())
+                .ReturnsAsync(new List<Language>
+                {
+                    new() { LanguageCode = "en-US", LanguageName = "English", IsDefault = true },
+                    new() { LanguageCode = "de-DE", LanguageName = "German" }
+                });
+        }
+
+        /// <summary>Captures the new keys the import writes.</summary>
+        private List<BlocksLanguageKey> CaptureInsertedKeys()
+        {
+            var inserted = new List<BlocksLanguageKey>();
+            _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
+                .Callback<List<BlocksLanguageKey>>(keys => inserted.AddRange(keys))
+                .ReturnsAsync(new List<BlocksLanguageKey>());
+            return inserted;
+        }
+
+        private void VerifyNoWrites()
+        {
+            _keyRepositoryMock.Verify(r => r.InsertModulesSkippingTakenNamesAsync(It.IsAny<List<BlocksLanguageModule>>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.InsertUilmApplications(It.IsAny<List<BlocksLanguageModule>>(), It.IsAny<string>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.UpdateBulkUilmApplications(It.IsAny<List<BlocksLanguageModule>>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.UpsertResourceKeysWithMergeAsync(It.IsAny<IEnumerable<BlocksLanguageKey>>(), It.IsAny<string?>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.UpdateKeysCountOfAppAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+
+        private List<(LogLevel Level, string Message, Exception? Exception)> Logs() =>
+            _loggerMock.Invocations
+                .Where(i => i.Method.Name == nameof(ILogger.Log))
+                .Select(i => ((LogLevel)i.Arguments[0], i.Arguments[2]?.ToString() ?? "", i.Arguments[3] as Exception))
+                .ToList();
+
+        private static string LanguageXlf => @"<?xml version=""1.0"" encoding=""utf-8""?>
+<xliff version=""1.2"" xmlns=""urn:oasis:names:tc:xliff:document:1.2"">
+  <file source-language=""en"" target-language=""de"" original=""auth"">
+    <body>
+      <trans-unit id=""1"">
+        <source>Hello</source>
+        <target>Hallo</target>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>";
+
+        [Theory]
+        [InlineData("Keys.XLSX")]
+        [InlineData("keys.Xlsx")]
+        public async Task Spec7_H8_an_upper_case_xlsx_extension_is_imported_by_the_excel_parser(string name)
+        {
+            ArrangeEmptyTenant();
+            var inserted = CaptureInsertedKeys();
+            ArrangeDownload(name, BuildXlsx().ToArray());
+
+            var result = await _service.ImportUilmFile(ImportRequest());
+
+            result.Should().BeTrue();
+            inserted.Should().ContainSingle().Which.KeyName.Should().Be("welcome");
+            _moduleServiceMock.Verify(m => m.GetModulesAsync(), Times.Once, "the Excel parser reads modules through the module service");
+        }
+
+        [Fact]
+        public async Task Spec7_H8_an_upper_case_json_extension_is_imported_by_the_json_parser()
+        {
+            ArrangeEmptyTenant();
+            var inserted = CaptureInsertedKeys();
+            ArrangeDownload("uilm.Json", "[{\"_id\":\"1\",\"Module\":\"auth\",\"ModuleId\":\"m1\",\"KeyName\":\"hello\",\"Resources\":[{\"Culture\":\"en-US\",\"Value\":\"Hello\"}]}]");
+
+            (await _service.ImportUilmFile(ImportRequest())).Should().BeTrue();
+
+            inserted.Should().ContainSingle().Which.KeyName.Should().Be("hello");
+        }
+
+        [Fact]
+        public async Task Spec7_H8_an_upper_case_csv_extension_is_imported_by_the_csv_parser()
+        {
+            ArrangeEmptyTenant();
+            var inserted = CaptureInsertedKeys();
+            ArrangeDownload("UILM.CSV", "ItemId,ModuleId,Module,KeyName,en-US\n1,m1,auth,hello,Hello\n");
+
+            (await _service.ImportUilmFile(ImportRequest())).Should().BeTrue();
+
+            inserted.Should().ContainSingle().Which.KeyName.Should().Be("hello");
+        }
+
+        [Fact]
+        public async Task Spec7_H8_an_upper_case_xlf_extension_is_imported_by_the_xlf_parser()
+        {
+            ArrangeEmptyTenant();
+            IEnumerable<BlocksLanguageKey>? upserted = null;
+            _keyRepositoryMock.Setup(r => r.UpsertResourceKeysWithMergeAsync(It.IsAny<IEnumerable<BlocksLanguageKey>>(), It.IsAny<string?>()))
+                .Callback<IEnumerable<BlocksLanguageKey>, string?>((keys, _) => upserted = keys.ToList())
+                .ReturnsAsync((1L, 0L));
+            ArrangeDownload("messages.de.XLF", LanguageXlf);
+
+            (await _service.ImportUilmFile(ImportRequest())).Should().BeTrue();
+
+            var key = upserted.Should().ContainSingle().Subject;
+            key.KeyName.Should().Be("Hello");
+            key.Resources.Should().Contain(r => r.Culture == "de-DE" && r.Value == "Hallo");
+        }
+
+        [Fact]
+        public async Task Spec7_C7_an_unsupported_extension_returns_false_with_a_warning_and_writes_nothing()
+        {
+            ArrangeEmptyTenant();
+            ArrangeDownload("keys.txt", "ItemId,ModuleId,Module,KeyName\n");
+
+            var result = await _service.ImportUilmFile(ImportRequest());
+
+            result.Should().BeFalse();
+            Logs().Should().ContainSingle(l => l.Level == LogLevel.Warning)
+                .Which.Message.Should().Be("ImportUilmFile: unsupported file type .txt for FileId file-1");
+            VerifyNoWrites();
+        }
+
+        [Fact]
+        public async Task Spec7_C7_a_file_without_an_extension_returns_false_with_a_warning()
+        {
+            ArrangeEmptyTenant();
+            ArrangeDownload("keys", "x");
+
+            (await _service.ImportUilmFile(ImportRequest())).Should().BeFalse();
+
+            Logs().Should().Contain(l => l.Level == LogLevel.Warning && l.Message.Contains("unsupported file type"));
+            VerifyNoWrites();
+        }
+
+        [Fact]
+        public async Task Spec7_C8_a_404_download_returns_false_with_the_status_logged_and_writes_nothing()
+        {
+            ArrangeEmptyTenant();
+            ArrangeDownload("uilm.csv", "not found", HttpStatusCode.NotFound);
+
+            var act = () => _service.ImportUilmFile(ImportRequest());
+
+            (await act.Should().NotThrowAsync()).Which.Should().BeFalse();
+            Logs().Should().Contain(l => l.Level == LogLevel.Error && l.Message.Contains("404") && l.Message.Contains("file-1"));
+            Logs().Should().NotContain(l => l.Exception is NullReferenceException);
+            VerifyNoWrites();
+            _download!.Requests.Should().ContainSingle().Which.Headers.GetValues("X-Blocks-Key").Should().Equal("proj");
+        }
+
+        [Fact]
+        public async Task Spec7_C8_a_404_reference_file_fails_the_xlf_export()
+        {
+            _keyRepositoryMock.Setup(r => r.GetLanguageSettingAsync(It.IsAny<string>()))
+                .ReturnsAsync(new BlocksLanguage { LanguageCode = "en-US", IsDefault = true });
+            _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(
+                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
+                .ReturnsAsync(new List<BlocksLanguageModule>());
+            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(
+                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
+                .ReturnsAsync(new List<BlocksLanguageKey>());
+            ArrangeDownload("messages.xlf", "gone", HttpStatusCode.NotFound);
+
+            var result = await _service.ExportUilmFile(new UilmExportEvent
+            {
+                FileId = "export-1", ProjectKey = "proj", OutputType = OutputType.Xlf, ReferenceFileId = "file-1", Languages = new List<string> { "de-DE" }
+            });
+
+            result.Should().BeFalse();
+            Logs().Should().Contain(l => l.Level == LogLevel.Error && l.Message.Contains("404"));
+            _storageDriverServiceMock.Verify(s => s.GetPerSignedUrlForUploadAsync(It.IsAny<GetPreSignedUrlForUploadRequest>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Spec7_H9_a_quoted_csv_header_is_read_without_quotes_and_its_character_length_is_parsed()
+        {
+            ArrangeEmptyTenant();
+            var inserted = CaptureInsertedKeys();
+            var csv = "\"ItemId\",\"ModuleId\",\"Module\",\"KeyName\",\"fr-FR\",\"fr-FR_CharacterLength\"\n" +
+                      "\"1\",\"m1\",\"auth\",\"hello\",\"Bonjour, monde\",\"14\"\n";
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+
+            (await InvokeImport("ImportCsvFile", stream, File("uilm.csv"))).Should().BeTrue();
+
+            var key = inserted.Should().ContainSingle().Subject;
+            key.KeyName.Should().Be("hello");
+            key.Resources.Should().ContainSingle().Which.Should().BeEquivalentTo(new Resource { Culture = "fr-FR", Value = "Bonjour, monde", CharacterLength = 14 });
+        }
+
+        [Fact]
+        public async Task Spec7_H9_a_quoted_header_name_with_a_comma_does_not_shift_later_columns()
+        {
+            ArrangeEmptyTenant();
+            var inserted = CaptureInsertedKeys();
+            var csv = "ItemId,ModuleId,Module,KeyName,\"Notes, internal\",de-DE\n" +
+                      "1,m1,auth,hello,ignored,Hallo\n";
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+
+            (await InvokeImport("ImportCsvFile", stream, File("uilm.csv"))).Should().BeTrue();
+
+            inserted.Single().Resources.Should().Contain(r => r.Culture == "de-DE" && r.Value == "Hallo");
+        }
+
+        [Fact]
+        public async Task Spec7_H9_a_trailing_space_in_a_culture_header_and_a_trailing_empty_column_import_correctly()
+        {
+            ArrangeEmptyTenant();
+            var inserted = CaptureInsertedKeys();
+            var csv = "ItemId,ModuleId,Module,KeyName,fr-FR ,fr-FR_CharacterLength,\n" +
+                      "1,m1,auth,hello,Bonjour,7,\n";
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+
+            (await InvokeImport("ImportCsvFile", stream, File("uilm.csv"))).Should().BeTrue();
+
+            inserted.Single().Resources.Should().ContainSingle()
+                .Which.Should().BeEquivalentTo(new Resource { Culture = "fr-FR", Value = "Bonjour", CharacterLength = 7 });
+        }
+
+        [Fact]
+        public async Task Spec7_H10_reordered_csv_columns_are_identified_by_name()
+        {
+            ArrangeEmptyTenant();
+            var inserted = CaptureInsertedKeys();
+            var csv = "de-DE,KeyName,de-DE_CharacterLength,Module,IsPartiallyTranslated,ModuleId,en-US,ItemId\n" +
+                      "Hallo,hello,5,auth,true,m1,Hello,1\n";
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+
+            (await InvokeImport("ImportCsvFile", stream, File("uilm.csv"))).Should().BeTrue();
+
+            var key = inserted.Should().ContainSingle().Subject;
+            key.KeyName.Should().Be("hello");
+            key.IsPartiallyTranslated.Should().BeTrue();
+            key.Resources.Select(r => (r.Culture, r.Value, r.CharacterLength)).Should().BeEquivalentTo(new[]
+            {
+                ("de-DE", "Hallo", 5),
+                ("en-US", "Hello", 0)
+            });
+            _keyRepositoryMock.Verify(r => r.InsertModulesSkippingTakenNamesAsync(
+                It.Is<List<BlocksLanguageModule>>(m => m.Single().ModuleName == "auth")), Times.Once);
+        }
+
+        [Theory]
+        [InlineData("ModuleId,Module,KeyName,en-US\nm1,auth,hello,Hello\n", "ItemId")]
+        [InlineData("ItemId,ModuleId,Module,en-US\n1,m1,auth,Hello\n", "KeyName")]
+        [InlineData("ItemId,Module,en-US\n1,auth,Hello\n", "ModuleId, KeyName")]
+        public async Task Spec7_C9_a_csv_without_a_required_column_fails_before_any_write_and_logs_the_missing_names(string csv, string missing)
+        {
+            ArrangeEmptyTenant();
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+
+            (await InvokeImport("ImportCsvFile", stream, File("uilm.csv"))).Should().BeFalse();
+
+            VerifyNoWrites();
+            var error = Logs().Should().ContainSingle(l => l.Level == LogLevel.Error).Subject;
+            error.Message.Should().Contain("Stage: Parse").And.Contain("nothing was written");
+            error.Exception!.Message.Should().Contain(missing);
+        }
+
+        [Fact]
+        public async Task Spec7_C10_an_xlf_that_cannot_be_parsed_writes_nothing()
+        {
+            ArrangeEmptyTenant();
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes("<xliff><broken"));
+
+            (await InvokeImport("ImportXlfFile", stream, File("messages.xlf"))).Should().BeFalse();
+
+            VerifyNoWrites();
+            Logs().Should().ContainSingle(l => l.Level == LogLevel.Error).Which.Message.Should().Contain("Stage: Parse");
+        }
+
+        [Fact]
+        public async Task Spec7_C11_a_key_write_failure_after_the_module_insert_is_logged_as_partial_and_recounts_the_module()
+        {
+            ArrangeEmptyTenant();
+            List<BlocksLanguageModule>? insertedModules = null;
+            _keyRepositoryMock.Setup(r => r.InsertModulesSkippingTakenNamesAsync(It.IsAny<List<BlocksLanguageModule>>()))
+                .Callback<List<BlocksLanguageModule>>(m => insertedModules = m.ToList())
+                .ReturnsAsync(new List<BlocksLanguageModule>());
+            _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
+                .ThrowsAsync(new MongoException("connection lost"));
+            var csv = "ItemId,ModuleId,Module,KeyName,en-US\n1,,auth,hello,Hello\n";
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+
+            var result = await InvokeImport("ImportCsvFile", stream, File("uilm.csv"));
+
+            result.Should().BeFalse();
+            var moduleId = insertedModules.Should().ContainSingle().Subject.ItemId;
+            var error = Logs().Should().ContainSingle(l => l.Level == LogLevel.Error).Subject;
+            error.Message.Should().Contain("file-1").And.Contain("uilm.csv").And.Contain("Stage: Write")
+                .And.Contain("partially applied").And.Contain("re-importing the same file completes it");
+            error.Exception.Should().BeOfType<MongoException>();
+            _keyRepositoryMock.Verify(r => r.UpdateKeysCountOfAppAsync(moduleId, It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task Spec7_C11_a_failing_recount_is_logged_and_the_import_still_returns_false()
+        {
+            ArrangeEmptyTenant();
+            _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
+                .ThrowsAsync(new MongoException("connection lost"));
+            _keyRepositoryMock.Setup(r => r.UpdateKeysCountOfAppAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()))
+                .ThrowsAsync(new MongoException("still down"));
+            var json = "[{\"_id\":\"1\",\"Module\":\"auth\",\"ModuleId\":\"m1\",\"KeyName\":\"hello\",\"Resources\":[]}]";
+            var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+
+            var act = () => InvokeImport("ImportJsonFile", stream, File("uilm.json"));
+
+            (await act.Should().NotThrowAsync()).Which.Should().BeFalse();
+            Logs().Where(l => l.Level == LogLevel.Error).Should().HaveCount(2);
+            Logs().Should().Contain(l => l.Message.Contains("Could not recompute the key count"));
+        }
+
+        [Fact]
+        public async Task Spec7_C11_an_excel_key_write_failure_recounts_the_existing_module_it_updated()
+        {
+            ArrangeEmptyTenant();
+            _moduleServiceMock.Setup(m => m.GetModulesAsync())
+                .ReturnsAsync(new List<BlocksLanguageModule> { new() { ItemId = "module-1", ModuleName = "auth" } });
+            _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
+                .ThrowsAsync(new MongoException("connection lost"));
+
+            (await InvokeImport("ImportExcelFile", BuildXlsx(), File("uilm.xlsx"))).Should().BeFalse();
+
+            Logs().Should().ContainSingle(l => l.Level == LogLevel.Error).Which.Message.Should().Contain("Stage: Write");
+            _keyRepositoryMock.Verify(r => r.UpdateKeysCountOfAppAsync("module-1", It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+        }
+
+        // H11: files the console exports import with the same keys and values.
+
+        private static readonly List<BlocksLanguage> ExportLanguages = new()
+        {
+            new() { LanguageCode = "en-US", IsDefault = true },
+            new() { LanguageCode = "de-DE" }
+        };
+
+        private static readonly List<BlocksLanguageModule> ExportModules = new() { new() { ItemId = "module-1", ModuleName = "auth" } };
+
+        private static List<BlocksLanguageKey> ExportKeys() => new()
+        {
+            new()
+            {
+                ItemId = "k1", ModuleId = "module-1", KeyName = "welcome",
+                Resources = new[] { new Resource { Culture = "en-US", Value = "Welcome, friend" }, new Resource { Culture = "de-DE", Value = "Willkommen", CharacterLength = 10 } }
+            },
+            new()
+            {
+                ItemId = "k2", ModuleId = "module-1", KeyName = "bye \"now\"",
+                Resources = new[] { new Resource { Culture = "en-US", Value = "Bye" }, new Resource { Culture = "de-DE", Value = "Tschüss", CharacterLength = 7 } }
+            }
+        };
+
+        private void ArrangeExistingModule()
+        {
+            ArrangeEmptyTenant();
+            _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(
+                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
+                .ReturnsAsync(ExportModules.ToList());
+            _moduleServiceMock.Setup(m => m.GetModulesAsync()).ReturnsAsync(ExportModules.ToList());
+        }
+
+        private static void ShouldMatchExport(List<BlocksLanguageKey> imported, bool characterLengths)
+        {
+            imported.Select(k => (k.ModuleId, k.KeyName)).Should().BeEquivalentTo(new[] { ("module-1", "welcome"), ("module-1", "bye \"now\"") });
+            foreach (var source in ExportKeys())
+            {
+                var key = imported.Single(k => k.KeyName == source.KeyName);
+                key.Resources.Select(r => (r.Culture, r.Value)).Should().BeEquivalentTo(source.Resources.Select(r => (r.Culture, r.Value)));
+                if (characterLengths)
+                {
+                    key.Resources.Single(r => r.Culture == "de-DE").CharacterLength.Should().Be(source.Resources.Single(r => r.Culture == "de-DE").CharacterLength);
+                }
+            }
+        }
+
+        [Fact]
+        public async Task Spec7_H11_an_exported_csv_imports_with_the_same_keys_and_values()
+        {
+            ArrangeExistingModule();
+            var inserted = CaptureInsertedKeys();
+            var csv = await new CsvOutputGeneratorService(NullLogger<CsvOutputGeneratorService>.Instance).GenerateAsync<MemoryStream>(ExportLanguages, ExportModules, ExportKeys(), "en-US");
+
+            (await InvokeImport("ImportCsvFile", new MemoryStream(csv.ToArray()), File("export.csv"))).Should().BeTrue();
+
+            ShouldMatchExport(inserted, characterLengths: true);
+        }
+
+        [Fact]
+        public async Task Spec7_H11_an_exported_xlsx_imports_with_the_same_keys_and_values()
+        {
+            ArrangeExistingModule();
+            var inserted = CaptureInsertedKeys();
+            using var workbook = await new XlsxOutputGeneratorService(NullLogger<XlsxOutputGeneratorService>.Instance).GenerateAsync<XLWorkbook>(ExportLanguages, ExportModules, ExportKeys(), "en-US");
+            var stream = new MemoryStream();
+            workbook.SaveAs(stream);
+            stream.Position = 0;
+
+            (await InvokeImport("ImportExcelFile", stream, File("export.xlsx"))).Should().BeTrue();
+
+            ShouldMatchExport(inserted, characterLengths: false);
+        }
+
+        [Fact]
+        public async Task Spec7_H11_an_exported_json_imports_with_the_same_keys_and_values()
+        {
+            ArrangeExistingModule();
+            var inserted = CaptureInsertedKeys();
+            var json = await new JsonOutputGeneratorService(NullLogger<XlsxOutputGeneratorService>.Instance).GenerateAsync<string>(ExportLanguages, ExportModules, ExportKeys(), "en-US");
+
+            (await InvokeImport("ImportJsonFile", new MemoryStream(Encoding.UTF8.GetBytes(json)), File("export.json"))).Should().BeTrue();
+
+            ShouldMatchExport(inserted, characterLengths: true);
+        }
+
         // ---- GetLanguageStreamMapFromTemplate (private) ----
 
         [Fact]
@@ -568,6 +1045,117 @@ namespace Localization.DomainService.Tests
             await _service.ExportUilmFile(new UilmExportEvent { FileId = "file-1", ProjectKey = "proj", OutputType = OutputType.Json });
 
             defaultCode.Should().Be("de-DE");
+        }
+    }
+
+    /// <summary>Forwards every call to the real repository, except that the first new-key insert fails (SPEC7 C12).</summary>
+#pragma warning disable CA1812, CA1852 // created by DispatchProxy.Create, which derives from it.
+    internal class FailFirstKeyInsertProxy : DispatchProxy
+    {
+        public IKeyRepository Target { get; set; } = null!;
+        public bool Failed { get; private set; }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            ArgumentNullException.ThrowIfNull(targetMethod);
+            if (!Failed && targetMethod.Name == nameof(IKeyRepository.InsertOrMergeResourceKeysAsync))
+            {
+                Failed = true;
+                throw new MongoException("connection lost while inserting keys");
+            }
+
+            try
+            {
+                return targetMethod.Invoke(Target, args);
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException != null)
+            {
+                throw ex.InnerException;
+            }
+        }
+    }
+#pragma warning restore CA1812, CA1852
+
+    /// <summary>
+    /// SPEC7 C12 against real MongoDB (EphemeralMongo, or BLOCKS_TEST_MONGO_URI): an import that failed while writing keys
+    /// ends, after the same file is imported again, with one row per ModuleId + KeyName holding the file's values.
+    /// </summary>
+    public sealed class KeyManagementServiceImportConvergenceMongoTests : IDisposable
+    {
+        private readonly MongoClient _client;
+        private readonly string _databaseName = "blocks_spec7_" + Guid.NewGuid().ToString("N");
+        private readonly string _tenantId = "spec7-tenant-" + Guid.NewGuid().ToString("N");
+        private readonly IMongoDatabase _database;
+        private readonly IMongoCollection<BlocksLanguageKey> _keys;
+        private readonly IMongoCollection<BlocksLanguageModule> _modules;
+        private readonly Mock<IDbContextProvider> _provider = new();
+        private readonly LocalizationUniquenessRepository _uniqueness;
+
+        public KeyManagementServiceImportConvergenceMongoTests()
+        {
+            TestBlocksContext.Set(_tenantId);
+            _client = new MongoClient(Blocks.TestSupport.MongoIntegrationFixture.ConnectionString);
+            _database = _client.GetDatabase(_databaseName);
+            _database.RunCommand<BsonDocument>(new BsonDocument("ping", 1));
+            _keys = _database.GetCollection<BlocksLanguageKey>(LocalizationUniquenessRepository.KeyCollectionName);
+            _modules = _database.GetCollection<BlocksLanguageModule>(LocalizationUniquenessRepository.ModuleCollectionName);
+            _provider.Setup(x => x.GetDatabase(It.IsAny<string>())).Returns(_database);
+            _uniqueness = new LocalizationUniquenessRepository(_provider.Object, NullLogger<LocalizationUniquenessRepository>.Instance);
+        }
+
+        public void Dispose()
+        {
+            _client.DropDatabase(_databaseName);
+            _client.Dispose();
+        }
+
+        private KeyManagementService ImportService(IKeyRepository keyRepository)
+        {
+            var provider = new Mock<IServiceProvider>();
+            provider.Setup(p => p.GetService(typeof(ILocalizationUniquenessRepository))).Returns(_uniqueness);
+            var storageDriver = new Mock<IStorageDriverService>();
+            return new KeyManagementService(keyRepository,
+                new Mock<IKeyTimelineRepository>().Object, new Mock<ILanguageFileGenerationHistoryRepository>().Object,
+                new Mock<IValidator<KeyModel>>().Object, NullLogger<KeyManagementService>.Instance, new Mock<ILanguageManagementService>().Object,
+                new Mock<IModuleManagementService>().Object, new Mock<IMessageClient>().Object, new Mock<IAssistantService>().Object,
+                storageDriver.Object, new StorageHelper(NullLogger<StorageHelper>.Instance, storageDriver.Object), provider.Object,
+                new Mock<INotificationService>().Object, new Mock<IGlossaryRepository>().Object);
+        }
+
+        private static Task<bool> ImportCsv(KeyManagementService service, string csv) =>
+            (Task<bool>)typeof(KeyManagementService).GetMethod("ImportCsvFile", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(service, new object[] { new MemoryStream(Encoding.UTF8.GetBytes(csv)), new FileResponse { Name = "keys.csv", ItemId = "file-1" } })!;
+
+        [Fact]
+        public async Task Spec7_C12_re_importing_after_a_write_failure_converges_to_one_row_per_key_with_the_files_values()
+        {
+            await _uniqueness.EnsureUniqueIndexesAsync(_tenantId);
+            var repository = new KeyRepository(_provider.Object, NullLogger<KeyRepository>.Instance);
+
+            // A stored key the file updates, and a new one it adds.
+            (await ImportCsv(ImportService(repository), "ItemId,ModuleId,Module,KeyName,en-US\n,,auth,existing,Old\n")).Should().BeTrue();
+            const string file = "ItemId,ModuleId,Module,KeyName,en-US,de-DE,de-DE_CharacterLength\n" +
+                                ",,auth,existing,New,Neu,3\n" +
+                                ",,auth,added,Added,Neu hinzu,9\n";
+
+            var failing = DispatchProxy.Create<IKeyRepository, FailFirstKeyInsertProxy>();
+            ((FailFirstKeyInsertProxy)(object)failing).Target = repository;
+            (await ImportCsv(ImportService(failing), file)).Should().BeFalse();
+            ((FailFirstKeyInsertProxy)(object)failing).Failed.Should().BeTrue();
+            (await _keys.CountDocumentsAsync(k => k.KeyName == "added")).Should().Be(0, "the failed run stopped before inserting the new key");
+
+            (await ImportCsv(ImportService(repository), file)).Should().BeTrue();
+
+            var modules = await _modules.Find(FilterDefinition<BlocksLanguageModule>.Empty).ToListAsync();
+            var module = modules.Should().ContainSingle(m => m.ModuleName == "auth").Subject;
+            var keys = await _keys.Find(FilterDefinition<BlocksLanguageKey>.Empty).ToListAsync();
+            keys.Should().HaveCount(2);
+            keys.GroupBy(k => (k.ModuleId, k.KeyName)).Should().OnlyContain(g => g.Count() == 1);
+            keys.Should().OnlyContain(k => k.ModuleId == module.ItemId);
+            keys.Single(k => k.KeyName == "existing").Resources.Select(r => (r.Culture, r.Value))
+                .Should().BeEquivalentTo(new[] { ("en-US", "New"), ("de-DE", "Neu") });
+            keys.Single(k => k.KeyName == "added").Resources.Select(r => (r.Culture, r.Value, r.CharacterLength))
+                .Should().BeEquivalentTo(new[] { ("en-US", "Added", 0), ("de-DE", "Neu hinzu", 9) });
         }
     }
 }

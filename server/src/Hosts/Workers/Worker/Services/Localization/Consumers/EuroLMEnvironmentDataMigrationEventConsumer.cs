@@ -60,10 +60,8 @@ namespace Localization.Worker.Consumers
                 @event.ProjectKey, @event.TargetedProjectKey);
 
             // The data is already copied: a failing report must not turn this run into a failed migration.
-            if (!string.IsNullOrEmpty(@event.TrackerId))
-            {
-                await ReportOutcomeAsync(@event, isSuccess: true, errorMessage: null);
-            }
+            // Success is reported like failure: the notification always, tracker steps only with a TrackerId.
+            await ReportOutcomeAsync(@event, isSuccess: true, errorMessage: null);
         }
 
         // Each report step runs on its own, so one failing step never hides the others or the original error.
