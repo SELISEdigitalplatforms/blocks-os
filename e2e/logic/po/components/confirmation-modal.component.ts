@@ -25,12 +25,21 @@ export class ConfirmationModalComponent {
     return this.page.getByText(text);
   }
 
+  /**
+   * The open confirmation dialog. Its buttons are looked up inside it: on the unified console (repo merge,
+   * 65937694) the page can hold another "Cancel" button, and the unscoped `.first()` clicked that one, so the
+   * dialog never closed (drift-r2, schedules-flow "per-row Delete menu item opens the delete dialog (Cancel)").
+   */
+  get dialog(): Locator {
+    return this.page.getByRole("dialog").or(this.page.getByRole("alertdialog")).last();
+  }
+
   get cancelButton(): Locator {
-    return this.page.getByRole("button", { name: "Cancel" }).first();
+    return this.dialog.getByRole("button", { name: "Cancel" }).first();
   }
 
   get confirmButton(): Locator {
-    return this.page.getByRole("button", { name: "Yes" }).first();
+    return this.dialog.getByRole("button", { name: "Yes" }).first();
   }
 
   async expectOpen(title: string, subtitleText?: string): Promise<void> {

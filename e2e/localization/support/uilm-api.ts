@@ -1,5 +1,11 @@
 import { randomUUID, createHash } from "node:crypto";
-import { expect, request, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
+import {
+  expect,
+  request,
+  type APIRequestContext,
+  type APIResponse,
+  type Page,
+} from "@playwright/test";
 import { BulkKeyApi } from "./bulk-key-api";
 import { openProjectRoute } from "./localization-helpers";
 
@@ -24,7 +30,8 @@ const PUBLISH_TIMEOUT_MS = 180_000;
 export const sha256Hex = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 /** Strips the quotes (and a weak prefix) from an ETag header value. */
-export const etagValue = (etag: string | undefined) => (etag ?? "").replace(/^W\//, "").replace(/"/g, "");
+export const etagValue = (etag: string | undefined) =>
+  (etag ?? "").replace(/^W\//, "").replace(/"/g, "");
 
 /**
  * The UILM read endpoints as an anonymous client sees them (project key only, no session), plus the
@@ -46,13 +53,19 @@ export class UilmApi {
   static async open(page: Page): Promise<UilmApi> {
     await openProjectRoute(page, "dashboard");
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-    const keyRow = page.getByText("X-Blocks-Key", { exact: true }).locator("..");
-    await keyRow.getByRole("button").click();
+    // Drift d7b38645: the unified console's project overview labels the key "X-Blocks-Key:" and its
+    // copy button is named "Copy" (client/app/pages/dashboard/components/project/overview.tsx).
+    const keyRow = page.getByText("X-Blocks-Key:", { exact: true }).locator("..");
+    await keyRow.getByRole("button", { name: "Copy" }).click();
     let projectKey = "";
     await expect
-      .poll(async () => (projectKey = (await page.evaluate(() => navigator.clipboard.readText())).trim()), {
-        timeout: 15_000,
-      })
+      .poll(
+        async () =>
+          (projectKey = (await page.evaluate(() => navigator.clipboard.readText())).trim()),
+        {
+          timeout: 15_000,
+        },
+      )
       .toMatch(/^\w{20,}$/);
 
     const keys = await BulkKeyApi.capture(page);
@@ -159,7 +172,12 @@ export class UilmApi {
   }
 
   /** Waits until the published file of the module and language parses to an object with `keyName` = `value`. */
-  async waitForPublishedValue(moduleName: string, language: string, keyName: string, value: string) {
+  async waitForPublishedValue(
+    moduleName: string,
+    language: string,
+    keyName: string,
+    value: string,
+  ) {
     await expect
       .poll(
         async () => {
@@ -198,7 +216,13 @@ export class UilmApi {
 export async function withPublishedModule(
   api: UilmApi,
   prefix: string,
-  run: (fixture: { moduleId: string; moduleName: string; keyName: string; language: string; value: string }) => Promise<void>,
+  run: (fixture: {
+    moduleId: string;
+    moduleName: string;
+    keyName: string;
+    language: string;
+    value: string;
+  }) => Promise<void>,
 ) {
   const moduleName = `${prefix}-${Date.now()}`;
   const keyName = `${prefix}_key`;

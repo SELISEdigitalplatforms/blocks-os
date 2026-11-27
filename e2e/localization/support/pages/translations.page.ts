@@ -1,6 +1,6 @@
 import { type Page, type Locator, type Request, type Route, expect } from "@playwright/test";
 import { e2eBaseUrl } from "../env";
-import { openTranslations } from "../localization-helpers";
+import { lastRequestWhile, openTranslations } from "../localization-helpers";
 import { KeyDetailsPage } from "./key-details.page";
 
 export { KeyDetailsPage };
@@ -63,12 +63,12 @@ export class LocalizationApi {
 
   /** Opens Translations and takes the API base and headers from the app's own Key/Gets request. */
   static async capture(page: Page): Promise<LocalizationApi> {
-    const listRequest = page.waitForRequest(
+    // Waits from when Translations is open (see lastRequestWhile), not across a session recovery.
+    const request: Request = await lastRequestWhile(
+      page,
       (r) => r.url().includes("/Key/Gets") && r.method() === "POST",
-      { timeout: 30_000 },
+      () => openTranslations(page),
     );
-    await openTranslations(page);
-    const request: Request = await listRequest;
     const headers = Object.fromEntries(
       Object.entries(await request.allHeaders()).filter(
         ([name]) =>
@@ -235,7 +235,12 @@ export class LocalizationApi {
     return this.json<ApiGlossaryUsage>(await this.usageResponse(itemId), `usage of ${itemId}`);
   }
 
-  async matchGlossary(request: { text: string; language: string; moduleId?: string; keyId?: string }) {
+  async matchGlossary(request: {
+    text: string;
+    language: string;
+    moduleId?: string;
+    keyId?: string;
+  }) {
     return this.json<{ matches: ApiGlossaryMatch[] }>(
       await this.page.request.post(`${this.base}/Glossary/Match`, {
         headers: this.headers,
@@ -583,7 +588,6 @@ export class TranslationsPage {
         .first(),
     ).toBeVisible();
   }
-
   async openTranslationKeysTab() {
     await this.translationKeysTab.click();
     await this.expectTranslationKeysTabActive();

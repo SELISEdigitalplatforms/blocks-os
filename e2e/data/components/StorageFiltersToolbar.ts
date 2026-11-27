@@ -20,7 +20,8 @@ export class StorageFiltersToolbar {
   }
 
   getAddConfigurationMenuItem(): Locator {
-    return this.page.getByRole("menuitem", { name: "Configure in Blocks OS" });
+    // Drift ef3ae79b: the Add menu item is "Add Configuration" (opens the dialog in place).
+    return this.page.getByRole("menuitem", { name: "Add Configuration" });
   }
 
   async search(term: string): Promise<void> {

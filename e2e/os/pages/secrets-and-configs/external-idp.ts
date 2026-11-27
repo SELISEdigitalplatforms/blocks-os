@@ -19,22 +19,130 @@ export const maskKey = (key: string): string =>
 /** The provider `fillProviderFormFlow` picks. Toasts name the provider, since the key is masked. */
 const E2E_PROVIDER_NAME = "Keycloak";
 
+const JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
+
+/** This run's entry: the list item, inside the Keycloak card, that names the masked key (#40 H4). */
+const providerEntry = (page: Page, key: string): Locator =>
+  providerCard(page, E2E_PROVIDER_NAME)
+    .getByRole("listitem")
+    .filter({ has: page.getByText(maskKey(key), { exact: true }) });
+
 export async function navigateToExternalIdpFlow(page: Page) {
   await openSecretManagement(page, "external-idp", "External IdP");
 }
 
-export async function verifyEmptyStateFlow(page: Page) {
-  const empty = page.getByText("No external IdP yet");
-  if (!(await empty.isVisible({ timeout: 15000 }))) return;
+/** The five catalogue cards, in the order #40 H1 fixes. */
+const CARD_LABELS = [
+  "Keycloak",
+  "Okta",
+  "Auth0",
+  "Microsoft Entra ID (Azure AD)",
+  "Others",
+] as const;
 
-  await expect(empty).toBeVisible();
-  // The empty state has to carry its own call to action: with no provider configured there is
-  // no list to hang one off, and the page header no longer offers one.
-  await expect(page.getByRole("button", { name: "Add provider" })).toBeVisible();
+/** The logo each catalogue card points at (#40 H16); Others has none and shows the fallback icon. */
+const CARD_LOGOS: Record<string, RegExp | null> = {
+  Keycloak: /\/assets\/images\/keycloak-icon-color\.svg$/,
+  Okta: /\/assets\/images\/okta_symbol\.png$/,
+  Auth0: /\/assets\/images\/auth0\.png$/,
+  "Microsoft Entra ID (Azure AD)": /\/assets\/images\/azure\.png$/,
+  Others: null,
+};
+
+const cardHeading = (page: Page, label: string): Locator =>
+  page.getByRole("heading", { level: 3, name: label, exact: true });
+
+/** The page-level button; the cards' "+" buttons are named "Add {label}" (#40 H2, H7). */
+const pageAddProviderButton = (page: Page): Locator =>
+  page.getByRole("button", { name: "Add provider", exact: true });
+
+/**
+ * One gallery card: the outermost element holding this card's heading and no other card's
+ * heading. Scoping to the card keeps providers left by earlier runs under other types out of it.
+ */
+export function providerCard(page: Page, label: string): Locator {
+  let card = page.locator("div").filter({ has: cardHeading(page, label) });
+  for (const other of CARD_LABELS.filter((l) => l !== label)) {
+    card = card.filter({ hasNot: cardHeading(page, other) });
+  }
+  return card.first();
+}
+
+/**
+ * #40 H1, H12, C8: the gallery replaced the empty state. Every load shows the "Supported providers"
+ * section with exactly the five cards in catalogue order and the page-level "Add provider"; a card
+ * without entries carries a "Not configured" pill, and "No external IdP yet" is gone.
+ */
+export async function verifyEmptyStateFlow(page: Page) {
+  const section = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Supported providers", exact: true }) });
+  // The gallery replaces its skeleton (#40 H13) once GetThirdPartyJwtProviders answers; on dev
+  // that call took 0.6 s, 1.8 s and 15.0 s in three loads (probe-r1), so 15 s is not enough.
+  await expect(section).toBeVisible({ timeout: 30000 });
+  await expect(section.getByRole("heading", { level: 3 })).toHaveText([...CARD_LABELS]);
+  await expect(pageAddProviderButton(page)).toBeVisible();
+  await expect(page.getByText("No external IdP yet")).toHaveCount(0);
+
+  // With no provider at all this is five "Not configured" pills; providers left by earlier runs
+  // turn their card's pill into an "N configured" button instead.
+  const configuredCards = await section.getByRole("button", { name: /^\d+ configured$/ }).count();
+  await expect(section.getByText("Not configured", { exact: true })).toHaveCount(
+    CARD_LABELS.length - configuredCards,
+  );
+}
+
+/**
+ * #40 H2, H16: every card tile but Others shows its catalogue logo, and the deployed asset URL
+ * resolves (a broken image has naturalWidth 0). Others has no logo, only the fallback icon.
+ */
+export async function verifyLogosLoadedFlow(page: Page) {
+  for (const label of CARD_LABELS) {
+    const card = providerCard(page, label);
+    await expect(card.getByRole("button", { name: `Add ${label}`, exact: true })).toBeVisible();
+    const logo = CARD_LOGOS[label];
+    if (!logo) {
+      await expect(card.locator("img")).toHaveCount(0);
+      continue;
+    }
+    // The tile comes first in the card; entry rows below it repeat the logo at 20 px.
+    const tile = card.locator("img").first();
+    await expect(tile).toHaveAttribute("src", logo);
+    await expect
+      .poll(() => tile.evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0)), {
+        message: `${label} logo loaded`,
+        timeout: 15000,
+      })
+      .toBeGreaterThan(0);
+  }
+}
+
+/**
+ * #40 H6, H7, C16: a card's "+" opens the add dialog with that type picked; closing it clears the
+ * preset, so the page-level "Add provider" opens with nothing selected.
+ */
+export async function presetFromCardFlow(page: Page, label: string) {
+  await page.getByRole("button", { name: `Add ${label}`, exact: true }).click();
+  await expect(dialog(page).getByRole("heading", { name: "Add provider" })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(dialog(page).getByRole("combobox", { name: "Provider" })).toContainText(label);
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toBeHidden({ timeout: 10000 });
+
+  await pageAddProviderButton(page).click();
+  await expect(dialog(page).getByRole("heading", { name: "Add provider" })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(dialog(page).getByRole("combobox", { name: "Provider" })).toContainText(
+    "Select a provider",
+  );
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toBeHidden({ timeout: 10000 });
 }
 
 export async function openAddProviderDialogFlow(page: Page) {
-  await page.getByRole("button", { name: "Add provider" }).first().click();
+  await pageAddProviderButton(page).click();
   await expect(dialog(page).getByRole("heading", { name: "Add provider" })).toBeVisible({
     timeout: 15000,
   });
@@ -49,7 +157,9 @@ export async function verifyRequiredFieldsRejectedFlow(page: Page) {
   // Issuer is optional (blank means "tokens without iss"), so an empty submit
   // explains that instead of rejecting it.
   await expect(form.getByText(/Issuer is required/)).toBeHidden();
-  await expect(form.getByText(/Tokens carrying any issuer will not reach this provider/)).toBeVisible();
+  await expect(
+    form.getByText(/Tokens carrying any issuer will not reach this provider/),
+  ).toBeVisible();
 }
 
 async function selectOption(page: Page, triggerName: string, optionName: string) {
@@ -57,11 +167,14 @@ async function selectOption(page: Page, triggerName: string, optionName: string)
   await page.getByRole("option", { name: optionName, exact: true }).click();
 }
 
+/** #40 H8: exactly the five catalogue options; Azure is offered under its Entra ID label. */
 export async function verifyProvidersOfferedFlow(page: Page) {
   await dialog(page).getByRole("combobox", { name: "Provider" }).click();
-  for (const name of ["Keycloak", "Okta", "Auth0", "Azure", "Others"]) {
+  await expect(page.getByRole("option")).toHaveText([...CARD_LABELS]);
+  for (const name of CARD_LABELS) {
     await expect(page.getByRole("option", { name, exact: true })).toBeVisible();
   }
+  await expect(page.getByRole("option", { name: "Azure", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
 }
 
@@ -127,7 +240,9 @@ export async function verifyIssuerIsOptionalFlow(page: Page) {
 
   // Stated at the point of entry, because a blank issuer is easy to read as "matches anything"
   // when it means the opposite.
-  await expect(form.getByText(/Tokens carrying any issuer will not reach this provider/)).toBeVisible();
+  await expect(
+    form.getByText(/Tokens carrying any issuer will not reach this provider/),
+  ).toBeVisible();
 
   // And saving is not blocked on it.
   await expect(form.getByText(/Issuer is required/)).toBeHidden();
@@ -176,7 +291,7 @@ export async function fillProviderFormFlow(
   await form.getByLabel("Key").fill(provider.key);
   await form.getByLabel("Issuer").fill(provider.issuer);
   await form.getByLabel("Audiences").fill(provider.audience);
-  await form.getByRole("textbox", { name: "JWKS URL" }).fill("https://www.googleapis.com/oauth2/v3/certs");
+  await form.getByRole("textbox", { name: "JWKS URL" }).fill(JWKS_URL);
 }
 
 /** Claim mapping moved out of the create form: it is picked from a real token afterwards. */
@@ -191,26 +306,41 @@ export async function saveNewProviderFlow(page: Page) {
   await expect(dialog(page)).toBeHidden({ timeout: 10000 });
 }
 
+/**
+ * #40 H4, H9: the saved provider is listed inside the Keycloak card, as a list item named by its
+ * masked key, with its issuer, audience and JWKS URL. The raw key is never rendered.
+ */
 export async function verifyProviderCardFlow(
   page: Page,
   provider: { key: string; issuer: string; audience: string },
 ) {
-  await expect(page.getByText(maskKey(provider.key), { exact: true }).first()).toBeVisible({
-    timeout: 15000,
-  });
-  await expect(page.getByText(provider.issuer)).toBeVisible();
-  await expect(page.getByText(provider.audience)).toBeVisible();
-  // Scope to this provider's card: providers left by earlier runs share the same JWKS URL.
-  const jwksUrl = "https://www.googleapis.com/oauth2/v3/certs";
-  const card = page
-    .locator("div")
-    .filter({ has: page.getByText(provider.audience) })
-    .filter({ has: page.getByText(jwksUrl) })
-    .last();
-  await expect(card.getByText(jwksUrl)).toBeVisible();
+  const entry = providerEntry(page, provider.key);
+  await expect(entry).toBeVisible({ timeout: 15000 });
+  await expect(entry.getByText(provider.issuer, { exact: true })).toBeVisible();
+  await expect(entry.getByText(provider.audience, { exact: true })).toBeVisible();
+  await expect(entry.getByText(JWKS_URL, { exact: true })).toBeVisible();
 
   // The raw key is never rendered: the API only ever sends the mask.
   await expect(page.getByText(provider.key, { exact: true })).toHaveCount(0);
+}
+
+/**
+ * #40 H5: a card with entries has an "N configured" pill that is a disclosure button; it starts
+ * expanded, folds the list away and brings it back.
+ */
+export async function verifyCardCountAndCollapseFlow(page: Page, key: string) {
+  const card = providerCard(page, E2E_PROVIDER_NAME);
+  const pill = card.getByRole("button", { name: /^\d+ configured$/ });
+  await expect(pill).toHaveAttribute("aria-expanded", "true");
+  await expect(providerEntry(page, key)).toBeVisible();
+
+  await pill.click();
+  await expect(pill).toHaveAttribute("aria-expanded", "false");
+  await expect(card.getByText(maskKey(key), { exact: true })).toBeHidden();
+
+  await pill.click();
+  await expect(pill).toHaveAttribute("aria-expanded", "true");
+  await expect(providerEntry(page, key)).toBeVisible();
 }
 
 /**
@@ -238,9 +368,13 @@ export async function openDetailsAndVerifyIntegrationFlow(page: Page, key: strin
   await expect(page.getByRole("button", { name: "Copy example request" })).toBeVisible();
 }
 
+/** #40 C15: "All providers" returns to the gallery, with the page-level "Add provider". */
 export async function backToListFlow(page: Page) {
   await page.getByRole("button", { name: "All providers" }).click();
-  await expect(page.getByRole("button", { name: "Add provider" })).toBeVisible({ timeout: 15000 });
+  await expect(pageAddProviderButton(page)).toBeVisible({ timeout: 15000 });
+  await expect(
+    page.getByRole("heading", { name: "Supported providers", exact: true }),
+  ).toBeVisible();
 }
 
 export async function editProviderAndSaveFlow(page: Page, key: string, newIssuer: string) {
@@ -294,7 +428,9 @@ export async function mapClaimsFromTokenFlow(page: Page, key: string, token: str
   await page.getByRole("option", { name: "preferred_username", exact: true }).click();
 
   await panel.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText(`Claim mapping saved for ${E2E_PROVIDER_NAME}`, { exact: true })).toBeVisible({
+  await expect(
+    page.getByText(`Claim mapping saved for ${E2E_PROVIDER_NAME}`, { exact: true }),
+  ).toBeVisible({
     timeout: 20000,
   });
 }
