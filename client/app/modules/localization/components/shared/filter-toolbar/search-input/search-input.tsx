@@ -1,4 +1,4 @@
-import { useRef, MouseEvent, useState, useEffect } from "react";
+import { useRef, MouseEvent, useState, useEffect, useMemo } from "react";
 import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { Input } from "@/components/ui-kits/input/input";
@@ -11,6 +11,8 @@ interface SearchInputProps {
   value: string;
   className?: string;
   disabled?: boolean;
+  /** Text direction of the typed value; defaults to the page direction. */
+  dir?: "ltr" | "rtl" | "auto";
 }
 
 export const SearchInput: React.FC<SearchInputProps> = ({
@@ -19,6 +21,7 @@ export const SearchInput: React.FC<SearchInputProps> = ({
   value,
   className = "",
   disabled = false,
+  dir,
 }) => {
   const { t } = useT("localization.shared");
   const [state, setState] = useState(value);
@@ -32,28 +35,39 @@ export const SearchInput: React.FC<SearchInputProps> = ({
     setState(value);
   }
 
-  const debouncedRef = useRef(
-    debounce((val: string) => {
-      onChange(val);
-    }, 300),
+  // Callers pass a new inline onChange on every render, closing over that render's
+  // filters. The debounced wrapper stays stable for the component's lifetime and
+  // calls the latest onChange when it fires, so a pending search never writes back
+  // a stale render's filters (for example, clearing a date range chosen meanwhile).
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  });
+
+  const debounced = useMemo(
+    () =>
+      debounce(
+        (latest: { current: (val: string) => void }, val: string) => latest.current(val),
+        300,
+      ),
+    [],
   );
 
   useEffect(() => {
-    const debounced = debouncedRef.current;
     return () => {
       debounced.cancel();
     };
-  }, []);
+  }, [debounced]);
 
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     event.stopPropagation();
     setState(event.target.value);
-    debouncedRef.current(event.target.value);
+    debounced(onChangeRef, event.target.value);
   };
 
   const handleClear = (e: MouseEvent) => {
     e.stopPropagation();
-    debouncedRef.current.cancel();
+    debounced.cancel();
     setState("");
     onChange("");
     inputRef.current?.focus();
@@ -73,6 +87,7 @@ export const SearchInput: React.FC<SearchInputProps> = ({
         value={state}
         onChange={handleChange}
         disabled={disabled}
+        dir={dir}
         className={cn(
           "h-8 w-52 border-none p-0 focus-visible:ring-0 focus-visible:ring-offset-0",
           className,
