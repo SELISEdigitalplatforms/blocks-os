@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAppSettingsStore } from "@seliseblocks/genesis-os";
 import { SECRET_STATUS, SECRET_TYPE } from "@/cross-modules/secrets/models/secret.model";
 import { SECRET_ID, makeSecret } from "@/cross-modules/secrets/test-utils/secret.fixtures";
 
@@ -136,5 +137,43 @@ describe("SecretDetail", () => {
       expect(screen.queryByText(/cannot be (read|revealed)/i)).toBeNull();
       expect(screen.queryByText(/not readable/i)).toBeNull();
     });
+  });
+});
+
+describe("SecretDetail dates and the UI language (issue 31)", () => {
+  const setLanguage = (language: string) =>
+    act(() => useAppSettingsStore.getState().setSettings({ language }));
+  afterEach(() => {
+    setLanguage("en");
+  });
+
+  it("formats the last rotation in the UI language and follows a switch (H6, H8)", () => {
+    const rotated = new Date("2026-03-02T14:05:00Z");
+    render(
+      <SecretDetail
+        secret={makeSecret({ rotationCount: 1, lastRotatedDate: rotated.toISOString(), lastRotatedBy: "u" })}
+      />,
+    );
+    expect(screen.getByText(/last 02 Mar 2026, 14:05/)).toBeTruthy();
+
+    setLanguage("fr");
+    const fr = new Intl.DateTimeFormat("fr", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(rotated);
+    expect(document.body.textContent).toContain(fr);
+    expect(document.body.textContent).not.toContain("02 Mar 2026, 14:05");
+  });
+
+  it("keeps the raw value for an invalid date in any language (C3)", () => {
+    setLanguage("fr");
+    render(
+      <SecretDetail secret={makeSecret({ rotationCount: 1, lastRotatedDate: "not-a-date", lastRotatedBy: "u" })} />,
+    );
+    expect(document.body.textContent).toContain("not-a-date");
   });
 });

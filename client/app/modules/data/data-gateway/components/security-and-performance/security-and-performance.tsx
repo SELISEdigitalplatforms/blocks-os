@@ -134,7 +134,7 @@ const SecurityAndPerformance = ({
   const isComplete = schemas.length >= totalItems;
 
   const breakdown = exposureBreakdown(permissionCounts, totalItems);
-  const alerts = useMemo(() => securityAlerts(schemas), [schemas]);
+  const alerts = useMemo(() => securityAlerts(schemas, t), [schemas, t]);
   const counts = useMemo(() => filterCounts(schemas), [schemas]);
 
   const visibleSchemas = useMemo(() => {

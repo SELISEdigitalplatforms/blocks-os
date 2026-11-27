@@ -159,6 +159,24 @@ describe("securityAlerts", () => {
     ]);
     expect(alerts.find((a) => a.id === "public-pii")?.count).toBe(0);
   });
+
+  it("keeps the English labels when no translator is passed", () => {
+    expect(securityAlerts([]).map((a) => [a.label, a.hint])).toEqual([
+      ["Public write", "Anyone can create, edit or delete records"],
+      ["Public read", expect.any(String)],
+      ["PII exposed publicly", expect.any(String)],
+    ]);
+  });
+
+  it("resolves every label and hint through the given translator", () => {
+    const t = (key: string) => `[t] ${key}`;
+    const alerts = securityAlerts([schema("A", [2, 2, 3, 3])], t);
+    expect(alerts.map((a) => [a.label, a.hint])).toEqual([
+      ["[t] SECURITY_SUMMARY.PUBLIC_WRITE", "[t] SECURITY_SUMMARY.ANYONE_CAN_CREATE_EDIT_OR_DELETE"],
+      ["[t] SECURITY_SUMMARY.PUBLIC_READ", "[t] SECURITY_SUMMARY.READABLE_WITHOUT_SIGNING_IN"],
+      ["[t] SECURITY_SUMMARY.PII_EXPOSED_PUBLICLY", "[t] SECURITY_SUMMARY.FIELDS_MARKED_PII_ON_A_PUBLICLY"],
+    ]);
+  });
 });
 
 describe("piiFieldCount", () => {
