@@ -2118,28 +2118,106 @@ namespace Localization.DomainService.Services
                 _logger.LogError("Uilm file with ID {FileId} not found", request.FileId);
                 return false;
             }
-            if (fileData.Name.EndsWith(".xlsx"))
+            var extension = Path.GetExtension(fileData.Name ?? string.Empty);
+            if (extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
             {
                 return await ImportExcelFile(stream, fileData);
             }
-            else if (fileData.Name.EndsWith(".json"))
+            if (extension.Equals(".json", StringComparison.OrdinalIgnoreCase))
             {
                 return await ImportJsonFile(stream, fileData);
             }
-            else if (fileData.Name.EndsWith(".csv"))
+            if (extension.Equals(".csv", StringComparison.OrdinalIgnoreCase))
             {
                 return await ImportCsvFile(stream, fileData);
             }
-            else if (fileData.Name.EndsWith(".xlf"))
+            if (extension.Equals(".xlf", StringComparison.OrdinalIgnoreCase))
             {
                 return await ImportXlfFile(stream, fileData);
             }
 
+            _logger.LogWarning("ImportUilmFile: unsupported file type {Extension} for FileId {FileId}", extension, request.FileId);
             return false;
+        }
+
+        /// <summary>The import step a failure happened in: <c>Parse</c> writes nothing, <c>Write</c> may have written some data.</summary>
+        private enum ImportStage
+        {
+            Parse,
+            Write
+        }
+
+        /// <summary>
+        /// Tracks one import's stage and the modules it may have written to. It flows through <see cref="_importProgress"/>
+        /// so the Process* methods keep their signatures; the service is shared by concurrent consumers, so it is not a field.
+        /// </summary>
+        private sealed class ImportProgress
+        {
+            public ImportStage Stage { get; private set; } = ImportStage.Parse;
+            public HashSet<string> TouchedModuleIds { get; } = new();
+
+            public void StartWriting(IEnumerable<BlocksLanguageModule> modules, params List<BlocksLanguageKey>[] keyLists)
+            {
+                Stage = ImportStage.Write;
+                Touch(modules, keyLists);
+            }
+
+            public void Touch(IEnumerable<BlocksLanguageModule> modules, params List<BlocksLanguageKey>[] keyLists)
+            {
+                foreach (var id in modules.Select(m => m?.ItemId).Concat(keyLists.SelectMany(l => l).Select(k => k?.ModuleId)))
+                {
+                    if (!string.IsNullOrWhiteSpace(id))
+                    {
+                        TouchedModuleIds.Add(id);
+                    }
+                }
+            }
+        }
+
+        private static readonly AsyncLocal<ImportProgress?> _importProgress = new();
+
+        private static ImportProgress BeginImport()
+        {
+            var progress = new ImportProgress();
+            _importProgress.Value = progress;
+            return progress;
+        }
+
+        /// <summary>
+        /// Logs a failed import with its stage. After a write-stage failure the import is partially applied: the touched
+        /// modules' key counts are recomputed (best effort), and re-importing the same file completes it.
+        /// </summary>
+        private async Task ReportImportFailureAsync(string method, FileResponse fileData, ImportProgress progress, Exception ex)
+        {
+            if (progress.Stage == ImportStage.Parse)
+            {
+                _logger.LogError(ex, "{Method}: Failed to import FileId:{Id}, FileName: {Name}, Stage: {Stage}; nothing was written",
+                    method, fileData.ItemId, fileData.Name, progress.Stage);
+                return;
+            }
+
+            _logger.LogError(ex, "{Method}: Failed to import FileId:{Id}, FileName: {Name}, Stage: {Stage}; the import was partially applied, re-importing the same file completes it",
+                method, fileData.ItemId, fileData.Name, progress.Stage);
+
+            foreach (var moduleId in progress.TouchedModuleIds)
+            {
+                try
+                {
+                    await _keyRepository.UpdateKeysCountOfAppAsync(moduleId, _blocksBaseCommand?.IsExternal ?? false, _blocksBaseCommand?.ClientTenantId, _blocksBaseCommand?.OrganizationId);
+                }
+#pragma warning disable CA1031 // best effort: a failed recount is logged and the next module is still recounted.
+                catch (Exception countEx)
+#pragma warning restore CA1031
+                {
+                    _logger.LogError(countEx, "{Method}: Could not recompute the key count of module {ModuleId} after a failed import of FileId:{Id}",
+                        method, moduleId, fileData.ItemId);
+                }
+            }
         }
 
         private async Task<bool> ImportCsvFile(Stream stream, FileResponse fileData)
         {
+            var progress = BeginImport();
             try
             {
                 var languageJsonModels = ExtractModelsFromCsv(stream);
@@ -2151,64 +2229,71 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "ImportCsvFile: Failed to import FileId:{Id}, FileName: {Name}", fileData.ItemId, fileData.Name);
+                await ReportImportFailureAsync("ImportCsvFile", fileData, progress, ex);
                 return false;
             }
         }
 
+        // Columns the CSV export writes that are not cultures (CsvOutputGeneratorService), plus the optional flag.
+        private static readonly string[] CsvRequiredColumns = { ItemIdColumn, ModuleIdColumn, ModuleColumn, KeyNameColumn };
+        private static readonly HashSet<string> CsvSystemColumns = new(StringComparer.Ordinal)
+        {
+            ItemIdColumn, ModuleIdColumn, ModuleColumn, KeyNameColumn, "IsPartiallyTranslated"
+        };
+        private const string CharacterLengthSuffix = "_CharacterLength";
+
         private static List<LanguageJsonModel> ExtractModelsFromCsv(Stream stream)
         {
-            var memoryStream = stream as MemoryStream;
             var dataStream = new MemoryStream();
-            dataStream.Write(memoryStream.ToArray(), 0, (memoryStream.ToArray()).Length);
+            if (stream.CanSeek)
+            {
+                stream.Position = 0;
+            }
+            stream.CopyTo(dataStream);
             dataStream.Seek(0, SeekOrigin.Begin);
 
             var config = new CsvConfiguration(CultureInfo.InvariantCulture)
             {
                 Delimiter = ",",
-                HasHeaderRecord = true
+                HasHeaderRecord = true,
+                // "fr-FR " and " fr-FR" match the culture fr-FR.
+                PrepareHeaderForMatch = args => args.Header.Trim()
             };
 
             using (var reader = new StreamReader(dataStream))
             {
                 using (var csv = new CsvReader(reader, config))
                 {
-                    csv.Read();
+                    if (!csv.Read())
+                    {
+                        throw new InvalidDataException("The CSV file is empty: it has no header row");
+                    }
                     csv.ReadHeader();
 
-                    var firstRow = csv.Parser.RawRecord;
-                    var fields = firstRow.Split(',');
+                    // The parsed header has its quotes removed; names are matched by name, not by position.
+                    var headers = (csv.HeaderRecord ?? Array.Empty<string>())
+                        .Select(h => h?.Trim())
+                        .Where(h => !string.IsNullOrEmpty(h))
+                        .Select(h => h!)
+                        .ToList();
 
-                    var cultures = new Dictionary<string, string?>();
-
-                    // First, identify all culture columns (non-character length columns)
-                    var cultureColumns = new List<string>();
-                    for (int i = 4; i < fields.Length; i++) // Start from index 4 (after KeyName)
+                    var missingColumns = CsvRequiredColumns.Where(c => !headers.Contains(c, StringComparer.Ordinal)).ToList();
+                    if (missingColumns.Count > 0)
                     {
-                        var fieldName = fields[i].Trim();
-                        if (!fieldName.Contains("_CharacterLength"))
-                        {
-                            cultureColumns.Add(fieldName);
-                        }
+                        throw new InvalidDataException($"The CSV file is missing the required columns {string.Join(", ", missingColumns)}");
                     }
 
-                    // Then map each culture to its corresponding character length column
-                    foreach (var culture in cultureColumns)
+                    // Each culture column maps to its <culture>_CharacterLength column, when there is one.
+                    var cultures = new Dictionary<string, string?>();
+                    foreach (var header in headers)
                     {
-                        string? characterLengthColumn = null;
-                        var expectedCharLengthColumn = $"{culture}_CharacterLength";
-
-                        // Look for the character length column
-                        for (int i = 4; i < fields.Length; i++)
+                        if (CsvSystemColumns.Contains(header) || header.EndsWith(CharacterLengthSuffix, StringComparison.OrdinalIgnoreCase))
                         {
-                            if (fields[i].Trim().Equals(expectedCharLengthColumn, StringComparison.OrdinalIgnoreCase))
-                            {
-                                characterLengthColumn = expectedCharLengthColumn;
-                                break;
-                            }
+                            continue;
                         }
 
-                        cultures.Add(culture, characterLengthColumn);
+                        var characterLengthColumn = headers.FirstOrDefault(h => h.Equals(header + CharacterLengthSuffix, StringComparison.OrdinalIgnoreCase));
+                        cultures.TryAdd(header, characterLengthColumn);
                     }
 
                     var languageJsonModels = new List<LanguageJsonModel>();
@@ -2268,6 +2353,7 @@ namespace Localization.DomainService.Services
 
         private async Task<bool> ImportJsonFile(Stream stream, FileResponse fileData)
         {
+            var progress = BeginImport();
             try
             {
                 var languageJsonModels = ExtractModelsFromJson(stream);
@@ -2280,7 +2366,7 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "ImportJsonFile: Failed to import FileId:{Id}, FileName: {Name}", fileData.ItemId, fileData.Name);
+                await ReportImportFailureAsync("ImportJsonFile", fileData, progress, ex);
                 return false;
             }
         }
@@ -2342,7 +2428,11 @@ namespace Localization.DomainService.Services
             // A module whose name another import already took is reused, and its keys move to it.
             var validUilmApplicationsToBeInserted = uilmApplicationsToBeInserted.Where(x => x != null && x.ModuleName != null).DistinctBy(x => x.ModuleName).ToList();
             var validUilmApplicationsToBeUpdated = uilmApplicationsToBeUpdated.Where(x => x != null && x.ModuleName != null).DistinctBy(x => x.ModuleName).ToList();
+            var progress = _importProgress.Value;
+            progress?.StartWriting(validUilmApplicationsToBeInserted.Concat(validUilmApplicationsToBeUpdated), uilmResourceKeys, resourceKeysWithoutId);
             await InsertNewModulesBeforeKeysAsync(validUilmApplicationsToBeInserted, uilmResourceKeys, resourceKeysWithoutId);
+            // A module whose name was taken was swapped for the existing one; count that one too.
+            progress?.Touch(validUilmApplicationsToBeInserted, uilmResourceKeys, resourceKeysWithoutId);
             await SaveUilmApplication(validUilmApplicationsToBeInserted, validUilmApplicationsToBeUpdated, newModulesAlreadyInserted: true);
 
             await SaveUilmResourceKey(uilmResourceKeys, resourceKeysWithoutId, oldUilmResourceKeys);
@@ -2411,29 +2501,40 @@ namespace Localization.DomainService.Services
             return (fileData, stream);
         }
 
-        private static async Task<Stream> GetFileStream(FileResponse fileData)
+        /// <summary>
+        /// Downloads a stored file. Returns null (with a log) when the download fails, so callers report a failed
+        /// import or export instead of failing later on an empty stream.
+        /// </summary>
+        private async Task<Stream?> GetFileStream(FileResponse fileData)
         {
+            using var httpClient = _serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient();
+            using var request = new HttpRequestMessage(HttpMethod.Get, fileData.Url);
+            request.Headers.Add("X-Blocks-Key", BlocksContext.GetContext()?.TenantId);
 
-            using var httpClient = new HttpClient();
-            httpClient.DefaultRequestHeaders.Add("X-Blocks-Key", BlocksContext.GetContext()?.TenantId);
-
-            var fileUrl = fileData.Url;
-            var response = await httpClient.GetAsync(fileUrl);
-
-            if (!response.IsSuccessStatusCode)
+            try
             {
-                return Stream.Null;
+                using var response = await httpClient.SendAsync(request);
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogError("GetFileStream: Download failed with status {StatusCode} for FileId {FileId}", (int)response.StatusCode, fileData.ItemId);
+                    return null;
+                }
+
+                var memoryStream = new MemoryStream();
+                await response.Content.CopyToAsync(memoryStream);
+                memoryStream.Position = 0;
+                return memoryStream;
             }
-
-            var memoryStream = new MemoryStream();
-
-            await response.Content.CopyToAsync(memoryStream);
-
-            return memoryStream;
+            catch (HttpRequestException ex)
+            {
+                _logger.LogError(ex, "GetFileStream: Download failed for FileId {FileId}", fileData.ItemId);
+                return null;
+            }
         }
 
         private async Task<bool> ImportExcelFile(Stream stream, FileResponse fileData)
         {
+            var progress = BeginImport();
             try
             {
                 using XLWorkbook workbook = new XLWorkbook(stream);
@@ -2488,13 +2589,14 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "ImportExcelFile: Failed to import FileId:{Id}, FileName: {Name}", fileData.ItemId, fileData.Name);
+                await ReportImportFailureAsync("ImportExcelFile", fileData, progress, ex);
                 return false;
             }
         }
 
         private async Task<bool> ImportXlfFile(Stream stream, FileResponse fileData)
         {
+            var progress = BeginImport();
             try
             {
                 // Validate filename pattern - only accept messages.xlf (base) or messages.{lang}.xlf (language files)
@@ -2537,7 +2639,7 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "ImportXlfFile: Failed to import FileId:{Id}, FileName: {Name}", fileData.ItemId, fileData.Name);
+                await ReportImportFailureAsync("ImportXlfFile", fileData, progress, ex);
                 return false;
             }
         }
@@ -2847,7 +2949,11 @@ namespace Localization.DomainService.Services
             // A module whose name another import already took is reused, and its keys move to it.
             var validUilmApplicationsToBeInserted = uilmApplicationsToBeInserted.Where(x => x != null && x.ModuleName != null).DistinctBy(x => x.ModuleName).ToList();
             var validUilmApplicationsToBeUpdated = uilmApplicationsToBeUpdated.Where(x => x != null && x.ModuleName != null).DistinctBy(x => x.ModuleName).ToList();
+            var progress = _importProgress.Value;
+            progress?.StartWriting(validUilmApplicationsToBeInserted.Concat(validUilmApplicationsToBeUpdated), uilmResourceKeys, resourceKeysWithoutId);
             await InsertNewModulesBeforeKeysAsync(validUilmApplicationsToBeInserted, uilmResourceKeys, resourceKeysWithoutId);
+            // A module whose name was taken was swapped for the existing one; count that one too.
+            progress?.Touch(validUilmApplicationsToBeInserted, uilmResourceKeys, resourceKeysWithoutId);
             await SaveUilmApplication(validUilmApplicationsToBeInserted, validUilmApplicationsToBeUpdated, newModulesAlreadyInserted: true);
 
             await SaveXlfResourceKeys(uilmResourceKeys, resourceKeysWithoutId, oldUilmResourceKeys);
@@ -2966,7 +3072,11 @@ namespace Localization.DomainService.Services
             // A module whose name another import already took is reused, and its keys move to it.
             var distinctUilmApplicationsToBeInserted = uilmApplicationsToBeInserted.DistinctBy(x => x.ModuleName).ToList();
             var distinctUilmApplicationsToBeUpdated = uilmApplicationsToBeUpdated.DistinctBy(x => x.ModuleName).ToList();
+            var progress = _importProgress.Value;
+            progress?.StartWriting(distinctUilmApplicationsToBeInserted.Concat(distinctUilmApplicationsToBeUpdated), uilmResourceKeys, resourceKeysWithoutId);
             await InsertNewModulesBeforeKeysAsync(distinctUilmApplicationsToBeInserted, uilmResourceKeys, resourceKeysWithoutId);
+            // A module whose name was taken was swapped for the existing one; count that one too.
+            progress?.Touch(distinctUilmApplicationsToBeInserted, uilmResourceKeys, resourceKeysWithoutId);
             await SaveUilmApplication(distinctUilmApplicationsToBeInserted, distinctUilmApplicationsToBeUpdated, newModulesAlreadyInserted: true);
 
             await SaveUilmResourceKey(uilmResourceKeys, resourceKeysWithoutId, oldUilmResourceKeys);
