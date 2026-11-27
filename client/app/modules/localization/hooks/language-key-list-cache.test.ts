@@ -1,5 +1,5 @@
 import "@/modules/localization/i18n";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { localizationQueryKeys } from "../constants/query-keys";
@@ -112,6 +112,231 @@ describe("refreshLanguageKeyLists", () => {
     refreshLanguageKeyLists(queryClient, "reset");
 
     expect(queryClient.getQueryData(allViewKey)).toBeUndefined();
+  });
+});
+
+describe("refreshLanguageKeyLists after a delete", () => {
+  const duplicatesKey = localizationQueryKeys.languageKeys.infinite("t1", {
+    searchKey: "",
+    moduleIds: [],
+    sortProperty: "KeyName",
+    isDescending: false,
+    createStartDate: "",
+    createEndDate: "",
+    lastUpdateStartDate: "",
+    lastUpdateEndDate: "",
+    resourceSearchFilters: [],
+    missingLanguages: [],
+    onlyDuplicates: true,
+  });
+
+  const seedDuplicates = (queryClient: QueryClient) =>
+    queryClient.setQueryData(duplicatesKey, {
+      pages: [
+        { totalCount: 250, keys: [{ itemId: "a1" }, { itemId: "a2" }], hasMore: false },
+        { totalCount: 250, keys: [{ itemId: "b1" }, { itemId: "b2" }], hasMore: false },
+      ],
+      pageParams: [null, 1],
+    });
+
+  /** Puts a query on screen, as the table does; `queryFn` counts the chunk requests. */
+  const observe = (queryClient: QueryClient, queryKey: readonly unknown[]) => {
+    const queryFn = vi.fn(() => new Promise<never>(() => {}));
+    const observer = new InfiniteQueryObserver(queryClient, {
+      queryKey,
+      queryFn,
+      initialPageParam: null,
+      getNextPageParam: () => undefined,
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    return { queryFn, unsubscribe };
+  };
+
+  it("reloads an on-screen duplicates list from its first chunk once, after rows were deleted", () => {
+    const queryClient = seed();
+    seedDuplicates(queryClient);
+    const { queryFn, unsubscribe } = observe(queryClient, duplicatesKey);
+
+    const result = refreshLanguageKeyLists(queryClient, removeLanguageKeyRows(["a1"]));
+
+    expect(result).toEqual({ resetActiveAllView: true });
+    expect(queryClient.getQueryData(duplicatesKey)).toBeUndefined();
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    expect(queryFn).toHaveBeenCalledWith(expect.objectContaining({ pageParam: null }));
+    unsubscribe();
+  });
+
+  it("reloads an on-screen duplicates list even when none of its loaded rows were deleted", () => {
+    const queryClient = seed();
+    seedDuplicates(queryClient);
+    const { queryFn, unsubscribe } = observe(queryClient, duplicatesKey);
+
+    const result = refreshLanguageKeyLists(queryClient, removeLanguageKeyRows(["evicted"]));
+
+    expect(result.resetActiveAllView).toBe(true);
+    expect(queryClient.getQueryData(duplicatesKey)).toBeUndefined();
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    unsubscribe();
+  });
+
+  it("drops an off-screen duplicates list that held deleted rows, without a request", () => {
+    const queryClient = seed();
+    seedDuplicates(queryClient);
+    const fetch = vi.spyOn(queryClient, "fetchQuery");
+
+    const result = refreshLanguageKeyLists(queryClient, removeLanguageKeyRows(["b2"]));
+
+    expect(result.resetActiveAllView).toBe(false);
+    expect(queryClient.getQueryData(duplicatesKey)).toBeUndefined();
+    expect(queryClient.getQueryState(duplicatesKey)?.fetchStatus).toBe("idle");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps an off-screen duplicates list that held none of the deleted rows", () => {
+    const queryClient = seed();
+    seedDuplicates(queryClient);
+    const before = queryClient.getQueryData(duplicatesKey);
+
+    refreshLanguageKeyLists(queryClient, removeLanguageKeyRows(["zzz"]));
+
+    expect(queryClient.getQueryData(duplicatesKey)).toEqual(before);
+  });
+
+  it("reloads the on-screen cursor list when some deleted keys were no longer loaded", () => {
+    const queryClient = seed();
+    const { queryFn, unsubscribe } = observe(queryClient, allViewKey);
+
+    // "x" sat in a chunk that was evicted while scrolling, so the loaded rows can't say the total.
+    const result = refreshLanguageKeyLists(queryClient, removeLanguageKeyRows(["a", "x"]));
+
+    expect(result.resetActiveAllView).toBe(true);
+    expect(queryClient.getQueryData(allViewKey)).toBeUndefined();
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    unsubscribe();
+  });
+
+  it("patches the on-screen cursor list in place, with no request, when every deleted key was loaded", () => {
+    const queryClient = seed();
+    const { queryFn, unsubscribe } = observe(queryClient, allViewKey);
+
+    const result = refreshLanguageKeyLists(queryClient, removeLanguageKeyRows(["b", "c"]));
+
+    expect(result.resetActiveAllView).toBe(false);
+    const data = queryClient.getQueryData<AllViewData>(allViewKey)!;
+    expect(data.pages.flatMap((page) => page.keys.map((key) => key.itemId))).toEqual(["a", "d"]);
+    expect(data.pages.map((page) => page.totalCount)).toEqual([2, 2]);
+    expect(queryFn).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+
+  it("reports an on-screen cursor list emptied by the delete as reset", () => {
+    const queryClient = seed();
+    const { queryFn, unsubscribe } = observe(queryClient, allViewKey);
+
+    const result = refreshLanguageKeyLists(queryClient, removeLanguageKeyRows(["a", "b", "c", "d"]));
+
+    expect(result.resetActiveAllView).toBe(true);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    unsubscribe();
+  });
+
+  it("patches an off-screen cursor list in place even when some deleted keys were not loaded", () => {
+    const queryClient = seed();
+
+    const result = refreshLanguageKeyLists(queryClient, removeLanguageKeyRows(["a", "x", "y"]));
+
+    expect(result.resetActiveAllView).toBe(false);
+    const data = queryClient.getQueryData<AllViewData>(allViewKey)!;
+    expect(data.pages.flatMap((page) => page.keys.map((key) => key.itemId))).toEqual([
+      "b",
+      "c",
+      "d",
+    ]);
+    expect(data.pages.map((page) => page.totalCount)).toEqual([3, 3]);
+  });
+
+  it("leaves an off-screen cursor list holding none of the deleted keys as it was", () => {
+    const queryClient = seed();
+    const before = queryClient.getQueryData<AllViewData>(allViewKey);
+
+    refreshLanguageKeyLists(queryClient, removeLanguageKeyRows(["x"]));
+
+    expect(queryClient.getQueryData(allViewKey)).toEqual(before);
+  });
+
+  it("keeps an unknown total unknown and never lowers a total below zero", () => {
+    const queryClient = seed();
+    queryClient.setQueryData(allViewKey, {
+      pages: [
+        { totalCount: null, keys: [{ itemId: "a" }, { itemId: "b" }, { itemId: "c" }] },
+        { totalCount: 1, keys: [{ itemId: "d" }] },
+      ],
+      pageParams: [null, "d"],
+    });
+
+    refreshLanguageKeyLists(queryClient, removeLanguageKeyRows(["a", "b"]));
+
+    const data = queryClient.getQueryData<{ pages: Array<{ totalCount: number | null }> }>(
+      allViewKey,
+    )!;
+    expect(data.pages.map((page) => page.totalCount)).toEqual([null, 0]);
+  });
+
+  it("never resets for a patch that deletes nothing, even on screen", () => {
+    const queryClient = seed();
+    seedDuplicates(queryClient);
+    const cursor = observe(queryClient, allViewKey);
+    const duplicates = observe(queryClient, duplicatesKey);
+
+    const result = refreshLanguageKeyLists(
+      queryClient,
+      replaceLanguageKeyRows([{ itemId: "a1", keyName: "renamed" }]),
+    );
+
+    expect(result.resetActiveAllView).toBe(false);
+    expect(queryClient.getQueryData<AllViewData>(duplicatesKey)!.pages[0].keys[0]).toMatchObject({
+      itemId: "a1",
+      keyName: "renamed",
+    });
+    expect(
+      queryClient.getQueryData<AllViewData>(duplicatesKey)!.pages.map((page) => page.totalCount),
+    ).toEqual([250, 250]);
+    expect(cursor.queryFn).not.toHaveBeenCalled();
+    expect(duplicates.queryFn).not.toHaveBeenCalled();
+    cursor.unsubscribe();
+    duplicates.unsubscribe();
+  });
+
+  it("reports a reset of every All view as on screen only when one was", () => {
+    const offScreen = seed();
+    expect(refreshLanguageKeyLists(offScreen, "reset")).toEqual({ resetActiveAllView: false });
+
+    const onScreen = seed();
+    const { unsubscribe } = observe(onScreen, allViewKey);
+    expect(refreshLanguageKeyLists(onScreen, "reset")).toEqual({ resetActiveAllView: true });
+    unsubscribe();
+  });
+
+  it("reports nothing reset when the All view is kept", () => {
+    const queryClient = seed();
+    const { queryFn, unsubscribe } = observe(queryClient, allViewKey);
+    expect(refreshLanguageKeyLists(queryClient, "keep")).toEqual({ resetActiveAllView: false });
+    expect(queryFn).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+});
+
+describe("removeLanguageKeyRows", () => {
+  it("filters the deleted rows and carries every requested ID, loaded or not", () => {
+    const patch = removeLanguageKeyRows(["a", "x", "a"]);
+    expect(patch([{ itemId: "a" }, { itemId: "b" }] as never)).toEqual([{ itemId: "b" }]);
+    expect([...patch.removedItemIds]).toEqual(["a", "x"]);
+  });
+
+  it("is the only patch that carries deleted IDs", () => {
+    expect(replaceLanguageKeyRows([])).not.toHaveProperty("removedItemIds");
+    expect(removeGlossaryFromLanguageKeyRows("g1")).not.toHaveProperty("removedItemIds");
   });
 });
 

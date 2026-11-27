@@ -6,8 +6,11 @@ import {
 } from "../constants/query-keys";
 import {
   ExportHistoryFilters,
+  IBaseMutationResponse,
   IBlocksLanguageKey,
   IBlocksLanguageKeyResponse,
+  IBulkKeyActionResponse,
+  IDeleteKeysPayload,
   IDeleteModuleRequest,
   IGetGlossariesResponse,
   IGlossary,
@@ -722,16 +725,27 @@ export const useSaveLanguage = () => {
   });
 };
 
+/**
+ * A delete's response plus whether it reset the All view on screen (client-only, never sent): the
+ * page then scrolls to the top and clears the selection. The lists are refreshed inside the
+ * mutation, so the result says so itself rather than the page reading a cache the reload may
+ * already have refilled.
+ */
+export type WithAllViewReset<TResponse> = TResponse & { allViewReset?: boolean };
+
 export const useDeleteLanguageKey = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ["language-key", "delete"],
-    mutationFn: (payload: { itemId: string }) => languageManagerService.deleteLanguageKey(payload),
-    onSuccess: (response, payload) => {
-      refreshLanguageKeyLists(
+    mutationFn: async (payload: {
+      itemId: string;
+    }): Promise<WithAllViewReset<IBaseMutationResponse>> => {
+      const response = await languageManagerService.deleteLanguageKey(payload);
+      const { resetActiveAllView } = refreshLanguageKeyLists(
         queryClient,
         response?.isSuccess ? removeLanguageKeyRows([payload.itemId]) : "keep",
       );
+      return { ...response, allViewReset: resetActiveAllView };
     },
   });
 };
@@ -740,11 +754,17 @@ export const useDeleteLanguageKeys = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ["language-keys", "bulk-delete"],
-    mutationFn: languageManagerService.deleteLanguageKeys,
-    onSuccess: (response, payload) => {
+    mutationFn: async (
+      payload: IDeleteKeysPayload,
+    ): Promise<WithAllViewReset<IBulkKeyActionResponse>> => {
+      const response = await languageManagerService.deleteLanguageKeys(payload);
       // A filter-form delete names no rows; the All view reloads instead.
       const allView = "itemIds" in payload ? removeLanguageKeyRows(payload.itemIds) : "reset";
-      refreshLanguageKeyLists(queryClient, response?.isSuccess ? allView : "keep");
+      const { resetActiveAllView } = refreshLanguageKeyLists(
+        queryClient,
+        response?.isSuccess ? allView : "keep",
+      );
+      return { ...response, allViewReset: resetActiveAllView };
     },
   });
 };

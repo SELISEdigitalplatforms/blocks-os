@@ -1,5 +1,5 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { languageManagerService } from "@/modules/localization/services/language-manager.service";
@@ -274,6 +274,126 @@ describe("localization/hooks/use-language-manager", () => {
 
     expect(resetQueries).toHaveBeenCalledWith({
       queryKey: localizationQueryKeys.languageKeys.infinitePrefix,
+    });
+  });
+
+  describe("delete hooks report whether they reset the All view on screen", () => {
+    const allViewKey = (onlyDuplicates: boolean) =>
+      localizationQueryKeys.languageKeys.infinite("tenant-1", {
+        searchKey: "",
+        moduleIds: [],
+        sortProperty: "KeyName",
+        isDescending: false,
+        createStartDate: "",
+        createEndDate: "",
+        lastUpdateStartDate: "",
+        lastUpdateEndDate: "",
+        resourceSearchFilters: [],
+        missingLanguages: [],
+        onlyDuplicates,
+      });
+
+    /** Seeds an All view of rows a, b, c and, when `onScreen`, observes it as the table does. */
+    const seedAllView = (queryClient: QueryClient, onlyDuplicates: boolean, onScreen: boolean) => {
+      const queryKey = allViewKey(onlyDuplicates);
+      queryClient.setQueryDefaults(localizationQueryKeys.languageKeys.infinitePrefix, {
+        gcTime: Infinity,
+      });
+      queryClient.setQueryData(queryKey, {
+        pages: [
+          {
+            totalCount: 3,
+            keys: [{ itemId: "a" }, { itemId: "b" }, { itemId: "c" }],
+            hasMore: false,
+            nextCursor: null,
+          },
+        ],
+        pageParams: [null],
+      });
+      if (!onScreen) return () => {};
+      const observer = new InfiniteQueryObserver(queryClient, {
+        queryKey,
+        queryFn: () => new Promise<never>(() => {}),
+        initialPageParam: null,
+        getNextPageParam: () => undefined,
+        staleTime: Infinity,
+      });
+      return observer.subscribe(() => {});
+    };
+
+    it.each([
+      ["a duplicates list on screen", true, true, ["a"], true],
+      ["a cursor list on screen missing an evicted key", false, true, ["a", "evicted"], true],
+      ["a cursor list on screen emptied by the delete", false, true, ["a", "b", "c"], true],
+      ["a cursor list on screen patched in place", false, true, ["a"], false],
+      ["a duplicates list off screen", true, false, ["a"], false],
+    ] as const)(
+      "useDeleteLanguageKeys resolves allViewReset for %s",
+      async (_label, onlyDuplicates, onScreen, itemIds, expected) => {
+        svc.deleteLanguageKeys.mockResolvedValue({ isSuccess: true, errors: null } as never);
+        const { queryClient, wrapper } = createQueryWrapper();
+        const unsubscribe = seedAllView(queryClient, onlyDuplicates, onScreen);
+        const { result } = renderHook(() => hooks.useDeleteLanguageKeys(), { wrapper });
+
+        const response = await result.current.mutateAsync({ itemIds: [...itemIds] });
+
+        expect(response).toEqual({ isSuccess: true, errors: null, allViewReset: expected });
+        unsubscribe();
+      },
+    );
+
+    it.each([
+      ["a duplicates list on screen", true, true, true],
+      ["a cursor list on screen", false, true, false],
+      ["a duplicates list off screen", true, false, false],
+    ] as const)(
+      "useDeleteLanguageKey resolves allViewReset for %s",
+      async (_label, onlyDuplicates, onScreen, expected) => {
+        svc.deleteLanguageKey.mockResolvedValue({ isSuccess: true, errors: null } as never);
+        const { queryClient, wrapper } = createQueryWrapper();
+        const unsubscribe = seedAllView(queryClient, onlyDuplicates, onScreen);
+        const { result } = renderHook(() => hooks.useDeleteLanguageKey(), { wrapper });
+
+        const response = await result.current.mutateAsync({ itemId: "a" });
+
+        expect(response).toEqual({ isSuccess: true, errors: null, allViewReset: expected });
+        unsubscribe();
+      },
+    );
+
+    it("a refused delete keeps the All view and reports no reset", async () => {
+      svc.deleteLanguageKeys.mockResolvedValue({ isSuccess: false, errors: { x: 1 } } as never);
+      const { queryClient, wrapper } = createQueryWrapper();
+      const unsubscribe = seedAllView(queryClient, true, true);
+      const before = queryClient.getQueryData(allViewKey(true));
+      const { result } = renderHook(() => hooks.useDeleteLanguageKeys(), { wrapper });
+
+      const response = await result.current.mutateAsync({ itemIds: ["a"] });
+
+      expect(response.allViewReset).toBe(false);
+      expect(queryClient.getQueryData(allViewKey(true))).toBe(before);
+      unsubscribe();
+    });
+
+    it("a filter-form delete reports a reset when an All view was on screen", async () => {
+      svc.deleteLanguageKeys.mockResolvedValue({ isSuccess: true, errors: null } as never);
+      const { queryClient, wrapper } = createQueryWrapper();
+      const unsubscribe = seedAllView(queryClient, false, true);
+      const { result } = renderHook(() => hooks.useDeleteLanguageKeys(), { wrapper });
+
+      const response = await result.current.mutateAsync({
+        filter: hooks.buildKeyListFilter({
+          searchKey: "",
+          moduleIds: [],
+          sortProperty: "KeyName",
+          isDescending: false,
+        }),
+        excludedItemIds: [],
+        expectedCount: 3,
+      });
+
+      expect(response.allViewReset).toBe(true);
+      unsubscribe();
     });
   });
 
