@@ -31,11 +31,19 @@ namespace Localization.DomainService.Tests.Repositories
         private readonly IMongoDatabase _database;
         private readonly Mock<IDbContextProvider> _provider = new();
         private readonly ManualTimeProvider _time = new();
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(string Command, string Collection)> _commands = new();
 
         public UilmStorageMongoIntegrationTests()
         {
             TestBlocksContext.Set("uilm-tenant");
-            _client = new MongoClient(Blocks.TestSupport.MongoIntegrationFixture.ConnectionString);
+            var settings = MongoClientSettings.FromConnectionString(Blocks.TestSupport.MongoIntegrationFixture.ConnectionString);
+            settings.ClusterConfigurator = cluster => cluster.Subscribe<MongoDB.Driver.Core.Events.CommandStartedEvent>(e =>
+            {
+                if (e.DatabaseNamespace?.DatabaseName != _databaseName) return;
+                var collection = e.Command.TryGetValue(e.CommandName, out var target) && target.IsString ? target.AsString : "";
+                _commands.Enqueue((e.CommandName, collection));
+            });
+            _client = new MongoClient(settings);
             _database = _client.GetDatabase(_databaseName);
             _database.RunCommand<BsonDocument>(new BsonDocument("ping", 1));
             _provider.Setup(x => x.GetDatabase(It.IsAny<string>())).Returns(_database);
@@ -145,11 +153,89 @@ namespace Localization.DomainService.Tests.Repositories
                 new UilmFile { Id = "other|xx-XX", ModuleName = "other", Language = "xx-XX", Content = "{}" }
             });
 
-            var removed = await Keys().DeleteUilmFilesOfOtherLanguagesAsync(Module, new[] { "en-US", "key" });
+            var removed = await Keys().DeleteUilmFilesOfOtherLanguagesAsync(Module, new[] { "en-US", "key" }, olderThanVersion: 2);
 
             removed.Select(r => r.FileId).Should().Equal("f-xx");
             (await UilmFiles.Find(FilterDefinition<UilmFile>.Empty).Project(f => f.Id).ToListAsync())
                 .Should().BeEquivalentTo("app-login|en-US", "other|xx-XX");
+        }
+
+        [Fact]
+        public async Task RemovedLanguages_KeepARowAtOrAboveTheRunsVersion_AndDoNotReturnIt_SPEC6_C1()
+        {
+            await UilmFiles.InsertManyAsync(new[] { Pointer("en-US", 6, "f-en"), Pointer("fr-FR", 6, "f-fr"), Pointer("de-DE", 5, "f-de") });
+
+            var removed = await Keys().DeleteUilmFilesOfOtherLanguagesAsync(Module, new[] { "en-US", "key" }, olderThanVersion: 5);
+
+            removed.Should().BeEmpty();
+            (await UilmFiles.CountDocumentsAsync(FilterDefinition<UilmFile>.Empty)).Should().Be(3);
+        }
+
+        [Fact]
+        public async Task RemovedLanguages_DeleteLegacyRowsWithoutAVersion_AndReturnTheirFiles_SPEC6_C10()
+        {
+            await UilmFiles.InsertManyAsync(new[]
+            {
+                Pointer("en-US", 4, "f-en"),
+                new UilmFile { Id = "legacy-1", ModuleName = Module, Language = "xx-XX", Content = "{}" },
+                new UilmFile { Id = "legacy-2", ModuleName = Module, Language = "xx-XX", Content = "{}", FileId = "f-legacy" }
+            });
+
+            var removed = await Keys().DeleteUilmFilesOfOtherLanguagesAsync(Module, new[] { "en-US", "key" }, olderThanVersion: 5);
+
+            removed.Select(r => r.Id).Should().BeEquivalentTo("legacy-1", "legacy-2");
+            removed.Where(r => r.FileId != null).Select(r => r.FileId).Should().Equal("f-legacy");
+            (await UilmFiles.Find(FilterDefinition<UilmFile>.Empty).Project(f => f.Id).ToListAsync()).Should().Equal("app-login|en-US");
+        }
+
+        [Fact]
+        public async Task RemovedLanguages_NeverTouchAnotherModule_SPEC6_C11()
+        {
+            await UilmFiles.InsertManyAsync(new[]
+            {
+                Pointer("en-US", 1, "f-en"),
+                new UilmFile { Id = "other|xx-XX", ModuleName = "other", Language = "xx-XX", Content = "{}", Version = 1 },
+                new UilmFile { Id = "other|legacy", ModuleName = "other", Language = "yy-YY", Content = "{}" }
+            });
+
+            (await Keys().DeleteUilmFilesOfOtherLanguagesAsync(Module, new[] { "en-US", "key" }, olderThanVersion: 9)).Should().BeEmpty();
+
+            (await UilmFiles.CountDocumentsAsync(FilterDefinition<UilmFile>.Empty)).Should().Be(3);
+        }
+
+        [Fact]
+        public async Task RemovedLanguages_WithNothingDropped_IssueOneFindAndNoDelete_SPEC6_C12()
+        {
+            await UilmFiles.InsertManyAsync(new[] { Pointer("en-US", 1, "f-en"), Pointer("key", 1) });
+            var keys = Keys();
+            await IndexNamesAsync("UilmFiles");
+            _commands.Clear();
+
+            await keys.DeleteUilmFilesOfOtherLanguagesAsync(Module, new[] { "en-US", "key" }, olderThanVersion: 2);
+
+            _commands.Where(c => c.Collection == "UilmFiles" && c.Command != "createIndexes" && c.Command != "listIndexes")
+                .Select(c => c.Command).Should().Equal("find");
+        }
+
+        [Fact]
+        public async Task ConfirmPointerVersion_SetsOnlyTheVersion_AndIsANoOpAtOrAboveIt_SPEC6_H13_C15()
+        {
+            var original = Pointer("fr-FR", 3, "f-fr", "{\"a\":\"x\"}");
+            original.Url = "https://files.test/f-fr";
+            original.ContentHash = "hash";
+            original.PublishedAt = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+            await UilmFiles.InsertOneAsync(original);
+            await UilmFiles.InsertOneAsync(Pointer("de-DE", 7, "f-de"));
+            var keys = Keys();
+
+            (await keys.ConfirmUilmFilePointerVersionAsync(original.Id, 6)).Should().BeTrue();
+            (await keys.ConfirmUilmFilePointerVersionAsync(UilmFile.PointerId(Module, "de-DE"), 6)).Should().BeFalse();
+            (await keys.ConfirmUilmFilePointerVersionAsync(UilmFile.PointerId(Module, "missing"), 6)).Should().BeFalse();
+
+            var raised = await UilmFiles.Find(f => f.Id == original.Id).SingleAsync();
+            raised.Should().BeEquivalentTo(original, o => o.Excluding(f => f.Version));
+            raised.Version.Should().Be(6);
+            (await UilmFiles.Find(f => f.Id == UilmFile.PointerId(Module, "de-DE")).SingleAsync()).Version.Should().Be(7);
         }
 
         [Fact]
@@ -368,6 +454,33 @@ namespace Localization.DomainService.Tests.Repositories
             new UilmFile { Language = "en-US", Content = english },
             new UilmFile { Language = "key", Content = "{\"title\":\"title\"}" }
         };
+
+        [Fact]
+        public async Task SkippedPointerOfAReAddedLanguage_SurvivesAnOlderRun_SPEC6_H13_C14()
+        {
+            var storage = new FakeStorage();
+            var (publisher, reader, _) = Pipeline(storage);
+            var withFrench = new List<UilmFile>
+            {
+                new() { Language = "en-US", Content = "{\"title\":\"Sign in\"}" },
+                new() { Language = "fr-FR", Content = "{\"title\":\"Connexion\"}" },
+                new() { Language = "key", Content = "{\"title\":\"title\"}" }
+            };
+
+            // fr-FR is published at v3; run 6 (fr-FR re-added) skips every file as unchanged; run 5 [en-US] ends last.
+            await publisher.PublishModuleAsync(new UilmPublishSession(3, true, false), Module, withFrench);
+            var frenchFile = (await UilmFiles.Find(f => f.Id == "app-login|fr-FR").SingleAsync()).FileId;
+            (await publisher.PublishModuleAsync(new UilmPublishSession(6, true, false), Module, withFrench))
+                .Should().Be(new UilmModulePublishResult(0, 3, false));
+            await publisher.PublishModuleAsync(new UilmPublishSession(5, true, false), Module, Files("{\"title\":\"Sign in\"}"));
+
+            var french = await UilmFiles.Find(f => f.Id == "app-login|fr-FR").SingleAsync();
+            french.Version.Should().Be(6);
+            french.FileId.Should().Be(frenchFile);
+            (await LedgerRow(frenchFile!)).State.Should().Be(UilmStoredFileState.Live);
+            (await reader.ReadAsync(new GetUilmFileRequest { ModuleName = Module, Language = "fr-FR" }, null)).Bytes
+                .Should().Equal(Encoding.UTF8.GetBytes("{\"title\":\"Connexion\"}"));
+        }
 
         [Fact]
         public async Task PublishReadAndMaintenance_EndToEnd_E1_E4_H4_H7()
