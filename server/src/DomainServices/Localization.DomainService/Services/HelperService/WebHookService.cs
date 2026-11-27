@@ -1,5 +1,6 @@
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Shared;
+using Localization.DomainService.Shared.DTOs;
 using Localization.DomainService.Shared.Entities;
 using Microsoft.Extensions.Logging;
 
@@ -7,6 +8,14 @@ namespace Localization.DomainService.Services.HelperService
 {
     public class WebHookService : IWebHookService
     {
+        public const string UrlRequired = "Webhook URL is required.";
+        public const string ContentTypeRequired = "Webhook content type is required.";
+        public const string HeaderKeyRequired = "Webhook secret header key is required.";
+        public const string SecretRequired = "Webhook secret is required.";
+
+        private static readonly Action<ILogger, string?, Exception?> _duplicateRows = LoggerMessage.Define<string?>(
+            LogLevel.Warning, new EventId(0, "WebhookDuplicateRows"), "Tenant has more than one webhook row; using the oldest ({ItemId})");
+
         private readonly IBlocksWebhookRepository _blocksWebhookRepository;
         private readonly IHttpHelperServices _httpHelperServices;
         private readonly ILogger<WebHookService> _logger;
@@ -37,7 +46,7 @@ namespace Localization.DomainService.Services.HelperService
         /// </summary>
         public async Task<bool> CallWebhook(object payload)
         {
-            var webhook = await _blocksWebhookRepository.GetAsync();
+            var webhook = await GetEffectiveAsync().ConfigureAwait(false);
             if (webhook == null || webhook.IsDisabled) return true;
 
             for (var attempt = 1; attempt <= MaxAttempts; attempt++)
@@ -85,11 +94,46 @@ namespace Localization.DomainService.Services.HelperService
                 : type.Name;
         }
 
-        public async Task<ApiResponse> SaveWebhookAsync(BlocksWebhook webhook)
+        public async Task<ApiResponse> SaveWebhookAsync(SaveWebhookRequest request)
         {
+            ArgumentNullException.ThrowIfNull(request);
             try
             {
-                await _blocksWebhookRepository.SaveAsync(webhook);
+                var existing = await GetEffectiveAsync().ConfigureAwait(false);
+
+                var keepSecret = request.BlocksWebhookSecret is null
+                    || string.IsNullOrWhiteSpace(request.BlocksWebhookSecret.Secret)
+                    || request.BlocksWebhookSecret.Secret == WebhookConfigResponse.Mask;
+                var secret = keepSecret ? existing?.BlocksWebhookSecret?.Secret : request.BlocksWebhookSecret!.Secret;
+                var headerKey = request.BlocksWebhookSecret is null
+                    ? existing?.BlocksWebhookSecret?.HeaderKey
+                    : request.BlocksWebhookSecret.HeaderKey;
+
+                if (string.IsNullOrWhiteSpace(request.Url)) return new ApiResponse(UrlRequired);
+                if (string.IsNullOrWhiteSpace(request.ContentType)) return new ApiResponse(ContentTypeRequired);
+                if (string.IsNullOrWhiteSpace(headerKey)) return new ApiResponse(HeaderKeyRequired);
+                if (string.IsNullOrEmpty(secret)) return new ApiResponse(SecretRequired);
+
+                var now = DateTime.UtcNow;
+                var webhook = new BlocksWebhook
+                {
+                    ItemId = existing?.ItemId ?? Guid.NewGuid().ToString(),
+                    CreateDate = existing?.CreateDate ?? now,
+                    LastUpdateDate = now,
+                    Url = request.Url,
+                    ContentType = request.ContentType,
+                    BlocksWebhookSecret = new BlocksWebhookSecret { HeaderKey = headerKey, Secret = secret },
+                    IsDisabled = request.IsDisabled,
+                };
+
+                if (existing is null)
+                {
+                    await _blocksWebhookRepository.InsertAsync(webhook).ConfigureAwait(false);
+                }
+                else
+                {
+                    await _blocksWebhookRepository.ReplaceAsync(webhook).ConfigureAwait(false);
+                }
             }
             catch (Exception ex)
             {
@@ -100,9 +144,21 @@ namespace Localization.DomainService.Services.HelperService
             return new ApiResponse();
         }
 
-        public async Task<BlocksWebhook?> GetWebhookAsync()
+        public async Task<WebhookConfigResponse?> GetWebhookAsync()
         {
-            return await _blocksWebhookRepository.GetAsync();
+            var webhook = await GetEffectiveAsync().ConfigureAwait(false);
+            return webhook is null ? null : WebhookConfigResponse.From(webhook);
+        }
+
+        private async Task<BlocksWebhook?> GetEffectiveAsync()
+        {
+            var (effective, hasDuplicates) = await _blocksWebhookRepository.GetEffectiveAsync().ConfigureAwait(false);
+            if (hasDuplicates)
+            {
+                _duplicateRows(_logger, effective?.ItemId, null);
+            }
+
+            return effective;
         }
     }
 }
