@@ -56,6 +56,10 @@ namespace Localization.DomainService.Services
         Task PublishEnvironmentDataMigrationNotification(bool response, string? messageCoRelationId, string projectKey, string targetedProjectKey);
         Task CreateBulkKeyTimelineEntriesAsync(List<BlocksLanguageKey> keys, string logFrom, string targetedProjectKey);
         Task CreateBulkKeyTimelineEntriesAsync(List<BlocksLanguageKey> keys, List<BlocksLanguageKey> previousKeys, string logFrom, string targetedProjectKey);
+        /// <summary>Writes the entries under the given operation id, so several calls appear as one timeline operation.</summary>
+        Task CreateBulkKeyTimelineEntriesAsync(List<BlocksLanguageKey> keys, string logFrom, string targetedProjectKey, string operationId);
+        /// <summary>Writes the entries, with previous data, under the given operation id, so several calls appear as one timeline operation.</summary>
+        Task CreateBulkKeyTimelineEntriesAsync(List<BlocksLanguageKey> keys, List<BlocksLanguageKey> previousKeys, string logFrom, string targetedProjectKey, string operationId);
         Task<BaseMutationResponse> DeleteCollectionsAsync(DeleteCollectionsRequest request);
         Task<BaseMutationResponse> RollbackAsync(RollbackRequest request);
         Task<GetLanguageFileGenerationHistoryResponse> GetLanguageFileGenerationHistoryAsync(GetLanguageFileGenerationHistoryRequest request);

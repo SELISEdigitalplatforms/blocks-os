@@ -129,17 +129,42 @@ namespace Localization.Worker.Consumers
                 return;
             }
 
+            // One target module per name: source modules sharing a name would otherwise each get their own
+            // new id and collide on the same target row. The latest updated one wins (ties: smallest ItemId).
+            var uniqueSourceModules = sourceModules
+                .GroupBy(m => m.ModuleName, StringComparer.Ordinal)
+                .Select(g => g
+                    .OrderByDescending(m => m.LastUpdateDate)
+                    .ThenBy(m => m.ItemId, StringComparer.Ordinal)
+                    .First())
+                .ToList();
+
+            var deduplicatedModules = sourceModules.Count - uniqueSourceModules.Count;
+            if (deduplicatedModules > 0)
+            {
+                _logger.LogInformation("Deduplicated {Count} source modules with the same ModuleName", deduplicatedModules);
+            }
+
             // Get existing modules from target to preserve their ItemIds
-            var sourceModuleNames = sourceModules.Select(m => m.ModuleName).ToList();
+            var sourceModuleNames = uniqueSourceModules.Select(m => m.ModuleName).ToList();
             var existingTargetModules = await _migrationRepository.GetExistingModulesByNamesAsync(sourceModuleNames, @event.TargetedProjectKey);
 
-            // Handle potential duplicates by taking the first occurrence
-            var existingModuleByName = existingTargetModules
-                .GroupBy(m => m.ModuleName)
-                .ToDictionary(g => g.Key, g => g.First());
+            // Legacy duplicate rows are left in place; the same rule as the repository picks the one to update.
+            var existingGroups = existingTargetModules
+                .GroupBy(m => m.ModuleName, StringComparer.Ordinal)
+                .ToList();
+            var duplicateGroups = existingGroups.Count(g => g.Count() > 1);
+            if (duplicateGroups > 0)
+            {
+                _logger.LogWarning("Target project {TargetedProjectKey} has {GroupCount} module names with duplicate rows; the oldest row of each is updated",
+                    @event.TargetedProjectKey, duplicateGroups);
+            }
+
+            var existingModuleByName = existingGroups
+                .ToDictionary(g => g.Key, g => DuplicateRowRule.Choose(g), StringComparer.Ordinal);
 
             // Prepare modules for target environment - preserve existing ItemId or generate new one
-            var targetModules = sourceModules.Select(sourceModule =>
+            var targetModules = uniqueSourceModules.Select(sourceModule =>
             {
                 // Use existing ItemId if module exists in target, otherwise generate new one
                 var itemId = existingModuleByName.TryGetValue(sourceModule.ModuleName, out var existingModule)
@@ -159,8 +184,8 @@ namespace Localization.Worker.Consumers
                 };
             }).ToList();
 
-            // Bulk upsert modules using ModuleName as the unique key
-            await _migrationRepository.BulkUpsertModulesByNameAsync(targetModules, @event.TargetedProjectKey, @event.ShouldOverWriteExistingData);
+            // Bulk upsert modules: known rows by _id, new ones by ModuleName
+            await _migrationRepository.BulkUpsertModulesByNameAsync(targetModules, existingTargetModules, @event.TargetedProjectKey, @event.ShouldOverWriteExistingData);
 
             var operationType = @event.ShouldOverWriteExistingData ? "upserted" : "inserted new";
             _logger.LogInformation("Bulk {OperationType} {Count} modules into target project {TargetedProjectKey}",
@@ -170,15 +195,19 @@ namespace Localization.Worker.Consumers
                 @event.ProjectKey, @event.TargetedProjectKey);
         }
 
+        /// <summary>A source key chosen for migration: its id, trimmed name and source module name.</summary>
+        private sealed record KeyToMigrate(string ItemId, string KeyName, string ModuleName);
+
         private async Task MigrateKeysAsync(EnvironmentDataMigrationEvent @event)
         {
             _logger.LogInformation("Starting BlocksLanguageKey migration from {ProjectKey} to {TargetedProjectKey}",
                 @event.ProjectKey, @event.TargetedProjectKey);
 
-            // Get source keys from source project database
-            var sourceKeys = await _migrationRepository.GetAllKeysAsync(@event.ProjectKey);
+            // Only the key references are read up front; the full keys are fetched one batch at a time,
+            // so the size of the source project does not decide whether the migration can run.
+            var keyRefs = await _migrationRepository.GetKeyRefsAsync(@event.ProjectKey);
 
-            if (!sourceKeys.Any())
+            if (!keyRefs.Any())
             {
                 _logger.LogInformation("No keys found in source project {ProjectKey}", @event.ProjectKey);
                 return;
@@ -186,135 +215,186 @@ namespace Localization.Worker.Consumers
 
             // Key names are matched and written trimmed, as the XLIFF import already does, so
             // " save " in the source updates "save" in the target instead of adding a near-duplicate.
-            sourceKeys = TrimKeyNames(sourceKeys);
+            var trimmedRefs = TrimKeyNames(keyRefs);
 
-            // Get all modules from both source and target environments for ModuleName to ModuleId mapping
+            // Get all modules from both source and target environments for ModuleName to ModuleId mapping.
+            // All source modules are mapped (not only the de-duplicated ones), so keys under every source
+            // module sharing a name land in the one target module of that name.
             var sourceModules = await _migrationRepository.GetAllModulesAsync(@event.ProjectKey);
             var targetModules = await _migrationRepository.GetAllModulesAsync(@event.TargetedProjectKey);
 
-            // Create ModuleId -> ModuleName mapping for source (handle potential duplicates)
             var sourceModuleIdToNameMap = sourceModules
                 .GroupBy(m => m.ItemId)
                 .ToDictionary(g => g.Key, g => g.First().ModuleName);
-            // Create ModuleName -> ModuleId mapping for target (handle potential duplicates)
+            // Legacy duplicate target modules: keys go to the row the module migration updated
             var targetModuleNameToIdMap = targetModules
                 .GroupBy(m => m.ModuleName)
-                .ToDictionary(g => g.Key, g => g.First().ItemId);
+                .ToDictionary(g => g.Key, g => DuplicateRowRule.Choose(g).ItemId);
 
-            // Build list of unique (ModuleName, KeyName) pairs for finding existing keys in target
-            // Deduplicate by (ModuleName, KeyName) since same key may exist under modules with same name but different IDs
-            var moduleKeyPairs = sourceKeys
-                .Where(k => sourceModuleIdToNameMap.ContainsKey(k.ModuleId))
-                .Select(k => (ModuleName: sourceModuleIdToNameMap[k.ModuleId], KeyName: k.KeyName))
-                .Distinct()
+            var mappedRefs = trimmedRefs
+                .Where(r => r.Ref.ModuleId != null
+                         && sourceModuleIdToNameMap.TryGetValue(r.Ref.ModuleId, out var moduleName)
+                         && moduleName != null
+                         && targetModuleNameToIdMap.ContainsKey(moduleName))
+                .Select(r => (r.Ref, r.KeyName, ModuleName: sourceModuleIdToNameMap[r.Ref.ModuleId]))
                 .ToList();
 
-            // Get existing keys from target environment using ModuleName + KeyName combo
-            var existingTargetKeys = await _migrationRepository.GetExistingKeysByModuleNameAndKeyNameAsync(
-                moduleKeyPairs, targetModuleNameToIdMap, @event.TargetedProjectKey);
-
-            // Create lookup for existing keys by ModuleId + KeyName
-            var existingKeysByModuleIdAndKeyName = existingTargetKeys
-                .GroupBy(k => $"{k.ModuleId}:{k.KeyName}")
-                .ToDictionary(g => g.Key, g => g.First());
-
-            // Prepare keys for target environment with mapped ModuleIds
-            // Deduplicate source keys by (ModuleName, KeyName) - take the first/latest occurrence
-            var targetKeys = sourceKeys
-                .Where(sourceKey => sourceModuleIdToNameMap.ContainsKey(sourceKey.ModuleId)
-                                 && targetModuleNameToIdMap.ContainsKey(sourceModuleIdToNameMap[sourceKey.ModuleId]))
-                .GroupBy(sourceKey => (ModuleName: sourceModuleIdToNameMap[sourceKey.ModuleId], sourceKey.KeyName))
-                .Select(group =>
-                {
-                    // Take the most recently updated key if there are duplicates
-                    var sourceKey = group.OrderByDescending(k => k.LastUpdateDate).First();
-                    var moduleName = sourceModuleIdToNameMap[sourceKey.ModuleId];
-                    var targetModuleId = targetModuleNameToIdMap[moduleName];
-
-                    // Check if key already exists in target - use existing ItemId or generate new one
-                    var lookupKey = $"{targetModuleId}:{sourceKey.KeyName}";
-                    var existingKey = existingKeysByModuleIdAndKeyName.TryGetValue(lookupKey, out var existing) ? existing : null;
-
-                    return new BlocksLanguageKey
-                    {
-                        ItemId = existingKey?.ItemId ?? Guid.NewGuid().ToString(), // Preserve existing ItemId or generate new
-                        KeyName = sourceKey.KeyName,
-                        ModuleId = targetModuleId, // Map to target environment's ModuleId
-                        Value = sourceKey.Value,
-                        Resources = sourceKey.Resources,
-                        Routes = sourceKey.Routes,
-                        IsPartiallyTranslated = sourceKey.IsPartiallyTranslated,
-                        CreateDate = existingKey?.CreateDate ?? sourceKey.CreateDate, // Preserve target's create date if exists
-                        LastUpdateDate = DateTime.UtcNow,
-                        TenantId = @event.TargetedProjectKey,
-                        CreatedBy = existingKey?.CreatedBy ?? sourceKey.CreatedBy,
-                        LastUpdatedBy = sourceKey.LastUpdatedBy
-                    };
-                }).ToList();
-
-            // Log any keys that couldn't be migrated due to missing module mapping or deduplication
-            var processedKeysCount = sourceKeys
-                .Where(k => sourceModuleIdToNameMap.ContainsKey(k.ModuleId)
-                         && targetModuleNameToIdMap.ContainsKey(sourceModuleIdToNameMap[k.ModuleId]))
-                .Count();
-            var skippedKeysCount = sourceKeys.Count - processedKeysCount;
-            var deduplicatedCount = processedKeysCount - targetKeys.Count;
-
+            var skippedKeysCount = trimmedRefs.Count - mappedRefs.Count;
             if (skippedKeysCount > 0)
             {
                 _logger.LogWarning("Skipped {SkippedCount} keys due to missing module mapping in target environment", skippedKeysCount);
             }
+
+            // One key per (ModuleName, KeyName): the latest updated wins, ties by the smallest ItemId.
+            // The winners are copied in ItemId order, in batches.
+            var keysToMigrate = mappedRefs
+                .GroupBy(r => (r.ModuleName, r.KeyName))
+                .Select(g => g
+                    .OrderByDescending(r => r.Ref.LastUpdateDate)
+                    .ThenBy(r => r.Ref.ItemId, StringComparer.Ordinal)
+                    .First())
+                .OrderBy(r => r.Ref.ItemId, StringComparer.Ordinal)
+                .Select(r => new KeyToMigrate(r.Ref.ItemId, r.KeyName, r.ModuleName))
+                .ToList();
+
+            var deduplicatedCount = mappedRefs.Count - keysToMigrate.Count;
             if (deduplicatedCount > 0)
             {
                 _logger.LogInformation("Deduplicated {DeduplicatedCount} keys with same ModuleName+KeyName combination", deduplicatedCount);
             }
 
-            await LogUntrimmedTargetKeyNamesAsync(targetKeys, @event.TargetedProjectKey);
+            await LogUntrimmedTargetKeyNamesAsync(
+                keysToMigrate.Select(k => targetModuleNameToIdMap[k.ModuleName]).Distinct().ToList(),
+                @event.TargetedProjectKey);
 
-            // Bulk upsert keys using ModuleName + KeyName as the unique key
-            var upsertResult = await _migrationRepository.BulkUpsertKeysByModuleNameAndKeyNameAsync(
-                targetKeys, existingTargetKeys, targetModuleNameToIdMap, @event.TargetedProjectKey, @event.ShouldOverWriteExistingData);
+            // One operation id for the whole run, so all batches show as one operation in the key timeline.
+            var operationId = Guid.NewGuid().ToString();
+            var batches = keysToMigrate.Chunk(EnvironmentDataMigrationLimits.BatchSize).ToList();
+            var affectedKeysCount = 0;
+            var deletedKeysCount = 0;
+
+            for (var index = 0; index < batches.Count; index++)
+            {
+                var (affected, deleted, migrated) = await MigrateKeyBatchAsync(
+                    @event, batches[index], targetModuleNameToIdMap, operationId);
+                affectedKeysCount += affected;
+                deletedKeysCount += deleted;
+
+                _logger.LogDebug("Migrated key batch {BatchNumber}/{BatchCount} ({Count} keys)",
+                    index + 1, batches.Count, migrated);
+            }
+
+            if (deletedKeysCount > 0)
+            {
+                _logger.LogWarning("Skipped {SkippedCount} keys deleted from source project {ProjectKey} during the migration",
+                    deletedKeysCount, @event.ProjectKey);
+            }
 
             var operationType = @event.ShouldOverWriteExistingData ? "upserted" : "inserted new";
-            var affectedKeysCount = @event.ShouldOverWriteExistingData ? targetKeys.Count : upsertResult.InsertedKeys.Count;
             _logger.LogInformation("Bulk {OperationType} {Count} keys into target project {TargetedProjectKey}",
                 operationType, affectedKeysCount, @event.TargetedProjectKey);
-
-            // Create timeline entries based on the ShouldOverWriteExistingData flag
-            if (@event.ShouldOverWriteExistingData)
-            {
-                // When overwriting, create timeline entries for all keys with their previous data
-                await _keyManagementService.CreateBulkKeyTimelineEntriesAsync(targetKeys, existingTargetKeys, LogFromConstants.EnvironmentDataMigration, @event.TargetedProjectKey);
-            }
-            else
-            {
-                // When not overwriting, only create timeline entries for keys that were actually inserted (new keys)
-                if (upsertResult.InsertedKeys.Any())
-                {
-                    await _keyManagementService.CreateBulkKeyTimelineEntriesAsync(upsertResult.InsertedKeys, LogFromConstants.EnvironmentDataMigration, @event.TargetedProjectKey);
-                }
-            }
 
             _logger.LogInformation("BlocksLanguageKey migration completed from {ProjectKey} to {TargetedProjectKey}",
                 @event.ProjectKey, @event.TargetedProjectKey);
         }
 
-        private List<BlocksLanguageKey> TrimKeyNames(List<BlocksLanguageKey> sourceKeys)
+        /// <summary>
+        /// Copies one batch: fetches its source keys, looks up their target rows, upserts them and writes their
+        /// timelines. Returns the keys written (overwrite) or inserted, the keys deleted from the source since
+        /// they were chosen, and the keys sent to the target.
+        /// </summary>
+        private async Task<(int Affected, int Deleted, int Migrated)> MigrateKeyBatchAsync(
+            EnvironmentDataMigrationEvent @event,
+            KeyToMigrate[] batch,
+            Dictionary<string, string> targetModuleNameToIdMap,
+            string operationId)
         {
-            var kept = new List<BlocksLanguageKey>(sourceKeys.Count);
-            foreach (var key in sourceKeys)
+            var sourceKeys = await _migrationRepository.GetExistingKeysByItemIdsAsync(
+                batch.Select(k => k.ItemId).ToList(), @event.ProjectKey);
+            var sourceKeyById = sourceKeys
+                .GroupBy(k => k.ItemId)
+                .ToDictionary(g => g.Key, g => g.First());
+
+            // A key deleted from the source since its reference was read is skipped. The others keep the
+            // (trimmed) identity they were chosen by, so a batch never holds two keys for the same target row.
+            var present = batch
+                .Where(k => sourceKeyById.ContainsKey(k.ItemId))
+                .Select(k => (Key: k, Source: sourceKeyById[k.ItemId]))
+                .ToList();
+            var deleted = batch.Length - present.Count;
+
+            if (present.Count == 0)
             {
-                var trimmedName = key.KeyName?.Trim();
+                return (0, deleted, 0);
+            }
+
+            var moduleKeyPairs = present.Select(p => (p.Key.ModuleName, p.Key.KeyName)).ToList();
+            var existingTargetKeys = await _migrationRepository.GetExistingKeysByModuleNameAndKeyNameAsync(
+                moduleKeyPairs, targetModuleNameToIdMap, @event.TargetedProjectKey);
+
+            // Legacy duplicate target keys: the same rule as the repository picks the row that is updated
+            var existingKeysByModuleIdAndKeyName = existingTargetKeys
+                .GroupBy(k => $"{k.ModuleId}:{k.KeyName}")
+                .ToDictionary(g => g.Key, g => DuplicateRowRule.Choose(g));
+
+            var targetKeys = present.Select(p =>
+            {
+                var sourceKey = p.Source;
+                var targetModuleId = targetModuleNameToIdMap[p.Key.ModuleName];
+                existingKeysByModuleIdAndKeyName.TryGetValue($"{targetModuleId}:{p.Key.KeyName}", out var existingKey);
+
+                return new BlocksLanguageKey
+                {
+                    ItemId = existingKey?.ItemId ?? Guid.NewGuid().ToString(), // Preserve existing ItemId or generate new
+                    KeyName = p.Key.KeyName,
+                    ModuleId = targetModuleId, // Map to target environment's ModuleId
+                    Value = sourceKey.Value,
+                    Resources = sourceKey.Resources,
+                    Routes = sourceKey.Routes,
+                    IsPartiallyTranslated = sourceKey.IsPartiallyTranslated,
+                    CreateDate = existingKey?.CreateDate ?? sourceKey.CreateDate, // Preserve target's create date if exists
+                    LastUpdateDate = DateTime.UtcNow,
+                    TenantId = @event.TargetedProjectKey,
+                    CreatedBy = existingKey?.CreatedBy ?? sourceKey.CreatedBy,
+                    LastUpdatedBy = sourceKey.LastUpdatedBy
+                };
+            }).ToList();
+
+            var upsertResult = await _migrationRepository.BulkUpsertKeysByModuleNameAndKeyNameAsync(
+                targetKeys, existingTargetKeys, targetModuleNameToIdMap, @event.TargetedProjectKey, @event.ShouldOverWriteExistingData);
+
+            if (@event.ShouldOverWriteExistingData)
+            {
+                // When overwriting, create timeline entries for all keys with their previous data
+                await _keyManagementService.CreateBulkKeyTimelineEntriesAsync(
+                    targetKeys, existingTargetKeys, LogFromConstants.EnvironmentDataMigration, @event.TargetedProjectKey, operationId);
+                return (targetKeys.Count, deleted, targetKeys.Count);
+            }
+
+            // When not overwriting, only create timeline entries for keys that were actually inserted (new keys)
+            if (upsertResult.InsertedKeys.Any())
+            {
+                await _keyManagementService.CreateBulkKeyTimelineEntriesAsync(
+                    upsertResult.InsertedKeys, LogFromConstants.EnvironmentDataMigration, @event.TargetedProjectKey, operationId);
+            }
+            return (upsertResult.InsertedKeys.Count, deleted, targetKeys.Count);
+        }
+
+        private List<(SourceKeyRef Ref, string KeyName)> TrimKeyNames(List<SourceKeyRef> keyRefs)
+        {
+            var kept = new List<(SourceKeyRef Ref, string KeyName)>(keyRefs.Count);
+            foreach (var keyRef in keyRefs)
+            {
+                var trimmedName = keyRef.KeyName?.Trim();
                 if (string.IsNullOrEmpty(trimmedName))
                 {
                     continue;
                 }
 
-                key.KeyName = trimmedName;
-                kept.Add(key);
+                kept.Add((keyRef, trimmedName));
             }
 
-            var skipped = sourceKeys.Count - kept.Count;
+            var skipped = keyRefs.Count - kept.Count;
             if (skipped > 0)
             {
                 _logger.LogWarning("Skipped {SkippedCount} source keys whose name is empty after trimming", skipped);
@@ -327,9 +407,8 @@ namespace Localization.Worker.Consumers
         /// Rows written by earlier migrations may still carry untrimmed names. They are left as they
         /// are; the count only tells operators they exist.
         /// </summary>
-        private async Task LogUntrimmedTargetKeyNamesAsync(List<BlocksLanguageKey> targetKeys, string targetedProjectKey)
+        private async Task LogUntrimmedTargetKeyNamesAsync(List<string> moduleIds, string targetedProjectKey)
         {
-            var moduleIds = targetKeys.Select(k => k.ModuleId).Distinct().ToList();
             if (moduleIds.Count == 0)
             {
                 return;

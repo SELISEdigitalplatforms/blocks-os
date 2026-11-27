@@ -167,7 +167,7 @@ namespace Localization.DomainService.Tests
             var dbContextProvider = new Mock<IDbContextProvider>();
             var repository = new EnvironmentDataMigrationRepository(dbContextProvider.Object);
 
-            await repository.BulkUpsertModulesByNameAsync(new List<BlocksLanguageModule>(), "target-tenant", shouldOverwrite: true);
+            await repository.BulkUpsertModulesByNameAsync(new List<BlocksLanguageModule>(), new List<BlocksLanguageModule>(), "target-tenant", shouldOverwrite: true);
 
             dbContextProvider.Verify(x => x.GetDatabase(It.IsAny<string>()), Times.Never);
         }
