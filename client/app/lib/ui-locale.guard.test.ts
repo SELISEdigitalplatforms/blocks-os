@@ -170,7 +170,7 @@ describe("ui-locale guard: no new language-blind date or number formatting", () 
     const printable = Object.fromEntries(
       [...actual.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([path, hits]) => [path, countsOf(hits)]),
     );
-    console.log(JSON.stringify(printable, null, 2));
+    console.error(JSON.stringify(printable, null, 2));
   }
 
   it("adds no language-blind formatting beyond the baseline", () => {
