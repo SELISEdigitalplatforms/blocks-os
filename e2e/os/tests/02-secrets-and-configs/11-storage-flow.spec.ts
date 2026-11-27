@@ -18,7 +18,7 @@ import {
   verifyCardClickRegressionGuardFlow,
   verifyEmptyStateFlow,
   verifyS3CompatibleRequiredFieldsFlow,
-  verifySftpPasswordNotMaskedFlow,
+  verifySftpPasswordMaskedFlow,
   verifySftpRequiredFieldsFlow,
 } from "../../pages/secrets-and-configs/storage";
 
@@ -72,8 +72,9 @@ test.describe("flows", () => {
       await verifySftpRequiredFieldsFlow(page, sftpName);
     });
 
-    await test.step("[SFTP] Password field is not masked — documented regression guard", async () => {
-      await verifySftpPasswordNotMaskedFlow(page);
+    // Drift ef3ae79b: the SFTP password is masked now.
+    await test.step("[SFTP] Password field is masked", async () => {
+      await verifySftpPasswordMaskedFlow(page);
     });
 
     let sftpSaved = false;
@@ -128,7 +129,13 @@ test.describe("flows", () => {
     });
 
     await test.step("The combined 'Reset' button clears every active filter at once", async () => {
-      await resetClearsAllFiltersFlow(page, sftpName, s3CompatibleName, sftpSaved, s3CompatibleSaved);
+      await resetClearsAllFiltersFlow(
+        page,
+        sftpName,
+        s3CompatibleName,
+        sftpSaved,
+        s3CompatibleSaved,
+      );
     });
 
     await test.step("'View Details' opens the details drawer with the configuration's properties", async () => {
