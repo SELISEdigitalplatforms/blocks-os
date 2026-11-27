@@ -596,8 +596,10 @@ interface KeyPollEntry {
  * replaced and `onSettled(keyId, "done", key)` is called. After
  * {@link KEY_TRANSLATION_POLL_MAX_ATTEMPTS} checks it calls `onSettled(keyId, "timedOut")` and stops.
  *
- * Re-renders and a changing `onSettled` never restart a schedule: the effect follows only the set of
- * job IDs and the tenant. `checkNow()` checks every pending job once (e.g. on a completion event).
+ * Re-renders and a changing `onSettled` never restart a schedule: the effect follows only the set
+ * of jobs (their IDs and baselines) and the tenant. A job that comes back with a new baseline (the
+ * key was translated again) starts a fresh schedule with a fresh attempt count.
+ * `checkNow()` checks every pending job once (e.g. on a completion event).
  */
 export const useTranslateKeyWithPolling = (
   jobs: readonly KeyTranslationJob[],
@@ -607,8 +609,10 @@ export const useTranslateKeyWithPolling = (
   const queryClient = useQueryClient();
   const entriesRef = useRef(new Map<string, KeyPollEntry>());
   const pollRef = useRef<((keyId: string, entry: KeyPollEntry) => void) | null>(null);
-  const jobIdsKey = jobs
-    .map((job) => job.keyId)
+  // The baseline is part of the signature: a key that is translated again gets a new baseline,
+  // and its schedule has to start over with it.
+  const jobsKey = jobs
+    .map((job) => `${job.keyId}:${job.baselineLastUpdateDate}`)
     .sort((a, b) => a.localeCompare(b))
     .join("|");
 
@@ -666,7 +670,14 @@ export const useTranslateKeyWithPolling = (
       entries.delete(keyId);
     }
     for (const job of current) {
-      if (entries.has(job.keyId)) continue;
+      const existing = entries.get(job.keyId);
+      if (existing) {
+        if (existing.baselineLastUpdateDate === job.baselineLastUpdateDate) continue;
+        // The key was translated again with a new baseline: the old schedule would settle on the
+        // previous job's change and would spend the previous job's attempts.
+        if (existing.timer) clearTimeout(existing.timer);
+        entries.delete(job.keyId);
+      }
       const entry: KeyPollEntry = {
         baselineLastUpdateDate: job.baselineLastUpdateDate,
         attempts: 0,
@@ -676,7 +687,7 @@ export const useTranslateKeyWithPolling = (
       entry.timer = setTimeout(() => void poll(job.keyId, entry), KEY_TRANSLATION_POLL_INTERVAL_MS);
       entries.set(job.keyId, entry);
     }
-  }, [jobIdsKey, tenantId]);
+  }, [jobsKey, tenantId]);
 
   // Timers outlive job changes on purpose; they are cleared only on unmount.
   useEffect(() => {
