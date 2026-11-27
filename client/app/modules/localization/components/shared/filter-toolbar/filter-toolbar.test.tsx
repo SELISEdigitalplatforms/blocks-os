@@ -62,6 +62,70 @@ describe("filter-toolbar/search-input", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith("");
   });
+
+  it("calls the newest onChange once when the parent re-renders during the debounce (H4)", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = render(<SearchInput value="" onChange={first} placeholder="Find" />);
+
+    fireEvent.change(screen.getByPlaceholderText("Find"), { target: { value: "ke" } });
+    rerender(<SearchInput value="" onChange={second} placeholder="Find" />);
+    fireEvent.change(screen.getByPlaceholderText("Find"), { target: { value: "keys" } });
+    act(() => vi.advanceTimersByTime(300));
+
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledWith("keys");
+  });
+
+  it("calls the newest onChange even when no key is pressed after the re-render (H4)", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = render(<SearchInput value="" onChange={first} placeholder="Find" />);
+
+    fireEvent.change(screen.getByPlaceholderText("Find"), { target: { value: "keys" } });
+    rerender(<SearchInput value="" onChange={second} placeholder="Find" />);
+    act(() => vi.advanceTimersByTime(300));
+
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledExactlyOnceWith("keys");
+  });
+
+  it("sends nothing before a 300 ms pause, then exactly once (C2)", () => {
+    const onChange = vi.fn();
+    render(<SearchInput value="" onChange={onChange} placeholder="Find" />);
+    const input = screen.getByPlaceholderText("Find");
+
+    fireEvent.change(input, { target: { value: "a" } });
+    act(() => vi.advanceTimersByTime(200));
+    fireEvent.change(input, { target: { value: "ab" } });
+    act(() => vi.advanceTimersByTime(200));
+    fireEvent.change(input, { target: { value: "abc" } });
+    act(() => vi.advanceTimersByTime(299));
+    expect(onChange).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("abc");
+  });
+
+  it("does not call onChange after unmounting with a pending debounce (C1)", () => {
+    const onChange = vi.fn();
+    const { unmount } = render(<SearchInput value="" onChange={onChange} placeholder="Find" />);
+
+    fireEvent.change(screen.getByPlaceholderText("Find"), { target: { value: "pending" } });
+    unmount();
+    act(() => vi.advanceTimersByTime(300));
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("passes an optional dir to the input and leaves it unset by default", () => {
+    const { rerender } = render(<SearchInput value="" onChange={vi.fn()} placeholder="Find" />);
+    expect(screen.getByPlaceholderText("Find")).not.toHaveAttribute("dir");
+
+    rerender(<SearchInput value="" onChange={vi.fn()} placeholder="Find" dir="rtl" />);
+    expect(screen.getByPlaceholderText("Find")).toHaveAttribute("dir", "rtl");
+  });
 });
 
 describe("filter-toolbar/sort-header", () => {
@@ -218,6 +282,65 @@ describe("filter-toolbar/dropdown-search-input", () => {
     );
     fireEvent.click(screen.getAllByRole("button").at(-1)!);
     expect(onChange).toHaveBeenCalledWith({ selected: "name", value: "" });
+  });
+
+  it("calls only the newest onChange, once, after a re-render during the debounce (C12)", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const value = { selected: "name", value: "" };
+    const { rerender } = render(
+      <DropdownSearchInput value={value} onChange={first} options={options} placeholder="Search" />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("Search"), { target: { value: "abc" } });
+    rerender(
+      <DropdownSearchInput
+        value={value}
+        onChange={second}
+        options={options}
+        placeholder="Search"
+      />,
+    );
+    act(() => vi.advanceTimersByTime(300));
+
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledExactlyOnceWith({ selected: "name", value: "abc" });
+  });
+
+  it("cancels a pending search when the text is cleared", () => {
+    const onChange = vi.fn();
+    render(
+      <DropdownSearchInput
+        value={{ selected: "name", value: "typed" }}
+        onChange={onChange}
+        options={options}
+        placeholder="Search"
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("Search"), { target: { value: "typedx" } });
+    fireEvent.click(screen.getAllByRole("button").at(-1)!);
+    act(() => vi.advanceTimersByTime(300));
+
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ selected: "name", value: "" });
+  });
+
+  it("does not call onChange after unmounting with a pending debounce", () => {
+    const onChange = vi.fn();
+    const { unmount } = render(
+      <DropdownSearchInput
+        value={{ selected: "name", value: "" }}
+        onChange={onChange}
+        options={options}
+        placeholder="Search"
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("Search"), { target: { value: "abc" } });
+    unmount();
+    act(() => vi.advanceTimersByTime(300));
+
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 
