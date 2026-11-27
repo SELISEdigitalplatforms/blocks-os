@@ -1513,8 +1513,28 @@ describe("localization/hooks/use-language-manager", () => {
       expect(callsFor("same")).toBe(2);
     });
 
-    it("clears every timer on unmount (C18)", async () => {
+    it("starts a new schedule when the same key comes back with a new baseline", async () => {
       vi.useFakeTimers();
+      const NEWEST = "2026-11-23T10:00:16Z";
+      svc.fetchBlocksLanguageKeyById.mockImplementation(async ({ itemId }) => keyAt(itemId, BASE));
+      const { rerender, onSettled } = renderPoller([job("k1", BASE)]);
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      expect(onSettled).not.toHaveBeenCalled();
+
+      // The first translation landed and the key is translated again: the new baseline is the
+      // date the first job produced, so the old schedule would settle on that change.
+      svc.fetchBlocksLanguageKeyById.mockImplementation(async ({ itemId }) => keyAt(itemId, LATER));
+      rerender({ jobs: [job("k1", LATER)], cb: onSettled });
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      expect(onSettled).not.toHaveBeenCalled();
+
+      // The second translation lands.
+      svc.fetchBlocksLanguageKeyById.mockImplementation(async ({ itemId }) => keyAt(itemId, NEWEST));
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      expect(onSettled).toHaveBeenCalledWith("k1", "done", expect.anything());
+    });
+
+    it("clears every timer on unmount (C18)", async () => {      vi.useFakeTimers();
       svc.fetchBlocksLanguageKeyById.mockResolvedValue(keyAt("k1", BASE));
       const { unmount } = renderPoller([job("k1"), job("k2")]);
       await vi.advanceTimersByTimeAsync(INTERVAL);
