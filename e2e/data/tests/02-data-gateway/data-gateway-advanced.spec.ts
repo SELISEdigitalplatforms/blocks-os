@@ -81,21 +81,17 @@ test.describe("feature: Data Gateway advanced flows", () => {
     const labeled = page.getByRole("button", { name: /Add Schema/i });
     const newSchema = page.getByRole("button", { name: /New schema/i });
     const addButton = page.getByRole("button", { name: /^Add$/ });
-    const labeledShown = await labeled
-      .waitFor({ state: "visible", timeout: 3_000 })
-      .then(
-        () => true,
-        () => false,
-      );
+    const labeledShown = await labeled.waitFor({ state: "visible", timeout: 3_000 }).then(
+      () => true,
+      () => false,
+    );
     if (labeledShown) {
       await labeled.click();
     } else if (
-      await newSchema
-        .waitFor({ state: "visible", timeout: 3_000 })
-        .then(
-          () => true,
-          () => false,
-        )
+      await newSchema.waitFor({ state: "visible", timeout: 3_000 }).then(
+        () => true,
+        () => false,
+      )
     ) {
       await newSchema.click();
     } else {
@@ -119,12 +115,10 @@ test.describe("feature: Data Gateway advanced flows", () => {
     await nameInput.pressSequentially(name, { delay: 15 });
     await nameInput.blur();
     const entityInput = dialog.locator("#entityName");
-    const entityShown = await entityInput
-      .waitFor({ state: "visible", timeout: 2_000 })
-      .then(
-        () => true,
-        () => false,
-      );
+    const entityShown = await entityInput.waitFor({ state: "visible", timeout: 2_000 }).then(
+      () => true,
+      () => false,
+    );
     if (entityShown) {
       // onChange derives the collection name; poll briefly instead of
       // sleeping, then backfill only if nothing was derived.
@@ -145,7 +139,10 @@ test.describe("feature: Data Gateway advanced flows", () => {
     // Success is the dialog closing. On a loaded dev backend the create can
     // take a while — if the dialog is still up after a wait, click Add once
     // more (a duplicate-name create is rejected server-side, so this is safe).
-    const dialogClosed = dialog.waitFor({ state: "hidden", timeout: 12_000 }).then(() => true).catch(() => false);
+    const dialogClosed = dialog
+      .waitFor({ state: "hidden", timeout: 12_000 })
+      .then(() => true)
+      .catch(() => false);
     if (!(await dialogClosed)) {
       await addBtn.click();
       await expect(dialog).toBeHidden({ timeout: 20_000 });
@@ -188,7 +185,9 @@ test.describe("feature: Data Gateway advanced flows", () => {
     await updateDialogButton.click();
     await confirmSchemaStructureSaved(page);
 
-    await expect(page.locator("table:visible").getByTitle(name, { exact: true }).first()).toBeVisible({
+    await expect(
+      page.locator("table:visible").getByTitle(name, { exact: true }).first(),
+    ).toBeVisible({
       timeout: 15_000,
     });
   }
@@ -243,10 +242,7 @@ test.describe("feature: Data Gateway advanced flows", () => {
 
       // The inline index form's field picker is a Radix select whose trigger
       // shows the placeholder "Select field" (schema-index-form.tsx).
-      const fieldTrigger = page
-        .getByRole("combobox")
-        .filter({ hasText: "Select field" })
-        .first();
+      const fieldTrigger = page.getByRole("combobox").filter({ hasText: "Select field" }).first();
       await expect(fieldTrigger).toBeVisible({ timeout: 10_000 });
       await fieldTrigger.click();
       const fieldOption = page.getByRole("option", { name: fieldName, exact: true });
@@ -314,9 +310,9 @@ test.describe("feature: Data Gateway advanced flows", () => {
       // Back in view mode the name renders as plain cell text; the
       // title-span seen earlier belongs to the hidden edit-mode table, so
       // query by role (hidden duplicates stay out of the a11y tree).
-      await expect(
-        page.getByRole("cell", { name: fieldName, exact: true }).first(),
-      ).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("cell", { name: fieldName, exact: true }).first()).toBeVisible({
+        timeout: 15_000,
+      });
     });
 
     await test.step("Bulk actions menu in edit mode offers Duplicate/Delete on selection", async () => {
@@ -383,12 +379,10 @@ test.describe("feature: Data Gateway advanced flows", () => {
       // Picking a tile stages locally only; the footer flags it
       // (schema-access-control-view.tsx). If the tier is already Custom from
       // an earlier run nothing is dirty — skip the footer save then.
-      const stagedDirty = await unsavedMarker
-        .waitFor({ state: "visible", timeout: 5_000 })
-        .then(
-          () => true,
-          () => false,
-        );
+      const stagedDirty = await unsavedMarker.waitFor({ state: "visible", timeout: 5_000 }).then(
+        () => true,
+        () => false,
+      );
       if (stagedDirty) {
         await inspector.getByRole("button", { name: "Save", exact: true }).click();
         await expect(
@@ -416,9 +410,7 @@ test.describe("feature: Data Gateway advanced flows", () => {
       await expect(page.getByRole("heading", { name: "Save changes?" })).toBeVisible({
         timeout: 10_000,
       });
-      await expect(
-        page.getByText(/unsaved changes\. Save them before leaving/i),
-      ).toBeVisible();
+      await expect(page.getByText(/unsaved changes\. Save them before leaving/i)).toBeVisible();
       await page.getByRole("button", { name: "Save changes" }).click();
 
       await expect(inspector).toBeHidden({ timeout: 15_000 });
@@ -506,6 +498,9 @@ test.describe("feature: Data Gateway advanced flows", () => {
         timeout: 15_000,
       });
 
+      // #98 (export modal, D14): the include options are step 2, after step 1 "Schemas" and Next.
+      await dialog.getByRole("button", { name: "Next", exact: true }).click();
+
       const schemaOption = dialog.getByRole("checkbox").first();
       await expect(
         schemaOption.or(dialog.getByText("Schema", { exact: true })).first(),
@@ -519,12 +514,14 @@ test.describe("feature: Data Gateway advanced flows", () => {
       // Each include option renders a labelled Radix checkbox
       // (export-schema-modal.tsx pairs label htmlFor with export-opt-*
       // checkbox ids) — toggle Access Policies on and off for real.
+      // #98 (H2, D2): every option starts ticked, so Access Policies is ticked, then unticked, then ticked.
       const policiesCheckbox = dialog.getByRole("checkbox", { name: "Access Policies" });
       await expect(policiesCheckbox).toBeVisible({ timeout: 10_000 });
-      await policiesCheckbox.click();
       await expect(policiesCheckbox).toBeChecked();
       await policiesCheckbox.click();
       await expect(policiesCheckbox).not.toBeChecked();
+      await policiesCheckbox.click();
+      await expect(policiesCheckbox).toBeChecked();
 
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toBeHidden({ timeout: 10_000 });
@@ -541,9 +538,9 @@ test.describe("feature: Data Gateway advanced flows", () => {
       await securityLink.click();
       await expect(page).toHaveURL(/\/data-gateway\/security/, { timeout: 30_000 });
 
-      await expect(
-        page.getByRole("heading", { name: /Security/i }).first(),
-      ).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("heading", { name: /Security/i }).first()).toBeVisible({
+        timeout: 30_000,
+      });
 
       const exposureSort = page.getByText("Exposure, high to low", { exact: true });
       await expect(exposureSort).toBeVisible({ timeout: 15_000 });
@@ -598,9 +595,7 @@ test.describe("feature: Data Gateway advanced flows", () => {
           await page.getByRole("button", { name: "Edit", exact: true }).click();
           await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
         }
-        const persistedRow = page
-          .getByRole("row", { name: new RegExp(fieldName) })
-          .first();
+        const persistedRow = page.getByRole("row", { name: new RegExp(fieldName) }).first();
         await expect(
           persistedRow.getByRole("button", { name: "Personally identifiable data" }),
         ).toHaveAttribute("aria-pressed", "true", { timeout: 5_000 });
@@ -641,7 +636,13 @@ test.describe("feature: Data Gateway advanced flows", () => {
       scheme === "dark"
         ? expect(html).toHaveClass(/\bdark\b/, { timeout: 3_000 })
         : expect(html).not.toHaveClass(/\bdark\b/, { timeout: 3_000 });
-    if (await check().then(() => true, () => false)) return;
+    if (
+      await check().then(
+        () => true,
+        () => false,
+      )
+    )
+      return;
     test.info().annotations.push({ type: "theme", description: `theme menu used for ${scheme}` });
     await page.getByRole("button", { name: "Change theme" }).click();
     await page.getByText(scheme === "dark" ? "Dark" : "Light", { exact: true }).click();
@@ -657,7 +658,10 @@ test.describe("feature: Data Gateway advanced flows", () => {
     for (const scheme of ["light", "dark"] as const) {
       await applyColorScheme(page, scheme);
       await target.hover().catch(() => {});
-      await target.screenshot({ path: test.info().outputPath(`${name}-${scheme}.png`), animations: "disabled" });
+      await target.screenshot({
+        path: test.info().outputPath(`${name}-${scheme}.png`),
+        animations: "disabled",
+      });
     }
     await applyColorScheme(page, "light");
     await page.emulateMedia({ colorScheme: null });
@@ -677,7 +681,9 @@ test.describe("feature: Data Gateway advanced flows", () => {
     };
     page.on("request", onRequest);
     try {
-      await expect.poll(() => Date.now() - lastDetails, { timeout: 30_000, intervals: [500] }).toBeGreaterThan(3_000);
+      await expect
+        .poll(() => Date.now() - lastDetails, { timeout: 30_000, intervals: [500] })
+        .toBeGreaterThan(3_000);
     } catch {
       // still noisy after 30 s: the retry below handles a dropped edit mode
     } finally {
@@ -742,7 +748,11 @@ test.describe("feature: Data Gateway advanced flows", () => {
   }
 
   /** Opens the "Add New Schema" dialog with `opener`, fills a name as createSchema does, and clicks Add once. */
-  async function submitAddSchemaDialog(page: Page, opener: Locator, name: string): Promise<Locator> {
+  async function submitAddSchemaDialog(
+    page: Page,
+    opener: Locator,
+    name: string,
+  ): Promise<Locator> {
     await expect(opener).toBeVisible({ timeout: 30_000 });
     await opener.click();
     const dialog = page.getByRole("dialog").filter({
@@ -756,7 +766,9 @@ test.describe("feature: Data Gateway advanced flows", () => {
     await nameInput.blur();
     const entityInput = dialog.locator("#entityName");
     if (await waitVisible(entityInput, 2_000)) {
-      await expect.poll(() => entityInput.inputValue().catch(() => ""), { timeout: 5_000 }).not.toBe("");
+      await expect
+        .poll(() => entityInput.inputValue().catch(() => ""), { timeout: 5_000 })
+        .not.toBe("");
     }
     const addBtn = dialog.getByRole("button", { name: "Add", exact: true });
     await expect(addBtn).toBeEnabled({ timeout: 15_000 });
@@ -774,7 +786,12 @@ test.describe("feature: Data Gateway advanced flows", () => {
       data?: Record<string, unknown> | null;
       errors?: Array<{ message?: string; extensions?: { code?: string } }>;
     };
-    type ListPage = { items: Array<Record<string, unknown>>; pageSize: number; totalCount: number; hasNextPage: boolean };
+    type ListPage = {
+      items: Array<Record<string, unknown>>;
+      pageSize: number;
+      totalCount: number;
+      hasNextPage: boolean;
+    };
 
     // Sends one query through the playground's own Execute: the next query POST to /gateway gets
     // this body instead of the editor's (introspection POSTs pass through), and the real server
@@ -814,11 +831,14 @@ test.describe("feature: Data Gateway advanced flows", () => {
         .poll(
           async () => {
             const { body } = await send('{ __type(name: "Query") { fields { name } } }');
-            const type = body.data?.__type as { fields?: Array<{ name: string }> } | null | undefined;
+            const type = body.data?.__type as
+              { fields?: Array<{ name: string }> } | null | undefined;
             list =
               (type?.fields ?? [])
                 .map((f) => f.name)
-                .find((n) => n.startsWith("get") && n.toLowerCase().replace(/_/g, "").includes(key)) ?? "";
+                .find(
+                  (n) => n.startsWith("get") && n.toLowerCase().replace(/_/g, "").includes(key),
+                ) ?? "";
             return list;
           },
           { timeout: 60_000, intervals: [2_000, 5_000] },
@@ -829,14 +849,19 @@ test.describe("feature: Data Gateway advanced flows", () => {
     await test.step("Seed 3 rows tagged mock-data (§10 step 3)", async () => {
       const insert = `insert${list.slice(3, -1)}`;
       const rows = ["r1", "r2", "r3"]
-        .map((v, i) => `${"abc"[i]}: ${insert}(input: { ${titleField}: "${v}", Tags: ["mock-data"] }) { acknowledged }`)
+        .map(
+          (v, i) =>
+            `${"abc"[i]}: ${insert}(input: { ${titleField}: "${v}", Tags: ["mock-data"] }) { acknowledged }`,
+        )
         .join(" ");
       const { body } = await send(`mutation { ${rows} }`);
       expect(body.errors).toBeUndefined();
     });
 
     const readPage = async (paging: string) => {
-      const result = await send(`{ ${list}(paging: { ${paging} }) { items { ${titleField} } pageSize totalCount hasNextPage } }`);
+      const result = await send(
+        `{ ${list}(paging: { ${paging} }) { items { ${titleField} } pageSize totalCount hasNextPage } }`,
+      );
       statuses.push(`${paging} -> HTTP ${result.status}`);
       return result;
     };
@@ -873,18 +898,25 @@ test.describe("feature: Data Gateway advanced flows", () => {
       expect((valid.body.data?.[list] as ListPage).items).toHaveLength(3);
 
       // C5 evidence: the HTTP status the tenant GraphQL pipeline gives each answer.
-      test.info().annotations.push({ type: "C5 observed HTTP status", description: statuses.join("; ") });
+      test
+        .info()
+        .annotations.push({ type: "C5 observed HTTP status", description: statuses.join("; ") });
     });
 
     await test.step("Clean the rows through Clean test data, best-effort (§10 step 6)", async () => {
       try {
         await playground.openCleanTestDataModal();
         const dialog = page.getByRole("dialog");
-        const row = dialog.locator("label").filter({ hasText: pageSchema }).filter({ hasText: "(3 records)" });
+        const row = dialog
+          .locator("label")
+          .filter({ hasText: pageSchema })
+          .filter({ hasText: "(3 records)" });
         if (await waitVisible(row, 15_000)) {
           await row.click();
           await dialog.getByRole("button", { name: "Delete" }).click();
-          await expect(page.getByText(/Successfully deleted test data/).first()).toBeVisible({ timeout: 30_000 });
+          await expect(page.getByText(/Successfully deleted test data/).first()).toBeVisible({
+            timeout: 30_000,
+          });
         } else {
           await playground.closeCleanTestDataModal();
         }
@@ -902,9 +934,19 @@ test.describe("feature: Data Gateway advanced flows", () => {
     const entSchema = `dg_nf_ent_${ts}`;
     const objField = `nf_obj_${ts}`;
     // §6.1: every schema-not-found endpoint answers this body with HTTP 404.
-    const notFoundBody = { isSuccess: false, message: "Schema not found", httpStatusCode: 404, data: null, errors: null };
+    const notFoundBody = {
+      isSuccess: false,
+      message: "Schema not found",
+      httpStatusCode: 404,
+      data: null,
+      errors: null,
+    };
     const fulfillNotFound = (route: Route) =>
-      route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify(notFoundBody) });
+      route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify(notFoundBody),
+      });
     // C2: no schema endpoint may answer 204 any more.
     const noContent: string[] = [];
     page.on("response", (response) => {
@@ -926,7 +968,9 @@ test.describe("feature: Data Gateway advanced flows", () => {
       const [request] = await Promise.all([
         page.waitForRequest((r) => {
           const url = new URL(r.url());
-          return url.pathname.endsWith("/schemas/get-by-id") && url.searchParams.get("id") === schemaId;
+          return (
+            url.pathname.endsWith("/schemas/get-by-id") && url.searchParams.get("id") === schemaId
+          );
         }),
         page.reload(),
       ]);
@@ -979,11 +1023,27 @@ test.describe("feature: Data Gateway advanced flows", () => {
     await test.step("The server answers 404 with the §6.1 body (H2, H3, C2)", async () => {
       const options = { headers: replayHeaders, failOnStatusCode: false };
       const started = Date.now();
-      const get = await page.request.get(`${origin}/api/data/schemas/get-by-id?id=${encodeURIComponent(schemaId)}`, options);
-      test.info().annotations.push({ type: "get-by-id 404 timing (informational)", description: `${Date.now() - started} ms` });
-      const post = await page.request.post(`${origin}/api/data/schemas/fields`, { ...options, data: fieldsBody });
-      const del = await page.request.delete(`${origin}/api/data/schemas?id=${encodeURIComponent(schemaId)}`, options);
-      for (const [label, response] of [["GET get-by-id", get], ["POST fields", post], ["DELETE schemas", del]] as const) {
+      const get = await page.request.get(
+        `${origin}/api/data/schemas/get-by-id?id=${encodeURIComponent(schemaId)}`,
+        options,
+      );
+      test.info().annotations.push({
+        type: "get-by-id 404 timing (informational)",
+        description: `${Date.now() - started} ms`,
+      });
+      const post = await page.request.post(`${origin}/api/data/schemas/fields`, {
+        ...options,
+        data: fieldsBody,
+      });
+      const del = await page.request.delete(
+        `${origin}/api/data/schemas?id=${encodeURIComponent(schemaId)}`,
+        options,
+      );
+      for (const [label, response] of [
+        ["GET get-by-id", get],
+        ["POST fields", post],
+        ["DELETE schemas", del],
+      ] as const) {
         expect(response.status(), label).toBe(404);
         expect(await response.json(), label).toEqual(notFoundBody);
       }
@@ -991,7 +1051,9 @@ test.describe("feature: Data Gateway advanced flows", () => {
 
     const notFoundUrl = () =>
       `${e2eBaseUrl()}/app/${resolveDataProjectId(page)}/data-gateway?type=all&schemaId=${schemaId}`;
-    const panel = page.locator("output:visible").filter({ has: page.getByRole("heading", { name: "Schema not found" }) });
+    const panel = page
+      .locator("output:visible")
+      .filter({ has: page.getByRole("heading", { name: "Schema not found" }) });
     const backToSchemas = page.getByRole("button", { name: "Back to schemas" });
 
     await test.step("A deleted schema's link shows the not-found panel after one request (H4, H5, C6)", async () => {
@@ -1044,7 +1106,11 @@ test.describe("feature: Data Gateway advanced flows", () => {
       await expect(page.getByText("Child Types")).toBeVisible({ timeout: 10_000 });
       const search = page.getByPlaceholder("Search…");
       if (await waitVisible(search, 2_000)) await search.fill(dtoSchema);
-      await page.locator("[cmdk-item], [role='option']").filter({ hasText: dtoSchema }).first().click();
+      await page
+        .locator("[cmdk-item], [role='option']")
+        .filter({ hasText: dtoSchema })
+        .first()
+        .click();
       await page.getByRole("button", { name: "Save", exact: true }).click({ timeout: 15_000 });
       await page.getByRole("button", { name: "Update" }).click({ timeout: 15_000 });
       await confirmSchemaStructureSaved(page);
@@ -1056,14 +1122,22 @@ test.describe("feature: Data Gateway advanced flows", () => {
       const expand = page.getByRole("button", { name: `Expand ${dtoSchema} attributes` });
       await expect(expand).toBeVisible({ timeout: 30_000 });
       const detailsExceptParent = (route: Route) =>
-        new URL(route.request().url()).searchParams.get("id") === parentId ? route.fallback() : fulfillNotFound(route);
+        new URL(route.request().url()).searchParams.get("id") === parentId
+          ? route.fallback()
+          : fulfillNotFound(route);
       await page.route("**/api/data/schemas/get-by-id**", detailsExceptParent);
       try {
         await expand.click();
-        const unavailable = page.getByText("This schema no longer exists", { exact: true }).locator("visible=true");
+        const unavailable = page
+          .getByText("This schema no longer exists", { exact: true })
+          .locator("visible=true");
         await expect(unavailable).toHaveCount(1, { timeout: 15_000 });
         await expect(page.getByText("Loading fields…").locator("visible=true")).toHaveCount(0);
-        await screenshotBothThemes(page, page.locator("table:visible").first(), "420-tree-unavailable-row");
+        await screenshotBothThemes(
+          page,
+          page.locator("table:visible").first(),
+          "420-tree-unavailable-row",
+        );
       } finally {
         await page.unroute("**/api/data/schemas/get-by-id**", detailsExceptParent);
       }
@@ -1083,20 +1157,35 @@ test.describe("feature: Data Gateway advanced flows", () => {
         ? route.fulfill({
             status: 400,
             contentType: "application/json",
-            body: JSON.stringify({ isSuccess: false, ...(message ? { message } : {}), httpStatusCode: 400, data: null, errors: null }),
+            body: JSON.stringify({
+              isSuccess: false,
+              ...(message ? { message } : {}),
+              httpStatusCode: 400,
+              data: null,
+              errors: null,
+            }),
           })
         : route.fallback();
-    const toastWith = (page: Page, text: string) => toasts(page).filter({ has: page.getByText(text, { exact: true }) });
+    const toastWith = (page: Page, text: string) =>
+      toasts(page).filter({ has: page.getByText(text, { exact: true }) });
 
     await test.step("A create with an unused collection name works as before (H1)", async () => {
-      const added = page.getByText("Schema added successfully").first().waitFor({ state: "visible", timeout: 60_000 });
+      const added = page
+        .getByText("Schema added successfully")
+        .first()
+        .waitFor({ state: "visible", timeout: 60_000 });
       await createSchema(page, okSchema);
       createdSchemas.push(okSchema);
       await added;
     });
 
     // The mocked 400s prove the client rendering only; xUnit covers the server rule (§10).
-    const expectCreateToast = async (opener: () => Promise<Locator>, message: string | undefined, text: string, shot?: string) => {
+    const expectCreateToast = async (
+      opener: () => Promise<Locator>,
+      message: string | undefined,
+      text: string,
+      shot?: string,
+    ) => {
       const handler = createRejected(message);
       await page.route("**/api/data/schemas/info", handler);
       try {
@@ -1127,13 +1216,22 @@ test.describe("feature: Data Gateway advanced flows", () => {
     };
 
     await test.step("Schema details page: the server's conflict message, else the generic text (H7, H11, C14)", async () => {
-      await expectCreateToast(detailsPageAdd, conflictMessage, conflictMessage, "417-toast-collection-conflict");
+      await expectCreateToast(
+        detailsPageAdd,
+        conflictMessage,
+        conflictMessage,
+        "417-toast-collection-conflict",
+      );
       await expectCreateToast(detailsPageAdd, undefined, "An unexpected error occurred");
     });
 
     await test.step("Security and performance page: the same message, else its generic text (H7, C14)", async () => {
       await expectCreateToast(securityPageAdd, conflictMessage, conflictMessage);
-      await expectCreateToast(securityPageAdd, undefined, "An unexpected error occurred. Please try again.");
+      await expectCreateToast(
+        securityPageAdd,
+        undefined,
+        "An unexpected error occurred. Please try again.",
+      );
     });
 
     await test.step("A failed import shows one toast per notification (H8, C9)", async () => {
@@ -1143,7 +1241,16 @@ test.describe("feature: Data Gateway advanced flows", () => {
           ([c, e]) =>
             window.dispatchEvent(
               new CustomEvent("schema-import", {
-                detail: { message: { denormalizedPayload: { IsSuccess: false, FileId: "e2e", CorrelationId: c, Errors: e } } },
+                detail: {
+                  message: {
+                    denormalizedPayload: {
+                      IsSuccess: false,
+                      FileId: "e2e",
+                      CorrelationId: c,
+                      Errors: e,
+                    },
+                  },
+                },
               }),
             ),
           [correlationId, errors] as const,
@@ -1165,7 +1272,9 @@ test.describe("feature: Data Gateway advanced flows", () => {
       await expect(toasts(page)).toHaveCount(0);
 
       await dispatch(`${correlationId}-generic`, []);
-      await expect(toastWith(page, "Error processing import schema")).toBeVisible({ timeout: 15_000 });
+      await expect(toastWith(page, "Error processing import schema")).toBeVisible({
+        timeout: 15_000,
+      });
     });
 
     await test.step("Clean test data loads its list without an error (H2, H10)", async () => {
@@ -1173,7 +1282,9 @@ test.describe("feature: Data Gateway advanced flows", () => {
       await playground.goto(resolveDataProjectId(page) ?? undefined);
       await playground.openCleanTestDataModal();
       const dialog = page.getByRole("dialog");
-      await expect(dialog.getByText(/^Select All/).or(dialog.getByText(/no test data found/i))).toBeVisible({
+      await expect(
+        dialog.getByText(/^Select All/).or(dialog.getByText(/no test data found/i)),
+      ).toBeVisible({
         timeout: 30_000,
       });
       await expect(toasts(page).filter({ hasText: /fail|error/i })).toHaveCount(0);
