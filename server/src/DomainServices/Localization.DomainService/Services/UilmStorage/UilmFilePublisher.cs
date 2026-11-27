@@ -9,7 +9,7 @@ using System.Text;
 
 namespace Localization.DomainService.Services.UilmStorage
 {
-    public class UilmFilePublisher : IUilmFilePublisher
+    public partial class UilmFilePublisher : IUilmFilePublisher
     {
         public const string JsonContentType = "application/json";
 
@@ -81,7 +81,7 @@ namespace Localization.DomainService.Services.UilmStorage
             }
 
             await _storedFiles.RetireAsync(replaced, now + _options.RetireDelay);
-            await RemoveDroppedLanguagesAsync(moduleName, files, now);
+            await RemoveDroppedLanguagesAsync(session, moduleName, files, now);
             return new UilmModulePublishResult(0, 0, false);
         }
 
@@ -95,7 +95,7 @@ namespace Localization.DomainService.Services.UilmStorage
             var current = CurrentPointers(await _keyRepository.GetUilmFilesOfModuleAsync(moduleName));
 
             var attemptedFileIds = new ConcurrentBag<string>();
-            var outcomes = new (bool Skipped, Uploaded? Upload)[built.Count];
+            var outcomes = new (UilmFile? SkippedPointer, Uploaded? Upload)[built.Count];
             await Parallel.ForEachAsync(
                 Enumerable.Range(0, built.Count),
                 new ParallelOptions { MaxDegreeOfParallelism = _options.UploadParallelism },
@@ -104,12 +104,13 @@ namespace Localization.DomainService.Services.UilmStorage
                     var file = built[index];
                     current.TryGetValue(file.File.Language, out var pointer);
                     outcomes[index] = await CanSkipAsync(session, file, pointer)
-                        ? (true, null)
-                        : (false, await UploadAsync(moduleName, file, attemptedFileIds));
+                        ? (pointer, null)
+                        : (null, await UploadAsync(moduleName, file, attemptedFileIds));
                 });
 
-            var skipped = outcomes.Count(o => o.Skipped);
-            var uploads = outcomes.Where(o => !o.Skipped).Select(o => o.Upload).ToList();
+            var skippedPointers = outcomes.Where(o => o.SkippedPointer != null).Select(o => o.SkippedPointer!).ToList();
+            var skipped = skippedPointers.Count;
+            var uploads = outcomes.Where(o => o.SkippedPointer == null).Select(o => o.Upload).ToList();
             if (uploads.Exists(u => u is null))
             {
                 // Pointers stay as they are; nothing uploaded in this run may stay in Storage.
@@ -151,9 +152,16 @@ namespace Localization.DomainService.Services.UilmStorage
                 if (write.Previous?.FileId is { } previousFileId && previousFileId != upload.FileId) replaced.Add(previousFileId);
             }
 
+            // An unchanged file gets no new pointer, so it confirms its pointer at this run's version instead. An older
+            // run that finishes later then sees a version at or above its own and keeps the pointer (a re-added language).
+            foreach (var pointer in skippedPointers)
+            {
+                await _keyRepository.ConfirmUilmFilePointerVersionAsync(pointer.Id, session.Version);
+            }
+
             await _storedFiles.RetireAsync(superseded, now);
             await _storedFiles.RetireAsync(replaced, now + _options.RetireDelay);
-            await RemoveDroppedLanguagesAsync(moduleName, files, now);
+            await RemoveDroppedLanguagesAsync(session, moduleName, files, now);
 
             _logger.LogInformation("UILM publish of module {ModuleName} version {Version}: {UploadedCount} uploaded, {SkippedCount} unchanged, {SupersededCount} superseded",
                 moduleName, session.Version, uploads.Count, skipped, superseded.Count);
@@ -176,11 +184,21 @@ namespace Localization.DomainService.Services.UilmStorage
             PublishedAt = now
         };
 
-        /// <summary>Removes pointers of languages that are no longer configured and retires their files.</summary>
-        private async Task RemoveDroppedLanguagesAsync(string moduleName, IReadOnlyList<UilmFile> files, DateTime now)
+        /// <summary>
+        /// Removes pointers of languages that are no longer configured and retires their files. Only rows older than
+        /// this run are removed, so a newer run's pointer of a language this run doesn't list stays. With no configured
+        /// language (only the <c>key</c> file) the run's list is no evidence of what was dropped, so nothing is removed.
+        /// </summary>
+        private async Task RemoveDroppedLanguagesAsync(UilmPublishSession session, string moduleName, IReadOnlyList<UilmFile> files, DateTime now)
         {
             var languages = files.Select(f => f.Language).Distinct(StringComparer.Ordinal).ToList();
-            var removed = await _keyRepository.DeleteUilmFilesOfOtherLanguagesAsync(moduleName, languages);
+            if (!languages.Exists(l => l != UilmFile.KeyLanguage))
+            {
+                LogNoConfiguredLanguage(_logger, moduleName, session.Version);
+                return;
+            }
+
+            var removed = await _keyRepository.DeleteUilmFilesOfOtherLanguagesAsync(moduleName, languages, session.Version);
             var removedFileIds = removed.Where(r => r.FileId != null).Select(r => r.FileId!).ToList();
             await _storedFiles.RetireAsync(removedFileIds, now + _options.RetireDelay);
             if (removed.Count > 0)
@@ -223,5 +241,9 @@ namespace Localization.DomainService.Services.UilmStorage
         }
 
         private DateTime UtcNow() => _infrastructure.UtcNow();
+
+        [LoggerMessage(Level = LogLevel.Warning,
+            Message = "UILM publish of module {ModuleName} version {Version}: no configured language; dropped-language cleanup skipped")]
+        private static partial void LogNoConfiguredLanguage(ILogger logger, string moduleName, int version);
     }
 }

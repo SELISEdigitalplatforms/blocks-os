@@ -22,7 +22,7 @@ namespace Workers.Tests.LocalizationHost
             var keys = new Mock<IKeyManagementService>();
             keys.Setup(k => k.GenerateAsync(It.IsAny<GenerateUilmFilesEvent>())).ReturnsAsync(true);
 
-            await new GenerateUilmFilesConsumer(keys.Object, webhooks.Object, Mock.Of<IActionPublisher>())
+            await new GenerateUilmFilesConsumer(keys.Object, webhooks.Object, Mock.Of<IActionPublisher>(), Mock.Of<Microsoft.Extensions.Logging.ILogger<GenerateUilmFilesConsumer>>())
                 .Consume(new GenerateUilmFilesEvent { Guid = "g1", ModuleId = null, ProjectKey = "p1", ForceUpload = forceUpload });
 
             const string expected = "{\"GenerateUilmFilesEvent\":{\"Guid\":\"g1\",\"ModuleId\":null,\"ProjectKey\":\"p1\"}}";
