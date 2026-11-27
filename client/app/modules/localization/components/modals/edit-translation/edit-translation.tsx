@@ -174,35 +174,23 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
   };
 
   async function handleSave() {
-    const index = keyDetails.resources.findIndex(
-      (resource) => resource.culture === destinationLanguageCode,
-    );
-    if (index === -1) {
-      keyDetails.resources?.push({
-        culture: destinationLanguageCode,
-        value: translation,
-      });
-    } else if (keyDetails.resources) {
-      // eslint-disable-next-line react-hooks/immutability -- mutating the caller's keyDetails in place is the existing contract this save relies on.
-      keyDetails.resources[index].value = translation;
-    } else {
-      // eslint-disable-next-line react-hooks/immutability -- mutating the caller's keyDetails in place is the existing contract this save relies on.
-      keyDetails.resources = [
-        {
-          culture: destinationLanguageCode,
-          value: translation,
-        },
-      ];
-    }
+    // A new array: the cached key (shared with the page and View Details) is never written, so a
+    // refused or failed save leaves the stored values in place (issue 22).
+    const current = keyDetails.resources ?? [];
+    const edited = { culture: destinationLanguageCode, value: translation };
+    const resources = current.some((resource) => resource.culture === destinationLanguageCode)
+      ? current.map((resource) =>
+          resource.culture === destinationLanguageCode
+            ? { ...resource, value: translation }
+            : resource,
+        )
+      : [...current, edited];
     try {
       const payload = {
         itemId: keyDetails.itemId,
         keyName: keyDetails.keyName,
         moduleId: keyDetails.moduleId,
-        resources:
-          keyDetails?.resources?.length && keyDetails?.resources?.length > 0
-            ? keyDetails.resources
-            : [],
+        resources,
         routes:
           keyDetails?.routes?.length && keyDetails?.routes?.length > 0 ? keyDetails.routes : [],
         glossaryIds: keyDetails.glossaryIds,

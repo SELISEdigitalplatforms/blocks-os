@@ -6,6 +6,7 @@ import {
 } from "../constants/query-keys";
 import {
   ExportHistoryFilters,
+  IBlocksLanguageKey,
   IBlocksLanguageKeyResponse,
   IDeleteModuleRequest,
   IGetGlossariesResponse,
@@ -16,7 +17,7 @@ import {
   IKeyUilmExport,
 } from "@/modules/localization/models/language";
 import { languageManagerService } from "@/modules/localization/services/language-manager.service";
-import { useEffect, useEffectEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef } from "react";
 import {
   keepPreviousData,
   noop,
@@ -26,6 +27,7 @@ import {
   useQuery,
   useQueryClient,
   type InfiniteData,
+  type QueryClient,
 } from "@tanstack/react-query";
 import {
   allViewRefreshAfterSave,
@@ -337,14 +339,8 @@ export const useGetBlocksLanguageKeyById = (itemId: string) => {
       languageManagerService.fetchBlocksLanguageKeyById({
         itemId: itemId,
       }),
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      const hasTranslations = data?.resources?.some(
-        (r) => r.culture !== "en-US" && r.value !== "" && r.value !== null,
-      );
-      if (hasTranslations) return false; // stop polling — translations are ready
-      return 5 * 1000; // keep polling
-    },
+    // No interval: a translate started from the key details page polls through
+    // useTranslateKeyWithPolling, and nothing else changes the key behind the page's back.
   });
 };
 
@@ -550,63 +546,156 @@ export const useTranslateKey = () => {
   });
 };
 
-// Polls for a specific key's translation to complete, then invalidates list queries
-export const useTranslateKeyWithPolling = (
-  keyId: string,
+/** How often a pending single-key translation is checked. */
+export const KEY_TRANSLATION_POLL_INTERVAL_MS = 3_000;
+/** Checks per key before giving up (120 s at the interval above). */
+export const KEY_TRANSLATION_POLL_MAX_ATTEMPTS = 40;
+
+/** A key whose translation was requested; done once its server `lastUpdateDate` moves on. */
+export type KeyTranslationJob = { keyId: string; baselineLastUpdateDate: string };
+export type KeyTranslationOutcome = "done" | "timedOut";
+
+/**
+ * The baseline for a single-key translate, fetched just before the request. It always comes from a
+ * fresh Key/Get, never from a list row: the All view stamps edited rows with the browser's clock.
+ * Returns null when no job should be registered: the fetch failed, or the key has no text in the
+ * default language (the server skips such a key, so its date would never change).
+ */
+export const fetchKeyTranslationBaseline = async (
+  queryClient: QueryClient,
   tenantId: string,
-  onTranslationComplete?: () => void,
-) => {
+  keyId: string,
+  defaultLanguageCode: string,
+): Promise<KeyTranslationJob | null> => {
+  try {
+    const key = await queryClient.fetchQuery({
+      queryKey: localizationQueryKeys.languageKeys.detail(tenantId, keyId),
+      queryFn: () => languageManagerService.fetchBlocksLanguageKeyById({ itemId: keyId }),
+      staleTime: 0,
+    });
+    const hasDefaultText = key?.resources?.some(
+      (resource) => resource.culture === defaultLanguageCode && !!resource.value?.trim(),
+    );
+    if (!hasDefaultText || !key.lastUpdateDate) return null;
+    return { keyId, baselineLastUpdateDate: key.lastUpdateDate };
+  } catch {
+    return null;
+  }
+};
+
+interface KeyPollEntry {
+  baselineLastUpdateDate: string;
+  attempts: number;
+  timer: ReturnType<typeof setTimeout> | null;
+  inFlight: boolean;
+}
+
+/**
+ * Polls each pending single-key translation with its own schedule and attempt count. A job is done
+ * when the key's server `lastUpdateDate` differs from its baseline; the loaded rows are then
+ * replaced and `onSettled(keyId, "done", key)` is called. After
+ * {@link KEY_TRANSLATION_POLL_MAX_ATTEMPTS} checks it calls `onSettled(keyId, "timedOut")` and stops.
+ *
+ * Re-renders and a changing `onSettled` never restart a schedule: the effect follows only the set of
+ * job IDs and the tenant. `checkNow()` checks every pending job once (e.g. on a completion event).
+ */
+export const useTranslateKeyWithPolling = (
+  jobs: readonly KeyTranslationJob[],
+  tenantId: string,
+  onSettled: (keyId: string, outcome: KeyTranslationOutcome, key?: IBlocksLanguageKey) => void,
+): { checkNow: () => void } => {
   const queryClient = useQueryClient();
-  const maxAttempts = 15; // 15 * 2 seconds = 30 seconds max wait
-  const pollInterval = 2000;
+  const entriesRef = useRef(new Map<string, KeyPollEntry>());
+  const pollRef = useRef<((keyId: string, entry: KeyPollEntry) => void) | null>(null);
+  const jobIdsKey = jobs
+    .map((job) => job.keyId)
+    .sort((a, b) => a.localeCompare(b))
+    .join("|");
+
+  const getJobs = useEffectEvent(() => jobs);
+  const settle = useEffectEvent(
+    (keyId: string, outcome: KeyTranslationOutcome, key?: IBlocksLanguageKey) => {
+      if (outcome === "done" && key) {
+        refreshLanguageKeyLists(queryClient, replaceLanguageKeyRows([key]));
+        void queryClient.invalidateQueries({
+          queryKey: localizationQueryKeys.languageKeys.detailPrefix,
+        });
+      }
+      if (key) onSettled(keyId, outcome, key);
+      else onSettled(keyId, outcome);
+    },
+  );
 
   useEffect(() => {
-    // Early return if no keyId or tenantId - nothing to poll
-    if (!keyId || !tenantId) return;
+    const entries = entriesRef.current;
 
-    let timeoutId: ReturnType<typeof setTimeout> | null = null;
-    let attempts = 0;
-
-    const pollTranslation = async () => {
-      attempts++;
-
+    const poll = async (keyId: string, entry: KeyPollEntry) => {
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.timer = null;
+      entry.attempts += 1;
+      entry.inFlight = true;
+      let key: IBlocksLanguageKey | undefined;
       try {
-        const data = await languageManagerService.fetchBlocksLanguageKeyById({
-          itemId: keyId,
-        });
-
-        // Check if this key has at least one non-null, non-empty translation
-        const hasTranslations = data?.resources?.some(
-          (r) => r.culture !== "en-US" && r.value !== null && r.value.trim() !== "",
-        );
-
-        if (hasTranslations) {
-          // Translation is complete, invalidate list queries to refresh table
-          refreshLanguageKeyLists(queryClient, replaceLanguageKeyRows([data]));
-          queryClient.invalidateQueries({
-            queryKey: localizationQueryKeys.languageKeys.detailPrefix,
-          });
-          onTranslationComplete?.();
-          return;
-        }
+        key = await languageManagerService.fetchBlocksLanguageKeyById({ itemId: keyId });
       } catch {
-        // Continue polling even on error
+        // A failed check counts as an attempt; polling goes on until the cap.
       }
+      entry.inFlight = false;
+      // Removed meanwhile (settled by another check, dropped by the caller, or unmounted).
+      if (entries.get(keyId) !== entry) return;
 
-      // If not complete and within max attempts, poll again
-      if (attempts < maxAttempts) {
-        timeoutId = setTimeout(pollTranslation, pollInterval);
+      if (key?.lastUpdateDate && key.lastUpdateDate !== entry.baselineLastUpdateDate) {
+        entries.delete(keyId);
+        settle(keyId, "done", key);
+        return;
       }
+      if (entry.attempts >= KEY_TRANSLATION_POLL_MAX_ATTEMPTS) {
+        entries.delete(keyId);
+        settle(keyId, "timedOut");
+        return;
+      }
+      entry.timer = setTimeout(() => void poll(keyId, entry), KEY_TRANSLATION_POLL_INTERVAL_MS);
     };
+    pollRef.current = (keyId, entry) => void poll(keyId, entry);
 
-    // Start polling after a short initial delay
-    timeoutId = setTimeout(pollTranslation, pollInterval);
+    const current = tenantId ? getJobs() : [];
+    const currentIds = new Set(current.map((job) => job.keyId));
+    for (const [keyId, entry] of entries) {
+      if (currentIds.has(keyId)) continue;
+      if (entry.timer) clearTimeout(entry.timer);
+      entries.delete(keyId);
+    }
+    for (const job of current) {
+      if (entries.has(job.keyId)) continue;
+      const entry: KeyPollEntry = {
+        baselineLastUpdateDate: job.baselineLastUpdateDate,
+        attempts: 0,
+        timer: null,
+        inFlight: false,
+      };
+      entry.timer = setTimeout(() => void poll(job.keyId, entry), KEY_TRANSLATION_POLL_INTERVAL_MS);
+      entries.set(job.keyId, entry);
+    }
+  }, [jobIdsKey, tenantId]);
 
-    // Cleanup function to clear timeout if effect re-runs or component unmounts
+  // Timers outlive job changes on purpose; they are cleared only on unmount.
+  useEffect(() => {
+    const entries = entriesRef.current;
     return () => {
-      if (timeoutId) clearTimeout(timeoutId);
+      for (const entry of entries.values()) {
+        if (entry.timer) clearTimeout(entry.timer);
+      }
+      entries.clear();
     };
-  }, [keyId, tenantId, queryClient, onTranslationComplete, maxAttempts, pollInterval]);
+  }, []);
+
+  const checkNow = useCallback(() => {
+    for (const [keyId, entry] of entriesRef.current) {
+      if (!entry.inFlight) pollRef.current?.(keyId, entry);
+    }
+  }, []);
+
+  return { checkNow };
 };
 
 export const useSaveLanguage = () => {
