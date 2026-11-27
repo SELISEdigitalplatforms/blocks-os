@@ -1,5 +1,6 @@
 using Blocks.Genesis;
 using Localization.DomainService.Services;
+using Localization.DomainService.Shared;
 using Localization.DomainService.Shared.Entities;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -30,6 +31,27 @@ namespace Localization.DomainService.Repositories
             var database = _dbContextProvider.GetDatabase(tenantId);
             var collection = database.GetCollection<BlocksLanguageKey>(_keysCollectionName);
             return await collection.Find(_ => true).ToListAsync();
+        }
+
+        public async Task<List<SourceKeyRef>> GetKeyRefsAsync(string tenantId)
+        {
+            var database = _dbContextProvider.GetDatabase(tenantId);
+            var collection = database.GetCollection<BlocksLanguageKey>(_keysCollectionName);
+
+            // Only the fields needed to pick and order the keys, so the list stays small for large projects.
+            var projection = Builders<BlocksLanguageKey>.Projection
+                .Include(k => k.ItemId)
+                .Include(k => k.ModuleId)
+                .Include(k => k.KeyName)
+                .Include(k => k.LastUpdateDate);
+
+            var refs = new List<SourceKeyRef>();
+            await collection
+                .Find(FilterDefinition<BlocksLanguageKey>.Empty, new FindOptions { BatchSize = EnvironmentDataMigrationLimits.BatchSize })
+                .Sort(Builders<BlocksLanguageKey>.Sort.Ascending(k => k.ItemId))
+                .Project<BlocksLanguageKey>(projection)
+                .ForEachAsync(k => refs.Add(new SourceKeyRef(k.ItemId, k.ModuleId, k.KeyName, k.LastUpdateDate)));
+            return refs;
         }
 
         public async Task<List<BlocksLanguageKey>> GetExistingKeysByItemIdsAsync(List<string> itemIds, string tenantId)
@@ -213,6 +235,32 @@ namespace Localization.DomainService.Repositories
         }
 
         /// <summary>
+        /// Overwrite merges the source translations into the target's by culture. A source key without
+        /// translations (null) keeps the target's translations and their IsPartiallyTranslated flag, so a
+        /// migration never erases translations made in the target.
+        /// </summary>
+        private static void KeepTargetResources(BlocksLanguageKey key, BlocksLanguageKey? existingKey)
+        {
+            if (existingKey == null)
+            {
+                return;
+            }
+
+            if (key.Resources == null)
+            {
+                key.Resources = existingKey.Resources;
+                key.IsPartiallyTranslated = existingKey.IsPartiallyTranslated;
+                return;
+            }
+
+            if (existingKey.Resources != null)
+            {
+                // New resources override existing ones by culture; remaining existing resources are kept
+                key.Resources = MergeResources(existingKey.Resources, key.Resources);
+            }
+        }
+
+        /// <summary>
         /// An overwritten target key keeps its own glossary tags and violations; a new key keeps only those of
         /// glossaries that exist in the target.
         /// </summary>
@@ -275,6 +323,13 @@ namespace Localization.DomainService.Repositories
             Dictionary<string, string> moduleNameToIdMap,
             string tenantId)
         {
+            // One $or clause per pair: an unbounded list could exceed MongoDB's 16 MB command limit.
+            if (moduleKeyPairs.Count > EnvironmentDataMigrationLimits.BatchSize)
+            {
+                throw new ArgumentOutOfRangeException(nameof(moduleKeyPairs), moduleKeyPairs.Count,
+                    $"At most {EnvironmentDataMigrationLimits.BatchSize} pairs can be looked up at once; callers must batch.");
+            }
+
             if (!moduleKeyPairs.Any()) return new List<BlocksLanguageKey>();
 
             var database = _dbContextProvider.GetDatabase(tenantId);
@@ -298,7 +353,11 @@ namespace Localization.DomainService.Repositories
             return await collection.Find(combinedFilter).ToListAsync();
         }
 
-        public async Task BulkUpsertModulesByNameAsync(List<BlocksLanguageModule> modules, string tenantId, bool shouldOverwrite)
+        public async Task BulkUpsertModulesByNameAsync(
+            List<BlocksLanguageModule> modules,
+            List<BlocksLanguageModule> existingTargetModules,
+            string tenantId,
+            bool shouldOverwrite)
         {
             if (!modules.Any()) return;
 
@@ -307,14 +366,23 @@ namespace Localization.DomainService.Repositories
 
             if (shouldOverwrite)
             {
-                // Replace existing + insert new using ModuleName as the unique key
+                var existingIds = (existingTargetModules ?? new List<BlocksLanguageModule>())
+                    .Select(m => m.ItemId)
+                    .ToHashSet(StringComparer.Ordinal);
+
+                // A module that already has a target row replaces exactly that row (by _id), so a target with
+                // legacy duplicate names cannot match another row whose _id differs. A new module is matched by
+                // name. Both upsert, so a row deleted since the lookup is re-created.
                 var bulkOps = modules.Select(module =>
                 {
-                    var filter = Builders<BlocksLanguageModule>.Filter.Eq(m => m.ModuleName, module.ModuleName);
+                    var filter = existingIds.Contains(module.ItemId)
+                        ? Builders<BlocksLanguageModule>.Filter.Eq(m => m.ItemId, module.ItemId)
+                        : Builders<BlocksLanguageModule>.Filter.Eq(m => m.ModuleName, module.ModuleName);
                     return new ReplaceOneModel<BlocksLanguageModule>(filter, module) { IsUpsert = true };
                 }).ToList();
 
-                await collection.BulkWriteAsync(bulkOps);
+                // A concurrent writer can create the same name first. The retry then replaces that row by its _id.
+                await DuplicateKeyRetry.BulkWriteAsync(collection, bulkOps, retry => AdoptExistingModuleIdsAsync(collection, retry));
             }
             else
             {
@@ -335,13 +403,51 @@ namespace Localization.DomainService.Repositories
                     return new UpdateOneModel<BlocksLanguageModule>(filter, update) { IsUpsert = true };
                 }).ToList();
 
-                await collection.BulkWriteAsync(bulkOps);
+                await DuplicateKeyRetry.BulkWriteAsync(collection, bulkOps);
             }
         }
 
         /// <summary>
-        /// Points each retried replacement at the row that now exists for its ModuleId + KeyName,
-        /// so the retry updates that row instead of trying to change its _id.
+        /// Points each retried module replacement at the row that now exists for its name (chosen by
+        /// <see cref="DuplicateRowRule"/>), so the retry replaces that row instead of trying to change its _id.
+        /// A replacement's filter cannot be changed, so the models are rebuilt.
+        /// </summary>
+        private static async Task<IReadOnlyList<WriteModel<BlocksLanguageModule>>> AdoptExistingModuleIdsAsync(
+            IMongoCollection<BlocksLanguageModule> collection, IReadOnlyList<WriteModel<BlocksLanguageModule>> retry)
+        {
+            var names = retry.OfType<ReplaceOneModel<BlocksLanguageModule>>()
+                .Select(r => r.Replacement.ModuleName)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (names.Count == 0)
+            {
+                return retry;
+            }
+
+            var existing = await collection.Find(Builders<BlocksLanguageModule>.Filter.In(m => m.ModuleName, names)).ToListAsync();
+            var idByName = existing
+                .GroupBy(m => m.ModuleName, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => DuplicateRowRule.Choose(g).ItemId, StringComparer.Ordinal);
+
+            return retry.Select(operation =>
+            {
+                if (operation is ReplaceOneModel<BlocksLanguageModule> replacement
+                    && idByName.TryGetValue(replacement.Replacement.ModuleName, out var itemId))
+                {
+                    var module = replacement.Replacement;
+                    module.ItemId = itemId;
+                    return (WriteModel<BlocksLanguageModule>)new ReplaceOneModel<BlocksLanguageModule>(
+                        Builders<BlocksLanguageModule>.Filter.Eq(m => m.ItemId, itemId), module) { IsUpsert = true };
+                }
+                return operation;
+            }).ToList();
+        }
+
+        /// <summary>
+        /// Points each retried key replacement at the row that now exists for its ModuleId + KeyName (chosen by
+        /// <see cref="DuplicateRowRule"/>), so the retry replaces that row by _id instead of trying to change its
+        /// _id. A replacement's filter cannot be changed, so the models are rebuilt. It runs per batch, so it
+        /// looks up at most one batch of pairs.
         /// </summary>
         private static async Task<IReadOnlyList<WriteModel<BlocksLanguageKey>>> AdoptExistingIdsAsync(
             IMongoCollection<BlocksLanguageKey> collection, IReadOnlyList<WriteModel<BlocksLanguageKey>> retry)
@@ -352,23 +458,29 @@ namespace Localization.DomainService.Repositories
                 return retry;
             }
 
-            var pairs = replacements.Select(r => Builders<BlocksLanguageKey>.Filter.And(
-                Builders<BlocksLanguageKey>.Filter.Eq(k => k.ModuleId, r.Replacement.ModuleId),
-                Builders<BlocksLanguageKey>.Filter.Eq(k => k.KeyName, r.Replacement.KeyName)));
+            var pairs = replacements
+                .Select(r => (r.Replacement.ModuleId, r.Replacement.KeyName))
+                .Distinct()
+                .Select(pair => Builders<BlocksLanguageKey>.Filter.And(
+                    Builders<BlocksLanguageKey>.Filter.Eq(k => k.ModuleId, pair.ModuleId),
+                    Builders<BlocksLanguageKey>.Filter.Eq(k => k.KeyName, pair.KeyName)));
             var existing = await collection.Find(Builders<BlocksLanguageKey>.Filter.Or(pairs)).ToListAsync();
             var idByKey = existing
                 .GroupBy(k => (k.ModuleId, k.KeyName))
-                .ToDictionary(g => g.Key, g => g.First().ItemId);
+                .ToDictionary(g => g.Key, g => DuplicateRowRule.Choose(g).ItemId);
 
-            foreach (var key in replacements.Select(replacement => replacement.Replacement))
+            return retry.Select(operation =>
             {
-                if (idByKey.TryGetValue((key.ModuleId, key.KeyName), out var itemId))
+                if (operation is ReplaceOneModel<BlocksLanguageKey> replacement
+                    && idByKey.TryGetValue((replacement.Replacement.ModuleId, replacement.Replacement.KeyName), out var itemId))
                 {
+                    var key = replacement.Replacement;
                     key.ItemId = itemId;
+                    return (WriteModel<BlocksLanguageKey>)new ReplaceOneModel<BlocksLanguageKey>(
+                        Builders<BlocksLanguageKey>.Filter.Eq(k => k.ItemId, itemId), key) { IsUpsert = true };
                 }
-            }
-
-            return retry;
+                return operation;
+            }).ToList();
         }
 
         public async Task<long> CountUntrimmedKeyNamesAsync(IEnumerable<string> moduleIds, string tenantId)
@@ -396,10 +508,11 @@ namespace Localization.DomainService.Repositories
             var database = _dbContextProvider.GetDatabase(tenantId);
             var collection = database.GetCollection<BlocksLanguageKey>(_keysCollectionName);
 
-            // Create a dictionary for quick lookup of existing keys by ModuleId + KeyName (handle duplicates)
+            // Existing keys by ModuleId + KeyName. Legacy duplicate rows are left in place; the one that is
+            // updated is chosen by DuplicateRowRule, the same rule the consumer and the retry use.
             var existingKeysDict = existingTargetKeys?
                 .GroupBy(k => $"{k.ModuleId}:{k.KeyName}")
-                .ToDictionary(g => g.Key, g => g.First())
+                .ToDictionary(g => g.Key, g => DuplicateRowRule.Choose(g))
                 ?? new Dictionary<string, BlocksLanguageKey>();
 
             if (shouldOverwrite)
@@ -411,22 +524,28 @@ namespace Localization.DomainService.Repositories
                 {
                     var lookupKey = $"{key.ModuleId}:{key.KeyName}";
                     existingKeysDict.TryGetValue(lookupKey, out var existingKey);
-                    if (existingKey != null && existingKey.Resources != null && key.Resources != null)
-                    {
-                        // Merge resources: new resources override existing ones by culture, remaining existing resources are kept
-                        key.Resources = MergeResources(existingKey.Resources, key.Resources);
-                    }
+                    KeepTargetResources(key, existingKey);
                     KeepTargetGlossaryData(key, existingKey, targetGlossaryIds);
-                    return key;
+                    return (Key: key, Existing: existingKey);
                 }).ToList();
 
-                var bulkOps = keysToUpsert.Select(key =>
+                var bulkOps = keysToUpsert.Select(entry =>
                 {
-                    // Filter by ModuleId + KeyName combination
-                    var filter = Builders<BlocksLanguageKey>.Filter.And(
-                        Builders<BlocksLanguageKey>.Filter.Eq(k => k.ModuleId, key.ModuleId),
-                        Builders<BlocksLanguageKey>.Filter.Eq(k => k.KeyName, key.KeyName)
-                    );
+                    var (key, existingKey) = entry;
+                    FilterDefinition<BlocksLanguageKey> filter;
+                    if (existingKey != null)
+                    {
+                        // Replace exactly the row the lookup found, so a legacy duplicate with another _id is
+                        // never matched. Upsert re-creates the row if it was deleted since the lookup.
+                        key.ItemId = existingKey.ItemId;
+                        filter = Builders<BlocksLanguageKey>.Filter.Eq(k => k.ItemId, existingKey.ItemId);
+                    }
+                    else
+                    {
+                        filter = Builders<BlocksLanguageKey>.Filter.And(
+                            Builders<BlocksLanguageKey>.Filter.Eq(k => k.ModuleId, key.ModuleId),
+                            Builders<BlocksLanguageKey>.Filter.Eq(k => k.KeyName, key.KeyName));
+                    }
                     return new ReplaceOneModel<BlocksLanguageKey>(filter, key) { IsUpsert = true };
                 }).ToList();
 
@@ -435,9 +554,9 @@ namespace Localization.DomainService.Repositories
                 await DuplicateKeyRetry.BulkWriteAsync(collection, bulkOps, retry => AdoptExistingIdsAsync(collection, retry));
 
                 // When shouldOverwrite is true, all keys are considered "upserted" for timeline purposes
-                result.UpsertedKeys = keysToUpsert.ToList();
-                result.InsertedKeys = keysToUpsert.Where(k => !existingKeysDict.ContainsKey($"{k.ModuleId}:{k.KeyName}")).ToList();
-                result.UpdatedKeys = keysToUpsert.Except(result.InsertedKeys).ToList();
+                result.UpsertedKeys = keysToUpsert.Select(entry => entry.Key).ToList();
+                result.InsertedKeys = keysToUpsert.Where(entry => entry.Existing == null).Select(entry => entry.Key).ToList();
+                result.UpdatedKeys = keysToUpsert.Where(entry => entry.Existing != null).Select(entry => entry.Key).ToList();
             }
             else
             {
