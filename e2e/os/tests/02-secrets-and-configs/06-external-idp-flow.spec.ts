@@ -23,6 +23,9 @@ import {
   toggleProviderFromListFlow,
   verifyUnreadableTokenRejectedFlow,
   mapClaimsFromTokenFlow,
+  presetFromCardFlow,
+  verifyCardCountAndCollapseFlow,
+  verifyLogosLoadedFlow,
 } from "../../pages/secrets-and-configs/external-idp";
 
 /** Payload-only sample: the drawer decodes without verifying, since it reads claim names alone. */
@@ -49,8 +52,19 @@ test.describe("flows", () => {
       await navigateToExternalIdpFlow(page);
     });
 
-    await test.step("Empty state offers the only way to add the first provider", async () => {
+    // #40 H1, H12, C8: the gallery replaced the empty state.
+    await test.step("The gallery lists the five supported providers, configured or not", async () => {
       await verifyEmptyStateFlow(page);
+    });
+
+    // #40 H2, H16: the deployed logo assets resolve.
+    await test.step("Every card but Others shows its loaded logo", async () => {
+      await verifyLogosLoadedFlow(page);
+    });
+
+    // #40 H6, H7, C16: a card's "+" presets the type; closing clears it for the page-level add.
+    await test.step("A card's + presets its provider, and the preset is cleared on close", async () => {
+      await presetFromCardFlow(page, "Okta");
     });
 
     await test.step("Open the Add provider dialog", async () => {
@@ -61,7 +75,8 @@ test.describe("flows", () => {
       await verifyRequiredFieldsRejectedFlow(page);
     });
 
-    await test.step("Provider offers Keycloak, Okta, Auth0, Azure, and Others", async () => {
+    // #40 H8: the Azure option is labelled "Microsoft Entra ID (Azure AD)".
+    await test.step("Provider offers Keycloak, Okta, Auth0, Microsoft Entra ID (Azure AD), and Others", async () => {
       await verifyProvidersOfferedFlow(page);
     });
 
@@ -94,10 +109,17 @@ test.describe("flows", () => {
       await saveNewProviderFlow(page);
     });
 
-    await test.step("The saved provider renders as a summary card", async () => {
+    // #40 H4, H9: listed under the Keycloak card, by its masked key.
+    await test.step("The saved provider is listed in the Keycloak card", async () => {
       await verifyProviderCardFlow(page, provider);
     });
 
+    // #40 H5: the "N configured" pill folds the card's list away and back.
+    await test.step("The card's configured count folds and unfolds its list", async () => {
+      await verifyCardCountAndCollapseFlow(page, provider.key);
+    });
+
+    // #40 C15: "All providers" returns to the gallery.
     await test.step("The details page lists every header a caller has to send", async () => {
       await openDetailsAndVerifyIntegrationFlow(page, provider.key);
       await backToListFlow(page);
