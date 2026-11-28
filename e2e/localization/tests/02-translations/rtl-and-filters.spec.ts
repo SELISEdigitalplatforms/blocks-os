@@ -11,7 +11,7 @@ import { TranslationsPage } from "../../support/pages/translations.page";
 
 const RTL_CODE = "ar-SA";
 const ARABIC_VALUE = "مرحبا بالعالم";
-const TEMPLATE_JSON = path.resolve(__dirname, "Uilm_template.json");
+const TEMPLATE_JSON = path.resolve(__dirname, "../../test-data/Uilm_template.json");
 
 type LanguageRow = { languageName: string; languageCode: string; isDefault: boolean };
 
@@ -88,12 +88,33 @@ async function pickFirstDaysOfCurrentMonth(page: Page) {
 test.describe("Console filters, import picker and RTL editing", () => {
   test("Export History keeps the date range when a search is typed (issue 26)", async ({ page }) => {
     test.skip(new Date().getDate() < 3, "needs two past days in the current month");
+    // The page hides its filters whenever a filtered list is empty, so the list is answered with
+    // one export for every request: the test checks the requests the filters send, not the data.
+    await page.route(/\/Key\/GetUilmExportedFiles/, (route) =>
+      route.fulfill({
+        json: {
+          totalCount: 1,
+          uilmExportedFiles: [
+            {
+              fileId: "e2e-export",
+              fileName: "e2e-keys-export.json",
+              createDate: new Date().toISOString(),
+              createdBy: "e2e",
+            },
+          ],
+        },
+      }),
+    );
     const translations = new TranslationsPage(page);
     await openTranslations(page);
     await translations.openExportHistory();
     await expect(page.getByPlaceholder("Search...").first()).toBeVisible();
 
+    const dateRequest = page.waitForRequest(
+      (request) => isExportHistoryRequest(request) && request.url().includes("StartDate"),
+    );
     await pickFirstDaysOfCurrentMonth(page);
+    await dateRequest;
     await expect.poll(() => new URL(page.url()).searchParams.get("startDate")).toBeTruthy();
     const { startDate, endDate } = Object.fromEntries(new URL(page.url()).searchParams);
 
@@ -106,9 +127,10 @@ test.describe("Console filters, import picker and RTL editing", () => {
 
     // H1, C2: one request for the typing, with both dates and the search.
     expect(requests).toHaveLength(1);
-    const body = JSON.stringify(requests[0].postDataJSON() ?? requests[0].url());
-    expect(body).toContain("keys");
-    expect(body).toContain(startDate.slice(0, 10));
+    const sent = new URL(requests[0].url()).searchParams;
+    expect(sent.get("SearchText")).toBe("keys");
+    expect(sent.get("CreateDateRange.StartDate")).toBe(startDate);
+    expect(sent.get("CreateDateRange.EndDate")).toBe(`${endDate.slice(0, 10)}T23:59:59.999Z`);
     const url = new URL(page.url()).searchParams;
     expect(url.get("search")).toBe("keys");
     expect(url.get("startDate")).toBe(startDate);
@@ -213,11 +235,13 @@ test.describe("Console filters, import picker and RTL editing", () => {
 
       // H10: the Add New Key field for ar-SA.
       await openNewKey(page);
+      // The row label ("<language> Translation") is a sibling of the field, not its <label>.
       const arabicField = page
-        .getByText(new RegExp(`^${arabic.name}`))
-        .locator("xpath=ancestor::div[contains(@class,'grid')][1]")
+        .locator("div.grid.gap-3")
+        .filter({ has: page.getByText(`${arabic.name} Translation`, { exact: true }) })
+        .last()
         .getByRole("textbox");
-      await expect(arabicField.first()).toHaveAttribute("dir", "rtl", { timeout: 15_000 });
+      await expect(arabicField).toHaveAttribute("dir", "rtl", { timeout: 15_000 });
     } finally {
       await api.removeModule(moduleId);
       if (arabic.added) await removeLanguage(api, arabic.name);
