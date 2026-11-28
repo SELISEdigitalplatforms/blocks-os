@@ -50,5 +50,6 @@ server/src/Hosts/Api/wwwroot/
 # Seed files of the database scripts (prepared per environment from exports) and their run output; never in git
 db-scripts/seed/
 db-scripts/output/
+db-scripts/migrations/*/output/
 # Tenant exports for the golden tests (customer data, e.g. the Almora dump in db-scripts/almora/dg); never in git
 db-scripts/almora/

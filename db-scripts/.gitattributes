@@ -1,0 +1,4 @@
+# The migration packages run with bash on the Linux VMs: a CRLF run.sh does not start, and a CRLF env file puts a
+# carriage return into ROOT_DB / EXPECTED_DB (the database check then refuses the run).
+*.sh text eol=lf
+*.env text eol=lf
