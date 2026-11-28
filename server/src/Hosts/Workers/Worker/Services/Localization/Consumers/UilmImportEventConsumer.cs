@@ -21,6 +21,15 @@ namespace Localization.Worker.Consumers
         private static readonly Action<ILogger, string?, Exception?> _logWebhookNotDelivered = LoggerMessage.Define<string?>(
             LogLevel.Warning, default, "The import webhook was not delivered. FileId: {FileId}");
 
+        private static readonly Action<ILogger, string?, string?, Exception?> _logImportFailed = LoggerMessage.Define<string?, string?>(
+            LogLevel.Error, default, "Import failed. FileId: {FileId}, ProjectKey: {ProjectKey}");
+
+        private static readonly Action<ILogger, string?, bool, Exception?> _logActionNotPublished = LoggerMessage.Define<string?, bool>(
+            LogLevel.Error, default, "Could not publish localization.import.completed. FileId: {FileId}, IsSuccess: {IsSuccess}");
+
+        private static readonly Action<ILogger, string?, Exception?> _logWebhookCallFailed = LoggerMessage.Define<string?>(
+            LogLevel.Error, default, "The import webhook call failed. FileId: {FileId}");
+
         public UilmImportEventConsumer(
             IKeyManagementService keyManagementService,
             IWebHookService webHookService,
@@ -46,13 +55,13 @@ namespace Localization.Worker.Consumers
             ExceptionDispatchInfo? failure = null;
             try
             {
-                isSuccess = await _keyManagementService.ImportUilmFile(@event);
+                isSuccess = await _keyManagementService.ImportUilmFile(@event).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // any failure is published as a failed import, then rethrown.
             catch (Exception ex)
 #pragma warning restore CA1031
             {
-                _logger.LogError(ex, "Import failed. FileId: {FileId}, ProjectKey: {ProjectKey}", @event.FileId, @event.ProjectKey);
+                _logImportFailed(_logger, @event.FileId, @event.ProjectKey, ex);
                 isSuccess = false;
                 failure = ExceptionDispatchInfo.Capture(ex);
             }
@@ -64,20 +73,20 @@ namespace Localization.Worker.Consumers
                     fileId = @event.FileId,
                     projectKey = @event.ProjectKey,
                     isSuccess
-                });
+                }).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // a failed action is logged; the webhook is still called.
             catch (Exception ex)
 #pragma warning restore CA1031
             {
-                _logger.LogError(ex, "Could not publish localization.import.completed. FileId: {FileId}, IsSuccess: {IsSuccess}", @event.FileId, isSuccess);
+                _logActionNotPublished(_logger, @event.FileId, isSuccess, ex);
             }
 
             if (isSuccess)
             {
                 try
                 {
-                    var delivered = await _webHookService.CallWebhook(new { UilmImportEvent = @event, IsSuccess = isSuccess });
+                    var delivered = await _webHookService.CallWebhook(new { UilmImportEvent = @event, IsSuccess = isSuccess }).ConfigureAwait(false);
                     if (!delivered)
                     {
                         _logWebhookNotDelivered(_logger, @event.FileId, null);
@@ -87,7 +96,7 @@ namespace Localization.Worker.Consumers
                 catch (Exception ex)
 #pragma warning restore CA1031
                 {
-                    _logger.LogError(ex, "The import webhook call failed. FileId: {FileId}", @event.FileId);
+                    _logWebhookCallFailed(_logger, @event.FileId, ex);
                 }
             }
 

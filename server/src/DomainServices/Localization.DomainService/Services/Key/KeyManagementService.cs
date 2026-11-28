@@ -25,7 +25,7 @@ using System.Xml.Linq;
 
 namespace Localization.DomainService.Services
 {
-    public class KeyManagementService : IKeyManagementService
+    public partial class KeyManagementService : IKeyManagementService
     {
         private readonly IKeyRepository _keyRepository;
         private readonly IKeyTimelineRepository _keyTimelineRepository;
@@ -2136,7 +2136,7 @@ namespace Localization.DomainService.Services
                 return await ImportXlfFile(stream, fileData);
             }
 
-            _logger.LogWarning("ImportUilmFile: unsupported file type {Extension} for FileId {FileId}", extension, request.FileId);
+            LogUnsupportedImportFileType(_logger, extension, request.FileId);
             return false;
         }
 
@@ -2176,6 +2176,24 @@ namespace Localization.DomainService.Services
 
         private static readonly AsyncLocal<ImportProgress?> _importProgress = new();
 
+        [LoggerMessage(Level = LogLevel.Warning, Message = "ImportUilmFile: unsupported file type {Extension} for FileId {FileId}")]
+        private static partial void LogUnsupportedImportFileType(ILogger logger, string extension, string? fileId);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "{Method}: Failed to import FileId:{Id}, FileName: {Name}, Stage: {Stage}; nothing was written")]
+        private static partial void LogImportFailedNothingWritten(ILogger logger, Exception exception, string method, string? id, string? name, ImportStage stage);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "{Method}: Failed to import FileId:{Id}, FileName: {Name}, Stage: {Stage}; the import was partially applied, re-importing the same file completes it")]
+        private static partial void LogImportFailedPartiallyApplied(ILogger logger, Exception exception, string method, string? id, string? name, ImportStage stage);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "{Method}: Could not recompute the key count of module {ModuleId} after a failed import of FileId:{Id}")]
+        private static partial void LogImportRecountFailed(ILogger logger, Exception exception, string method, string moduleId, string? id);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "GetFileStream: Download failed with status {StatusCode} for FileId {FileId}")]
+        private static partial void LogDownloadFailedStatus(ILogger logger, int statusCode, string? fileId);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "GetFileStream: Download failed for FileId {FileId}")]
+        private static partial void LogDownloadFailed(ILogger logger, Exception exception, string? fileId);
+
         private static ImportProgress BeginImport()
         {
             var progress = new ImportProgress();
@@ -2191,26 +2209,24 @@ namespace Localization.DomainService.Services
         {
             if (progress.Stage == ImportStage.Parse)
             {
-                _logger.LogError(ex, "{Method}: Failed to import FileId:{Id}, FileName: {Name}, Stage: {Stage}; nothing was written",
-                    method, fileData.ItemId, fileData.Name, progress.Stage);
+                LogImportFailedNothingWritten(_logger, ex, method, fileData.ItemId, fileData.Name, progress.Stage);
                 return;
             }
 
-            _logger.LogError(ex, "{Method}: Failed to import FileId:{Id}, FileName: {Name}, Stage: {Stage}; the import was partially applied, re-importing the same file completes it",
-                method, fileData.ItemId, fileData.Name, progress.Stage);
+            LogImportFailedPartiallyApplied(_logger, ex, method, fileData.ItemId, fileData.Name, progress.Stage);
 
             foreach (var moduleId in progress.TouchedModuleIds)
             {
                 try
                 {
-                    await _keyRepository.UpdateKeysCountOfAppAsync(moduleId, _blocksBaseCommand?.IsExternal ?? false, _blocksBaseCommand?.ClientTenantId, _blocksBaseCommand?.OrganizationId);
+                    // Same arguments as the recount after a successful import (null-forgiving as the repository is called there).
+                    await _keyRepository.UpdateKeysCountOfAppAsync(moduleId, _blocksBaseCommand?.IsExternal ?? false, _blocksBaseCommand?.ClientTenantId!, _blocksBaseCommand?.OrganizationId!).ConfigureAwait(false);
                 }
 #pragma warning disable CA1031 // best effort: a failed recount is logged and the next module is still recounted.
                 catch (Exception countEx)
 #pragma warning restore CA1031
                 {
-                    _logger.LogError(countEx, "{Method}: Could not recompute the key count of module {ModuleId} after a failed import of FileId:{Id}",
-                        method, moduleId, fileData.ItemId);
+                    LogImportRecountFailed(_logger, countEx, method, moduleId, fileData.ItemId);
                 }
             }
         }
@@ -2229,18 +2245,18 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                await ReportImportFailureAsync("ImportCsvFile", fileData, progress, ex);
+                await ReportImportFailureAsync("ImportCsvFile", fileData, progress, ex).ConfigureAwait(false);
                 return false;
             }
         }
 
         // Columns the CSV export writes that are not cultures (CsvOutputGeneratorService), plus the optional flag.
-        private static readonly string[] CsvRequiredColumns = { ItemIdColumn, ModuleIdColumn, ModuleColumn, KeyNameColumn };
-        private static readonly HashSet<string> CsvSystemColumns = new(StringComparer.Ordinal)
+        private static readonly string[] _csvRequiredColumns = { ItemIdColumn, ModuleIdColumn, ModuleColumn, KeyNameColumn };
+        private static readonly HashSet<string> _csvSystemColumns = new(StringComparer.Ordinal)
         {
             ItemIdColumn, ModuleIdColumn, ModuleColumn, KeyNameColumn, "IsPartiallyTranslated"
         };
-        private const string CharacterLengthSuffix = "_CharacterLength";
+        private const string _characterLengthSuffix = "_CharacterLength";
 
         private static List<LanguageJsonModel> ExtractModelsFromCsv(Stream stream)
         {
@@ -2277,7 +2293,7 @@ namespace Localization.DomainService.Services
                         .Select(h => h!)
                         .ToList();
 
-                    var missingColumns = CsvRequiredColumns.Where(c => !headers.Contains(c, StringComparer.Ordinal)).ToList();
+                    var missingColumns = _csvRequiredColumns.Where(c => !headers.Contains(c, StringComparer.Ordinal)).ToList();
                     if (missingColumns.Count > 0)
                     {
                         throw new InvalidDataException($"The CSV file is missing the required columns {string.Join(", ", missingColumns)}");
@@ -2287,12 +2303,12 @@ namespace Localization.DomainService.Services
                     var cultures = new Dictionary<string, string?>();
                     foreach (var header in headers)
                     {
-                        if (CsvSystemColumns.Contains(header) || header.EndsWith(CharacterLengthSuffix, StringComparison.OrdinalIgnoreCase))
+                        if (_csvSystemColumns.Contains(header) || header.EndsWith(_characterLengthSuffix, StringComparison.OrdinalIgnoreCase))
                         {
                             continue;
                         }
 
-                        var characterLengthColumn = headers.FirstOrDefault(h => h.Equals(header + CharacterLengthSuffix, StringComparison.OrdinalIgnoreCase));
+                        var characterLengthColumn = headers.FirstOrDefault(h => h.Equals(header + _characterLengthSuffix, StringComparison.OrdinalIgnoreCase));
                         cultures.TryAdd(header, characterLengthColumn);
                     }
 
@@ -2366,7 +2382,7 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                await ReportImportFailureAsync("ImportJsonFile", fileData, progress, ex);
+                await ReportImportFailureAsync("ImportJsonFile", fileData, progress, ex).ConfigureAwait(false);
                 return false;
             }
         }
@@ -2513,10 +2529,10 @@ namespace Localization.DomainService.Services
 
             try
             {
-                using var response = await httpClient.SendAsync(request);
+                using var response = await httpClient.SendAsync(request).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogError("GetFileStream: Download failed with status {StatusCode} for FileId {FileId}", (int)response.StatusCode, fileData.ItemId);
+                    LogDownloadFailedStatus(_logger, (int)response.StatusCode, fileData.ItemId);
                     return null;
                 }
 
@@ -2527,7 +2543,7 @@ namespace Localization.DomainService.Services
             }
             catch (HttpRequestException ex)
             {
-                _logger.LogError(ex, "GetFileStream: Download failed for FileId {FileId}", fileData.ItemId);
+                LogDownloadFailed(_logger, ex, fileData.ItemId);
                 return null;
             }
         }
@@ -2589,7 +2605,7 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                await ReportImportFailureAsync("ImportExcelFile", fileData, progress, ex);
+                await ReportImportFailureAsync("ImportExcelFile", fileData, progress, ex).ConfigureAwait(false);
                 return false;
             }
         }
@@ -2639,7 +2655,7 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                await ReportImportFailureAsync("ImportXlfFile", fileData, progress, ex);
+                await ReportImportFailureAsync("ImportXlfFile", fileData, progress, ex).ConfigureAwait(false);
                 return false;
             }
         }

@@ -152,7 +152,7 @@ namespace Localization.DomainService.Tests
 
             var call = _service.CallWebhook(new { ok = true });
             _clock.Advance(TimeSpan.FromSeconds(2));
-            await Eventually(() => _httpHelperServices.Invocations.Count == 2);
+            await Eventually(() => _httpHelperServices.Invocations.Count == 2 && _clock.PendingTimers > 0);
             _clock.Advance(TimeSpan.FromSeconds(4));
             var result = await call;
 
@@ -250,7 +250,7 @@ namespace Localization.DomainService.Tests
 
             calls().Should().Be(1);
             clock.Advance(TimeSpan.FromSeconds(2));
-            await Eventually(() => calls() == 2);
+            await Eventually(() => calls() == 2 && clock.PendingTimers > 0);
             clock.Advance(TimeSpan.FromSeconds(3.9));
             await Settle();
             calls().Should().Be(2, "the third attempt waits 4 s");
@@ -276,7 +276,7 @@ namespace Localization.DomainService.Tests
             var result = service.CallWebhook(new { ok = true });
 
             clock.Advance(TimeSpan.FromSeconds(2));
-            await Eventually(() => calls() == 2);
+            await Eventually(() => calls() == 2 && clock.PendingTimers > 0);
             clock.Advance(TimeSpan.FromSeconds(4));
             await Eventually(() => result.IsCompleted);
 
@@ -297,7 +297,7 @@ namespace Localization.DomainService.Tests
             result.IsCompleted.Should().BeFalse();
             calls().Should().Be(1);
             clock.Advance(TimeSpan.FromSeconds(0.1));
-            await Settle();
+            await Eventually(() => clock.PendingTimers > 0);
             calls().Should().Be(1, "the retry still waits 2 s after the timeout");
             clock.Advance(TimeSpan.FromSeconds(2));
             await Eventually(() => result.IsCompleted);
