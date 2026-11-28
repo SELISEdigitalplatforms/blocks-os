@@ -32,6 +32,14 @@ namespace Proxy.DomainService.Access
             HttpRequest request, string tenantId, EndpointAccessPolicy policy, CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// <see cref="AuthorizeAsync"/> with the caller's permissions widened by what its roles grant in the
+        /// tenant's <c>Permissions</c> collection (one unique list): the rules are evaluated on that list,
+        /// and the resulting context and <c>HttpContext.User</c> carry it. Used by function HTTP calls only.
+        /// </summary>
+        Task<EndpointAccessDecision> AuthorizeWithRolePermissionsAsync(
+            HttpRequest request, string tenantId, EndpointAccessPolicy policy, CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// Validates the request's bearer token against <paramref name="tenantId"/>'s public certificate.
         /// Returns <c>(null, null)</c> on any failure (missing token, unknown tenant, bad signature, expired).
         /// Exposed so a module that only needs "is this a valid Blocks caller" shares the same validation.

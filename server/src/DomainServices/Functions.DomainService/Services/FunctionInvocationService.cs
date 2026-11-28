@@ -286,7 +286,8 @@ namespace Functions.DomainService.Services
             // one place the token is checked, and the resulting BlocksContext is the identity the
             // sandbox sees (null for public — the envelope builder strips it regardless).
             var policy = TriggerAccessPolicy.From(version.Trigger);
-            var decision = await _accessAuthorizer.AuthorizeAsync(httpRequest, tenantId, policy, cancellationToken);
+            // Role-granted permissions count here, and reach the function in ctx.context.permissions.
+            var decision = await _accessAuthorizer.AuthorizeWithRolePermissionsAsync(httpRequest, tenantId, policy, cancellationToken);
             timer.Mark("auth");
             switch (decision.Status)
             {
