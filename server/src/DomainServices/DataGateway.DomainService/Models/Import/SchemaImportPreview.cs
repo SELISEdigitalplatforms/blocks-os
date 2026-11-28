@@ -46,6 +46,18 @@ public class SchemaImportPreviewRow
     public List<SchemaImportWarning> Warnings { get; set; } = [];
 
     public List<SchemaImportChange> Changes { get; set; } = [];
+
+    /// <summary>
+    /// Compact canonical JSON of the schema's current compared state (schema and the in-scope policies, validations
+    /// and indexes, as the fingerprint hashes them); set only for a <c>changed</c> row within the size caps.
+    /// </summary>
+    public string? CurrentJson { get; set; }
+
+    /// <summary>The incoming compared state, in the same form and under the same condition as <see cref="CurrentJson"/>.</summary>
+    public string? IncomingJson { get; set; }
+
+    /// <summary>True only for a <c>changed</c> row whose compare JSON was left out by a size cap (both sides are then null).</summary>
+    public bool CompareJsonOmitted { get; set; }
 }
 
 /// <summary>One difference between the project (<see cref="Mine"/>) and the file (<see cref="Incoming"/>).</summary>

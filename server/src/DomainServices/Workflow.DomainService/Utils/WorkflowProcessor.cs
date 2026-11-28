@@ -43,6 +43,23 @@ namespace Workflow.DomainService.Utils
             }
         }
 
+        /// <summary>
+        /// Run output items carry a copy of their node's parameters in <c>Data.Parameters</c>; typed nodes write
+        /// it from their parameters class, so the key may be PascalCase (<c>ClientSecret</c>).
+        /// </summary>
+        public static void Sanitize(IEnumerable<WorkflowItemExecutionEntity>? items)
+        {
+            if (items is null)
+            {
+                return;
+            }
+
+            foreach (var item in items.Where(i => i?.Data?.Parameters is { IsBsonDocument: true }))
+            {
+                StripClientSecret(item.Data.Parameters.AsBsonDocument);
+            }
+        }
+
         // ---------------------------------------------------------------- rules
 
         /// <summary>
@@ -75,7 +92,10 @@ namespace Workflow.DomainService.Utils
         }
 
         private static bool HasClientId(BsonDocument parameters) =>
-            parameters.TryGetValue(ClientIdKey, out var value) && value.IsString && !string.IsNullOrWhiteSpace(value.AsString);
+            parameters.Elements.Any(e =>
+                string.Equals(e.Name, ClientIdKey, StringComparison.OrdinalIgnoreCase)
+                && e.Value.IsString
+                && !string.IsNullOrWhiteSpace(e.Value.AsString));
 
         private static string ClientIdFromComposite(BsonDocument parameters)
         {

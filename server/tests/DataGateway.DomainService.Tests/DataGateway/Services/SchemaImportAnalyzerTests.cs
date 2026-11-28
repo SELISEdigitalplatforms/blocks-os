@@ -910,6 +910,224 @@ public class SchemaImportAnalyzerTests
         _repo.Verify(r => r.GetItemsAsync<SchemaDefinition, SchemaDefinition>(It.IsAny<FilterDefinition<SchemaDefinition>>(), It.IsAny<SortDefinition<SchemaDefinition>?>(), It.Is<string>(d => d != Tenant)), Times.Never);
     }
 
+    // ── Compare JSON (#132 §6.1-§6.3) ──
+
+    private static readonly string[] _idOrDateNames = ["ItemId", "itemId", "SchemaId", "schemaId", "CreatedDate", "createdDate", "LastUpdatedDate", "lastUpdatedDate", "CreatedBy", "LastUpdatedBy", "TenantId", "tenantId"];
+
+    private static List<string> Keys(JsonNode? node) => node!.AsObject().Select(p => p.Key).ToList();
+
+    private static SchemaImportPreviewRow PreviewRow(SchemaImportAnalysis analysis, string name) =>
+        analysis.ToPreview().Rows.Single(r => r.SchemaName == name);
+
+    [Fact]
+    public async Task CompareJson_Example3_SchemaAndValidations_OnlyInScopeParts_NoIdsOrDates_H5()
+    {
+        StoreEntity("Order", "o1", Field("email"));
+        StoreRules("o1", "email", Rule(ValidationType.Regex, "^a", "starts with a"));
+        var doc = ExportDocs(SchemaExportOption.Schema | SchemaExportOption.ValidationRules).Single();
+        doc.Fields.Single(f => f.Name == "email").ValidationRules!.Single().ErrorMessage = "must start with a";
+
+        var analysis = await AnalyzeAsync(V2(SchemaExportOption.Schema | SchemaExportOption.ValidationRules, doc));
+
+        var row = PreviewRow(analysis, "Order");
+        row.Status.Should().Be(SchemaImportStatus.Changed);
+        row.CompareJsonOmitted.Should().BeFalse();
+        foreach (var side in new[] { row.CurrentJson, row.IncomingJson })
+        {
+            var json = JsonNode.Parse(side!)!;
+            Keys(json).Should().Equal("schema", "validations");
+            Keys(json["schema"]).Should().Equal("access", "description", "fields", "schemaType");
+            Keys(json).Concat(Keys(json["schema"])).Should().NotContain(_idOrDateNames);
+            var rule = json["validations"]!.AsArray().Should().ContainSingle().Subject!;
+            rule["key"]!.GetValue<string>().Should().Be("email:Regex");
+            Keys(rule["value"]).Should().Equal("errorMessage", "evaluationVersion", "isActive", "secondaryValue", "targetFilter", "value", "when");
+            json["schema"]!["fields"]!.AsArray().Should().OnlyContain(f => f!["requiredOn"] != null, "a version 2 file compares RequiredOn");
+        }
+
+        JsonNode.Parse(row.CurrentJson!)!["validations"]![0]!["value"]!["errorMessage"]!.GetValue<string>().Should().Be("starts with a");
+        JsonNode.Parse(row.IncomingJson!)!["validations"]![0]!["value"]!["errorMessage"]!.GetValue<string>().Should().Be("must start with a");
+        // Compact canonical JSON: what the codec writes for the parsed text again.
+        row.CurrentJson.Should().Be(SchemaExchangeCodec.Canonicalize(JsonNode.Parse(row.CurrentJson!)));
+    }
+
+    [Fact]
+    public async Task CompareJson_LegacyFile_LeavesRequiredOnOut()
+    {
+        StoreEntity("Order", "o1", Field("email", required: RequiredOn.Both));
+        var doc = ExportDocs(SchemaExportOption.Schema).Single();
+        doc.Description = "Orders";
+
+        var row = PreviewRow(await AnalyzeAsync(Legacy(doc)), "Order");
+
+        row.Status.Should().Be(SchemaImportStatus.Changed);
+        foreach (var side in new[] { row.CurrentJson, row.IncomingJson })
+        {
+            var json = JsonNode.Parse(side!)!;
+            Keys(json).Should().Equal("schema");
+            json["schema"]!["fields"]!.AsArray().Should().NotBeEmpty().And.OnlyContain(f => !f!.AsObject().ContainsKey("requiredOn"));
+        }
+    }
+
+    [Theory]
+    [InlineData(SchemaExportOption.All, new[] { "indexes", "policies", "schema", "validations" })]
+    [InlineData(SchemaExportOption.Schema, new[] { "schema" })]
+    [InlineData(SchemaExportOption.Schema | SchemaExportOption.AccessPolicies, new[] { "policies", "schema" })]
+    [InlineData(SchemaExportOption.Schema | SchemaExportOption.Indexes, new[] { "indexes", "schema" })]
+    public async Task CompareJson_HasOnlyTheInScopeParts_SortedLikeThePartHashes(SchemaExportOption option, string[] keys)
+    {
+        GivenFullOrder();
+        var doc = ExportDocs(option).Single();
+        doc.Description = "Orders of customers";
+
+        var row = PreviewRow(await AnalyzeAsync(V2(option, doc)), "Order");
+
+        var current = JsonNode.Parse(row.CurrentJson!)!;
+        Keys(current).Should().Equal(keys);
+        Keys(JsonNode.Parse(row.IncomingJson!)).Should().Equal(keys);
+        if (option.HasFlag(SchemaExportOption.AccessPolicies))
+            current["policies"]!.AsArray().Select(p => p!["key"]!.GetValue<string>()).Should()
+                .Equal($"cls:c1:{PolicyOperation.READ}", $"rls:p1:{PolicyOperation.READ}", $"rls:p2:{PolicyOperation.EDIT}");
+        // The part's items are the same on both sides: only the description changed.
+        foreach (var part in keys.Where(k => k != "schema"))
+            JsonNode.DeepEquals(current[part], JsonNode.Parse(row.IncomingJson!)![part]).Should().BeTrue(part);
+    }
+
+    [Fact]
+    public async Task CompareJson_IndexEntries_HaveNoName_AndARenamedIndexIsTheSameOnBothSides()
+    {
+        StoreEntity("Order", "o1", Field("a"), Field("b"));
+        StoreIndex("o1", "ix_a", false, ("a", 1));
+        StoreIndex("o1", "ix_ba", true, ("b", -1), ("a", 1));
+        var doc = ExportDocs(SchemaExportOption.Schema | SchemaExportOption.Indexes).Single();
+        doc.Indexes!.Single(i => i.Name == "ix_a").Name = "renamed";
+        doc.Description = "Orders";
+
+        var row = PreviewRow(await AnalyzeAsync(V2(SchemaExportOption.Schema | SchemaExportOption.Indexes, doc)), "Order");
+
+        var current = JsonNode.Parse(row.CurrentJson!)!["indexes"]!;
+        var incoming = JsonNode.Parse(row.IncomingJson!)!["indexes"]!;
+        JsonNode.DeepEquals(current, incoming).Should().BeTrue();
+        current.ToJsonString().Should().Be(
+            """[{"fields":[{"direction":1,"fieldName":"a"}],"isUnique":false},{"fields":[{"direction":-1,"fieldName":"b"},{"direction":1,"fieldName":"a"}],"isUnique":true}]""");
+        row.IncomingJson.Should().NotContain("renamed").And.NotContain("ix_a");
+    }
+
+    [Fact]
+    public async Task CompareJson_NewSameBlockedAndDependencyBlockedRows_HaveNone_C1()
+    {
+        StoreEntity("Tag", "t1", Field("label"));
+        // A stored schema the file changes, but which needs a blocked one: analysed as changed, then dependency-blocked.
+        _schemas.Add(new SchemaDefinition { ItemId = "a1", SchemaName = "A", SchemaType = SchemaType.Dto, Fields = [Field("x")] });
+        var tag = ExportDocs(SchemaExportOption.Schema).Single(d => d.SchemaName == "Tag");
+
+        var analysis = await AnalyzeAsync(V2(SchemaExportOption.Schema,
+            tag,
+            DtoDoc("A", ExportField("b", "B")),
+            DtoDoc("B", ExportField("amount", "Decimal")),
+            DtoDoc("Customer", ExportField("name"))));
+
+        analysis.Rows.Select(r => (r.SchemaName, r.Status, r.ReasonCode)).Should().Equal(
+            ("Tag", SchemaImportStatus.Same, (string?)null),
+            ("A", SchemaImportStatus.Blocked, SchemaImportReasonCode.DependencyBlocked),
+            ("B", SchemaImportStatus.Blocked, SchemaImportReasonCode.Invalid),
+            ("Customer", SchemaImportStatus.New, (string?)null));
+        analysis.Rows[1].Changes.Should().NotBeEmpty("the row was compared before it was blocked");
+        analysis.ToPreview(out var summary).Rows.Should().OnlyContain(r => r.CurrentJson == null && r.IncomingJson == null && !r.CompareJsonOmitted);
+        summary.Should().Be(new SchemaImportCompareJsonSummary(0, 0, 0));
+    }
+
+    [Fact]
+    public async Task CompareJson_ASideOverOneMebibyte_IsOmitted_BothNull_C2()
+    {
+        // The stored side holds a long enum list (the file's description is capped, so the size comes from the project).
+        var status = Field("status", "Enum");
+        status.EnumValues = Enumerable.Range(0, 80_000).Select(i => $"value_{i:D6}").ToList();
+        StoreEntity("Order", "o1", status);
+        StoreEntity("Tag", "t1", Field("label"));
+        var docs = ExportDocs(SchemaExportOption.Schema);
+        docs.Single(d => d.SchemaName == "Order").Fields.Single(f => f.Name == "status").EnumValues = ["draft", "live"];
+        docs.Single(d => d.SchemaName == "Tag").Description = "Tags";
+
+        var analysis = await AnalyzeAsync(V2(SchemaExportOption.Schema, docs));
+
+        var preview = analysis.ToPreview(out var summary);
+        var order = preview.Rows.Single(r => r.SchemaName == "Order");
+        order.Status.Should().Be(SchemaImportStatus.Changed);
+        order.Changes.Should().ContainSingle(c => c.Field == "field:status.enumValues");
+        order.Should().BeEquivalentTo(new { CurrentJson = (string?)null, IncomingJson = (string?)null, CompareJsonOmitted = true });
+        // A later row that fits is still included.
+        var tag = preview.Rows.Single(r => r.SchemaName == "Tag");
+        tag.CompareJsonOmitted.Should().BeFalse();
+        tag.CurrentJson.Should().NotBeNull();
+        tag.IncomingJson.Should().NotBeNull();
+        summary.Included.Should().Be(1);
+        summary.Omitted.Should().Be(1);
+        summary.UsedBytes.Should().Be(Encoding.UTF8.GetByteCount(tag.CurrentJson!) + Encoding.UTF8.GetByteCount(tag.IncomingJson!));
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(6)]
+    public async Task Reads_WithThePreviewsCompareJson_StayOneQueryPerEntityType_C7(int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            StoreEntity($"S{i}", $"s{i}", Field("name"));
+            StorePolicy("p", PolicyOperation.READ, schemaId: $"s{i}", schemaName: $"S{i}");
+            StoreRules($"s{i}", "name", Rule(ValidationType.NotEmpty));
+            StoreIndex($"s{i}", "name_1", false, ("name", 1));
+        }
+
+        var docs = ExportDocs(SchemaExportOption.All);
+        docs.ForEach(d => d.Description = "changed");
+
+        var analysis = await AnalyzeAsync(V2(SchemaExportOption.All, docs));
+        var preview = analysis.ToPreview();
+
+        preview.Rows.Should().HaveCount(count).And.OnlyContain(r => r.Status == SchemaImportStatus.Changed && r.CurrentJson != null && r.IncomingJson != null);
+        _repo.Verify(r => r.GetItemsAsync<DataAccessPolicy, DataAccessPolicy>(It.IsAny<FilterDefinition<DataAccessPolicy>>(), It.IsAny<SortDefinition<DataAccessPolicy>?>(), Tenant), Times.Once);
+        _repo.Verify(r => r.GetItemsAsync<DataValidation, DataValidation>(It.IsAny<FilterDefinition<DataValidation>>(), It.IsAny<SortDefinition<DataValidation>?>(), Tenant), Times.Once);
+        _repo.Verify(r => r.GetItemsAsync<SchemaIndexDefinition, SchemaIndexDefinition>(It.IsAny<FilterDefinition<SchemaIndexDefinition>>(), It.IsAny<SortDefinition<SchemaIndexDefinition>?>(), Tenant), Times.Once);
+        _schemaReads.Should().HaveCount(3);
+        _repo.Invocations.Select(i => i.Method.Name).Should().OnlyContain(n => n == nameof(IDbRepository.GetItemsAsync));
+    }
+
+    [Fact]
+    public async Task CompareJson_LeavesEveryOtherRowPropertyAsBefore_AndTheAnalysisUnchanged_C8()
+    {
+        GivenFullOrder();
+        StoreEntity("Tag", "t1", Field("label"));
+        var docs = ExportDocs(SchemaExportOption.All);
+        var order = docs.Single(d => d.SchemaName == "Order");
+        order.Description = "Orders";
+        order.RowLevelPolicies.Single(p => p.PolicyName == "p1").Priority = 7;
+        order.Fields.Single(f => f.Name == "email").IsUniqueData = false;
+        docs.Add(EntityDoc("Customer", ExportField("name")));
+
+        var analysis = await AnalyzeAsync(V2(SchemaExportOption.All, docs));
+        var fingerprints = analysis.Rows.Select(r => r.CurrentFingerprint).ToList();
+        var changes = analysis.Rows.Select(r => JsonSerializer.Serialize(r.Changes)).ToList();
+
+        var first = analysis.ToPreview();
+        var second = analysis.ToPreview();
+
+        // The rows without the three new properties are exactly the analysis' rows as dev returned them.
+        var expected = analysis.Rows.Select(r => new SchemaImportPreviewRow
+        {
+            SchemaName = r.SchemaName, Status = r.Status, ReasonCode = r.ReasonCode, Reasons = r.Reasons,
+            CurrentFingerprint = r.CurrentFingerprint, Requires = r.Requires, Warnings = r.Warnings, Changes = r.IsBlocked ? [] : r.Changes,
+        }).ToList();
+        foreach (var preview in new[] { first, second })
+            preview.Rows.Should().BeEquivalentTo(expected, o => o.WithStrictOrdering()
+                .Excluding(r => r.CurrentJson).Excluding(r => r.IncomingJson).Excluding(r => r.CompareJsonOmitted));
+        first.Rows.Select(r => r.CurrentJson).Should().Equal(second.Rows.Select(r => r.CurrentJson));
+        first.Rows.Select(r => r.IncomingJson).Should().Equal(second.Rows.Select(r => r.IncomingJson));
+        first.Rows.Single(r => r.SchemaName == "Order").CurrentJson.Should().NotBeNull();
+        // Building the compare JSON changes nothing the apply check or the job reads.
+        analysis.Rows.Select(r => r.CurrentFingerprint).Should().Equal(fingerprints);
+        analysis.Rows.Select(r => JsonSerializer.Serialize(r.Changes)).Should().Equal(changes);
+    }
+
     // ── The apply check on a subset (§6.3 step 6) ──
 
     [Fact]

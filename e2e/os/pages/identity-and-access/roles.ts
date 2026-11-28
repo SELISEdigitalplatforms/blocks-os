@@ -312,12 +312,18 @@ export async function archiveRoleFlow(page: Page, roleName: string) {
       throw error;
     }
 
-    // Strict: with the dialog open, the Archive button MUST be enabled
-    // within the budget — that is the unified "impact settled" signal. If
-    // the dialog auto-closes between dialog-open and this assertion, we
+    // Strict: with the dialog open, the impact MUST settle within the budget.
+    // For a role nobody holds that is the Archive button enabling; for a role
+    // held by users the button stays disabled until the consent box is ticked
+    // (`needsConsent && !consentChecked`), so the consent box appearing is the
+    // signal there (found by #57's cleanup, which archives roles a user holds).
+    // If the dialog auto-closes between dialog-open and this assertion, we
     // detect that with `archiveDialog.isVisible()` and retry.
     try {
-      await expect(confirmButton).toBeEnabled({ timeout: 20_000 });
+      await expect(async () => {
+        if (await consentCheckbox.isVisible()) return;
+        await expect(confirmButton).toBeEnabled({ timeout: 1_000 });
+      }).toPass({ timeout: 20_000 });
     } catch (error) {
       const dialogStillThere = await archiveDialog.isVisible();
       if (!dialogStillThere && attempt < maxAttempts - 1) {
@@ -336,7 +342,19 @@ export async function archiveRoleFlow(page: Page, roleName: string) {
       await consentCheckbox.check();
     }
 
-    await confirmButton.click();
+    // The dialog can still auto-close here (dev quirk above); without a bound the
+    // click would wait for a button that is gone until the test times out.
+    try {
+      await confirmButton.click({ timeout: 10_000 });
+    } catch (error) {
+      if (!(await archiveDialog.isVisible()) && attempt < maxAttempts - 1) {
+        e2eDebugLog(
+          `[archive-role-flow] archive dialog closed before confirming on attempt ${attempt + 1}; retrying.`,
+        );
+        continue;
+      }
+      throw error;
+    }
 
     // Strict: a successful archive MUST surface the confirmation toast.
     await expect(page.getByText("Role archived successfully", { exact: true })).toBeVisible({

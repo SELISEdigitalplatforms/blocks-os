@@ -29,9 +29,10 @@ public partial class SchemaImportService
             return error;
 
         var analysis = await _analyzer.AnalyzeAsync(file!, tenantId, runDuplicateChecks: true, cancellationToken);
-        _logger.LogInformation("Schema import preview: fileId={FileId}, projectKey={ProjectKey}, rows={Rows}, blocked={Blocked}",
-            request.FileId, tenantId, analysis.Rows.Count, analysis.Rows.Count(r => r.IsBlocked));
-        return new ServiceResponse<SchemaImportPreview>().SetSuccess(analysis.ToPreview());
+        var preview = analysis.ToPreview(out var compareJson);
+        _logger.LogInformation("Schema import preview: fileId={FileId}, projectKey={ProjectKey}, rows={Rows}, blocked={Blocked}, compareJsonIncluded={CompareJsonIncluded}, compareJsonOmitted={CompareJsonOmitted}, compareJsonBytes={CompareJsonBytes}",
+            request.FileId, tenantId, analysis.Rows.Count, analysis.Rows.Count(r => r.IsBlocked), compareJson.Included, compareJson.Omitted, compareJson.UsedBytes);
+        return new ServiceResponse<SchemaImportPreview>().SetSuccess(preview);
     }
 
     /// <inheritdoc />

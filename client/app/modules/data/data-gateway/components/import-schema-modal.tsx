@@ -5,6 +5,7 @@ import {
   FileUploaderItem,
 } from "@/components/file-uploader/file-uploader";
 import { Button } from "@/components/ui-kits/button/button";
+import { cn } from "@/lib/utils";
 import {
   DialogContent,
   DialogDescription,
@@ -334,7 +335,13 @@ export default function ImportSchemaModal({ projectKey, onClose }: IImportFilesM
   ];
 
   return (
-    <DialogContent className="flex max-h-[90vh] flex-col rounded-sm border border-border/40 sm:max-w-[640px]">
+    <DialogContent
+      className={cn(
+        "flex max-h-[90vh] flex-col rounded-sm border border-border/40",
+        // Review changes is as wide as the Function and Proxy import reviews; the other steps keep 640px.
+        step === 1 ? "w-[min(96vw,1100px)] max-w-none" : "sm:max-w-[640px]",
+      )}
+    >
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <CloudUpload className="h-4 w-4 text-indigo-400" />

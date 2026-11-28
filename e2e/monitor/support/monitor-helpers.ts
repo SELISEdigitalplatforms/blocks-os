@@ -65,11 +65,10 @@ export async function ensureMonitorExists(page: Page) {
     .getByPlaceholder("Enter URL to monitor")
     .fill(`https://example.com/health-${Date.now()}`);
   const saveButton = page.getByRole("button", { name: "Save" });
-  try {
-    await saveButton.click({ timeout: 5000 });
-  } catch {
-    await saveButton.click({ force: true });
-  }
+  // Save is disabled until the form is valid. A forced click on a disabled Save did nothing and the
+  // failure surfaced 15 s later as a missing toast (r1-full-baseline), so wait for it to enable.
+  await expect(saveButton).toBeEnabled({ timeout: 10_000 });
+  await saveButton.click();
   try {
     await page.waitForURL(MONITOR_DETAILS_URL, { timeout: 5000 });
     await page.goto(page.url().replace(/\/monitor\/monitor\/[^/]+$/, "/monitor/monitor"));

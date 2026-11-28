@@ -207,6 +207,49 @@ public sealed class SchemaImportReviewServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Preview_ChangedRow_ReturnsBothCompareJsonSides_OthersNone_AndWritesNothing_H5_C1_C7()
+    {
+        Store(Doc("Same", SchemaType.Entity, Field("code")), "s1");
+        Store(Doc("Changed", SchemaType.Entity, Field("code")), "c1");
+        GivenFile(V2(SchemaExportOption.All,
+            Doc("Same", SchemaType.Entity, Field("code")),
+            Doc("Changed", SchemaType.Entity, Field("code"), Field("extra")),
+            Doc("Tag", SchemaType.Entity, Field("label"))));
+
+        var preview = await PreviewAsync();
+
+        var changed = preview.Rows.Single(r => r.SchemaName == "Changed");
+        changed.Status.Should().Be(SchemaImportStatus.Changed);
+        changed.CompareJsonOmitted.Should().BeFalse();
+        var current = System.Text.Json.Nodes.JsonNode.Parse(changed.CurrentJson!)!;
+        var incoming = System.Text.Json.Nodes.JsonNode.Parse(changed.IncomingJson!)!;
+        current.AsObject().Select(p => p.Key).Should().Equal("indexes", "policies", "schema", "validations");
+        current["schema"]!["fields"]!.AsArray().Select(f => f!["name"]!.GetValue<string>()).Should().NotContain("extra");
+        incoming["schema"]!["fields"]!.AsArray().Select(f => f!["name"]!.GetValue<string>()).Should().Contain("extra");
+        preview.Rows.Where(r => r.SchemaName != "Changed").Should()
+            .OnlyContain(r => r.CurrentJson == null && r.IncomingJson == null && !r.CompareJsonOmitted);
+        VerifyReadOnly();
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions _web = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    [Fact]
+    public void PreviewRow_SerializedForTheWeb_CarriesTheCompareJsonFields_C9()
+    {
+        var row = new SchemaImportPreviewRow { SchemaName = "Order", Status = SchemaImportStatus.Changed, CurrentJson = "{\"schema\":{}}", IncomingJson = "{}", CompareJsonOmitted = false };
+
+        var json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(row, _web))!;
+
+        json["currentJson"]!.GetValue<string>().Should().Be("{\"schema\":{}}");
+        json["incomingJson"]!.GetValue<string>().Should().Be("{}");
+        json["compareJsonOmitted"]!.GetValue<bool>().Should().BeFalse();
+        var omitted = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(new SchemaImportPreviewRow { CompareJsonOmitted = true }, _web))!;
+        omitted["currentJson"].Should().BeNull();
+        omitted["incomingJson"].Should().BeNull();
+        omitted["compareJsonOmitted"]!.GetValue<bool>().Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Preview_InvalidDocument_BlocksOnlyItsRow_AndAZeroSchemaFileGivesNoRows_H1()
     {
         GivenFile(V2(SchemaExportOption.Schema, new SchemaExportDocument { SchemaName = "", Fields = [] }, Doc("Tag", SchemaType.Entity, Field("label"))));
