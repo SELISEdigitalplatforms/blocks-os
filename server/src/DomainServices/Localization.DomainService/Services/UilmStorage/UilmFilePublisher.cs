@@ -156,7 +156,7 @@ namespace Localization.DomainService.Services.UilmStorage
             // run that finishes later then sees a version at or above its own and keeps the pointer (a re-added language).
             foreach (var pointer in skippedPointers)
             {
-                await _keyRepository.ConfirmUilmFilePointerVersionAsync(pointer.Id, session.Version);
+                await _keyRepository.ConfirmUilmFilePointerVersionAsync(pointer.Id, session.Version).ConfigureAwait(false);
             }
 
             await _storedFiles.RetireAsync(superseded, now);

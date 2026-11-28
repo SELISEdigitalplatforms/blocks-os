@@ -882,13 +882,13 @@ namespace Localization.DomainService.Repositories
             var olderThan = OlderThan(olderThanVersion);
             var candidates = await collection
                 .Find(Builders<UilmFile>.Filter.Eq(f => f.ModuleName, moduleName) & Builders<UilmFile>.Filter.Nin(f => f.Language, languages) & olderThan)
-                .ToListAsync();
+                .ToListAsync().ConfigureAwait(false);
             var removed = new List<UilmFile>(candidates.Count);
             foreach (var candidate in candidates)
             {
                 // The version condition is on the delete itself: a newer run may have replaced the row (same
                 // deterministic id) since the read, and that pointer must stay.
-                var deleted = await collection.FindOneAndDeleteAsync(Builders<UilmFile>.Filter.Eq(f => f.Id, candidate.Id) & olderThan);
+                var deleted = await collection.FindOneAndDeleteAsync(Builders<UilmFile>.Filter.Eq(f => f.Id, candidate.Id) & olderThan).ConfigureAwait(false);
                 if (deleted != null) removed.Add(deleted);
             }
             return removed;
@@ -898,7 +898,7 @@ namespace Localization.DomainService.Repositories
         {
             var result = await UilmFiles().UpdateOneAsync(
                 Builders<UilmFile>.Filter.Eq(f => f.Id, pointerId) & OlderThan(version),
-                Builders<UilmFile>.Update.Set(f => f.Version, version));
+                Builders<UilmFile>.Update.Set(f => f.Version, version)).ConfigureAwait(false);
             return result.ModifiedCount > 0;
         }
 
