@@ -44,10 +44,13 @@ async function clearRemoteCache(page: Page) {
   });
 }
 
-/** Switches language through the genesis LanguageSelector ("Change language"). */
+/**
+ * Switches language through the genesis LanguageSelector ("Change language"). Its entries are Radix
+ * DropdownMenuRadioItems, whose role is "menuitemradio" (not "menuitem").
+ */
 async function switchLanguage(page: Page, name: RegExp) {
   await page.getByRole("button", { name: "Change language" }).click();
-  await page.getByRole("menuitem", { name }).or(page.getByRole("option", { name })).first().click();
+  await page.getByRole("menuitemradio", { name }).first().click();
 }
 
 const documentDir = (page: Page) =>
@@ -129,9 +132,14 @@ test.describe("UI language", () => {
         value: encodeURIComponent(JSON.stringify(stored)),
       },
     ]);
-    await page.reload({ waitUntil: "domcontentloaded" });
-
-    await expect.poll(() => documentDir(page)).toBe("ltr");
+    try {
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect.poll(() => documentDir(page)).toBe("ltr");
+    } finally {
+      // The selector cannot undo "zz": the shown language is already English, so choosing English changes
+      // nothing. Put the original cookie back instead.
+      await context.addCookies([{ ...settings!, domain: settings!.domain || host }]);
+    }
   });
 
   test("dates on Secrets and OIDC follow the UI language (H6, H8)", async ({ page }) => {
