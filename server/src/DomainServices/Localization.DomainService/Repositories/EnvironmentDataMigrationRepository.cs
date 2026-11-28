@@ -50,7 +50,8 @@ namespace Localization.DomainService.Repositories
                 .Find(FilterDefinition<BlocksLanguageKey>.Empty, new FindOptions { BatchSize = EnvironmentDataMigrationLimits.BatchSize })
                 .Sort(Builders<BlocksLanguageKey>.Sort.Ascending(k => k.ItemId))
                 .Project<BlocksLanguageKey>(projection)
-                .ForEachAsync(k => refs.Add(new SourceKeyRef(k.ItemId, k.ModuleId, k.KeyName, k.LastUpdateDate)));
+                .ForEachAsync(k => refs.Add(new SourceKeyRef(k.ItemId, k.ModuleId, k.KeyName, k.LastUpdateDate)))
+                .ConfigureAwait(false);
             return refs;
         }
 
@@ -323,6 +324,8 @@ namespace Localization.DomainService.Repositories
             Dictionary<string, string> moduleNameToIdMap,
             string tenantId)
         {
+            ArgumentNullException.ThrowIfNull(moduleKeyPairs);
+
             // One $or clause per pair: an unbounded list could exceed MongoDB's 16 MB command limit.
             if (moduleKeyPairs.Count > EnvironmentDataMigrationLimits.BatchSize)
             {
@@ -355,7 +358,7 @@ namespace Localization.DomainService.Repositories
 
         public async Task BulkUpsertModulesByNameAsync(
             List<BlocksLanguageModule> modules,
-            List<BlocksLanguageModule> existingTargetModules,
+            IReadOnlyList<BlocksLanguageModule> existingTargetModules,
             string tenantId,
             bool shouldOverwrite)
         {
@@ -366,7 +369,7 @@ namespace Localization.DomainService.Repositories
 
             if (shouldOverwrite)
             {
-                var existingIds = (existingTargetModules ?? new List<BlocksLanguageModule>())
+                var existingIds = (existingTargetModules ?? Array.Empty<BlocksLanguageModule>())
                     .Select(m => m.ItemId)
                     .ToHashSet(StringComparer.Ordinal);
 
@@ -382,7 +385,8 @@ namespace Localization.DomainService.Repositories
                 }).ToList();
 
                 // A concurrent writer can create the same name first. The retry then replaces that row by its _id.
-                await DuplicateKeyRetry.BulkWriteAsync(collection, bulkOps, retry => AdoptExistingModuleIdsAsync(collection, retry));
+                await DuplicateKeyRetry.BulkWriteAsync(collection, bulkOps, retry => AdoptExistingModuleIdsAsync(collection, retry))
+                    .ConfigureAwait(false);
             }
             else
             {
@@ -403,7 +407,7 @@ namespace Localization.DomainService.Repositories
                     return new UpdateOneModel<BlocksLanguageModule>(filter, update) { IsUpsert = true };
                 }).ToList();
 
-                await DuplicateKeyRetry.BulkWriteAsync(collection, bulkOps);
+                await DuplicateKeyRetry.BulkWriteAsync(collection, bulkOps).ConfigureAwait(false);
             }
         }
 
@@ -424,7 +428,8 @@ namespace Localization.DomainService.Repositories
                 return retry;
             }
 
-            var existing = await collection.Find(Builders<BlocksLanguageModule>.Filter.In(m => m.ModuleName, names)).ToListAsync();
+            var existing = await collection.Find(Builders<BlocksLanguageModule>.Filter.In(m => m.ModuleName, names)).ToListAsync()
+                .ConfigureAwait(false);
             var idByName = existing
                 .GroupBy(m => m.ModuleName, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => DuplicateRowRule.Choose(g).ItemId, StringComparer.Ordinal);

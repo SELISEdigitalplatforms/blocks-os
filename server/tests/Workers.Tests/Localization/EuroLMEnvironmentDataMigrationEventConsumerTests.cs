@@ -23,6 +23,8 @@ namespace Workers.Tests.LocalizationHost
 
         public EuroLMEnvironmentDataMigrationEventConsumerTests()
         {
+            // The consumer's source-generated log methods only write when the level is enabled.
+            _logger.Setup(x => x.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
             _consumer = new EuroLMEnvironmentDataMigrationEventConsumer(
                 _keyManagementService.Object,
                 _migrationRepository.Object,
@@ -60,7 +62,7 @@ namespace Workers.Tests.LocalizationHost
             _migrationRepository.Setup(x => x.GetExistingModulesByNamesAsync(It.IsAny<List<string>>(), "target"))
                 .ReturnsAsync(new List<BlocksLanguageModule>());
             _migrationRepository.Setup(x => x.BulkUpsertModulesByNameAsync(
-                    It.IsAny<List<BlocksLanguageModule>>(), It.IsAny<List<BlocksLanguageModule>>(), "target", overwrite))
+                    It.IsAny<List<BlocksLanguageModule>>(), It.IsAny<IReadOnlyList<BlocksLanguageModule>>(), "target", overwrite))
                 .Returns(Task.CompletedTask);
             SetupSourceKeys(sourceKeys);
             _migrationRepository.Setup(x => x.GetExistingKeysByModuleNameAndKeyNameAsync(
@@ -99,7 +101,7 @@ namespace Workers.Tests.LocalizationHost
                 _migrationRepository.Verify(r => r.GetAllModulesAsync("source"), Times.Exactly(2));
                 _migrationRepository.Verify(r => r.BulkUpsertModulesByNameAsync(
                     It.Is<List<BlocksLanguageModule>>(modules => modules.All(m => m.TenantId == "target")),
-                    It.IsAny<List<BlocksLanguageModule>>(), "target", false), Times.Once);
+                    It.IsAny<IReadOnlyList<BlocksLanguageModule>>(), "target", false), Times.Once);
                 _migrationRepository.Verify(r => r.GetAllModulesAsync("tracker-owner"), Times.Never);
             }
             finally { BlocksContext.ClearContext(); }
@@ -118,12 +120,12 @@ namespace Workers.Tests.LocalizationHost
             await _consumer.Consume(Event());
 
             _migrationRepository.Verify(x => x.BulkUpsertModulesByNameAsync(
-                It.IsAny<List<BlocksLanguageModule>>(), It.IsAny<List<BlocksLanguageModule>>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+                It.IsAny<List<BlocksLanguageModule>>(), It.IsAny<IReadOnlyList<BlocksLanguageModule>>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
             _migrationRepository.Verify(x => x.BulkUpsertKeysByModuleNameAndKeyNameAsync(
                 It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<List<BlocksLanguageKey>>(),
                 It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
             _keyManagementService.Verify(x => x.CreateBulkKeyTimelineEntriesAsync(
-                It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+                It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
             captured.Should().NotBeNull();
             captured!.Payload.IsSuccess.Should().BeTrue();
             captured.Payload.ServiceName.Should().Be("Language");
@@ -149,12 +151,12 @@ namespace Workers.Tests.LocalizationHost
 
             _migrationRepository.Verify(x => x.BulkUpsertModulesByNameAsync(
                 It.Is<List<BlocksLanguageModule>>(m => m.Count == 1 && m[0].ModuleName == "auth" && m[0].TenantId == "target"),
-                It.IsAny<List<BlocksLanguageModule>>(), "target", true), Times.Once);
+                It.IsAny<IReadOnlyList<BlocksLanguageModule>>(), "target", true), Times.Once);
             _migrationRepository.Verify(x => x.BulkUpsertKeysByModuleNameAndKeyNameAsync(
                 It.Is<List<BlocksLanguageKey>>(k => k.Count == 1 && k[0].KeyName == "welcome" && k[0].ModuleId == "tm1"),
                 It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<Dictionary<string, string>>(), "target", true), Times.Once);
             _keyManagementService.Verify(x => x.CreateBulkKeyTimelineEntriesAsync(
-                It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<List<BlocksLanguageKey>>(),
+                It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<IReadOnlyList<BlocksLanguageKey>>(),
                 LogFromConstants.EnvironmentDataMigration, "target", It.IsAny<string>()), Times.Once);
         }
 
@@ -170,7 +172,7 @@ namespace Workers.Tests.LocalizationHost
                 inserted, LogFromConstants.EnvironmentDataMigration, "target", It.IsAny<string>()), Times.Once);
             // The overwrite overload (with previous keys) must NOT be used.
             _keyManagementService.Verify(x => x.CreateBulkKeyTimelineEntriesAsync(
-                It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<List<BlocksLanguageKey>>(),
+                It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<IReadOnlyList<BlocksLanguageKey>>(),
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
@@ -182,7 +184,7 @@ namespace Workers.Tests.LocalizationHost
             await _consumer.Consume(Event(overwrite: false));
 
             _keyManagementService.Verify(x => x.CreateBulkKeyTimelineEntriesAsync(
-                It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+                It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
         [Fact]
@@ -310,8 +312,8 @@ namespace Workers.Tests.LocalizationHost
         {
             var writes = new List<List<BlocksLanguageModule>>();
             _migrationRepository.Setup(x => x.BulkUpsertModulesByNameAsync(
-                    It.IsAny<List<BlocksLanguageModule>>(), It.IsAny<List<BlocksLanguageModule>>(), "target", It.IsAny<bool>()))
-                .Callback<List<BlocksLanguageModule>, List<BlocksLanguageModule>, string, bool>((m, _, _, _) => writes.Add(m))
+                    It.IsAny<List<BlocksLanguageModule>>(), It.IsAny<IReadOnlyList<BlocksLanguageModule>>(), "target", It.IsAny<bool>()))
+                .Callback<List<BlocksLanguageModule>, IReadOnlyList<BlocksLanguageModule>, string, bool>((m, _, _, _) => writes.Add(m))
                 .Returns(Task.CompletedTask);
             return writes;
         }
@@ -372,12 +374,12 @@ namespace Workers.Tests.LocalizationHost
                     return new BulkUpsertResult { InsertedKeys = inserted, UpsertedKeys = overwrite ? keys : inserted };
                 });
             _keyManagementService.Setup(x => x.CreateBulkKeyTimelineEntriesAsync(
-                    It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
-                .Callback<List<BlocksLanguageKey>, List<BlocksLanguageKey>, string, string, string>((k, _, _, _, op) => fixture.Timelines.Add((k.Count, op)))
+                    It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<IReadOnlyList<BlocksLanguageKey>, IReadOnlyList<BlocksLanguageKey>, string, string, string>((k, _, _, _, op) => fixture.Timelines.Add((k.Count, op)))
                 .Returns(Task.CompletedTask);
             _keyManagementService.Setup(x => x.CreateBulkKeyTimelineEntriesAsync(
-                    It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
-                .Callback<List<BlocksLanguageKey>, string, string, string>((k, _, _, op) => fixture.Timelines.Add((k.Count, op)))
+                    It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<IReadOnlyList<BlocksLanguageKey>, string, string, string>((k, _, _, op) => fixture.Timelines.Add((k.Count, op)))
                 .Returns(Task.CompletedTask);
             return fixture;
         }
@@ -543,11 +545,11 @@ namespace Workers.Tests.LocalizationHost
         public async Task Overwrite_batches_pass_each_batchs_previous_data_to_the_timeline()
         {
             var targetKeys = new List<BlocksLanguageKey> { new BlocksLanguageKey { ItemId = "t5", ModuleId = "tm1", KeyName = "key1500" } };
-            var previous = new List<List<BlocksLanguageKey>>();
+            var previous = new List<IReadOnlyList<BlocksLanguageKey>>();
             var fixture = SetupKeys(true, SourceKeys(2000), targetKeys);
             _keyManagementService.Setup(x => x.CreateBulkKeyTimelineEntriesAsync(
-                    It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
-                .Callback<List<BlocksLanguageKey>, List<BlocksLanguageKey>, string, string, string>((_, p, _, _, _) => previous.Add(p))
+                    It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<IReadOnlyList<BlocksLanguageKey>, IReadOnlyList<BlocksLanguageKey>, string, string, string>((_, p, _, _, _) => previous.Add(p))
                 .Returns(Task.CompletedTask);
 
             await _consumer.Consume(Event(overwrite: true));
@@ -569,7 +571,7 @@ namespace Workers.Tests.LocalizationHost
             fixture.Timelines.Sum(t => t.Count).Should().Be(1300);
             fixture.Timelines.Select(t => t.OperationId).Distinct().Should().ContainSingle();
             _keyManagementService.Verify(x => x.CreateBulkKeyTimelineEntriesAsync(
-                It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+                It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
             VerifyLogged(LogLevel.Information, "Bulk inserted new 1300 keys");
         }
 
@@ -592,7 +594,7 @@ namespace Workers.Tests.LocalizationHost
             await _consumer.Consume(Event(overwrite: true));
 
             fixture.Writes.Single().Select(k => k.KeyName).Should().Equal("key0", "key1", "key3", "key4");
-            VerifyLogged(LogLevel.Warning, "Skipped 1 keys deleted from source project source");
+            VerifyLogged(LogLevel.Warning, "Skipped 1 keys: 0 due to missing module mapping in target environment, 1 deleted from source project source", Times.Once);
             _migrationRepository.Verify(x => x.UpdateMigrationTrackerAsync("tracker-1",
                 It.Is<ServiceMigrationStatus>(st => st.IsCompleted)), Times.Once);
         }
@@ -607,6 +609,7 @@ namespace Workers.Tests.LocalizationHost
             fixture.Lookups.Should().BeEmpty();
             fixture.Writes.Should().BeEmpty();
             fixture.Timelines.Should().BeEmpty();
+            VerifyLogged(LogLevel.Warning, "Skipped 3 keys: 0 due to missing module mapping in target environment, 3 deleted", Times.Once);
         }
 
         [Fact]
@@ -624,7 +627,31 @@ namespace Workers.Tests.LocalizationHost
             await _consumer.Consume(Event(overwrite: true));
 
             fixture.Writes.Single().Should().HaveCount(2);
-            VerifyLogged(LogLevel.Warning, "Skipped 4 keys due to missing module mapping");
+            VerifyLogged(LogLevel.Warning, "Skipped 4 keys: 4 due to missing module mapping in target environment, 0 deleted", Times.Once);
+        }
+
+        [Fact]
+        public async Task Keys_deleted_between_reads_are_included_in_the_one_skipped_count()
+        {
+            // C2 + C3: 4 keys without a target module and 2 keys deleted from the source after their references
+            // were read are reported in one skipped total.
+            var sourceModules = new List<BlocksLanguageModule>
+            {
+                new BlocksLanguageModule { ItemId = "sm1", ModuleName = "common" },
+                new BlocksLanguageModule { ItemId = "sm2", ModuleName = "only-in-source" }
+            };
+            var keys = SourceKeys(5).Concat(SourceKeys(4, "sm2").Select(k => { k.ItemId = "x" + k.ItemId; return k; })).ToList();
+            var fixture = SetupKeys(true, keys, sourceModules: sourceModules,
+                fetchFilter: ids => ids.Where(id => id != "sk000001" && id != "sk000003").ToList());
+
+            await _consumer.Consume(Event(overwrite: true));
+
+            fixture.Writes.Single().Select(k => k.KeyName).Should().Equal("key0", "key2", "key4");
+            VerifyLogged(LogLevel.Warning,
+                "Skipped 6 keys: 4 due to missing module mapping in target environment, 2 deleted from source project source", Times.Once);
+            VerifyLogged(LogLevel.Warning, "Skipped", Times.Once);
+            _migrationRepository.Verify(x => x.UpdateMigrationTrackerAsync("tracker-1",
+                It.Is<ServiceMigrationStatus>(st => st.IsCompleted)), Times.Once);
         }
 
         [Fact]
