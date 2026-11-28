@@ -164,6 +164,38 @@ namespace Workflow.DomainService.Tests
             ShouldHaveNoLegacyKeys(execution.WorkflowSnapshot.Nodes[0].Parameters);
         }
 
+        [Fact]
+        public void Sanitize_Items_RemovesPascalCaseClientSecretFromItemParameters()
+        {
+            var items = new List<WorkflowItemExecutionEntity>
+            {
+                new()
+                {
+                    Id = "i1",
+                    WorkflowExecutionId = "e1",
+                    TenantId = "tenant-wf",
+                    NodeId = "n1",
+                    NodeExecutionId = "ne1",
+                    NodeName = "Data Action",
+                    Branch = "main",
+                    Data = new NodeOutputItemData
+                    {
+                        Parameters = BsonDocument.Parse("{\"AuthenticationType\":\"clientCredential\",\"ClientId\":\"c1\",\"ClientSecret\":\"s3cr3t\"}"),
+                        Input = new BsonDocument(),
+                        Output = new BsonDocument("ok", true),
+                    },
+                },
+            };
+
+            WorkflowProcessor.Sanitize(items);
+
+            var parameters = items[0].Data.Parameters.AsBsonDocument;
+            parameters.Contains("ClientSecret").Should().BeFalse();
+            parameters["ClientId"].AsString.Should().Be("c1");
+            parameters.Contains("clientId").Should().BeFalse("an existing ClientId in any case is kept as is");
+            items[0].Data.Output["ok"].AsBoolean.Should().BeTrue();
+        }
+
         // ---------- saves ----------
 
         [Fact]

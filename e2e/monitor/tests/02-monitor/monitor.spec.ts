@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../../../support/test-base";
 import {
+  ensureMonitorExists,
   getRowActionButton,
   openFirstEditableMonitor,
   openFirstMonitor,
@@ -27,6 +28,9 @@ async function resetToMonitorList(page: Page) {
   await expect(page.locator(".animate-pulse").first())
     .toBeHidden({ timeout: 30_000 })
     .catch(() => null);
+  // The delete steps can leave the list empty; the row-action steps after them then self-skipped the whole
+  // test ("No monitor with a row action menu", drift-monitor-r3). Create one when the list is empty.
+  await ensureMonitorExists(page);
 }
 
 test.describe("Monitor - full page workflow", () => {
@@ -381,7 +385,16 @@ test.describe("Monitor - full page workflow", () => {
 
       const requestConfigTrigger = page.getByRole("button", { name: "Request Configuration" });
       await expect(requestConfigTrigger).toHaveAttribute("data-state", "closed");
-      await requestConfigTrigger.click({ force: true });
+      // A click that lands while the dialog is still opening is lost (drift-monitor-r2: the section
+      // stayed closed and the switch never showed), so click until the section reports it is open.
+      await expect(async () => {
+        if ((await requestConfigTrigger.getAttribute("data-state")) !== "open") {
+          await requestConfigTrigger.click({ force: true, timeout: 2_000 });
+        }
+        await expect(requestConfigTrigger).toHaveAttribute("data-state", "open", {
+          timeout: 2_000,
+        });
+      }).toPass({ timeout: 15_000 });
 
       await expect(page.getByText("X-Header-Name", { exact: true })).toBeHidden();
 

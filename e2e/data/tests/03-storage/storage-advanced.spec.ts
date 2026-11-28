@@ -1,25 +1,25 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "../../support/test-base";
-import { openEnvironment } from "../../support/navigation";
+import { clickDataAreaLink, openEnvironment } from "../../support/navigation";
 import { dismissSessionConflictIfPresent } from "../../support/session-conflict";
 
 /**
  * Advanced Storage coverage that runs WITHOUT real SFTP credentials:
- * the "Configure in Blocks OS" entry point (configurations moved to Blocks OS
+ * the "Add Configuration" entry point (back in the Data module since ef3ae79b; it was "Configure in Blocks OS"
  * in 6fdac347) and the storage-detail UI states (breadcrumb, view toggle, dialogs, search) driven
  * behind the same route mocks the main flow spec uses. Destructive or
  * backend-mutating actions are deliberately NOT exercised here — the full
  * file/folder chain lives in storage-flow.spec.ts behind E2E_STORAGE_SFTP_*.
  *
  * Locators are derived from client/app/storage sources:
- * storage-filters-toolbar.tsx ("Configure in Blocks OS"),
+ * storage-filters-toolbar.tsx ("Add Configuration"),
  * storage-detail.tsx (breadcrumb, icon-only view toggles, "Add New" menu),
  * trash.tsx (filter chip labels).
  */
 
 async function openStorage(page: Page) {
-  // The Storage sidebar link only exists inside the project shell.
-  await page.getByRole("link", { name: "Storage" }).first().click();
+  // The Storage sidebar link only exists inside the project shell (under the "Data" group).
+  await clickDataAreaLink(page, "Storage");
   await expect(page.getByRole("button", { name: "Add" })).toBeVisible({ timeout: 30_000 });
 }
 
@@ -113,24 +113,26 @@ test.describe("feature: Storage advanced flows", () => {
   test("configuration form expiry/max-size fields and mocked detail-page states", async ({
     page,
   }) => {
-    // Drift (6fdac347, 2026-10-15): the in-app configuration form, with its URL expiry and max
-    // file size fields, was removed; "Configure in Blocks OS" opens the OS secret-management page
-    // for storage in a new tab instead (storage.tsx onAddConfiguration, use-scoped-path.ts).
-    await test.step("Add menu: 'Configure in Blocks OS' opens the OS storage configuration page", async () => {
+    // Drift ef3ae79b ("configure Data Gateway and Storage in the Data module", 2026-11-22): Add
+    // offers "Add Configuration", which opens the shared "Add Storage Configuration" dialog in this
+    // page, instead of "Configure in Blocks OS" opening the OS secret-management page in a new tab.
+    await test.step("Add menu: 'Add Configuration' opens the storage configuration dialog here", async () => {
       await openEnvironment(page);
       await dismissSessionConflictIfPresent(page);
       await openStorage(page);
       await page.setViewportSize({ width: 1440, height: 900 });
 
       await page.getByRole("button", { name: "Add", exact: true }).first().click();
-      const configureItem = page.getByRole("menuitem", { name: "Configure in Blocks OS" });
-      await expect(configureItem).toBeVisible({ timeout: 30_000 });
-
-      const popupPromise = page.waitForEvent("popup");
-      await configureItem.click();
-      const popup = await popupPromise;
-      await popup.waitForURL(/\/secret-management\/storage$/, { waitUntil: "commit" });
-      await popup.close();
+      const addItem = page.getByRole("menuitem", { name: "Add Configuration" });
+      await expect(addItem).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("menuitem", { name: "Configure in Blocks OS" })).toHaveCount(0);
+      await addItem.click();
+      const dialog = page.getByRole("dialog").filter({
+        has: page.getByRole("heading", { name: "Add Storage Configuration" }),
+      });
+      await expect(dialog).toBeVisible({ timeout: 15_000 });
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden({ timeout: 10_000 });
     });
 
     await test.step("Detail page (mocked): card opens ?id=, strategy heading and mocked folder listed", async () => {
@@ -148,10 +150,7 @@ test.describe("feature: Storage advanced flows", () => {
       // The list card shows the provider label, not the configuration name —
       // a "Default" configuration renders no name at all
       // (storage-configuration-list.tsx). Our mocked config is Amazon → "AWS".
-      const providerCard = page
-        .getByRole("main")
-        .getByText("AWS", { exact: true })
-        .first();
+      const providerCard = page.getByRole("main").getByText("AWS", { exact: true }).first();
       await expect(providerCard).toBeVisible({ timeout: 15_000 });
       await providerCard.click();
 
@@ -161,9 +160,7 @@ test.describe("feature: Storage advanced flows", () => {
       await expect(page.getByRole("heading", { name: "Amazon" })).toBeVisible({
         timeout: 15_000,
       });
-      const mockedFolder = page
-        .getByText("e2e-mocked-folder", { exact: true })
-        .first();
+      const mockedFolder = page.getByText("e2e-mocked-folder", { exact: true }).first();
       await expect(mockedFolder).toBeVisible({ timeout: 15_000 });
     });
 
@@ -230,18 +227,14 @@ test.describe("feature: Storage advanced flows", () => {
       await directoryItem.click();
       const directoryDialog = page.getByRole("dialog").first();
       await expect(directoryDialog).toBeVisible({ timeout: 10_000 });
-      const directoryCancel = directoryDialog
-        .getByRole("button", { name: /Cancel/i })
-        .first();
+      const directoryCancel = directoryDialog.getByRole("button", { name: /Cancel/i }).first();
       await expect(directoryCancel).toBeVisible({ timeout: 10_000 });
       await directoryCancel.click();
       await expect(directoryDialog).toBeHidden({ timeout: 10_000 });
     });
 
     await test.step("Detail page: server-side search narrows to the no-match empty listing", async () => {
-      const searchInput = page
-        .getByPlaceholder(/search/i)
-        .first();
+      const searchInput = page.getByPlaceholder(/search/i).first();
       await expect(searchInput).toBeVisible({ timeout: 10_000 });
 
       // The mocked get-objects returns an empty list whenever a search term
@@ -250,8 +243,7 @@ test.describe("feature: Storage advanced flows", () => {
       // get-objects refetch, Enter is only a safety.
       const searchSettled = page.waitForResponse(
         (resp) =>
-          resp.url().includes("get-objects") &&
-          new URL(resp.url()).searchParams.has("search"),
+          resp.url().includes("get-objects") && new URL(resp.url()).searchParams.has("search"),
         { timeout: 10_000 },
       );
       await searchInput.fill(`zzz-no-match-${Date.now()}`);
@@ -278,21 +270,18 @@ test.describe("feature: Storage advanced flows", () => {
 
     await test.step("Trash page: filter chips render over the real backend without destructive actions", async () => {
       const trashLink = page.getByRole("link", { name: /Trash/i }).first();
-      const trashLinkShown = await trashLink
-        .waitFor({ state: "visible", timeout: 3_000 })
-        .then(
-          () => true,
-          () => false,
-        );
+      const trashLinkShown = await trashLink.waitFor({ state: "visible", timeout: 3_000 }).then(
+        () => true,
+        () => false,
+      );
       if (trashLinkShown) {
         await trashLink.click();
       } else {
         const currentUrl = new URL(page.url());
         const projectId = currentUrl.pathname.split("/")[2];
-        await page.goto(
-          `${currentUrl.origin}/app/${projectId}/storage/trash`,
-          { waitUntil: "domcontentloaded" },
-        );
+        await page.goto(`${currentUrl.origin}/app/${projectId}/storage/trash`, {
+          waitUntil: "domcontentloaded",
+        });
       }
 
       await expect(page).toHaveURL(/storage\/trash/, { timeout: 30_000 });
@@ -301,9 +290,7 @@ test.describe("feature: Storage advanced flows", () => {
       // typo (client search/trash filter chips). Client-team note: when the
       // typo is fixed in the app, update this string.
       for (const chip of ["All", "Directorys", "Files"]) {
-        const chipButton = page
-          .getByRole("button", { name: chip, exact: true })
-          .first();
+        const chipButton = page.getByRole("button", { name: chip, exact: true }).first();
         await expect(chipButton).toBeVisible({ timeout: 10_000 });
         await chipButton.click();
       }

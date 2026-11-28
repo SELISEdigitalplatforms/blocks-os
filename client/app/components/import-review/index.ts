@@ -10,3 +10,4 @@ export {
 } from "@/components/import-review/import-choice-toggle";
 export { ImportChangeRow } from "@/components/import-review/import-change-row";
 export { ImportValuePair } from "@/components/import-review/import-value-pair";
+export { ImportDiffEditor } from "@/components/import-review/import-diff-editor";

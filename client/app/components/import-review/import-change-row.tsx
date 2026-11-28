@@ -15,12 +15,26 @@ type ChangeRowProps = {
   onChange?: (value: ImportChoice) => void;
   /** The expanded body: the two values, or an editor diff. */
   children: ReactNode;
+  /** Whether the row starts open (default closed). */
+  defaultOpen?: boolean;
+  /** Shown on the right when the row offers no choice, e.g. a kind badge. */
+  aside?: ReactNode;
+  /** Wraps a long label instead of truncating it. */
+  wrapLabel?: boolean;
 };
 
 /** One difference: its name, the Mine / Incoming switch when a choice is offered, and an expandable detail. */
-export const ImportChangeRow = ({ label, value, onChange, children }: ChangeRowProps) => {
+export const ImportChangeRow = ({
+  label,
+  value,
+  onChange,
+  children,
+  defaultOpen = false,
+  aside,
+  wrapLabel = false,
+}: ChangeRowProps) => {
   const { t } = useT(IMPORT_REVIEW_MODULE);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   return (
     <div className="rounded-lg border" data-testid="import-change-row">
       <div className="flex flex-wrap items-center justify-between gap-2 p-3">
@@ -40,10 +54,12 @@ export const ImportChangeRow = ({ label, value, onChange, children }: ChangeRowP
             aria-hidden="true"
             className={cn("h-4 w-4 shrink-0 transition-transform", !open && "-rotate-90")}
           />
-          <span className="truncate">{label}</span>
+          <span className={wrapLabel ? "min-w-0 break-words" : "truncate"}>{label}</span>
         </button>
-        {value !== undefined && onChange && (
+        {value !== undefined && onChange ? (
           <ImportChoiceToggle label={label} value={value} onChange={onChange} />
+        ) : (
+          aside
         )}
       </div>
       {open && <div className="border-t p-3">{children}</div>}

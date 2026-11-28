@@ -799,6 +799,7 @@ namespace Workflow.DomainService.Services
             var allItems = await _executionRepository.GetAllItemsByExecutionIdAsync(dto.ExecutionId, tenantId);
 
             WorkflowProcessor.Sanitize(execution);
+            WorkflowProcessor.Sanitize(allItems);
             var nodes = execution.WorkflowSnapshot.Nodes.Select(item => new NodeDto
             {
                 Id = item.Id,
@@ -905,6 +906,7 @@ namespace Workflow.DomainService.Services
             var allItems = await _executionRepository.GetAllItemsByExecutionIdAsync(execution.Id, tenantId);
 
             WorkflowProcessor.Sanitize(execution);
+            WorkflowProcessor.Sanitize(allItems);
             var nodes = execution.WorkflowSnapshot.Nodes.Select(item => new NodeDto
             {
                 Id = item.Id,

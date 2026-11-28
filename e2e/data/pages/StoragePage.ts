@@ -1,5 +1,6 @@
 import { type Page, type Locator, expect } from "@playwright/test";
 import { BasePage } from "./base/BasePage";
+import { clickDataAreaLink } from "../support/navigation";
 
 export class StoragePage extends BasePage {
   constructor(page: Page) {
@@ -14,13 +15,13 @@ export class StoragePage extends BasePage {
         waitUntil: "domcontentloaded",
       });
     } else {
-      await this.page.getByRole("link", { name: "Storage" }).first().click();
+      await clickDataAreaLink(this.page, "Storage");
       await this.waitForURL(/\/storage/, 30_000);
     }
   }
 
   async openViaSidebar(): Promise<void> {
-    await this.page.getByRole("link", { name: "Storage" }).first().click();
+    await clickDataAreaLink(this.page, "Storage");
     await this.waitForURL(/\/storage/, 30_000);
   }
 
@@ -29,7 +30,8 @@ export class StoragePage extends BasePage {
   }
 
   getAddConfigurationMenuItem(): Locator {
-    return this.page.getByRole("menuitem", { name: "Configure in Blocks OS" });
+    // Drift ef3ae79b: the Add menu item is "Add Configuration" again (opens the dialog in place).
+    return this.page.getByRole("menuitem", { name: "Add Configuration" });
   }
 
   getSearchInput(): Locator {

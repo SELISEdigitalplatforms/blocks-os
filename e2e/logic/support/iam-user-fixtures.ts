@@ -11,6 +11,7 @@
 
 import type { Page } from "@playwright/test";
 import type { ImportNode, WorkflowImportFile } from "./filter-fixtures";
+import { openSharedProjectDashboard } from "./suite-helpers";
 
 export const IAM_NODE_NAMES = {
   webhook: "Webhook",
@@ -32,7 +33,10 @@ export async function readIamBaseUrl(page: Page): Promise<string> {
     );
   let value = await read().catch(() => "");
   if (!value) {
-    await page.goto("/");
+    // Drift from the repo merge (65937694, unified console): "/" serves the console's login page now; after
+    // it the next page fell back to a fresh OIDC login and timed out (weekend drift-r2 and drift-r3). Load the
+    // shared project's dashboard instead, which serves the same runtime config.
+    await openSharedProjectDashboard(page);
     await page.waitForFunction(
       () => Boolean((window as unknown as { __BLOCKS_ENV__?: unknown }).__BLOCKS_ENV__),
       undefined,

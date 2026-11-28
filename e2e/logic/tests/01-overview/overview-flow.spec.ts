@@ -2,12 +2,7 @@ import test, { expect } from "@playwright/test";
 import { e2eBaseUrl } from "../../support/env";
 import { openEnvironment } from "../../support/navigation";
 import { readLogicProject } from "../../support/logic-project";
-import {
-  ConsolePage,
-  DashboardPage,
-  SidebarComponent,
-  TopbarComponent,
-} from "../../po";
+import { ConsolePage, DashboardPage, SidebarComponent, TopbarComponent } from "../../po";
 
 test.describe("flow: Overview menu", () => {
   test("Overview page — console, topbar, sidebar navigation, Project Details, Core APIs", async ({
@@ -68,7 +63,10 @@ test.describe("flow: Overview menu", () => {
       const rows = page.locator(
         '[class*="cursor-pointer"][class*="items-start"][class*="border-b"]',
       );
-      const hasRows = await rows.first().isVisible({ timeout: 3_000 }).catch(() => false);
+      const hasRows = await rows
+        .first()
+        .isVisible({ timeout: 3_000 })
+        .catch(() => false);
 
       if (isEmpty || !hasRows) {
         // Close the popover so subsequent steps start clean.
@@ -172,8 +170,12 @@ test.describe("flow: Overview menu", () => {
       }
     });
 
+    // Drift from the repo merge (65937694 "console base from os", PR #1 136725ce; suite moved in PR #30 3ca016a8):
+    // the dashboard is the unified console's overview (h1 project name, X-Blocks-Key, Domains, Repositories);
+    // the standalone logic dashboard's Project Details / Core APIs cards and project dates are not on it.
+    const projectName = readLogicProject()?.projectName;
     await openEnvironment(page);
-    await dashboard.expectProjectDetailsHeading();
+    await dashboard.expectOverviewHeading(projectName);
     const dashboardUrl = page.url();
 
     await test.step("'Overview' sidebar link is itemId-scoped and actually navigates back here", async () => {
@@ -184,7 +186,7 @@ test.describe("flow: Overview menu", () => {
 
       await sidebar.clickLink("Overview");
       await expect(page).toHaveURL(dashboardUrl);
-      await dashboard.expectProjectDetailsHeading();
+      await dashboard.expectOverviewHeading(projectName);
     });
 
     await test.step("Workspace area (sidebar): Project/Environment widgets show current context and are permanently disabled", async () => {
@@ -206,30 +208,21 @@ test.describe("flow: Overview menu", () => {
       expect(environmentText.replace(/environment/i, "").trim().length).toBeGreaterThan(0);
     });
 
-    await test.step("Project Details card shows Name, X-Blocks-Key, and a human-readable Environment badge", async () => {
-      await dashboard.expectProjectDetailsCardVisible();
+    // Drift (65937694): the Project Details card became the overview header (project name, environment,
+    // X-Blocks-Key); Core APIs, "Copy as cURL" and the project dates have no counterpart on the unified
+    // overview, whose cards are Domains and Repositories.
+    await test.step("Overview header shows the project name and the X-Blocks-Key label (was: Project Details card)", async () => {
+      await dashboard.expectOverviewHeading(projectName);
+      await expect(dashboard.overviewKeyLabel).toBeVisible();
     });
 
-    await test.step("X-Blocks-Key is masked, and its hover-reveal copy button works", async () => {
-      await dashboard.expectXBlocksKeyMasked();
-      await dashboard.copyXBlocksKey();
+    await test.step("X-Blocks-Key is masked, and its Copy button copies the whole key", async () => {
+      await dashboard.expectOverviewKeyMasked();
+      await dashboard.copyOverviewKey();
     });
 
-    await test.step("Core APIs card lists endpoint groups, collapsed by default, and expands on click", async () => {
-      await dashboard.expectCoreApisCardVisible();
-      await dashboard.expectEndpointsGroupCount(0);
-      await dashboard.expectFirstGroupCollapsed();
-      await dashboard.expandFirstEndpointGroup();
-    });
-
-    await test.step("'Copy as cURL' on an endpoint is hover-reveal and copies something to the clipboard", async () => {
-      await dashboard.copyAsCurl();
-    });
-
-    // ----- NEW: Project metadata (Last updated / Created Date) --------------------
-
-    await test.step("Project Details card shows Last updated and Created Date", async () => {
-      await dashboard.expectDatesVisible();
+    await test.step("Domains and Repositories cards render with their tables (was: Core APIs card and project dates)", async () => {
+      await dashboard.expectDomainsAndRepositoriesCards();
     });
 
     // ----- NEW: Theme persistence after reload ------------------------------------

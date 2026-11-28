@@ -61,6 +61,14 @@ export interface ISchemaImportPreviewRow {
   requires: string[];
   warnings: ISchemaImportWarning[];
   changes: ISchemaImportChange[];
+  /**
+   * Compact canonical JSON of the compared state (here now and in the file) of a changed row, for Compare JSON.
+   * Null or absent for other rows, for a row over the preview's size caps, and from an older server.
+   */
+  currentJson?: string | null;
+  incomingJson?: string | null;
+  /** True only for a changed row whose compare JSON was left out by a size cap. */
+  compareJsonOmitted?: boolean;
 }
 
 /** The review of an import file: one row per schema of the file, in file order. */

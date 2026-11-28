@@ -74,7 +74,10 @@ export async function verifyDeviceFlowToggleFlow(page: Page) {
 }
 
 export async function addAndRemoveRedirectUriFlow(page: Page) {
-  await page.getByPlaceholder("https://example.com/oidc").first().fill("https://example.com/callback");
+  await page
+    .getByPlaceholder("https://example.com/oidc")
+    .first()
+    .fill("https://example.com/callback");
   await page.getByRole("button", { name: "Add Redirect URI" }).click();
   const uriInputs = page.getByPlaceholder("https://example.com/oidc");
   await expect(uriInputs).toHaveCount(2);
@@ -137,7 +140,10 @@ export async function createBasicOidcClientFlow(
 ) {
   await openNewOidcClientDialogFlow(page);
   await page.getByPlaceholder("Enter client name").fill(clientName);
-  await page.getByPlaceholder("https://example.com/oidc").first().fill("https://example.com/callback");
+  await page
+    .getByPlaceholder("https://example.com/oidc")
+    .first()
+    .fill("https://example.com/callback");
   if (options.registerAsIdentityProvider !== undefined) {
     // The box is ticked by default, so a plain click turned the registration off and the
     // Signup Link Client picker (e2c2d12a) then greyed the client out. Set the wanted state.
@@ -223,9 +229,9 @@ export async function verifyClearBrandNameFlow(
   originalBrandName: string,
 ) {
   await brandNameInput.fill("");
-  await expect(
-    page.getByText("Brand name must be between 1 and 80 characters"),
-  ).toBeVisible({ timeout: 5000 });
+  await expect(page.getByText("Brand name must be between 1 and 80 characters")).toBeVisible({
+    timeout: 5000,
+  });
   await expect(brandingSaveButton).toBeDisabled();
   await brandNameInput.fill(originalBrandName);
 }
@@ -286,7 +292,9 @@ export async function uploadValidLogoFlow(
   brandingUndoButton: Locator,
 ) {
   await brandingLogoInput.setInputFiles(
-    path.resolve(__dirname, "../../fixtures/test-avatar.png"),
+    // The repo merge (65937694) moved the pages under e2e/os/ but kept the shared fixture in
+    // e2e/fixtures/, one level further up.
+    path.resolve(__dirname, "../../../fixtures/test-avatar.png"),
   );
   await expect(page.getByAltText("Logo preview")).toBeVisible({ timeout: 10000 });
   await expect(brandingSaveButton).toBeEnabled({ timeout: 10000 });
@@ -360,10 +368,7 @@ export async function editLoginPageHeadingFlow(
   await expect(brandingSaveButton).toBeEnabled({ timeout: 10000 });
 }
 
-export async function verifyLoginHeadingRequiredFlow(
-  page: Page,
-  brandingSaveButton: Locator,
-) {
+export async function verifyLoginHeadingRequiredFlow(page: Page, brandingSaveButton: Locator) {
   await page.locator("#page-login-heading").fill("");
   await expect(page.getByText("Heading must be between 1 and 200 characters")).toBeVisible({
     timeout: 5000,
@@ -373,7 +378,11 @@ export async function verifyLoginHeadingRequiredFlow(
   await expect(brandingSaveButton).toBeEnabled({ timeout: 10000 });
 }
 
-export async function editSignupHeadingFlow(page: Page, oidcPages: Locator, brandingSaveButton: Locator) {
+export async function editSignupHeadingFlow(
+  page: Page,
+  oidcPages: Locator,
+  brandingSaveButton: Locator,
+) {
   await oidcPages.getByRole("tab", { name: "Signup" }).click();
   const signupHeading = page.locator("#page-signup-heading");
   await expect(signupHeading).toBeVisible();
@@ -492,7 +501,9 @@ export async function editOidcClientAndSaveFlow(page: Page, clientRow: Locator) 
   await expect(updateButton).toBeEnabled({ timeout: 10000 });
   await updateButton.click();
   if (
-    await page.getByText("OIDC Client updated successfully", { exact: true }).isVisible({ timeout: 15000 })
+    await page
+      .getByText("OIDC Client updated successfully", { exact: true })
+      .isVisible({ timeout: 15000 })
   ) {
     await expect(page.getByText("OIDC Client updated successfully", { exact: true })).toBeVisible();
   }
@@ -509,9 +520,13 @@ export async function deleteOidcClientFlow(page: Page, clientRow: Locator, clien
   ).toBeVisible();
   await page.getByRole("button", { name: "Delete", exact: true }).last().click();
   if (
-    await page.getByText("OIDC credential deleted successfully", { exact: true }).isVisible({ timeout: 15000 })
+    await page
+      .getByText("OIDC credential deleted successfully", { exact: true })
+      .isVisible({ timeout: 15000 })
   ) {
-    await expect(page.getByText("OIDC credential deleted successfully", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("OIDC credential deleted successfully", { exact: true }),
+    ).toBeVisible();
   }
 }
 
@@ -751,7 +766,9 @@ export async function oidcClientsApiFlow(page: Page): Promise<OidcClientsApi> {
     });
     const status = res.status();
     const json = (await res.json().catch(() => ({}))) as { isSuccess?: boolean; errors?: unknown };
-    expect(status, `POST oidc-clients HTTP ${status}: ${JSON.stringify(json.errors ?? {})}`).toBe(200);
+    expect(status, `POST oidc-clients HTTP ${status}: ${JSON.stringify(json.errors ?? {})}`).toBe(
+      200,
+    );
     const id = await idByName(body.clientDisplayName);
     expect(id, `fixture client "${body.clientDisplayName}" is listed after create`).toBeTruthy();
     return id as string;
