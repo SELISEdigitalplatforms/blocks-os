@@ -51,7 +51,7 @@ namespace Workers.Tests.LocalizationHost
             _migrationRepository.Setup(x => x.GetAllModulesAsync("target")).ReturnsAsync(new List<BlocksLanguageModule> { target });
             _migrationRepository.Setup(x => x.GetExistingModulesByNamesAsync(It.IsAny<List<string>>(), "target")).ReturnsAsync(new List<BlocksLanguageModule>());
             _migrationRepository.Setup(x => x.BulkUpsertModulesByNameAsync(
-                    It.IsAny<List<BlocksLanguageModule>>(), It.IsAny<List<BlocksLanguageModule>>(), "target", overwrite))
+                    It.IsAny<List<BlocksLanguageModule>>(), It.IsAny<IReadOnlyList<BlocksLanguageModule>>(), "target", overwrite))
                 .Callback(() => _order.Add("modules"))
                 .Returns(Task.CompletedTask);
             _migrationRepository.Setup(x => x.GetKeyRefsAsync("source"))

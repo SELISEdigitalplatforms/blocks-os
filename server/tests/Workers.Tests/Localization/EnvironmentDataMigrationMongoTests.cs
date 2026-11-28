@@ -31,7 +31,7 @@ namespace Workers.Tests.LocalizationHost
         private readonly List<(string Database, string Name, BsonDocument Command)> _commands = new();
         private readonly Mock<IDbContextProvider> _provider = new();
         private readonly Mock<IKeyManagementService> _keyManagementService = new();
-        private readonly List<(List<BlocksLanguageKey> Keys, string OperationId)> _timelines = new();
+        private readonly List<(IReadOnlyList<BlocksLanguageKey> Keys, string OperationId)> _timelines = new();
         private readonly RecordingLogger<EuroLMEnvironmentDataMigrationEventConsumer> _logger = new();
         private readonly string _owner;
 
@@ -56,12 +56,12 @@ namespace Workers.Tests.LocalizationHost
             _owner = NewTenant("owner");
 
             _keyManagementService.Setup(x => x.CreateBulkKeyTimelineEntriesAsync(
-                    It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
-                .Callback<List<BlocksLanguageKey>, List<BlocksLanguageKey>, string, string, string>((k, _, _, _, op) => _timelines.Add((k, op)))
+                    It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<IReadOnlyList<BlocksLanguageKey>, IReadOnlyList<BlocksLanguageKey>, string, string, string>((k, _, _, _, op) => _timelines.Add((k, op)))
                 .Returns(Task.CompletedTask);
             _keyManagementService.Setup(x => x.CreateBulkKeyTimelineEntriesAsync(
-                    It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
-                .Callback<List<BlocksLanguageKey>, string, string, string>((k, _, _, op) => _timelines.Add((k, op)))
+                    It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<IReadOnlyList<BlocksLanguageKey>, string, string, string>((k, _, _, op) => _timelines.Add((k, op)))
                 .Returns(Task.CompletedTask);
         }
 
@@ -328,7 +328,7 @@ namespace Workers.Tests.LocalizationHost
             _timelines.Sum(t => t.Keys.Count).Should().Be(1300);
             _timelines.Select(t => t.OperationId).Distinct().Should().ContainSingle();
             _keyManagementService.Verify(x => x.CreateBulkKeyTimelineEntriesAsync(
-                It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+                It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
         // ---- A7: failure and rerun ----
@@ -420,7 +420,7 @@ namespace Workers.Tests.LocalizationHost
                 Dictionary<string, string> moduleNameToIdMap, string tenantId) => _inner.GetExistingKeysByModuleNameAndKeyNameAsync(moduleKeyPairs, moduleNameToIdMap, tenantId);
             public Task<List<BlocksLanguageModule>> GetExistingModulesByNamesAsync(List<string> moduleNames, string tenantId) => _inner.GetExistingModulesByNamesAsync(moduleNames, tenantId);
             public Task BulkUpsertModulesAsync(List<BlocksLanguageModule> modules, string tenantId, bool shouldOverwrite) => _inner.BulkUpsertModulesAsync(modules, tenantId, shouldOverwrite);
-            public Task BulkUpsertModulesByNameAsync(List<BlocksLanguageModule> modules, List<BlocksLanguageModule> existingTargetModules, string tenantId, bool shouldOverwrite) =>
+            public Task BulkUpsertModulesByNameAsync(List<BlocksLanguageModule> modules, IReadOnlyList<BlocksLanguageModule> existingTargetModules, string tenantId, bool shouldOverwrite) =>
                 _inner.BulkUpsertModulesByNameAsync(modules, existingTargetModules, tenantId, shouldOverwrite);
             public Task<BulkUpsertResult> BulkUpsertKeysAsync(List<BlocksLanguageKey> keys, List<BlocksLanguageKey> existingTargetKeys, string tenantId, bool shouldOverwrite) =>
                 _inner.BulkUpsertKeysAsync(keys, existingTargetKeys, tenantId, shouldOverwrite);

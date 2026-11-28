@@ -27,7 +27,7 @@ namespace Localization.DomainService.Repositories
         /// Upserts modules by name. With overwrite, a module whose ItemId is one of
         /// <paramref name="existingTargetModules"/> replaces that row by _id; other modules are matched by name.
         /// </summary>
-        Task BulkUpsertModulesByNameAsync(List<BlocksLanguageModule> modules, List<BlocksLanguageModule> existingTargetModules, string tenantId, bool shouldOverwrite);
+        Task BulkUpsertModulesByNameAsync(List<BlocksLanguageModule> modules, IReadOnlyList<BlocksLanguageModule> existingTargetModules, string tenantId, bool shouldOverwrite);
         Task<BulkUpsertResult> BulkUpsertKeysAsync(List<BlocksLanguageKey> keys, List<BlocksLanguageKey> existingTargetKeys, string tenantId, bool shouldOverwrite);
         Task<BulkUpsertResult> BulkUpsertKeysByModuleNameAndKeyNameAsync(List<BlocksLanguageKey> keys, List<BlocksLanguageKey> existingTargetKeys, Dictionary<string, string> targetModuleNameToIdMap, string tenantId, bool shouldOverwrite);
         Task UpdateMigrationTrackerAsync(string trackerId, ServiceMigrationStatus LanguageServiceStatus);

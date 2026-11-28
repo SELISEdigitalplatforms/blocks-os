@@ -4066,7 +4066,7 @@ namespace Localization.DomainService.Services
         /// Writes the entries under the given operation id, so several calls (for example the batches of one
         /// migration) appear as one operation in the key timeline.
         /// </summary>
-        public async Task CreateBulkKeyTimelineEntriesAsync(List<BlocksLanguageKey> keys, string logFrom, string targetedProjectKey, string operationId)
+        public async Task CreateBulkKeyTimelineEntriesAsync(IReadOnlyList<BlocksLanguageKey> keys, string logFrom, string targetedProjectKey, string operationId)
         {
             try
             {
@@ -4102,7 +4102,7 @@ namespace Localization.DomainService.Services
         /// Writes the entries, with each key's previous data, under the given operation id, so several calls
         /// appear as one operation in the key timeline.
         /// </summary>
-        public async Task CreateBulkKeyTimelineEntriesAsync(List<BlocksLanguageKey> keys, List<BlocksLanguageKey> previousKeys, string logFrom, string targetedProjectKey, string operationId)
+        public async Task CreateBulkKeyTimelineEntriesAsync(IReadOnlyList<BlocksLanguageKey> keys, IReadOnlyList<BlocksLanguageKey> previousKeys, string logFrom, string targetedProjectKey, string operationId)
         {
             try
             {

@@ -10,7 +10,7 @@ using MongoDB.Driver;
 
 namespace Localization.Worker.Consumers
 {
-    public class EuroLMEnvironmentDataMigrationEventConsumer : IConsumer<EnvironmentDataMigrationEvent>
+    public partial class EuroLMEnvironmentDataMigrationEventConsumer : IConsumer<EnvironmentDataMigrationEvent>
     {
         private readonly IKeyManagementService _keyManagementService;
         private readonly IEnvironmentDataMigrationRepository _migrationRepository;
@@ -41,18 +41,18 @@ namespace Localization.Worker.Consumers
             {
                 // A clean target gets its unique indexes before anything is written, so this
                 // migration cannot add a second row for an existing key.
-                await EnsureUniqueIndexesAsync(@event.TargetedProjectKey);
+                await EnsureUniqueIndexesAsync(@event.TargetedProjectKey).ConfigureAwait(false);
 
                 // Migrate BlocksLanguageModule first (as Keys depend on Modules)
-                await MigrateModulesAsync(@event);
+                await MigrateModulesAsync(@event).ConfigureAwait(false);
 
                 // Then migrate BlocksLanguageKey
-                await MigrateKeysAsync(@event);
+                await MigrateKeysAsync(@event).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 // Only the data copy decides failure. The rethrown error is logged by the global handler.
-                await ReportOutcomeAsync(@event, isSuccess: false, errorMessage: ex.Message);
+                await ReportOutcomeAsync(@event, isSuccess: false, errorMessage: ex.Message).ConfigureAwait(false);
                 throw;
             }
 
@@ -61,7 +61,7 @@ namespace Localization.Worker.Consumers
 
             // The data is already copied: a failing report must not turn this run into a failed migration.
             // Success is reported like failure: the notification always, tracker steps only with a TrackerId.
-            await ReportOutcomeAsync(@event, isSuccess: true, errorMessage: null);
+            await ReportOutcomeAsync(@event, isSuccess: true, errorMessage: null).ConfigureAwait(false);
         }
 
         // Each report step runs on its own, so one failing step never hides the others or the original error.
@@ -77,22 +77,22 @@ namespace Localization.Worker.Consumers
                     CompletedAt = isSuccess ? DateTime.UtcNow : null,
                     ErrorMessage = errorMessage
                 };
-                await TryReportStepAsync("tracker update", trackerId, () => _migrationRepository.UpdateMigrationTrackerAsync(trackerId, status));
-                await TryReportStepAsync("completion event", trackerId, () => NotifyMigrationCompletion(trackerId, isSuccess, errorMessage));
+                await TryReportStepAsync("tracker update", trackerId, () => _migrationRepository.UpdateMigrationTrackerAsync(trackerId, status)).ConfigureAwait(false);
+                await TryReportStepAsync("completion event", trackerId, () => NotifyMigrationCompletion(trackerId, isSuccess, errorMessage)).ConfigureAwait(false);
             }
 
             await TryReportStepAsync("notification", trackerId, () => _keyManagementService.PublishEnvironmentDataMigrationNotification(
                 response: isSuccess,
                 messageCoRelationId: trackerId,
                 projectKey: @event.ProjectKey,
-                targetedProjectKey: @event.TargetedProjectKey));
+                targetedProjectKey: @event.TargetedProjectKey)).ConfigureAwait(false);
         }
 
         private async Task TryReportStepAsync(string step, string? trackerId, Func<Task> action)
         {
             try
             {
-                await action();
+                await action().ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -104,7 +104,7 @@ namespace Localization.Worker.Consumers
         {
             try
             {
-                await _uniquenessRepository.EnsureUniqueIndexesAsync(tenantId);
+                await _uniquenessRepository.EnsureUniqueIndexesAsync(tenantId).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -119,7 +119,7 @@ namespace Localization.Worker.Consumers
                 @event.ProjectKey, @event.TargetedProjectKey);
 
             // Get source modules from source project database
-            var sourceModules = await _migrationRepository.GetAllModulesAsync(@event.ProjectKey);
+            var sourceModules = await _migrationRepository.GetAllModulesAsync(@event.ProjectKey).ConfigureAwait(false);
 
             if (!sourceModules.Any())
             {
@@ -140,12 +140,12 @@ namespace Localization.Worker.Consumers
             var deduplicatedModules = sourceModules.Count - uniqueSourceModules.Count;
             if (deduplicatedModules > 0)
             {
-                _logger.LogInformation("Deduplicated {Count} source modules with the same ModuleName", deduplicatedModules);
+                LogSourceModulesDeduplicated(_logger, deduplicatedModules);
             }
 
             // Get existing modules from target to preserve their ItemIds
             var sourceModuleNames = uniqueSourceModules.Select(m => m.ModuleName).ToList();
-            var existingTargetModules = await _migrationRepository.GetExistingModulesByNamesAsync(sourceModuleNames, @event.TargetedProjectKey);
+            var existingTargetModules = await _migrationRepository.GetExistingModulesByNamesAsync(sourceModuleNames, @event.TargetedProjectKey).ConfigureAwait(false);
 
             // Legacy duplicate rows are left in place; the same rule as the repository picks the one to update.
             var existingGroups = existingTargetModules
@@ -154,8 +154,7 @@ namespace Localization.Worker.Consumers
             var duplicateGroups = existingGroups.Count(g => g.Count() > 1);
             if (duplicateGroups > 0)
             {
-                _logger.LogWarning("Target project {TargetedProjectKey} has {GroupCount} module names with duplicate rows; the oldest row of each is updated",
-                    @event.TargetedProjectKey, duplicateGroups);
+                LogDuplicateTargetModules(_logger, @event.TargetedProjectKey, duplicateGroups);
             }
 
             var existingModuleByName = existingGroups
@@ -183,7 +182,7 @@ namespace Localization.Worker.Consumers
             }).ToList();
 
             // Bulk upsert modules: known rows by _id, new ones by ModuleName
-            await _migrationRepository.BulkUpsertModulesByNameAsync(targetModules, existingTargetModules, @event.TargetedProjectKey, @event.ShouldOverWriteExistingData);
+            await _migrationRepository.BulkUpsertModulesByNameAsync(targetModules, existingTargetModules, @event.TargetedProjectKey, @event.ShouldOverWriteExistingData).ConfigureAwait(false);
 
             var operationType = @event.ShouldOverWriteExistingData ? "upserted" : "inserted new";
             _logger.LogInformation("Bulk {OperationType} {Count} modules into target project {TargetedProjectKey}",
@@ -203,7 +202,7 @@ namespace Localization.Worker.Consumers
 
             // Only the key references are read up front; the full keys are fetched one batch at a time,
             // so the size of the source project does not decide whether the migration can run.
-            var keyRefs = await _migrationRepository.GetKeyRefsAsync(@event.ProjectKey);
+            var keyRefs = await _migrationRepository.GetKeyRefsAsync(@event.ProjectKey).ConfigureAwait(false);
 
             if (!keyRefs.Any())
             {
@@ -218,8 +217,8 @@ namespace Localization.Worker.Consumers
             // Get all modules from both source and target environments for ModuleName to ModuleId mapping.
             // All source modules are mapped (not only the de-duplicated ones), so keys under every source
             // module sharing a name land in the one target module of that name.
-            var sourceModules = await _migrationRepository.GetAllModulesAsync(@event.ProjectKey);
-            var targetModules = await _migrationRepository.GetAllModulesAsync(@event.TargetedProjectKey);
+            var sourceModules = await _migrationRepository.GetAllModulesAsync(@event.ProjectKey).ConfigureAwait(false);
+            var targetModules = await _migrationRepository.GetAllModulesAsync(@event.TargetedProjectKey).ConfigureAwait(false);
 
             var sourceModuleIdToNameMap = sourceModules
                 .GroupBy(m => m.ItemId)
@@ -237,11 +236,8 @@ namespace Localization.Worker.Consumers
                 .Select(r => (r.Ref, r.KeyName, ModuleName: sourceModuleIdToNameMap[r.Ref.ModuleId]))
                 .ToList();
 
-            var skippedKeysCount = trimmedRefs.Count - mappedRefs.Count;
-            if (skippedKeysCount > 0)
-            {
-                _logger.LogWarning("Skipped {SkippedCount} keys due to missing module mapping in target environment", skippedKeysCount);
-            }
+            // Reported after the batches, together with the keys deleted from the source in the meantime (C2, C3).
+            var unmappedKeysCount = trimmedRefs.Count - mappedRefs.Count;
 
             // One key per (ModuleName, KeyName): the latest updated wins, ties by the smallest ItemId.
             // The winners are copied in ItemId order, in batches.
@@ -263,7 +259,7 @@ namespace Localization.Worker.Consumers
 
             await LogUntrimmedTargetKeyNamesAsync(
                 keysToMigrate.Select(k => targetModuleNameToIdMap[k.ModuleName]).Distinct().ToList(),
-                @event.TargetedProjectKey);
+                @event.TargetedProjectKey).ConfigureAwait(false);
 
             // One operation id for the whole run, so all batches show as one operation in the key timeline.
             var operationId = Guid.NewGuid().ToString();
@@ -274,18 +270,19 @@ namespace Localization.Worker.Consumers
             for (var index = 0; index < batches.Count; index++)
             {
                 var (affected, deleted, migrated) = await MigrateKeyBatchAsync(
-                    @event, batches[index], targetModuleNameToIdMap, operationId);
+                    @event, batches[index], targetModuleNameToIdMap, operationId).ConfigureAwait(false);
                 affectedKeysCount += affected;
                 deletedKeysCount += deleted;
 
-                _logger.LogDebug("Migrated key batch {BatchNumber}/{BatchCount} ({Count} keys)",
-                    index + 1, batches.Count, migrated);
+                LogKeyBatchMigrated(_logger, index + 1, batches.Count, migrated);
             }
 
-            if (deletedKeysCount > 0)
+            // One skipped total per run: keys without a target module, plus keys deleted from the source
+            // between reading the references and fetching their batch.
+            var skippedKeysCount = unmappedKeysCount + deletedKeysCount;
+            if (skippedKeysCount > 0)
             {
-                _logger.LogWarning("Skipped {SkippedCount} keys deleted from source project {ProjectKey} during the migration",
-                    deletedKeysCount, @event.ProjectKey);
+                LogKeysSkipped(_logger, skippedKeysCount, unmappedKeysCount, deletedKeysCount, @event.ProjectKey);
             }
 
             var operationType = @event.ShouldOverWriteExistingData ? "upserted" : "inserted new";
@@ -308,7 +305,7 @@ namespace Localization.Worker.Consumers
             string operationId)
         {
             var sourceKeys = await _migrationRepository.GetExistingKeysByItemIdsAsync(
-                batch.Select(k => k.ItemId).ToList(), @event.ProjectKey);
+                batch.Select(k => k.ItemId).ToList(), @event.ProjectKey).ConfigureAwait(false);
             var sourceKeyById = sourceKeys
                 .GroupBy(k => k.ItemId)
                 .ToDictionary(g => g.Key, g => g.First());
@@ -328,7 +325,7 @@ namespace Localization.Worker.Consumers
 
             var moduleKeyPairs = present.Select(p => (p.Key.ModuleName, p.Key.KeyName)).ToList();
             var existingTargetKeys = await _migrationRepository.GetExistingKeysByModuleNameAndKeyNameAsync(
-                moduleKeyPairs, targetModuleNameToIdMap, @event.TargetedProjectKey);
+                moduleKeyPairs, targetModuleNameToIdMap, @event.TargetedProjectKey).ConfigureAwait(false);
 
             // Legacy duplicate target keys: the same rule as the repository picks the row that is updated
             var existingKeysByModuleIdAndKeyName = existingTargetKeys
@@ -359,13 +356,13 @@ namespace Localization.Worker.Consumers
             }).ToList();
 
             var upsertResult = await _migrationRepository.BulkUpsertKeysByModuleNameAndKeyNameAsync(
-                targetKeys, existingTargetKeys, targetModuleNameToIdMap, @event.TargetedProjectKey, @event.ShouldOverWriteExistingData);
+                targetKeys, existingTargetKeys, targetModuleNameToIdMap, @event.TargetedProjectKey, @event.ShouldOverWriteExistingData).ConfigureAwait(false);
 
             if (@event.ShouldOverWriteExistingData)
             {
                 // When overwriting, create timeline entries for all keys with their previous data
                 await _keyManagementService.CreateBulkKeyTimelineEntriesAsync(
-                    targetKeys, existingTargetKeys, LogFromConstants.EnvironmentDataMigration, @event.TargetedProjectKey, operationId);
+                    targetKeys, existingTargetKeys, LogFromConstants.EnvironmentDataMigration, @event.TargetedProjectKey, operationId).ConfigureAwait(false);
                 return (targetKeys.Count, deleted, targetKeys.Count);
             }
 
@@ -373,7 +370,7 @@ namespace Localization.Worker.Consumers
             if (upsertResult.InsertedKeys.Any())
             {
                 await _keyManagementService.CreateBulkKeyTimelineEntriesAsync(
-                    upsertResult.InsertedKeys, LogFromConstants.EnvironmentDataMigration, @event.TargetedProjectKey, operationId);
+                    upsertResult.InsertedKeys, LogFromConstants.EnvironmentDataMigration, @event.TargetedProjectKey, operationId).ConfigureAwait(false);
             }
             return (upsertResult.InsertedKeys.Count, deleted, targetKeys.Count);
         }
@@ -414,7 +411,7 @@ namespace Localization.Worker.Consumers
 
             try
             {
-                var untrimmed = await _migrationRepository.CountUntrimmedKeyNamesAsync(moduleIds, targetedProjectKey);
+                var untrimmed = await _migrationRepository.CountUntrimmedKeyNamesAsync(moduleIds, targetedProjectKey).ConfigureAwait(false);
                 if (untrimmed > 0)
                 {
                     _logger.LogInformation("Target project {TargetedProjectKey} has {UntrimmedCount} key names with leading or trailing whitespace in the migrated modules; they are left unchanged",
@@ -441,7 +438,19 @@ namespace Localization.Worker.Consumers
             {
                 ConsumerName = Constants.MigrationCompletionTopic,
                 Payload = completionEvent
-            });
+            }).ConfigureAwait(false);
         }
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "Deduplicated {Count} source modules with the same ModuleName")]
+        private static partial void LogSourceModulesDeduplicated(ILogger logger, int count);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Target project {TargetedProjectKey} has {GroupCount} module names with duplicate rows; the oldest row of each is updated")]
+        private static partial void LogDuplicateTargetModules(ILogger logger, string targetedProjectKey, int groupCount);
+
+        [LoggerMessage(Level = LogLevel.Debug, Message = "Migrated key batch {BatchNumber}/{BatchCount} ({Count} keys)")]
+        private static partial void LogKeyBatchMigrated(ILogger logger, int batchNumber, int batchCount, int count);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Skipped {SkippedCount} keys: {UnmappedCount} due to missing module mapping in target environment, {DeletedCount} deleted from source project {ProjectKey} during the migration")]
+        private static partial void LogKeysSkipped(ILogger logger, int skippedCount, int unmappedCount, int deletedCount, string projectKey);
     }
 }
