@@ -45,6 +45,8 @@ namespace Localization.DomainService.Tests
         public KeyManagementServiceImportExportTests()
         {
             Localization.DomainService.Tests.Shared.TestBlocksContext.Set("proj");
+            // LoggerMessage-generated logs check IsEnabled first; the log assertions need it on.
+            _loggerMock.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
             _keyRepositoryMock = new Mock<IKeyRepository>();
             _keyTimelineRepositoryMock = new Mock<IKeyTimelineRepository>();
             _lfgHistoryMock = new Mock<ILanguageFileGenerationHistoryRepository>();
