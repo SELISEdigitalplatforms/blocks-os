@@ -53,10 +53,10 @@ namespace Localization.DomainService.Services.HelperService
             {
                 if (attempt > 1)
                 {
-                    await Task.Delay(RetryDelays[attempt - 2], _timeProvider);
+                    await Task.Delay(RetryDelays[attempt - 2], _timeProvider).ConfigureAwait(false);
                 }
 
-                if (await TryDeliverAsync(payload, webhook))
+                if (await TryDeliverAsync(payload, webhook).ConfigureAwait(false))
                 {
                     return true;
                 }
@@ -71,7 +71,7 @@ namespace Localization.DomainService.Services.HelperService
         {
             try
             {
-                return await _httpHelperServices.MakeHttpRequestForWebhook(payload, webhook).WaitAsync(AttemptTimeout, _timeProvider);
+                return await _httpHelperServices.MakeHttpRequestForWebhook(payload, webhook).WaitAsync(AttemptTimeout, _timeProvider).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // C6: a throw (or the timeout) counts as a failed attempt.
             catch (Exception)
