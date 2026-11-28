@@ -25,7 +25,7 @@ using System.Xml.Linq;
 
 namespace Localization.DomainService.Services
 {
-    public class KeyManagementService : IKeyManagementService
+    public partial class KeyManagementService : IKeyManagementService
     {
         private readonly IKeyRepository _keyRepository;
         private readonly IKeyTimelineRepository _keyTimelineRepository;
@@ -1810,7 +1810,7 @@ namespace Localization.DomainService.Services
             await _languageFileGenerationHistoryRepository.SaveAsync(historyEntry);
             _logger.LogInformation("++Created LanguageFileGenerationHistory entry with Version={Version} for ProjectKey={ProjectKey}", newVersion, command.ProjectKey);
 
-            _logger.LogInformation("++JsonOutputGeneratorService: GenerateAsync finished with Status={Status}", status);
+            LogGenerateFinished(_logger, status);
 
             if (!string.IsNullOrWhiteSpace(command.ModuleId))
             {
@@ -1819,12 +1819,13 @@ namespace Localization.DomainService.Services
 
             try
             {
-                await WritePublishTimelinesAsync(publishedKeys, failedKeys, projectKey, command.ProjectKey ?? "");
+                await WritePublishTimelinesAsync(publishedKeys, failedKeys, projectKey, command.ProjectKey ?? "").ConfigureAwait(false);
             }
+#pragma warning disable CA1031 // the files and the history row are already written; a timeline failure doesn't change the outcome.
             catch (Exception ex)
+#pragma warning restore CA1031
             {
-                // The files and the history row are already written; a timeline failure doesn't change the outcome.
-                _logger.LogError(ex, "Failed to write the publish timeline of version {Version} for ProjectKey={ProjectKey}", newVersion, command.ProjectKey);
+                LogPublishTimelineFailed(_logger, ex, newVersion, command.ProjectKey);
             }
 
             return isSuccess;
@@ -1872,6 +1873,12 @@ namespace Localization.DomainService.Services
             if (failedModules == 0) return LanguageFileGenerationStatus.Success;
             return failedModules == modules ? LanguageFileGenerationStatus.Failed : LanguageFileGenerationStatus.Partial;
         }
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "++JsonOutputGeneratorService: GenerateAsync finished with Status={Status}")]
+        private static partial void LogGenerateFinished(ILogger logger, string status);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "Failed to write the publish timeline of version {Version} for ProjectKey={ProjectKey}")]
+        private static partial void LogPublishTimelineFailed(ILogger logger, Exception exception, int version, string? projectKey);
 
         public List<UilmFile> ProcessUilmFile(GenerateUilmFilesEvent command, List<Language> languages, List<Key> resourceKeys, BlocksLanguageModule application)
         {
