@@ -86,6 +86,29 @@ public sealed class SchedulerGuardTests(SchedulerRedisFixture redis)
     }
 
     /// <summary>
+    /// The registry holds a disabled stale record and the live one for the same tenant id, the disabled one first. The
+    /// tenant is active: the reseed and an apply register its job, and a fire sends.
+    /// </summary>
+    [Fact]
+    public async Task A_disabled_duplicate_tenant_record_does_not_hide_the_enabled_one()
+    {
+        using var world = new SchedulerWorld();
+        world.PutDisabledDuplicateFirst();
+        await using var replica = await SchedulerReplica.ConnectAsync("a", world, redis.ConnectionString);
+        var reseeded = world.Save(SchedulerWorld.Workflow(SchedulerWorld.NewScheduleId())).ItemId;
+
+        await replica.Registry.RegisterAllAsync(CancellationToken.None);
+        SchedulerWorld.Jobs(replica.Storage).Keys.Should().Contain(world.JobId(reseeded));
+
+        var applied = world.Save(SchedulerWorld.Workflow(SchedulerWorld.NewScheduleId())).ItemId;
+        await replica.Registry.ApplyScheduleAsync(world.TenantId, applied, CancellationToken.None);
+        SchedulerWorld.Jobs(replica.Storage).Keys.Should().Contain(world.JobId(applied));
+
+        await replica.Publisher.Publish(reseeded, world.TenantId);
+        world.Sent.Should().ContainSingle("the tenant has an enabled record");
+    }
+
+    /// <summary>
     /// Genesis hands a consumer the sender's context. The schedule must be read with system scope (no user), so a
     /// user's data-access policy can never hide it and make the apply remove its job; the caller's context is kept.
     /// </summary>

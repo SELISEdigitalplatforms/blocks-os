@@ -97,6 +97,25 @@ internal sealed class SchedulerWorld : IDisposable
         return tenant.TenantId;
     }
 
+    /// <summary>
+    /// Rewrites the registry so this world's tenant id has a disabled stale record stored ahead of the live one (two
+    /// documents, one tenant id), as seen in prod: a first-match read returns the disabled copy.
+    /// </summary>
+    public void PutDisabledDuplicateFirst()
+    {
+        var tenants = Mongo.Collection<Tenant>("Tenants");
+        tenants.DeleteMany(Builders<Tenant>.Filter.Eq(t => t.TenantId, TenantId));
+
+        var stale = NewTenant();
+        stale.ItemId = Guid.NewGuid().ToString("N");
+        stale.IsDisabled = true;
+        tenants.InsertOne(stale);
+
+        var live = NewTenant();
+        live.ItemId = Guid.NewGuid().ToString("N");
+        tenants.InsertOne(live);
+    }
+
     private Tenant NewTenant() => new()
     {
         TenantId = TenantId,
