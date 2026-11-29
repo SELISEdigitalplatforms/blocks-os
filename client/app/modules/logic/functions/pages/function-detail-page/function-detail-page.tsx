@@ -734,7 +734,7 @@ export const FunctionDetailPage = () => {
               <TabsContent
                 value="test"
                 forceMount
-                className="mt-0 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+                className="mt-0 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto data-[state=inactive]:hidden"
               >
                 <TestPanel
                   functionId={functionId}
@@ -746,7 +746,7 @@ export const FunctionDetailPage = () => {
               <TabsContent
                 value="environment"
                 forceMount
-                className="mt-0 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+                className="mt-0 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto data-[state=inactive]:hidden"
               >
                 <EnvironmentCard
                   variables={variables}
@@ -758,7 +758,7 @@ export const FunctionDetailPage = () => {
               <TabsContent
                 value="connections"
                 forceMount
-                className="mt-0 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+                className="mt-0 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto data-[state=inactive]:hidden"
               >
                 <ConnectionsCard
                   indexJs={indexJs}
@@ -773,7 +773,7 @@ export const FunctionDetailPage = () => {
               <TabsContent
                 value="guide"
                 forceMount
-                className="mt-0 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+                className="mt-0 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto data-[state=inactive]:hidden"
               >
                 <FunctionGuide />
               </TabsContent>

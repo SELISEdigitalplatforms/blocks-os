@@ -105,6 +105,13 @@ namespace Scheduler.DomainService.Repositories
             return scope.Granted ? await scope.Apply(collection).FirstOrDefaultAsync() : null;
         }
 
+        /// <summary>
+        /// True when the registry holds an enabled record for <paramref name="tenantId"/>: the same rule as
+        /// <see cref="GetSchedulesFromAllTenantsAsync"/>, which lists the schedules of enabled records. The registry can
+        /// hold more than one record per tenant id by design (disabled records are kept next to the enabled one); reading only the first
+        /// match let a disabled record make an active tenant look disabled, so every apply removed its jobs and every fire was
+        /// skipped.
+        /// </summary>
         public async Task<bool> IsTenantActiveAsync(string tenantId)
         {
             if (string.IsNullOrWhiteSpace(tenantId))
@@ -112,11 +119,13 @@ namespace Scheduler.DomainService.Repositories
                 return false;
             }
 
-            var tenant = await _dbContextProvider.GetDatabase(_blocksSecret.DatabaseConnectionString, _blocksSecret.RootDatabaseName)
+            var filter = Builders<Tenant>.Filter.Eq(t => t.TenantId, tenantId)
+                         & Builders<Tenant>.Filter.Eq(t => t.IsDisabled, false);
+            return await _dbContextProvider.GetDatabase(_blocksSecret.DatabaseConnectionString, _blocksSecret.RootDatabaseName)
                 .GetCollection<Tenant>("Tenants")
-                .Find(Builders<Tenant>.Filter.Eq(t => t.TenantId, tenantId))
-                .FirstOrDefaultAsync().ConfigureAwait(false);
-            return tenant is not null && !tenant.IsDisabled;
+                .Find(filter)
+                .Limit(1)
+                .AnyAsync().ConfigureAwait(false);
         }
 
         public async Task CreateAsync(Schedule schedule)
