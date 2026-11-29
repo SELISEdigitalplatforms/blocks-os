@@ -41,15 +41,15 @@ NFT_FILE=/etc/nftables.d/blocks-fn.nft
 APPLY_BIN=/usr/local/sbin/blocks-fn-firewall
 HOST_IP="${PRIMARY_IPV4:?preflight did not record PRIMARY_IPV4}"
 
-# The host's own public segment is denied by default, not just the host address. A sandbox has
-# no business reaching this VM's neighbours, and those neighbours are usually the operator's
-# other machines. Set FN_ALLOW_HOST_SUBNET=1 to permit it — deliberately opt-in.
+# This VM's own address is always denied. Its public /24 neighbours are allowed by default:
+# tenant APIs can be hosted on them (reached through their public domain), and a function
+# calling them is an ordinary external call. Set FN_ALLOW_HOST_SUBNET=0 to deny the whole /24.
 HOST_SUBNET="$(printf '%s' "$HOST_IP" | awk -F. '{print $1"."$2"."$3".0/24"}')"
-if [ "${FN_ALLOW_HOST_SUBNET:-0}" = 1 ]; then
-  warn "FN_ALLOW_HOST_SUBNET=1 — sandboxes may reach $HOST_SUBNET"
-  HOST_SUBNET_ELEM="${HOST_IP}/32"
-else
+if [ "${FN_ALLOW_HOST_SUBNET:-1}" = 0 ]; then
+  info "FN_ALLOW_HOST_SUBNET=0 — denying the whole $HOST_SUBNET"
   HOST_SUBNET_ELEM="$HOST_SUBNET"
+else
+  HOST_SUBNET_ELEM="${HOST_IP}/32"
 fi
 
 apt_install nftables
@@ -96,7 +96,7 @@ if [ ! -f "$DENY_FILE" ]; then
 #
 # The runner also reads this file as RUNNER_DENY_CIDRS.
 #
-# The host's own public /24 is already denied (set FN_ALLOW_HOST_SUBNET=1 to permit it).
+# This VM's own address is already denied (FN_ALLOW_HOST_SUBNET=0 denies its whole /24).
 # Add anything else a sandbox must not reach, e.g. a VPN range:
 # 203.0.113.0/24
 DENY
