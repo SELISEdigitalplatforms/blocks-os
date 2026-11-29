@@ -11,18 +11,18 @@ using Moq;
 
 namespace Api.Tests.Os.Controllers
 {
-    public class UserPreferenceControllerTests
+    public class BlocksUserPreferenceControllerTests
     {
-        private readonly Mock<IUserPreferenceService> _service = new();
-        private UserPreferenceController Controller() => new(_service.Object);
+        private readonly Mock<IBlocksUserPreferenceService> _service = new();
+        private BlocksUserPreferenceController Controller() => new(_service.Object);
 
         [Fact]
         public async Task Get_ReturnsOkWithTheValue()
         {
-            var response = new GetUserPreferenceResponse { IsSuccess = true, Key = UserPreferenceKeys.SidebarLayout, Value = "{}" };
-            _service.Setup(s => s.GetAsync(It.IsAny<GetUserPreferenceRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(response);
+            var response = new GetBlocksUserPreferenceResponse { IsSuccess = true, Key = BlocksUserPreferenceKeys.SidebarLayout, Value = "{}" };
+            _service.Setup(s => s.GetAsync(It.IsAny<GetBlocksUserPreferenceRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(response);
 
-            var result = await Controller().Get(new GetUserPreferenceRequest { Key = UserPreferenceKeys.SidebarLayout }, CancellationToken.None);
+            var result = await Controller().Get(new GetBlocksUserPreferenceRequest { Key = BlocksUserPreferenceKeys.SidebarLayout }, CancellationToken.None);
 
             result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(response);
         }
@@ -30,10 +30,10 @@ namespace Api.Tests.Os.Controllers
         [Fact]
         public async Task Get_ReturnsBadRequestForARejectedKey()
         {
-            _service.Setup(s => s.GetAsync(It.IsAny<GetUserPreferenceRequest>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(new GetUserPreferenceResponse { IsSuccess = false });
+            _service.Setup(s => s.GetAsync(It.IsAny<GetBlocksUserPreferenceRequest>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new GetBlocksUserPreferenceResponse { IsSuccess = false });
 
-            var result = await Controller().Get(new GetUserPreferenceRequest { Key = "nope" }, CancellationToken.None);
+            var result = await Controller().Get(new GetBlocksUserPreferenceRequest { Key = "nope" }, CancellationToken.None);
 
             result.Should().BeOfType<BadRequestObjectResult>();
         }
@@ -41,7 +41,7 @@ namespace Api.Tests.Os.Controllers
         [Fact]
         public async Task Save_MapsTheServiceOutcomeToOkOrBadRequest()
         {
-            var request = new SaveUserPreferenceRequest { Key = UserPreferenceKeys.SidebarLayout, Value = "{}" };
+            var request = new SaveBlocksUserPreferenceRequest { Key = BlocksUserPreferenceKeys.SidebarLayout, Value = "{}" };
             _service.SetupSequence(s => s.SaveAsync(request, It.IsAny<CancellationToken>()))
                     .ReturnsAsync(new BaseResponse { IsSuccess = true })
                     .ReturnsAsync(new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { "Value", "bad" } } });

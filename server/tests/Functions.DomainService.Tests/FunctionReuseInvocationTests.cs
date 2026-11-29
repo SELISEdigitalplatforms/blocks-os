@@ -61,6 +61,9 @@ namespace Functions.DomainService.Tests
             _access
                 .Setup(a => a.AuthorizeAsync(It.IsAny<HttpRequest>(), Tenant, It.IsAny<EndpointAccessPolicy>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(EndpointAccessDecision.Public());
+            _access
+                .Setup(a => a.AuthorizeWithRolePermissionsAsync(It.IsAny<HttpRequest>(), Tenant, It.IsAny<EndpointAccessPolicy>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(EndpointAccessDecision.Public());
 
             // Pub/sub unavailable: the wait polls the record alone, which is all these tests need.
             _redis.Fake.On("get_Multiplexer", _ => throw new InvalidOperationException("no pub/sub"));
