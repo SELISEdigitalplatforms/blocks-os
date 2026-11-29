@@ -32,9 +32,10 @@ namespace Proxy.DomainService.Access
             HttpRequest request, string tenantId, EndpointAccessPolicy policy, CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// <see cref="AuthorizeAsync"/> with the caller's permissions widened by what its roles grant in the
-        /// tenant's <c>Permissions</c> collection (one unique list): the rules are evaluated on that list,
-        /// and the resulting context and <c>HttpContext.User</c> carry it. Used by function HTTP calls only.
+        /// <see cref="AuthorizeAsync"/> where a permission rule is also met by what the caller's roles grant in
+        /// the tenant's <c>Permissions</c> collection, as <c>[ProtectedEndPoint]</c> checks it. Only the decision
+        /// counts those grants: the context and <c>HttpContext.User</c> carry the token's permissions alone.
+        /// Used by function HTTP calls only.
         /// </summary>
         Task<EndpointAccessDecision> AuthorizeWithRolePermissionsAsync(
             HttpRequest request, string tenantId, EndpointAccessPolicy policy, CancellationToken cancellationToken = default);

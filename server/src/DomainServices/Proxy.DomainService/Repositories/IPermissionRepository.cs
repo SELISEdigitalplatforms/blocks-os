@@ -4,14 +4,14 @@ namespace Proxy.DomainService.Repositories
     public interface IPermissionRepository
     {
         /// <summary>
-        /// The unique permissions granted to one of <paramref name="roles"/> in the caller's organization
-        /// (not archived), leaving out <paramref name="exceptPermissions"/>, which the caller already holds.
+        /// Which of <paramref name="permissions"/> are granted to one of <paramref name="roles"/> in the caller's
+        /// organization (not archived), each once.
         /// </summary>
         Task<IReadOnlyList<string>> GetRolePermissionsAsync(
             string tenantId,
             IReadOnlyCollection<string> roles,
             string? organizationId,
-            IReadOnlyCollection<string> exceptPermissions,
+            IReadOnlyCollection<string> permissions,
             CancellationToken cancellationToken = default);
     }
 }

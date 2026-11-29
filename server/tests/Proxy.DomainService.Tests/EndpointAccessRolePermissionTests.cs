@@ -19,8 +19,9 @@ using StackExchange.Redis;
 namespace Proxy.DomainService.Tests
 {
     /// <summary>
-    /// A token carries only the permissions assigned to the user directly. Function calls also count what
-    /// the caller's roles grant, and the function sees that one list (issue 12283). Proxies and webhooks
+    /// A token carries only the permissions assigned to the user directly. For function calls a permission
+    /// rule is also met through the caller's roles, as [ProtectedEndPoint] checks it (issue 12283); the
+    /// function still sees the token's permissions only. Proxies and webhooks
     /// (<see cref="EndpointAccessAuthorizer.AuthorizeAsync"/>) are unchanged. End to end with a self-signed
     /// certificate standing in for the tenant's.
     /// </summary>
@@ -85,7 +86,7 @@ namespace Proxy.DomainService.Tests
                 TenantId,
                 It.Is<IReadOnlyCollection<string>>(roles => roles.SequenceEqual(TestRole)),
                 "default",
-                It.IsAny<IReadOnlyCollection<string>>(),
+                It.Is<IReadOnlyCollection<string>>(asked => asked.SequenceEqual(new[] { RolePermission })),
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -149,19 +150,29 @@ namespace Proxy.DomainService.Tests
         // ---------- unchanged ----------
 
         [Fact]
-        public async Task DirectPermissionInTheToken_IsAllowed()
+        public async Task DirectPermissionInTheToken_IsAllowed_WithoutALookup()
         {
             var decision = await AuthorizeAsync(PermissionPolicy(DirectPermission), roles: ["fn-trigger-test"], permissions: [DirectPermission]);
 
             decision.Status.Should().Be(EndpointAccessStatus.Allowed);
+            VerifyNoLookup();
+        }
+
+        [Fact]
+        public async Task NoPermissionRule_NoLookup()
+        {
+            var decision = await AuthorizeAsync(EndpointAccessPolicy.RequireToken(), roles: ["fn-trigger-test"]);
+
+            decision.Status.Should().Be(EndpointAccessStatus.Allowed);
+            VerifyNoLookup();
         }
 
         [Fact]
         public async Task NoRoles_NoLookup()
         {
-            var decision = await AuthorizeAsync(EndpointAccessPolicy.RequireToken(), roles: [], permissions: [DirectPermission]);
+            var decision = await AuthorizeAsync(PermissionPolicy(RolePermission), roles: []);
 
-            decision.Status.Should().Be(EndpointAccessStatus.Allowed);
+            decision.Status.Should().Be(EndpointAccessStatus.Forbidden);
             VerifyNoLookup();
         }
 
@@ -176,31 +187,33 @@ namespace Proxy.DomainService.Tests
             VerifyNoLookup();
         }
 
-        // ---------- what the function sees ----------
+        // ---------- what the function sees: unchanged ----------
 
         [Fact]
-        public async Task ContextAndUser_CarryTokenAndRolePermissions_AsOneUniqueList()
+        public async Task AllowedThroughARole_ContextAndUser_KeepTheTokensPermissionsOnly()
         {
             RoleGrants(RolePermission);
             var request = Request(roles: ["fn-trigger-test"], permissions: [DirectPermission]);
 
-            var decision = await _authorizer.AuthorizeWithRolePermissionsAsync(request, TenantId, EndpointAccessPolicy.RequireToken());
+            var decision = await _authorizer.AuthorizeWithRolePermissionsAsync(request, TenantId, PermissionPolicy(RolePermission));
 
             decision.Status.Should().Be(EndpointAccessStatus.Allowed);
-            decision.Context!.Permissions.Should().BeEquivalentTo([DirectPermission, RolePermission]);
+            decision.Context!.Permissions.Should().BeEquivalentTo([DirectPermission]);
             request.HttpContext.User.FindAll(BlocksContext.PERMISSION_CLAIM).Select(c => c.Value)
-                .Should().BeEquivalentTo([DirectPermission, RolePermission]);
+                .Should().BeEquivalentTo([DirectPermission]);
+            decision.Principal!.FindAll(BlocksContext.PERMISSION_CLAIM).Select(c => c.Value)
+                .Should().BeEquivalentTo([DirectPermission]);
         }
 
         // ---------- PermissionRepository ----------
 
         [Fact]
-        public void Filter_MatchesTheRoles_TheOrganization_SkipsArchived_AndWhatTheTokenHolds()
+        public void Filter_MatchesTheRoles_TheOrganization_SkipsArchived_AndOnlyThePermissionsAsked()
         {
-            var rendered = Render(PermissionRepository.Filter(["fn-trigger-test", "editor"], "org-a", [DirectPermission]));
+            var rendered = Render(PermissionRepository.Filter(["fn-trigger-test", "editor"], "org-a", [RolePermission]));
 
             rendered.ToJson().Should().Be(BsonDocument.Parse(
-                "{ Roles: { $in: ['fn-trigger-test', 'editor'] }, OrganizationId: 'org-a', IsArchived: { $ne: true }, Resource: { $nin: ['" + DirectPermission + "'] } }").ToJson());
+                "{ Roles: { $in: ['fn-trigger-test', 'editor'] }, OrganizationId: 'org-a', IsArchived: { $ne: true }, Resource: { $in: ['" + RolePermission + "'] } }").ToJson());
         }
 
         [Theory]
@@ -209,10 +222,10 @@ namespace Proxy.DomainService.Tests
         [InlineData("default")]
         public void Filter_BlankOrDefaultOrganization_AlsoMatchesGrantsWithoutOne(string? organizationId)
         {
-            var rendered = Render(PermissionRepository.Filter(["fn-trigger-test"], organizationId, []));
+            var rendered = Render(PermissionRepository.Filter(["fn-trigger-test"], organizationId, [RolePermission]));
 
             rendered.ToJson().Should().Be(BsonDocument.Parse(
-                "{ Roles: { $in: ['fn-trigger-test'] }, $or: [{ OrganizationId: 'default' }, { OrganizationId: null }], IsArchived: { $ne: true }, Resource: { $nin: [] } }").ToJson());
+                "{ Roles: { $in: ['fn-trigger-test'] }, $or: [{ OrganizationId: 'default' }, { OrganizationId: null }], IsArchived: { $ne: true }, Resource: { $in: ['" + RolePermission + "'] } }").ToJson());
         }
 
         [Fact]

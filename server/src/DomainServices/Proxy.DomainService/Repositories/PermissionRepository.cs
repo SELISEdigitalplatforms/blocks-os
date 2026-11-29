@@ -6,8 +6,8 @@ namespace Proxy.DomainService.Repositories
 {
     /// <summary>
     /// MongoDB-backed <see cref="IPermissionRepository"/>: the same grants the Data gateway counts for its
-    /// callers (<c>DataGatewayTokenAuthenticator</c>). One <c>distinct</c> query, so the database returns each
-    /// permission once and only the ones the caller does not already hold.
+    /// callers (<c>DataGatewayTokenAuthenticator</c>) and <c>[ProtectedEndPoint]</c> checks. One <c>distinct</c>
+    /// query over the permissions asked about, so the database returns each granted one once.
     /// </summary>
     public sealed class PermissionRepository : IPermissionRepository
     {
@@ -27,23 +27,23 @@ namespace Proxy.DomainService.Repositories
             string tenantId,
             IReadOnlyCollection<string> roles,
             string? organizationId,
-            IReadOnlyCollection<string> exceptPermissions,
+            IReadOnlyCollection<string> permissions,
             CancellationToken cancellationToken = default)
         {
             var collection = _dbContextProvider.GetCollection<BsonDocument>(tenantId, CollectionName);
-            var filter = Filter(roles, organizationId, exceptPermissions);
+            var filter = Filter(roles, organizationId, permissions);
 
             using var cursor = await collection.DistinctAsync<string>("Resource", filter, cancellationToken: cancellationToken);
             return await cursor.ToListAsync(cancellationToken);
         }
 
         /// <summary>
-        /// Granted to one of <paramref name="roles"/>, in the caller's organization, not archived, not already
-        /// held. A blank organization is the default one, which also owns grants written before
+        /// One of <paramref name="permissions"/>, granted to one of <paramref name="roles"/>, in the caller's
+        /// organization, not archived. A blank organization is the default one, which also owns grants written before
         /// <c>OrganizationId</c> existed (no value).
         /// </summary>
         internal static FilterDefinition<BsonDocument> Filter(
-            IReadOnlyCollection<string> roles, string? organizationId, IReadOnlyCollection<string> exceptPermissions)
+            IReadOnlyCollection<string> roles, string? organizationId, IReadOnlyCollection<string> permissions)
         {
             var filter = Builders<BsonDocument>.Filter;
             var organization = string.IsNullOrWhiteSpace(organizationId) ? DefaultOrganizationId : organizationId;
@@ -54,7 +54,7 @@ namespace Proxy.DomainService.Repositories
             return filter.In("Roles", roles)
                 & sameOrganization
                 & filter.Ne("IsArchived", true)
-                & filter.Nin("Resource", exceptPermissions);
+                & filter.In("Resource", permissions);
         }
     }
 }
