@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Proxy.DomainService.Repositories;
 
 namespace Proxy.DomainService.Access
 {
@@ -12,6 +13,7 @@ namespace Proxy.DomainService.Access
         /// </summary>
         public static IServiceCollection AddEndpointAccess(this IServiceCollection services)
         {
+            services.TryAddSingleton<IPermissionRepository, PermissionRepository>();
             services.TryAddSingleton<IEndpointAccessAuthorizer, EndpointAccessAuthorizer>();
             return services;
         }
