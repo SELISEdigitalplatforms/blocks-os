@@ -39,6 +39,7 @@ namespace Workflow.DomainService.Tests
                 new EndpointAccessAuthorizer(
                     _tenants.Object,
                     _cacheClient.Object,
+                    Mock.Of<Proxy.DomainService.Repositories.IPermissionRepository>(),
                     Mock.Of<ILogger<EndpointAccessAuthorizer>>()),
                 Mock.Of<ILogger<WorkflowAuthService>>(),
                 _delegatedTokenProvider.Object);

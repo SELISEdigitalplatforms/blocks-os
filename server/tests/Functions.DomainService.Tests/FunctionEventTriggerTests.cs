@@ -165,7 +165,7 @@ namespace Functions.DomainService.Tests
         public async Task An_http_run_still_goes_to_the_runs_queue()
         {
             _version.Trigger.HttpEnabled = true;
-            _access.Setup(a => a.AuthorizeAsync(It.IsAny<HttpRequest>(), Tenant, It.IsAny<EndpointAccessPolicy>(), It.IsAny<CancellationToken>()))
+            _access.Setup(a => a.AuthorizeWithRolePermissionsAsync(It.IsAny<HttpRequest>(), Tenant, It.IsAny<EndpointAccessPolicy>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(EndpointAccessDecision.Public());
 
             await Service().InvokeHttpAsync(Tenant, "fn-1", new global::Functions.DomainService.Dtos.Requests.InvokeFunctionRequestDto
