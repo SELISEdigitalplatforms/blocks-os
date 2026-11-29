@@ -19,7 +19,7 @@ public sealed class TenantActiveTests
     }
 
     /// <summary>
-    /// Prod had a disabled stale record stored ahead of the live one for the same tenant id. A first-match read saw the
+    /// Disabled duplicate records are kept by design; prod has one stored ahead of the enabled record for the same tenant id. A first-match read saw the
     /// disabled copy, so every apply removed the tenant's jobs and every fire was skipped.
     /// </summary>
     [Fact]

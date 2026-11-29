@@ -86,7 +86,7 @@ public sealed class SchedulerGuardTests(SchedulerRedisFixture redis)
     }
 
     /// <summary>
-    /// The registry holds a disabled stale record and the live one for the same tenant id, the disabled one first. The
+    /// The registry holds a disabled record and the enabled one for the same tenant id, the disabled one first. The
     /// tenant is active: the reseed and an apply register its job, and a fire sends.
     /// </summary>
     [Fact]

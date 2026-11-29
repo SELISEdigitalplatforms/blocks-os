@@ -108,8 +108,8 @@ namespace Scheduler.DomainService.Repositories
         /// <summary>
         /// True when the registry holds an enabled record for <paramref name="tenantId"/>: the same rule as
         /// <see cref="GetSchedulesFromAllTenantsAsync"/>, which lists the schedules of enabled records. The registry can
-        /// hold more than one record per tenant id (a disabled stale copy next to the live one); reading only the first
-        /// match let that copy make an active tenant look disabled, so every apply removed its jobs and every fire was
+        /// hold more than one record per tenant id by design (disabled records are kept next to the enabled one); reading only the first
+        /// match let a disabled record make an active tenant look disabled, so every apply removed its jobs and every fire was
         /// skipped.
         /// </summary>
         public async Task<bool> IsTenantActiveAsync(string tenantId)

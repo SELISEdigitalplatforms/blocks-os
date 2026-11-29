@@ -98,7 +98,7 @@ internal sealed class SchedulerWorld : IDisposable
     }
 
     /// <summary>
-    /// Rewrites the registry so this world's tenant id has a disabled stale record stored ahead of the live one (two
+    /// Rewrites the registry so this world's tenant id has a disabled record stored ahead of the enabled one (two
     /// documents, one tenant id), as seen in prod: a first-match read returns the disabled copy.
     /// </summary>
     public void PutDisabledDuplicateFirst()
