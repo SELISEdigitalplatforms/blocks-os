@@ -4,13 +4,13 @@ on:
   push:
     branches:
       - dev
-  # pull_request:
-  #   branches:
-  #     - dev
-  #   types:
-  #     - opened
-  #     - reopened
-  #     - synchronize
+  pull_request:
+    branches:
+      - dev
+    types:
+      - opened
+      - reopened
+      - synchronize
 
 env:
   # ========================================
@@ -23,7 +23,7 @@ env:
   # ========================================
   # Quality Checks
   # ========================================
-  RUN_TESTS: "true" # dotnet test + client + database script tests, on every push and pull request
+  RUN_TESTS: "true" # dotnet test + client + database script tests, on pushes to dev and on pull requests into dev
   RUN_SONARQUBE: "true" # SonarQube analysis of the server (.NET) and the client (React)
 
   # ========================================
