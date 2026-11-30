@@ -133,6 +133,14 @@ describe("workflowService", () => {
     expect(http.logicService.post).toHaveBeenCalledTimes(10);
   });
 
+  it("posts a manual run to Workflow/ManualRun with the workflow and node ids", async () => {
+    await workflowService.manualRun({ WorkflowId: "w1", NodeId: "n1" });
+    expect(http.logicService.post).toHaveBeenCalledWith(
+      expect.stringMatching(/\/Workflow\/ManualRun$/),
+      { WorkflowId: "w1", NodeId: "n1" },
+    );
+  });
+
   it("gets the last successful execution", async () => {
     await workflowService.getLastSuccessfulExecution({
       workflowId: "w9",

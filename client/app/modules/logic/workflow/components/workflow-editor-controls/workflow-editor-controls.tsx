@@ -1,8 +1,16 @@
 import { Button } from "@/components/ui-kits/button/button";
 import { Separator } from "@/components/ui-kits/separator/separator";
 import { useWorkflow } from "@/modules/logic/workflow/hooks";
-import { useExecuteTriggerListener, useUpdateWorkflow } from "@/modules/logic/workflow/hooks/use-workflow-api";
-import { useWorkflowNotification } from "@/modules/logic/workflow/hooks/use-workflow-notification";
+import { useManualRunSafetyNet } from "@/modules/logic/workflow/hooks/use-workflow";
+import {
+  useExecuteTriggerListener,
+  useManualRun,
+  useUpdateWorkflow,
+} from "@/modules/logic/workflow/hooks/use-workflow-api";
+import { useFinishManualRun, useWorkflowNotification } from "@/modules/logic/workflow/hooks/use-workflow-notification";
+import { useWorkflowStore, useWorkflowStoreApi } from "@/modules/logic/workflow/store";
+import type { ManualRunState } from "@/modules/logic/workflow/store/workflow-store";
+import { isManualTrigger, manualRunErrorMessage } from "@/modules/logic/workflow/utils/manual-trigger";
 import { toPersistedNode } from "@/modules/logic/workflow/utils/to-persisted-node";
 import { Controls } from "@xyflow/react";
 import { Wand, Plus, Maximize, ZoomIn, ZoomOut, Play, Square, Loader2 } from "lucide-react";
@@ -51,10 +59,15 @@ export const WorkflowEditorControls = ({ readonly = false }: WorkflowEditorContr
   } = useWorkflow();
   const { mutateAsync: executeTriggerListener, isPending: isExecutingTrigger } = useExecuteTriggerListener();
   const { mutateAsync: updateWorkflow, isPending: isUpdatingWorkflow } = useUpdateWorkflow();
+  const { mutateAsync: startManualRun, isPending: isStartingManualRun } = useManualRun();
+  const storeApi = useWorkflowStoreApi();
+  const manualRun = useWorkflowStore((state) => state.manualRun);
+  const finishManualRun = useFinishManualRun();
 
-  const isPending = isExecutingTrigger || isUpdatingWorkflow;
+  const isPending = isExecutingTrigger || isUpdatingWorkflow || isStartingManualRun;
 
   useWorkflowNotification();
+  useManualRunSafetyNet();
 
   const triggerNodes = useMemo(
     () => nodes.filter((node) => node.category === "trigger"),
@@ -62,7 +75,55 @@ export const WorkflowEditorControls = ({ readonly = false }: WorkflowEditorContr
   );
   const triggerNodesCount = triggerNodes.length;
 
+  const showStartError = (error: unknown) => {
+    showErrorToast({
+      title: t("common:ERROR"),
+      errors: (error instanceof Error ? error.message : "") || t("WORKFLOW_EDITOR_CONTROLS.FAILED_TO_START_WORKFLOW"),
+    });
+  };
+
+  // A Manual Trigger runs the saved draft at once (Workflow/ManualRun); no test listener is involved.
+  const handleManualRun = async (nodeId: string) => {
+    const { setManualRun, clearEarlyFinished } = storeApi.getState();
+    if (!workflowId || storeApi.getState().manualRun) return;
+    // This start's own state object: a reset or a later start replaces it, so the identity tells them apart.
+    const starting: ManualRunState = { status: "starting", nodeId, executionId: null };
+    setManualRun(starting);
+    clearEarlyFinished();
+    try {
+      await updateWorkflow({
+        itemId: workflowId,
+        nodes: Object.values(nodesMap).map(toPersistedNode),
+        edges: Object.values(edgesMap),
+      });
+      markSaved(nodesMap, edgesMap);
+
+      const response = await startManualRun({ WorkflowId: workflowId, NodeId: nodeId });
+      const executionId = response?.isSuccess ? response.itemId : null;
+      if (!executionId) {
+        throw new Error(response?.isSuccess === false ? manualRunErrorMessage(response.errors) : "");
+      }
+
+      // The editor was left, reset or switched workflow while the request was in flight: apply nothing.
+      if (storeApi.getState().manualRun !== starting) return;
+
+      if (storeApi.getState().earlyFinished.includes(executionId)) {
+        await finishManualRun(executionId);
+        return;
+      }
+      setManualRun({ status: "running", nodeId, executionId });
+    } catch (error) {
+      if (storeApi.getState().manualRun === starting) setManualRun(null);
+      showStartError(error);
+    }
+  };
+
   const handlePlayWorkflow = async (triggerId: string) => {
+    const triggerNode = nodesMap[triggerId];
+    if (triggerNode && isManualTrigger(triggerNode)) {
+      await handleManualRun(triggerId);
+      return;
+    }
     try {
       if (workflowId) {
         await updateWorkflow({
@@ -78,10 +139,7 @@ export const WorkflowEditorControls = ({ readonly = false }: WorkflowEditorContr
         { onSuccess: () => setIsListening(true, triggerId) }
       );
     } catch (error) {
-      showErrorToast({
-        title: t("common:ERROR"),
-        errors: (error instanceof Error ? error.message : "") || t("WORKFLOW_EDITOR_CONTROLS.FAILED_TO_START_WORKFLOW"),
-      });
+      showStartError(error);
     }
   };
 
@@ -183,6 +241,21 @@ export const WorkflowEditorControls = ({ readonly = false }: WorkflowEditorContr
             </TooltipContent>
           </Tooltip>
         </div>
+      );
+    }
+
+    if (manualRun) {
+      // Starting or running a manual run: the spinner takes the place of Play (or the trigger menu button).
+      return (
+        <Button
+          variant="ghost"
+          disabled
+          aria-busy="true"
+          aria-label={t("WORKFLOW_EDITOR_CONTROLS.RUNNING_WORKFLOW")}
+          className="h-fit w-fit p-2 text-medium-emphasis"
+        >
+          <Loader2 className="h-4 w-4 animate-spin text-green-500" />
+        </Button>
       );
     }
 

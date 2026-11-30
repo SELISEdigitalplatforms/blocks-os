@@ -287,6 +287,13 @@ export const useStepExecute = () => {
   });
 };
 
+export const useManualRun = () => {
+  return useMutation({
+    mutationKey: ["workflow", "manual-run"],
+    mutationFn: workflowService.manualRun,
+  });
+};
+
 export const useExecuteTriggerListener = () => {
   const workflowId = useWorkflowStore((state) => state.workflowId);
 
