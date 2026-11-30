@@ -1,7 +1,11 @@
-import type { Page, Request } from "@playwright/test";
+import type { Page, Request, Response } from "@playwright/test";
 import { test, expect } from "../../support/test-base";
 import { TranslationsPage, KeyDetailsPage } from "../../support/pages/translations.page";
-import { openTranslations } from "../../support/localization-helpers";
+import {
+  lastRequestWhile,
+  lastResponseWhile,
+  openTranslations,
+} from "../../support/localization-helpers";
 import { e2eBaseUrl } from "../../support/env";
 
 // Duplicate-key detection, surfacing and prevention (#345), against the deployed API and its
@@ -34,16 +38,16 @@ async function openKeysWithSummary(
   page: Page,
   translations: TranslationsPage,
 ): Promise<DuplicateSummary> {
-  const summaryResponse = page.waitForResponse(
+  // The waits start once Translations is open (see lastRequestWhile), not across a session recovery.
+  const response = await lastResponseWhile(
+    page,
     (r) => isSummary(r.url()) && r.request().method() === "GET",
-    {
-      timeout: 30_000,
+    async () => {
+      await openTranslations(page);
+      await translations.openTranslationKeysTab();
+      await translations.expectTranslationsHeadingVisible();
     },
   );
-  await openTranslations(page);
-  await translations.openTranslationKeysTab();
-  await translations.expectTranslationsHeadingVisible();
-  const response = await summaryResponse;
   expect(response.status()).toBe(200);
   return (await response.json()) as DuplicateSummary;
 }
@@ -53,22 +57,22 @@ async function openKeysWithSummary(
  * direct API calls below are authenticated exactly like the app.
  */
 async function captureApi(page: Page, translations: TranslationsPage) {
-  const listRequest = page.waitForRequest(
+  let modulesResponse: Response | undefined;
+  const request: Request = await lastRequestWhile(
+    page,
     (r) => r.url().includes("/Key/Gets") && r.method() === "POST",
-    {
-      timeout: 30_000,
+    async () => {
+      modulesResponse = await lastResponseWhile(
+        page,
+        (r) => r.url().includes("/Module/GetModulesForCurrentTenant"),
+        async () => {
+          await openTranslations(page);
+          await translations.openTranslationKeysTab();
+        },
+      );
     },
   );
-  const modulesResponse = page.waitForResponse(
-    (r) => r.url().includes("/Module/GetModulesForCurrentTenant"),
-    {
-      timeout: 30_000,
-    },
-  );
-  await openTranslations(page);
-  await translations.openTranslationKeysTab();
-  const request: Request = await listRequest;
-  const modules = (await (await modulesResponse).json()) as {
+  const modules = (await modulesResponse!.json()) as {
     itemId: string;
     moduleName: string;
   }[];

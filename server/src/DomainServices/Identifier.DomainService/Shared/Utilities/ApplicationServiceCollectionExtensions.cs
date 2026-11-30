@@ -63,8 +63,8 @@ namespace Identifier.DomainService.Shared
             // Built-in notifications to project owner + caller
 
             // User preferences (the caller's own settings, in the root key-value store)
-            services.AddTransient<IValidator<SaveUserPreferenceRequest>, SaveUserPreferenceRequestValidator>();
-            services.AddSingleton<IUserPreferenceService, UserPreferenceService>();
+            services.AddTransient<IValidator<SaveBlocksUserPreferenceRequest>, SaveBlocksUserPreferenceRequestValidator>();
+            services.AddSingleton<IBlocksUserPreferenceService, BlocksUserPreferenceService>();
 
             // Project access (owner / contributor grants)
             // Scoped, not singleton: it caches the per-request access resolution through

@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { openSharedProjectDashboard } from "./suite-helpers";
+import { SidebarComponent } from "../po/components/sidebar.component";
 
 export type CreatedFunction = { name: string; url: string };
 
@@ -27,7 +28,8 @@ export async function openInFreshDocument(page: Page, url: string): Promise<void
  */
 export async function createFunctionInUi(page: Page, name: string): Promise<CreatedFunction> {
   await openSharedProjectDashboard(page);
-  await page.getByRole("link", { name: "Functions" }).first().click();
+  // Drift from the repo merge (9f88f6e2): Functions sits in the sidebar's collapsible "Logic" group.
+  await new SidebarComponent(page).clickLink("Functions");
   await page.getByRole("button", { name: "New function" }).first().click({ timeout: 60_000 });
   const dialog = page.getByRole("dialog", { name: "Create function" });
   await dialog.getByRole("textbox", { name: "Name" }).fill(name, { timeout: 30_000 });

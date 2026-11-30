@@ -3,14 +3,19 @@
  * The runner reads features.mjs; this file is for IDE autocomplete in specs if needed.
  */
 export type LogicFeature = {
-  id: string
-  name: string
-  enabled: boolean
-  spec: string
-}
+  id: string;
+  name: string;
+  enabled: boolean;
+  spec: string;
+};
 
 export const LOGIC_FEATURES: LogicFeature[] = [
-  { id: "overview", name: "Overview — dashboard", enabled: true, spec: "tests/01-overview/overview-flow.spec.ts" },
+  {
+    id: "overview",
+    name: "Overview — dashboard",
+    enabled: true,
+    spec: "tests/01-overview/overview-flow.spec.ts",
+  },
   {
     id: "schedules",
     name: "Schedules — list, create, edit, executions",
@@ -23,7 +28,12 @@ export const LOGIC_FEATURES: LogicFeature[] = [
     enabled: true,
     spec: "tests/03-workflow/workflow.spec.ts",
   },
-  { id: "filter-node", name: "Workflow — Filter node", enabled: true, spec: "tests/03-workflow/filter-node.spec.ts" },
+  {
+    id: "filter-node",
+    name: "Workflow — Filter node",
+    enabled: true,
+    spec: "tests/03-workflow/filter-node.spec.ts",
+  },
   {
     id: "iam-user-node",
     name: "Workflow — IAM User node",
@@ -35,6 +45,18 @@ export const LOGIC_FEATURES: LogicFeature[] = [
     name: "Workflow — Code node time zones",
     enabled: true,
     spec: "tests/03-workflow/code-node-time-zones.spec.ts",
+  },
+  {
+    id: "data-action-rest",
+    name: "Workflow — Data Action REST mode",
+    enabled: true,
+    spec: "tests/03-workflow/data-action-rest.spec.ts",
+  },
+  {
+    id: "http-request-bodies",
+    name: "Workflow — HTTP Request body types",
+    enabled: true,
+    spec: "tests/03-workflow/http-request-bodies.spec.ts",
   },
   {
     id: "action-trigger-os-link",
@@ -54,4 +76,4 @@ export const LOGIC_FEATURES: LogicFeature[] = [
     enabled: true,
     spec: "tests/05-api/api-paths-without-500.spec.ts",
   },
-]
+];

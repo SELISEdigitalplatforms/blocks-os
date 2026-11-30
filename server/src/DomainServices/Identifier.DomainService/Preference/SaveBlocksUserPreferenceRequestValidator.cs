@@ -3,20 +3,20 @@ using FluentValidation;
 
 namespace Identifier.DomainService.Preference
 {
-    public class SaveUserPreferenceRequestValidator : AbstractValidator<SaveUserPreferenceRequest>
+    public class SaveBlocksUserPreferenceRequestValidator : AbstractValidator<SaveBlocksUserPreferenceRequest>
     {
-        public SaveUserPreferenceRequestValidator()
+        public SaveBlocksUserPreferenceRequestValidator()
         {
             RuleFor(x => x.Key)
                 .Cascade(CascadeMode.Stop)
                 .NotEmpty().WithMessage("Key is required.")
-                .Must(UserPreferenceKeys.IsKnown).WithMessage("Key is not a known preference.");
+                .Must(BlocksUserPreferenceKeys.IsKnown).WithMessage("Key is not a known preference.");
 
             RuleFor(x => x.Value)
                 .Cascade(CascadeMode.Stop)
                 .NotEmpty().WithMessage("Value is required.")
-                .MaximumLength(UserPreferenceKeys.MaxValueLength)
-                .WithMessage($"Value cannot exceed {UserPreferenceKeys.MaxValueLength} characters.")
+                .MaximumLength(BlocksUserPreferenceKeys.MaxValueLength)
+                .WithMessage($"Value cannot exceed {BlocksUserPreferenceKeys.MaxValueLength} characters.")
                 .Must(BeJson).WithMessage("Value must be a JSON document.");
         }
 

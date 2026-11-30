@@ -16,7 +16,7 @@ the runner, not by obscurity.
 | CPU / time | 100 millicores, a fixed allocation rather than a ceiling a function may choose under; 90 s wall clock with a hard kill at `timeout + 2 s`, because the in-process deadline cannot preempt a synchronous busy loop |
 | Mounts | exactly two: the read-only execution envelope and `resolv.conf`. **The container runtime socket is never mounted**. On the runner's disk the envelope is `0440`, group-owned by the sandbox's gid 10001, in a `0700` per-run directory, and it is deleted when the run ends, however it ends |
 | Environment | an allowlist, not a filter — nothing is inherited from the host |
-| Network | public internet only. Denied: RFC1918, loopback, link-local, CGNAT, this VM's address **and its whole public /24**, plus IPv6 equivalents. Docker's embedded DNS does not work under gVisor, so a fixed `resolv.conf` is mounted instead — tenant lookups never touch the host resolver |
+| Network | public internet only. Denied: RFC1918, loopback, link-local, CGNAT, this VM's own address (its public /24 neighbours are allowed; `FN_ALLOW_HOST_SUBNET=0` denies them too), plus IPv6 equivalents. Docker's embedded DNS does not work under gVisor, so a fixed `resolv.conf` is mounted instead — tenant lookups never touch the host resolver |
 | Result / logs | 5 MB result, 1 MB / 10 000 log lines, enforced out of process by the runner |
 
 Every limit a caller asks for is **re-clamped by the runner** before a sandbox is created, so a
@@ -167,8 +167,9 @@ That boundary is the reason the VM is single-purpose. Do not co-locate anything 
    version to look up. Update it deliberately.
 3. **Add your internal ranges** to `/etc/blocks-runner/deny-cidrs` and re-run
    `provision/30-network.sh`. The mandatory ranges are compiled in; a VPN is not.
-4. **Never set `FN_ALLOW_HOST_SUBNET=1`** unless you have a specific reason — it permits sandboxes
-   to reach this VM's neighbours.
+4. **This VM's public /24 neighbours are reachable** by default, since tenant APIs can be hosted
+   there. If those neighbours are your own internal machines, set `FN_ALLOW_HOST_SUBNET=0` when
+   running `deploy.sh` / `provision/30-network.sh`, or list them in `deny-cidrs`.
 5. **Protect `runner.env`** (0640 `root:blocks-runner`). It is the only credential stored on the
    host — and it now includes the Key Vault principal that can read tenant secret values. Point
    `KeyVault__KeyVaultUrl` at the same vault as the control plane; without it the secrets SDK

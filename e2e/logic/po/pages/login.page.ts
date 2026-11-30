@@ -71,8 +71,9 @@ export class LoginPage {
 
   // ---- Logout (via Topbar user menu) ---------------------------------------
 
+  /** Drift (repo merge, 65937694): the unified console's login page heading is "blocks OS". */
   get loggedOutHeading(): Locator {
-    return this.page.getByRole("heading", { name: "blocks Logic" });
+    return this.page.getByRole("heading", { name: "blocks OS" });
   }
 
   async expectLoggedOutHeadingVisible(timeout = 30_000): Promise<void> {
