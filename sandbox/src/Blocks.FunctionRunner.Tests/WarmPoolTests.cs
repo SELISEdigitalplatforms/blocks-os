@@ -35,7 +35,7 @@ namespace Blocks.FunctionRunner.Tests
             };
             configure?.Invoke(_options);
             var options = Microsoft.Extensions.Options.Options.Create(_options);
-            _budget = new HostRoom(options, new CalmHost(), NullLogger<HostRoom>.Instance, _time);
+            _budget = new HostRoom(options, new CalmHost { Cores = 64 }, NullLogger<HostRoom>.Instance, _time);
             _factory = new ScriptedFactory(_options);
             _pool = new WarmPool(_factory, _budget, options, NullLogger<WarmPool>.Instance, _time);
         }
@@ -370,7 +370,7 @@ namespace Blocks.FunctionRunner.Tests
         [Fact]
         public async Task A_function_keeps_at_most_three_sandboxes_by_default_across_its_versions()
         {
-            (await _pool.WarmUpAsync(Key, 10)).Should().Be(3, "the default concurrency is 3 (RUNNER-FLOW step 5.6)");
+            (await _pool.WarmUpAsync(Key, 60)).Should().Be(50, "the default concurrency is 50 (temporarily; was 3)");
 
             (await _pool.AcquireAsync(Key with { VersionId = "v2" }, RunLimits.Default, default, allowIdle: false)).Status
                 .Should().Be(WarmAcquireStatus.NoCapacity, "the cap is per function, not per version");
@@ -408,17 +408,21 @@ namespace Blocks.FunctionRunner.Tests
         [Fact]
         public async Task The_clean_up_keeps_one_idle_sandbox_per_function_for_600_s_and_removes_extras_after_60_s()
         {
+            // The kept one's 600 s is this fixture's WarmIdleSeconds; extras use the default (temporarily 180 s, was 60 s).
             await _pool.WarmUpAsync(Key, 3);
             _time.Advance(TimeSpan.FromSeconds(30));
             var newest = await AcquireAsync();
             await ServeAsync(newest, "run_1");
 
             _time.Advance(TimeSpan.FromSeconds(61));
-            (await _pool.SweepAsync()).Should().Be(2, "the two extras were idle more than 60 s");
+            (await _pool.SweepAsync()).Should().Be(0, "the extras are kept 180 s now, not 60 s");
+
+            _time.Advance(TimeSpan.FromSeconds(120));
+            (await _pool.SweepAsync()).Should().Be(2, "the two extras were idle more than 180 s");
             _pool.Counts.Total.Should().Be(1);
             newest.Sandbox.IsDead.Should().BeFalse("the most recently used one is the one kept");
 
-            _time.Advance(TimeSpan.FromSeconds(540));
+            _time.Advance(TimeSpan.FromSeconds(420));
             (await _pool.SweepAsync()).Should().Be(1, "the kept one goes after 600 s idle");
         }
 
@@ -485,7 +489,7 @@ namespace Blocks.FunctionRunner.Tests
 
             handles.Select(h => h.Sandbox).Distinct().Should().HaveCount(3);
             handles.Should().OnlyContain(h => h.Reused);
-            (await _pool.AcquireAsync(Key, RunLimits.Default, default)).Status.Should().Be(WarmAcquireStatus.NoCapacity,
+            (await _pool.AcquireAsync(Key, RunLimits.Clamp(null, null, null, null, null, 3), default)).Status.Should().Be(WarmAcquireStatus.NoCapacity,
                 "a fourth call at the same time waits in the queue for one of the three");
         }
     }

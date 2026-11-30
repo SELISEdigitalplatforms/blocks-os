@@ -14,7 +14,8 @@
 # went stale once, at 200 millicores and 300 MB against the compiled 100 and 200.
 # SandboxProfileTests now compares the two, so a change to Ceilings fails the suite until it
 # is made here too.
-: "${FN_CPUS:=0.1}"                  # 100 millicores
+# : "${FN_CPUS:=0.1}"                # 100 millicores
+: "${FN_CPUS:=0.5}"                  # temporarily 500 millicores (was 100): at 0.1 core a call ran about 10x slower
 : "${FN_MEMORY:=128m}"               # 128 MB, swap equal
 : "${FN_PIDS:=64}"
 : "${FN_TMPFS_SIZE:=64m}"

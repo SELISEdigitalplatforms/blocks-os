@@ -15,7 +15,8 @@ namespace Blocks.FunctionRunner.Contracts
         /// CPU (see HostBudget) — a smaller share would throttle the function without freeing a
         /// slot for anyone else.
         /// </summary>
-        public const int CpuMillicores = 100;
+        // public const int CpuMillicores = 100;
+        public const int CpuMillicores = 500; // temporarily 0.5 core (was 0.1): at 0.1 core a call ran about 10x slower. Genesis FunctionLimits.Ceiling still says 100; the runner never reads it
 
         public const long MemoryBytes = 128L * 1024 * 1024;
         public const int PidLimit = 64;
@@ -45,7 +46,8 @@ namespace Blocks.FunctionRunner.Contracts
         /// same number, and this one clamps again, so the two must move together — a control plane
         /// allowing more than the runner does silently loses the difference to a killed sandbox.
         /// </summary>
-        public const int TimeoutSeconds = 30;
+        // public const int TimeoutSeconds = 30;
+        public const int TimeoutSeconds = 60; // temporarily 60 s (was 30): client calls timed out at 30 s. The control plane's FunctionConcurrencySetting.TimeoutSeconds says the same
 
         /// <summary>Kept equal to <see cref="TimeoutSeconds"/>: there is one value, not a range.</summary>
         public const int DefaultTimeoutSeconds = TimeoutSeconds;
@@ -71,10 +73,12 @@ namespace Blocks.FunctionRunner.Contracts
         /// </para>
         /// </summary>
         public const int MinFunctionConcurrency = 1;
-        public const int MaxFunctionConcurrency = 10;
+        // public const int MaxFunctionConcurrency = 10;
+        public const int MaxFunctionConcurrency = 100; // temporarily 100 (was 10), so calls of one function stop queueing behind each other
 
         /// <summary>What a function gets when it sets nothing (RUNNER-FLOW step 5.6).</summary>
-        public const int DefaultFunctionConcurrency = 3;
+        // public const int DefaultFunctionConcurrency = 3;
+        public const int DefaultFunctionConcurrency = 50; // temporarily 50 (was 3), so calls of one function stop queueing behind each other
 
         /// <summary>uid and gid the function process runs as inside the sandbox.</summary>
         public const int SandboxUid = 10001;
