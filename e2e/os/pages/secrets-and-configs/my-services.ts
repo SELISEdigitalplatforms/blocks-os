@@ -17,7 +17,9 @@ async function goToServicesPage(page: Page, button: Locator, pageIndex: number) 
   await button.click();
   // nuqs drops ?page=0 (the default) from the URL.
   const expected = pageIndex === 0 ? null : String(pageIndex);
-  await expect(page).toHaveURL((url) => url.searchParams.get("page") === expected, { timeout: 15_000 });
+  await expect(page).toHaveURL((url) => url.searchParams.get("page") === expected, {
+    timeout: 15_000,
+  });
   await waitForServiceListSettled(page);
 }
 
@@ -110,7 +112,10 @@ export async function registerServiceFlow(page: Page, serviceName: string, typeO
   });
 }
 
-export async function expandServiceRowAndVerifyFlow(page: Page, serviceName: string): Promise<Locator> {
+export async function expandServiceRowAndVerifyFlow(
+  page: Page,
+  serviceName: string,
+): Promise<Locator> {
   const serviceTrigger = await findServiceTriggerFlow(page, serviceName);
   await expect(serviceTrigger).toBeVisible({ timeout: 15000 });
   await serviceTrigger.click();
@@ -128,7 +133,12 @@ export async function copyServiceIdAndKeyFlow(page: Page) {
   for (let i = 0; i < count; i++) {
     await copyButtons.nth(i).click();
   }
-  if (await page.getByText(/copied/i).first().isVisible({ timeout: 5000 })) {
+  if (
+    await page
+      .getByText(/copied/i)
+      .first()
+      .isVisible({ timeout: 5000 })
+  ) {
     await expect(page.getByText(/copied/i).first()).toBeVisible();
   }
 }
@@ -176,9 +186,7 @@ export async function openServiceScopedLogsFlow(page: Page, serviceName: string)
 
 export async function openSetupGuideFlow(page: Page) {
   await page.getByRole("button", { name: "Setup Guide" }).click();
-  if (
-    await page.getByRole("heading", { name: "Guideline" }).isVisible({ timeout: 10000 })
-  ) {
+  if (await page.getByRole("heading", { name: "Guideline" }).isVisible({ timeout: 10000 })) {
     await expect(page.getByRole("heading", { name: "Guideline" })).toBeVisible();
   }
 }
@@ -195,11 +203,15 @@ export async function registerFrontendServiceFlow(page: Page, frontendServiceNam
   const saveButton = page.getByRole("button", { name: "Save", exact: true });
   await expect(saveButton).toBeEnabled({ timeout: 10000 });
   await saveButton.click();
-  if (
-    await page.getByText("Service Registered successfully", { exact: true }).isVisible({ timeout: 15000 })
-  ) {
-    await expect(page.getByText("Service Registered successfully", { exact: true })).toBeVisible();
-  }
+  // Wait for the save itself, as registerServiceFlow does: isVisible() checks once, so the next
+  // step read the list while the register call and its refetch were still in flight. The first
+  // register of the same run took 31 s on dev (full-after-os), so this one gets the same budget.
+  await expect(page.getByText("Service Registered successfully", { exact: true })).toBeVisible({
+    timeout: 60000,
+  });
+  await expect(page.getByRole("heading", { name: "Register New Service" })).toBeHidden({
+    timeout: 15000,
+  });
 
   const frontendTrigger = await findServiceTriggerFlow(page, frontendServiceName);
   await expect(frontendTrigger).toBeVisible({ timeout: 15000 });

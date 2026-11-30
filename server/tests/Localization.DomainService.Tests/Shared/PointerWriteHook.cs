@@ -24,8 +24,11 @@ namespace Localization.DomainService.Tests.Shared
             });
             keys.Setup(k => k.DeleteUilmFileDuplicatesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
                 .Returns((string module, string language, string keepId) => real.DeleteUilmFileDuplicatesAsync(module, language, keepId));
-            keys.Setup(k => k.DeleteUilmFilesOfOtherLanguagesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>()))
-                .Returns((string module, IReadOnlyCollection<string> languages) => real.DeleteUilmFilesOfOtherLanguagesAsync(module, languages));
+            keys.Setup(k => k.DeleteUilmFilesOfOtherLanguagesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<int>()))
+                .Returns((string module, IReadOnlyCollection<string> languages, int olderThanVersion) =>
+                    real.DeleteUilmFilesOfOtherLanguagesAsync(module, languages, olderThanVersion));
+            keys.Setup(k => k.ConfirmUilmFilePointerVersionAsync(It.IsAny<string>(), It.IsAny<int>()))
+                .Returns((string pointerId, int version) => real.ConfirmUilmFilePointerVersionAsync(pointerId, version));
             return keys.Object;
         }
     }

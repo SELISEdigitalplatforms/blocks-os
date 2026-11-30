@@ -52,13 +52,24 @@ namespace Localization.DomainService.Tests.Services.UilmStorage
                     _rows.RemoveAll(r => r.Language == language && r.Id != keepId);
                 })
                 .Returns(Task.CompletedTask);
-            _keys.Setup(k => k.DeleteUilmFilesOfOtherLanguagesAsync(Module, It.IsAny<IReadOnlyCollection<string>>()))
-                .ReturnsAsync((string _, IReadOnlyCollection<string> languages) =>
+            _keys.Setup(k => k.DeleteUilmFilesOfOtherLanguagesAsync(Module, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<int>()))
+                .ReturnsAsync((string _, IReadOnlyCollection<string> languages, int olderThanVersion) =>
                 {
-                    var removed = _rows.Where(r => !languages.Contains(r.Language)).ToList();
+                    _order.Add("remove-dropped");
+                    var removed = _rows.Where(r => !languages.Contains(r.Language) && (r.Version == null || r.Version < olderThanVersion)).ToList();
                     _rows.RemoveAll(removed.Contains);
                     return removed;
                 });
+            _keys.Setup(k => k.ConfirmUilmFilePointerVersionAsync(It.IsAny<string>(), It.IsAny<int>()))
+                .ReturnsAsync((string pointerId, int version) =>
+                {
+                    _order.Add("confirm:" + pointerId);
+                    var row = _rows.SingleOrDefault(r => r.Id == pointerId);
+                    if (row == null || row.Version >= version) return false;
+                    row.Version = version;
+                    return true;
+                });
+            _logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
             _ledger.Setup(l => l.ExistsAsync(It.IsAny<string>())).ReturnsAsync(true);
             _ledger.Setup(l => l.InsertAsync(It.IsAny<UilmStoredFile>()))
                 .Callback((UilmStoredFile f) => { lock (_order) _order.Add("ledger:" + f.Id); })
@@ -197,8 +208,9 @@ namespace Localization.DomainService.Tests.Services.UilmStorage
             result.Should().Be(new UilmModulePublishResult(1, 1, false));
             _http.Urls(HttpMethod.Head).Should().Equal("https://files.test/old-key");
             _http.Urls(HttpMethod.Put).Should().ContainSingle();
-            _rows.Should().Contain(unchanged, "the skipped pointer is left as it is");
-            unchanged.Version.Should().Be(7);
+            _rows.Should().Contain(unchanged, "the skipped pointer keeps its file");
+            unchanged.FileId.Should().Be("old-key");
+            unchanged.Version.Should().Be(8, "a skipped file confirms its pointer at the run's version (SPEC6 H13)");
             _rows.Single(r => r.Language == "en-US").Version.Should().Be(8);
             _ledger.Verify(l => l.RetireAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.SequenceEqual(new[] { "old-en" })), Now.AddHours(24)), Times.Once);
         }
@@ -403,9 +415,104 @@ namespace Localization.DomainService.Tests.Services.UilmStorage
             await _publisher.PublishModuleAsync(On(8), Module, Files(("en-US", "{}")));
 
             _rows.Should().NotContain(r => r.Language == "xx-XX");
-            _keys.Verify(k => k.DeleteUilmFilesOfOtherLanguagesAsync(Module, It.Is<IReadOnlyCollection<string>>(l => l.SequenceEqual(new[] { "en-US" }))), Times.Once);
+            _keys.Verify(k => k.DeleteUilmFilesOfOtherLanguagesAsync(Module, It.Is<IReadOnlyCollection<string>>(l => l.SequenceEqual(new[] { "en-US" })), 8), Times.Once);
             _ledger.Verify(l => l.RetireAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.SequenceEqual(new[] { "dropped-file" })), Now.AddHours(24)), Times.Once);
         }
+
+        [Fact]
+        public async Task RemovedLanguage_KeepsANewerRunsPointer_OfALanguageThisRunDoesNotList_SPEC6_H2()
+        {
+            // Run 5 [en-US] finishes after run 6 [en-US, fr-FR] inserted fr-FR.
+            Published("en-US", "{\"a\":\"six\"}", 6, "en-6");
+            var french = Published("fr-FR", "{}", 6, "fr-6");
+
+            await _publisher.PublishModuleAsync(On(5), Module, Files(("en-US", "{\"a\":\"five\"}")));
+
+            _rows.Should().Contain(french);
+            _keys.Verify(k => k.DeleteUilmFilesOfOtherLanguagesAsync(Module, It.IsAny<IReadOnlyCollection<string>>(), 5), Times.Once);
+            _ledger.Verify(l => l.RetireAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.Contains("fr-6")), It.IsAny<DateTime>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task OnlyTheKeyFile_SkipsDroppedLanguageRemoval_AndLogsOneWarning_SPEC6_H3_C2()
+        {
+            Published("en-US", "{}", 3, "en-file");
+            Published("de-DE", "{}", 3, "de-file");
+
+            var result = await _publisher.PublishModuleAsync(On(8), Module, Files(("key", "{\"a\":\"a\"}")));
+
+            result.Failed.Should().BeFalse();
+            _rows.Select(r => r.Language).Should().BeEquivalentTo(new[] { "en-US", "de-DE", "key" });
+            _keys.Verify(k => k.DeleteUilmFilesOfOtherLanguagesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<int>()), Times.Never);
+            _ledger.Verify(l => l.RetireAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.Contains("en-file") || ids.Contains("de-file")), It.IsAny<DateTime>()), Times.Never);
+            VerifyWarning("no configured language", Times.Once());
+        }
+
+        [Fact]
+        public async Task SwitchOff_AppliesTheSameVersionGuard_AndEmptyListRule_SPEC6_H4()
+        {
+            Published("fr-FR", "{}", 6, "fr-6");
+            Published("xx-XX", "{}", 4, "xx-4");
+
+            await _publisher.PublishModuleAsync(new UilmPublishSession(5, false, false), Module, Files(("en-US", "{}"), ("key", "{}")));
+
+            _rows.Select(r => r.Language).Should().BeEquivalentTo(new[] { "fr-FR", "en-US", "key" }, "xx-XX v4 is older than run 5, fr-FR v6 is newer");
+            _keys.Verify(k => k.DeleteUilmFilesOfOtherLanguagesAsync(Module, It.Is<IReadOnlyCollection<string>>(l => l.SequenceEqual(new[] { "en-US", "key" })), 5), Times.Once);
+
+            await _publisher.PublishModuleAsync(new UilmPublishSession(9, false, false), Module, Files(("key", "{}")));
+
+            _rows.Select(r => r.Language).Should().BeEquivalentTo(new[] { "fr-FR", "en-US", "key" });
+            _keys.Verify(k => k.DeleteUilmFilesOfOtherLanguagesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), 9), Times.Never);
+            VerifyWarning("no configured language", Times.Once());
+        }
+
+        [Fact]
+        public async Task EveryWriteSuperseded_LeavesTheHigherVersionPointersAndFilesAlone_SPEC6_C3()
+        {
+            var english = Published("en-US", "{\"a\":\"nine\"}", 9, "en-9");
+            var french = Published("fr-FR", "{}", 9, "fr-9");
+
+            await _publisher.PublishModuleAsync(On(8), Module, Files(("en-US", "{\"a\":\"eight\"}")));
+
+            _rows.Should().BeEquivalentTo(new[] { english, french });
+            var loser = _presigned.Single().ItemId!;
+            _ledger.Verify(l => l.RetireAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.SequenceEqual(new[] { loser })), Now), Times.Once);
+            _ledger.Verify(l => l.RetireAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.Contains("en-9") || ids.Contains("fr-9")), It.IsAny<DateTime>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task SkippedFile_RaisesItsPointerVersionOnce_BeforeDroppedLanguageRemoval_SPEC6_H13()
+        {
+            Published("fr-FR", "{\"a\":\"x\"}", 3, "fr-3");
+
+            await _publisher.PublishModuleAsync(On(6), Module, Files(("en-US", "{}"), ("fr-FR", "{\"a\":\"x\"}")));
+
+            _keys.Verify(k => k.ConfirmUilmFilePointerVersionAsync(UilmFile.PointerId(Module, "fr-FR"), 6), Times.Once);
+            _keys.Verify(k => k.ConfirmUilmFilePointerVersionAsync(It.IsAny<string>(), It.IsAny<int>()), Times.Once);
+            _order.IndexOf("confirm:" + UilmFile.PointerId(Module, "fr-FR")).Should().BeLessThan(_order.IndexOf("remove-dropped"));
+            var french = _rows.Single(r => r.Language == "fr-FR");
+            french.Version.Should().Be(6);
+            french.FileId.Should().Be("fr-3");
+            french.Url.Should().Be("https://files.test/fr-3");
+        }
+
+        [Fact]
+        public async Task SkippedFile_OfAReAddedLanguage_SurvivesAnOlderRun_SPEC6_C14()
+        {
+            Published("en-US", "{}", 3, "en-3");
+            Published("fr-FR", "{\"a\":\"x\"}", 3, "fr-3");
+
+            await _publisher.PublishModuleAsync(On(6), Module, Files(("en-US", "{}"), ("fr-FR", "{\"a\":\"x\"}")));
+            await _publisher.PublishModuleAsync(On(5), Module, Files(("en-US", "{}")));
+
+            _rows.Should().Contain(r => r.Language == "fr-FR" && r.FileId == "fr-3");
+            _ledger.Verify(l => l.RetireAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.Contains("fr-3")), It.IsAny<DateTime>()), Times.Never);
+        }
+
+        private void VerifyWarning(string text, Times times) =>
+            _logger.Verify(l => l.Log(LogLevel.Warning, It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains(text)), It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()), times);
 
         [Fact]
         public async Task SwitchOff_WritesContentOnlyRows_WithoutUploads_AndRetiresTheStorageFiles_H13_C15()

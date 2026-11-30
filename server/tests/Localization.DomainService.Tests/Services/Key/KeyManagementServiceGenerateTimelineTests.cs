@@ -235,7 +235,7 @@ namespace Localization.DomainService.Tests
             var result = await _service.GenerateAsync(command);
 
             // Assert
-            result.Should().BeTrue();
+            result.Should().BeFalse("the only module failed, so the run is Failed (SPEC6 H6)");
             _keyTimelineRepositoryMock.Verify(
                 r => r.BulkSaveKeyTimelinesAsync(
                     It.Is<List<KeyTimeline>>(timelines =>

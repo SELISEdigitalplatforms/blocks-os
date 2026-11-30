@@ -166,4 +166,73 @@ describe("ReadonlyInputPanel", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText("boom")).toBeNull();
   });
+
+  describe("with predecessors", () => {
+    // n1's predecessors: a -> n1 and b -> n1, plus c -> a (an indirect one).
+    const seedGraph =
+      (executedNodes: unknown[], parents: string[] = ["a", "b"]) =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (store: any) => {
+        const names: Record<string, string> = { a: "Agent", b: "Webhook", c: "Trigger" };
+        for (const id of ["c", ...parents]) store.getState().addNode(node({ id, name: names[id] }));
+        const n = node();
+        store.getState().addNode(n);
+        for (const id of parents) {
+          store.getState().createEdge({ source: id, sourceHandle: "s" }, { target: "n1", targetHandle: "t" });
+        }
+        if (parents.includes("a")) {
+          store.getState().createEdge({ source: "c", sourceHandle: "s" }, { target: "a", targetHandle: "t" });
+        }
+        store.setState({ selectedNode: n, editorMode: "execution", executedNodes });
+      };
+
+    const out = (nodeId: string, output: unknown, extra: Record<string, unknown> = {}) => ({
+      ...run([], extra),
+      nodeId,
+      output,
+    });
+
+    it("shows the only predecessor's output, with no dropdown", () => {
+      renderWithProviders(<ReadonlyInputPanel />, {
+        seedWorkflow: seedGraph([out("b", [{ from: "webhook" }]), run([{ own: "input" }])], ["b"]),
+      });
+      expect(screen.getByText("webhook")).toBeTruthy();
+      expect(screen.queryByText("input")).toBeNull();
+      expect(screen.queryByRole("combobox", { name: "Select node" })).toBeNull();
+    });
+
+    it("lists every predecessor and switches the shown output", async () => {
+      const user = userEvent.setup();
+      renderWithProviders(<ReadonlyInputPanel />, {
+        seedWorkflow: seedGraph([
+          out("a", [{ from: "agent-old" }], { runIndex: 0 }),
+          out("a", [{ from: "agent" }], { runIndex: 1 }),
+          out("b", [{ from: "webhook" }]),
+          out("c", [{ from: "trigger" }]),
+        ]),
+      });
+
+      const trigger = screen.getByRole("combobox", { name: "Select node" });
+      expect(trigger.textContent).toBe("Agent");
+      expect(screen.getByText("agent")).toBeTruthy();
+      expect(screen.queryByText("agent-old")).toBeNull();
+
+      await user.click(trigger);
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Agent", "Webhook", "Trigger"]);
+      await user.click(screen.getByRole("option", { name: "Webhook" }));
+      expect(screen.getByText("webhook")).toBeTruthy();
+      expect(screen.queryByText("agent")).toBeNull();
+
+      await user.click(screen.getByRole("combobox", { name: "Select node" }));
+      await user.click(screen.getByRole("option", { name: "Trigger" }));
+      expect(screen.getByText("trigger")).toBeTruthy();
+    });
+
+    it("shows the empty state when the chosen predecessor did not run", () => {
+      renderWithProviders(<ReadonlyInputPanel />, {
+        seedWorkflow: seedGraph([run([{ own: "input" }])], ["b"]),
+      });
+      expect(screen.getByText("No runtime input schema available.")).toBeTruthy();
+    });
+  });
 });
