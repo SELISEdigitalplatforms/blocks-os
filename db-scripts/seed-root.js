@@ -64,6 +64,11 @@ const RESOLUTIONS = {
   AZURE_CLIENT_SECRET_LMT: 'os',
   // Read only by localization's NotificationService (the import/export notification receiver).
   BlocksAppNotificationReceiver: 'localization',
+  // Differ between os and logic in prod. Read only by the Identifier services, which in the merged hosts read os's view
+  // (WorkerComposition.SharedServiceOwners); prod's os value is the one that matches the prod environment.
+  KbtclIdentifier: 'os',
+  // Differs between os and logic in prod (the list's third entry); no code reads it. os's list holds every logic entry.
+  BlockedCustomDeploymentDomain: 'os',
 };
 // PER_AREA_READERS: the keys 'per-area' may be used for, and the areas whose code reads them through its own area view.
 // DownloadFilesControllerUrl is deliberately not here: it is read from the root configuration.

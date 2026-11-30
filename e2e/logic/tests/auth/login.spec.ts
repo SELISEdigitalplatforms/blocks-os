@@ -24,7 +24,10 @@ test.describe("Authentication", () => {
 
     await page.getByRole("button", { name: "Open user menu" }).click();
     await page.getByText("Log out").click();
-    await expect(page.getByRole("heading", { name: "blocks Logic" })).toBeVisible({
+    // Drift from the repo merge (one console since 65937694 / PR #1 136725ce; suite moved in PR #30 3ca016a8):
+    // logging out lands on the unified console's /login page, whose product heading is "blocks OS" (as
+    // e2e/os/tests/auth/login.spec.ts expects), no longer the standalone "blocks Logic".
+    await expect(page.getByRole("heading", { name: "blocks OS" })).toBeVisible({
       timeout: 30_000,
     });
 

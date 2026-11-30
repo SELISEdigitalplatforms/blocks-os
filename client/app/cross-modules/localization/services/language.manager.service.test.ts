@@ -9,12 +9,6 @@ import {
 } from "@blocks-localization/constants/endpoint.constant";
 
 vi.mock("@/lib/http/http-client", () => mockHttpClientFactory());
-vi.mock("@/lib/runtime-env", () => ({
-  getRuntimeEnv: vi.fn(() => "https://logic.test"),
-}));
-vi.mock("@seliseblocks/genesis-os/lib", () => ({
-  getMergedAreaBaseUrl: vi.fn(() => "https://logic.test"),
-}));
 
 const baseKeyRequest = {
   projectKey: "pk",
@@ -67,14 +61,10 @@ describe("LanguageManagerService", () => {
     expect(http.get).toHaveBeenCalledWith(`${LANGUAGE_MODULE_ENDPOINTS.GETS}?projectKey=pk`);
   });
 
-  it("fetchBlocksLanguages queries the logic base url with an absolute url", async () => {
+  it("fetchBlocksLanguages uses the configured OS client", async () => {
     vi.mocked(http.get).mockResolvedValue([]);
     await languageManagerService.fetchBlocksLanguages();
-    expect(http.get).toHaveBeenCalledWith(
-      `https://logic.test${LANGUAGE_ENDPOINTS.GETS}`,
-      undefined,
-      { absoluteUrl: true },
-    );
+    expect(http.get).toHaveBeenCalledWith(LANGUAGE_ENDPOINTS.GETS);
   });
 
   it("saveBlocksLanguageKey defaults isNewKey to false", async () => {

@@ -2,7 +2,9 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import path from "path";
 import { openIam } from "../../../support/os-helpers";
 
-const TEST_AVATAR_PATH = path.resolve(__dirname, "../../fixtures/test-avatar.png");
+// The repo merge (65937694) moved the pages under e2e/os/ but kept the shared fixture in
+// e2e/fixtures/, one level further up.
+const TEST_AVATAR_PATH = path.resolve(__dirname, "../../../fixtures/test-avatar.png");
 
 function usersEmptyState(page: Page) {
   return page.getByText("No users found.");

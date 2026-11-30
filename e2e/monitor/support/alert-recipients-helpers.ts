@@ -338,6 +338,9 @@ export class AlertRecipientsPage {
     // are base 36 with no hyphen, so the last hyphen separates the tag from the run id.
     const pattern = /^Remove (e2e\+(.+)-([0-9a-z]+)@example\.com) from all monitors$/;
     const removed: string[] = [];
+    // With no monitor in the project the page shows "Add a monitor first." and no search box, so there is
+    // nobody to remove; filling the missing box hung until the 10-minute test timeout (drift-monitor-r3).
+    if (!(await this.search.isVisible().catch(() => false))) return removed;
     try {
       await this.search.fill("e2e+");
       const labels = await this.page

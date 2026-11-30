@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Blocks.Genesis.Entities.Logic;
+using Proxy.DomainService.Repositories;
 
 namespace Proxy.DomainService.Access
 {
@@ -24,12 +25,18 @@ namespace Proxy.DomainService.Access
 
         private readonly ITenants _tenants;
         private readonly ICacheClient _cacheClient;
+        private readonly IPermissionRepository _permissionRepository;
         private readonly ILogger<EndpointAccessAuthorizer> _logger;
 
-        public EndpointAccessAuthorizer(ITenants tenants, ICacheClient cacheClient, ILogger<EndpointAccessAuthorizer> logger)
+        public EndpointAccessAuthorizer(
+            ITenants tenants,
+            ICacheClient cacheClient,
+            IPermissionRepository permissionRepository,
+            ILogger<EndpointAccessAuthorizer> logger)
         {
             _tenants = tenants;
             _cacheClient = cacheClient;
+            _permissionRepository = permissionRepository;
             _logger = logger;
         }
 
@@ -74,8 +81,16 @@ namespace Proxy.DomainService.Access
             }
         }
 
-        public async Task<EndpointAccessDecision> AuthorizeAsync(
+        public Task<EndpointAccessDecision> AuthorizeAsync(
             HttpRequest request, string tenantId, EndpointAccessPolicy policy, CancellationToken cancellationToken = default)
+            => AuthorizeCoreAsync(request, tenantId, policy, withRolePermissions: false, cancellationToken);
+
+        public Task<EndpointAccessDecision> AuthorizeWithRolePermissionsAsync(
+            HttpRequest request, string tenantId, EndpointAccessPolicy policy, CancellationToken cancellationToken = default)
+            => AuthorizeCoreAsync(request, tenantId, policy, withRolePermissions: true, cancellationToken);
+
+        private async Task<EndpointAccessDecision> AuthorizeCoreAsync(
+            HttpRequest request, string tenantId, EndpointAccessPolicy policy, bool withRolePermissions, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
             ArgumentNullException.ThrowIfNull(policy);
@@ -92,7 +107,13 @@ namespace Proxy.DomainService.Access
                 return EndpointAccessDecision.Unauthenticated("A valid Blocks token is required.");
             }
 
-            if (!EndpointAccessEvaluator.Evaluate(principal, policy))
+            // Role grants only decide, as [ProtectedEndPoint] does: the context and the user below are
+            // always built from the token itself.
+            var allowed = withRolePermissions
+                ? await VerifyPermissionAsync(principal, tenantId, policy, cancellationToken).ConfigureAwait(false)
+                : EndpointAccessEvaluator.Evaluate(principal, policy);
+
+            if (!allowed)
             {
                 // The reason (which role / permission / organization) goes to the log, not the answer.
                 _logger.LogWarning(
@@ -109,6 +130,66 @@ namespace Proxy.DomainService.Access
 
             AttachUser(request, principal);
             return EndpointAccessDecision.Allowed(context, principal, rawToken);
+        }
+
+        /// <summary>
+        /// Whether the caller passes <paramref name="policy"/> when a permission rule may also be met through
+        /// its roles — the check <c>[ProtectedEndPoint]</c> makes. The database is read only when that can change
+        /// the answer: a permission rule the token does not satisfy, and roles to look up. When the read fails
+        /// the caller is judged on its token alone, as before. Nothing is added to the caller itself.
+        /// </summary>
+        private async Task<bool> VerifyPermissionAsync(
+            ClaimsPrincipal principal, string tenantId, EndpointAccessPolicy policy, CancellationToken cancellationToken)
+        {
+            if (EndpointAccessEvaluator.Evaluate(principal, policy))
+            {
+                return true;
+            }
+
+            var held = EndpointAccessEvaluator.GetPermissions(principal);
+            if (!policy.Permissions.IsConfigured || policy.Permissions.IsSatisfiedBy(held))
+            {
+                // The token already meets the permission rule; what fails is a role or organization rule.
+                return false;
+            }
+
+            var roles = EndpointAccessEvaluator.GetRoles(principal).ToArray();
+            var missing = policy.Permissions.Values.Where(permission => !held.Contains(permission)).Distinct().ToArray();
+            if (roles.Length == 0 || missing.Length == 0)
+            {
+                return false;
+            }
+
+            IReadOnlyList<string> added;
+            try
+            {
+                added = await _permissionRepository.GetRolePermissionsAsync(
+                        tenantId, roles, EndpointAccessEvaluator.GetOrganization(principal), missing, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Never fatal: the caller is judged on its token alone, as before.
+                _logger.LogWarning(
+                    "Endpoint access: could not read role permissions for tenant {TenantId} ({ExceptionType}); using the token's permissions only.",
+                    tenantId, ex.GetType().Name);
+                return false;
+            }
+
+            if (added.Count == 0)
+            {
+                return false;
+            }
+
+            // The whole policy again, on a copy that also holds the granted permissions: a role or organization
+            // rule combined with the permission rule still decides. The token's own identities are not touched.
+            var identities = principal.Identities.Select(identity => identity.Clone()).ToList();
+            if (identities.Count == 0)
+            {
+                identities.Add(new ClaimsIdentity());
+            }
+            identities[0].AddClaims(added.Select(permission => new Claim(BlocksContext.PERMISSION_CLAIM, permission)));
+            return EndpointAccessEvaluator.Evaluate(new ClaimsPrincipal(identities), policy);
         }
 
         public async Task<(ClaimsPrincipal? Principal, string? RawToken)> ValidateTokenAsync(HttpRequest request, string tenantId)

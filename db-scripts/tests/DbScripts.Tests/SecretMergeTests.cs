@@ -220,6 +220,33 @@ public class SecretMergeTests(MongoshFixture mongo)
     }
 
     [Fact]
+    public void Shipped_rules_take_os_for_the_keys_os_and_logic_disagree_on_in_prod()
+    {
+        // Prod's os and logic documents differ on the Identifier domain suffix and on the third entry of the blocked
+        // deployment domains (fake values here): both come from os.
+        var root = NewRoot();
+        Seed.Sources(mongo.Client, root,
+            ("os", Doc(
+                ("KbtclIdentifier", ".os.example.test"),
+                ("BlockedCustomDeploymentDomain", new BsonArray { "a.example.test", "b.example.test", "c.example.test" }))),
+            ("logic", Doc(
+                ("KbtclIdentifier", ".logic.example.test"),
+                ("BlockedCustomDeploymentDomain", new BsonArray { "a.example.test", "b.example.test", "a.example.test" }))));
+
+        var result = Run(root);
+
+        result.ExitCode.Should().Be(0, result.Output);
+        var stored = Seed.StoredSecret(mongo.Client, root);
+        stored["KbtclIdentifier"].Should().Be(".os.example.test");
+        stored["BlockedCustomDeploymentDomain:0"].Should().Be("a.example.test");
+        stored["BlockedCustomDeploymentDomain:1"].Should().Be("b.example.test");
+        stored["BlockedCustomDeploymentDomain:2"].Should().Be("c.example.test");
+        ReportLine.For(result, "KbtclIdentifier").Status.Should().Be("TakenFrom");
+        ReportLine.For(result, "BlockedCustomDeploymentDomain:2").Status.Should().Be("TakenFrom");
+        ReportLine.For(result, "BlockedCustomDeploymentDomain:0").Status.Should().Be("Same");
+    }
+
+    [Fact]
     public void Longest_prefix_wins()
     {
         var root = NewRoot();
