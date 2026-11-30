@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   get: vi.fn(),
-  logicBaseUrl: "https://logic.blocks.test" as string | undefined,
+  osBaseUrl: "https://os.blocks.test" as string | undefined,
   createObjectURL: vi.fn(),
   revokeObjectURL: vi.fn(),
 }));
@@ -11,9 +11,9 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/http/http-client", () => ({
   http: { get: (...args: unknown[]) => h.get(...args) },
 }));
-// The logic area's base: BLOCKS_LOGIC_BASE_URL while set, else the os host (genesis-os resolves it).
-vi.mock("@seliseblocks/genesis-os/lib", () => ({
-  getMergedAreaBaseUrl: (key: string) => (key === "BLOCKS_LOGIC_BASE_URL" ? (h.logicBaseUrl ?? "") : ""),
+// The logic area is served by the os host, so its hostname comes from BLOCKS_OS_BASE_URL.
+vi.mock("@/lib/runtime-env", () => ({
+  getRuntimeEnv: (key: string) => (key === "BLOCKS_OS_BASE_URL" ? (h.osBaseUrl ?? "") : ""),
 }));
 
 import { useProfileImageSrc } from "./use-profile-image-src";
@@ -32,7 +32,7 @@ const deferred = <T,>() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.logicBaseUrl = "https://logic.blocks.test";
+  h.osBaseUrl = "https://os.blocks.test";
   h.createObjectURL.mockReturnValue("blob:object-url");
   Object.defineProperty(URL, "createObjectURL", {
     value: h.createObjectURL,
@@ -78,15 +78,15 @@ describe("useProfileImageSrc", () => {
     expect(h.createObjectURL).toHaveBeenCalledWith(blob);
   });
 
-  it("fetches an absolute url that points at the logic service host", async () => {
+  it("fetches an absolute url that points at the os host", async () => {
     const blob = new Blob(["x"], { type: "image/png" });
     h.get.mockResolvedValue(blob);
 
     const { result } = renderHook(() =>
-      useProfileImageSrc("https://logic.blocks.test/files/u1.png"),
+      useProfileImageSrc("https://os.blocks.test/files/u1.png"),
     );
 
-    expect(h.get).toHaveBeenCalledWith("https://logic.blocks.test/files/u1.png", undefined, {
+    expect(h.get).toHaveBeenCalledWith("https://os.blocks.test/files/u1.png", undefined, {
       absoluteUrl: true,
     });
     await waitFor(() => expect(result.current).toBe("blob:object-url"));
@@ -164,12 +164,12 @@ describe("useProfileImageSrc", () => {
     expect(h.revokeObjectURL).not.toHaveBeenCalled();
   });
 
-  // The logic hostname is derived by parsing BLOCKS_LOGIC_BASE_URL. When that
+  // The logic hostname is derived by parsing BLOCKS_OS_BASE_URL. When that
   // variable is not configured the parse throws and the hostname falls back to the
   // empty string. Guarding on that keeps external CDN urls on the direct path
   // instead of sending them through the authenticated client, which would fail.
-  it("still passes an external CDN url through when the logic base url is not configured", () => {
-    h.logicBaseUrl = undefined;
+  it("still passes an external CDN url through when the os base url is not configured", () => {
+    h.osBaseUrl = undefined;
 
     const { result } = renderHook(() =>
       useProfileImageSrc("https://cdn.example.com/avatars/u1.png"),
@@ -179,8 +179,8 @@ describe("useProfileImageSrc", () => {
     expect(result.current).toBe("https://cdn.example.com/avatars/u1.png");
   });
 
-  it("still fetches a relative url when the logic base url is not configured", async () => {
-    h.logicBaseUrl = undefined;
+  it("still fetches a relative url when the os base url is not configured", async () => {
+    h.osBaseUrl = undefined;
     h.get.mockResolvedValue(new Blob(["x"], { type: "image/png" }));
 
     const { result } = renderHook(() => useProfileImageSrc("/api/logic/storage/u1.png"));
