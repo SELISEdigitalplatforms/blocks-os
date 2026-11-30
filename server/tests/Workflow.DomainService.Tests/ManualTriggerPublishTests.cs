@@ -15,7 +15,7 @@ namespace Workflow.DomainService.Tests
     /// #164 H5, H16: publishing (new version or an existing version) and restoring store a Manual Trigger's
     /// parameters as <c>{}</c>, keep its pin data, succeed, and create no schedule for it.
     /// </summary>
-    public class ManualTriggerPublishTests : IDisposable
+    public sealed class ManualTriggerPublishTests : IDisposable
     {
         private readonly Mock<IWorkflowRepository> _workflowRepository = new();
         private readonly Mock<IWorkflowVersionRepository> _workflowVersionRepository = new();

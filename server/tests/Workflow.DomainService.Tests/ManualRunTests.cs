@@ -50,7 +50,7 @@ namespace Workflow.DomainService.Tests
                     lock (_sent)
                     {
                         _sent.Add(m);
-                        _userAtSend.Add(BlocksContext.GetContext().UserId);
+                        _userAtSend.Add(BlocksContext.GetContext()?.UserId);
                     }
                 })
                 .Returns(Task.CompletedTask);
@@ -197,25 +197,24 @@ namespace Workflow.DomainService.Tests
         [Fact] // C4, C16
         public async Task The_stored_workflow_and_its_listening_TestMeta_are_never_written()
         {
-            var listening = new TestWorkflowMeta { IsListening = true, ListenerTriggerNodes = [Webhook()], UserIds = ["someone-else"], CompletionNodeId = "code1" };
-            // The repository hands out a fresh copy per read, as Mongo does; `stored` stands for the document.
-            var stored = Draft(Manual("m1"), Webhook(), Code());
-            stored.TestMeta = listening;
+            // The repository hands out a fresh copy per read, as Mongo does: the stored document is listening.
+            WorkflowEntity? loaded = null;
             _workflows.Setup(r => r.GetWorkflowAsync(Tenant, "wf1")).ReturnsAsync(() =>
             {
-                var copy = Draft(Manual("m1"), Webhook(), Code());
-                copy.TestMeta = new TestWorkflowMeta { IsListening = true, ListenerTriggerNodes = [Webhook()], UserIds = ["someone-else"], CompletionNodeId = "code1" };
-                return copy;
+                loaded = Draft(Manual("m1"), Webhook(), Code());
+                loaded.TestMeta = new TestWorkflowMeta { IsListening = true, ListenerTriggerNodes = [Webhook()], UserIds = ["someone-else"], CompletionNodeId = "code1" };
+                return loaded;
             });
 
             (await Run("m1")).IsSuccess.Should().BeTrue();
 
-            _workflows.Verify(r => r.UpdateWorkflowAsync(It.IsAny<WorkflowEntity>()), Times.Never);
-            stored.TestMeta.Should().BeSameAs(listening);
-            listening.IsListening.Should().BeTrue();
-            listening.UserIds.Should().Equal("someone-else");
-            // The run's own TestMeta reaches only the caller and stops at no node.
+            // One read and no write of any kind: the stored TestMeta stays as it was.
+            _workflows.Verify(r => r.GetWorkflowAsync(Tenant, "wf1"), Times.Once);
+            _workflows.VerifyNoOtherCalls();
+            // Only the loaded copy carries the run's own TestMeta, on the execution's snapshot.
+            _created.Single().WorkflowSnapshot.Should().BeSameAs(loaded);
             _created.Single().WorkflowSnapshot.TestMeta!.UserIds.Should().Equal(Caller);
+            _created.Single().WorkflowSnapshot.TestMeta!.IsListening.Should().BeFalse();
             _created.Single().WorkflowSnapshot.TestMeta!.CompletionNodeId.Should().BeNull();
         }
 
@@ -265,7 +264,7 @@ namespace Workflow.DomainService.Tests
         [Fact] // C1
         public async Task Unknown_workflow_is_refused_and_starts_nothing()
         {
-            _workflows.Setup(r => r.GetWorkflowAsync(Tenant, "other")).ReturnsAsync((WorkflowEntity?)null);
+            _workflows.Setup(r => r.GetWorkflowAsync(Tenant, "other")).Returns(Task.FromResult<WorkflowEntity>(null!));
 
             ShouldBeRefused(await Run("m1", workflowId: "other"), "Workflow not found");
             VerifyNothingStarted();
@@ -344,7 +343,7 @@ namespace Workflow.DomainService.Tests
     /// <summary>Records formatted log lines, so tests can check what reached the log and what did not.</summary>
     internal sealed class RecordingLogger<T> : ILogger<T>
     {
-        public sealed record Entry(LogLevel Level, string Message, Exception? Exception);
+        internal sealed record Entry(LogLevel Level, string Message, Exception? Exception);
 
         private readonly List<Entry> _entries = new();
 

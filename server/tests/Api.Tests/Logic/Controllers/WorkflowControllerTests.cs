@@ -571,7 +571,7 @@ namespace Api.Tests.Logic.Controllers
     [Collection(ApiCollection.Name)]
     public sealed class WorkflowManualRunApiTests(ApiFactory api)
     {
-        private const string Path = "/api/logic/Workflow/ManualRun";
+        private static readonly Uri Path = new("/api/logic/Workflow/ManualRun", UriKind.Relative);
 
         private static StringContent Body(string json) => new(json, System.Text.Encoding.UTF8, "application/json");
 
@@ -583,7 +583,8 @@ namespace Api.Tests.Logic.Controllers
             using var client = api.CreateTenantClient();
             client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", ApiFactory.TestToken());
 
-            using var response = await client.PostAsync(Path, Body(json));
+            using var content = Body(json);
+            using var response = await client.PostAsync(Path, content);
 
             response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
             (await response.Content.ReadAsStringAsync()).Should().Contain(missing);
@@ -594,7 +595,8 @@ namespace Api.Tests.Logic.Controllers
         {
             using var client = api.CreateTenantClient();
 
-            using var response = await client.PostAsync(Path, Body("{\"workflowId\":\"wf1\",\"nodeId\":\"m1\"}"));
+            using var content = Body("{\"workflowId\":\"wf1\",\"nodeId\":\"m1\"}");
+            using var response = await client.PostAsync(Path, content);
 
             response.StatusCode.Should().Be(System.Net.HttpStatusCode.Unauthorized);
         }
