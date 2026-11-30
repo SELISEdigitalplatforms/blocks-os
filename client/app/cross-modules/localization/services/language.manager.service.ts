@@ -20,7 +20,6 @@ import {
   IRollbackResponse,
   IValidationError,
 } from "@blocks-localization/models/language";
-import { getMergedAreaBaseUrl } from "@seliseblocks/genesis-os/lib";
 
 class LanguageManagerService {
   fetchBlocksLanguageKey = (request: {
@@ -77,11 +76,7 @@ class LanguageManagerService {
   // Returns the platform-wide language list; the endpoint is not project-scoped, so it takes
   // no arguments (the server's Gets action ignores its request object entirely).
   fetchBlocksLanguages = (): Promise<ILanguageConfig[]> => {
-    return http.get(
-      `${getMergedAreaBaseUrl("BLOCKS_LOGIC_BASE_URL")}${LANGUAGE_ENDPOINTS.GETS}`,
-      undefined,
-      { absoluteUrl: true },
-    );
+    return http.get(LANGUAGE_ENDPOINTS.GETS);
   };
 
   saveBlocksLanguageKey = (payload: {

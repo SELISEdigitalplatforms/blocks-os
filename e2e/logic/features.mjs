@@ -49,6 +49,18 @@ export const LOGIC_FEATURES = [
     spec: "tests/03-workflow/code-node-time-zones.spec.ts",
   },
   {
+    id: "data-action-rest",
+    name: "Workflow — Data Action REST mode",
+    enabled: true,
+    spec: "tests/03-workflow/data-action-rest.spec.ts",
+  },
+  {
+    id: "http-request-bodies",
+    name: "Workflow — HTTP Request body types",
+    enabled: true,
+    spec: "tests/03-workflow/http-request-bodies.spec.ts",
+  },
+  {
     id: "action-trigger-os-link",
     name: "Workflow — Action trigger link to Blocks OS",
     enabled: true,
@@ -66,28 +78,31 @@ export const LOGIC_FEATURES = [
     enabled: true,
     spec: "tests/05-api/api-paths-without-500.spec.ts",
   },
-]
+];
 
 export function resolveEnabledFeatures() {
-  const override = process.env.E2E_FEATURES?.trim()
+  const override = process.env.E2E_FEATURES?.trim();
 
   if (!override || override === "all") {
-    return LOGIC_FEATURES.filter((feature) => feature.enabled)
+    return LOGIC_FEATURES.filter((feature) => feature.enabled);
   }
 
-  const ids = override.split(",").map((id) => id.trim()).filter(Boolean)
+  const ids = override
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
   /** @type {typeof LOGIC_FEATURES} */
-  const selected = []
+  const selected = [];
 
   for (const id of ids) {
-    const feature = LOGIC_FEATURES.find((entry) => entry.id === id)
+    const feature = LOGIC_FEATURES.find((entry) => entry.id === id);
     if (!feature) {
       throw new Error(
         `Unknown E2E feature "${id}". Valid ids: ${LOGIC_FEATURES.map((f) => f.id).join(", ")}`,
-      )
+      );
     }
-    selected.push(feature)
+    selected.push(feature);
   }
 
-  return selected
+  return selected;
 }

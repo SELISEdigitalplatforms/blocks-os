@@ -6,7 +6,6 @@ import { openDataGateway, selectSchema } from "../../support/open-data-gateway";
 import { confirmSchemaStructureSaved } from "../../support/confirm-schema-saved";
 import { openEnvironment } from "../../support/navigation";
 import { dismissSessionConflictIfPresent } from "../../support/session-conflict";
-import { e2eOsBaseUrl } from "../../support/env";
 import { waitVisible } from "../../support/wait-visible";
 import { PlaygroundPage } from "../../pages/PlaygroundPage";
 
@@ -59,28 +58,18 @@ test.describe("flow: Data Gateway menu", () => {
     await dismissSessionConflictIfPresent(page);
     await openDataGateway(page);
 
-    await test.step("Configure opens Blocks OS secret-management Data Gateway in a new tab", async () => {
+    // Drift ef3ae79b ("configure Data Gateway and Storage in the Data module", 2026-11-22): Configure
+    // opens /data-gateway/configuration in the same tab (the configuration form under the Data Gateway
+    // bar) instead of Blocks OS secret-management in a new tab.
+    await test.step("Configure opens the Data Gateway configuration page in the same tab", async () => {
       await page.setViewportSize({ width: 1440, height: 900 });
-      // A labelled icon button in the page bar on a wide viewport.
       const configureButton = page.getByRole("button", { name: "Configure" }).last();
       await expect(configureButton).toBeVisible({ timeout: 15_000 });
-
-      const [popup] = await Promise.all([
-        page.context().waitForEvent("page", { timeout: 20_000 }),
-        configureButton.click(),
-      ]);
-      // Configure opens Blocks OS (may redirect to /login when the OS session is cold).
-      const osBase = e2eOsBaseUrl().replace(/\/$/, "");
-      await expect
-        .poll(
-          () => {
-            const url = popup.url();
-            return url.startsWith(osBase) || /secret-management\/data-gateway/i.test(url);
-          },
-          { timeout: 30_000 },
-        )
-        .toBe(true);
-      await popup.close();
+      await configureButton.click();
+      await expect(page).toHaveURL(/\/data-gateway\/configuration(\?|$)/, { timeout: 30_000 });
+      await expect(page.getByRole("heading", { name: "Data Source", exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
     });
 
     const schemaName = `dg_flow_${Date.now()}`;
@@ -125,7 +114,14 @@ test.describe("flow: Data Gateway menu", () => {
     await test.step("Search and tab-filter the sidebar, then reset", async () => {
       const searchInput = page.getByPlaceholder("Search schemas…");
       await expect(searchInput).toBeVisible({ timeout: 15_000 });
+      // Flaky/timing (fix-r5: the list still showed its loading skeleton 8 s after typing): wait for
+      // the debounced search's own list response before expecting the empty state.
+      const searched = page.waitForResponse(
+        (r) => new URL(r.url()).searchParams.get("Keyword") === "zzz_nonexistent",
+        { timeout: 60_000 },
+      );
       await searchInput.fill("zzz_nonexistent");
+      await searched;
       await expect(page.getByText("No schemas found")).toBeVisible({ timeout: 8_000 });
       await searchInput.fill("");
       await expect(page.getByText("No schemas found")).toBeHidden({ timeout: 8_000 });
@@ -140,13 +136,19 @@ test.describe("flow: Data Gateway menu", () => {
       await expect(allChip).toHaveAttribute("aria-pressed", "true");
     });
 
-    await test.step("Export walks the two-step wizard and requests a real export", async () => {
+    await test.step("Export walks the three-step wizard and requests a real export", async () => {
       await page.setViewportSize({ width: 1440, height: 900 });
-      const exportButton = page.getByRole("button", { name: "Export" });
+      // Exact, as for Import below: sidebar schema buttons can contain the word.
+      const exportButton = page.getByRole("button", { name: "Export", exact: true });
       await expect(exportButton).toBeVisible({ timeout: 15_000 });
       await exportButton.click();
       const dialog = page.locator('[role="dialog"]');
       await expect(dialog).toBeVisible({ timeout: 30_000 });
+
+      // #98 (export modal, H1/D14): step 1 "Schemas" comes first; Next leads to the include options.
+      const nextButton = dialog.getByRole("button", { name: "Next", exact: true });
+      await expect(nextButton).toBeEnabled({ timeout: 10_000 });
+      await nextButton.click();
 
       const selectFileTypeButton = dialog.getByRole("button", { name: "Select file type" });
       await expect(selectFileTypeButton).toBeVisible({ timeout: 10_000 });
@@ -166,7 +168,11 @@ test.describe("flow: Data Gateway menu", () => {
       // — taking the wizard and every later step with it. Abort that one
       // request in-test — armed BEFORE the click — so the SPA stays put no
       // matter which way the backend answers.
-      await page.route(/schema_export_/, (route) => route.abort());
+      let exportFileRequests = 0;
+      await page.route(/schema_export_/, (route) => {
+        exportFileRequests++;
+        return route.abort();
+      });
 
       const exportToast = page
         .getByText("Export in progress")
@@ -182,16 +188,27 @@ test.describe("flow: Data Gateway menu", () => {
         await page.keyboard.press("Escape");
       }
       await expect(dialog).toBeHidden({ timeout: 15_000 });
+
+      // Flaky/timing (final-r11: the Import step's dialog detached mid-click): the file download
+      // arrives later with the export notification, and the aborted cross-origin navigation blanks
+      // the page. Wait for it (best effort, as above), then reload the Data Gateway.
+      await expect
+        .poll(() => exportFileRequests, { timeout: 90_000 })
+        .toBeGreaterThan(0)
+        .catch(() => {});
+      await expect(async () => openDataGateway(page)).toPass({ timeout: 90_000 });
     });
 
     await test.step("Import Schema modal opens fresh and requires a file before proceeding", async () => {
-      const importButton = page.getByRole("button", { name: "Import" });
+      // Exact: #100 E2E-1 leaves dg_flow_import_* schemas whose sidebar buttons also contain "import".
+      const importButton = page.getByRole("button", { name: "Import", exact: true });
       await expect(importButton).toBeVisible({ timeout: 15_000 });
       await importButton.click();
       const dialog = page.locator('[role="dialog"]');
       await expect(dialog).toBeVisible({ timeout: 30_000 });
 
-      const confirmImportButton = dialog.getByRole("button", { name: "Upload" });
+      // #100 (import review dialog, R1): step 1's button is "Review changes" (was "Upload").
+      const confirmImportButton = dialog.getByRole("button", { name: "Review changes" });
       await expect(confirmImportButton).toBeVisible({ timeout: 10_000 });
       await expect(confirmImportButton).toBeDisabled();
 
@@ -254,8 +271,12 @@ test.describe("flow: Data Gateway menu", () => {
       await expect(page.locator(".monaco-editor:visible").first()).toBeVisible({ timeout: 30_000 });
       await page.evaluate(() => {
         type Editor = { getModel(): { getLanguageId(): string } | null; setValue(v: string): void };
-        const monaco = (window as unknown as { monaco: { editor: { getEditors(): Editor[] } } }).monaco;
-        monaco.editor.getEditors().find((e) => e.getModel()?.getLanguageId() === "graphql")!.setValue("{ __typename }");
+        const monaco = (window as unknown as { monaco: { editor: { getEditors(): Editor[] } } })
+          .monaco;
+        monaco.editor
+          .getEditors()
+          .find((e) => e.getModel()?.getLanguageId() === "graphql")!
+          .setValue("{ __typename }");
       });
       const response = await playground.executeQuery();
       expect(response.status()).toBe(200);
@@ -574,13 +595,11 @@ test.describe("flow: Data Gateway menu", () => {
       // callback must require every open instance to be gone — otherwise a
       // single click would end the loop with another drawer still up.
       await expect(async () => {
-        const openDrawers = page
-          .locator('[data-vaul-drawer][data-state="open"]')
-          .filter({
-            has: page.locator("h2").filter({
-              hasText: new RegExp(`${schemaName}\\s+preview`),
-            }),
-          });
+        const openDrawers = page.locator('[data-vaul-drawer][data-state="open"]').filter({
+          has: page.locator("h2").filter({
+            hasText: new RegExp(`${schemaName}\\s+preview`),
+          }),
+        });
         if ((await openDrawers.count()) === 0) return;
         // The later-mounted instance paints on top and intercepts clicks
         // aimed at the earlier one, so close from the top: .last() first.
@@ -878,38 +897,54 @@ test.describe("flow: Data Gateway menu", () => {
       });
     });
 
-    await test.step("Import: 'Template' triggers a real download, then a real file upload succeeds", async () => {
-      const importButton = page.getByRole("button", { name: "Import" });
+    // #100 §10 E2E-1 (R1, H13, D35): rewrite of the Template + upload step as a reviewed import.
+    await test.step("Import: 'Template' triggers a real download, then a reviewed import succeeds", async () => {
+      // Exact: #100 E2E-1 leaves dg_flow_import_* schemas whose sidebar buttons also contain "import".
+      const importButton = page.getByRole("button", { name: "Import", exact: true });
       await expect(importButton).toBeVisible({ timeout: 15_000 });
 
       await importButton.click();
       const dialog = page.locator('[role="dialog"]');
       await expect(dialog).toBeVisible({ timeout: 30_000 });
 
+      // E2E-1 step 1: when a download fires, its suggested filename is SCHEMA_TEMPLATE.json.
       const templateButton = dialog.getByRole("button", { name: "Template" });
       await expect(templateButton).toBeVisible({ timeout: 10_000 });
-      const schemaFilePath = path.join(test.info().outputDir, "SCHEMA_TEMPLATE.json");
       const downloadPromise = page.waitForEvent("download", { timeout: 20_000 }).catch(() => null);
       await templateButton.click();
       const download = await downloadPromise;
       if (download) {
         expect(download.suggestedFilename()).toBe("SCHEMA_TEMPLATE.json");
-        await download.saveAs(schemaFilePath);
-      } else {
-        // Fallback when CDN/sample-file fetch is blocked — still exercise Upload.
-        const fallback = {
-          schemas: [{ schemaName: `import_fb_${Date.now()}`, schemaType: 1, fields: [] }],
-        };
-        fs.writeFileSync(schemaFilePath, JSON.stringify(fallback));
       }
 
+      // E2E-1 step 2: a legacy array of one Entity document.
+      const importName = `dg_flow_import_${Date.now()}`;
+      const levels = {
+        ReadAccessLevel: 1,
+        WriteAccessLevel: 1,
+        EditAccessLevel: 1,
+        DeleteAccessLevel: 1,
+      };
+      const schemaFilePath = path.join(test.info().outputDir, "schema-import-review.json");
+      fs.mkdirSync(path.dirname(schemaFilePath), { recursive: true });
+      fs.writeFileSync(
+        schemaFilePath,
+        JSON.stringify([
+          {
+            SchemaName: importName,
+            CollectionName: importName,
+            SchemaType: 1,
+            ...levels,
+            RowLevelPolicies: [],
+            Fields: [{ Name: "code", Type: "String", ...levels }],
+          },
+        ]),
+      );
       await dialog.locator('input[type="file"]').setInputFiles(schemaFilePath);
-      const uploadButton = dialog.getByRole("button", { name: "Upload" });
-      await expect(uploadButton).toBeEnabled({ timeout: 10_000 });
 
-      // blocks-data#422 H4/H7: an import only queues draft changes, so it must not re-read the
-      // served schema. Count gateway introspection POSTs (their body asks for __schema) from the
-      // Upload click until the modal has closed, which happens after the import's onSuccess.
+      // E2E-1 step 3 (blocks-data#422 H4/H7, kept): an import only queues draft changes, so it
+      // must not re-read the served schema. Count gateway introspection POSTs (their body asks
+      // for __schema) from "Review changes" until the dialog has closed.
       const introspectionRequests: string[] = [];
       const recordIntrospection = (request: Request) => {
         if (request.method() === "POST" && (request.postData() ?? "").includes("__schema")) {
@@ -918,18 +953,31 @@ test.describe("flow: Data Gateway menu", () => {
       };
       page.on("request", recordIntrospection);
 
-      await uploadButton.click();
-      // The upload kicks off async processing; assert the status text actually
-      // shows (expect retries fast enough to catch a short-lived flash).
-      const processing = page.getByText(/Processing schema upload|Uploaded successfully/i).first();
-      await expect(processing).toBeVisible({ timeout: 20_000 });
-      if (await dialog.isVisible().catch(() => false)) {
-        await page.keyboard.press("Escape");
-      }
+      const reviewButton = dialog.getByRole("button", { name: "Review changes" });
+      await expect(reviewButton).toBeEnabled({ timeout: 10_000 });
+      await reviewButton.click();
+
+      // E2E-1 step 4: one row, status "New", ticked; the button reads "Import 1 schema".
+      const row = dialog.locator(`[data-testid="import-review-row"][data-schema="${importName}"]`);
+      await expect(row.getByTestId("import-status-chip")).toHaveText("New", { timeout: 30_000 });
+      await expect(dialog.getByTestId("import-review-row")).toHaveCount(1);
+      await expect(row.getByRole("checkbox")).toBeChecked();
+      const importSelected = dialog.getByRole("button", { name: "Import 1 schema", exact: true });
+      await expect(importSelected).toBeEnabled();
+      await importSelected.click();
+
+      // E2E-1 step 5: Done shows the schema under Created (the real schema-import notification).
+      await expect(dialog.getByTestId("import-result-created")).toContainText(importName, {
+        timeout: 60_000,
+      });
+      await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
       await expect(dialog).toBeHidden({ timeout: 15_000 });
 
+      // E2E-1 step 6.
       page.off("request", recordIntrospection);
-      expect(introspectionRequests, "gateway introspection requests sent by the import").toEqual([]);
+      expect(introspectionRequests, "gateway introspection requests sent by the import").toEqual(
+        [],
+      );
     });
 
     const secondSchemaName = `dg_flow_sidebar_${Date.now()}`;

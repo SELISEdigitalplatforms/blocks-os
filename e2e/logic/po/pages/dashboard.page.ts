@@ -115,6 +115,73 @@ export class DashboardPage {
     expect(text.length).toBeGreaterThan(0);
   }
 
+  // ---- Unified console overview ----------------------------------------------
+  //
+  // Drift from the repo merge: since 65937694 ("console base from os", PR #1 136725ce) the project dashboard
+  // is the unified console's overview: an h1 with the project name, the environment, "X-Blocks-Key:" with the
+  // masked key and a Copy button, then the "Domains" and "Repositories" cards. The standalone logic
+  // dashboard's "Project Details" and "Core APIs" cards and its project dates are not on it.
+
+  get overviewHeading(): Locator {
+    return this.main.getByRole("heading", { level: 1 });
+  }
+
+  async expectOverviewHeading(projectName?: string, timeout = 30_000): Promise<void> {
+    await expect(this.overviewHeading).toBeVisible({ timeout });
+    if (projectName) await expect(this.overviewHeading).toHaveText(projectName);
+  }
+
+  get overviewKeyLabel(): Locator {
+    return this.main.getByText("X-Blocks-Key:", { exact: true });
+  }
+
+  /** The innermost block holding the key label and its Copy button. */
+  get overviewKeyRow(): Locator {
+    return (
+      this.main
+        .locator("div")
+        // `has` is resolved inside each div, so it takes a locator without the main scope.
+        .filter({ has: this.page.getByText("X-Blocks-Key:", { exact: true }) })
+        .filter({ has: this.page.getByRole("button", { name: "Copy", exact: true }) })
+        .last()
+    );
+  }
+
+  get overviewKeyCopyButton(): Locator {
+    return this.overviewKeyRow.getByRole("button", { name: "Copy", exact: true });
+  }
+
+  async expectOverviewKeyMasked(): Promise<void> {
+    await expect(this.overviewKeyLabel).toBeVisible();
+    await expect(this.overviewKeyRow).toContainText("*");
+  }
+
+  /** Copy copies the whole key (no mask characters) to the clipboard. */
+  async copyOverviewKey(): Promise<void> {
+    const clipboard = new ClipboardComponent(this.page);
+    await clipboard.grantPermissions();
+    await this.overviewKeyCopyButton.click();
+    await expect.poll(async () => (await clipboard.readText()).length).toBeGreaterThan(0);
+    expect(await clipboard.readText()).not.toContain("*");
+  }
+
+  get domainsHeading(): Locator {
+    return this.main.getByRole("heading", { name: "Domains", level: 3 });
+  }
+
+  get repositoriesHeading(): Locator {
+    return this.main.getByRole("heading", { name: "Repositories", level: 3 });
+  }
+
+  async expectDomainsAndRepositoriesCards(): Promise<void> {
+    await expect(this.domainsHeading).toBeVisible({ timeout: 30_000 });
+    await expect(this.main.getByRole("columnheader", { name: "API Base URL" })).toBeVisible();
+    await expect(this.repositoriesHeading).toBeVisible();
+    await expect(
+      this.main.getByRole("columnheader", { name: "Last Deployment Date" }),
+    ).toBeVisible();
+  }
+
   // ---- Core APIs card ------------------------------------------------------
 
   get coreApisHeading(): Locator {
@@ -229,6 +296,8 @@ export class DashboardPage {
    * so callers should verify it remains disabled after the click attempt.
    */
   async clickEnvironmentChip(): Promise<void> {
-    await this.environmentButton().click({ trial: false, timeout: 5_000 }).catch(() => {});
+    await this.environmentButton()
+      .click({ trial: false, timeout: 5_000 })
+      .catch(() => {});
   }
 }

@@ -6,8 +6,8 @@ import { WorkflowEditorPage } from "./workflow-editor.page";
  *
  *   - Left: run list (workflow-execution-list.tsx), newest first, polled every 5 s. Each row shows
  *     the date and, once the run is Completed or Failed, "Completed in N seconds". Rows have no
- *     role or test id: they are the `div.cursor-pointer.shadow` entries (loading skeleton rows use
- *     `shadow-sm`, so they do not match).
+ *     role or test id: they are the `div.cursor-pointer.shadow-sm` entries (loading skeleton rows use
+ *     `shadow-xs`, so they do not match).
  *   - Right: execution view (workflow-execution-editor.tsx): read-only canvas, "Status: <label>"
  *     badge, "Execution Logs" button (data-testid execution-logs-button) opening the logs sheet
  *     (execution-logs-panel.tsx, data-testid execution-logs-panel / execution-log-row).
@@ -24,7 +24,10 @@ export class WorkflowExecutionsPage {
   }
 
   get runRows(): Locator {
-    return this.panel.locator("div.cursor-pointer.shadow");
+    // Drift from the repo merge: the logic module moved to Tailwind 4 classes (9f88f6e2, PR #3 6e387ec2), where
+    // v3 `shadow` is `shadow-sm` and v3 `shadow-sm` is `shadow-xs`. Run rows are now `shadow-sm`, loading
+    // skeleton rows `shadow-xs` (workflow-execution-list.tsx), so the old `.shadow` matched nothing.
+    return this.panel.locator("div.cursor-pointer.shadow-sm");
   }
 
   async open(): Promise<void> {

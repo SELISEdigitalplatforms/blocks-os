@@ -24,11 +24,34 @@ export class ExportSchemaModal {
     return this.getDialog().getByRole("button", { name: "Export", exact: true });
   }
 
-  async assertTwoStepWizard(): Promise<void> {
-    await expect(this.getSelectFileTypeButton()).toBeVisible({ timeout: 10_000 });
+  getNextButton(): Locator {
+    return this.getDialog().getByRole("button", { name: "Next", exact: true });
+  }
+
+  getStepHeading(name: "Schemas" | "Include" | "File type"): Locator {
+    return this.getDialog().getByRole("heading", { name, exact: true });
+  }
+
+  /**
+   * #98 (export modal, D14/A1): three steps "Schemas" (All/Selected, Next), "Include" (four options,
+   * "Select file type") and "File type" (JSON, Download, Export); it replaces assertTwoStepWizard.
+   */
+  async assertThreeStepWizard(): Promise<void> {
+    await expect(this.getStepHeading("Schemas")).toBeVisible({ timeout: 10_000 });
+    await expect(this.getDialog().getByRole("radio", { name: "All schemas" })).toBeChecked();
+    await this.getNextButton().click();
+    await expect(this.getStepHeading("Include")).toBeVisible({ timeout: 10_000 });
+    await expect(this.getSelectFileTypeButton()).toBeVisible();
+    await this.getSelectFileTypeButton().click();
+    await expect(this.getStepHeading("File type")).toBeVisible({ timeout: 10_000 });
+    await expect(this.getConfirmExportButton()).toBeVisible();
   }
 
   async exportWithDefaultOptions(): Promise<void> {
+    // #98: step 1 (Schemas) comes before the include options.
+    if (await waitVisible(this.getNextButton(), 5_000)) {
+      await this.getNextButton().click();
+    }
     const selectButton = this.getSelectFileTypeButton();
     if (await waitVisible(selectButton, 5_000)) {
       await selectButton.click();

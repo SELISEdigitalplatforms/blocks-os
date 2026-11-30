@@ -1,9 +1,29 @@
 {
   "_comment": "The permissions each reusable workflow we call declares, per job, at the pinned ref. A calling job's GITHUB_TOKEN must grant at least these (GitHub rejects the run otherwise) and no more. Read with .github/scripts/called-workflow-permissions.sh; update this file when a pin changes. Checked by server/tests/Workers.Tests/Deploy/CalledWorkflowPermissionsTests.",
   "SELISEdigitalplatforms/blocks-inventory/.github/workflows/build-push.yml@a9c7946993ffc683744ade542039bcf90242d52c": {
-    "build-and-push": { "contents": "read", "id-token": "write" }
+    "build-and-push": {
+      "contents": "read",
+      "id-token": "write"
+    }
   },
   "SELISEdigitalplatforms/blocks-inventory/.github/workflows/update-gitops-central.yml@a9c7946993ffc683744ade542039bcf90242d52c": {
-    "update-gitops": { "contents": "write" }
+    "update-gitops": {
+      "contents": "write"
+    }
+  },
+  "SELISEdigitalplatforms/blocks-inventory/.github/workflows/sonarqube-dotnet.yml@a9c7946993ffc683744ade542039bcf90242d52c": {
+    "sonarqube-dotnet-analysis": {
+      "contents": "read",
+      "pull-requests": "write"
+    },
+    "sonarqube-quality-gate": {
+      "contents": "read"
+    }
+  },
+  "./.github/workflows/sonarqube-client.yml": {
+    "sonarqube-analysis": {
+      "contents": "read",
+      "pull-requests": "write"
+    }
   }
 }
