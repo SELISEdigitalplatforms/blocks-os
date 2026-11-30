@@ -29,6 +29,7 @@ namespace Workflow.DomainService.Services
     {
         private const string TimestampField = "Timestamp";
         private const string ErrorMessageKey = "Message";
+        private const string WorkflowNotFoundMessage = "Workflow not found";
 
         private readonly IWorkflowRepository _workflowRepository;
         private readonly IWorkflowExecutionRepository _executionRepository;
@@ -136,7 +137,7 @@ namespace Workflow.DomainService.Services
                 return new WorkflowWebhookResponseDto
                 {
                     ExecutionId = null,
-                    Status = "Workflow not found"
+                    Status = WorkflowNotFoundMessage
                 };
             }
             if (!workflow.IsPublished)
@@ -188,7 +189,7 @@ namespace Workflow.DomainService.Services
                 return new WorkflowWebhookResponseDto
                 {
                     ExecutionId = null,
-                    Status = "Workflow not found"
+                    Status = WorkflowNotFoundMessage
                 };
             }
             if (workflow.TestMeta == null || !workflow.TestMeta.IsListening || workflow.TestMeta.ListenerTriggerNodes == null || !workflow.TestMeta.ListenerTriggerNodes.Any(n => n.Id == triggerId))
@@ -213,7 +214,7 @@ namespace Workflow.DomainService.Services
                     return new WorkflowWebhookResponseDto
                     {
                         ExecutionId = null,
-                        Status = "Workflow not found",
+                        Status = WorkflowNotFoundMessage,
                     };
                 }
                 // Read every trigger setting before an execution exists: BsonDocument.GetValue throws on a
@@ -1564,7 +1565,7 @@ namespace Workflow.DomainService.Services
                 return new StepExecuteResponseDto
                 {
                     IsSuccess = false,
-                    Errors = new Dictionary<string, string> { { "Workflow", "Workflow not found" } }
+                    Errors = new Dictionary<string, string> { { "Workflow", WorkflowNotFoundMessage } }
                 };
             }
             var targetNode = workflow.Nodes.FirstOrDefault(n => n.Id == dto.NodeId);
@@ -1597,10 +1598,9 @@ namespace Workflow.DomainService.Services
             }
 
             // A Manual Trigger above the node has no event to wait for: the step runs at once and never listens.
-            var manualAbove = ManualTriggersInSavedOrder(workflow, triggerNodes);
-            if (manualAbove.Count > 0)
+            if (triggerNodes.Any(IsManualTrigger))
             {
-                return await StepExecuteBelowManualTriggerAsync(tenantId, workflow, targetNode, triggerNodes, manualAbove, oldExecution, sampleTriggerNodeId, dto).ConfigureAwait(false);
+                return await StepExecuteBelowManualTriggerAsync(tenantId, workflow, targetNode, triggerNodes, oldExecution, sampleTriggerNodeId, dto).ConfigureAwait(false);
             }
 
             if (String.IsNullOrWhiteSpace(dto.SourceExecutionId) && !hasAnyPinnedTriggerData && sampleTriggerNodeId == null)
@@ -1709,8 +1709,9 @@ namespace Workflow.DomainService.Services
         /// </summary>
         private async Task<StepExecuteResponseDto> StepExecuteBelowManualTriggerAsync(
             string tenantId, WorkflowEntity workflow, NodeEntity targetNode, List<NodeEntity> triggerNodes,
-            List<NodeEntity> manualAbove, WorkflowExecutionEntity? oldExecution, string? sampleTriggerNodeId, StepExecuteRequestDto dto)
+            WorkflowExecutionEntity? oldExecution, string? sampleTriggerNodeId, StepExecuteRequestDto dto)
         {
+            var manualAbove = ManualTriggersInSavedOrder(workflow, triggerNodes);
             var sourceTriggerNodeId = oldExecution?.TriggerMetadata?.TriggerNodeId;
             string chosenTriggerNodeId;
             if (!String.IsNullOrWhiteSpace(dto.TriggerNodeId))
@@ -1759,7 +1760,7 @@ namespace Workflow.DomainService.Services
                 : await _workflowRepository.GetWorkflowAsync(tenantId, dto.WorkflowId).ConfigureAwait(false);
             if (workflow == null)
             {
-                return ManualRunRefused("Workflow not found");
+                return ManualRunRefused(WorkflowNotFoundMessage);
             }
 
             var triggerNode = String.IsNullOrEmpty(dto.NodeId)
