@@ -10,6 +10,9 @@ namespace Localization.DomainService.Services
     [BsonIgnoreExtraElements]
     public class UilmFile
     {
+        /// <summary>The synthetic language of the file that lists the module's keys; every publish writes it.</summary>
+        public const string KeyLanguage = "key";
+
         [BsonId]
         public string Id { get; set; }
         public string TenantId { get; set; }
