@@ -79,7 +79,10 @@ test.describe("Modules", () => {
 
       await test.step("Edit Module: rename and verify", async () => {
         const renamedModule = `${moduleName} updated`;
-        const nameInput = page.getByRole("textbox", { name: "Enter module name" });
+        // Drift d7b38645: the Edit module field is labelled "Module name" ("Enter module name" is its placeholder).
+        const nameInput = page
+          .getByRole("dialog", { name: "Edit module" })
+          .getByRole("textbox", { name: "Module name" });
         await nameInput.fill(renamedModule);
         await page.getByRole("button", { name: "Save" }).click();
         await expect(page.getByText("Module updated", { exact: true })).toBeVisible({

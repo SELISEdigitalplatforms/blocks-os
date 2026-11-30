@@ -60,8 +60,17 @@ namespace Localization.DomainService.Repositories
         Task<UilmFilePointerWrite> ReplaceUilmFilePointerAsync(UilmFile pointer);
         /// <summary>Deletes the module/language rows other than <paramref name="keepId"/> (legacy duplicates).</summary>
         Task DeleteUilmFileDuplicatesAsync(string moduleName, string language, string keepId);
-        /// <summary>Deletes the module's rows whose language is not in <paramref name="languages"/> and returns them.</summary>
-        Task<List<UilmFile>> DeleteUilmFilesOfOtherLanguagesAsync(string moduleName, IReadOnlyCollection<string> languages);
+        /// <summary>
+        /// Deletes the module's rows whose language is not in <paramref name="languages"/> and whose version is null or
+        /// below <paramref name="olderThanVersion"/>, and returns the rows actually deleted. Each row is deleted with the
+        /// version condition, so a row replaced meanwhile by a newer pointer is kept and not returned.
+        /// </summary>
+        Task<List<UilmFile>> DeleteUilmFilesOfOtherLanguagesAsync(string moduleName, IReadOnlyCollection<string> languages, int olderThanVersion);
+        /// <summary>
+        /// Confirms the pointer for a publish run: sets its <c>Version</c> to <paramref name="version"/> when it is null or lower, leaving every other
+        /// field unchanged. Returns false when the row is missing or already at that version or above.
+        /// </summary>
+        Task<bool> ConfirmUilmFilePointerVersionAsync(string pointerId, int version);
         /// <summary>The subset of <paramref name="fileIds"/> that some <c>UilmFiles</c> row still points at.</summary>
         Task<HashSet<string>> GetReferencedUilmFileIdsAsync(IReadOnlyCollection<string> fileIds);
         /// <summary>

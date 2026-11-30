@@ -34,7 +34,7 @@ namespace Workers.Tests.LocalizationHost
             var evt = new GenerateUilmFilesEvent { ModuleId = "m1", ProjectKey = "p1", Guid = "g1" };
             _keyManagementService.Setup(x => x.GenerateAsync(evt)).ReturnsAsync(true);
 
-            var consumer = new GenerateUilmFilesConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object);
+            var consumer = NewGenerateConsumer();
             await consumer.Consume(evt);
 
             _keyManagementService.Verify(x => x.GenerateAsync(evt), Times.Once);
@@ -49,10 +49,68 @@ namespace Workers.Tests.LocalizationHost
             var evt = new GenerateUilmFilesEvent { ModuleId = "m1", ProjectKey = "p1", Guid = "g1" };
             _keyManagementService.Setup(x => x.GenerateAsync(evt)).ReturnsAsync(false);
 
-            await new GenerateUilmFilesConsumer(_keyManagementService.Object, _webHookService.Object, _actions.Object).Consume(evt);
+            await NewGenerateConsumer().Consume(evt);
 
             _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
             _published.Should().ContainSingle().Which.Json.Should().Contain("\"isSuccess\":false");
+        }
+
+        private readonly Mock<ILogger<GenerateUilmFilesConsumer>> _generateLogger = new();
+
+        private GenerateUilmFilesConsumer NewGenerateConsumer()
+        {
+            _generateLogger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+            return new(_keyManagementService.Object, _webHookService.Object, _actions.Object, _generateLogger.Object);
+        }
+
+        private void VerifyGenerateErrorLogged(Times times) =>
+            _generateLogger.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()), times);
+
+        [Fact]
+        public async Task GenerateUilmFilesConsumer_WhenGenerationThrows_PublishesIsSuccessFalse_CallsWebhookOnce_AndRethrows_C5()
+        {
+            var evt = new GenerateUilmFilesEvent { ModuleId = null, ProjectKey = "", Guid = "gen-c5" };
+            var error = new InvalidOperationException("A target project key is required to generate language files.");
+            _keyManagementService.Setup(x => x.GenerateAsync(evt)).ThrowsAsync(error);
+
+            var act = () => NewGenerateConsumer().Consume(evt);
+
+            (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(error);
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+            _published.Should().ContainSingle().Which.Should().Be(("localization.files.generated",
+                "{\"generationId\":\"gen-c5\",\"moduleId\":null,\"projectKey\":\"\",\"isSuccess\":false}"));
+            _generateLogger.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("gen-c5", StringComparison.Ordinal)), error,
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task GenerateUilmFilesConsumer_WhenWebhookThrows_StillPublishesTheAction_AndLogs_C6()
+        {
+            var evt = new GenerateUilmFilesEvent { ModuleId = "m1", ProjectKey = "p1", Guid = "g1" };
+            _keyManagementService.Setup(x => x.GenerateAsync(evt)).ReturnsAsync(true);
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).ThrowsAsync(new HttpRequestException("unreachable"));
+
+            await NewGenerateConsumer().Consume(evt);
+
+            _published.Should().ContainSingle().Which.Json.Should().Contain("\"isSuccess\":true");
+            VerifyGenerateErrorLogged(Times.Once());
+        }
+
+        [Fact]
+        public async Task GenerateUilmFilesConsumer_WhenPublishingTheActionThrows_LogsAndCompletes_C7()
+        {
+            var evt = new GenerateUilmFilesEvent { ModuleId = "m1", ProjectKey = "p1", Guid = "g1" };
+            _keyManagementService.Setup(x => x.GenerateAsync(evt)).ReturnsAsync(true);
+            _actions.Setup(a => a.PublishAsync(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("bus down"));
+
+            await NewGenerateConsumer().Consume(evt);
+
+            _keyManagementService.Verify(x => x.GenerateAsync(evt), Times.Once);
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+            VerifyGenerateErrorLogged(Times.Once());
         }
 
         [Fact]

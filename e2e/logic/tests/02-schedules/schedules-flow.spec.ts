@@ -91,7 +91,9 @@ test.describe("flow: Schedules menu", () => {
     await openSharedProjectDashboard(page);
 
     // ----- sidebar nav ---------------------------------------------------------
-    const schedulesLink = sidebar.getLink("Schedules");
+    // Drift from the repo merge (9f88f6e2, PR #3 6e387ec2): Schedules is a link in the sidebar's collapsible
+    // "Logic" group; revealLink opens the group and waits for the link.
+    const schedulesLink = await sidebar.revealLink("Schedules");
     await expect(schedulesLink).toBeVisible({ timeout: 30_000 });
 
     await test.step("Sidebar: Schedules link resolves to /app/{id}/schedule", async () => {
@@ -381,7 +383,9 @@ test.describe("flow: Schedules menu", () => {
    * Schedule time zone (SPEC6 §11.2, E7–E13): picker, helper text, next-runs preview, payload mapping,
    * server refusal, and the details card.
    */
-  test("Schedule time zone — picker, next runs, zoned dates, details", async ({ page }, testInfo) => {
+  test("Schedule time zone — picker, next runs, zoned dates, details", async ({
+    page,
+  }, testInfo) => {
     test.setTimeout(300_000);
     const form = new ScheduleFormPage(page);
     const details = new ScheduleDetailsPage(page);
@@ -395,7 +399,9 @@ test.describe("flow: Schedules menu", () => {
     await test.step("E7: a new schedule defaults to UTC and previews three runs a minute apart", async () => {
       await gotoScheduleNew(form, page);
       await expect(form.timezoneTrigger).toContainText("UTC (UTC+00:00)");
-      await expect(form.timezoneHelper).toHaveText("Evaluated in UTC. Daylight-saving changes follow this timezone.");
+      await expect(form.timezoneHelper).toHaveText(
+        "Evaluated in UTC. Daylight-saving changes follow this timezone.",
+      );
       await form.fillCron("* * * * *");
       await expect(form.nextRunItems).toHaveCount(3, { timeout: 15_000 });
     });
@@ -403,7 +409,9 @@ test.describe("flow: Schedules menu", () => {
     await test.step("E8: search 'dhaka', pick Asia/Dhaka; helper and preview follow", async () => {
       await form.selectTimezone("dhaka", "Asia/Dhaka");
       await expect(form.timezoneTrigger).toContainText("Asia/Dhaka (UTC+06:00)");
-      await expect(form.timezoneHelper).toHaveText("Evaluated in Asia/Dhaka. Daylight-saving changes follow this timezone.");
+      await expect(form.timezoneHelper).toHaveText(
+        "Evaluated in Asia/Dhaka. Daylight-saving changes follow this timezone.",
+      );
       await form.fillCron("0 9 * * *");
       await expect(form.nextRunItems.first()).toContainText("09:00:00", { timeout: 15_000 });
     });
@@ -426,9 +434,14 @@ test.describe("flow: Schedules menu", () => {
       await form.fillName(`E2E-tz-${Date.now()}`);
       await form.fillWebhookUrl("https://api.example.com/webhook");
       await form.pickStartDate(1, 1);
-      const createRequest = page.waitForRequest((request) => /\/Scheduler\/CreateSchedule$/.test(request.url()));
+      const createRequest = page.waitForRequest((request) =>
+        /\/Scheduler\/CreateSchedule$/.test(request.url()),
+      );
       await form.clickSubmit();
-      const body = JSON.parse((await createRequest).postData() ?? "{}") as { timeZone: string; startDate: string };
+      const body = JSON.parse((await createRequest).postData() ?? "{}") as {
+        timeZone: string;
+        startDate: string;
+      };
       expect(body.timeZone).toBe("Asia/Dhaka");
       // Local 00:00 of the picked day in Dhaka (UTC+6) is 18:00Z the day before.
       expect(body.startDate).toMatch(/T18:00:00\.000Z$/);
@@ -449,9 +462,14 @@ test.describe("flow: Schedules menu", () => {
       await details.clickEdit();
       await form.expectOnEdit();
       await expect(form.timezoneTrigger).toContainText("UTC");
-      const updateRequest = page.waitForRequest((request) => /\/Scheduler\/UpdateSchedule$/.test(request.url()));
+      const updateRequest = page.waitForRequest((request) =>
+        /\/Scheduler\/UpdateSchedule$/.test(request.url()),
+      );
       await form.clickSubmit();
-      const body = JSON.parse((await updateRequest).postData() ?? "{}") as { timeZone: string | null; startDate: string | null };
+      const body = JSON.parse((await updateRequest).postData() ?? "{}") as {
+        timeZone: string | null;
+        startDate: string | null;
+      };
       expect(body.timeZone).toBeNull();
       expect(body.startDate).toBeNull();
       await toast.expectSuccessVisible("Schedule updated successfully.");
@@ -465,7 +483,10 @@ test.describe("flow: Schedules menu", () => {
         route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ isSuccess: false, errors: { validation_failed: "Time zone is not recognised" } }),
+          body: JSON.stringify({
+            isSuccess: false,
+            errors: { validation_failed: "Time zone is not recognised" },
+          }),
         }),
       );
       const editUrl = page.url();
@@ -495,12 +516,19 @@ test.describe("flow: Schedules menu", () => {
         for (const viewport of viewports) {
           await page.setViewportSize(viewport);
           await expect(form.timezoneTrigger).toBeVisible();
-          await page.screenshot({ path: testInfo.outputPath(`tz-form-${colorScheme}-${viewport.width}.png`), fullPage: true });
+          await page.screenshot({
+            path: testInfo.outputPath(`tz-form-${colorScheme}-${viewport.width}.png`),
+            fullPage: true,
+          });
           await form.timezoneTrigger.click();
           await page.getByPlaceholder("Search timezone…").fill("dhaka");
-          await page.screenshot({ path: testInfo.outputPath(`tz-picker-${colorScheme}-${viewport.width}.png`) });
+          await page.screenshot({
+            path: testInfo.outputPath(`tz-picker-${colorScheme}-${viewport.width}.png`),
+          });
           await page.keyboard.press("Escape");
-          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBeLessThanOrEqual(viewport.width);
         }
       }
       await page.emulateMedia({ colorScheme: "light" });
@@ -522,10 +550,15 @@ test.describe("flow: Schedules menu", () => {
    * schedules against the fixture webhooks and waits for them. Skipped unless
    * E2E_WEBHOOK_OK_URL (200 + JSON body) and E2E_WEBHOOK_FAIL_URL (500 + body) are set.
    */
-  test("Schedule execution history — list, sheet, filters, paging, errors, keyboard", async ({ page }, testInfo) => {
+  test("Schedule execution history — list, sheet, filters, paging, errors, keyboard", async ({
+    page,
+  }, testInfo) => {
     const okUrl = process.env.E2E_WEBHOOK_OK_URL;
     const failUrl = process.env.E2E_WEBHOOK_FAIL_URL;
-    test.skip(!okUrl || !failUrl, "E2E_WEBHOOK_OK_URL and E2E_WEBHOOK_FAIL_URL are required for execution history.");
+    test.skip(
+      !okUrl || !failUrl,
+      "E2E_WEBHOOK_OK_URL and E2E_WEBHOOK_FAIL_URL are required for execution history.",
+    );
     test.setTimeout(600_000);
 
     const form = new ScheduleFormPage(page);
@@ -570,10 +603,14 @@ test.describe("flow: Schedules menu", () => {
       expect(page.url()).toBe(before);
       const sheet = details.executionSheet;
       await expect(sheet.getByRole("region", { name: "Response" })).toBeVisible();
-      await expect(sheet.getByRole("region", { name: "Request sent" })).toContainText(failUrl ?? "");
+      await expect(sheet.getByRole("region", { name: "Request sent" })).toContainText(
+        failUrl ?? "",
+      );
       await expect(sheet.getByText("[redacted]").first()).toBeVisible();
       await expect(sheet.getByText("secret123")).toHaveCount(0);
-      await expect(sheet.getByRole("region", { name: "Schedule at fire time" })).toContainText("* * * * *");
+      await expect(sheet.getByRole("region", { name: "Schedule at fire time" })).toContainText(
+        "* * * * *",
+      );
 
       await page.keyboard.press("Escape");
       await expect(sheet).toBeHidden();
@@ -589,7 +626,10 @@ test.describe("flow: Schedules menu", () => {
       const indicator = page.getByText(/^Page 1 of \d+$/);
       await expect(indicator).toBeVisible({ timeout: 30_000 });
       if ((await indicator.textContent())?.trim() === "Page 1 of 1") {
-        testInfo.annotations.push({ type: "note", description: "E9 needs ≥ 11 rows; seed them or rerun later." });
+        testInfo.annotations.push({
+          type: "note",
+          description: "E9 needs ≥ 11 rows; seed them or rerun later.",
+        });
         return;
       }
       const firstPageRow = await details.executionRows.first().getAttribute("aria-label");
@@ -617,16 +657,33 @@ test.describe("flow: Schedules menu", () => {
       await toast.expectSuccessVisible("Webhook URL copied to clipboard.");
       await page.keyboard.press("Escape");
 
-      const listRequest = page.waitForRequest((request) => /GetScheduleExecutions$/.test(request.url()) && !!request.postData()?.includes("startDate\":\""));
-      await page.getByRole("button", { name: /Fired date/ }).first().click();
-      await page.locator(".rdp-day_today, .rdp-today button, [data-today='true'] button, button[data-today='true']").first().click();
+      const listRequest = page.waitForRequest(
+        (request) =>
+          /GetScheduleExecutions$/.test(request.url()) &&
+          !!request.postData()?.includes('startDate":"'),
+      );
+      await page
+        .getByRole("button", { name: /Fired date/ })
+        .first()
+        .click();
+      await page
+        .locator(
+          ".rdp-day_today, .rdp-today button, [data-today='true'] button, button[data-today='true']",
+        )
+        .first()
+        .click();
       await page.getByRole("button", { name: "Apply" }).click();
-      const body = JSON.parse((await listRequest).postData() ?? "{}") as { startDate: string; endDate: string };
+      const body = JSON.parse((await listRequest).postData() ?? "{}") as {
+        startDate: string;
+        endDate: string;
+      };
       expect(Date.parse(body.endDate) - Date.parse(body.startDate)).toBe(24 * 3600_000);
       await expect(page).toHaveURL(/[?&]from=\d{4}-\d{2}-\d{2}/);
       await expect(details.executionRows.first()).toBeVisible({ timeout: 30_000 });
 
-      await page.goto(`${okDetails}?from=2020-01-01&to=2020-01-02`, { waitUntil: "domcontentloaded" });
+      await page.goto(`${okDetails}?from=2020-01-01&to=2020-01-02`, {
+        waitUntil: "domcontentloaded",
+      });
       await details.clickExecutionsTab();
       await details.expectNoExecutionMatches();
       await page.getByRole("button", { name: /Reset/ }).first().click();
@@ -635,12 +692,18 @@ test.describe("flow: Schedules menu", () => {
 
     await test.step("E11: a failed detail request shows the sheet error with Retry", async () => {
       await page.route("**/Scheduler/GetScheduleExecution", (route) =>
-        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ isSuccess: false, data: null }) }),
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ isSuccess: false, data: null }),
+        }),
       );
       await page.goto(okDetails, { waitUntil: "domcontentloaded" });
       await details.clickExecutionsTab();
       await details.executionRows.first().click();
-      await expect(details.executionSheet.getByText("Couldn't load this execution.")).toBeVisible({ timeout: 15_000 });
+      await expect(details.executionSheet.getByText("Couldn't load this execution.")).toBeVisible({
+        timeout: 15_000,
+      });
       await expect(details.executionSheet.getByRole("button", { name: "Retry" })).toBeVisible();
       await page.keyboard.press("Escape");
       await page.unroute("**/Scheduler/GetScheduleExecution");
@@ -652,7 +715,9 @@ test.describe("flow: Schedules menu", () => {
       const row = details.executionRows.first();
       await row.focus();
       await page.keyboard.press("Enter");
-      await expect(details.executionSheet.getByRole("region", { name: "Overview" })).toBeVisible({ timeout: 15_000 });
+      await expect(details.executionSheet.getByRole("region", { name: "Overview" })).toBeVisible({
+        timeout: 15_000,
+      });
       for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
       await expect(details.executionSheet.locator(":focus")).toHaveCount(1);
       await page.keyboard.press("Escape");
@@ -681,9 +746,14 @@ test.describe("flow: Schedules menu", () => {
           await page.goto(failDetails, { waitUntil: "domcontentloaded" });
           await details.clickExecutionsTab();
           await expect(details.executionRows.first()).toBeVisible({ timeout: 30_000 });
-          await page.screenshot({ path: testInfo.outputPath(`history-list-${colorScheme}-${viewport.width}.png`), fullPage: true });
+          await page.screenshot({
+            path: testInfo.outputPath(`history-list-${colorScheme}-${viewport.width}.png`),
+            fullPage: true,
+          });
           await details.openFirstExecution();
-          await page.screenshot({ path: testInfo.outputPath(`history-sheet-${colorScheme}-${viewport.width}.png`) });
+          await page.screenshot({
+            path: testInfo.outputPath(`history-sheet-${colorScheme}-${viewport.width}.png`),
+          });
           const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
           expect(pageWidth).toBeLessThanOrEqual(viewport.width);
           await page.keyboard.press("Escape");

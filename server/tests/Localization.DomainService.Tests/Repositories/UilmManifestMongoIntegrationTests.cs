@@ -286,7 +286,11 @@ namespace Localization.DomainService.Tests.Repositories
             var after = JsonDocument.Parse(second.Bytes!).RootElement.GetProperty("files");
             after[0].GetProperty("url").GetString().Should().NotBe(before[0].GetProperty("url").GetString(), "E3: the changed file has a new URL");
             after[0].GetProperty("version").GetInt32().Should().Be(v2.Version);
-            after[1].ToString().Should().Be(before[1].ToString(), "E3: the unchanged file keeps its entry");
+            foreach (var field in new[] { "url", "hash", "size" })
+            {
+                after[1].GetProperty(field).ToString().Should().Be(before[1].GetProperty(field).ToString(), "E3: the unchanged file keeps its file");
+            }
+            after[1].GetProperty("version").GetInt32().Should().Be(v2.Version, "SPEC6 H13: the run confirms the unchanged file's pointer");
             (await reader.ReadAsync(english, null)).ETag.Should().Be($"\"{after[0].GetProperty("hash").GetString()}\"");
         }
 

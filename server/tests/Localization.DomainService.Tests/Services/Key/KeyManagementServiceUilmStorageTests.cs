@@ -27,6 +27,8 @@ namespace Localization.DomainService.Tests.Services.Key
         private readonly Mock<IModuleManagementService> _modules = new();
         private readonly Mock<IMessageClient> _messages = new();
         private readonly Mock<IUilmFilePublisher> _publisher = new();
+        private readonly Mock<INotificationService> _notifications = new();
+        private readonly List<string> _calls = new();
         private readonly List<GenerateUilmFilesEvent> _sent = new();
         private readonly List<LanguageFileGenerationHistory> _historyRows = new();
         private readonly KeyManagementService _service;
@@ -44,8 +46,11 @@ namespace Localization.DomainService.Tests.Services.Key
             _history.Setup(h => h.SaveAsync(It.IsAny<LanguageFileGenerationHistory>()))
                 .Callback<LanguageFileGenerationHistory>(_historyRows.Add)
                 .Returns(Task.CompletedTask);
-            _languages.Setup(l => l.GetLanguagesAsync()).ReturnsAsync(() => new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English" } });
+            _languages.Setup(l => l.GetLanguagesAsync())
+                .Callback(() => _calls.Add("languages"))
+                .ReturnsAsync(() => new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English" } });
             _publisher.Setup(p => p.BeginAsync("tenant-1", It.IsAny<bool>()))
+                .Callback(() => _calls.Add("begin"))
                 .ReturnsAsync((string _, bool force) => new UilmPublishSession(12, true, force));
 
             var storageDriver = new Mock<IStorageDriverService>();
@@ -54,7 +59,7 @@ namespace Localization.DomainService.Tests.Services.Key
                 new Mock<IAssistantService>().Object, storageDriver.Object,
                 new StorageHelper(new Mock<ILogger<StorageHelper>>().Object, storageDriver.Object),
                 Mock.Of<IServiceProvider>(p => p.GetService(typeof(IUilmFilePublisher)) == _publisher.Object),
-                new Mock<INotificationService>().Object, new Mock<IGlossaryRepository>().Object);
+                _notifications.Object, new Mock<IGlossaryRepository>().Object);
         }
 
         private static bool IsGuid(string value) => Guid.TryParse(value, out var _);
@@ -148,7 +153,7 @@ namespace Localization.DomainService.Tests.Services.Key
 
             var result = await _service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g", ProjectKey = "tenant-1" });
 
-            result.Should().BeTrue("the action event and webhook keep today's isSuccess (spec 6.8.8)");
+            result.Should().BeTrue("a Partial run still reports success; only Failed reports false (SPEC6 A3)");
             var row = _historyRows.Single();
             row.Status.Should().Be("Partial");
             row.FailedModules.Should().Equal("dashboard");
@@ -165,11 +170,63 @@ namespace Localization.DomainService.Tests.Services.Key
         {
             Modules(("m1", "auth", new UilmModulePublishResult(0, 0, true)), ("m2", "dashboard", null));
 
-            await _service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g", ProjectKey = "tenant-1" });
+            var result = await _service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g", ProjectKey = "tenant-1" });
 
             var row = _historyRows.Single();
             row.Status.Should().Be("Failed");
             row.FailedModules.Should().Equal("auth", "dashboard");
+            result.Should().BeFalse("the action event reports the history's Failed status (SPEC6 H6)");
+        }
+
+        [Fact]
+        public async Task Generate_AllModulesPublished_ReturnsTrue_SPEC6_H5()
+        {
+            Modules(("m1", "auth", new UilmModulePublishResult(1, 0, false)), ("m2", "dashboard", new UilmModulePublishResult(0, 2, false)));
+
+            var result = await _service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g", ProjectKey = "tenant-1" });
+
+            _historyRows.Single().Status.Should().Be("Success");
+            result.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task Generate_ReadsTheLanguagesBeforeTheRunTakesItsVersion_SPEC6_A6()
+        {
+            Modules(("m1", "auth", new UilmModulePublishResult(1, 0, false)));
+
+            await _service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g", ProjectKey = "tenant-1" });
+
+            _calls.Should().Equal("languages", "begin");
+        }
+
+        [Theory]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        public async Task Generate_SingleModule_NotifiesTheExtensionWithTheRealOutcome_SPEC6_H8_C9(bool moduleFails, bool expected)
+        {
+            _modules.Setup(m => m.GetModulesAsync("m1")).ReturnsAsync(new List<BlocksLanguageModule> { new() { ItemId = "m1", ModuleName = "auth" } });
+            _keys.Setup(k => k.GetAllKeysByModuleAsync("m1")).ReturnsAsync(new List<KeyModel> { NewKey("auth.title", "m1", false) });
+            _publisher.Setup(p => p.PublishModuleAsync(It.IsAny<UilmPublishSession>(), "auth", It.IsAny<IReadOnlyList<UilmFile>>()))
+                .ReturnsAsync(new UilmModulePublishResult(moduleFails ? 0 : 1, 0, moduleFails));
+
+            var result = await _service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g", ProjectKey = "tenant-1", ModuleId = "m1" });
+
+            result.Should().Be(expected);
+            _notifications.Verify(n => n.NotifyExtensionEvent(expected, "tenant-1"), Times.Once);
+            _notifications.Verify(n => n.NotifyExtensionEvent(!expected, It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Generate_TimelineWriteThrowing_KeepsTheStatusResult_SPEC6_C8()
+        {
+            Modules(("m1", "auth", new UilmModulePublishResult(1, 0, false)), ("m2", "dashboard", new UilmModulePublishResult(0, 0, true)));
+            _timeline.Setup(t => t.GetLatestPublishTimelinesAsync(It.IsAny<List<string>>(), It.IsAny<string>()))
+                .ThrowsAsync(new InvalidOperationException("timeline down"));
+
+            var result = await _service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g", ProjectKey = "tenant-1" });
+
+            result.Should().BeTrue("Partial reports success, and a timeline failure never changes the result");
+            _historyRows.Single().Status.Should().Be("Partial");
         }
 
         [Fact]
