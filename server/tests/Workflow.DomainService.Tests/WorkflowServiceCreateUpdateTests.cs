@@ -273,5 +273,83 @@ namespace Workflow.DomainService.Tests
             workflow.Nodes.Should().ContainSingle(n => n.Id == "old");
             _workflowRepository.Verify(r => r.UpdateWorkflowAsync(It.IsAny<WorkflowEntity>()), Times.Never);
         }
+
+        // ---------- Manual Trigger: parameters are always stored as {} (#164 §6.2) ----------
+
+        private static NodeDto ManualNode(string id, string? pinData = null) => new()
+        {
+            Id = id,
+            Name = $"Manual {id}",
+            Category = "trigger",
+            Type = "manual",
+            Version = "v2",
+            Position = new Position { X = 1, Y = 2 },
+            Parameters = Json("{\"authType\":\"none\",\"x\":1}"),
+            PinData = pinData == null ? null : Json(pinData),
+        };
+
+        [Fact] // H4
+        public async Task Create_ManualNodeWithParameters_StoresEmptyParameters_AndPinDataAsSent()
+        {
+            WorkflowEntity? captured = null;
+            _workflowRepository.Setup(r => r.CreateWorkflowAsync(It.IsAny<WorkflowEntity>()))
+                .Callback<WorkflowEntity>(w => captured = w).Returns(Task.CompletedTask);
+
+            var result = await _service.CreateAsync("tenant-wf", new WorkflowCreateRequestDto
+            {
+                Name = "Manual",
+                Nodes = new List<NodeDto> { ManualNode("m1", "[{\"a\":1}]"), ManualNode("m2") },
+            });
+
+            result.IsSuccess.Should().BeTrue();
+            captured!.Nodes[0].Parameters.Should().BeEmpty();
+            captured.Nodes[0].PinData.Should().Equal((new BsonArray { new BsonDocument("a", 1) }).Values);
+            captured.Nodes[1].Parameters.Should().BeEmpty();
+            captured.Nodes[1].PinData.Should().BeNull("a new manual node saved without pinData stores null");
+        }
+
+        [Fact] // H4, H6
+        public async Task Update_ThreeManualNodes_KeepsAllThree_WithEmptyParameters()
+        {
+            var workflow = SetupUpdate(ExistingWorkflow());
+
+            var result = await _service.UpdateAsync("tenant-wf", new WorkflowUpdateRequestDto
+            {
+                ItemId = "wf-1",
+                Nodes = new List<NodeDto> { ManualNode("m1"), ManualNode("m2", "[{\"a\":1},{\"a\":2}]"), ManualNode("m3"), Node("code1", "{\"k\":\"v\"}") },
+            });
+
+            result.IsSuccess.Should().BeTrue();
+            workflow.Nodes.Select(n => n.Id).Should().Equal("m1", "m2", "m3", "code1");
+            workflow.Nodes.Take(3).Should().OnlyContain(n => n.Parameters == new BsonDocument());
+            workflow.Nodes[0].PinData.Should().BeNull();
+            workflow.Nodes[1].PinData.Should().Equal((new BsonArray { new BsonDocument("a", 1), new BsonDocument("a", 2) }).Values);
+            workflow.Nodes[3].Parameters["k"].AsString.Should().Be("v");
+            _workflowRepository.Verify(r => r.UpdateWorkflowAsync(workflow), Times.Once);
+        }
+
+        [Fact] // H4
+        public async Task Duplicate_OfAStoredManualNodeWithParameters_StoresEmptyParameters()
+        {
+            var existing = ExistingWorkflow();
+            existing.Nodes.Add(new NodeEntity
+            {
+                Id = "m1", Name = "Manual", Category = "trigger", Type = "manual", Version = "v2", Position = new Position(),
+                Parameters = new BsonDocument("authType", "none"),
+                PinData = new BsonArray { new BsonDocument("a", 1) },
+            });
+            _workflowRepository.Setup(r => r.GetWorkflowAsync("tenant-wf", "wf-1")).ReturnsAsync(existing);
+            WorkflowEntity? captured = null;
+            _workflowRepository.Setup(r => r.CreateWorkflowAsync(It.IsAny<WorkflowEntity>()))
+                .Callback<WorkflowEntity>(w => captured = w).Returns(Task.CompletedTask);
+
+            var result = await _service.DuplicateAsync("tenant-wf", new WorkflowDuplicateRequestDto { WorkflowId = "wf-1", Name = "Copy" });
+
+            result.IsSuccess.Should().BeTrue();
+            var manual = captured!.Nodes.Single(n => n.Id == "m1");
+            manual.Parameters.Should().BeEmpty();
+            manual.PinData.Should().Equal((new BsonArray { new BsonDocument("a", 1) }).Values);
+            captured.Nodes.Single(n => n.Id == "old").Parameters["keep"].AsString.Should().Be("me");
+        }
     }
 }

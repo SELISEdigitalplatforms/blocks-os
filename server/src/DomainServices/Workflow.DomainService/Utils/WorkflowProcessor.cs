@@ -12,6 +12,9 @@ namespace Workflow.DomainService.Utils
     /// <item>Remove the legacy client-credential keys older editors saved on a node
     /// (<c>clientSecret</c> and the <c>clientCredential_composite</c> <c>id:::secret</c>). Nodes store only
     /// <c>clientId</c> and the secret is read from IAM.</item>
+    /// <item>A Manual Trigger node (<c>Type == "manual"</c>, any <c>Category</c>) never keeps parameters: they
+    /// become <c>{}</c>, also when they were <c>null</c>. Without an <c>authType</c> the webhook endpoints refuse
+    /// its id. Its <c>Settings</c> and <c>PinData</c> are not touched.</item>
     /// </list>
     /// <para>Sanitize changes only the object passed in; on a read it never writes to storage.</para>
     /// </summary>
@@ -37,9 +40,21 @@ namespace Workflow.DomainService.Utils
                 return;
             }
 
-            foreach (var node in nodes.Where(n => n?.Parameters is not null))
+            foreach (var node in nodes)
             {
-                StripClientSecret(node.Parameters);
+                if (node is null)
+                {
+                    continue;
+                }
+
+                if (string.Equals(node.Type, LogicConstants.ManualTriggerNodeType, StringComparison.Ordinal))
+                {
+                    node.Parameters = new BsonDocument();
+                }
+                else if (node.Parameters is not null)
+                {
+                    StripClientSecret(node.Parameters);
+                }
             }
         }
 
