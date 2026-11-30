@@ -1764,7 +1764,7 @@ namespace Workflow.DomainService.Services
 
             var triggerNode = String.IsNullOrEmpty(dto.NodeId)
                 ? null
-                : workflow.Nodes?.FirstOrDefault(n => n.Id == dto.NodeId);
+                : workflow.Nodes?.FirstOrDefault(n => n != null && n.Id == dto.NodeId);
             if (triggerNode == null)
             {
                 return ManualRunRefused("Trigger node not found");
