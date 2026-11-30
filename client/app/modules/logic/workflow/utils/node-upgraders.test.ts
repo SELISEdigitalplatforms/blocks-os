@@ -61,8 +61,8 @@ describe("upgradeNode", () => {
 
   it("H1: every one of the 13 types upgrades to v2 with keys identical to its old handle ids", () => {
     // The 13 types that existed before SPEC6, plus Switch and Merge (which derive their handles), Split Out,
-    // Filter, Blocks Event, Limit, Send Notification, Error Trigger and IAM User (new types: created as v2, nothing to upgrade).
-    expect(NodeDefinitions.map((d) => d.type).sort()).toEqual([...Object.keys(OLD_HANDLE_IDS), "switch", "splitOut", "merge", "filter", "blocksEvent", "limit", "notification", "errorTrigger", "iamUser"].sort());
+    // Filter, Blocks Event, Limit, Send Notification, Error Trigger, IAM User and Manual Trigger (new types: created as v2, nothing to upgrade).
+    expect(NodeDefinitions.map((d) => d.type).sort()).toEqual([...Object.keys(OLD_HANDLE_IDS), "switch", "splitOut", "merge", "filter", "blocksEvent", "limit", "notification", "errorTrigger", "iamUser", "manual"].sort());
     for (const definition of NodeDefinitions.filter((d) => d.type in OLD_HANDLE_IDS)) {
       const upgraded = upgradeNode(
         node({ category: definition.category, type: definition.type, version: "v1" }),
@@ -113,7 +113,8 @@ describe("upgradeNode", () => {
   );
 
   it("C2: leaves a node without a matching definition unchanged", () => {
-    const unknownType = node({ type: "manual" as WorkflowNode["type"], category: "trigger" });
+    // "manual" has a definition since #165 (Manual Trigger); "event" still has none.
+    const unknownType = node({ type: "event" as WorkflowNode["type"], category: "trigger" });
     expect(upgradeNode(unknownType)).toBe(unknownType);
 
     const futureVersion = node({ version: "v3" });

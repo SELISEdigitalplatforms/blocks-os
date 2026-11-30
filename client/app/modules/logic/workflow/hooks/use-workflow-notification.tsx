@@ -1,6 +1,8 @@
 import { useCallback } from "react";
 import { useNotificationListener } from "@/modules/logic/hooks/use-notification-listener";
 import { useWorkflow } from "@/modules/logic/workflow/hooks";
+import { useWorkflowStoreApi } from "@/modules/logic/workflow/store";
+import type { WorkflowState } from "@/modules/logic/workflow/store/workflow-store";
 import { workflowService } from "@/modules/logic/workflow/services/workflow.service";
 import { EXECUTION_STATUS_COMPLETED, EXECUTION_STATUS_FAILED } from "@/modules/logic/workflow/constants";
 import { showErrorToast } from "@/hooks/use-toast";
@@ -8,7 +10,7 @@ import { tStatic } from "@seliseblocks/genesis-os";
 
 const WORKFLOW_MODULE = "logic.workflow";
 
-type NotificationInformation = { code?: unknown; executionId?: string; data?: string };
+type NotificationInformation = { code?: unknown; workflowId?: string; executionId?: string; data?: string };
 
 /** The notification's payload, from a SignalR frame (string or object) in any of its known shapes. */
 const readNotificationPayload = (data: unknown): { Information?: NotificationInformation } | null => {
@@ -22,8 +24,33 @@ const readNotificationPayload = (data: unknown): { Information?: NotificationInf
   return typeof payloadStr === "string" ? JSON.parse(payloadStr) : payloadStr;
 };
 
+/**
+ * Ends the tracked manual run with its execution: clears the run state, makes the run the source run for
+ * Execute step and loads it into the canvas. Errors propagate to the caller.
+ */
+export const useFinishManualRun = () => {
+  const storeApi = useWorkflowStoreApi();
+  return useCallback(
+    async (executionId: string) => {
+      const { setManualRun, clearEarlyFinished, setNextExecutionId } = storeApi.getState();
+      setManualRun(null);
+      clearEarlyFinished();
+      setNextExecutionId(executionId);
+      const executionData = await workflowService.getWorkflowExecutionById({ executionId });
+      if (executionData?.data) {
+        storeApi
+          .getState()
+          .setStepExecutionData(executionData as Parameters<WorkflowState["setStepExecutionData"]>[0]);
+      }
+    },
+    [storeApi],
+  );
+};
+
 export const useWorkflowNotification = () => {
   const { isListening, setIsListening, listeningNodeId, workflowId, setStepExecutionData,setNextExecutionId } = useWorkflow();
+  const storeApi = useWorkflowStoreApi();
+  const finishManualRun = useFinishManualRun();
 
   const stopListening = useCallback(() => {
     if (!isListening || !listeningNodeId || !workflowId) return;
@@ -38,14 +65,28 @@ export const useWorkflowNotification = () => {
   }, [isListening, listeningNodeId, workflowId, setIsListening]);
 
   const handleNotification = useCallback(async (data: unknown) => {
-    if (!isListening) return;
+    // The run state is read from the store, not this render: the start response and a notification can race.
+    if (!isListening && !storeApi.getState().manualRun) return;
     try {
       const information = readNotificationPayload(data)?.Information;
       const code = information?.code;
       if (code !== EXECUTION_STATUS_COMPLETED && code !== EXECUTION_STATUS_FAILED) return;
+      // Every tab of the user receives every run's notification: act only on this workflow's runs (#145).
+      if (!information?.workflowId || information.workflowId !== workflowId) return;
 
-      const executionId = information?.executionId || information?.data;
-      setNextExecutionId(information?.executionId as string)
+      const executionId = information.executionId || information.data;
+      const manualRun = storeApi.getState().manualRun;
+      if (manualRun?.status === "starting") {
+        // The run may finish before its start response arrives; the start handler checks this buffer.
+        if (executionId) storeApi.getState().addEarlyFinished(executionId);
+      } else if (manualRun?.status === "running" && executionId === manualRun.executionId) {
+        await finishManualRun(executionId);
+        return;
+      }
+      // Anything else is another run of this workflow; only a listening tab takes it as its test result.
+      if (!isListening) return;
+
+      setNextExecutionId(executionId ?? null);
       stopListening();
 
       if (executionId) {
@@ -59,7 +100,7 @@ export const useWorkflowNotification = () => {
     } catch (error) {
       showErrorToast({ errors: (error instanceof Error ? error.message : "") || tStatic(WORKFLOW_MODULE, "USE_WORKFLOW_NOTIFICATION.FAILED_TO_PARSE_WORKFLOWNOTIFICATION") });
     }
-  }, [isListening, stopListening, setStepExecutionData, setNextExecutionId]);
+  }, [isListening, workflowId, storeApi, finishManualRun, stopListening, setStepExecutionData, setNextExecutionId]);
 
 
   useNotificationListener("WorkflowNotification", handleNotification);

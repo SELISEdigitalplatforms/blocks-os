@@ -321,6 +321,18 @@ export interface ITriggerListenerResponse {
   isSuccess: boolean;
 }
 
+export interface IManualRunPayload {
+  WorkflowId: string;
+  NodeId: string;
+}
+
+/** Workflow/ManualRun: on success `itemId` is the queued execution's id; a refusal carries `errors.Message`. */
+export interface IManualRunResponse {
+  isSuccess?: boolean;
+  itemId?: string | null;
+  errors?: Record<string, string> | string | null;
+}
+
 export interface IImportWorkflowPayload {
   fileId: string;
   messageCoRelationId: string;

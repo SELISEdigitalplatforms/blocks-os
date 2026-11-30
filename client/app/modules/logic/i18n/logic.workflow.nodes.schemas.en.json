@@ -293,6 +293,8 @@
   "NODE_SCHEMA_TRIGGER_ERROR_TRIGGER_V2.OUTPUT": "Output",
   "NODE_SCHEMA_TRIGGER_ERROR_TRIGGER_V2.RUN_ON_TEST_MODE": "Run on test mode",
   "NODE_SCHEMA_TRIGGER_ERROR_TRIGGER_V2.STRUCTURE_OF_THE_TRIGGER": "Structure of the trigger output data",
+  "NODE_SCHEMA_TRIGGER_MANUAL_V2.HOW_THIS_TRIGGER_RUNS": "How this trigger runs",
+  "NODE_SCHEMA_TRIGGER_MANUAL_V2.STARTS_A_TEST_RUN": "Starts a test run when you click Execute Workflow, or Execute step on a node after it. Publishing does nothing to this trigger: a published workflow never starts from it. Output: one empty item.",
   "NODE_SCHEMA_TRIGGER_SCHEDULE_V1.5_FIELD_CRON_EXPRESSION": "5-field cron expression (minute-based), e.g. */10 * * * *",
   "NODE_SCHEMA_TRIGGER_SCHEDULE_V1.AM": "{{value}}am",
   "NODE_SCHEMA_TRIGGER_SCHEDULE_V1.CRON_EXPRESSION": "Cron Expression",

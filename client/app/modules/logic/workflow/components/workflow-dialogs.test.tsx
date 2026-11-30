@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -39,6 +39,9 @@ import { AddWorkflow } from "@/modules/logic/workflow/components/add-workflow/ad
 import { RenameWorkflow } from "@/modules/logic/workflow/components/rename-workflow/rename-workflow";
 import { DeleteWorkflow } from "@/modules/logic/workflow/components/delete-workflow/delete-workflow";
 import { DuplicateWorkflow } from "@/modules/logic/workflow/components/duplicate-workflow/duplicate-workflow";
+import { PublishConfirmationModal } from "@/modules/logic/workflow/components/workflow-confirmation-modals";
+import { PublishWorkflowModal } from "@/modules/logic/workflow/components/publish-workflow-modal/publish-workflow-modal";
+import { Banner } from "@/components/ui-kits/banner/banner";
 
 const wrap = (ui: React.ReactElement) =>
   render(<MemoryRouter>{ui}</MemoryRouter>);
@@ -145,5 +148,55 @@ describe("DuplicateWorkflow", () => {
       ),
     );
     expect(navigate).toHaveBeenCalledWith("workflow/w2");
+  });
+});
+
+describe("publish dialogs notice slot (#165)", () => {
+  const notice = <Banner variant="warning">Manual warning</Banner>;
+  const confirm = (extra: { notice?: React.ReactNode } = {}) => (
+    <PublishConfirmationModal open onOpenChange={() => {}} onConfirm={() => {}} isPending={false} {...extra} />
+  );
+  const versionDialog = (extra: { notice?: React.ReactNode } = {}) => (
+    <PublishWorkflowModal
+      open
+      onOpenChange={() => {}}
+      publishVersionName="Version 1"
+      setPublishVersionName={() => {}}
+      publishDescription=""
+      setPublishDescription={() => {}}
+      onPublish={() => {}}
+      isPublishing={false}
+      {...extra}
+    />
+  );
+
+  it("H9: the first-publish confirm shows the notice between the question and the buttons, outside the description", () => {
+    render(confirm({ notice }));
+    const dialog = screen.getByRole("dialog");
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe("Manual warning");
+    expect(alert.closest("p")).toBeNull();
+    expect(dialog.textContent).toMatch(/Are you sure you want to publish this workflow\?/);
+    expect(screen.getByRole("button", { name: "Publish" })).toBeTruthy();
+  });
+
+  it("H9: the version dialog shows the notice first in its body", () => {
+    render(versionDialog({ notice }));
+    const alert = screen.getByRole("alert");
+    expect(alert.parentElement?.className).toContain("grid gap-4 py-4");
+    expect(alert.parentElement?.firstElementChild).toBe(alert);
+  });
+
+  it("C10/C17: without a notice both dialogs render as before: no alert and nothing added between their parts", () => {
+    render(confirm());
+    expect(screen.queryByRole("alert")).toBeNull();
+    // The header (title + question) is followed directly by the buttons row.
+    const header = screen.getByText("Publish workflow").parentElement!;
+    expect(header.nextElementSibling?.contains(screen.getByRole("button", { name: "Publish" }))).toBe(true);
+    cleanup();
+
+    render(versionDialog());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText(/Version name/).closest(".grid.gap-4.py-4")?.firstElementChild?.className).toBe("grid gap-2");
   });
 });

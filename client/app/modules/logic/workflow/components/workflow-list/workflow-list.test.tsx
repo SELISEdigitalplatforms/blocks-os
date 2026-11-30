@@ -184,6 +184,27 @@ describe("WorkflowList", () => {
     await waitFor(() => expect(svc.publishWorkflow).toHaveBeenCalled());
   });
 
+  it("C17 (#165): the list's Publish and Publish-new dialogs show no Manual Trigger warning", async () => {
+    const first = wrap(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      <WorkflowList workflow={[wf("10") as any]} isLoading={false} />,
+    );
+    fireEvent.click(screen.getByRole("switch"));
+    const confirm = await screen.findByRole("dialog");
+    expect(confirm.querySelector("[role='alert']")).toBeNull();
+    expect(confirm.textContent).not.toMatch(/Manual Trigger/);
+    first.unmount();
+
+    wrap(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      <WorkflowList workflow={[wf("11", { isDirty: true }) as any]} isLoading={false} />,
+    );
+    fireEvent.click(screen.getByRole("switch"));
+    const versionDialog = await screen.findByRole("dialog");
+    expect(versionDialog.querySelector("[role='alert']")).toBeNull();
+    expect(versionDialog.textContent).not.toMatch(/Manual Trigger/);
+  });
+
   it("opens the versioned publish modal for a dirty workflow", () => {
     wrap(
       <WorkflowList
