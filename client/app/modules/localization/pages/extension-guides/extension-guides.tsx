@@ -8,7 +8,6 @@ import {
 } from "@/components/ui-kits/accordion/accordion";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card } from "@/components/ui-kits/card/card";
-import { getMergedAreaBaseUrl } from "@seliseblocks/genesis-os/lib";
 import { getRuntimeEnv } from "@/lib/runtime-env";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 import { KEY_MODE_INSTRUCTIONS_MD, getSetupSteps } from "../../constants/extension-guides.constant";
@@ -40,9 +39,8 @@ export const ExtensionGuides = () => {
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const apiBaseUrl = getRuntimeEnv("BLOCKS_PUBLIC_API_BASE_URL");
   const blocksKey = getRuntimeEnv("BLOCKS_X_BLOCKS_KEY");
-  const localizationBaseUrl =
-    getMergedAreaBaseUrl("BLOCKS_LOCALIZATION_BASE_URL") ||
-    (typeof window !== "undefined" ? window.location.origin : "");
+  // Localization is served by the os host, whose page carries the runtime configuration.
+  const localizationBaseUrl = getRuntimeEnv("BLOCKS_OS_BASE_URL");
   const extensionConfig = JSON.stringify(
     {
       BLOCKS_PUBLIC_API_BASE_URL: apiBaseUrl,
