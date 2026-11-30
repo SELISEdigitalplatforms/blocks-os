@@ -19,7 +19,9 @@ export class ModulesPage {
     this.heading = page.getByRole("heading", { name: "Language Modules" });
     this.newModuleButton = page.getByRole("button", { name: "New Module" });
     this.table = page.getByTestId("module-table");
-    this.moduleNameInput = page.getByRole("textbox", { name: "Enter Module name" });
+    // Drift d7b38645: the field is labelled "Module name *" in the unified console ("Enter Module name"
+    // is only its placeholder now).
+    this.moduleNameInput = page.getByRole("textbox", { name: /^Module name/ });
     this.createButton = page.getByRole("button", { name: "Create" });
     this.moduleNameError = page.getByText("Module name is required", { exact: true });
     this.newModuleHeading = page.getByRole("heading", { name: "New module" });

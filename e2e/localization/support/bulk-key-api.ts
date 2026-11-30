@@ -1,5 +1,5 @@
 import { expect, type APIResponse, type Page, type Request } from "@playwright/test";
-import { openTranslations } from "./localization-helpers";
+import { lastRequestWhile, openTranslations } from "./localization-helpers";
 
 /**
  * `E2E_LARGE_FIXTURES=1` turns on the tests that seed more than 10,000 keys (the bulk-action cap).
@@ -53,12 +53,13 @@ export class BulkKeyApi {
 
   /** Opens Translations and takes the API base and headers from the app's own Key/Gets request. */
   static async capture(page: Page): Promise<BulkKeyApi> {
-    const listRequest = page.waitForRequest(
+    // The wait starts once Translations is open, so a session recovery inside openTranslations does
+    // not use it up (full-after-localization: the guard took the whole 30 s).
+    const request: Request = await lastRequestWhile(
+      page,
       (r) => isKeyGetsUrl(r.url()) && r.method() === "POST",
-      { timeout: 30_000 },
+      () => openTranslations(page),
     );
-    await openTranslations(page);
-    const request: Request = await listRequest;
     const headers = Object.fromEntries(
       Object.entries(await request.allHeaders()).filter(
         ([name]) =>
@@ -98,9 +99,12 @@ export class BulkKeyApi {
       `create module ${moduleName}`,
     );
     const modules = await this.json<{ itemId: string; moduleName: string }[]>(
-      await this.page.request.get(`${this.base}/Module/GetModulesForCurrentTenant?_=${Date.now()}`, {
-        headers: this.headers,
-      }),
+      await this.page.request.get(
+        `${this.base}/Module/GetModulesForCurrentTenant?_=${Date.now()}`,
+        {
+          headers: this.headers,
+        },
+      ),
       "list modules",
     );
     const created = modules.find((module) => module.moduleName === moduleName);
@@ -154,8 +158,7 @@ export class BulkKeyApi {
           if (body.success) return;
           lastError = body.errorMessage ?? "SaveKeys reported failure";
         } else {
-          lastError =
-            response instanceof Error ? response.message : `HTTP ${response.status()}`;
+          lastError = response instanceof Error ? response.message : `HTTP ${response.status()}`;
         }
       }
       throw new Error(`Seeding ${indexes.length} keys into ${moduleId} failed: ${lastError}`);

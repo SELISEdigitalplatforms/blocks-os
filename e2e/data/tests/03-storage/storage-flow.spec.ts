@@ -1,11 +1,12 @@
 import { type Page } from "@playwright/test";
 import { test, expect } from "../../support/test-base";
-import { openEnvironment } from "../../support/navigation";
+import { clickDataAreaLink, openEnvironment } from "../../support/navigation";
 import { dismissSessionConflictIfPresent } from "../../support/session-conflict";
 import { e2eStorageSftpCredentials } from "../../support/env";
 
 async function openStorage(page: Page) {
-  await page.getByRole("link", { name: "Storage" }).first().click();
+  // The Storage sidebar link only exists inside the project shell (under the "Data" group).
+  await clickDataAreaLink(page, "Storage");
   await expect(page.getByRole("button", { name: "Add" })).toBeVisible({ timeout: 30_000 });
 }
 async function mockStorageConfigurationsListing(page: Page): Promise<void> {
@@ -106,20 +107,21 @@ test.describe("flow: Storage menu", () => {
     const trashUrl = `${storageBasePath}/trash`;
     const searchUrl = `${storageBasePath}/search`;
 
-    // Drift (6fdac347, 2026-10-15): storage configurations are no longer created in this app.
-    // The Add menu's only item is "Configure in Blocks OS", which opens the OS secret-management
-    // page for storage in a new tab (storage.tsx onAddConfiguration, use-scoped-path.ts).
-    await test.step("Add menu: 'Configure in Blocks OS' opens the OS storage configuration page", async () => {
-      await page.getByRole("button", { name: "Add" }).click();
-      const configureItem = page.getByRole("menuitem", { name: "Configure in Blocks OS" });
-      await expect(configureItem).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByRole("menuitem", { name: "Add Configuration" })).toHaveCount(0);
-
-      const popupPromise = page.waitForEvent("popup");
-      await configureItem.click();
-      const popup = await popupPromise;
-      await popup.waitForURL(/\/secret-management\/storage$/, { waitUntil: "commit" });
-      await popup.close();
+    // Drift ef3ae79b ("configure Data Gateway and Storage in the Data module", 2026-11-22): Add
+    // offers "Add Configuration", which opens the shared "Add Storage Configuration" dialog in this
+    // page, instead of "Configure in Blocks OS" opening the OS secret-management page in a new tab.
+    await test.step("Add menu: 'Add Configuration' opens the storage configuration dialog here", async () => {
+      await page.getByRole("button", { name: "Add", exact: true }).first().click();
+      const addItem = page.getByRole("menuitem", { name: "Add Configuration" });
+      await expect(addItem).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("menuitem", { name: "Configure in Blocks OS" })).toHaveCount(0);
+      await addItem.click();
+      const dialog = page.getByRole("dialog").filter({
+        has: page.getByRole("heading", { name: "Add Storage Configuration" }),
+      });
+      await expect(dialog).toBeVisible({ timeout: 15_000 });
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden({ timeout: 10_000 });
     });
 
     await test.step("Use a real SFTP configuration (only when credentials are supplied via env)", async () => {
@@ -214,7 +216,12 @@ test.describe("flow: Storage menu", () => {
       // visible UI, and gate the rest of the flow by env capability rather
       // than per-feature defensive checks.
       if (!hasRealStorageBackend) {
-        const firstCard = page.getByRole("main").locator('[class*="cursor-pointer"]').first();
+        // Drift ef3ae79b (per-card Edit on the storage list): each card now holds a hover-only (invisible)
+        // Edit button whose class also has cursor-pointer, so pick the visible card itself, not a button.
+        const firstCard = page
+          .getByRole("main")
+          .locator('[class*="cursor-pointer"]:not(button):visible')
+          .first();
         await expect(firstCard).toBeVisible({ timeout: 15_000 });
         await firstCard.click();
         await expect(page).toHaveURL(/[?&]id=/, { timeout: 15_000 });
@@ -228,7 +235,12 @@ test.describe("flow: Storage menu", () => {
         return;
       }
 
-      const firstCard = page.getByRole("main").locator('[class*="cursor-pointer"]').first();
+      // Drift ef3ae79b (per-card Edit on the storage list): each card now holds a hover-only (invisible)
+      // Edit button whose class also has cursor-pointer, so pick the visible card itself, not a button.
+      const firstCard = page
+        .getByRole("main")
+        .locator('[class*="cursor-pointer"]:not(button):visible')
+        .first();
       await expect(firstCard).toBeVisible({ timeout: 15_000 });
 
       await firstCard.click();
@@ -355,7 +367,11 @@ test.describe("flow: Storage menu", () => {
       await openStorage(page);
       await expect(page.getByRole("heading", { name: "Storage" })).toBeVisible({ timeout: 30_000 });
 
-      const providerCard = page.getByRole("main").locator('[class*="cursor-pointer"]').first();
+      // Drift ef3ae79b: skip the cards' hover-only (invisible) Edit buttons, as above.
+      const providerCard = page
+        .getByRole("main")
+        .locator('[class*="cursor-pointer"]:not(button):visible')
+        .first();
       await expect(providerCard).toBeVisible({ timeout: 15_000 });
       await providerCard.click();
       await expect(page).toHaveURL(/[?&]id=/, { timeout: 15_000 });
