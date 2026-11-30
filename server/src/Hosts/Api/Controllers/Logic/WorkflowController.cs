@@ -16,6 +16,7 @@ namespace Api.Controllers.Logic
     /// </summary>
     [ApiController]
     [Route("[controller]/[action]")]
+    [SuppressMessage("Major Code Smell", "S6960:Controllers should not have mixed responsibilities", Justification = "Splitting would change controller names, Swagger grouping and operation ids that clients rely on.")]
     public class WorkflowController : ControllerBase
     {
 
