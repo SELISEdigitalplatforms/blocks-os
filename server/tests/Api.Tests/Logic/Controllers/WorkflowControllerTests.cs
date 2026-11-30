@@ -442,6 +442,34 @@ namespace Api.Tests.Logic.Controllers
             result.Should().BeOfType<OkObjectResult>();
         }
 
+        [Fact] // #164 §6.3: the caller's tenant and the DTO reach the service; its envelope is answered as is
+        public async Task ManualRun_ReturnsOk()
+        {
+            var dto = new ManualRunRequestDto { WorkflowId = "wf", NodeId = "m1" };
+            var expected = new BaseMutationResponse { IsSuccess = true, ItemId = "exec-1" };
+            _executionService.Setup(s => s.ManualRunAsync("tenant-abc", dto)).ReturnsAsync(expected);
+
+            var result = await _controller.ManualRun(dto);
+
+            result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(expected);
+            _executionService.Verify(s => s.ManualRunAsync("tenant-abc", dto), Times.Once);
+        }
+
+        [Fact] // #164 C2: a refusal is a 200 with the envelope, like StepExecute
+        public async Task ManualRun_Refused_ReturnsOkWithTheEnvelope()
+        {
+            var refused = new BaseMutationResponse
+            {
+                IsSuccess = false,
+                Errors = new Dictionary<string, string> { ["Message"] = "The node is not a Manual Trigger" },
+            };
+            _executionService.Setup(s => s.ManualRunAsync("tenant-abc", It.IsAny<ManualRunRequestDto>())).ReturnsAsync(refused);
+
+            var result = await _controller.ManualRun(new ManualRunRequestDto { WorkflowId = "wf", NodeId = "hook1" });
+
+            result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(refused);
+        }
+
         [Fact]
         public async Task TriggerListener_ReturnsOk()
         {
@@ -533,6 +561,42 @@ namespace Api.Tests.Logic.Controllers
             var result = await _controller.LastSuccessfullExecution(new LastSuccessfullExecutionRequestDto { WorkflowId = "wf" });
 
             result.Should().BeOfType<OkObjectResult>();
+        }
+    }
+
+    /// <summary>
+    /// #164 C3, C17 through the real Api: <c>Workflow/ManualRun</c> needs a signed-in caller, and a body without
+    /// <c>workflowId</c> or <c>nodeId</c> is answered 400 by model validation before the action runs.
+    /// </summary>
+    [Collection(ApiCollection.Name)]
+    public sealed class WorkflowManualRunApiTests(ApiFactory api)
+    {
+        private const string Path = "/api/logic/Workflow/ManualRun";
+
+        private static StringContent Body(string json) => new(json, System.Text.Encoding.UTF8, "application/json");
+
+        [Theory] // C17
+        [InlineData("{\"workflowId\":\"wf1\"}", "'nodeId'")]
+        [InlineData("{\"nodeId\":\"m1\"}", "'workflowId'")]
+        public async Task A_body_without_a_required_member_is_answered_400(string json, string missing)
+        {
+            using var client = api.CreateTenantClient();
+            client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", ApiFactory.TestToken());
+
+            using var response = await client.PostAsync(Path, Body(json));
+
+            response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
+            (await response.Content.ReadAsStringAsync()).Should().Contain(missing);
+        }
+
+        [Fact] // C3
+        public async Task An_unauthenticated_caller_is_answered_401()
+        {
+            using var client = api.CreateTenantClient();
+
+            using var response = await client.PostAsync(Path, Body("{\"workflowId\":\"wf1\",\"nodeId\":\"m1\"}"));
+
+            response.StatusCode.Should().Be(System.Net.HttpStatusCode.Unauthorized);
         }
     }
 }

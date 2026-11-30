@@ -115,6 +115,37 @@ namespace Workflow.DomainService.Tests
                 0), Times.Once);
         }
 
+        [Fact] // H5, H6
+        public async Task ImportAsync_ManualNodes_AreAllKept_WithEmptyParameters_AndPinDataUnchanged()
+        {
+            const string manual = """{"id":"__ID__","name":"Manual __ID__","category":"trigger","type":"manual","version":"v2","position":{"x":0,"y":0},"parameters":{"authType":"none","x":1}__PIN__}""";
+            var nodes = string.Join(",",
+                manual.Replace("__ID__", "m1").Replace("__PIN__", ""),
+                manual.Replace("__ID__", "m2").Replace("__PIN__", ",\"pinData\":[{\"a\":1}]"),
+                manual.Replace("__ID__", "m3").Replace("__PIN__", ""));
+            SetupDownload($$"""{"name":"Imported","settings":{},"nodes":[{{nodes}}],"edges":[]}""");
+            WorkflowEntity? saved = null;
+            _repository.Setup(r => r.CreateWorkflowAsync(It.IsAny<WorkflowEntity>()))
+                .Callback<WorkflowEntity>(w => saved = w)
+                .Returns(Task.CompletedTask);
+
+            await _sut.ImportAsync(new WorkflowImportEvent
+            {
+                FileId = "file-1",
+                MessageCoRelationId = "cor-1",
+                TenantId = "tenant-abc",
+                UserId = "user-abc",
+            });
+
+            saved.Should().NotBeNull();
+            saved!.Nodes.Should().HaveCount(3);
+            saved.Nodes.Should().OnlyContain(n => n.Type == "manual" && n.Parameters == new MongoDB.Bson.BsonDocument());
+            saved.Nodes[1].PinData.Should().Equal((new MongoDB.Bson.BsonArray { new MongoDB.Bson.BsonDocument("a", 1) }).Values);
+            saved.Nodes[0].PinData.Should().BeNullOrEmpty();
+            _notifications.Verify(n => n.NotifyImportAsync(
+                It.IsAny<List<string>>(), "cor-1", true, "Workflow imported", It.IsAny<string>(), saved.ItemId, 0), Times.Once);
+        }
+
         [Fact]
         public async Task ImportAsync_RefusedByAValidationRule_NotifiesItsMessage()
         {

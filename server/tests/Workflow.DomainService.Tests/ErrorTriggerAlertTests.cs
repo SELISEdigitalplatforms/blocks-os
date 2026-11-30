@@ -169,6 +169,28 @@ namespace Workflow.DomainService.Tests
             h.Sent.Should().BeEmpty();
         }
 
+        [Fact] // #164 H12
+        public async Task AFullManualTestRun_SendsOneEvent()
+        {
+            var h = Build(mode: WorkflowExecutionMode.Test, settings: EnabledAlert, triggerType: LogicConstants.ManualTriggerNodeType);
+
+            await Run(h);
+
+            h.Sent.Should().ContainSingle();
+            h.Sent[0].FailedExecutionId.Should().Be("exec-1");
+        }
+
+        [Fact] // #164 C11
+        public async Task AStepTestBelowAManualTrigger_SendsNothing()
+        {
+            var h = Build(mode: WorkflowExecutionMode.Test, settings: EnabledAlert, triggerType: LogicConstants.ManualTriggerNodeType, completionNodeId: "n1");
+
+            await Run(h);
+
+            h.Sent.Should().BeEmpty();
+            h.StoredError().Should().Be("timeout");
+        }
+
         [Fact]
         public async Task C3_ARunStartedByAnErrorTrigger_NeverAlerts()
         {
