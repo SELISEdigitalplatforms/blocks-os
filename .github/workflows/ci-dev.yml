@@ -4,13 +4,13 @@ on:
   push:
     branches:
       - dev
-  # pull_request:
-  #   branches:
-  #     - dev
-  #   types:
-  #     - opened
-  #     - reopened
-  #     - synchronize
+  pull_request:
+    branches:
+      - dev
+    types:
+      - opened
+      - reopened
+      - synchronize
 
 env:
   # ========================================
@@ -23,7 +23,8 @@ env:
   # ========================================
   # Quality Checks
   # ========================================
-  RUN_TESTS: "true" # dotnet test + client tests, pull requests only
+  RUN_TESTS: "true" # dotnet test + client + database script tests, on pushes to dev and on pull requests into dev
+  RUN_SONARQUBE: "true" # SonarQube analysis of the server (.NET) and the client (React)
 
   # ========================================
   # Tag Stategy for Build and GitOps
@@ -55,6 +56,11 @@ jobs:
       environment: ${{ steps.config.outputs.environment }}
       load_custom_vars: ${{ steps.config.outputs.load_custom_vars }}
       run_tests: ${{ steps.config.outputs.run_tests }}
+      run_sonarqube: ${{ steps.config.outputs.run_sonarqube }}
+      sonarqube_host: ${{ steps.config.outputs.sonarqube_host }}
+      sonar_project_key_server: ${{ steps.config.outputs.sonar_project_key_server }}
+      sonar_project_key_client: ${{ steps.config.outputs.sonar_project_key_client }}
+      sonar_organization: ${{ steps.config.outputs.sonar_organization }}
       service_name: ${{ steps.config.outputs.service_name }}
       tag_strategy: ${{ steps.config.outputs.tag_strategy }}
       solution_name: ${{ steps.config.outputs.solution_name }}
@@ -76,6 +82,7 @@ jobs:
         id: config
         env:
           ENV_RUN_TESTS: ${{ env.RUN_TESTS }}
+          ENV_RUN_SONARQUBE: ${{ env.RUN_SONARQUBE }}
           ENV_ENVIRONMENT: ${{ env.ENVIRONMENT }}
           ENV_CLUSTER_NAME: ${{ env.CLUSTER_NAME }}
           ENV_LOAD_CUSTOM_VARS: ${{ env.LOAD_CUSTOM_VARS }}
@@ -84,6 +91,7 @@ jobs:
           # From workflow env (environment-specific)
           {
             echo "run_tests=$ENV_RUN_TESTS"
+            echo "run_sonarqube=$ENV_RUN_SONARQUBE"
             echo "environment=$ENV_ENVIRONMENT"
             echo "cluster_name=$ENV_CLUSTER_NAME"
             echo "load_custom_vars=$ENV_LOAD_CUSTOM_VARS"
@@ -95,6 +103,10 @@ jobs:
             echo "service_name=${SERVICE_NAME:-blocks-os-net-react}"
             echo "solution_name=${SOLUTION_NAME:-Blocks.slnx}"
             echo "dotnet_version=${DOTNET_VERSION:-10.0.x}"
+            echo "sonarqube_host=${SONARQUBE_HOST:-https://code.selise.biz}"
+            echo "sonar_project_key_server=${SONAR_KEY_SERVER:-blocks-os-net-react-server}"
+            echo "sonar_project_key_client=${SONAR_KEY_CLIENT:-blocks-os-net-react-client}"
+            echo "sonar_organization=${AUTHOR:-seliseblocks}"
           } >> "$GITHUB_OUTPUT"
 
           # Version based on environment (from versions.env)
@@ -125,6 +137,7 @@ jobs:
             echo "- **Image Tag Strategy**: $ENV_TAG_STRATEGY"
             echo "- **Cluster**: $ENV_CLUSTER_NAME"
             echo "- **Tests Enabled**: $ENV_RUN_TESTS"
+            echo "- **SonarQube Enabled**: $ENV_RUN_SONARQUBE"
           } >> "$GITHUB_STEP_SUMMARY"
 
       # The image list lives in one place. To add an image (a later worker), add ONE line to
@@ -139,7 +152,7 @@ jobs:
   # frontend is split into shards: in one job the whole run took about 70 minutes, now the slowest job (backend) takes
   # about 25.
   pr-backend:
-    if: github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
+    if: needs.initialization.outputs.run_tests == 'true'
     needs: [initialization]
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -179,7 +192,7 @@ jobs:
         run: node --test sandbox/runtime-image/runtime/*.test.mjs
 
   pr-frontend:
-    if: github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
+    if: needs.initialization.outputs.run_tests == 'true'
     needs: [initialization]
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -207,7 +220,7 @@ jobs:
   # The database scripts' tests (db-scripts/), apart from the application solution. DbScripts.Tests runs each mongosh
   # script in a mongo:8 container on the runner's Docker, so it needs no service container.
   pr-db-scripts:
-    if: github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
+    if: needs.initialization.outputs.run_tests == 'true'
     needs: [initialization]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -225,7 +238,7 @@ jobs:
 
   # One status that is green only when every check above is green (the check name pull requests already know).
   pr-checks:
-    if: always() && github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
+    if: always() && needs.initialization.outputs.run_tests == 'true'
     needs: [initialization, pr-backend, pr-frontend, pr-db-scripts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -238,6 +251,52 @@ jobs:
         run: |
           echo "backend: $BACKEND, frontend: $FRONTEND, db-scripts: $DB_SCRIPTS"
           test "$BACKEND" = success && test "$FRONTEND" = success && test "$DB_SCRIPTS" = success
+
+  # SonarQube analysis (push and pull request). The quality gate does not fail the run (SKIP_QUALITY_GATE), as in the other blocks repos.
+  sonarqube_server:
+    if: needs.initialization.outputs.run_sonarqube == 'true'
+    needs: [initialization]
+    # sonarqube-dotnet.yml declares contents: read (+ pull-requests: write) per job.
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: SELISEdigitalplatforms/blocks-inventory/.github/workflows/sonarqube-dotnet.yml@a9c7946993ffc683744ade542039bcf90242d52c
+    with:
+      SOLUTION_NAME: ${{ needs.initialization.outputs.solution_name }}
+      WORKING_DIRECTORY: "server"
+      SONARQUBE_HOST: ${{ needs.initialization.outputs.sonarqube_host }}
+      SONAR_PROJECT_KEY: ${{ needs.initialization.outputs.sonar_project_key_server }}
+      SONAR_ORGANIZATION: ${{ needs.initialization.outputs.sonar_organization }}
+      SONAR_TARGET_BRANCH: "dev"
+      DOTNET_VERSION: ${{ needs.initialization.outputs.dotnet_version }}
+      # 18.x collects coverage on ubuntu-26.04 and supports .NET 10 (the 17.13.1 default came back with 0%).
+      DOTNET_COVERAGE_VERSION: "18.12.0"
+      DOTNET_SONARSCANNER_VERSION: "5.15.0"
+      JAVA_VERSION: "17"
+      SKIP_QUALITY_GATE: true
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_GLOBAL }}
+      SELISE_GITHUB_PAT: ${{ secrets.SELISE_GITHUB_PAT }}
+
+  sonarqube_client:
+    if: needs.initialization.outputs.run_sonarqube == 'true'
+    needs: [initialization]
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/sonarqube-client.yml
+    with:
+      WORKING_DIRECTORY: "client"
+      SONARQUBE_HOST: ${{ needs.initialization.outputs.sonarqube_host }}
+      SONAR_PROJECT_KEY: ${{ needs.initialization.outputs.sonar_project_key_client }}
+      SONAR_ORGANIZATION: ${{ needs.initialization.outputs.sonar_organization }}
+      SONAR_TARGET_BRANCH: "dev"
+      NODE_VERSION: "22"
+      JAVA_VERSION: "17"
+      SKIP_QUALITY_GATE: true
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_GLOBAL }}
+      SELISE_GITHUB_PAT: ${{ secrets.SELISE_GITHUB_PAT }}
 
   # Build and push one image per row of .github/images.json
   build:

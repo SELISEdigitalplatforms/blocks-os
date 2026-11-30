@@ -184,6 +184,12 @@ export const OS_FEATURES = [
     spec: "os/tests/04-identity-and-access/04-roles-flow.spec.ts",
   },
   {
+    id: "user-role-cap-56",
+    name: "Identity & Access — More than 5 roles per user (#56)",
+    enabled: true,
+    spec: "os/tests/04-identity-and-access/10-user-role-cap-56.spec.ts",
+  },
+  {
     id: "permissions",
     name: "Identity & Access — Permissions",
     enabled: true,

@@ -27,7 +27,7 @@ test.describe("Overview", () => {
       }
     });
 
-    await test.step("Direct open /app/{id}/dashboard reaches Project Details", async () => {
+    await test.step("Direct open /app/{id}/dashboard reaches the project overview", async () => {
       await openProjectDashboard(page);
       await overview.expectPageLoaded();
       await expect(page).toHaveURL(/\/app\/[^/]+\/dashboard/);
@@ -76,28 +76,12 @@ test.describe("Overview", () => {
       await overview.copyXBlocksKey();
     });
 
-    await test.step("Core APIs section lists endpoint groups and expands on click", async () => {
-      await overview.expectCoreApisVisible();
-      await overview.expectEndpointsCountVisible();
-      const groupButtons = page.getByRole("button", { name: /^[A-Za-z]+\s+\d+$/ });
-      const groupCount = await groupButtons.count();
-      expect(groupCount).toBeGreaterThan(1);
-
-      const firstGroupButton = groupButtons.first();
-      await overview.expectApiGroupExpanded(firstGroupButton, false);
-      await overview.expandApiGroup("Assistant");
-      await overview.expectApiGroupExpanded(firstGroupButton, true);
-
-      const secondGroupButton = groupButtons.nth(1);
-      await overview.expectApiGroupExpanded(secondGroupButton, false);
-      await overview.expandApiGroup("Config");
-      await overview.expectApiGroupExpanded(secondGroupButton, true);
-      await overview.expectApiGroupExpanded(firstGroupButton, true);
-    });
-
-    await test.step("'Copy as cURL' on an endpoint copies something to the clipboard", async () => {
-      await overview.copyAsCurl();
-    });
+    // Drift d7b38645 (localization console moved into the unified console): the "Core APIs" endpoint list and
+    // its "Copy as cURL" buttons were rendered by genesis-os' DashboardOverview, which the old console mounted
+    // at /app/:itemId/dashboard. d7b38645 mounts only the services/* routes (modules/localization/routes.tsx);
+    // the dashboard is the console's own DashboardOverview from 65937694 (client/app/router.tsx), which has
+    // neither. The two steps for them ("Core APIs section lists endpoint groups and expands on click",
+    // "'Copy as cURL' on an endpoint copies something to the clipboard") were dropped.
 
     await test.step("Sidebar PROJECT/ENVIRONMENT context survives a reload", async () => {
       await overview.expectEnvironmentSwitcherVisible();
@@ -115,6 +99,7 @@ test.describe("Overview", () => {
 
     await test.step("Sidebar lists every section link", async () => {
       await expect(sidebar.overviewLink).toBeVisible();
+      await sidebar.revealLocalizationLinks();
       await expect(sidebar.translationsLink).toBeVisible();
       await expect(sidebar.modulesLink).toBeVisible();
       await expect(sidebar.glossaryLink).toBeVisible();

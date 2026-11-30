@@ -8,9 +8,7 @@ export async function navigateToStorageFlow(page: Page) {
 }
 
 export async function verifyEmptyStateFlow(page: Page) {
-  if (
-    await page.getByText("No storage configurations found.").isVisible({ timeout: 10000 })
-  ) {
+  if (await page.getByText("No storage configurations found.").isVisible({ timeout: 10000 })) {
     await expect(page.getByText("No storage configurations found.")).toBeVisible();
   }
 }
@@ -149,10 +147,12 @@ export async function verifySftpRequiredFieldsFlow(page: Page, sftpName: string)
   await expect(page.getByText("Remote base path is required")).toBeVisible();
 }
 
-export async function verifySftpPasswordNotMaskedFlow(page: Page) {
-  const passwordInput = page.getByPlaceholder("Enter password");
-  const inputType = await passwordInput.getAttribute("type");
-  expect(inputType === "text" || inputType === null).toBe(true);
+/**
+ * Drift ef3ae79b (Storage moved into the Data module): the SFTP password input is now a masked
+ * `type="password"` field, so the old "not masked" regression guard is inverted.
+ */
+export async function verifySftpPasswordMaskedFlow(page: Page) {
+  await expect(page.getByPlaceholder("Enter password")).toHaveAttribute("type", "password");
 }
 
 export async function fillAndSaveSftpFlow(page: Page): Promise<boolean> {
@@ -306,9 +306,7 @@ export async function verifyCardClickRegressionGuardFlow(page: Page, s3Compatibl
   await page.waitForTimeout(1500);
 
   const urlAfterClick = page.url();
-  const detailsHeadingVisible = await page
-    .getByRole("heading", { name: "Details" })
-    .isVisible();
+  const detailsHeadingVisible = await page.getByRole("heading", { name: "Details" }).isVisible();
 
   if (urlAfterClick === urlBeforeClick && !detailsHeadingVisible) {
     e2eDebugLog(

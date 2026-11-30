@@ -1214,7 +1214,8 @@ test.describe("Translations — glossary-aware suggestions (#354)", () => {
         await translations.openEditTranslation(target.languageName);
         await expect(textarea).toHaveValue(`Gehe zum ${names.g1}`);
         await translations.insertGlossaryButton.click();
-        await translations.insertMenuGroup(`Insert in ${target.languageName}`)
+        await translations
+          .insertMenuGroup(`Insert in ${target.languageName}`)
           .getByRole("option", { name: new RegExp(names.g1) })
           .click();
         await expect(textarea).toHaveValue("Gehe zum Arbeitsbereich");

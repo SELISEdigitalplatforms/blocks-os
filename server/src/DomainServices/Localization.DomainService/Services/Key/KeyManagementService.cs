@@ -25,7 +25,7 @@ using System.Xml.Linq;
 
 namespace Localization.DomainService.Services
 {
-    public class KeyManagementService : IKeyManagementService
+    public partial class KeyManagementService : IKeyManagementService
     {
         private readonly IKeyRepository _keyRepository;
         private readonly IKeyTimelineRepository _keyTimelineRepository;
@@ -1741,9 +1741,10 @@ namespace Localization.DomainService.Services
             _logger.LogInformation("++ Started JsonOutputGeneratorService: GenerateAsync()...");
 
             var uilmFilePublisher = UilmFilePublisher;
-            var session = await uilmFilePublisher.BeginAsync(projectKey, command.ForceUpload);
-
+            // The languages are read before the run takes its version, so a run with a higher version has not read an
+            // older language list than a run with a lower one (dropped-language removal relies on that).
             List<Language> languageSetting = await _languageManagementService.GetLanguagesAsync();
+            var session = await uilmFilePublisher.BeginAsync(projectKey, command.ForceUpload);
 
             List<BlocksLanguageModule> applications = string.IsNullOrWhiteSpace(command.ModuleId)
                 ? await _moduleManagementService.GetModulesAsync()
@@ -1790,6 +1791,9 @@ namespace Localization.DomainService.Services
             // Create history entry for this generation; its version was taken when the publish started.
             var newVersion = session.Version;
 
+            var status = PublishStatus(failedModules.Count, applications.Count);
+            // A Partial run still reports success: the published modules are updated, the others keep their files.
+            var isSuccess = status != LanguageFileGenerationStatus.Failed;
             var historyEntry = new LanguageFileGenerationHistory
             {
                 ItemId = Guid.NewGuid().ToString(),
@@ -1797,7 +1801,7 @@ namespace Localization.DomainService.Services
                 Version = newVersion,
                 ModuleId = command.ModuleId,
                 ProjectKey = command.ProjectKey ?? "",
-                Status = PublishStatus(failedModules.Count, applications.Count),
+                Status = status,
                 UploadedFiles = uploadedFiles,
                 SkippedFiles = skippedFiles,
                 FailedModules = failedModules
@@ -1806,19 +1810,35 @@ namespace Localization.DomainService.Services
             await _languageFileGenerationHistoryRepository.SaveAsync(historyEntry);
             _logger.LogInformation("++Created LanguageFileGenerationHistory entry with Version={Version} for ProjectKey={ProjectKey}", newVersion, command.ProjectKey);
 
-            _logger.LogInformation("++JsonOutputGeneratorService: GenerateAsync execution successful!");
+            LogGenerateFinished(_logger, status);
 
             if (!string.IsNullOrWhiteSpace(command.ModuleId))
             {
-                await _notificationService.NotifyExtensionEvent(true, command.ProjectKey);
+                await _notificationService.NotifyExtensionEvent(isSuccess, command.ProjectKey);
             }
 
+            try
+            {
+                await WritePublishTimelinesAsync(publishedKeys, failedKeys, projectKey, command.ProjectKey ?? "").ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // the files and the history row are already written; a timeline failure doesn't change the outcome.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                LogPublishTimelineFailed(_logger, ex, newVersion, command.ProjectKey);
+            }
+
+            return isSuccess;
+        }
+
+        private async Task WritePublishTimelinesAsync(List<Key> publishedKeys, List<Key> failedKeys, string projectKey, string timelineProjectKey)
+        {
             // Bulk-insert timeline entries after all operations are complete
             if (publishedKeys.Any())
             {
                 var mappedPublishedKeys = publishedKeys.Select(key => MapKeyToBlocksLanguageKey(key, projectKey)).ToList();
                 var entityIds = mappedPublishedKeys.Select(k => k.ItemId).ToList();
-                var previousPublishTimelines = await _keyTimelineRepository.GetLatestPublishTimelinesAsync(entityIds, command.ProjectKey ?? "") ?? new Dictionary<string, KeyTimeline>();
+                var previousPublishTimelines = await _keyTimelineRepository.GetLatestPublishTimelinesAsync(entityIds, timelineProjectKey) ?? new Dictionary<string, KeyTimeline>();
 
                 // Filter out keys with no resource changes since last publish
                 var changedKeys = mappedPublishedKeys
@@ -1832,22 +1852,20 @@ namespace Localization.DomainService.Services
                         .Select(k => previousPublishTimelines[k.ItemId].CurrentData!)
                         .ToList();
 
-                    await CreateBulkKeyTimelineEntriesAsync(changedKeys, previousKeys, LogFromConstants.Published, command.ProjectKey ?? "");
+                    await CreateBulkKeyTimelineEntriesAsync(changedKeys, previousKeys, LogFromConstants.Published, timelineProjectKey);
                 }
                 else
                 {
                     // All keys unchanged � create a single no-change publish timeline entry
-                    await CreateNoChangePublishTimelineEntryAsync(LogFromConstants.Published, command.ProjectKey ?? "");
+                    await CreateNoChangePublishTimelineEntryAsync(LogFromConstants.Published, timelineProjectKey);
                 }
             }
 
             if (failedKeys.Any())
             {
                 var mappedFailedKeys = failedKeys.Select(key => MapKeyToBlocksLanguageKey(key, projectKey)).ToList();
-                await CreateBulkKeyTimelineEntriesAsync(mappedFailedKeys, LogFromConstants.PublishFailed, command.ProjectKey ?? "");
+                await CreateBulkKeyTimelineEntriesAsync(mappedFailedKeys, LogFromConstants.PublishFailed, timelineProjectKey);
             }
-
-            return true;
         }
 
         private static string PublishStatus(int failedModules, int modules)
@@ -1856,14 +1874,20 @@ namespace Localization.DomainService.Services
             return failedModules == modules ? LanguageFileGenerationStatus.Failed : LanguageFileGenerationStatus.Partial;
         }
 
+        [LoggerMessage(Level = LogLevel.Information, Message = "++JsonOutputGeneratorService: GenerateAsync finished with Status={Status}")]
+        private static partial void LogGenerateFinished(ILogger logger, string status);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "Failed to write the publish timeline of version {Version} for ProjectKey={ProjectKey}")]
+        private static partial void LogPublishTimelineFailed(ILogger logger, Exception exception, int version, string? projectKey);
+
         public List<UilmFile> ProcessUilmFile(GenerateUilmFilesEvent command, List<Language> languages, List<Key> resourceKeys, BlocksLanguageModule application)
         {
             var keyLang = new Language
             {
-                LanguageName = "key",
-                LanguageCode = "key",
+                LanguageName = UilmFile.KeyLanguage,
+                LanguageCode = UilmFile.KeyLanguage,
             };
-            if (languages.FindIndex(x => x.LanguageName == "key") == -1)
+            if (languages.FindIndex(x => x.LanguageName == UilmFile.KeyLanguage) == -1)
             {
                 languages.Add(keyLang);
             }
