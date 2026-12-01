@@ -579,6 +579,7 @@ export function usersPageLabel(page: Page) {
   return page.getByText(/^Page \d+ of \d+$/);
 }
 
+/** Exported wrapper: the private usersEmptyState above stays as it is (spec: existing helpers unchanged). */
 export function usersEmptyStateText(page: Page) {
   return usersEmptyState(page);
 }
