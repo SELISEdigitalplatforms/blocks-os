@@ -294,7 +294,7 @@ namespace Blocks.FunctionRunner.Tests
                 call.Result.OomKilled, call.Result.ExitCode, call.Result.TimedOut, false, call.Result.Output);
             status.Should().Be(RunStatuses.TimedOut, "a kill after the grace is the timeout's consequence, not a crash");
             code.Should().Be(ErrorCodes.TimedOut);
-            message.Should().Be("the function exceeded its 30000 ms time limit");
+            message.Should().Be("the function exceeded its 60000 ms time limit");
         }
 
         [Fact]
