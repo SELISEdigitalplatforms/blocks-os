@@ -499,6 +499,66 @@ namespace Localization.DomainService.Tests.Repositories
             _storage.Blobs.Should().BeEmpty("nothing was uploaded");
         }
 
+        [Fact]
+        public async Task ARunThatMeetsAPointerJustWritten_LeavesTheLegacyRow_SoTheConvertingRunKeepsItsPointer_C10()
+        {
+            await UilmFiles.InsertOneAsync(Legacy("legacy", "en-US", "{\"a\":1}"));
+            // The converting run talks to Mongo through its own client: right after its pointer upsert succeeds, and
+            // before it checks that the legacy row is still there, another run takes the same group.
+            var updates = new System.Collections.Concurrent.ConcurrentDictionary<int, bool>();
+            var overlapped = 0;
+            var settings = MongoClientSettings.FromConnectionString(Blocks.TestSupport.MongoIntegrationFixture.ConnectionString);
+            settings.ClusterConfigurator = cluster =>
+            {
+                cluster.Subscribe<MongoDB.Driver.Core.Events.CommandStartedEvent>(e =>
+                {
+                    if (e.CommandName == "update" && e.Command.GetValue("update", BsonNull.Value) == "UilmFiles") updates[e.RequestId] = true;
+                });
+                cluster.Subscribe<MongoDB.Driver.Core.Events.CommandSucceededEvent>(e =>
+                {
+                    if (updates.ContainsKey(e.RequestId) && Interlocked.Exchange(ref overlapped, 1) == 0)
+                    {
+                        Maintenance().RunAsync(RunMaintenance).GetAwaiter().GetResult();
+                    }
+                });
+            };
+            using var convertingClient = new MongoClient(settings);
+            var converting = new Mock<IDbContextProvider>();
+            converting.Setup(x => x.GetDatabase(It.IsAny<string>())).Returns(convertingClient.GetDatabase(_databaseName));
+            var convertingRun = new UilmMaintenanceService(new UilmStoredFileRepository(converting.Object), new UilmStorageSettingsRepository(converting.Object),
+                new KeyRepository(converting.Object, NullLogger<KeyRepository>.Instance), _storage.Driver.Object, _tenants.Object,
+                Infrastructure(new UilmStorageOptions { UploadRetryDelays = [] }), _logger.Object);
+
+            await convertingRun.RunAsync(RunMaintenance);
+
+            overlapped.Should().Be(1, "the other run ran inside the conversion");
+            var rows = await UilmFiles.Find(FilterDefinition<UilmFile>.Empty).ToListAsync();
+            rows.Should().ContainSingle().Which.Id.Should().Be("app-login|en-US");
+            rows[0].FileId.Should().NotBeNull();
+        }
+
+        [Fact]
+        public async Task AYoungPointersOtherRows_AreLeftToTheRunThatWroteIt_AndRemovedOnceItIsOlderThanOrphanUploadAge_C10()
+        {
+            await StoredFiles.InsertOneAsync(new UilmStoredFile { Id = "converting", ModuleName = Module, Language = "en-US",
+                State = UilmStoredFileState.Live, CreatedAt = Now });
+            await UilmFiles.InsertManyAsync(new[]
+            {
+                new UilmFile { Id = "app-login|en-US", ModuleName = Module, Language = "en-US", Content = "{}", FileId = "converting", ContentHash = "h", Version = 0, PublishedAt = Now },
+                Legacy("legacy", "en-US", "{}")
+            });
+
+            await Maintenance().RunAsync(RunMaintenance);
+
+            (await UilmFiles.Find(FilterDefinition<UilmFile>.Empty).Project(f => f.Id).ToListAsync())
+                .Should().HaveCount(2).And.Contain("legacy", "the run that wrote the pointer may still be checking its legacy row");
+
+            _time.Advance(new UilmStorageOptions().OrphanUploadAge);
+            await Maintenance().RunAsync(RunMaintenance);
+
+            (await UilmFiles.Find(FilterDefinition<UilmFile>.Empty).Project(f => f.Id).ToListAsync()).Should().Equal("app-login|en-US");
+        }
+
         /// <summary>Storage files in memory behind the stub HTTP handler and a mocked driver.</summary>
         private sealed class FakeStorage
         {
