@@ -91,6 +91,12 @@ export const OS_FEATURES = [
     spec: "os/tests/02-secrets-and-configs/15-assign-templates-734.spec.ts",
   },
   {
+    id: "email-project-default",
+    name: "Secrets & Configs — Email, project default",
+    enabled: true,
+    spec: "os/tests/02-secrets-and-configs/18-project-default.spec.ts",
+  },
+  {
     id: "notification",
     name: "Secrets & Configs — Notification",
     enabled: true,

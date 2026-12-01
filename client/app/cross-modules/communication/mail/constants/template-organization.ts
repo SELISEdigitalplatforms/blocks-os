@@ -36,7 +36,8 @@ export const outboundConfigurationGroups = (configs: IEmailConfig[], organizatio
 
 /**
  * What "Organization default" sends through, as blocks-logic picks it: the organization's own
- * default, then the project default. Only from the configurations already loaded.
+ * default, then the project default (`isProjectFallback`), then the platform default
+ * (`isDefault`). Only from the configurations already loaded.
  */
 export const resolveOrganizationDefault = (
   configs: IEmailConfig[],
@@ -46,7 +47,9 @@ export const resolveOrganizationDefault = (
   return (
     outbound.find(
       (config) => config.isOrganizationDefault && organizationOf(config) === organizationId,
-    ) ?? outbound.find((config) => config.isDefault)
+    ) ??
+    outbound.find((config) => config.isProjectFallback) ??
+    outbound.find((config) => config.isDefault)
   );
 };
 

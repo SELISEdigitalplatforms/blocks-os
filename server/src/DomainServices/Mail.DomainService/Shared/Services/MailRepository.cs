@@ -202,6 +202,7 @@ namespace Mail.DomainService.Services
                 candidates.Add(builder.Eq(c => c.ItemId, templateConfigurationId));
             }
             candidates.Add(builder.Eq(c => c.IsOrganizationDefault, true) & OrganizationFilter<MailServerConfiguration>(organization, includeDefault: false));
+            candidates.Add(builder.Eq(c => c.IsProjectFallback, true) & OrganizationFilter<MailServerConfiguration>(MailOrganization.Default, includeDefault: false));
             candidates.Add(builder.Eq(c => c.IsDefault, true));
 
             // One read for the whole chain; inbound configurations never qualify.
@@ -220,6 +221,13 @@ namespace Mail.DomainService.Services
             if (organizationDefault is not null)
             {
                 return new MailServerConfigurationChoice(organizationDefault, MailConfigurationSource.OrganizationDefault);
+            }
+
+            // Several marks only while two sets race; the lowest id wins until the later set clears the other.
+            var projectFallback = found.Find(c => c.IsProjectFallback && MailOrganization.Owns(MailOrganization.Default, c.OrganizationId));
+            if (projectFallback is not null)
+            {
+                return new MailServerConfigurationChoice(projectFallback, MailConfigurationSource.ProjectFallback);
             }
 
             var projectDefault = found.Find(c => c.IsDefault);
