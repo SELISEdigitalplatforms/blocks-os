@@ -4,6 +4,7 @@ using FluentValidation;
 using Workflow.DomainService.Actions;
 using Workflow.DomainService.Nodes.TriggerBlocksEventV2;
 using Workflow.DomainService.Nodes.TriggerErrorTriggerV2;
+using Workflow.DomainService.Nodes.TriggerManualV2;
 using Workflow.DomainService.Repositories;
 using Workflow.DomainService.Services;
 using Workflow.DomainService.Import;
@@ -85,6 +86,7 @@ namespace Workflow.DomainService
             services.AddSingleton<INodeExecutor, TriggerScheduleV1Node>();
             services.AddSingleton<INodeExecutor, TriggerBlocksEventV2Node>();
             services.AddSingleton<INodeExecutor, TriggerErrorTriggerV2Node>();
+            services.AddSingleton<INodeExecutor, TriggerManualV2Node>();
 
             // Logic nodes
             services.AddSingleton<INodeExecutor, LogicIfV1Node>();

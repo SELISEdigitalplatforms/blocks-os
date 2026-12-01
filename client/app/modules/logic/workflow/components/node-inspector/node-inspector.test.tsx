@@ -279,13 +279,36 @@ describe("LayoutWithIO", () => {
   });
 
   it.each(["execution", "version"] as const)(
-    "renders the read-only input panel with the node's own input in %s mode",
+    "renders the read-only input panel with the predecessor's output in %s mode",
     (mode) => {
       renderWithProviders(inSheet(<LayoutWithIO schema={ioSchema} />), { seedWorkflow: seedIO(mode) });
+      expect(screen.getByText("name:")).toBeTruthy();
+      expect(screen.getByText("Ada")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Copy value of name" })).toBeTruthy();
+      expect(screen.queryByText("own:")).toBeNull();
+      expect(screen.getByRole("button", { name: "Collapse input" })).toBeTruthy();
+      expect(document.querySelector('[draggable="true"]')).toBeNull();
+    },
+  );
+
+  it.each(["execution", "version"] as const)(
+    "renders the read-only input panel with the node's own input when it has no predecessor in %s mode",
+    (mode) => {
+      renderWithProviders(inSheet(<LayoutWithIO schema={ioSchema} />), {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        seedWorkflow: (store: any) => {
+          const sel = node("n1");
+          store.getState().addNode(sel);
+          store.setState({
+            selectedNode: sel,
+            editorMode: mode,
+            executedNodes: [{ nodeId: "n1", runIndex: 0, input: [{ own: "recorded" }], output: [] }],
+          });
+        },
+      });
       expect(screen.getByText("own:")).toBeTruthy();
       expect(screen.getByText("recorded")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Copy value of own" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Collapse input" })).toBeTruthy();
       expect(document.querySelector('[draggable="true"]')).toBeNull();
     },
   );

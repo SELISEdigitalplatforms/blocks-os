@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui-kits/tabs/tabs";
 import { ScrollArea, ScrollBar } from "@/components/ui-kits/scroll-area/scroll-area";
 import { ChevronDown, ChevronUp } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui-kits/select/select";
+import { getAllPredecessors } from "@/modules/logic/workflow/utils/predecessor.util";
 import { useWorkflowStore } from "@/modules/logic/workflow/store";
 import { inferSchemaFromRuntimeRows } from "@/modules/logic/workflow/utils/runtime-node-data";
 import type { ExecutedNode } from "@/modules/logic/workflow/models/workflow.model";
@@ -11,9 +13,11 @@ import { useT } from "@seliseblocks/genesis-os";
 const LOGIC_WORKFLOW_NODES_INSPECTOR_MODULE = "logic.workflow.nodes.inspector";
 
 /**
- * The Input panel outside the workflow editor (execution and version views). It shows the selected
- * node's own recorded input from its latest run, laid out like OutputPanel, with no drag handles and
- * no mock data. The rendering mirrors output-panel.tsx on purpose so the two panels look the same.
+ * The Input panel outside the workflow editor (execution and version views). Like the editor's
+ * InputPanel, it shows the latest recorded output of a predecessor node, with a dropdown to pick one
+ * when there are several; a node with no predecessors shows its own recorded input. It is read-only:
+ * no drag handles and no mock data. The rendering mirrors output-panel.tsx on purpose so the two
+ * panels look the same.
  */
 export const ReadonlyInputPanel = ({
   isCollapsed,
@@ -26,12 +30,28 @@ export const ReadonlyInputPanel = ({
   const [tab, setTab] = useState("schema");
   const selectedNode = useWorkflowStore((s) => s.selectedNode);
   const executedNodes = useWorkflowStore((s) => s.executedNodes);
+  const executedItems = useWorkflowStore((s) => s.executedItems);
+  const nodesMap = useWorkflowStore((s) => s.nodesMap);
+  const edgesMap = useWorkflowStore((s) => s.edgesMap);
+
+  const predecessors = useMemo(() => {
+    if (!selectedNode) return [];
+    return getAllPredecessors(selectedNode.id, nodesMap, edgesMap, executedItems);
+  }, [selectedNode, nodesMap, edgesMap, executedItems]);
+
+  const [selectedPredecessorId, setSelectedPredecessorId] = useState<string | null>(null);
+  const resolvedPredecessorId =
+    predecessors.find((p) => p.id === selectedPredecessorId)?.id ?? predecessors[0]?.id ?? null;
 
   const rows = useMemo<unknown[]>(() => {
+    if (resolvedPredecessorId) {
+      const run = latestRun(executedNodes, resolvedPredecessorId);
+      return Array.isArray(run?.output) ? run.output : [];
+    }
     if (!selectedNode) return [];
     const run = latestRun(executedNodes, selectedNode.id);
     return Array.isArray(run?.input) ? run.input : [];
-  }, [executedNodes, selectedNode]);
+  }, [executedNodes, selectedNode, resolvedPredecessorId]);
 
   const schema = useMemo(() => inferSchemaFromRuntimeRows(rows), [rows]);
 
@@ -42,6 +62,20 @@ export const ReadonlyInputPanel = ({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <h3 className="font-medium text-high-emphasis">{t("INPUT_PANEL.INPUT")}</h3>
+          {predecessors.length > 1 && (
+            <Select value={resolvedPredecessorId ?? ""} onValueChange={setSelectedPredecessorId}>
+              <SelectTrigger className="h-7 w-[160px] text-xs" aria-label={t("INPUT_PANEL.SELECT_NODE")}>
+                <SelectValue placeholder={t("INPUT_PANEL.SELECT_NODE")} />
+              </SelectTrigger>
+              <SelectContent>
+                {predecessors.map((p) => (
+                  <SelectItem key={p.id} value={p.id} className="text-xs">
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Tabs value={tab} onValueChange={setTab}>

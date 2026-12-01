@@ -373,7 +373,7 @@ namespace Localization.DomainService.Tests.Services.UilmStorage
             keys.Setup(k => k.GetUilmFilesOfModuleAsync("m")).ReturnsAsync(new List<UilmFile>());
             keys.Setup(k => k.ReplaceUilmFilePointerAsync(It.IsAny<UilmFile>())).Callback((UilmFile p) => written.Add(p))
                 .ReturnsAsync(new UilmFilePointerWrite(true, null));
-            keys.Setup(k => k.DeleteUilmFilesOfOtherLanguagesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>())).ReturnsAsync(new List<UilmFile>());
+            keys.Setup(k => k.DeleteUilmFilesOfOtherLanguagesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<int>())).ReturnsAsync(new List<UilmFile>());
             _driver.Setup(d => d.GetPerSignedUrlForUploadAsync(It.IsAny<GetPreSignedUrlForUploadRequest>()))
                 .ReturnsAsync(new GetPreSignedUrlForUploadResponse { UploadUrl = "https://upload.test/x" });
             _driver.Setup(d => d.GetUrlForDownloadFileAsync(It.IsAny<GetFileRequest>())).ReturnsAsync(new FileResponse { Url = "https://files.test/x" });
