@@ -123,7 +123,7 @@ test.describe("flows", () => {
       // No automatic step back: give the page time to (wrongly) correct itself.
       await page.waitForTimeout(3_000);
       capture.stop();
-      expect(page.url()).toMatch(new RegExp(`[?&]page=${pastEnd}(&|$)`));
+      expect(new URL(page.url()).searchParams.get("page")).toBe(`${pastEnd}`);
       for (const request of capture.requests) {
         expect(request, "users list request for the past-end URL").toEqual({
           page: pastEnd,
