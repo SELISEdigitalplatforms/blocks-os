@@ -76,7 +76,7 @@ export function SchemaPreviewDrawer({
               <div className="absolute right-4 top-3 z-50 opacity-0 transition-opacity group-hover:opacity-100">
                 <CopyToClipboardButton textToCopy={formattedJson}> </CopyToClipboardButton>
               </div>
-              <ScrollArea className="h-full rounded-sm border border-border/60 bg-muted/30 pr-4">
+              <ScrollArea className="h-full rounded-sm border border-border/60 bg-white pr-4 dark:bg-card">
                 <div className="block p-5 pr-20 dark:hidden">
                   <SyntaxHighlighter
                     language="json"

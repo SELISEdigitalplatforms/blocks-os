@@ -8,7 +8,19 @@ import { cn } from "@/lib/utils";
  * or a side panel, cropped it.
  */
 const TooltipProvider = TooltipPrimitive.Provider;
-const Tooltip = TooltipPrimitive.Root;
+
+/**
+ * Carries its own provider, as genesis-os's did, so a tooltip works without a
+ * `TooltipProvider` above it. An outer provider's settings still apply to everything else.
+ */
+const Tooltip = ({
+  delayDuration,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Root>) => (
+  <TooltipPrimitive.Provider delayDuration={delayDuration}>
+    <TooltipPrimitive.Root delayDuration={delayDuration} {...props} />
+  </TooltipPrimitive.Provider>
+);
 const TooltipTrigger = TooltipPrimitive.Trigger;
 
 const TooltipContent = React.forwardRef<

@@ -51,8 +51,9 @@ export function SchemaHeader({
   ] as const;
 
   return (
-    <div ref={headerRef} className="relative overflow-hidden border-b border-border/40">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(99,102,241,0.04),transparent_60%)]" />
+    // No divider of its own: the Attribute tab bar below draws the one line between the header
+    // and the table, and the access row sits directly under the title.
+    <div ref={headerRef} className="relative">
       <div className="relative flex items-start justify-between gap-3 px-3 py-3.5 sm:px-5">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm bg-primary/10 ring-1 ring-primary/20">
@@ -136,7 +137,7 @@ export function SchemaHeader({
         </div>
       </div>
 
-      <div className="relative flex flex-col items-start gap-2.5 border-t border-border/40 px-3 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-5">
+      <div className="relative flex flex-col items-start gap-2.5 px-3 pb-3.5 pt-0.5 sm:flex-row sm:items-center sm:gap-4 sm:px-5">
         <span className="shrink-0 text-[11px] font-medium uppercase tracking-widest text-muted-foreground/50">
           {t("SCHEMA_HEADER.ACCESS_CONTROL")}
         </span>
@@ -159,7 +160,7 @@ export function SchemaHeader({
 
 /** Stand-in for the header while schemas load, with the same box model. */
 export const SchemaHeaderSkeleton = () => (
-  <div className="overflow-hidden border-b border-border/40">
+  <div className="overflow-hidden">
     <div className="flex items-center justify-between gap-3 px-5 py-3.5">
       <div className="flex items-center gap-2.5">
         <Skeleton className="h-8 w-8 rounded-lg" />
@@ -176,7 +177,7 @@ export const SchemaHeaderSkeleton = () => (
         <Skeleton className="h-8 w-[124px] rounded-sm" />
       </div>
     </div>
-    <div className="flex items-center gap-4 border-t border-border/40 px-5 py-3">
+    <div className="flex items-center gap-4 px-5 pb-3.5 pt-0">
       <Skeleton className="h-[13px] w-[86px] rounded" />
       <div className="flex flex-wrap items-center gap-2">
         {["View", "Create", "Edit", "Delete"].map((verb) => (

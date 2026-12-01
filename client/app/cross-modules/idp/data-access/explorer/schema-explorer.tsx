@@ -152,22 +152,24 @@ export function SchemaExplorer({
   const isFilteredOrSearched = service !== "all" || search.trim().length > 0;
 
   return (
-    <div className="relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-sm border border-border/40 bg-card">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/40 pl-4 pr-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-foreground">
-          {t("SCHEMA_EXPLORER.TITLE")}
-        </h2>
-        {!isLoading && (
-          <span
-            className="text-[11px] text-muted-foreground"
-            aria-label={t("SCHEMA_EXPLORER.SCHEMA_COUNT", { count: visible.length })}
-          >
-            {visible.length}
-          </span>
-        )}
-      </div>
+    // One header block (title, search, service filters) over the list: no divider between them,
+    // one line above the rows. Glass via the frosted scope, 12px corners like the attribute card.
+    <div className="relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-md border bg-card">
+      <div className="flex shrink-0 flex-col gap-3 border-b border-border px-4 pb-3 pt-4">
+        <div className="flex min-h-6 items-center gap-2">
+          <h2 className="text-[13px] font-bold uppercase tracking-[0.06em] text-high-emphasis">
+            {t("SCHEMA_EXPLORER.TITLE")}
+          </h2>
+          {!isLoading && (
+            <span
+              className="rounded-[5px] bg-primary/15 px-1.5 text-[10px] font-semibold leading-4 tabular-nums text-primary"
+              aria-label={t("SCHEMA_EXPLORER.SCHEMA_COUNT", { count: visible.length })}
+            >
+              {visible.length}
+            </span>
+          )}
+        </div>
 
-      <div className="shrink-0 border-b border-border/40 px-2.5 py-2">
         <div className="dg-interactive flex h-9 items-center gap-2 rounded-sm border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <input
@@ -179,31 +181,31 @@ export function SchemaExplorer({
             className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-hidden placeholder:text-muted-foreground"
           />
         </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {SERVICE_FILTERS.map((value) => {
+            const active = service === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onServiceChange(value)}
+                className={cn(
+                  "dg-interactive h-7 rounded-sm px-2.5 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+                  active
+                    ? "bg-primary/10 font-semibold text-primary"
+                    : "font-medium text-muted-foreground hover:bg-surface-warm/60 hover:text-foreground",
+                )}
+              >
+                {value === "all" ? t("common:ALL") : value}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-border/40 px-2.5 py-2">
-        {SERVICE_FILTERS.map((value) => {
-          const active = service === value;
-          return (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={active}
-              onClick={() => onServiceChange(value)}
-              className={cn(
-                "dg-interactive h-7 rounded-sm px-2.5 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-                active
-                  ? "bg-primary/10 font-semibold text-primary"
-                  : "font-medium text-muted-foreground hover:bg-surface-warm/60 hover:text-foreground",
-              )}
-            >
-              {value === "all" ? t("common:ALL") : value}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="flex-1 overflow-auto px-2 py-1.5">
+      <div className="flex-1 overflow-auto px-2 py-2">
         <SchemaList
           isLoading={isLoading}
           schemas={visible}
@@ -230,7 +232,7 @@ export function SchemaRail({
 }>) {
   const { t } = useT(I18N_MODULE);
   return (
-    <div className="flex h-full w-full shrink-0 flex-col items-center overflow-hidden rounded-sm border border-border/40 bg-card">
+    <div className="flex h-full w-full shrink-0 flex-col items-center overflow-hidden rounded-md border bg-card">
       <div className="flex h-11 w-full shrink-0 items-center justify-center border-b border-border/40">
         <button
           type="button"

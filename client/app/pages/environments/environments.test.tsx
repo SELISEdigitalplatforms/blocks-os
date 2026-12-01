@@ -16,11 +16,16 @@ const h = vi.hoisted(() => ({
   showErrorToast: vi.fn(),
 }));
 
-vi.mock("@seliseblocks/genesis-os", async (importOriginal) => {
+vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@seliseblocks/genesis-os")>()),
+  useProjectStore: () => ({ selectedTenantGroup: h.selectedTenantGroup }),
+}));
+
+// The kit tooltip renders its text only while open; pass it through so the explanation is
+// in the DOM without a hover. (The kit used to re-export genesis-os's tooltip.)
+vi.mock("@/components/ui-kits/tooltip/tooltip", () => {
   const Passthrough = ({ children }: { children?: React.ReactNode }) => <>{children}</>;
   return {
-    ...(await importOriginal<typeof import("@seliseblocks/genesis-os")>()),
-    useProjectStore: () => ({ selectedTenantGroup: h.selectedTenantGroup }),
     Tooltip: Passthrough,
     TooltipTrigger: Passthrough,
     TooltipContent: Passthrough,

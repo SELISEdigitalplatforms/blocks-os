@@ -137,3 +137,9 @@
   -webkit-backdrop-filter: blur(12px) saturate(1.4);
   backdrop-filter: blur(12px) saturate(1.4);
 }
+
+/* A glass card asked to be rounder (`rounded-md`, 12px): the console glass otherwise pins every
+   `frost-card` to 8px. Used for the data-access schema list and attribute card. */
+.os-frost-pages .frost-card.rounded-md {
+  border-radius: var(--radius-md, 0.75rem);
+}
