@@ -565,7 +565,9 @@ export async function ensureAtLeastUsersFlow(page: Page, minimum: number, localP
 
 /** Picks a Rows per page size in the Users pagination bar (the select that shows `current`). */
 export async function chooseUsersRowsPerPageFlow(page: Page, current: number, size: number) {
-  const sizeSelect = page.getByRole("combobox").filter({ hasText: new RegExp(`^${current}$`) });
+  const sizeSelect = page
+    .getByRole("combobox")
+    .filter({ has: page.getByText(`${current}`, { exact: true }) });
   await expect(sizeSelect).toBeVisible({ timeout: 10_000 });
   await sizeSelect.click();
   await page.getByRole("option", { name: `${size}`, exact: true }).click();
