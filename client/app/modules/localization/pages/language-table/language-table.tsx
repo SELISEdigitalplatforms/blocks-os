@@ -86,7 +86,7 @@ import {
   updateLanguageViewTenantId,
 } from "@/modules/localization/store/use-language-view-store";
 import { shortGuidGenerator } from "@/components/create-project/utils";
-import ImportFileModal from "../../components/import-language-file/import-file-modal";
+import ImportKeysDialog from "../../components/import-language-file/import-file-modal";
 import LocalizationTimeline from "../localization-timeline/localization-timeline";
 import { useNotificationListener } from "@/modules/localization/notification";
 import { Pagination } from "@/modules/localization/components/shared/pagination/pagination";
@@ -1540,9 +1540,8 @@ export function LanguageTable() {
                 </DropdownMenu>
                 <Dialog open={isImportDialogOpen} onOpenChange={setIsImportDialogOpen}>
                   {isImportDialogOpen && (
-                    <ImportFileModal
+                    <ImportKeysDialog
                       dialogTitle={t("LANGUAGE_TABLE.IMPORT_KEYS_TITLE")}
-                      data={[]}
                       projectKey={tenantId}
                       onClose={() => setIsImportDialogOpen(false)}
                       onImportStarted={onImportStarted}

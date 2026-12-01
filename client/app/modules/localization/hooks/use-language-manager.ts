@@ -14,6 +14,7 @@ import {
   ILanguageConfig,
   IKeyListFilter,
   IKeyUilmExport,
+  ILanguageImportReviewKeysRequest,
 } from "@/modules/localization/models/language";
 import { languageManagerService } from "@/modules/localization/services/language-manager.service";
 import { useEffect, useEffectEvent } from "react";
@@ -730,6 +731,38 @@ export const useImportLanguageFile = () => {
     onSuccess: () => {},
   });
 };
+
+/** Reviews an uploaded import file; writes nothing (SPEC20 §6.2). */
+export const usePreviewLanguageImport = () =>
+  useMutation({
+    mutationKey: ["preview-language-import"],
+    mutationFn: languageManagerService.previewLanguageImport,
+  });
+
+/**
+ * One page of a review's key rows. A review never changes, so a page is never refetched; the previous
+ * page stays on screen while the next one loads.
+ */
+export const useLanguageImportReviewKeys = (
+  request: ILanguageImportReviewKeysRequest,
+  { enabled }: { enabled: boolean },
+) =>
+  useQuery({
+    queryKey: [
+      "language-import-review-keys",
+      request.reviewId,
+      request.page,
+      request.pageSize,
+      request.status,
+      request.moduleName,
+      request.search,
+    ],
+    queryFn: ({ signal }) => languageManagerService.getLanguageImportReviewKeys(request, { signal }),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    retry: false,
+  });
 
 export const useSaveLanguageKeyUilmExport = () => {
   const queryClient = useQueryClient();

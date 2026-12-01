@@ -15,12 +15,12 @@ namespace Localization.DomainService.Tests.Shared
         /// Creates and installs a <see cref="BlocksContext"/> with the given tenant id and
         /// returns it. Call from a test constructor (the ambient value flows into the test body).
         /// </summary>
-        public static BlocksContext Set(string tenantId = "test-tenant")
+        public static BlocksContext Set(string tenantId = "test-tenant", string userId = "test-user")
         {
             var context = BlocksContext.Create(
                 tenantId: tenantId,
                 roles: new List<string>(),
-                userId: "test-user",
+                userId: userId,
                 isAuthenticated: true,
                 requestUri: "https://localhost/test",
                 organizationId: "test-org",

@@ -1,0 +1,295 @@
+import fs from "fs";
+import path from "path";
+import type { Page, Request } from "@playwright/test";
+import { test, expect } from "../../support/test-base";
+import { LocalizationApi, TranslationsPage } from "../../support/pages/translations.page";
+import { openTranslations } from "../../support/localization-helpers";
+import { writeTooManyKeysFile } from "../../test-data/import-wizard/generate-too-many";
+
+// The step-wise "Import keys" wizard (SPEC21) against the deployed API with SPEC20: Choose file → Review
+// changes → Done. The project is the e2e Localization project (languages en-US and de-DE). Fixtures live in
+// test-data/import-wizard; the 20,001-key file is generated at run time.
+
+const FIXTURES = path.resolve(__dirname, "../../test-data/import-wizard");
+const fixture = (name: string) => path.join(FIXTURES, name);
+const MODULE = "e2e-import-wizard";
+const NEW_MODULE = "e2e-import-wizard-app";
+
+const isPreview = (request: Request) =>
+  request.url().endsWith("/Key/UilmImportPreview") && request.method() === "POST";
+const isPresign = (request: Request) =>
+  request.url().includes("/Storage/GetPreSignedUrlForUpload") && request.method() === "POST";
+const isImport = (request: Request) =>
+  request.url().endsWith("/Key/UilmImport") && request.method() === "POST";
+
+async function chooseFile(page: Page, filePath: string) {
+  await page.getByRole("button", { name: "Choose File" }).setInputFiles(filePath);
+}
+
+/** Drops files on the dropzone as a drag and drop would (the file input itself takes one file). */
+async function dropFiles(page: Page, files: { name: string; type: string; content: string }[]) {
+  const dataTransfer = await page.evaluateHandle((items) => {
+    const transfer = new DataTransfer();
+    for (const item of items)
+      transfer.items.add(new File([item.content], item.name, { type: item.type }));
+    return transfer;
+  }, files);
+  const zone = page.getByTestId("import-keys-dialog").locator("[role=presentation]").first();
+  await zone.dispatchEvent("dragenter", { dataTransfer });
+  await zone.dispatchEvent("drop", { dataTransfer });
+}
+
+async function openWizard(page: Page, translations: TranslationsPage) {
+  await openTranslations(page);
+  await translations.expectPageLoaded();
+  await translations.openImportExportMenu();
+  await translations.openImportKeysModal();
+}
+
+async function screenshot(page: Page, name: string) {
+  await test.info().attach(name, { body: await page.screenshot(), contentType: "image/png" });
+}
+
+/** Removes the modules this spec creates, whatever state an earlier run left. */
+async function cleanUp(api: LocalizationApi) {
+  for (const name of [MODULE, NEW_MODULE]) {
+    const id = await api.moduleId(name);
+    if (id) await api.deleteModule(id);
+  }
+}
+
+test.describe("Import keys wizard", () => {
+  test("choose file → review changes → done, with refusals and a stale review", async ({
+    page,
+  }) => {
+    test.setTimeout(600_000);
+    const translations = new TranslationsPage(page);
+    const api = await LocalizationApi.capture(page);
+    await cleanUp(api);
+
+    const languages = (await api.languages()).map((language) => language.languageCode);
+    const moduleId = await api.createModule(MODULE);
+    await api.createKey({
+      keyName: "btn.save",
+      moduleId,
+      culture: "en-US",
+      value: "Save",
+      translations: [{ culture: "de-DE", value: "Speichern" }],
+    });
+
+    const presigns: Request[] = [];
+    const previews: Request[] = [];
+    page.on("request", (request) => {
+      if (isPresign(request)) presigns.push(request);
+      if (isPreview(request)) previews.push(request);
+    });
+
+    try {
+      await test.step("1. Step 0 (H1, H11)", async () => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await openWizard(page, translations);
+        const dialog = translations.importDialog();
+        await expect(dialog).toHaveClass(/sm:max-w-\[640px\]/);
+        await expect(page.getByRole("listitem").filter({ hasText: "Choose file" })).toHaveAttribute(
+          "aria-current",
+          "step",
+        );
+        await expect(page.getByTestId("import-format-note")).toBeVisible();
+        await expect(page.getByText("JSON, CSV, XLSX · one file · max 10 MB")).toBeVisible();
+        await expect(translations.reviewChangesButton()).toBeDisabled();
+        await screenshot(page, "step0-empty-1440");
+      });
+
+      await test.step("2. Refused files never upload (C1)", async () => {
+        await chooseFile(page, fixture("notes.txt"));
+        await expect(page.getByText(/file type/i).first()).toBeVisible();
+        await dropFiles(page, [
+          { name: "a.json", type: "application/json", content: "[]" },
+          { name: "b.csv", type: "text/csv", content: "ItemId" },
+        ]);
+        await expect(page.getByText(/too many files/i).first()).toBeVisible();
+        await expect(translations.reviewChangesButton()).toBeDisabled();
+        expect(presigns).toHaveLength(0);
+      });
+
+      await test.step("3. Missing columns inline (C2)", async () => {
+        await chooseFile(page, fixture("bad-columns.csv"));
+        await translations.clickReviewChanges();
+        await translations.expectFileError("missing required columns");
+        await expect(page.getByTestId("import-file-error")).toContainText("KeyName");
+        await expect(page.getByText("bad-columns.csv", { exact: true })).toBeVisible();
+        await screenshot(page, "step0-file-error-1440");
+      });
+
+      await test.step("4. Too many keys inline (C2)", async () => {
+        const tooMany = writeTooManyKeysFile(test.info().outputPath("too-many.json"));
+        await translations.removeUploadedFile();
+        await chooseFile(page, tooMany);
+        await translations.clickReviewChanges();
+        await translations.expectFileError("more than 20,000 keys");
+      });
+
+      await test.step("5. Review mixed.json (H2, H3, H4, C13, C14)", async () => {
+        await translations.removeUploadedFile();
+        await chooseFile(page, fixture("mixed.json"));
+        await translations.clickReviewChanges();
+        await translations.expectReviewLoaded();
+        await expect(translations.importDialog()).toHaveClass(/w-\[min\(96vw,1100px\)\]/);
+        await expect(page.getByTestId("import-review-summary")).toHaveText(
+          "3 keys: 1 new, 1 changed, 1 blocked 1 new module.",
+        );
+        if (!languages.includes("it-IT")) {
+          await expect(page.getByTestId("import-review-warning")).toContainText("it-IT");
+        }
+        await expect(page.getByTestId("import-review-module")).toHaveCount(2);
+        await expect(page.getByRole("combobox", { name: "Status" })).toHaveText("Changed");
+        const row = translations.reviewKeyRows().first();
+        await expect(row).toContainText(`${MODULE} · btn.save`);
+        await expect(row).toContainText("Speichern");
+        await expect(row).toContainText("Sichern");
+        await expect(translations.importSubmitButton()).toHaveText("Import 2 keys");
+
+        for (const viewport of [
+          { width: 1440, height: 900 },
+          { width: 1024, height: 768 },
+          { width: 375, height: 812 },
+        ]) {
+          await page.setViewportSize(viewport);
+          const scrolls = await page.evaluate(
+            () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+          );
+          expect(scrolls, `no horizontal page scroll at ${viewport.width}px`).toBe(false);
+          await screenshot(page, `step1-mixed-${viewport.width}`);
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+      });
+
+      await test.step("6. Filters, search and paging (H5, H12)", async () => {
+        await translations.filterReviewByStatus("All");
+        await expect(translations.reviewKeyRows()).toHaveCount(3);
+        await translations.filterReviewByModule(NEW_MODULE);
+        await expect(translations.reviewKeyRows()).toHaveCount(1);
+        await translations.filterReviewByModule("All modules");
+        await translations.searchReview("btn");
+        await expect(translations.reviewKeyRows()).toHaveCount(1);
+        await translations.searchReview("");
+        await expect(translations.reviewKeyRows()).toHaveCount(3);
+      });
+
+      await test.step("7. Back keeps the file and does not upload again (H6, C13)", async () => {
+        const uploadsBefore = presigns.length;
+        const timings: number[] = [];
+        for (let run = 0; run < 10; run += 1) {
+          const started = Date.now();
+          await translations.importDialog().getByRole("button", { name: "Back" }).click();
+          await expect(translations.stepHeading()).toBeFocused();
+          timings.push(Date.now() - started);
+          await expect(page.getByText("mixed.json", { exact: true })).toBeVisible();
+          await translations.clickReviewChanges();
+          await translations.expectReviewLoaded();
+        }
+        test.info().annotations.push({
+          type: "C13 step change (ms, max of 10)",
+          description: String(Math.max(...timings)),
+        });
+        expect(Math.max(...timings)).toBeLessThanOrEqual(200);
+        expect(presigns).toHaveLength(uploadsBefore);
+      });
+
+      await test.step("8. A key edited after the review → toast and re-review (C4)", async () => {
+        const key = await api.findKey("btn.save", moduleId);
+        expect(key).toBeTruthy();
+        await api.updateKey(key!, {
+          resources: [
+            { culture: "en-US", value: "Save" },
+            { culture: "de-DE", value: "Speichern!" },
+          ],
+        });
+        const previewsBefore = previews.length;
+        await translations.importSubmitButton().click();
+        await expect(
+          page.getByText(
+            "Keys or the file changed after your review. The review has been updated.",
+          ),
+        ).toBeVisible({ timeout: 30_000 });
+        await expect.poll(() => previews.length).toBeGreaterThan(previewsBefore);
+        await expect(page.getByTestId("import-review-summary")).toBeVisible();
+      });
+
+      await test.step("9. Import → Done with the result (H7, H8)", async () => {
+        const importRequest = page.waitForRequest(isImport);
+        await translations.importSubmitButton().click();
+        const body = (await importRequest).postDataJSON() as Record<string, string>;
+        expect(body).toEqual(
+          expect.objectContaining({
+            reviewId: expect.any(String),
+            contentHash: expect.any(String),
+            reviewFingerprint: expect.any(String),
+            messageCoRelationId: expect.any(String),
+          }),
+        );
+        await translations.expectImportResult();
+        await expect(page.getByTestId("import-result-created")).toContainText("1");
+        await expect(page.getByTestId("import-result-updated")).toContainText("1");
+        await expect(page.getByTestId("import-result-new-modules")).toContainText("1");
+        await screenshot(page, "step2-success-1440");
+        await translations.closeImportDialogFooter();
+        await expect.poll(() => api.moduleId(NEW_MODULE), { timeout: 60_000 }).toBeTruthy();
+      });
+
+      await test.step("10. All-unchanged XLSX → Nothing to import (C6)", async () => {
+        await openWizard(page, translations);
+        await chooseFile(page, fixture("unchanged.xlsx"));
+        await translations.clickReviewChanges();
+        await translations.expectReviewLoaded();
+        await expect(page.getByTestId("import-nothing-to-import")).toBeVisible();
+        await expect(translations.importSubmitButton()).toBeDisabled();
+        await expect(translations.importSubmitButton()).toHaveText("Nothing to import");
+        await screenshot(page, "step1-nothing-1440");
+        await translations.closeImportDialogFooter();
+      });
+
+      await test.step("11. Update-only import, dialog closed at once → page completion (H9)", async () => {
+        const updateOnly = test.info().outputPath("update-only.json");
+        fs.writeFileSync(
+          updateOnly,
+          JSON.stringify([
+            {
+              Module: MODULE,
+              KeyName: "btn.save",
+              Resources: [{ Culture: "de-DE", Value: `Sichern ${Date.now()}` }],
+            },
+          ]),
+        );
+        await openWizard(page, translations);
+        await chooseFile(page, updateOnly);
+        await translations.clickReviewChanges();
+        await translations.expectReviewLoaded();
+        expect(await translations.importReviewedKeysIfAny()).toBe("started");
+        await translations.closeImportDialogFooter();
+        await expect(page.getByText("Import complete")).toBeVisible({ timeout: 120_000 });
+      });
+
+      await test.step("12. Keyboard pass (H13)", async () => {
+        await openWizard(page, translations);
+        await page.keyboard.press("Tab");
+        const focused = await page.evaluate(() => document.activeElement?.tagName ?? "");
+        expect(focused).not.toBe("BODY");
+        await chooseFile(page, fixture("mixed.json"));
+        await translations.reviewChangesButton().focus();
+        await page.keyboard.press("Enter");
+        await translations.expectReviewLoaded();
+        await page.keyboard.press("Tab");
+        await expect(page.locator(":focus")).toBeVisible();
+        await expect(
+          page.getByRole("listitem").filter({ hasText: "Review changes" }),
+        ).toHaveAttribute("aria-current", "step");
+        await page.keyboard.press("Escape");
+      });
+    } finally {
+      await test.step("14. Cleanup", async () => {
+        await cleanUp(api);
+      });
+    }
+  });
+});

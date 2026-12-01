@@ -51,8 +51,12 @@ vi.mock("@/modules/localization/components/modals/auto-translate/auto-translate"
 vi.mock("@/modules/localization/components/modals/export-key/export-key", () => ({
   default: () => null,
 }));
+const importDialogProps = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
 vi.mock("../../components/import-language-file/import-file-modal", () => ({
-  default: () => null,
+  default: (props: Record<string, unknown>) => {
+    importDialogProps.current = props;
+    return null;
+  },
 }));
 vi.mock("../localization-timeline/localization-timeline", () => ({
   default: () => null,
@@ -910,7 +914,16 @@ describe("language-table (extra coverage)", () => {
       const { container } = renderWithProviders(<LanguageTable />);
       await user.click(openTopMenu(container));
       await user.click(await screen.findByText("Import keys"));
-      // The import dialog state flips without crashing.
+      // The import wizard mounts with the page's import progress callbacks and no `data` prop (SPEC21 §6).
+      await waitFor(() => expect(importDialogProps.current).not.toBeNull());
+      expect(importDialogProps.current).toEqual(
+        expect.objectContaining({
+          dialogTitle: "Import Keys",
+          onImportStarted: expect.any(Function),
+          onImportRequestFailed: expect.any(Function),
+        }),
+      );
+      expect(importDialogProps.current).not.toHaveProperty("data");
       expect(screen.getByText("Translations")).toBeTruthy();
     });
 

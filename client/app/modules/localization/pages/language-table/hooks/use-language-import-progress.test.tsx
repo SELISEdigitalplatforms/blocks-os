@@ -6,7 +6,16 @@ import { localizationQueryKeys } from "@/modules/localization/constants/query-ke
 
 import { toast } from "@/hooks/use-toast";
 import { createQueryWrapper } from "@/modules/localization/test-utils/query-wrapper";
-import { getModuleSyncDelay, useLanguageImportProgress } from "./use-language-import-progress";
+import {
+  dispatchImportNotification,
+  exampleImportResult,
+  importNotification,
+} from "@/modules/localization/test-utils/helpers/import-result";
+import {
+  getModuleSyncDelay,
+  parseLanguageImportNotification,
+  useLanguageImportProgress,
+} from "./use-language-import-progress";
 
 vi.mock("@/hooks/use-toast", () => ({ toast: vi.fn() }));
 
@@ -196,5 +205,88 @@ describe("useLanguageImportProgress", () => {
 
     await waitFor(() => expect(result.current.modules.data).toHaveLength(1));
     await waitFor(() => expect(result.current.importProgress.isSyncingModules).toBe(false));
+  });
+
+  it("ends an import on its notification even when no key was added (SPEC21 H9)", async () => {
+    // An update-only import: the key count never grows.
+    const refetch = vi.fn().mockResolvedValue({ data: { totalCount: 10 } });
+    const { wrapper, queryClient } = createQueryWrapper();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const { result } = renderHook(() => useLanguageImportProgress({ totalCount: 10, refetch }), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.onImportStarted({ correlationId: "c1", fileName: "update.xlsx" });
+    });
+    act(() =>
+      dispatchImportNotification(
+        importNotification("c1", true, exampleImportResult({ created: 0 })),
+      ),
+    );
+
+    await waitFor(() => expect(result.current.progress).toBeNull());
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Import complete" }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: localizationQueryKeys.modules.all });
+  });
+
+  it("marks the import failed on a failed notification from the worker (SPEC21 C8)", async () => {
+    const refetch = vi.fn().mockResolvedValue({ data: { totalCount: 0 } });
+    const { wrapper } = createQueryWrapper();
+    const { result } = renderHook(() => useLanguageImportProgress({ totalCount: 0, refetch }), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.onImportStarted({ correlationId: "c1", fileName: "keys.json" });
+    });
+    act(() =>
+      dispatchImportNotification(
+        importNotification("c2", false, exampleImportResult({ errorCode: "INVALID_FILE" })),
+      ),
+    );
+    expect(result.current.progress?.status).toBe("processing");
+
+    act(() =>
+      dispatchImportNotification(
+        importNotification("c1", false, exampleImportResult({ errorCode: "PARTIALLY_APPLIED" })),
+      ),
+    );
+    expect(result.current.progress?.status).toBe("failed");
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
+  });
+
+  it("reads the correlation id, outcome and result of the server's import notification", () => {
+    expect(parseLanguageImportNotification(importNotification("c1", true))).toEqual({
+      correlationId: "c1",
+      isSuccess: true,
+      fileId: "file-1",
+      result: exampleImportResult(),
+    });
+    // Wrapped in `message`, in PascalCase, as some hubs deliver it.
+    expect(
+      parseLanguageImportNotification({
+        message: JSON.stringify({
+          Payload: { ResponseKey: "c9" },
+          DenormalizedPayload: {
+            Message: { IsSuccess: "false", Result: { Created: 2, ErrorCode: "FILE_CHANGED" } },
+          },
+        }),
+      }),
+    ).toEqual({
+      correlationId: "c9",
+      isSuccess: false,
+      fileId: undefined,
+      result: {
+        created: 2,
+        updated: 0,
+        unchanged: 0,
+        skipped: 0,
+        newModules: 0,
+        skippedLanguages: [],
+        errorCode: "FILE_CHANGED",
+      },
+    });
   });
 });
