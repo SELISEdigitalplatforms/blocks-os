@@ -247,38 +247,86 @@ namespace Configuration.DomainService.Shared.Services
 
         public async Task ClearOtherOrganizationDefaultsAsync(string organizationId, string keepConfigurationId, DateTime savedAt)
         {
+            var builder = Builders<MailServerConfiguration>.Filter;
+            await ClearOtherMarksAsync(
+                builder.And(OfOrganization(organizationId), builder.Eq(mc => mc.IsOrganizationDefault, true)),
+                Builders<MailServerConfiguration>.Update.Set(mc => mc.IsOrganizationDefault, false),
+                keepConfigurationId,
+                savedAt,
+                "ConfigurationRepository.ClearOtherOrganizationDefaultsAsync");
+        }
+
+        public async Task SetMailProjectFallbackAsync(string configurationId, bool isProjectFallback, DateTime lastUpdatedDate, string lastUpdatedBy)
+        {
+            var collection = _dbContextProvider.GetCollection<MailServerConfiguration>(_mailConfigurationCollectionName);
+
+            var filter = Builders<MailServerConfiguration>.Filter.Eq(mc => mc.ItemId, configurationId);
+            var update = Builders<MailServerConfiguration>.Update
+                .Set(mc => mc.IsProjectFallback, isProjectFallback)
+                .Set(mc => mc.LastUpdatedDate, lastUpdatedDate)
+                .Set(mc => mc.LastUpdatedBy, lastUpdatedBy);
+
+            // Denied is an error, as for a whole-document save, so the caller is never told a mark was set
+            // that wasn't.
+            var editFilter = await _dataAccess.EditFilterAsync(OsSchemas.MailServerConfiguration, filter, "ConfigurationRepository.SetMailProjectFallbackAsync");
+            if (editFilter is null)
+                throw new UnauthorizedAccessException("Access to the mail configuration was denied by the data access policy.");
+
+            await _dataAccess.CheckUpdateAsync(OsSchemas.MailServerConfiguration, update, "ConfigurationRepository.SetMailProjectFallbackAsync");
+            await collection.UpdateOneAsync(editFilter, update);
+        }
+
+        public async Task ClearOtherProjectFallbacksAsync(string keepConfigurationId, DateTime savedAt)
+        {
+            await ClearOtherMarksAsync(
+                Builders<MailServerConfiguration>.Filter.Eq(mc => mc.IsProjectFallback, true),
+                Builders<MailServerConfiguration>.Update.Set(mc => mc.IsProjectFallback, false),
+                keepConfigurationId,
+                savedAt,
+                "ConfigurationRepository.ClearOtherProjectFallbacksAsync");
+        }
+
+        /// <summary>
+        /// Clears a mark (organization default, project default) on the <paramref name="marked"/> configurations
+        /// saved before <paramref name="keepConfigurationId"/>, then settles a race that left several marked.
+        /// </summary>
+        private async Task ClearOtherMarksAsync(
+            FilterDefinition<MailServerConfiguration> marked,
+            UpdateDefinition<MailServerConfiguration> update,
+            string keepConfigurationId,
+            DateTime savedAt,
+            string caller)
+        {
             var collection = _dbContextProvider.GetCollection<MailServerConfiguration>(_mailConfigurationCollectionName);
             var builder = Builders<MailServerConfiguration>.Filter;
 
             // MongoDB keeps milliseconds, so compare at that precision or a tie never matches.
             savedAt = new DateTime(savedAt.Ticks - (savedAt.Ticks % TimeSpan.TicksPerMillisecond), savedAt.Kind);
-            var marked = builder.And(OfOrganization(organizationId), builder.Eq(mc => mc.IsOrganizationDefault, true));
-            var update = Builders<MailServerConfiguration>.Update.Set(mc => mc.IsOrganizationDefault, false);
 
-            // One update for the whole organization. Saves are ordered by (LastUpdatedDate, ItemId), so
-            // of two saves racing to be the default the later one wins, and a tie still has a winner.
-            if (!await ClearDefaultsAsync(collection, builder.And(marked, OrderedBefore(keepConfigurationId, savedAt)), update))
+            // One update for every marked configuration. Saves are ordered by (LastUpdatedDate, ItemId), so of
+            // two saves racing for the mark the later one wins, and a tie still has a winner.
+            if (!await ClearMarksAsync(collection, builder.And(marked, OrderedBefore(keepConfigurationId, savedAt)), update, caller))
             {
                 return;
             }
 
             // A slower save stamped earlier can land after this one's clear. Whoever finishes last
             // sees both marks here and clears every mark ordered before the latest one; a save landing
-            // meanwhile that is later still is left alone and settles the organization itself.
-            var scope = await _dataAccess.ReadAsync(OsSchemas.MailServerConfiguration, marked, "ConfigurationRepository.ClearOtherOrganizationDefaultsAsync", useProjection: false);
+            // meanwhile that is later still is left alone and settles the marks itself.
+            var scope = await _dataAccess.ReadAsync(OsSchemas.MailServerConfiguration, marked, caller, useProjection: false);
             if (!scope.Granted)
             {
                 return;
             }
 
-            var defaults = await scope.Apply(collection).ToListAsync();
-            if (defaults.Count > 1)
+            var holders = await scope.Apply(collection).ToListAsync();
+            if (holders.Count > 1)
             {
-                var latest = defaults
+                var latest = holders
                     .OrderByDescending(mc => mc.LastUpdatedDate)
                     .ThenByDescending(mc => mc.ItemId, StringComparer.Ordinal)
                     .First();
-                await ClearDefaultsAsync(collection, builder.And(marked, OrderedBefore(latest.ItemId, latest.LastUpdatedDate)), update);
+                await ClearMarksAsync(collection, builder.And(marked, OrderedBefore(latest.ItemId, latest.LastUpdatedDate)), update, caller);
             }
         }
 
@@ -293,18 +341,19 @@ namespace Configuration.DomainService.Shared.Services
                     builder.And(builder.Eq(mc => mc.LastUpdatedDate, savedAt), builder.Lt(mc => mc.ItemId, itemId))));
         }
 
-        private async Task<bool> ClearDefaultsAsync(
+        private async Task<bool> ClearMarksAsync(
             IMongoCollection<MailServerConfiguration> collection,
             FilterDefinition<MailServerConfiguration> filter,
-            UpdateDefinition<MailServerConfiguration> update)
+            UpdateDefinition<MailServerConfiguration> update,
+            string caller)
         {
-            var editFilter = await _dataAccess.EditFilterAsync(OsSchemas.MailServerConfiguration, filter, "ConfigurationRepository.ClearOtherOrganizationDefaultsAsync");
+            var editFilter = await _dataAccess.EditFilterAsync(OsSchemas.MailServerConfiguration, filter, caller);
             if (editFilter is null)
             {
                 return false;
             }
 
-            await _dataAccess.CheckUpdateAsync(OsSchemas.MailServerConfiguration, update, "ConfigurationRepository.ClearOtherOrganizationDefaultsAsync");
+            await _dataAccess.CheckUpdateAsync(OsSchemas.MailServerConfiguration, update, caller);
             await collection.UpdateManyAsync(editFilter, update);
             return true;
         }

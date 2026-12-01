@@ -11,12 +11,22 @@ import React from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { toast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
+import { Banner } from "@/components/ui-kits/banner/banner";
 import { useDeleteEmailConfig, useGetEmailConfigUsage } from "../../../../hooks/use-email-config";
 interface DeleteEmailConfigProps {
   configId: string;
   onClose: () => void;
+  /**
+   * The configuration's name when it is the project default: the dialog then warns that
+   * organizations without a default of their own fall back to the platform default.
+   */
+  projectDefaultName?: string;
 }
-const DeleteEmailConfig: React.FC<DeleteEmailConfigProps> = ({ configId, onClose }) => {
+const DeleteEmailConfig: React.FC<DeleteEmailConfigProps> = ({
+  configId,
+  onClose,
+  projectDefaultName,
+}) => {
   const { t } = useT("os.communication.mail");
   const { isPending, mutateAsync } = useDeleteEmailConfig();
   // Read when the dialog opens. Deleting never depends on it: templates that name the
@@ -64,6 +74,11 @@ const DeleteEmailConfig: React.FC<DeleteEmailConfigProps> = ({ configId, onClose
           <span className="opacity-0">{configId}</span>
         </DialogDescription>
       </DialogHeader>
+      {projectDefaultName && (
+        <Banner variant="warning" className="mb-0">
+          {t("DELETE_EMAIL_CONFIG.PROJECT_DEFAULT_WARNING", { name: projectDefaultName })}
+        </Banner>
+      )}
       <DialogFooter className="flex flex-row gap-2">
         <DialogTrigger>
           <Button variant="outline" size="default" disabled={false}>

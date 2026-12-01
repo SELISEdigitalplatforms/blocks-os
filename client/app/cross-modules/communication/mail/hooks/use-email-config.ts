@@ -47,6 +47,18 @@ export const useSaveEmailConfig = () => {
   });
 };
 
+/** Sets or removes the project default; the lists refetch so the chips follow the server. */
+export const useSetProjectFallback = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: ["email-config", "project-fallback"],
+    mutationFn: emailService.setProjectFallback,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["email-configs"] });
+    },
+  });
+};
+
 export const useDeleteEmailConfig = () => {
   const queryClient = useQueryClient();
   return useMutation({

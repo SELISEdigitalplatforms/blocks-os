@@ -39,6 +39,13 @@ export function TemplateConfigurationOptions({
     if (config.isDefault) {
       return (
         <Badge variant="secondary" className={CHIP_CLASS}>
+          {t("EMAIL_CONFIGURE.PLATFORM_DEFAULT")}
+        </Badge>
+      );
+    }
+    if (config.isProjectFallback) {
+      return (
+        <Badge variant="success" className={CHIP_CLASS}>
           {t("EMAIL_CONFIGURE.PROJECT_DEFAULT")}
         </Badge>
       );

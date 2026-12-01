@@ -33,8 +33,9 @@ namespace Mail.DomainService.Services
         Task<EmailTemplate?> GetEmailTemplateByIdAsync(string templateId);
 
         /// <summary>
-        /// One read: the first outbound configuration of the template's own, the organization's default, then the
-        /// project default. Inbound configurations are never chosen.
+        /// One read: the first outbound configuration of the template's own, the organization's default, the project
+        /// default (IsProjectFallback, a Default organization configuration), then the platform default (IsDefault).
+        /// Inbound configurations are never chosen.
         /// </summary>
         Task<MailServerConfigurationChoice> GetMailServerConfigurationForSendAsync(string? templateConfigurationId, string organizationId);
         Task<bool> MailTemplateForPurposeExists(string purpose, string language);

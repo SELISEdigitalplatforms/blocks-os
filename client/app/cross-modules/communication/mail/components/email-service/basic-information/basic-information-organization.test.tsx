@@ -19,6 +19,7 @@ vi.mock("@blocks-communication/mail/hooks/use-email-config", () => ({
         configurations: [
           { itemId: "def", name: "Default", isDefault: true, isInbound: false },
           { itemId: "gmail", name: "Gmail Test", isInbound: false },
+          { itemId: "fallback", name: "Project SMTP", isInbound: false, isProjectFallback: true },
           { itemId: "inbox", name: "Inbox", isInbound: true },
           { itemId: "acme-smtp", name: "Acme SMTP", organizationId: "acme", isInbound: false },
           { itemId: "acme-in", name: "Acme Inbox", organizationId: "acme", isInbound: true },
@@ -81,7 +82,11 @@ describe("BasicInformation per organization (H1, H8, D9)", () => {
     expect(within(gmail).getByText("Default")).toBeTruthy();
     expect(within(gmail).queryByText("Default organization")).toBeNull();
     const projectDefault = within(listbox).getByRole("option", { name: "Default" });
-    expect(within(projectDefault).getByText("PROJECT DEFAULT")).toBeTruthy();
+    expect(within(projectDefault).getByText("PLATFORM DEFAULT")).toBeTruthy();
+    // C16 / H5: the project default carries its own chip instead of the Default organization's.
+    const projectFallback = within(listbox).getByRole("option", { name: "Project SMTP" });
+    expect(within(projectFallback).getByText("PROJECT DEFAULT")).toBeTruthy();
+    expect(within(projectFallback).queryByText("Default")).toBeNull();
     expect(within(listbox).queryByRole("option", { name: "Acme Inbox" })).toBeNull();
     expect(within(listbox).queryByRole("option", { name: "Inbox" })).toBeNull();
   });
@@ -99,6 +104,7 @@ describe("BasicInformation per organization (H1, H8, D9)", () => {
     const gmail = within(listbox).getByRole("option", { name: "Gmail Test" });
     expect(within(gmail).queryByText("Default")).toBeNull();
     expect(within(listbox).queryByText("PROJECT DEFAULT")).toBeNull();
+    expect(within(listbox).queryByText("PLATFORM DEFAULT")).toBeNull();
   });
 
   it("saves in the page's organization, with Organization default as an empty configuration (D9)", async () => {

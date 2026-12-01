@@ -21,6 +21,10 @@ namespace Configuration.DomainService.Mail.Services
         private const string ConfigurationIdField = "ConfigurationId";
         private const string OrganizationIdField = nameof(MailConfiguration.OrganizationId);
         private const string IsOrganizationDefaultField = nameof(MailConfiguration.IsOrganizationDefault);
+        private const string IsProjectFallbackField = nameof(MailConfiguration.IsProjectFallback);
+        private const string InboundProjectFallback = "An inbound configuration can't be the project default";
+        private const string NotDefaultOrganizationProjectFallback = "Only a Default organization configuration can be the project default";
+        private const string PlatformProjectFallback = "The platform default can't be the project default";
 
         private readonly IConfigurationRepository _configurationRepository;
         private readonly IMailConfigurationProviderRegistry _providers;
@@ -80,6 +84,13 @@ namespace Configuration.DomainService.Mail.Services
                 }
             }
 
+            // The project default spans organizations, so only an unconfined caller may change it (403).
+            if (configuration.IsProjectFallback is { } requestedFallback
+                && requestedFallback != (existing?.IsProjectFallback ?? false))
+            {
+                CallerOrganization.EnsureUnconfined();
+            }
+
             if (!_providers.TryResolve(configuration.Provider, configuration.IsInbound, out var definition, out var providerError))
             {
                 _logger.LogInformation("Saving mail configuration end -- Unsupported provider or direction");
@@ -112,6 +123,7 @@ namespace Configuration.DomainService.Mail.Services
             await AddSharedValidationErrorsAsync(configuration, errors, cancellationToken).ConfigureAwait(false);
 
             var organizationId = await ResolveOrganizationAsync(configuration, existing, errors, cancellationToken).ConfigureAwait(false);
+            AddProjectFallbackErrors(configuration, organizationId, errors);
 
             if (errors.Count > 0)
             {
@@ -170,6 +182,10 @@ namespace Configuration.DomainService.Mail.Services
 
             // After the save, so the new default exists before the old one loses its mark.
             await ClearOtherOrganizationDefaultsAsync(entity).ConfigureAwait(false);
+            if (configuration.IsProjectFallback == true)
+            {
+                await ClearOtherProjectFallbacksAsync(entity.ItemId, entity.LastUpdatedDate).ConfigureAwait(false);
+            }
 
             _logger.LogInformation("Saving mail configuration end -- Success");
             return MailConfigurationMutationResult.Success(entity.ItemId);
@@ -386,6 +402,117 @@ namespace Configuration.DomainService.Mail.Services
             return MailConfigurationMutationResult.Success(newConfig.ItemId);
         }
 
+        public async Task<MailConfigurationMutationResult> SetProjectFallbackAsync(
+            SetProjectFallbackRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+
+            // The project default applies to every organization: a confined caller never changes it (403).
+            CallerOrganization.EnsureUnconfined();
+
+            var errors = new Dictionary<string, string>();
+            if (string.IsNullOrWhiteSpace(request.ConfigurationId))
+            {
+                errors[ConfigurationIdField] = "Invalid or missing ConfigurationId";
+            }
+            if (request.IsProjectFallback is null)
+            {
+                errors[IsProjectFallbackField] = "Invalid or missing IsProjectFallback";
+            }
+            if (errors.Count > 0)
+            {
+                return MailConfigurationMutationResult.Invalid(errors);
+            }
+
+            var configurationId = request.ConfigurationId!;
+            var isProjectFallback = request.IsProjectFallback!.Value;
+
+            var existing = await _configurationRepository
+                .GetMailConfigurationByIdAsync(configurationId)
+                .ConfigureAwait(false);
+            if (existing is null)
+            {
+                return MailConfigurationMutationResult.Invalid(ConfigurationIdField, ConfigurationNotFound);
+            }
+
+            if (isProjectFallback && ProjectFallbackRefusal(existing.IsInbound, existing.OrganizationId, existing.IsDefault) is { } refusal)
+            {
+                return MailConfigurationMutationResult.Invalid(ConfigurationIdField, refusal);
+            }
+
+            // Already in the asked-for state: nothing to write.
+            if (existing.IsProjectFallback == isProjectFallback)
+            {
+                return MailConfigurationMutationResult.Success(existing.ItemId);
+            }
+
+            var savedAt = DateTime.UtcNow;
+            await _configurationRepository
+                .SetMailProjectFallbackAsync(existing.ItemId, isProjectFallback, savedAt, BlocksContext.GetContext()?.UserId ?? "")
+                .ConfigureAwait(false);
+
+            if (isProjectFallback)
+            {
+                // After the write, so the new project default exists before the old one loses its mark.
+                await ClearOtherProjectFallbacksAsync(existing.ItemId, savedAt).ConfigureAwait(false);
+            }
+
+            _logger.LogInformation(
+                "Project default {Change} for configuration {ConfigurationId}",
+                isProjectFallback ? "set" : "removed",
+                LogSafe.Value(existing.ItemId));
+            return MailConfigurationMutationResult.Success(existing.ItemId);
+        }
+
+        /// <summary>
+        /// Why a configuration can't be the project default, or null when it can: it must be outbound, of the
+        /// Default organization, and not the platform record.
+        /// </summary>
+        private static string? ProjectFallbackRefusal(bool isInbound, string? organizationId, bool isPlatformDefault)
+        {
+            if (isInbound)
+            {
+                return InboundProjectFallback;
+            }
+            if (OrganizationIds.Normalize(organizationId) != OrganizationIds.Default)
+            {
+                return NotDefaultOrganizationProjectFallback;
+            }
+            return isPlatformDefault ? PlatformProjectFallback : null;
+        }
+
+        /// <summary>
+        /// Clears the project-default mark on every other configuration once one is set.
+        /// </summary>
+        /// <remarks>
+        /// The mark is already written, so a failure here must not fail the request: the project keeps two marks,
+        /// sends pick the lowest id meanwhile, and the next set settles them. Logged with the configuration id and
+        /// the failure type only.
+        /// </remarks>
+        private async Task ClearOtherProjectFallbacksAsync(string configurationId, DateTime savedAt)
+        {
+            string? failureType = null;
+            try
+            {
+                await _configurationRepository
+                    .ClearOtherProjectFallbacksAsync(configurationId, savedAt)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                failureType = exception.GetType().Name;
+            }
+
+            if (failureType is not null)
+            {
+                _logger.LogWarning(
+                    "Project default -- the other configurations' project default marks could not be cleared ({FailureType}) for configuration {ConfigurationId}",
+                    failureType,
+                    LogSafe.Value(configurationId));
+            }
+        }
+
         /// <summary>
         /// The organization the saved configuration belongs to, adding an error when the request
         /// can't have it, and checking the organization-default mark.
@@ -426,6 +553,20 @@ namespace Configuration.DomainService.Mail.Services
                 errors[OrganizationIdField] = "Organization not found";
             }
             return requested;
+        }
+
+        /// <summary>
+        /// Refuses a project-default mark the configuration can't carry: inbound, or not of the Default organization
+        /// (the create's requested organization, the edit's stored one). The platform record never gets here: its
+        /// sender-name-only save ignores the mark.
+        /// </summary>
+        private static void AddProjectFallbackErrors(MailConfiguration configuration, string organizationId, IDictionary<string, string> errors)
+        {
+            if (configuration.IsProjectFallback == true
+                && ProjectFallbackRefusal(configuration.IsInbound, organizationId, isPlatformDefault: false) is { } refusal)
+            {
+                errors[IsProjectFallbackField] = refusal;
+            }
         }
 
         /// <summary>
@@ -564,6 +705,8 @@ namespace Configuration.DomainService.Mail.Services
             entity.OrganizationId = organizationId;
             entity.IsOrganizationDefault = !configuration.IsInbound
                 && (configuration.IsOrganizationDefault ?? existing?.IsOrganizationDefault ?? false);
+            entity.IsProjectFallback = !configuration.IsInbound
+                && (configuration.IsProjectFallback ?? existing?.IsProjectFallback ?? false);
 
             // Only ever a reference, and only one the provider just handed back, in the field of
             // the provider's own mode. The plaintext on the request is not assigned anywhere here.
@@ -609,7 +752,10 @@ namespace Configuration.DomainService.Mail.Services
                 // The copy stays in the source's organization but is never its default: an
                 // organization has one.
                 OrganizationId = OrganizationIds.Normalize(source.OrganizationId),
-                IsOrganizationDefault = false
+                IsOrganizationDefault = false,
+
+                // Likewise never the project default: a project has one.
+                IsProjectFallback = false
             };
 
         /// <summary>
@@ -645,6 +791,7 @@ namespace Configuration.DomainService.Mail.Services
                 Provider = entity.Provider,
                 OrganizationId = OrganizationIds.Normalize(entity.OrganizationId),
                 IsOrganizationDefault = entity.IsOrganizationDefault,
+                IsProjectFallback = entity.IsProjectFallback,
                 IsEnableSnsConfiguration = entity.IsEnableSnsConfiguration,
                 AuthenticationType = entity.AuthenticationType,
                 SecurityMode = entity.SecurityMode,

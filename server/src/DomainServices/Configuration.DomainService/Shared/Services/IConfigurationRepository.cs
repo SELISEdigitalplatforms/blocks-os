@@ -54,6 +54,20 @@ namespace Configuration.DomainService.Shared.Services
         Task ClearOtherOrganizationDefaultsAsync(string organizationId, string keepConfigurationId, DateTime savedAt);
 
         /// <summary>
+        /// Sets <see cref="MailServerConfiguration.IsProjectFallback"/> and the audit fields of one configuration in
+        /// place, leaving every other field of the stored document untouched. Throws
+        /// <see cref="UnauthorizedAccessException"/> when the data access policy denies the update.
+        /// </summary>
+        Task SetMailProjectFallbackAsync(string configurationId, bool isProjectFallback, DateTime lastUpdatedDate, string lastUpdatedBy);
+
+        /// <summary>
+        /// Clears <see cref="MailServerConfiguration.IsProjectFallback"/>, in one update, on every configuration saved
+        /// before <paramref name="keepConfigurationId"/> (by <paramref name="savedAt"/>, then id), exactly like
+        /// <see cref="ClearOtherOrganizationDefaultsAsync"/> but across the whole project.
+        /// </summary>
+        Task ClearOtherProjectFallbacksAsync(string keepConfigurationId, DateTime savedAt);
+
+        /// <summary>
         /// The configurations whose <see cref="MailServerConfiguration.ClientSecretReference"/> or
         /// <see cref="MailServerConfiguration.AccountPasswordReference"/> equals
         /// <paramref name="secretReference"/>, in the caller's tenant. Used to warn before a secret

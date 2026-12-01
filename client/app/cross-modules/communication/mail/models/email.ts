@@ -359,6 +359,11 @@ export interface IEmailConfig {
   organizationId?: string;
   /** Whether it is its organization's default. */
   isOrganizationDefault?: boolean;
+  /**
+   * Whether it is the project default: the Default organization configuration that every
+   * organization without a default of its own sends through, before the platform default.
+   */
+  isProjectFallback?: boolean;
 }
 
 /**
