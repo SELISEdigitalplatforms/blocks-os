@@ -535,7 +535,7 @@ export async function usersListResponseFlow(
 
 /** Opens IAM › Users with the given query string (for example "?page=1&pageSize=50"). */
 export async function openUsersWithQueryFlow(page: Page, query = "") {
-  await openIam(page, `user${query}`, "Users");
+  await openIam(page, `users${query}`, "Users");
   await waitForUsersListSettledFlow(page);
 }
 
