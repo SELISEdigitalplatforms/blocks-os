@@ -260,7 +260,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: SELISEdigitalplatforms/blocks-inventory/.github/workflows/sonarqube-dotnet.yml@a9c7946993ffc683744ade542039bcf90242d52c
+    uses: ./.github/workflows/sonarqube-dotnet.yml
     with:
       SOLUTION_NAME: ${{ needs.initialization.outputs.solution_name }}
       WORKING_DIRECTORY: "server"
