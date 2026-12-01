@@ -132,7 +132,8 @@ describe("DefaultForOrganizationsDialog (H1, H2, C15, design G)", () => {
     ).toBeTruthy();
     // No template: the checklist looks up no copies; the column reads every configuration.
     expect(h.templateIds).toEqual(expect.arrayContaining([undefined]));
-    expect(h.configsArgs.at(-1)).toEqual([undefined]);
+    // No organization: every configuration with its full list.
+    expect(h.configsArgs.at(-1)).toEqual([]);
     expect(screen.getByText("Default today")).toBeTruthy();
     expect(row("Acme Corp")).toBeChecked();
     expect(row("Globex")).not.toBeChecked();

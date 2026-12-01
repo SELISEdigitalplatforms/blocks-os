@@ -68,7 +68,7 @@ export function DefaultForOrganizationsDialog({
   // No template, so no copies lookup: only the enabled organizations, 25 per page.
   const data = useOrganizationChecklistData(undefined);
   // Every configuration with its full list, for the "Default today" column.
-  const { data: allConfigs } = useGetEmailSecretConfigs(undefined);
+  const { data: allConfigs } = useGetEmailSecretConfigs();
   const { mutateAsync, isPending } = useSetOrganizationDefaults();
   // Fixed while the dialog is open (it mounts per opening): the delta is taken against it.
   const [initialIds] = useState(() => new Set(config.defaultForOrganizationIds ?? []));

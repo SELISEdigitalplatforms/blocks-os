@@ -238,6 +238,59 @@ interface EmailConfigCardProps {
   children?: React.ReactNode;
 }
 
+/**
+ * Where a shared card stands on organization X's page: whether X is on its list (which then holds
+ * at most X), and the name of X's own default that comes first instead, if X has one.
+ */
+const sharedStanding = (config: IEmailConfig, sharedFor?: SharedCardOrganization) => {
+  const isSharedDefaultOf =
+    !!sharedFor && (config.defaultForOrganizationIds ?? []).includes(sharedFor.id);
+  return {
+    isSharedDefaultOf,
+    inUseInstead: isSharedDefaultOf ? sharedFor.ownDefaultName : undefined,
+  };
+};
+
+/** The header chips: ORG DEFAULT or ASSIGNED · NOT IN USE, the platform and project defaults, DEFAULT FOR N ORGS. */
+function CardChips({
+  config,
+  showOrganization,
+  showsDefaultChips,
+  showsDefaultForCount,
+  isSharedDefaultOf,
+  inUseInstead,
+}: Readonly<{
+  config: IEmailConfig;
+  showOrganization: boolean;
+  showsDefaultChips: boolean;
+  showsDefaultForCount: boolean;
+  isSharedDefaultOf: boolean;
+  inUseInstead?: string;
+}>) {
+  const { t } = useT("os.communication.mail");
+  const defaultForIds = config.defaultForOrganizationIds ?? [];
+  // The organization's own default comes first, so a shared one is then assigned but not in use.
+  const showsOrgDefault =
+    (showOrganization && !!config.isOrganizationDefault) || (isSharedDefaultOf && !inUseInstead);
+  return (
+    <>
+      {showsOrgDefault && <Badge variant="info">{t("EMAIL_CONFIGURE.ORG_DEFAULT")}</Badge>}
+      {inUseInstead && <Badge variant="outline">{t("EMAIL_CONFIGURE.ASSIGNED_NOT_IN_USE")}</Badge>}
+      {showsDefaultChips && config.isDefault && (
+        <Badge variant="secondary">{t("EMAIL_CONFIGURE.PLATFORM_DEFAULT")}</Badge>
+      )}
+      {showsDefaultChips && config.isProjectFallback && (
+        <Badge variant="success">{t("EMAIL_CONFIGURE.PROJECT_DEFAULT")}</Badge>
+      )}
+      {showsDefaultForCount && defaultForIds.length > 0 && (
+        <Badge variant="outline">
+          {t("EMAIL_CONFIGURE.DEFAULT_FOR_COUNT", { count: defaultForIds.length })}
+        </Badge>
+      )}
+    </>
+  );
+}
+
 /** One configuration: header with chips and the ⋮ menu, details when expanded. */
 export function EmailConfigCard({
   config,
@@ -268,16 +321,10 @@ export function EmailConfigCard({
   const canDelete = !config.isDefault;
   const canAssign = !!onAssign && !config.isInbound;
   const canToggleProjectDefault = !!onToggleProjectDefault && isProjectDefaultEligible(config);
-  const showsDefaultChips = showDefaultChips || showOrganization;
   const defaultForIds = config.defaultForOrganizationIds ?? [];
   const canDefaultForOrganizations = !!onDefaultForOrganizations && isSharedDefaultEligible(config);
   const canToggleSharedDefault = !!sharedFor && isSharedDefaultEligible(config);
-  // On an organization's page the list holds at most that organization.
-  const isSharedDefaultOf = !!sharedFor && defaultForIds.includes(sharedFor.id);
-  // The organization's own default comes first, so a shared one is then assigned but not in use.
-  const inUseInstead = isSharedDefaultOf ? sharedFor.ownDefaultName : undefined;
-  const showsOrgDefault =
-    (showOrganization && !!config.isOrganizationDefault) || (isSharedDefaultOf && !inUseInstead);
+  const { isSharedDefaultOf, inUseInstead } = sharedStanding(config, sharedFor);
 
   return (
     <AccordionItem
@@ -290,21 +337,14 @@ export function EmailConfigCard({
         <AccordionTrigger className="text-xl font-semibold hover:no-underline">
           <div className="flex w-full min-w-0 flex-wrap items-center gap-2 pr-14 text-left">
             <span className="break-words">{config.name}</span>
-            {showsOrgDefault && <Badge variant="info">{t("EMAIL_CONFIGURE.ORG_DEFAULT")}</Badge>}
-            {inUseInstead && (
-              <Badge variant="outline">{t("EMAIL_CONFIGURE.ASSIGNED_NOT_IN_USE")}</Badge>
-            )}
-            {showsDefaultChips && config.isDefault && (
-              <Badge variant="secondary">{t("EMAIL_CONFIGURE.PLATFORM_DEFAULT")}</Badge>
-            )}
-            {showsDefaultChips && config.isProjectFallback && (
-              <Badge variant="success">{t("EMAIL_CONFIGURE.PROJECT_DEFAULT")}</Badge>
-            )}
-            {onDefaultForOrganizations && defaultForIds.length > 0 && (
-              <Badge variant="outline">
-                {t("EMAIL_CONFIGURE.DEFAULT_FOR_COUNT", { count: defaultForIds.length })}
-              </Badge>
-            )}
+            <CardChips
+              config={config}
+              showOrganization={showOrganization}
+              showsDefaultChips={showDefaultChips || showOrganization}
+              showsDefaultForCount={!!onDefaultForOrganizations}
+              isSharedDefaultOf={isSharedDefaultOf}
+              inUseInstead={inUseInstead}
+            />
           </div>
         </AccordionTrigger>
         {(canAssign ||
