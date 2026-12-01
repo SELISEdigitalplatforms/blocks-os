@@ -43,6 +43,13 @@ export interface ISaveMailConfigPayload {
   /** Sent only in multi-org projects; the server keeps an edited configuration's organization. */
   organizationId?: string;
   isOrganizationDefault?: boolean;
+  /** Sent only when the form offers "Use as project default"; omitted keeps the stored value. */
+  isProjectFallback?: boolean;
+}
+
+export interface ISetProjectFallbackPayload {
+  configurationId: string;
+  isProjectFallback: boolean;
 }
 
 // The file endpoints answer `application/octet-stream`, which the HTTP client hands back as a
@@ -210,6 +217,26 @@ class EmailService {
   };
 
   /** How many templates name the configuration, across every organization and language. */
+  /** Marks or unmarks a Default organization configuration as the project default. */
+  setProjectFallback = (
+    payload: ISetProjectFallbackPayload,
+  ): Promise<{
+    errors: null | unknown;
+    isSuccess: boolean;
+    itemId: string;
+  }> =>
+    http
+      .post<{
+        errors: unknown;
+        isSuccess: boolean;
+        itemId?: string;
+      }>(MAIL_CONFIG_ENDPOINTS.SET_PROJECT_FALLBACK, payload, undefined, { absoluteUrl: true })
+      .then((response) => ({
+        isSuccess: !!response?.isSuccess,
+        errors: response?.errors ?? null,
+        itemId: response?.itemId ?? payload.configurationId,
+      }));
+
   getConfigurationUsage = (configurationId: string): Promise<number> =>
     http
       .get<{ isSuccess: boolean; templateCount?: number }>(

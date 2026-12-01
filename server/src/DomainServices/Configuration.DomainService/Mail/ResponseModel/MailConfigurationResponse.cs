@@ -47,6 +47,12 @@ namespace Configuration.DomainService.Mail.ResponseModel
         /// </summary>
         public bool IsOrganizationDefault { get; set; }
 
+        /// <summary>
+        /// Whether this is the project default: the Default organization configuration every organization
+        /// without a default of its own sends through, before the platform default (<see cref="IsDefault"/>).
+        /// </summary>
+        public bool IsProjectFallback { get; set; }
+
         public bool IsInbound { get; set; }
         public MailServiceProvider Provider { get; set; }
         public bool IsEnableSnsConfiguration { get; set; }

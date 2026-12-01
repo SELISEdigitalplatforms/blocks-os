@@ -74,6 +74,29 @@ namespace Mail.DomainService.Tests
         }
 
         [Fact]
+        public void Deserialize_WithoutIsProjectFallback_ReadsFalse()
+        {
+            // blocks-os-net-react#225 C15: documents written before the project default existed.
+            BsonSerializer.Deserialize<MailServerConfiguration>(Document()).IsProjectFallback.Should().BeFalse();
+        }
+
+        [Fact]
+        public void Deserialize_WithIsProjectFallback_ReadsTheExactElementNameTheGenesisEntityWrites()
+        {
+            // blocks-os writes the element through Genesis 4.6.8's entity, and only when true.
+            var written = new Blocks.Genesis.Entities.Os.MailServerConfiguration { ItemId = "cfg-1", Name = "Gmail Test", IsProjectFallback = true }.ToBsonDocument();
+            written["IsProjectFallback"].AsBoolean.Should().BeTrue();
+
+            var document = Document();
+            document.Add("IsProjectFallback", true);
+
+            BsonSerializer.Deserialize<MailServerConfiguration>(document).IsProjectFallback.Should().BeTrue();
+            BsonClassMap.LookupClassMap(typeof(MailServerConfiguration))
+                .GetMemberMap(nameof(MailServerConfiguration.IsProjectFallback))
+                .ElementName.Should().Be("IsProjectFallback");
+        }
+
+        [Fact]
         public void TheGenesisEntity_CarriesTheSameField()
         {
             // H1, H12: the Genesis release in use is the one with blocks-genesis-net 1cb776f, whose
