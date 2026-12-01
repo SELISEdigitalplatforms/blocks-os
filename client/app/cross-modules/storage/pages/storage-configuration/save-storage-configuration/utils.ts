@@ -9,8 +9,8 @@ const I18N_MODULE = "os.storage";
 /** Upper bound for a configured upload/download URL expiry (7 days), matching the backend's own limit. */
 const MAX_EXPIRY_SECONDS = 604_800;
 
-/** Upper bound for a configured maximum file size (50 MB), matching the backend's own limit. */
-const MAX_FILE_SIZE_MB = 50;
+/** Upper bound for a configured maximum file size (100 MB), matching the backend's own limit. */
+const MAX_FILE_SIZE_MB = 100;
 
 /**
  * `isEditMode` controls whether the provider-identity/credential fields below are required.
