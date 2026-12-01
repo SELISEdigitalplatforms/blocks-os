@@ -58,10 +58,6 @@ export function ConsoleRoute() {
         event.preventDefault();
         setCommandsOpen((open) => !open);
       }
-      if (event.shiftKey && event.key.toLowerCase() === "l") {
-        event.preventDefault();
-        setShowCity((visible) => !visible);
-      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -84,7 +80,6 @@ export function ConsoleRoute() {
         onOpenChange={setCommandsOpen}
         showCity={showCity}
         onToggleCity={() => setShowCity((visible) => !visible)}
-        onEnvironmentFilterChange={setEnvironmentFilter}
       />
     </>
   );

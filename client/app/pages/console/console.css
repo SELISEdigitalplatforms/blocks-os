@@ -233,51 +233,6 @@
   scrollbar-color: hsl(var(--border-default)) transparent;
   scrollbar-width: thin;
 }
-.console-command-dialog {
-  --radius-sm: 0.5rem;
-  background: var(--glass-pop);
-  -webkit-backdrop-filter: blur(24px);
-  backdrop-filter: blur(24px);
-}
-.console-command-dialog [cmdk-group-heading] {
-  padding: 12px 10px 6px;
-  color: hsl(var(--muted-foreground));
-  font-size: 11px;
-  font-weight: 600;
-}
-.console-command-item {
-  display: flex;
-  min-height: 42px;
-  align-items: center;
-  gap: 10px;
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 13px;
-  cursor: pointer;
-}
-.console-command-item[data-selected="true"] {
-  background: hsl(var(--primary) / 0.09);
-  color: hsl(var(--primary));
-}
-.console-command-item[data-disabled="true"] {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.console-command-icon {
-  display: flex;
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  background: hsl(var(--surface-warm));
-  color: hsl(var(--muted-foreground));
-}
-.console-command-icon svg {
-  width: 16px;
-  height: 16px;
-}
 @keyframes os-city-cloud-drift {
   from {
     transform: translateX(-22px);
@@ -300,8 +255,7 @@
   .os-console :is(.city-cloud, .road-wheel-spin, .motion-breathe, [data-skeleton]) {
     animation: none;
   }
-  .os-console *,
-  .console-command-dialog * {
+  .os-console * {
     transition-duration: 0s !important;
   }
 }
