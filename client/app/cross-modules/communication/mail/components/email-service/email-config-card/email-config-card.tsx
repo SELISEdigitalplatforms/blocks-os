@@ -1,5 +1,5 @@
 import React from "react";
-import { EllipsisVertical, ListChecks, Pencil, Trash } from "lucide-react";
+import { EllipsisVertical, ListChecks, Pencil, Star, StarOff, Trash } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import {
   AccordionContent,
@@ -24,6 +24,17 @@ import {
   usesPasswordAuthentication,
 } from "@blocks-communication/mail/models/email";
 import { useGetEmailConfigUsage } from "@blocks-communication/mail/hooks/use-email-config";
+import {
+  DEFAULT_ORGANIZATION_ID,
+  organizationOf,
+} from "@blocks-communication/mail/constants/organization";
+
+/**
+ * Whether a configuration may be the project default: outbound, of the Default organization, and
+ * not the platform record.
+ */
+export const isProjectDefaultEligible = (config: IEmailConfig) =>
+  !config.isInbound && !config.isDefault && organizationOf(config) === DEFAULT_ORGANIZATION_ID;
 
 // Credentials follow the authentication type in both directions: an Office 365
 // inbound record signs in with OAuth and has no username or password to show.
@@ -117,6 +128,11 @@ interface EmailConfigCardProps {
   isFirst: boolean;
   /** Multi-org projects mark organization and project defaults and show the organization. */
   showOrganization: boolean;
+  /**
+   * The PLATFORM DEFAULT and PROJECT DEFAULT chips. The Email page shows them with multi-org on and
+   * off; other hosts show them only with {@link showOrganization}, as before.
+   */
+  showDefaultChips?: boolean;
   /** The card's organization name; shown only with {@link showOrganization}. */
   organizationName?: string;
   onEdit: () => void;
@@ -126,6 +142,14 @@ interface EmailConfigCardProps {
    * send mail; a host without it shows no such item.
    */
   onAssign?: () => void;
+  /**
+   * Sets or removes the project default. Given only where the page may change it (the Email page
+   * showing the Default organization, or without organizations); the item then shows on eligible
+   * cards only.
+   */
+  onToggleProjectDefault?: () => void;
+  /** The project-default request of this card is pending: the item is disabled so it can't be sent twice. */
+  projectDefaultPending?: boolean;
   /** The open edit and delete dialogs, rendered next to the card rather than inside its header. */
   children?: React.ReactNode;
 }
@@ -139,6 +163,9 @@ export function EmailConfigCard({
   onEdit,
   onDelete,
   onAssign,
+  showDefaultChips = false,
+  onToggleProjectDefault,
+  projectDefaultPending = false,
   children,
 }: Readonly<EmailConfigCardProps>) {
   const { t } = useT("os.communication.mail");
@@ -154,6 +181,8 @@ export function EmailConfigCard({
   const canEdit = !config.isDefault || !config.isInbound;
   const canDelete = !config.isDefault;
   const canAssign = !!onAssign && !config.isInbound;
+  const canToggleProjectDefault = !!onToggleProjectDefault && isProjectDefaultEligible(config);
+  const showsDefaultChips = showDefaultChips || showOrganization;
 
   return (
     <AccordionItem
@@ -169,12 +198,15 @@ export function EmailConfigCard({
             {showOrganization && config.isOrganizationDefault && (
               <Badge variant="info">{t("EMAIL_CONFIGURE.ORG_DEFAULT")}</Badge>
             )}
-            {showOrganization && config.isDefault && (
-              <Badge variant="secondary">{t("EMAIL_CONFIGURE.PROJECT_DEFAULT")}</Badge>
+            {showsDefaultChips && config.isDefault && (
+              <Badge variant="secondary">{t("EMAIL_CONFIGURE.PLATFORM_DEFAULT")}</Badge>
+            )}
+            {showsDefaultChips && config.isProjectFallback && (
+              <Badge variant="success">{t("EMAIL_CONFIGURE.PROJECT_DEFAULT")}</Badge>
             )}
           </div>
         </AccordionTrigger>
-        {(canAssign || canEdit || canDelete) && (
+        {(canAssign || canToggleProjectDefault || canEdit || canDelete) && (
           <div className="absolute right-6 top-1/2 -translate-y-1/2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -192,6 +224,24 @@ export function EmailConfigCard({
                   <DropdownMenuItem className="gap-2" onSelect={onAssign}>
                     <ListChecks className="h-3.5 w-3.5" />
                     <span>{t("EMAIL_CONFIGURE.ASSIGN_TEMPLATES")}</span>
+                  </DropdownMenuItem>
+                )}
+                {canToggleProjectDefault && (
+                  <DropdownMenuItem
+                    className="gap-2"
+                    disabled={projectDefaultPending}
+                    onSelect={onToggleProjectDefault}
+                  >
+                    {config.isProjectFallback ? (
+                      <StarOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Star className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {config.isProjectFallback
+                        ? t("EMAIL_CONFIGURE.REMOVE_AS_PROJECT_DEFAULT")
+                        : t("EMAIL_CONFIGURE.SET_AS_PROJECT_DEFAULT")}
+                    </span>
                   </DropdownMenuItem>
                 )}
                 {canEdit && (

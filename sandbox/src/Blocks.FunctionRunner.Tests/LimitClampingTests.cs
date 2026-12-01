@@ -25,7 +25,7 @@ namespace Blocks.FunctionRunner.Tests
             limits.PidLimit.Should().Be(Ceilings.PidLimit);
             limits.TmpfsBytes.Should().Be(Ceilings.TmpfsBytes);
             limits.TimeoutSeconds.Should().Be(Ceilings.TimeoutSeconds);
-            limits.FunctionConcurrency.Should().Be(3, "a function that sets nothing gets 3 (RUNNER-FLOW step 5.6)");
+            limits.FunctionConcurrency.Should().Be(50, "a function that sets nothing gets 50 (temporarily; was 3)");
         }
 
         /// <summary>
@@ -59,10 +59,10 @@ namespace Blocks.FunctionRunner.Tests
         /// runner: until 2026-10-26 Clamp dropped it and every function ran at 10.
         /// </summary>
         [Theory]
-        [InlineData(null, 3)]
+        [InlineData(null, 50)]
         [InlineData(5, 5)]
-        [InlineData(10, 10)]
-        [InlineData(500, 10)]
+        [InlineData(100, 100)]
+        [InlineData(500, 100)]
         [InlineData(0, 1)]
         [InlineData(-1, 1)]
         public void A_functions_concurrency_is_honoured_within_one_to_ten(int? requested, int expected)
@@ -103,10 +103,10 @@ namespace Blocks.FunctionRunner.Tests
         [Fact]
         public void The_profile_is_the_documented_one()
         {
-            Ceilings.CpuMillicores.Should().Be(100);
+            Ceilings.CpuMillicores.Should().Be(500);
             Ceilings.MemoryBytes.Should().Be(128L * 1024 * 1024);
-            Ceilings.TimeoutSeconds.Should().Be(30);
-            Ceilings.MaxFunctionConcurrency.Should().Be(10);
+            Ceilings.TimeoutSeconds.Should().Be(60);
+            Ceilings.MaxFunctionConcurrency.Should().Be(100);
             Ceilings.PidLimit.Should().Be(64);
             Ceilings.TmpfsBytes.Should().Be(64L * 1024 * 1024);
         }

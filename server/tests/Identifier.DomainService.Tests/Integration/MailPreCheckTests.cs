@@ -198,12 +198,20 @@ namespace Identifier.DomainService.Tests.Integration
             return doc;
         }
 
-        private static BsonDocument Config(string id, string? organizationId = "default", bool inbound = false, bool organizationDefault = false, bool projectDefault = false) =>
-            new()
+        private static BsonDocument Config(string id, string? organizationId = "default", bool inbound = false, bool organizationDefault = false, bool projectDefault = false, bool projectFallback = false)
+        {
+            var doc = new BsonDocument
             {
                 { "_id", id }, { "OrganizationId", organizationId is null ? BsonNull.Value : organizationId }, { "IsInbound", inbound },
                 { "IsOrganizationDefault", organizationDefault }, { "IsDefault", projectDefault }
             };
+            // Written only when true, as blocks-os does: older documents have no element.
+            if (projectFallback)
+            {
+                doc.Add("IsProjectFallback", true);
+            }
+            return doc;
+        }
 
         [Theory]
         [MemberData(nameof(Implementations))]
@@ -292,6 +300,36 @@ namespace Identifier.DomainService.Tests.Integration
 
             await Configs(Config("cfg-project", organizationId: "acme", projectDefault: true));
             (await Check(impl, "p", "en-US", ["a@b.c"], true)).Should().BeNull();
+        }
+
+        // ---- blocks-os-net-react#225 H12: the project default (IsProjectFallback) is a candidate too ----
+
+        [Theory]
+        [MemberData(nameof(Implementations))]
+        public async Task OnlyCandidateIsTheProjectDefault_AConfigurationIsFound(string impl)
+        {
+            using var _ = new IntegrationContext(MongoIntegrationFixture.NewTenantId());
+            await Templates(Template("t", "p", "", "default"));
+            // No platform record and no organization default: only the project default can send.
+            await Configs(Config("cfg-plain"));
+
+            (await Check(impl, "p", "en-US", ["a@b.c"], true)).Should().Contain("mail server configuration");
+
+            await Configs(Config("cfg-fallback", organizationId: null, projectFallback: true));
+            (await Check(impl, "p", "en-US", ["a@b.c"], true)).Should().BeNull();
+        }
+
+        [Theory]
+        [MemberData(nameof(Implementations))]
+        public async Task AnInboundOrAnotherOrganizationsProjectDefaultMark_IsNotACandidate(string impl)
+        {
+            using var _ = new IntegrationContext(MongoIntegrationFixture.NewTenantId());
+            await Templates(Template("t", "p", null, "default"));
+            await Configs(
+                Config("cfg-inbound-fallback", inbound: true, projectFallback: true),
+                Config("cfg-acme-fallback", organizationId: "acme", projectFallback: true));
+
+            (await Check(impl, "p", "en-US", ["a@b.c"], true)).Should().Contain("mail server configuration");
         }
     }
 }

@@ -440,7 +440,7 @@ export const Users = () => {
               totalCount={data.totalCount}
               onChange={onPageChangeHandler}
               onPageSizeChange={(pageSize) =>
-                setQueryParams((params) => ({ ...params, pageSize, page: 1 }))
+                setQueryParams((params) => ({ ...params, pageSize, page: 0 }))
               }
             />
           )}

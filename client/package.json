@@ -77,7 +77,7 @@
     "react-hook-form": "^7.55.0",
     "react-markdown": "^10.1.0",
     "react-qr-code": "^2.0.18",
-    "react-router": "^8.0.0",
+    "react-router": "^8.5.1",
     "react-syntax-highlighter": "^16.1.1",
     "recharts": "^2.15.4",
     "regexpp": "^3.2.0",
