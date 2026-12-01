@@ -102,13 +102,14 @@ namespace Mail.DomainService.Tests
         }
 
         /// <summary>A configuration document; optional elements are left out when null, like documents written before them.</summary>
-        private static BsonDocument Configuration(string id, string? organizationId, bool? isDefault = null, bool? isOrganizationDefault = null, bool? isInbound = null)
+        private static BsonDocument Configuration(string id, string? organizationId, bool? isDefault = null, bool? isOrganizationDefault = null, bool? isInbound = null, bool? isProjectFallback = null)
         {
             var doc = new BsonDocument { { "_id", id }, { "Name", id }, { "Host", "smtp.test" }, { "Port", 587 }, { "SenderAddress", "noreply@app.test" } };
             if (organizationId is not null) doc.Add("OrganizationId", organizationId);
             if (isDefault is not null) doc.Add("IsDefault", isDefault.Value);
             if (isOrganizationDefault is not null) doc.Add("IsOrganizationDefault", isOrganizationDefault.Value);
             if (isInbound is not null) doc.Add("IsInbound", isInbound.Value);
+            if (isProjectFallback is not null) doc.Add("IsProjectFallback", isProjectFallback.Value);
             return doc;
         }
 
@@ -566,6 +567,170 @@ namespace Mail.DomainService.Tests
 
             _logger.Lines.Should().Contain(l => l.Level == LogLevel.Error && l.Message.StartsWith("MAIL MAPPING")
                 && l.Message.Contains("organizationId=acme") && l.Message.Contains("configurationSource=none"));
+        }
+
+        // ---------- blocks-os-net-react#225: the project default (IsProjectFallback) ----------
+
+        /// <summary>Example 2: "Welcome" of the Default organization names no configuration; g1 is the project default.</summary>
+        private void SeedProjectFallback(string fallbackOrganization = "default")
+        {
+            Templates().InsertOne(Template("T-welcome", "default", "", name: "Welcome"));
+            Configurations().InsertOne(Configuration("g1", fallbackOrganization, isProjectFallback: true));
+        }
+
+        private void ExpectSource(string source) =>
+            _logger.Lines.Should().Contain(l => l.Message.StartsWith("MAIL MAPPING") && l.Message.Contains($"configurationSource={source}"));
+
+        [Fact]
+        public async Task ProjectFallback_H6_OrganizationWithoutADefault_UsesTheProjectDefault()
+        {
+            SeedProjectFallback();
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "g1");
+            _selectionReads.Should().Be(2, "C12: the project default joins the one configuration read");
+            ExpectSource("project-fallback");
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        public async Task ProjectFallback_H6_C15_StoredWithoutAnOrganization_IsADefaultOrganizationConfiguration(string? organizationId)
+        {
+            Templates().InsertOne(Template("T-welcome", "default", "", name: "Welcome"));
+            var doc = Configuration("g1", organizationId: null, isProjectFallback: true);
+            if (organizationId is not null) doc.Add("OrganizationId", organizationId);
+            Configurations().InsertOne(doc);
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "g1");
+            ExpectSource("project-fallback");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_H6_QueuedMailWithoutAnOrganization_UsesTheProjectDefault()
+        {
+            // IAM invites and password resets: the Default organization, which has no default of its own here.
+            SeedProjectFallback();
+            SignIn("acme");
+            _selectionReads = 0;
+
+            (await _service.ProcessQueuedMailAsync(Send(purpose: "Welcome"))).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "g1");
+            ExpectSource("project-fallback");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_H7_TheTemplatesOwnConfiguration_WinsOverTheProjectDefault()
+        {
+            SeedProjectFallback();
+            Configurations().InsertOne(Configuration("s1", "default"));
+            Templates().UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", "T-welcome"), Builders<BsonDocument>.Update.Set("MailConfigurationId", "s1"));
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "s1");
+            ExpectSource("template");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_H8_TheOrganizationsOwnDefault_WinsOverTheProjectDefault()
+        {
+            SeedProjectFallback();
+
+            (await HttpSend("acme", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "C-acme");
+            ExpectSource("organization-default");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_H8_TheDefaultOrganizationsOwnDefault_WinsForDefaultOrganizationSends()
+        {
+            SeedProjectFallback();
+            Configurations().InsertOne(Configuration("C-org-def", "default", isOrganizationDefault: true));
+
+            (await HttpSend("default", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "C-org-def");
+            ExpectSource("organization-default");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_H9_C10_WithoutOne_ThePlatformRecordIsUsedAsBefore()
+        {
+            // Example 5 after removal, and C10 after a delete: no configuration carries the mark.
+            Templates().InsertOne(Template("T-welcome", "default", "", name: "Welcome"));
+            Configurations().InsertOne(Configuration("g1", "default", isProjectFallback: false));
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "C-def");
+            ExpectSource("project-default");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_C11_ATemplateNamingADeletedConfiguration_ContinuesToTheProjectDefault()
+        {
+            SeedProjectFallback();
+            Templates().UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", "T-welcome"), Builders<BsonDocument>.Update.Set("MailConfigurationId", "gone"));
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "g1");
+            ExpectSource("project-fallback");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_C8_WhileTwoMarksExist_TheLowestIdWins()
+        {
+            SeedProjectFallback();
+            Configurations().InsertOne(Configuration("g0", "default", isProjectFallback: true));
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "g0");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_AnInboundMark_IsNeverUsed()
+        {
+            Templates().InsertOne(Template("T-welcome", "default", "", name: "Welcome"));
+            Configurations().InsertOne(Configuration("g1", "default", isInbound: true, isProjectFallback: true));
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "C-def");
+            ExpectSource("project-default");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_AMarkOnAnotherOrganizationsConfiguration_IsNeverUsed()
+        {
+            // The invariant keeps the mark on Default organization configurations; one written elsewhere is ignored.
+            SeedProjectFallback(fallbackOrganization: "acme");
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "C-def");
+            ExpectSource("project-default");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_C10_NoOutboundCandidateAtAll_StillFailsAsBefore()
+        {
+            Configurations().DeleteMany(FilterDefinition<BsonDocument>.Empty);
+            Templates().InsertOne(Template("T-welcome", "default", "", name: "Welcome"));
+            Configurations().InsertOne(Configuration("g1", "default", isInbound: true, isProjectFallback: true));
+
+            var response = await HttpSend("globex", purpose: "Welcome");
+
+            response.IsSuccess.Should().BeFalse();
+            response.Errors.Should().ContainValue(ConfigurationMissingMessage);
+            ExpectSource("none");
         }
 
         internal sealed record LogLine(LogLevel Level, string Message);

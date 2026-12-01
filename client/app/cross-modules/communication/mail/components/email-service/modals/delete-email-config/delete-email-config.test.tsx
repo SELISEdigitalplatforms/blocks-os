@@ -22,10 +22,10 @@ vi.mock("../../../../hooks/use-email-config", () => ({
 
 import DeleteEmailConfig from "./delete-email-config";
 
-const renderModal = (onClose = vi.fn()) => {
+const renderModal = (onClose = vi.fn(), projectDefaultName?: string) => {
   render(
     <Dialog open>
-      <DeleteEmailConfig configId="cfg-1" onClose={onClose} />
+      <DeleteEmailConfig configId="cfg-1" onClose={onClose} projectDefaultName={projectDefaultName} />
     </Dialog>,
   );
   return onClose;
@@ -74,7 +74,7 @@ describe("DeleteEmailConfig", () => {
     renderModal();
     expect(h.usageIds).toContain("cfg-1");
     expect(
-      screen.getByText("Used by 2 templates; they'll use the organization default or the project default."),
+      screen.getByText("Used by 2 templates; they'll use the organization default, the project default or the platform default.",),
     ).toBeTruthy();
   });
 
@@ -82,8 +82,25 @@ describe("DeleteEmailConfig", () => {
     h.usage = { data: 1 };
     renderModal();
     expect(
-      screen.getByText("Used by 1 template; it'll use the organization default or the project default."),
+      screen.getByText("Used by 1 template; it'll use the organization default, the project default or the platform default.",),
     ).toBeTruthy();
+  });
+
+  it("warns that the project default falls back to the platform default, then deletes it (H14)", async () => {
+    h.mutateAsync.mockResolvedValue({ isSuccess: true });
+    renderModal(vi.fn(), "Gmail Test");
+    expect(
+      screen.getByText(
+        "Gmail Test is the project default. After it's deleted, organizations without a default of their own send through the platform default until you pick another project default.",
+      ),
+    ).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Delete Configuration" }));
+    await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledWith({ configurationId: "cfg-1" }));
+  });
+
+  it("shows no project-default warning for another configuration", () => {
+    renderModal();
+    expect(screen.queryByText(/is the project default\./)).toBeNull();
   });
 
   it("still deletes when the usage can't be loaded (C8)", async () => {

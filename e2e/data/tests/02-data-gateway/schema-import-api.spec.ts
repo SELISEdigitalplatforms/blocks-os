@@ -1,4 +1,5 @@
 import path from "path";
+import { readFile, writeFile } from "fs/promises";
 import { randomUUID } from "crypto";
 import { expect, type Page } from "@playwright/test";
 import { test } from "../../support/test-base";
@@ -172,6 +173,52 @@ test.describe("feature: schema import preview and apply API (#99)", () => {
         timeout: 30_000,
       });
       await expect(page.locator("table:visible").getByTitle(added, { exact: true })).toHaveCount(0);
+    });
+
+    await test.step("edited file: rename field code by hand in the export (ContentHash left as exported) -> the review shows the edit and the import applies it", async () => {
+      const renamed = `code_ed_${ts}`;
+      const exported = JSON.parse(
+        await readFile(path.join(test.info().outputDir, "export.json"), "utf-8"),
+      ) as { Schemas: Array<{ SchemaName: string; Fields: Array<{ Name: string }> }> };
+      const schema = exported.Schemas.find((s) => s.SchemaName === name);
+      const field = schema?.Fields.find((f) => f.Name === "code");
+      expect(field, `field code of ${name} in the export`).toBeTruthy();
+      field!.Name = renamed;
+      const editedPath = path.join(test.info().outputDir, "export-edited.json");
+      await writeFile(editedPath, JSON.stringify(exported, null, 2), "utf-8");
+
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await openDataGateway(page);
+      const modal = new ImportSchemaModal(page);
+      await modal.open();
+      const preview = await modal.chooseAndReview(editedPath);
+      fileId = (preview.postDataJSON() as { fileId: string }).fileId;
+      await modal.expectRowStatus(name, "Changed");
+      await modal.close();
+
+      const row = await previewRow();
+      expect(row.changes).toContainEqual(expect.objectContaining({ field: `field:${renamed}`, kind: "added" }));
+      expect(row.changes).toContainEqual(expect.objectContaining({ field: "field:code", kind: "removed" }));
+      const { body } = await post<{ contentHash: string | null }>("import/preview", { fileId });
+      const correlationId = randomUUID();
+      const { status } = await post("import", {
+        fileId,
+        contentHash: body.data?.contentHash ?? null,
+        messageCoRelationId: correlationId,
+        items: [{ schemaName: name, expectedFingerprint: row.currentFingerprint }],
+      });
+      expect(status).toBe(200);
+      await expect
+        .poll(() => countNotifications(page, correlationId), {
+          timeout: 90_000,
+          message: "schema-import notification for the edited file's apply",
+        })
+        .toBe(1);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      expect(await selectSchema(page, name)).toBe(true);
+      await expect(
+        page.locator("table:visible").getByTitle(renamed, { exact: true }).first(),
+      ).toBeVisible({ timeout: 30_000 });
     });
     // Cleanup: the afterEach deletes E2eImpA.
   });

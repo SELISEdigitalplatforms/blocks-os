@@ -150,6 +150,7 @@
   "WORKFLOW_EDITOR_CONTROLS.UNNAMED_TRIGGER": "Unnamed Trigger",
   "WORKFLOW_EDITOR_CONTROLS.ZOOM_IN": "Zoom in",
   "WORKFLOW_EDITOR_CONTROLS.ZOOM_OUT": "Zoom out",
+  "WORKFLOW_EDITOR_EDGE_DEFAULT.DELETE_CONNECTION": "Delete connection",
   "WORKFLOW_EDITOR_EDGE_DEFAULT.ITEM_COUNT_one": "{{count}} item",
   "WORKFLOW_EDITOR_EDGE_DEFAULT.ITEM_COUNT_other": "{{count}} items",
   "WORKFLOW_EXECUTION_EDITOR.CONTINUE_FROM_THE_FAILED": "Continue from the failed step. Finished steps are not run again. Function steps also skip items that already succeeded; other steps run all their items again.",

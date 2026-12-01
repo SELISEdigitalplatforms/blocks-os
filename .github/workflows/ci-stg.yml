@@ -4,13 +4,13 @@ on:
   push:
     branches:
       - stg
-  pull_request:
-    branches:
-      - stg
-    types:
-      - opened
-      - reopened
-      - synchronize
+  # pull_request:
+  #   branches:
+  #     - stg
+  #   types:
+  #     - opened
+  #     - reopened
+  #     - synchronize
 
 env:
   # ========================================
