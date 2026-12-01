@@ -140,6 +140,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-sonar-client-
 
+      # node.maxspace: the JavaScript analyzer ran out of its default 2240 MB Node.js heap on this client; the runner has ~7.9 GB.
       - name: SonarQube scan
         uses: sonarsource/sonarqube-scan-action@ba9859eae8dd6bd29e412f25ddbbef3d032000f4 # master
         env:
@@ -162,6 +163,7 @@ jobs:
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
             -Dsonar.typescript.lcov.reportPaths=coverage/lcov.info
             -Dsonar.sourceEncoding=UTF-8
+            -Dsonar.javascript.node.maxspace=5120
 
       - name: SonarQube quality gate
         if: ${{ !inputs.SKIP_QUALITY_GATE }}
