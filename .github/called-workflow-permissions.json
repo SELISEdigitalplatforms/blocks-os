@@ -17,7 +17,7 @@
       "pull-requests": "write"
     }
   },
-  "SELISEdigitalplatforms/blocks-inventory/.github/workflows/sonarqube-dotnet.yml@0e4378dc9162125d2c593b7023c258435bc05bd4": {
+  "SELISEdigitalplatforms/blocks-inventory/.github/workflows/sonarqube-dotnet.yml@376e6325448f99b321e54ebdb38619d1abfaf4de": {
     "sonarqube-dotnet-analysis": {
       "contents": "read",
       "pull-requests": "write"
