@@ -1,4 +1,4 @@
-import { Card, CardContent } from "@/components/ui-kits/card/card";
+import { ConfigsTableShell } from "@/components/configs-table-shell/configs-table-shell";
 import { RolesList } from "./roles-list";
 import { Pagination } from "@/components/ui-kits/pagination/pagination";
 import { useGetRoles } from "@blocks-idp/iam/hooks/use-roles";
@@ -32,28 +32,28 @@ export const Roles = () => {
   const rolesList = data?.data || [];
   const totalCount = data?.totalCount || 0;
   return (
-    <Card>
-      <CardContent>
-        <div className="mb-4">
-          <RolesFilterToolBar />
-        </div>
-        <RolesList
-          roles={rolesList}
-          isLoading={loading}
-          showDefaultOriginBadge={orgConfig?.isMultiOrgEnabled === true}
-        />
-        {!loading && data && data.totalCount > queryParams.pageSize && (
-          <div className="mt-5 flex items-center md:justify-end">
-            <Pagination
-              compact
-              page={queryParams.page}
-              onChange={onPageChangeHandler}
-              totalCount={totalCount}
-              pageSize={queryParams.pageSize}
-            />
-          </div>
-        )}
-      </CardContent>
-    </Card>
+    // The notification table's shell: toolbar in the card header, table aligned under it,
+    // pagination in the footer.
+    <ConfigsTableShell
+      toolbar={<RolesFilterToolBar />}
+      bodyMinHeightClass="min-h-[200px]"
+      footer={
+        !loading && data && data.totalCount > queryParams.pageSize ? (
+          <Pagination
+            compact
+            page={queryParams.page}
+            onChange={onPageChangeHandler}
+            totalCount={totalCount}
+            pageSize={queryParams.pageSize}
+          />
+        ) : null
+      }
+    >
+      <RolesList
+        roles={rolesList}
+        isLoading={loading}
+        showDefaultOriginBadge={orgConfig?.isMultiOrgEnabled === true}
+      />
+    </ConfigsTableShell>
   );
 };

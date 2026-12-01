@@ -349,14 +349,14 @@ export const Users = () => {
   const showSelectionBar = isSelecting && selectedCount > 0;
 
   return (
-    <div className="frost-card min-w-0 overflow-hidden">
+    <div className="frost-card min-w-0 overflow-hidden px-5 py-4">
       {/* While rows are ticked the bulk action bar takes the toolbar's place, as in
           the artboard. The toolbar stays mounted (just hidden) so its filter state
           and queries are untouched when the bar goes away again. */}
       <div
         data-testid="users-filter-row"
         hidden={showSelectionBar}
-        className="flex min-h-[54px] w-full min-w-0 flex-row flex-wrap items-center gap-2 px-3 py-2"
+        className="mb-5 flex w-full min-w-0 flex-row flex-wrap items-center gap-2"
       >
         {/* A native disabled fieldset locks every control inside without the
             toolbar components needing to know selection mode exists. */}
@@ -427,7 +427,7 @@ export const Users = () => {
       {!isUserLoading && data && data.totalCount > 0 && (
         <div
           data-testid="users-footer"
-          className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-2.5"
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"
         >
           <span className="text-xs tabular-nums text-muted-foreground">
             {t("BULK_ROLE_REVIEW_DIALOG.MATCHED_COUNT", { count: data.totalCount })}

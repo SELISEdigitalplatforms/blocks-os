@@ -51,14 +51,11 @@ export function SchemaHeader({
   ] as const;
 
   return (
-    <div
-      ref={headerRef}
-      className="relative overflow-hidden rounded-t-sm border border-b-0 border-border/40 bg-card"
-    >
+    <div ref={headerRef} className="relative overflow-hidden border-b border-border/40">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(99,102,241,0.04),transparent_60%)]" />
       <div className="relative flex items-start justify-between gap-3 px-3 py-3.5 sm:px-5">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 ring-1 ring-primary/20">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm bg-primary/10 ring-1 ring-primary/20">
             <Database className="h-4 w-4 text-primary" />
           </div>
           <div className="flex min-w-0 flex-col gap-0.5">
@@ -162,7 +159,7 @@ export function SchemaHeader({
 
 /** Stand-in for the header while schemas load, with the same box model. */
 export const SchemaHeaderSkeleton = () => (
-  <div className="overflow-hidden rounded-t-sm border border-b-0 border-border/40 bg-card">
+  <div className="overflow-hidden border-b border-border/40">
     <div className="flex items-center justify-between gap-3 px-5 py-3.5">
       <div className="flex items-center gap-2.5">
         <Skeleton className="h-8 w-8 rounded-lg" />

@@ -1,7 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@blocks-idp/iam/hooks/use-grant-scope", () => import("@/test-utils/__mocks__/grant-scope.mock"));
+vi.mock(
+  "@blocks-idp/iam/hooks/use-grant-scope",
+  () => import("@/test-utils/__mocks__/grant-scope.mock"),
+);
 
 // blocks-kit's theme store reads matchMedia at import time, which jsdom does not provide.
 vi.stubGlobal("matchMedia", (query: string) => ({
@@ -139,7 +142,8 @@ describe("PermissionsList", () => {
     // its row count are pinned.
     const { container } = render(<PermissionsList permissions={[]} isLoading />);
     expect(container.querySelector("table")).toBeNull();
-    expect(container.querySelectorAll(".animate-pulse")).toHaveLength(5);
+    // Six skeleton rows, each an icon dot and a bar, in the table card's row rhythm.
+    expect(container.querySelectorAll(".animate-pulse")).toHaveLength(12);
   });
 
   it("shows the empty-state message for no permissions", () => {
@@ -194,8 +198,9 @@ describe("PermissionsList", () => {
     const row = screen.getByRole("button", { name: "Open permission Manage Billing" });
 
     expect(row.getAttribute("tabindex")).toBe("0");
-    expect(row.className).toContain("rounded-xl");
-    expect(row.className).toContain("hover:border-primary/30");
+    // A continuous row in one table card, not a card of its own.
+    expect(row.className).toContain("border-b");
+    expect(row.className).toContain("hover:bg-primary/5");
     expect(container.querySelector("table")).toBeNull();
 
     row.focus();

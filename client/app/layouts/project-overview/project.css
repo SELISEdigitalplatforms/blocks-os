@@ -74,8 +74,11 @@
 .os-project-pages input:not([type="checkbox"]) {
   min-width: 0;
 }
-.os-project-shell [role="navigation"] {
-  scrollbar-width: thin;
+/* Firefox only: elsewhere `scrollbar-width` would switch off the shared thin scrollbar. */
+@supports not selector(::-webkit-scrollbar) {
+  .os-project-shell [role="navigation"] {
+    scrollbar-width: thin;
+  }
 }
 .os-project-shell ::selection {
   background: hsl(var(--primary) / 0.18);
@@ -87,7 +90,7 @@
 }
 
 /* Project forms use the same glass as the board while retaining the shared dialog behavior. */
-body:has(:is(.os-project-shell, .os-dashboard, .os-secret-pages))
+body:has(:is(.os-project-shell, .os-dashboard, .os-frost-pages))
   [role="dialog"]:not(.command-palette-glass):not(.os-project-shell) {
   --radius-sm: 0.5rem;
   --radius-md: 0.75rem;
@@ -98,12 +101,12 @@ body:has(:is(.os-project-shell, .os-dashboard, .os-secret-pages))
   backdrop-filter: blur(24px) saturate(1.6);
 }
 .dark
-  body:has(:is(.os-project-shell, .os-dashboard, .os-secret-pages))
+  body:has(:is(.os-project-shell, .os-dashboard, .os-frost-pages))
   [role="dialog"]:not(.command-palette-glass):not(.os-project-shell) {
   background: hsl(var(--card) / 0.8);
 }
 @media (prefers-reduced-transparency: reduce) {
-  body:has(:is(.os-project-shell, .os-dashboard, .os-secret-pages))
+  body:has(:is(.os-project-shell, .os-dashboard, .os-frost-pages))
     [role="dialog"]:not(.command-palette-glass):not(.os-project-shell) {
     background: hsl(var(--card));
     -webkit-backdrop-filter: none;

@@ -9,8 +9,6 @@ import {
   SelectValue,
 } from "@/components/ui-kits/select/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui-kits/tabs/tabs";
-import { cn } from "@/lib/utils";
-import { SETTINGS_FORM_LAYOUT } from "@blocks-idp/settings/constants/settings-form-layout";
 import { SETTINGS_TAB_META } from "@blocks-idp/settings/constants/settings-tab-meta";
 import type { SettingsTabValue } from "@blocks-idp/settings/models/settings.model";
 import {
@@ -75,12 +73,14 @@ export const IdpSettingsPage = () => {
               </Select>
             </div>
             <div className="hidden items-center md:flex">
-              <TabsList className="h-[42px] bg-blocks-primary-shades-300">
+              {/* Blocks One's tabs: underline, not a segmented pill. The active tab is the
+                  primary colour with a 2px underline on the row's hairline. */}
+              <TabsList className="h-9 gap-5 rounded-none border-b border-border bg-transparent p-0 text-muted-foreground">
                 {SETTINGS_TABS.map((tab) => (
                   <TabsTrigger
                     key={tab.value}
                     value={tab.value}
-                    className={cn("h-8 px-4", SETTINGS_FORM_LAYOUT.tabLabel)}
+                    className="h-full rounded-none border-b-2 border-transparent px-1 py-0 text-sm font-medium text-muted-foreground shadow-none hover:text-high-emphasis focus-visible:ring-inset data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none"
                   >
                     {t(tab.labelKey)}
                   </TabsTrigger>

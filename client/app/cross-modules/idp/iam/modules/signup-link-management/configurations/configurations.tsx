@@ -1,4 +1,4 @@
-import { Card, CardContent } from "@/components/ui-kits/card/card";
+import { ConfigsTableShell } from "@/components/configs-table-shell/configs-table-shell";
 import { Pagination } from "@/components/ui-kits/pagination/pagination";
 import { useGetSignupLinkConfigurations } from "@blocks-idp/iam/hooks/use-signup-link-configurations";
 import { useProjectStore } from "@seliseblocks/genesis-os";
@@ -29,37 +29,35 @@ export const SignupLinkConfigurations = () => {
   const isForbidden = isHttpErrorStatus(error, 403);
   const hasActiveFilters = Boolean(queryParams.search) || queryParams.includeInactive;
 
+  // The notification table's shell: toolbar in the card header, table aligned under it,
+  // pagination in the footer.
   return (
-    <Card>
-      <CardContent>
-        {!isForbidden && (
-          <div className="mb-4">
-            <ConfigurationsFilterToolbar />
-          </div>
-        )}
-        <ConfigurationsList
-          items={items}
-          isLoading={loading}
-          hasActiveFilters={hasActiveFilters}
-          onClearFilters={() => setQueryParams(null)}
-          isForbidden={isForbidden}
-          isError={isError && !isForbidden}
-          onRetry={() => {
-            void refetch();
-          }}
-        />
-        {!loading && !isForbidden && !isError && totalCount > queryParams.pageSize && (
-          <div className="mt-5 flex items-center md:justify-end">
-            <Pagination
-              compact
-              page={queryParams.page}
-              onChange={(page) => setQueryParams((params) => ({ ...params, page }))}
-              totalCount={totalCount}
-              pageSize={queryParams.pageSize}
-            />
-          </div>
-        )}
-      </CardContent>
-    </Card>
+    <ConfigsTableShell
+      toolbar={isForbidden ? undefined : <ConfigurationsFilterToolbar />}
+      bodyMinHeightClass="min-h-[200px]"
+      footer={
+        !loading && !isForbidden && !isError && totalCount > queryParams.pageSize ? (
+          <Pagination
+            compact
+            page={queryParams.page}
+            onChange={(page) => setQueryParams((params) => ({ ...params, page }))}
+            totalCount={totalCount}
+            pageSize={queryParams.pageSize}
+          />
+        ) : null
+      }
+    >
+      <ConfigurationsList
+        items={items}
+        isLoading={loading}
+        hasActiveFilters={hasActiveFilters}
+        onClearFilters={() => setQueryParams(null)}
+        isForbidden={isForbidden}
+        isError={isError && !isForbidden}
+        onRetry={() => {
+          void refetch();
+        }}
+      />
+    </ConfigsTableShell>
   );
 };

@@ -135,7 +135,7 @@ export const OrganizationsSidebarList = ({
   const showSearchHint = trimmedSearchLength > 0 && trimmedSearchLength < SEARCH_MIN_LENGTH;
 
   return (
-    <div className="flex h-full min-h-0 flex-col rounded-lg border bg-card">
+    <div className="flex h-full min-h-0 flex-col rounded-sm border bg-card">
       <div className="border-b p-3">
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
@@ -226,14 +226,17 @@ export const OrganizationsSidebarList = ({
                     key={org.itemId}
                     type="button"
                     onClick={() => onSelect(org)}
+                    aria-current={isSelected ? "true" : undefined}
+                    // Selected like the sidebar's current page: a primary-tint fill, the name in
+                    // primary. No left-border accent.
                     className={cn(
-                      "flex w-full items-center gap-3 rounded-r-md border-l-2 border-transparent px-2.5 py-2.5 text-left transition-colors",
-                      isSelected ? "border-l-primary bg-primary/5" : "hover:bg-muted/60",
+                      "group flex w-full items-center gap-3 rounded-sm px-2.5 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                      isSelected ? "bg-primary/10 hover:bg-primary/15" : "hover:bg-surface-warm/60",
                     )}
                   >
                     <div
                       className={cn(
-                        "flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg",
+                        "flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-sm",
                         palette.bg,
                         palette.text,
                       )}
@@ -250,7 +253,12 @@ export const OrganizationsSidebarList = ({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate text-sm font-semibold text-high-emphasis">
+                        <span
+                          className={cn(
+                            "truncate text-[13px] font-semibold",
+                            isSelected ? "text-primary" : "text-high-emphasis",
+                          )}
+                        >
                           {org.name}
                         </span>
                         {org.isDisabled && (

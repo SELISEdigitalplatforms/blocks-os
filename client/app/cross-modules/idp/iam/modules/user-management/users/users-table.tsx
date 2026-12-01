@@ -35,6 +35,10 @@ type UserTableProps = {
 // chevron. Name and email share the identity column, as one stacked cell.
 const GRID_COLUMNS =
   "md:grid-cols-[48px_minmax(220px,2.4fr)_minmax(110px,1fr)_minmax(110px,1fr)_minmax(130px,1fr)_52px]";
+// Outside selection the checkbox column collapses, so the names line up under the search box
+// as the notification table's first column does.
+const GRID_COLUMNS_NO_SELECTION =
+  "md:grid-cols-[0px_minmax(220px,2.4fr)_minmax(110px,1fr)_minmax(110px,1fr)_minmax(130px,1fr)_52px]";
 
 // Radix renders the same tick for "mixed" as for "checked", which would read as
 // "everything is selected" when only some rows are. The tick is hidden in that state
@@ -73,7 +77,7 @@ const getSelectionBlockedReason = (isSelf: boolean, canManage: boolean): string 
 };
 
 const LoadingSkelton = () => (
-  <div className="flex flex-col divide-y divide-border border-t border-border">
+  <div className="flex flex-col divide-y divide-border">
     {Array.from({ length: 8 }).map((_, index) => (
       <div key={index} className="flex min-h-[60px] items-center gap-3 px-4 py-3">
         <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
@@ -118,7 +122,7 @@ export const UsersTable = ({
 
   if (!users.length) {
     return (
-      <div className="flex min-h-[420px] flex-col items-center justify-center gap-3 border-t border-border py-16 text-center text-sm text-muted-foreground">
+      <div className="flex min-h-[420px] flex-col items-center justify-center gap-3 py-16 text-center text-sm text-muted-foreground">
         <UsersIcon className="h-6 w-6" aria-hidden />
         {t("USERS_TABLE.NO_USERS_FOUND")}
       </div>
@@ -131,9 +135,10 @@ export const UsersTable = ({
     <div className="overflow-x-auto">
       <div className="flex flex-col text-[13px] md:min-w-[860px]">
         <div
+          data-grid-header=""
           className={cn(
-            "hidden min-h-10 items-center border-y border-b-border-default border-t-border bg-surface-warm text-xs font-medium text-medium-emphasis md:grid",
-            GRID_COLUMNS,
+            "hidden min-h-10 items-center border-b border-border text-[11px] font-semibold uppercase tracking-[0.08em] text-primary md:grid",
+            selectionMode ? GRID_COLUMNS : GRID_COLUMNS_NO_SELECTION,
           )}
         >
           <div className="grid place-items-center">
@@ -148,7 +153,7 @@ export const UsersTable = ({
             )}
           </div>
           {/* Name and email share one cell, so both sorts live in its header. */}
-          <div className="flex min-w-0 items-center gap-5 px-3">
+          <div className={cn("flex min-w-0 items-center gap-5 px-3", !selectionMode && "pl-0")}>
             <FilterControls.SortHeader
               id="FirstName"
               label={t("USERS_TABLE.COLUMN_NAME")}
@@ -213,7 +218,7 @@ export const UsersTable = ({
                 "group flex items-center gap-3 border-b border-border px-4 py-3 outline-none transition-colors last:border-b-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:grid md:min-h-[60px] md:gap-0 md:px-0 md:py-0",
                 selectionMode ? "cursor-default" : "cursor-pointer hover:bg-primary/10",
                 isSelected && "bg-primary/10",
-                GRID_COLUMNS,
+                selectionMode ? GRID_COLUMNS : GRID_COLUMNS_NO_SELECTION,
               )}
             >
               <div
@@ -239,7 +244,12 @@ export const UsersTable = ({
               </div>
 
               {/* Identity: initials, name, and the email under it (copyable). */}
-              <div className="flex min-w-0 flex-1 items-center gap-[11px] md:px-3 md:py-2">
+              <div
+                className={cn(
+                  "flex min-w-0 flex-1 items-center gap-[11px] md:px-3 md:py-2",
+                  !selectionMode && "md:pl-0",
+                )}
+              >
                 <div
                   aria-hidden
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary"

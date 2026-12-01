@@ -170,10 +170,10 @@ function SchemaPanel({
   const { t } = useT(I18N_MODULE);
   if (isLoading) {
     return (
-      <>
+      <div className="frost-card flex min-h-0 flex-1 flex-col overflow-hidden">
         <SchemaHeaderSkeleton />
         <SchemaFieldsTableSkeleton />
-      </>
+      </div>
     );
   }
   if (!schema) {
@@ -186,8 +186,10 @@ function SchemaPanel({
       </Card>
     );
   }
+  // The header and its attribute table share one glass card: separate glass for each left a
+  // square seam and two shadows where they meet.
   return (
-    <>
+    <div className="frost-card flex min-h-0 flex-1 flex-col overflow-hidden">
       <SchemaHeader
         schema={schema}
         isAccessPanelOpen={isAccessPanelOpen}
@@ -202,7 +204,7 @@ function SchemaPanel({
         onOpenFieldAccess={onOpenFieldAccess}
         onOpenFieldRules={onOpenFieldRules}
       />
-    </>
+    </div>
   );
 }
 

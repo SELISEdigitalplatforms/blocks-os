@@ -1,4 +1,4 @@
-import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
+import { ConfigsTableShell } from "@/components/configs-table-shell/configs-table-shell";
 import { Pagination } from "@/components/ui-kits/pagination/pagination";
 import { useGetPermissions } from "@blocks-idp/iam/hooks/use-permission";
 import { useProjectStore } from "@seliseblocks/genesis-os";
@@ -40,26 +40,26 @@ export function Permissions() {
   return (
     <div className=" grid gap-4">
       <PermissionsGroupBySeverity />
-      <Card className="overflow-hidden">
-        <CardHeader>
-          <PermissionsFilterToolbar />
-        </CardHeader>
-        <CardContent>
-          <PermissionsList permissions={permissionsList} isLoading={loading} />
-          {!loading && (
-            <div className="mt-5 flex items-center md:justify-end">
-              <Pagination
-                compact
-                page={queryParams.page}
-                onChange={onPageChangeHandler}
-                totalCount={totalCount}
-                onPageSizeChange={onPageSizeChangeHandler}
-                pageSize={queryParams.pageSize}
-              />
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      {/* The notification table's shell: toolbar in the card header, table aligned under it,
+          pagination in the footer. */}
+      <ConfigsTableShell
+        toolbar={<PermissionsFilterToolbar />}
+        bodyMinHeightClass="min-h-[200px]"
+        footer={
+          loading ? null : (
+            <Pagination
+              compact
+              page={queryParams.page}
+              onChange={onPageChangeHandler}
+              totalCount={totalCount}
+              onPageSizeChange={onPageSizeChangeHandler}
+              pageSize={queryParams.pageSize}
+            />
+          )
+        }
+      >
+        <PermissionsList permissions={permissionsList} isLoading={loading} />
+      </ConfigsTableShell>
     </div>
   );
 }

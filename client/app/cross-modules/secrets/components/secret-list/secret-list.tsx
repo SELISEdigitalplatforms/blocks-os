@@ -127,7 +127,7 @@ export function SecretList() {
     // Toolbar, table and pagination share one card, matching the Roles and Users screens — the
     // filters belong to the table, so putting them on the page background split the two apart.
     <Card>
-      <CardContent className="space-y-3 p-3 sm:p-4">
+      <CardContent className="space-y-5 p-0">
         <SecretToolbar />
 
         {errorInfo ? (

@@ -47,18 +47,20 @@ export const OrganizationPermissionsField = ({
   return (
     <div className="space-y-3">
       <div className="flex flex-row items-center justify-between gap-3">
-        <div className="flex-1 space-y-1">
+        {/* The dashboard section heading (Domains, Repositories): small uppercase title, count
+            chip, and the description inline beside it. */}
+        <div className="flex min-h-9 min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
           <div className="flex items-center gap-2">
-            <Label className="text-base font-medium">
+            <Label className="text-[13px] font-bold uppercase tracking-[0.06em] text-high-emphasis">
               {t("ORGANIZATION_PERMISSIONS_FIELD.PERMISSIONS")}
             </Label>
             {permissions.length > 0 && (
-              <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+              <span className="rounded-[4px] bg-surface-warm px-1 text-[10px] font-semibold leading-4 tabular-nums text-high-emphasis">
                 {permissions.length}
               </span>
             )}
           </div>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-[13px] text-muted-foreground">
             {description ?? t("ORGANIZATION_PERMISSIONS_FIELD.DEFAULT_DESCRIPTION")}
           </p>
         </div>

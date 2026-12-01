@@ -34,9 +34,12 @@ type OrganizationUsersTableProps = {
 };
 
 const LoadingSkelton = () => (
-  <div className="scrollbar-slim flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
+  <div className="scrollbar-slim flex min-h-0 flex-1 flex-col divide-y divide-border/50 overflow-y-auto">
     {Array.from({ length: 8 }).map((_, index) => (
-      <Skeleton key={index} className="h-11 w-full shrink-0 rounded-xl" />
+      <div key={index} className="flex shrink-0 items-center gap-2 px-2 py-2.5">
+        <Skeleton className="h-7 w-7 shrink-0 rounded-full" />
+        <Skeleton className="h-5 w-full rounded-sm" />
+      </div>
     ))}
   </div>
 );
@@ -140,7 +143,7 @@ export const OrganizationUsersTable = ({
 
   if (!users.length) {
     return (
-      <div className="flex h-full min-h-[200px] flex-1 flex-col items-center justify-center gap-2 rounded-xl py-16 text-center text-sm text-muted-foreground">
+      <div className="flex h-full min-h-[200px] flex-1 flex-col items-center justify-center gap-2 py-16 text-center text-sm text-muted-foreground">
         <UsersIcon className="h-6 w-6" />
         {t("ORGANIZATION_USERS_TABLE.EMPTY")}
       </div>
@@ -166,7 +169,10 @@ export const OrganizationUsersTable = ({
           {/* Column headers, sticky so they stay pinned while the rows below scroll.
               The bottom padding is what covers the rows passing underneath, so it
               has to be opaque all the way down to the first row. */}
-          <div className="sticky top-0 z-10 hidden grid-cols-[220px_minmax(0,1fr)_90px_140px_40px] items-center gap-2 bg-card px-2 pb-2 text-xs md:grid">
+          <div
+            data-grid-header=""
+            className="sticky top-0 z-10 hidden min-h-10 grid-cols-[220px_minmax(0,1fr)_90px_140px_40px] items-center gap-2 border-b border-border bg-[var(--glass-solid,hsl(var(--card)))] px-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-primary md:grid"
+          >
             <div className="min-w-0">
               <FilterControls.SortHeader
                 id="FirstName"
@@ -202,7 +208,7 @@ export const OrganizationUsersTable = ({
             <div />
           </div>
 
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col">
             {users.map((user) => {
               const fullName = getUserDisplayName(user);
               const hasLastLogin = checkValidDate(user.lastLoggedInTime);
@@ -216,7 +222,7 @@ export const OrganizationUsersTable = ({
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") handleRowClick(user.itemId);
                   }}
-                  className="group flex cursor-pointer flex-col gap-2.5 rounded-xl border bg-card p-3 transition-colors hover:border-primary/30 md:grid md:grid-cols-[220px_minmax(0,1fr)_90px_140px_40px] md:items-center md:gap-2 md:p-2"
+                  className="group flex cursor-pointer flex-col gap-2.5 border-b border-border/50 p-3 outline-none transition-colors last:border-b-0 hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:grid md:grid-cols-[220px_minmax(0,1fr)_90px_140px_40px] md:items-center md:gap-2 md:p-2"
                 >
                   {/* Avatar + name (+ inline revoke action on mobile) */}
                   <div className="flex min-w-0 items-center gap-2">

@@ -1,6 +1,10 @@
+import "@/pages/console/console.css";
+import "@/layouts/project-overview/project.css";
+import "@/styles/frost-pages.css";
 import { useLayoutEffect, useRef, useState } from "react";
 import { AUTHENTICATION_NAV_GROUPS } from "@/constants/authentication-nav";
 import { Button } from "@/components/ui-kits/button/button";
+import { PageHeader } from "@/components/page-header/page-header";
 import {
   Dialog,
   DialogContent,
@@ -103,21 +107,15 @@ export const AuthenticationConfigLayout = () => {
         className="flex min-h-0 flex-col overflow-hidden"
         style={topOffset ? { height: `calc(100vh - ${topOffset}px)` } : undefined}
       >
-        {/* The scroll container carries the watercolor wall, so it stays put behind
-            the frosted cards while the content scrolls over it. */}
-        <div className="frost-backdrop flex-1 overflow-y-auto px-4 pb-10 pt-5 sm:px-7 sm:pb-14 sm:pt-8">
+        {/* Blocks One frosted look, as in secret management: the scroll container carries the
+            dotted paper so it stays put behind the glass cards (console.css + frost-pages.css). */}
+        <div className="os-console os-frost-pages frost-backdrop frost-scope flex-1 overflow-y-auto px-5 pb-8 pt-5 sm:px-8 lg:pb-10 lg:pt-6">
           {!isSettingsPath && currentItem && (
-            <header className="mb-5 flex flex-wrap items-end justify-between gap-4 sm:mb-6">
-              <div className="min-w-0">
-                <h1 className="text-2xl font-semibold leading-[1.15] tracking-[-0.032em] text-high-emphasis sm:text-[28px]">
-                  {currentItem.label}
-                </h1>
-                <p className="mt-[5px] text-[13px] text-muted-foreground">{currentItem.desc}</p>
-              </div>
-              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                {headerActions}
-              </div>
-            </header>
+            <PageHeader
+              title={currentItem.label}
+              description={currentItem.desc}
+              actions={headerActions}
+            />
           )}
           <Outlet />
         </div>

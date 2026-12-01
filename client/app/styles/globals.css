@@ -819,8 +819,17 @@
 @layer base {
   * {
     @apply border-border;
-    scrollbar-width: thin;
-    scrollbar-color: hsl(var(--border-default)) transparent;
+  }
+
+  /* Scrollbars everywhere look like the kit's ScrollArea (the data-access Access tab): a 4px
+     rounded thumb in the border colour, no track. Chromium ignores the ::-webkit-scrollbar rules
+     below on any element that sets `scrollbar-width`, so that property is only for browsers
+     without them (Firefox), where `thin` is the closest match. */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: hsl(var(--border)) transparent;
+    }
   }
 
   body {
@@ -829,22 +838,24 @@
   }
 
   ::-webkit-scrollbar {
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
   }
 
   ::-webkit-scrollbar-track {
     background: transparent;
   }
 
+  /* 1px of clear border inside the 6px track leaves a 4px thumb, as in the ScrollArea. */
   ::-webkit-scrollbar-thumb {
-    background: hsl(var(--border-default));
+    background-color: hsl(var(--border));
+    background-clip: padding-box;
+    border: 1px solid transparent;
     border-radius: 9999px;
-    transition: background 0.2s ease;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: hsl(var(--border-medium-emphasis));
+    background-color: hsl(var(--border-default));
   }
 
   ::-webkit-scrollbar-corner {

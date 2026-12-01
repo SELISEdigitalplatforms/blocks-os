@@ -42,7 +42,7 @@ export const OrganizationWorkspacePanel = ({
 
   if (isLoading || !organization) {
     return (
-      <div className="flex h-full min-h-0 flex-col gap-4 rounded-lg border bg-card p-4">
+      <div className="flex h-full min-h-0 flex-col gap-4 rounded-sm border bg-card p-4">
         {onBack && (
           <button
             type="button"
@@ -54,7 +54,7 @@ export const OrganizationWorkspacePanel = ({
           </button>
         )}
         <div className="flex items-center gap-3">
-          <Skeleton className="h-11 w-11 rounded-lg" />
+          <Skeleton className="h-11 w-11 rounded-sm" />
           <div className="space-y-2">
             <Skeleton className="h-5 w-40" />
             <Skeleton className="h-4 w-28" />
@@ -67,7 +67,7 @@ export const OrganizationWorkspacePanel = ({
   }
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col rounded-lg border bg-card p-4">
+    <div className="flex h-full min-h-0 min-w-0 flex-col rounded-sm border bg-card p-4">
       {onBack && (
         <button
           type="button"
@@ -80,7 +80,7 @@ export const OrganizationWorkspacePanel = ({
       )}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary/10 text-primary">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-primary/10 text-primary">
             {organization.logoUrl ? (
               <img
                 src={organization.logoUrl}

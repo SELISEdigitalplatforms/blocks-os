@@ -521,7 +521,7 @@ export function SchemaFieldsTable({
       }
       onOpen={onOpenFieldRules ?? (() => {})}
     >
-      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-none border-t-0 shadow-none">
+      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-none border-0 bg-transparent shadow-none">
         <div className="-mx-5 flex shrink-0 items-center justify-between border-b border-border/40 px-5">
           <Tabs value="attribute">
             <TabsList className="h-8 gap-1 rounded-none bg-transparent p-0">
@@ -624,7 +624,7 @@ export function SchemaFieldsTable({
 
 /** Stand-in for the field table while schemas load, with the same columns and card. */
 export const SchemaFieldsTableSkeleton = () => (
-  <Card className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-none border-t-0 shadow-none">
+  <Card className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-none border-0 bg-transparent shadow-none">
     <div className="-mx-5 flex shrink-0 items-center border-b border-border/40 px-5">
       <div className="flex h-8 items-center">
         <Skeleton className="h-4 w-16 rounded" />

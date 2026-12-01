@@ -85,9 +85,9 @@ export const DropdownSearchInput: React.FC<DropdownSearchInputProps> = ({
     onChange({ selected: value, value: nextValue });
   };
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-md border pr-2">
+    <div className="flex min-w-0 items-center gap-2 overflow-hidden rounded-sm border bg-background pr-2">
       <Select onValueChange={handleSelect} value={state.selected}>
-        <SelectTrigger className="h-8 w-fit gap-1 rounded-e-none border-0 border-r focus:ring-0 focus:ring-ring focus:ring-offset-0">
+        <SelectTrigger className="h-8 w-fit gap-1 rounded-none border-0 border-r bg-transparent focus:ring-0 focus:ring-ring focus:ring-offset-0">
           <SelectValue></SelectValue>
         </SelectTrigger>
         <SelectContent className={cn(className.selectContent)}>

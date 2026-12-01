@@ -240,9 +240,12 @@
 .os-console :is(input, button) {
   caret-color: hsl(var(--primary));
 }
-.os-console {
-  scrollbar-color: hsl(var(--border-default)) transparent;
-  scrollbar-width: thin;
+/* Firefox only: elsewhere `scrollbar-width` would switch off the shared thin scrollbar. */
+@supports not selector(::-webkit-scrollbar) {
+  .os-console {
+    scrollbar-color: hsl(var(--border)) transparent;
+    scrollbar-width: thin;
+  }
 }
 @keyframes os-city-cloud-drift {
   from {

@@ -134,7 +134,7 @@ export function Organizations() {
       <Card className="min-h-[420px]">
         <CardContent className="flex h-full min-h-[388px] items-center justify-center py-16">
           <div className="flex max-w-md flex-col items-center gap-6 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted">
+            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary">
               <Building2 className="h-8 w-8 text-muted-foreground" />
             </div>
             <div className="flex flex-col gap-2">
@@ -206,7 +206,7 @@ export function Organizations() {
             onBack={() => setShowListOnMobile(true)}
           />
         ) : (
-          <div className="flex h-full min-h-0 min-w-0 flex-col items-center justify-center gap-2 rounded-lg border bg-card text-center text-sm text-muted-foreground">
+          <div className="flex h-full min-h-0 min-w-0 flex-col items-center justify-center gap-2 rounded-sm border bg-card text-center text-sm text-muted-foreground">
             <Building2 className="h-6 w-6" />
             {t("ORGANIZATIONS.SELECT_PROMPT")}
           </div>

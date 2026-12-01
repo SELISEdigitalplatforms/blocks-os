@@ -138,7 +138,13 @@ describe("RolesList", () => {
   });
 
   describe("Managed by column", () => {
-    const child = { ...role, itemId: "role-child", name: "Member", slug: "member", parentRoleSlug: "administrator" } as IRole;
+    const child = {
+      ...role,
+      itemId: "role-child",
+      name: "Member",
+      slug: "member",
+      parentRoleSlug: "administrator",
+    } as IRole;
 
     it("is left out while the grant scope is not loaded and no role has a parent", () => {
       render(<RolesList roles={[role]} isLoading={false} />);
@@ -208,7 +214,8 @@ describe("RolesList", () => {
     // actually say the loading state renders as it does today.
     const { container } = render(<RolesList roles={[]} isLoading />);
     expect(container.querySelector("table")).toBeNull();
-    expect(container.querySelectorAll(".animate-pulse")).toHaveLength(5);
+    // Six skeleton rows, each an icon dot and a bar, in the table card's row rhythm.
+    expect(container.querySelectorAll(".animate-pulse")).toHaveLength(12);
   });
 
   it("shows the empty-state message for no roles", () => {
@@ -239,8 +246,9 @@ describe("RolesList", () => {
     const row = screen.getByRole("button", { name: "Open role Administrator" });
 
     expect(row.getAttribute("tabindex")).toBe("0");
-    expect(row.className).toContain("rounded-xl");
-    expect(row.className).toContain("hover:border-primary/30");
+    // A continuous row in one table card, not a card of its own.
+    expect(row.className).toContain("border-b");
+    expect(row.className).toContain("hover:bg-primary/5");
     expect(container.querySelector("table")).toBeNull();
 
     row.focus();

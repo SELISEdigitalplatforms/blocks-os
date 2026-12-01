@@ -28,9 +28,12 @@ type ConfigurationsListProps = {
 const SKELETON_ROW_KEYS = ["row-1", "row-2", "row-3", "row-4", "row-5"];
 
 const LoadingSkeleton = () => (
-  <div className="flex flex-col gap-3" data-testid="configurations-loading">
+  <div className="flex flex-col divide-y divide-border/50" data-testid="configurations-loading">
     {SKELETON_ROW_KEYS.map((key) => (
-      <Skeleton key={key} className="h-[72px] w-full rounded-xl" />
+      <div key={key} className="flex min-h-[60px] items-center gap-3 py-3">
+        <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
+        <Skeleton className="h-6 w-full rounded-sm" />
+      </div>
     ))}
   </div>
 );
@@ -52,7 +55,7 @@ export const ConfigurationsList = ({
   if (isForbidden) {
     return (
       <div
-        className="flex min-h-[320px] items-center justify-center rounded-xl py-16 text-center text-sm text-muted-foreground"
+        className="flex min-h-[320px] items-center justify-center py-16 text-center text-sm text-muted-foreground"
         data-testid="configurations-forbidden"
       >
         {t("CONFIGURATIONS_LIST.FORBIDDEN")}
@@ -129,40 +132,33 @@ export const ConfigurationsList = ({
 
   return (
     <>
-      <div className="scrollbar-hidden-x overflow-x-hidden md:overflow-x-auto">
-        <div className="flex flex-col gap-3 md:min-w-[1060px]">
-          <div className="hidden grid-cols-[minmax(180px,1.2fr)_140px_minmax(140px,1fr)_100px_100px_120px_100px_88px] items-center gap-4 px-4 md:grid">
-            <span className="font-bold text-medium-emphasis">{t("common:NAME")}</span>
-            <span className="font-bold text-medium-emphasis">
-              {t("CONFIGURATIONS_LIST.COLUMN_CREDENTIAL_MODE")}
-            </span>
-            <span className="font-bold text-medium-emphasis">
-              {t("CONFIGURATIONS_LIST.COLUMN_DEFAULT_ROLES")}
-            </span>
-            <span className="font-bold text-medium-emphasis">
-              {t("CONFIGURATIONS_LIST.COLUMN_LIFETIME")}
-            </span>
-            <span className="font-bold text-medium-emphasis">
-              {t("CONFIGURATIONS_LIST.COLUMN_MAX_USES")}
-            </span>
-            <span className="font-bold text-medium-emphasis">
-              {t("CONFIGURATIONS_LIST.COLUMN_EXISTING_PASSWORD")}
-            </span>
-            <span className="font-bold text-medium-emphasis">{t("common:STATUS")}</span>
+      <div className="overflow-x-hidden md:overflow-x-auto">
+        <div className="flex flex-col md:min-w-[1060px]">
+          <div
+            data-grid-header=""
+            className="hidden min-h-10 grid-cols-[minmax(180px,1.2fr)_140px_minmax(140px,1fr)_100px_100px_120px_100px_88px] items-center gap-4 border-b border-border text-[11px] font-semibold uppercase tracking-[0.08em] text-primary md:grid"
+          >
+            <span>{t("common:NAME")}</span>
+            <span>{t("CONFIGURATIONS_LIST.COLUMN_CREDENTIAL_MODE")}</span>
+            <span>{t("CONFIGURATIONS_LIST.COLUMN_DEFAULT_ROLES")}</span>
+            <span>{t("CONFIGURATIONS_LIST.COLUMN_LIFETIME")}</span>
+            <span>{t("CONFIGURATIONS_LIST.COLUMN_MAX_USES")}</span>
+            <span>{t("CONFIGURATIONS_LIST.COLUMN_EXISTING_PASSWORD")}</span>
+            <span>{t("common:STATUS")}</span>
             <span />
           </div>
 
           {items.map((row) => (
             <div
               key={row.itemId}
-              className="flex flex-col gap-3 rounded-xl border bg-card p-4 md:grid md:grid-cols-[minmax(180px,1.2fr)_140px_minmax(140px,1fr)_100px_100px_120px_100px_88px] md:items-center md:gap-4"
+              className="flex flex-col gap-3 border-b border-border/50 py-3 transition-colors last:border-b-0 hover:bg-primary/5 md:grid md:min-h-[60px] md:grid-cols-[minmax(180px,1.2fr)_140px_minmax(140px,1fr)_100px_100px_120px_100px_88px] md:items-center md:gap-4 md:py-2"
               data-testid={`configuration-row-${row.itemId}`}
             >
               <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <Ticket className="h-4 w-4" />
                 </div>
-                <p className="truncate text-sm font-semibold text-high-emphasis" title={row.name}>
+                <p className="truncate text-[13px] font-medium text-high-emphasis" title={row.name}>
                   {row.name}
                 </p>
               </div>
@@ -227,7 +223,7 @@ export const ConfigurationsList = ({
               <div className="flex justify-end gap-1">
                 <Button
                   size="icon"
-                  className="rounded-full"
+                  className="h-8 w-8 rounded-sm"
                   variant="ghost"
                   aria-label={t("CONFIGURATIONS_LIST.EDIT_ARIA", { name: row.name })}
                   onClick={() => setSelected(row)}
@@ -237,7 +233,7 @@ export const ConfigurationsList = ({
                 {row.isActive && (
                   <Button
                     size="icon"
-                    className="rounded-full"
+                    className="h-8 w-8 rounded-sm"
                     variant="ghost"
                     aria-label={t("CONFIGURATIONS_LIST.ARCHIVE_ARIA", { name: row.name })}
                     onClick={() => setPendingArchive(row)}

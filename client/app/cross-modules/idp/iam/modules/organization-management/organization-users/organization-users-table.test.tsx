@@ -134,7 +134,7 @@ describe("OrganizationUsersTable", () => {
 
   it("renders the loading skeleton while loading", () => {
     const { container } = renderTable({ isLoading: true });
-    expect(container.querySelectorAll(".rounded-xl").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll("[data-skeleton]").length).toBeGreaterThan(0);
     expect(screen.queryByText("Ada Lovelace")).toBeNull();
   });
 

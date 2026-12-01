@@ -21,9 +21,12 @@ import { usePermissionsSortQuaryParams } from "./permissions-filter-toolbar";
 type PermissionTableProps = { permissions: IPermission[]; isLoading: boolean };
 
 const LoadingSkelton = () => (
-  <div className="flex flex-col gap-3">
-    {Array.from({ length: 5 }).map((_, index) => (
-      <Skeleton key={index} className="h-[72px] w-full rounded-xl" />
+  <div className="flex flex-col divide-y divide-border/50">
+    {Array.from({ length: 6 }).map((_, index) => (
+      <div key={index} className="flex min-h-[60px] items-center gap-3 py-3">
+        <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
+        <Skeleton className="h-6 w-full rounded-sm" />
+      </div>
     ))}
   </div>
 );
@@ -54,7 +57,7 @@ const PermissionRowActions = ({ row }: { row: IPermission }) => {
         <Link to={scoped(`iam/permission-detail/${row.itemId}`)}>
           <Button
             size="icon"
-            className="rounded-full"
+            className="h-8 w-8 rounded-sm"
             variant="ghost"
             aria-label={t("PERMISSIONS_LIST.EDIT_ARIA", { name: row.name })}
           >
@@ -86,7 +89,7 @@ export const PermissionsList = ({ permissions, isLoading }: PermissionTableProps
   if (isLoading) return <LoadingSkelton />;
   if (!permissions.length) {
     return (
-      <div className="flex min-h-[420px] flex-col items-center justify-center gap-3 rounded-xl py-16 text-center text-sm text-muted-foreground">
+      <div className="flex min-h-[420px] flex-col items-center justify-center gap-3 py-16 text-center text-sm text-muted-foreground">
         <KeyRound className="h-6 w-6" />
         {t("PERMISSIONS_LIST.EMPTY")}
       </div>
@@ -94,9 +97,12 @@ export const PermissionsList = ({ permissions, isLoading }: PermissionTableProps
   }
 
   return (
-    <div className="scrollbar-hidden-x overflow-x-hidden md:overflow-x-auto">
-      <div className="flex flex-col gap-3 md:min-w-[980px]">
-        <div className="hidden grid-cols-[minmax(220px,1fr)_110px_110px_110px_110px_88px] items-center gap-4 px-4 md:grid">
+    <div className="overflow-x-hidden md:overflow-x-auto">
+      <div className="flex flex-col md:min-w-[980px]">
+        <div
+          data-grid-header=""
+          className="hidden min-h-10 grid-cols-[minmax(220px,1fr)_110px_110px_110px_110px_88px] items-center gap-4 border-b border-border px-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-primary md:grid"
+        >
           <div className="flex min-w-0 items-center gap-4">
             <FilterControls.SortHeader
               label={t("common:NAME")}
@@ -111,21 +117,15 @@ export const PermissionsList = ({ permissions, isLoading }: PermissionTableProps
               onChange={setSortQueryParams}
             />
           </div>
-          <span className="font-bold text-medium-emphasis">
-            {t("PERMISSIONS_LIST.COLUMN_SOURCE")}
-          </span>
+          <span>{t("PERMISSIONS_LIST.COLUMN_SOURCE")}</span>
           <FilterControls.SortHeader
             label={t("common:TYPE")}
             id="Type"
             value={sortQueryParams}
             onChange={setSortQueryParams}
           />
-          <span className="font-bold text-medium-emphasis">
-            {t("PERMISSIONS_LIST.COLUMN_SEVERITY")}
-          </span>
-          <span className="font-bold text-medium-emphasis">
-            {t("PERMISSIONS_LIST.COLUMN_ROLES")}
-          </span>
+          <span>{t("PERMISSIONS_LIST.COLUMN_SEVERITY")}</span>
+          <span>{t("PERMISSIONS_LIST.COLUMN_ROLES")}</span>
           <span />
         </div>
 
@@ -144,15 +144,15 @@ export const PermissionsList = ({ permissions, isLoading }: PermissionTableProps
                   openPermission(permission.itemId);
                 }
               }}
-              className="group flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 outline-hidden transition-colors hover:border-primary/30 focus-visible:border-primary/30 md:grid md:grid-cols-[minmax(220px,1fr)_110px_110px_110px_110px_88px] md:items-center md:gap-4"
+              className="group flex cursor-pointer flex-col gap-3 border-b border-border/50 px-0 py-3 outline-none transition-colors last:border-b-0 hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:grid md:min-h-[60px] md:items-center md:gap-4 md:py-2 md:grid-cols-[minmax(220px,1fr)_110px_110px_110px_110px_88px]"
             >
               <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <KeyRound className="h-4 w-4" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <p
-                    className="truncate text-sm font-semibold text-high-emphasis"
+                    className="truncate text-[13px] font-medium text-high-emphasis"
                     title={permission.name}
                   >
                     {permission.name}

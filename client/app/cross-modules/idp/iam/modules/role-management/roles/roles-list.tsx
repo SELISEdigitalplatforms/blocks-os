@@ -27,9 +27,12 @@ const MANAGED_BY_GRID =
   "md:grid-cols-[minmax(200px,1fr)_140px_120px_minmax(140px,0.8fr)_minmax(200px,1fr)_88px]";
 
 const LoadingSkelton = () => (
-  <div className="flex flex-col gap-3">
-    {Array.from({ length: 5 }).map((_, index) => (
-      <Skeleton key={index} className="h-[72px] w-full rounded-xl" />
+  <div className="flex flex-col divide-y divide-border/50">
+    {Array.from({ length: 6 }).map((_, index) => (
+      <div key={index} className="flex min-h-[60px] items-center gap-3 py-3">
+        <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
+        <Skeleton className="h-6 w-full rounded-sm" />
+      </div>
     ))}
   </div>
 );
@@ -50,7 +53,7 @@ const RoleRowActions = ({ row, onEdit }: { row: IRole; onEdit: (role: IRole) => 
         <DisabledReason reason={blockedReason}>
           <Button
             size="icon"
-            className="rounded-full"
+            className="h-8 w-8 rounded-sm"
             variant="ghost"
             aria-label={t("ROLES_LIST.EDIT_ROLE", { name: row.name })}
             disabled
@@ -61,7 +64,7 @@ const RoleRowActions = ({ row, onEdit }: { row: IRole; onEdit: (role: IRole) => 
       ) : (
         <Button
           size="icon"
-          className="rounded-full"
+          className="h-8 w-8 rounded-sm"
           variant="ghost"
           aria-label={t("ROLES_LIST.EDIT_ROLE", { name: row.name })}
           onClick={() => onEdit(row)}
@@ -106,7 +109,7 @@ export const RolesList = ({
   if (isLoading) return <LoadingSkelton />;
   if (!roles.length) {
     return (
-      <div className="flex min-h-[420px] flex-col items-center justify-center gap-3 rounded-xl py-16 text-center text-sm text-muted-foreground">
+      <div className="flex min-h-[420px] flex-col items-center justify-center gap-3 py-16 text-center text-sm text-muted-foreground">
         <ShieldCheck className="h-6 w-6" />
         {t("ROLES_LIST.EMPTY")}
       </div>
@@ -115,9 +118,12 @@ export const RolesList = ({
 
   return (
     <>
-      <div className="scrollbar-hidden-x overflow-x-hidden md:overflow-x-auto">
-        <div className="flex flex-col gap-3 md:min-w-[840px]">
-          <div className={`hidden items-center gap-4 px-4 md:grid ${gridColumns}`}>
+      <div className="overflow-x-hidden md:overflow-x-auto">
+        <div className="flex flex-col md:min-w-[840px]">
+          <div
+            data-grid-header=""
+            className={`hidden min-h-10 items-center gap-4 border-b border-border px-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-primary md:grid ${gridColumns}`}
+          >
             <FilterControls.SortHeader
               id="Name"
               label={t("common:NAME")}
@@ -136,12 +142,8 @@ export const RolesList = ({
               value={sortQueryParams}
               onChange={sortHandler}
             />
-            {showManagedBy && (
-              <span className="font-bold text-medium-emphasis">
-                {t("ROLES_LIST.COLUMN_MANAGED_BY")}
-              </span>
-            )}
-            <span className="font-bold text-medium-emphasis">{t("common:DESCRIPTION")}</span>
+            {showManagedBy && <span>{t("ROLES_LIST.COLUMN_MANAGED_BY")}</span>}
+            <span>{t("common:DESCRIPTION")}</span>
             <span />
           </div>
 
@@ -158,15 +160,15 @@ export const RolesList = ({
                   openRole(role.itemId);
                 }
               }}
-              className={`group flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 outline-hidden transition-colors hover:border-primary/30 focus-visible:border-primary/30 md:grid md:items-center md:gap-4 ${gridColumns}`}
+              className={`group flex cursor-pointer flex-col gap-3 border-b border-border/50 px-0 py-3 outline-none transition-colors last:border-b-0 hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:grid md:min-h-[60px] md:items-center md:gap-4 md:py-2 ${gridColumns}`}
             >
               <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <ShieldCheck className="h-4 w-4" />
                 </div>
                 <div className="flex min-w-0 items-center gap-1.5">
                   <p
-                    className="truncate text-sm font-semibold text-high-emphasis"
+                    className="truncate text-[13px] font-medium text-high-emphasis"
                     title={role.name}
                   >
                     {role.name}

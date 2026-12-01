@@ -1,11 +1,12 @@
-/* Secret management in the Blocks One frosted look: the layout carries
+/* Layouts in the Blocks One frosted look (secret management, IAM): the layout carries
+   `os-frost-pages` next to
    `os-console frost-backdrop` (dotted notebook paper, glass tokens and the kit-card
    rules in console.css). The pages here are built on the OS `Card` and hand-rolled
    `border bg-card` panels rather than the console's `shadow-surface-ring` cards, so
    this scope turns those to the same clear glass without each page opting in.
    Form controls share the `border bg-card` signature (inputs, select triggers), so they
    are excluded from the panel rule and get the field treatment instead. */
-.os-secret-pages
+.os-frost-pages
   .bg-card.border:not(input, textarea, select, button, a, [role="combobox"], [data-frost="field"]) {
   /* Separators inside glass: the app's --border is too pale over the translucent fill. */
   --border: var(--frost-divider);
@@ -27,7 +28,7 @@
 
 /* Glass nested in glass stays flat: one blur and one shadow per stack. Nested panels
    keep a hairline so their grouping still reads. */
-.os-secret-pages
+.os-frost-pages
   :is(.bg-card.border, .frost-card, .bg-card.shadow-surface-ring)
   .bg-card.border:not(input, textarea, select, button, a, [role="combobox"], [data-frost="field"]) {
   border-color: hsl(var(--frost-divider));
@@ -39,18 +40,18 @@
 
 /* Bordered boxes on the glass with no fill of their own (option cards, toggle rows, drop
    zones) are white fields, as in the modals. */
-.os-secret-pages
+.os-frost-pages
   :is(.bg-card.border, .frost-card)
   :is(div, label, section, fieldset).border:is(.rounded-sm, .rounded-md, .rounded-lg):not(
     [class*="bg-"]
   ),
-.os-secret-pages :is(.bg-card.border, .frost-card) .border-dashed {
+.os-frost-pages :is(.bg-card.border, .frost-card) .border-dashed {
   background-color: var(--glass-field);
 }
 
 /* Tables on glass read like the Overview's tables: a 40px header row with the quieter
    primary column labels. */
-.os-secret-pages :is(.bg-card.border, .frost-card) thead > tr > th {
+.os-frost-pages :is(.bg-card.border, .frost-card) thead > tr > th {
   height: 40px;
   font-size: 11px;
   font-weight: 600;
@@ -59,7 +60,7 @@
   color: hsl(var(--primary));
 }
 
-.os-secret-pages :is(.bg-card.border, .frost-card) thead > tr > th :where(div, span, button, a) {
+.os-frost-pages :is(.bg-card.border, .frost-card) thead > tr > th :where(div, span, button, a) {
   font-size: inherit;
   font-weight: inherit;
   text-transform: inherit;
@@ -67,16 +68,18 @@
   color: inherit;
 }
 
-/* Fields on the glass: near-solid so typing stays crisp, the divider grey as their hairline. */
-.os-secret-pages :is(input, textarea):not([type="checkbox"], [type="radio"]),
-.os-secret-pages button[role="combobox"].border {
+/* Fields on the glass: near-solid so typing stays crisp, the divider grey as their hairline.
+   An input marked `bg-transparent` lives inside a wrapper that is the field (a search box with
+   its icon), so it is left alone: painting it put a white block inside the rounded box. */
+.os-frost-pages :is(input, textarea):not([type="checkbox"], [type="radio"], .bg-transparent),
+.os-frost-pages button[role="combobox"].border {
   border-color: hsl(var(--frost-divider));
   background-color: var(--glass-field);
   box-shadow: none;
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .os-secret-pages
+  .os-frost-pages
     .bg-card.border:not(
       input,
       textarea,
@@ -91,7 +94,7 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .os-secret-pages
+  .os-frost-pages
     .bg-card.border:not(
       input,
       textarea,
@@ -110,7 +113,27 @@
 /* A card whose first child is a table (MFA, client credentials, OIDC) lets the table run to
    its edges: the card's own px-5 py-4 would otherwise put 16px above the header row. The
    cells carry their own horizontal padding. */
-.os-secret-pages .bg-card.border:has(> :first-child > .relative.w-full > table) {
+.os-frost-pages .bg-card.border:has(> :first-child > .relative.w-full > table) {
   padding: 0;
   overflow: hidden;
+}
+
+/* Grid-row tables (Users, Roles, Permissions): the header row's label style reaches the sort
+   buttons and spans inside it, which otherwise set their own size, weight and colour. */
+.os-frost-pages [data-grid-header] :where(div, span, button, a) {
+  font-size: inherit;
+  font-weight: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+/* Sticky table headers (the data-access attribute table, organization members): rows scroll
+   under them, so they can't be see-through like other headers on glass. A near-solid frosted
+   fill keeps the labels readable while the rows pass beneath. */
+.os-frost-pages :is(.frost-card, .bg-card, [data-table-container]) thead.sticky,
+.os-frost-pages thead.sticky {
+  background-color: var(--glass-solid);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  backdrop-filter: blur(12px) saturate(1.4);
 }

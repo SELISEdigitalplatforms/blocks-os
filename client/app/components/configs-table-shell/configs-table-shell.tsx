@@ -4,7 +4,8 @@ import { cn } from "@/lib/utils";
 type ConfigsTableShellProps = {
   title?: React.ReactNode;
   toolbar?: React.ReactNode;
-  footer: React.ReactNode;
+  /** Omitted, or null, when there is nothing to page through. */
+  footer?: React.ReactNode;
   bodyMinHeightClass?: string;
   children: React.ReactNode;
 };
@@ -36,7 +37,9 @@ export const ConfigsTableShell = ({
         >
           {children}
         </div>
-        <div className="mt-auto flex items-center justify-end border-t py-4">{footer}</div>
+        {footer ? (
+          <div className="mt-auto flex items-center justify-end border-t py-4">{footer}</div>
+        ) : null}
       </CardContent>
     </Card>
   );

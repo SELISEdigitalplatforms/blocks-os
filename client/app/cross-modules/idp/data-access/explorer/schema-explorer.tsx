@@ -27,7 +27,7 @@ const SKELETON_ROWS = Array.from({ length: 12 }, (_, row) => `schema-skeleton-${
 const SchemaListSkeleton = () => (
   <div className="space-y-1">
     {SKELETON_ROWS.map((key) => (
-      <Skeleton key={key} className="h-[34px] w-full rounded-md" />
+      <Skeleton key={key} className="h-9 w-full rounded-sm" />
     ))}
   </div>
 );
@@ -45,15 +45,12 @@ function SchemaRow({
       aria-current={isSelected ? "true" : undefined}
       title={`${schema.schemaName} · ${schema.collectionName}`}
       className={cn(
-        "dg-interactive relative flex h-[34px] w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40",
+        "dg-interactive relative flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-sm px-2.5 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
         isSelected
-          ? "bg-primary/10 text-primary"
-          : "text-foreground/80 hover:bg-muted/40 hover:text-foreground",
+          ? "bg-primary/10 text-primary hover:bg-primary/15"
+          : "text-foreground/80 hover:bg-surface-warm/60 hover:text-foreground",
       )}
     >
-      {isSelected && (
-        <span className="absolute inset-y-2 left-0 w-[2.5px] rounded-r-sm bg-primary" />
-      )}
       <span
         className={cn(
           "min-w-0 flex-1 truncate text-[13px]",
@@ -171,15 +168,15 @@ export function SchemaExplorer({
       </div>
 
       <div className="shrink-0 border-b border-border/40 px-2.5 py-2">
-        <div className="dg-interactive flex h-[30px] items-center gap-2 rounded-md border border-border/40 bg-muted/20 px-2.5 focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/20">
-          <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <div className="dg-interactive flex h-9 items-center gap-2 rounded-sm border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
+          <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <input
             type="text"
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
             placeholder={t("SCHEMA_EXPLORER.SEARCH_PLACEHOLDER")}
             aria-label={t("SCHEMA_EXPLORER.SEARCH_LABEL")}
-            className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-hidden placeholder:text-muted-foreground/60"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-hidden placeholder:text-muted-foreground"
           />
         </div>
       </div>
@@ -194,10 +191,10 @@ export function SchemaExplorer({
               aria-pressed={active}
               onClick={() => onServiceChange(value)}
               className={cn(
-                "dg-interactive h-[25px] rounded-full border px-2.5 text-[11px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40",
+                "dg-interactive h-7 rounded-sm px-2.5 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                 active
-                  ? "border-primary/30 bg-primary/10 font-semibold text-primary"
-                  : "border-border/40 font-medium text-muted-foreground hover:text-foreground",
+                  ? "bg-primary/10 font-semibold text-primary"
+                  : "font-medium text-muted-foreground hover:bg-surface-warm/60 hover:text-foreground",
               )}
             >
               {value === "all" ? t("common:ALL") : value}
@@ -256,15 +253,12 @@ export function SchemaRail({
               aria-current={isSelected ? "true" : undefined}
               onClick={() => onSelectSchema(schema.id)}
               className={cn(
-                "dg-interactive relative flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-md text-[12px] font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40",
+                "dg-interactive relative flex h-9 w-9 shrink-0 items-center justify-center rounded-sm text-[12px] font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                 isSelected
-                  ? "bg-primary/10 text-primary"
-                  : "text-muted-foreground/70 hover:bg-muted/40 hover:text-foreground",
+                  ? "bg-primary/10 text-primary hover:bg-primary/15"
+                  : "text-muted-foreground/70 hover:bg-surface-warm/60 hover:text-foreground",
               )}
             >
-              {isSelected && (
-                <span className="absolute inset-y-2 left-[-9px] w-[2.5px] rounded-r-sm bg-primary" />
-              )}
               {schema.schemaName.charAt(0).toUpperCase()}
             </button>
           );
