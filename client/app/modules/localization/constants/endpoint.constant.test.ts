@@ -29,6 +29,8 @@ describe("localization/constants/endpoint.constant", () => {
       TRANSLATE_ALL: `${UILM_BASE}/Key/TranslateAll`,
       TRANSLATE_KEY: `${UILM_BASE}/Key/TranslateKey`,
       UILM_IMPORT: `${UILM_BASE}/Key/UilmImport`,
+      UILM_IMPORT_PREVIEW: `${UILM_BASE}/Key/UilmImportPreview`,
+      UILM_IMPORT_REVIEW_KEYS: `${UILM_BASE}/Key/UilmImportReviewKeys`,
       UILM_EXPORT: `${UILM_BASE}/Key/UilmExport`,
       GET_TIMELINE: `${UILM_BASE}/Key/GetTimeline`,
       GET_EXPORT_HISTORY: `${UILM_BASE}/Key/GetUilmExportedFiles`,
@@ -39,8 +41,8 @@ describe("localization/constants/endpoint.constant", () => {
       ENFORCE_UNIQUENESS: `${UILM_BASE}/Key/EnforceUniqueness`,
     } as const;
 
-    it("should expose exactly 19 key endpoints", () => {
-      expect(Object.keys(LANGUAGE_KEY_ENDPOINTS)).toHaveLength(19);
+    it("should expose exactly 21 key endpoints", () => {
+      expect(Object.keys(LANGUAGE_KEY_ENDPOINTS)).toHaveLength(21);
     });
 
     it.each(Object.entries(expected))("should expose %s = %s", (key, value) => {

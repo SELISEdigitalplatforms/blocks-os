@@ -30,6 +30,9 @@ import {
   IGetTimelineByOperationIdResponse,
   IGetTimelineResponse,
   IImportFile,
+  ILanguageImportReview,
+  ILanguageImportReviewKeysRequest,
+  ILanguageImportReviewKeysResponse,
   IBaseMutationResponse,
   IBulkKeyActionResponse,
   IDeleteKeysPayload,
@@ -340,6 +343,19 @@ export class LanguageManagerService {
     const url = LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT;
     return this.httpClient.post(url, payload);
   };
+
+  /** Reviews an uploaded file without writing anything (SPEC20 §6.2). */
+  previewLanguageImport = (payload: { fileId: string }): Promise<ILanguageImportReview> =>
+    this.httpClient.post(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_PREVIEW, payload);
+
+  /** One page of a review's key rows (SPEC20 §6.3). */
+  getLanguageImportReviewKeys = (
+    payload: ILanguageImportReviewKeysRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ILanguageImportReviewKeysResponse> =>
+    this.httpClient.post(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_REVIEW_KEYS, payload, undefined, {
+      signal: options?.signal,
+    });
 
   saveLanguageKeyUilmExport = (payload: IKeyUilmExport): Promise<IBaseMutationResponse> => {
     const url = LANGUAGE_KEY_ENDPOINTS.UILM_EXPORT;

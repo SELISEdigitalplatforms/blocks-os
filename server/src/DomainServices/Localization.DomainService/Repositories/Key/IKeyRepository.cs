@@ -217,6 +217,12 @@ namespace Localization.DomainService.Repositories
         Task<List<BlocksLanguageModule>> InsertModulesSkippingTakenNamesAsync(List<BlocksLanguageModule> modules);
         Task<List<T>> GetUilmApplications<T>(Expression<Func<BlocksLanguageModule, bool>> expression);
         Task<List<BlocksLanguageKey>> GetUilmResourceKeys(Expression<Func<BlocksLanguageKey, bool>> expression, string tenantId);
+
+        /// <summary>
+        /// The stored keys of an import: every key whose ModuleId is one of <paramref name="moduleIds"/> and whose KeyName
+        /// is one of <paramref name="keyNames"/> (the caller matches the exact pairs). Queried in batches of 1,000 names.
+        /// </summary>
+        Task<List<BlocksLanguageKey>> GetKeysForImportAsync(IReadOnlyCollection<string> moduleIds, IReadOnlyCollection<string> keyNames);
         Task<List<T>> GetUilmResourceKeys<T>(Expression<Func<BlocksLanguageKey, bool>> expression);
         Task<BlocksLanguage> GetLanguageSettingAsync(string clientTenantId);
         Task<List<BlocksLanguage>> GetAllLanguagesAsync(string clientTenantId);

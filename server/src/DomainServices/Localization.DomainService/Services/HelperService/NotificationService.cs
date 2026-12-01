@@ -67,6 +67,59 @@ namespace Localization.DomainService.Services.HelperService
             return result1 != null && result1.isSuccess;
         }
 
+        public const string ImportSucceededDescription = "Completed import";
+        public const string ImportFailedDescription = "Import failed";
+
+        public async Task<bool> NotifyImportEvent(bool isSuccess, string? messageCoRelationId, string fileId, Import.UilmImportResult result)
+        {
+            ArgumentNullException.ThrowIfNull(result);
+            var requestData = new
+            {
+                ConnectionId = messageCoRelationId,
+                Roles = new List<string>(),
+                UserIds = new List<string> { BlocksContext.GetContext()?.UserId ?? "" },
+                DenormalizedPayload = JsonSerializer.Serialize(new
+                {
+                    Message = new
+                    {
+                        IsSuccess = isSuccess,
+                        title = "Uilm Import Completed",
+                        description = isSuccess ? ImportSucceededDescription : ImportFailedDescription,
+                        FileId = fileId,
+                        Result = new
+                        {
+                            created = result.Created,
+                            updated = result.Updated,
+                            unchanged = result.Unchanged,
+                            skipped = result.Skipped,
+                            newModules = result.NewModules,
+                            skippedLanguages = result.SkippedLanguages,
+                            errorCode = result.ErrorCode,
+                        },
+                    }
+                }),
+                SaveDenormalizedPayloadAsAnObject = false,
+                ConfigurationName = _configuration["BlocksAppNotificationReceiver"],
+                ContentAvailable = true,
+                ResponseKey = messageCoRelationId,
+                ResponseValue = isSuccess.ToString(),
+            };
+
+            var rootTenantId = _configuration[RootTenantIdKey] ?? string.Empty;
+            var salt = _tenants.GetTenantByID(rootTenantId)?.TenantSalt;
+            var actualSecret = _cryptoService.Hash(rootTenantId, salt) ?? string.Empty;
+
+            var url = _configuration["NotificationServiceUrl"] ?? string.Empty;
+            var headers = new Dictionary<string, string>
+            {
+                { "x-blocks-key", rootTenantId },
+                { "Secret", actualSecret }
+            };
+
+            var (response, _) = await _httpHelperServices.MakeHttpPostRequest<NotificationResponse>(requestData, url, headers).ConfigureAwait(false);
+            return response != null && response.isSuccess;
+        }
+
         public const string TranslateAllDescription = "Completed translation for all keys";
         public const string TranslateKeyDescription = "Completed translation for specific language key";
 

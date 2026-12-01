@@ -2,7 +2,10 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query";
 import { useNotificationListener } from "@/modules/localization/notification";
 import { localizationQueryKeys } from "@/modules/localization/constants/query-keys";
-import type { ILanguageImportRequest } from "@/modules/localization/models/language";
+import type {
+  ILanguageImportRequest,
+  ILanguageImportResult,
+} from "@/modules/localization/models/language";
 import { toast } from "@/hooks/use-toast";
 import { tStatic } from "@seliseblocks/genesis-os/i18n";
 
@@ -78,7 +81,46 @@ const getBoolean = (source: Record<string, unknown> | null | undefined, keys: st
   return undefined;
 };
 
-const extractImportNotification = (notificationData: unknown) => {
+const getNumber = (source: Record<string, unknown> | null | undefined, keys: string[]) => {
+  for (const key of keys) {
+    const value = source?.[key];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+  }
+  return 0;
+};
+
+/** The import notification's `Result` (SPEC20 §6.7), in either casing, or null when it has none. */
+const readImportResult = (value: unknown): ILanguageImportResult | null => {
+  const result = parseObject(value);
+  if (!result) return null;
+  const languages = result.skippedLanguages ?? result.SkippedLanguages;
+  return {
+    created: getNumber(result, ["created", "Created"]),
+    updated: getNumber(result, ["updated", "Updated"]),
+    unchanged: getNumber(result, ["unchanged", "Unchanged"]),
+    skipped: getNumber(result, ["skipped", "Skipped"]),
+    newModules: getNumber(result, ["newModules", "NewModules"]),
+    skippedLanguages: Array.isArray(languages)
+      ? languages.filter((language): language is string => typeof language === "string")
+      : [],
+    errorCode: getString(result, ["errorCode", "ErrorCode"]) ?? null,
+  };
+};
+
+export interface LanguageImportNotification {
+  correlationId?: string;
+  isSuccess?: boolean;
+  fileId?: string;
+  result: ILanguageImportResult | null;
+}
+
+/**
+ * Reads a `language-import-export` notification: the correlation id (`ResponseKey`), the outcome and
+ * the import's result counts. The envelope arrives as objects or JSON strings, in either casing.
+ */
+export const parseLanguageImportNotification = (
+  notificationData: unknown,
+): LanguageImportNotification => {
   const root = parseObject(notificationData);
   const message = parseObject(root?.message ?? root?.Message);
   const notification = message ?? root;
@@ -93,7 +135,7 @@ const extractImportNotification = (notificationData: unknown) => {
     denormalizedPayload?.message ?? denormalizedPayload?.Message,
   );
 
-  const extracted = {
+  return {
     correlationId:
       getString(payload, ["responseKey", "ResponseKey", "correlationId", "CorrelationId"]) ??
       getString(notification, ["responseKey", "ResponseKey", "correlationId", "CorrelationId"]),
@@ -101,8 +143,16 @@ const extractImportNotification = (notificationData: unknown) => {
       getBoolean(denormalizedPayload, ["isSuccess", "IsSuccess"]) ??
       getBoolean(denormalizedMessage, ["isSuccess", "IsSuccess"]) ??
       getBoolean(notification, ["isSuccess", "IsSuccess"]),
+    fileId:
+      getString(denormalizedMessage, ["FileId", "fileId"]) ??
+      getString(denormalizedPayload, ["FileId", "fileId"]),
+    result: readImportResult(
+      denormalizedMessage?.Result ??
+        denormalizedMessage?.result ??
+        denormalizedPayload?.Result ??
+        denormalizedPayload?.result,
+    ),
   };
-  return extracted;
 };
 
 export const getImportFileLabel = (fileNames: string[]) => {
@@ -271,7 +321,7 @@ export const useLanguageImportProgress = ({
       return;
     }
 
-    const { correlationId, isSuccess } = extractImportNotification(notificationData);
+    const { correlationId, isSuccess } = parseLanguageImportNotification(notificationData);
 
     const findMatchingCorrelationId = () => {
       if (correlationId) {

@@ -47,8 +47,11 @@ public class MessageCompatTests
     public static TheoryData<string> Os => new([.. OsMessages.Keys,
         "CreateUserByEmailPostEvent.legacy", "EmailTemplateCopyCommand.legacy", "BuiltInNotificationConfigurationChangedEvent.withsnapshot"]);
 
-    /// <summary>Localization.Worker's 9 messages (JSON written by the cut-off types) and the body from before ForceUpload existed.</summary>
-    public static TheoryData<string> Localization => new([.. LocalizationMessages.Keys, "GenerateUilmFilesEvent.legacy"]);
+    /// <summary>
+    /// Localization.Worker's 9 messages (JSON written by the cut-off types), the body from before ForceUpload existed and
+    /// the import body from before ReviewId and ContentHash existed (SPEC20).
+    /// </summary>
+    public static TheoryData<string> Localization => new([.. LocalizationMessages.Keys, "GenerateUilmFilesEvent.legacy", "UilmImportEvent.legacy"]);
 
     private static string TypeName(string key) => key.Split('.')[0];
 
@@ -106,6 +109,7 @@ public class MessageCompatTests
         fixtures.Should().Contain(LocalizationHost.ConsumerTableTests.ConsumedMessages);
         LocalizationMessages.Keys.Should().BeEquivalentTo(LocalizationHost.ConsumerTableTests.ConsumedMessages);
         fixtures.Should().Contain("GenerateUilmFilesEvent.legacy");
+        fixtures.Should().Contain("UilmImportEvent.legacy");
     }
 
     [Fact]
@@ -117,6 +121,20 @@ public class MessageCompatTests
 
         var current = (LocalizationEvents.GenerateUilmFilesEvent)await DeliverAsync("GenerateUilmFilesEvent");
         current.ForceUpload.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Spec20_C19_an_import_body_from_before_the_review_imports_on_the_direct_path()
+    {
+        var legacy = (LocalizationEvents.UilmImportEvent)await DeliverAsync("UilmImportEvent.legacy");
+        legacy.FileId.Should().Be("value-FileId");
+        legacy.MessageCoRelationId.Should().Be("value-MessageCoRelationId");
+        legacy.ReviewId.Should().BeNull();
+        legacy.ContentHash.Should().BeNull();
+
+        var current = (LocalizationEvents.UilmImportEvent)await DeliverAsync("UilmImportEvent");
+        current.ReviewId.Should().Be("value-ReviewId");
+        current.ContentHash.Should().Be("value-ContentHash");
     }
 
     [Fact]

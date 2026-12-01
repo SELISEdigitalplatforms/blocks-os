@@ -28,7 +28,7 @@ namespace Api.Tests.Localization.Controllers
             _http.Response.Body = new MemoryStream();
             _controller = new KeyController(_keyManagementService.Object,
                 Mock.Of<IValidator<TranslateBlocksLanguageKeyRequest>>(), Mock.Of<IValidator<TranslateBlocksLanguageKeysRequest>>(),
-                new GetKeysRequestValidator(), new DeleteKeysRequestValidator())
+                new GetKeysRequestValidator(), new DeleteKeysRequestValidator(), Mock.Of<global::Localization.DomainService.Services.Import.IUilmImportReviewService>())
             {
                 ControllerContext = new ControllerContext { HttpContext = _http }
             };

@@ -1,59 +1,167 @@
-// DEADCODE 2026-07-29: unreferenced by any test, setup file, or vitest alias; whole file commented pending review
-// import { TEST_PROJECT_KEY } from "@/test-utils/__mocks__";
-// import type { IImportFile } from "@/modules/localization/models/language";
-// import {
-//   UseMutationResult,
-//   UseMutateFunction,
-//   UseMutateAsyncFunction,
-// } from "@tanstack/react-query";
-// import { Mock, vi } from "vitest";
-//
-// export function createIdleImportResult({
-//   mockMutateAsync,
-// }: {
-//   mockMutateAsync: Mock<() => Promise<unknown>>;
-// }): UseMutationResult<unknown, Error, IImportFile, unknown> {
-//   return {
-//     data: undefined,
-//     error: null,
-//     isError: false,
-//     isIdle: true,
-//     isPending: false,
-//     isPaused: false,
-//     isSuccess: false,
-//     failureCount: 0,
-//     failureReason: null,
-//     mutate: vi.fn() as UseMutateFunction<unknown, Error, IImportFile, unknown>,
-//     mutateAsync: mockMutateAsync as UseMutateAsyncFunction<unknown, Error, IImportFile, unknown>,
-//     reset: vi.fn(),
-//     status: "idle" as const,
-//     submittedAt: 0,
-//     variables: undefined,
-//     context: undefined,
-//   };
-// }
-//
-// export function createPendingImportResult({
-//   mockMutateAsync,
-// }: {
-//   mockMutateAsync: Mock<() => Promise<unknown>>;
-// }): UseMutationResult<unknown, Error, IImportFile, unknown> {
-//   return {
-//     data: undefined,
-//     error: null,
-//     isError: false,
-//     isIdle: false,
-//     isPending: true,
-//     isPaused: false,
-//     isSuccess: false,
-//     failureCount: 0,
-//     failureReason: null,
-//     mutate: vi.fn() as UseMutateFunction<unknown, Error, IImportFile, unknown>,
-//     mutateAsync: mockMutateAsync as UseMutateAsyncFunction<unknown, Error, IImportFile, unknown>,
-//     reset: vi.fn(),
-//     status: "pending" as const,
-//     submittedAt: 0,
-//     variables: { messageCoRelationId: "", fileId: "", projectKey: TEST_PROJECT_KEY },
-//     context: undefined,
-//   };
-// }
+import type {
+  ILanguageImportResult,
+  ILanguageImportReview,
+  ILanguageImportReviewKey,
+  ILanguageImportReviewKeysRequest,
+  ILanguageImportReviewKeysResponse,
+} from "@/modules/localization/models/language";
+
+/**
+ * SPEC20 §7 Example 1 as the server reviews it: project languages en-US and de-DE; module `web` holds
+ * `btn.save`; the file changes its de-DE value, adds `app · title`, has a row without a key name, and an
+ * it-IT value the project cannot take.
+ */
+export const exampleReview = (
+  overrides: Partial<ILanguageImportReview> = {},
+): ILanguageImportReview => ({
+  isSuccess: true,
+  reviewId: "review-1",
+  expiresAt: "2026-12-01T10:00:00Z",
+  fileName: "keys.json",
+  format: "json",
+  contentHash: "hash-1",
+  reviewFingerprint: "fingerprint-1",
+  summary: {
+    totalKeys: 3,
+    newKeys: 1,
+    changedKeys: 1,
+    unchangedKeys: 0,
+    blockedKeys: 1,
+    newModules: 1,
+  },
+  modules: [
+    {
+      moduleName: "app",
+      moduleId: null,
+      isNew: true,
+      newKeys: 1,
+      changedKeys: 0,
+      unchangedKeys: 0,
+      blockedKeys: 0,
+    },
+    {
+      moduleName: "web",
+      moduleId: "m1",
+      isNew: false,
+      newKeys: 0,
+      changedKeys: 1,
+      unchangedKeys: 0,
+      blockedKeys: 1,
+    },
+  ],
+  languages: { imported: ["de-DE", "en-US"], unknown: ["it-IT"] },
+  warnings: [{ code: "unknownLanguages", count: 1, samples: [] }],
+  errors: {},
+  ...overrides,
+});
+
+/** A review of a file whose keys are all unchanged (SPEC21 §7 Example 6). */
+export const unchangedReview = (): ILanguageImportReview =>
+  exampleReview({
+    reviewId: "review-unchanged",
+    summary: {
+      totalKeys: 1,
+      newKeys: 0,
+      changedKeys: 0,
+      unchangedKeys: 1,
+      blockedKeys: 0,
+      newModules: 0,
+    },
+    modules: [
+      {
+        moduleName: "web",
+        moduleId: "m1",
+        isNew: false,
+        newKeys: 0,
+        changedKeys: 0,
+        unchangedKeys: 1,
+        blockedKeys: 0,
+      },
+    ],
+    warnings: [],
+    languages: { imported: ["de-DE", "en-US"], unknown: [] },
+  });
+
+export const exampleReviewKeys: ILanguageImportReviewKey[] = [
+  {
+    rowIndex: 1,
+    moduleName: "web",
+    keyName: "btn.save",
+    status: "changed",
+    reasonCode: null,
+    changes: [{ culture: "de-DE", current: "Speichern", incoming: "Sichern" }],
+  },
+  {
+    rowIndex: 2,
+    moduleName: "app",
+    keyName: "title",
+    status: "new",
+    reasonCode: null,
+    changes: [{ culture: "en-US", current: null, incoming: "Home" }],
+  },
+  {
+    rowIndex: 3,
+    moduleName: "web",
+    keyName: " ",
+    status: "blocked",
+    reasonCode: "emptyKeyName",
+    changes: [],
+  },
+];
+
+/** A page of `rows` filtered and paged as the server does (SPEC20 §6.3). */
+export const exampleReviewKeysPage = (
+  request: ILanguageImportReviewKeysRequest,
+  rows: ILanguageImportReviewKey[] = exampleReviewKeys,
+): ILanguageImportReviewKeysResponse => {
+  const matching = rows.filter(
+    (row) =>
+      (!request.status || row.status === request.status) &&
+      (!request.moduleName || row.moduleName === request.moduleName) &&
+      (!request.search || row.keyName.toLowerCase().includes(request.search.toLowerCase())),
+  );
+  const start = (request.page - 1) * request.pageSize;
+  return {
+    isSuccess: true,
+    totalCount: matching.length,
+    page: request.page,
+    pageSize: request.pageSize,
+    keys: matching.slice(start, start + request.pageSize),
+  };
+};
+
+/** SPEC20 §7 Example 5's result. */
+export const exampleImportResult = (
+  overrides: Partial<ILanguageImportResult> = {},
+): ILanguageImportResult => ({
+  created: 1,
+  updated: 1,
+  unchanged: 0,
+  skipped: 1,
+  newModules: 1,
+  skippedLanguages: ["it-IT"],
+  errorCode: null,
+  ...overrides,
+});
+
+/** The `language-import-export` notification the worker sends when an import ends (SPEC20 §6.7). */
+export const importNotification = (
+  correlationId: string,
+  isSuccess: boolean,
+  result: ILanguageImportResult = exampleImportResult(),
+) => ({
+  payload: { responseKey: correlationId, responseValue: String(isSuccess) },
+  denormalizedPayload: JSON.stringify({
+    Message: {
+      IsSuccess: isSuccess,
+      title: "Uilm Import Completed",
+      description: "",
+      FileId: "file-1",
+      Result: result,
+    },
+  }),
+});
+
+/** Dispatches an import notification as the notification hub does. */
+export const dispatchImportNotification = (detail: unknown) =>
+  window.dispatchEvent(new CustomEvent("language-import-export", { detail }));
