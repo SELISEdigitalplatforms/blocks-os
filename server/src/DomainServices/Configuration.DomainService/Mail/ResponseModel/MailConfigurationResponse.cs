@@ -53,6 +53,13 @@ namespace Configuration.DomainService.Mail.ResponseModel
         /// </summary>
         public bool IsProjectFallback { get; set; }
 
+        /// <summary>
+        /// The enabled organizations that use this Default organization configuration as their organization default
+        /// while they have none of their own. Always present, empty when there are none. An organization-scoped list
+        /// shows only that organization: <c>[X]</c> or <c>[]</c>.
+        /// </summary>
+        public List<string> DefaultForOrganizationIds { get; set; } = [];
+
         public bool IsInbound { get; set; }
         public MailServiceProvider Provider { get; set; }
         public bool IsEnableSnsConfiguration { get; set; }

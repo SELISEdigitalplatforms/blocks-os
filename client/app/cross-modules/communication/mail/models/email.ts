@@ -364,6 +364,12 @@ export interface IEmailConfig {
    * organization without a default of its own sends through, before the platform default.
    */
   isProjectFallback?: boolean;
+  /**
+   * The organizations this Default organization configuration is the shared default of: each uses
+   * it while it has no default of its own. Enabled organizations only; on an organization's page
+   * the server trims it to that organization (or nothing).
+   */
+  defaultForOrganizationIds?: string[];
 }
 
 /**

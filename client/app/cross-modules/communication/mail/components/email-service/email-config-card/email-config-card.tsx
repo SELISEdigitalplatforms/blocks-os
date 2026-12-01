@@ -1,5 +1,14 @@
 import React from "react";
-import { EllipsisVertical, ListChecks, Pencil, Star, StarOff, Trash } from "lucide-react";
+import {
+  Building2,
+  CircleOff,
+  EllipsisVertical,
+  ListChecks,
+  Pencil,
+  Star,
+  StarOff,
+  Trash,
+} from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import {
   AccordionContent,
@@ -24,6 +33,7 @@ import {
   usesPasswordAuthentication,
 } from "@blocks-communication/mail/models/email";
 import { useGetEmailConfigUsage } from "@blocks-communication/mail/hooks/use-email-config";
+import { useOrganizationName } from "@blocks-communication/mail/hooks/use-email-organization";
 import {
   DEFAULT_ORGANIZATION_ID,
   organizationOf,
@@ -35,6 +45,16 @@ import {
  */
 export const isProjectDefaultEligible = (config: IEmailConfig) =>
   !config.isInbound && !config.isDefault && organizationOf(config) === DEFAULT_ORGANIZATION_ID;
+
+/**
+ * Whether a configuration may be organizations' shared default: as for the project default, and
+ * not the project default itself, which already applies to every organization.
+ */
+export const isSharedDefaultEligible = (config: IEmailConfig) =>
+  isProjectDefaultEligible(config) && !config.isProjectFallback;
+
+/** How many organization names the "Default for" row lists before "and N more". */
+const DEFAULT_FOR_NAMES_SHOWN = 3;
 
 // Credentials follow the authentication type in both directions: an Office 365
 // inbound record signs in with OAuth and has no username or password to show.
@@ -123,6 +143,58 @@ function ConfigUsage({ configurationId }: Readonly<{ configurationId: string }>)
   );
 }
 
+// One organization's name. Its own component, so the name lookup isn't a hook called in a loop.
+function OrganizationNameText({ organizationId }: Readonly<{ organizationId: string }>) {
+  return <>{useOrganizationName(organizationId)}</>;
+}
+
+/** "Default for": the organizations sharing the configuration as their default (H15). */
+function DefaultForRow({
+  organizationIds,
+  onChange,
+}: Readonly<{ organizationIds: string[]; onChange?: () => void }>) {
+  const { t } = useT("os.communication.mail");
+  const shown = organizationIds.slice(0, DEFAULT_FOR_NAMES_SHOWN);
+  const more = organizationIds.length - shown.length;
+  return (
+    <div>
+      <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.DEFAULT_FOR")}</p>
+      <p className="text-base">
+        {shown.map((organizationId, index) => (
+          <React.Fragment key={organizationId}>
+            {index > 0 && t("SHARE_WITH_ORGANIZATIONS.LIST_SEPARATOR")}
+            <OrganizationNameText organizationId={organizationId} />
+          </React.Fragment>
+        ))}
+        {/* Spaced by margin, so no untranslated text sits between the parts. */}
+        {more > 0 && <span className="ml-1">{t("EMAIL_CONFIGURE.AND_MORE", { count: more })}</span>}
+        {onChange && (
+          <Button
+            type="button"
+            variant="link"
+            className="ml-2 h-auto p-0 text-base"
+            onClick={onChange}
+          >
+            {t("EMAIL_CONFIGURE.CHANGE")}
+          </Button>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/** A shared card on an organization's page, and what that organization's default is. */
+interface SharedCardOrganization {
+  id: string;
+  name: string;
+  /** The organization's own default configuration's name, when it has one: it comes first. */
+  ownDefaultName?: string;
+  /** Adds the organization to the card's list, or removes it. */
+  onToggle: () => void;
+  /** The card's request is pending: the item is disabled so it can't be sent twice. */
+  pending: boolean;
+}
+
 interface EmailConfigCardProps {
   config: IEmailConfig;
   isFirst: boolean;
@@ -150,6 +222,18 @@ interface EmailConfigCardProps {
   onToggleProjectDefault?: () => void;
   /** The project-default request of this card is pending: the item is disabled so it can't be sent twice. */
   projectDefaultPending?: boolean;
+  /**
+   * Opens "Default for organizations". Given only on the Email page showing the Default
+   * organization with organizations on: the card then shows DEFAULT FOR N ORGS and its "Default
+   * for" row, and eligible cards offer the dialog.
+   */
+  onDefaultForOrganizations?: () => void;
+  /**
+   * The organization whose page shows this shared card. Given only on another organization's
+   * Email page: the card says whether it is that organization's default, and eligible cards offer
+   * to start or stop that.
+   */
+  sharedFor?: SharedCardOrganization;
   /** The open edit and delete dialogs, rendered next to the card rather than inside its header. */
   children?: React.ReactNode;
 }
@@ -166,6 +250,8 @@ export function EmailConfigCard({
   showDefaultChips = false,
   onToggleProjectDefault,
   projectDefaultPending = false,
+  onDefaultForOrganizations,
+  sharedFor,
   children,
 }: Readonly<EmailConfigCardProps>) {
   const { t } = useT("os.communication.mail");
@@ -183,6 +269,15 @@ export function EmailConfigCard({
   const canAssign = !!onAssign && !config.isInbound;
   const canToggleProjectDefault = !!onToggleProjectDefault && isProjectDefaultEligible(config);
   const showsDefaultChips = showDefaultChips || showOrganization;
+  const defaultForIds = config.defaultForOrganizationIds ?? [];
+  const canDefaultForOrganizations = !!onDefaultForOrganizations && isSharedDefaultEligible(config);
+  const canToggleSharedDefault = !!sharedFor && isSharedDefaultEligible(config);
+  // On an organization's page the list holds at most that organization.
+  const isSharedDefaultOf = !!sharedFor && defaultForIds.includes(sharedFor.id);
+  // The organization's own default comes first, so a shared one is then assigned but not in use.
+  const inUseInstead = isSharedDefaultOf ? sharedFor.ownDefaultName : undefined;
+  const showsOrgDefault =
+    (showOrganization && !!config.isOrganizationDefault) || (isSharedDefaultOf && !inUseInstead);
 
   return (
     <AccordionItem
@@ -195,8 +290,9 @@ export function EmailConfigCard({
         <AccordionTrigger className="text-xl font-semibold hover:no-underline">
           <div className="flex w-full min-w-0 flex-wrap items-center gap-2 pr-14 text-left">
             <span className="break-words">{config.name}</span>
-            {showOrganization && config.isOrganizationDefault && (
-              <Badge variant="info">{t("EMAIL_CONFIGURE.ORG_DEFAULT")}</Badge>
+            {showsOrgDefault && <Badge variant="info">{t("EMAIL_CONFIGURE.ORG_DEFAULT")}</Badge>}
+            {inUseInstead && (
+              <Badge variant="outline">{t("EMAIL_CONFIGURE.ASSIGNED_NOT_IN_USE")}</Badge>
             )}
             {showsDefaultChips && config.isDefault && (
               <Badge variant="secondary">{t("EMAIL_CONFIGURE.PLATFORM_DEFAULT")}</Badge>
@@ -204,9 +300,19 @@ export function EmailConfigCard({
             {showsDefaultChips && config.isProjectFallback && (
               <Badge variant="success">{t("EMAIL_CONFIGURE.PROJECT_DEFAULT")}</Badge>
             )}
+            {onDefaultForOrganizations && defaultForIds.length > 0 && (
+              <Badge variant="outline">
+                {t("EMAIL_CONFIGURE.DEFAULT_FOR_COUNT", { count: defaultForIds.length })}
+              </Badge>
+            )}
           </div>
         </AccordionTrigger>
-        {(canAssign || canToggleProjectDefault || canEdit || canDelete) && (
+        {(canAssign ||
+          canDefaultForOrganizations ||
+          canToggleSharedDefault ||
+          canToggleProjectDefault ||
+          canEdit ||
+          canDelete) && (
           <div className="absolute right-6 top-1/2 -translate-y-1/2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -224,6 +330,34 @@ export function EmailConfigCard({
                   <DropdownMenuItem className="gap-2" onSelect={onAssign}>
                     <ListChecks className="h-3.5 w-3.5" />
                     <span>{t("EMAIL_CONFIGURE.ASSIGN_TEMPLATES")}</span>
+                  </DropdownMenuItem>
+                )}
+                {canDefaultForOrganizations && (
+                  <DropdownMenuItem className="gap-2" onSelect={onDefaultForOrganizations}>
+                    <Building2 className="h-3.5 w-3.5" />
+                    <span>{t("EMAIL_CONFIGURE.DEFAULT_FOR_ORGANIZATIONS")}</span>
+                  </DropdownMenuItem>
+                )}
+                {sharedFor && canToggleSharedDefault && (
+                  <DropdownMenuItem
+                    className="gap-2"
+                    disabled={sharedFor.pending}
+                    onSelect={sharedFor.onToggle}
+                  >
+                    {isSharedDefaultOf ? (
+                      <CircleOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Building2 className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {isSharedDefaultOf
+                        ? t("EMAIL_CONFIGURE.STOP_USING_AS_ORGANIZATION_DEFAULT", {
+                            organization: sharedFor.name,
+                          })
+                        : t("EMAIL_CONFIGURE.USE_AS_ORGANIZATION_DEFAULT", {
+                            organization: sharedFor.name,
+                          })}
+                    </span>
                   </DropdownMenuItem>
                 )}
                 {canToggleProjectDefault && (
@@ -261,6 +395,14 @@ export function EmailConfigCard({
           </div>
         )}
       </div>
+      {sharedFor && inUseInstead && (
+        <p className="pb-3 text-sm text-muted-foreground">
+          {t("EMAIL_CONFIGURE.OWN_DEFAULT_COMES_FIRST", {
+            own: inUseInstead,
+            organization: sharedFor.name,
+          })}
+        </p>
+      )}
       {children}
       <AccordionContent>
         <div className={gridClassName}>
@@ -312,6 +454,12 @@ export function EmailConfigCard({
             </div>
           )}
           <ConfigUsage configurationId={config.itemId} />
+          {onDefaultForOrganizations && defaultForIds.length > 0 && (
+            <DefaultForRow
+              organizationIds={defaultForIds}
+              onChange={canDefaultForOrganizations ? onDefaultForOrganizations : undefined}
+            />
+          )}
         </div>
       </AccordionContent>
     </AccordionItem>

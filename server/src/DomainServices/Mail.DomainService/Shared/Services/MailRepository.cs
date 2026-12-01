@@ -202,6 +202,11 @@ namespace Mail.DomainService.Services
                 candidates.Add(builder.Eq(c => c.ItemId, templateConfigurationId));
             }
             candidates.Add(builder.Eq(c => c.IsOrganizationDefault, true) & OrganizationFilter<MailServerConfiguration>(organization, includeDefault: false));
+            if (organization != MailOrganization.Default)
+            {
+                // The Default organization is never on a list, so its sends skip the shared step (C18).
+                candidates.Add(builder.AnyEq(c => c.DefaultForOrganizationIds, organization) & OrganizationFilter<MailServerConfiguration>(MailOrganization.Default, includeDefault: false));
+            }
             candidates.Add(builder.Eq(c => c.IsProjectFallback, true) & OrganizationFilter<MailServerConfiguration>(MailOrganization.Default, includeDefault: false));
             candidates.Add(builder.Eq(c => c.IsDefault, true));
 
@@ -221,6 +226,22 @@ namespace Mail.DomainService.Services
             if (organizationDefault is not null)
             {
                 return new MailServerConfigurationChoice(organizationDefault, MailConfigurationSource.OrganizationDefault);
+            }
+
+            // Several lists hold the organization only while two assignments race (C11): the lowest id wins, and the
+            // caller logs the tie, until the next assignment of that organization leaves it on one list.
+            if (organization != MailOrganization.Default)
+            {
+                var shared = found.FindAll(c =>
+                    c.DefaultForOrganizationIds?.Contains(organization) == true
+                    && MailOrganization.Owns(MailOrganization.Default, c.OrganizationId));
+                if (shared.Count > 0)
+                {
+                    return new MailServerConfigurationChoice(shared[0], MailConfigurationSource.OrganizationSharedDefault)
+                    {
+                        TiedConfigurationIds = shared.Count > 1 ? shared.ConvertAll(c => c.ItemId) : []
+                    };
+                }
             }
 
             // Several marks only while two sets race; the lowest id wins until the later set clears the other.

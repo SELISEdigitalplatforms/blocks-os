@@ -69,6 +69,27 @@ namespace Configuration.DomainService.Shared.Services
         Task ClearOtherProjectFallbacksAsync(string keepConfigurationId, DateTime savedAt);
 
         /// <summary>
+        /// Removes <paramref name="organizationIds"/> from <see cref="MailServerConfiguration.DefaultForOrganizationIds"/>
+        /// of every Default organization configuration except <paramref name="keepConfigurationId"/>, in one update.
+        /// Throws <see cref="UnauthorizedAccessException"/> when the data access policy denies the update.
+        /// </summary>
+        Task PullMailOrganizationDefaultsFromOthersAsync(string keepConfigurationId, IReadOnlyCollection<string> organizationIds);
+
+        /// <summary>
+        /// Adds <paramref name="organizationIds"/> to <see cref="MailServerConfiguration.DefaultForOrganizationIds"/> of
+        /// one configuration (no duplicates) and sets its audit fields. Throws <see cref="UnauthorizedAccessException"/>
+        /// when the data access policy denies the update; false when nothing matched.
+        /// </summary>
+        Task<bool> AddMailOrganizationDefaultsAsync(string configurationId, IReadOnlyCollection<string> organizationIds, DateTime lastUpdatedDate, string lastUpdatedBy);
+
+        /// <summary>
+        /// Removes <paramref name="organizationIds"/> from <see cref="MailServerConfiguration.DefaultForOrganizationIds"/>
+        /// of one configuration. Throws <see cref="UnauthorizedAccessException"/> when the data access policy denies the
+        /// update.
+        /// </summary>
+        Task PullMailOrganizationDefaultsAsync(string configurationId, IReadOnlyCollection<string> organizationIds);
+
+        /// <summary>
         /// The configurations whose <see cref="MailServerConfiguration.ClientSecretReference"/> or
         /// <see cref="MailServerConfiguration.AccountPasswordReference"/> equals
         /// <paramref name="secretReference"/>, in the caller's tenant. Used to warn before a secret
