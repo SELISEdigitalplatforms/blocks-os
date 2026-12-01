@@ -125,7 +125,6 @@ public static class SchemaImportErrorCode
     public const string FileNotFound = "FILE_NOT_FOUND";
     public const string FileTooLarge = "FILE_TOO_LARGE";
     public const string InvalidFile = "INVALID_FILE";
-    public const string ContentHashMismatch = "CONTENT_HASH_MISMATCH";
     public const string PreviewRequired = "PREVIEW_REQUIRED";
     public const string FileChanged = "FILE_CHANGED";
     public const string SchemaChangedAfterPreview = "SCHEMA_CHANGED_AFTER_PREVIEW";
