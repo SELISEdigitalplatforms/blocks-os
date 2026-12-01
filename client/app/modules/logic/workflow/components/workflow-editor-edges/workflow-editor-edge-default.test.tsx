@@ -280,9 +280,9 @@ describe("WorkflowEditorEdgeDefault delete button", () => {
     expect(store.getState().hasUnsavedChanges).toBe(true);
   });
 
-  it("stays hidden on a selected edge that is not hovered", () => {
+  it("shows on a selected edge that is not hovered", () => {
     renderWithProviders(<WorkflowEditorEdgeDefault {...edgeProps({ selected: true })} />);
-    expect(screen.queryByRole("button", { name: "Delete connection" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete connection" })).toBeTruthy();
   });
 
   it("hides again after the pointer leaves the edge", () => {
