@@ -17,6 +17,9 @@ import type { Page } from "@playwright/test";
 // least 11; globalTeardown deletes that project, so nothing needs cleaning up here.
 
 const MIN_USERS = 11;
+// QUESTIONS Q2: B (asifrafeen 7321003715): steps 2-5 sort by the unique email, because the
+// default FirstName sort ties on invited users and IAM pages without a tie-breaker.
+const SORT_BY_EMAIL = "?sort-property=Email";
 
 /** §10 step 4: what must hold once the list settles after choosing 25. */
 async function expectFirstPageAtSize25(
@@ -29,6 +32,8 @@ async function expectFirstPageAtSize25(
   // H4: the URL carries the new size and no later page.
   await expect(page).toHaveURL(/[?&]pageSize=25(&|$)/);
   expect(page.url()).not.toMatch(/[?&]page=[1-9]/);
+  // H6: the sort stays as it was.
+  expect(new URL(page.url()).searchParams.get("sort-property")).toBe("Email");
   // H7: all users up to 25, starting with the same users as page 1 at size 10.
   expect(settled.rows.length).toBe(Math.min(total, 25));
   expect(
@@ -67,10 +72,14 @@ test.describe("flows", () => {
 
     let firstTenIds: string[] = [];
     await test.step("§10 step 2: reference page 1 at size 10", async () => {
-      const reference = await usersListResponseFlow(page, () => openUsersWithQueryFlow(page), {
-        page: 0,
-        pageSize: 10,
-      });
+      const reference = await usersListResponseFlow(
+        page,
+        () => openUsersWithQueryFlow(page, SORT_BY_EMAIL),
+        {
+          page: 0,
+          pageSize: 10,
+        },
+      );
       total = reference.totalCount;
       firstTenIds = reference.rows.map((row) => row.itemId);
       expect(firstTenIds).toHaveLength(10);
@@ -88,7 +97,7 @@ test.describe("flows", () => {
     });
 
     await test.step("§10 step 5 (H2 C3): choose 25 on page 2", async () => {
-      await usersListResponseFlow(page, () => openUsersWithQueryFlow(page), {
+      await usersListResponseFlow(page, () => openUsersWithQueryFlow(page, SORT_BY_EMAIL), {
         page: 0,
         pageSize: 10,
       });
