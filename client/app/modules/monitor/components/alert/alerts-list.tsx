@@ -1,7 +1,6 @@
 import type { SortValue } from "@seliseblocks/genesis-os/components";
 import { FilterControls } from "@seliseblocks/genesis-os/components";
 import { TableLoadingSkeleton } from "@seliseblocks/genesis-os/components";
-import { Badge } from "@/components/ui-kits/badge/badge";
 import { ScrollArea, ScrollBar } from "@/components/ui-kits/scroll-area/scroll-area";
 import {
   Table,
@@ -23,7 +22,7 @@ import { useProjectStore } from "@seliseblocks/genesis-os/store";
 import { useMonitorPath } from "@/modules/monitor/hooks/use-monitor-path";
 import { ColumnDef, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { useAlertFilterQueryParams } from "./use-alert-filter-query-params";
 import { useT } from "@seliseblocks/genesis-os/i18n";
@@ -73,6 +72,15 @@ export function AlertsList({ data, isLoading, sortQueryParams, onSortChange }: A
   const projectKey = useProjectStore()?.selectedProject?.tenantId || "";
   const { queryParams } = useAlertFilterQueryParams();
 
+  const handleRowClick = useCallback(
+    (itemId: string) => {
+      if (itemId) {
+        navigate(scoped(`monitor/${itemId}`));
+      }
+    },
+    [navigate, scoped],
+  );
+
   const columns = useMemo<ColumnDef<AlertTree>[]>(
     () => [
       {
@@ -92,8 +100,19 @@ export function AlertsList({ data, isLoading, sortQueryParams, onSortChange }: A
           const name =
             row.original?.name || row.original.operationName || t("ALERTS_LIST.NOT_AVAILABLE");
           return (
-            <div className="ml-2 flex flex-row items-center sm:ml-0 w-[180px] sm:w-[150px]">
-              <span className="break-all">{name}</span>
+            <div className="flex w-[180px] items-center">
+              {/* The row's keyboard path: the row itself is clickable for the pointer, this
+                  button reaches the same detail page from the keyboard. */}
+              <button
+                type="button"
+                className="cursor-pointer break-all rounded-sm text-left text-[13px] font-medium text-high-emphasis hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  handleRowClick(row.original.itemId);
+                }}
+              >
+                {name}
+              </button>
             </div>
           );
         },
@@ -116,7 +135,7 @@ export function AlertsList({ data, isLoading, sortQueryParams, onSortChange }: A
               ? t("ALERTS_LIST.HTTP_CHECK")
               : t("ALERTS_LIST.HEARTBEAT");
           return (
-            <div className="ml-2 flex w-[180px] items-center sm:ml-0 sm:w-[150px]">
+            <div className="flex w-[120px] items-center">
               <span className="break-all">{monitorType}</span>
             </div>
           );
@@ -138,8 +157,8 @@ export function AlertsList({ data, isLoading, sortQueryParams, onSortChange }: A
           const url =
             row.original.url || row.original.request?.url || t("ALERTS_LIST.NOT_AVAILABLE");
           return (
-            <div className="ml-2 flex w-[180px] items-center sm:ml-0 sm:w-[150px]">
-              <span className="break-all">{url}</span>
+            <div className="flex w-[200px] items-center">
+              <span className="break-all font-mono text-xs">{url}</span>
             </div>
           );
         },
@@ -161,8 +180,8 @@ export function AlertsList({ data, isLoading, sortQueryParams, onSortChange }: A
           const value = row.original.repoName || row.original.externalServiceName || "-";
 
           return (
-            <div className="flex w-[180px] items-center sm:ml-0 sm:w-[150px]">
-              <span className="break-all">{value}</span>
+            <div className="flex w-[150px] items-center">
+              <span className="break-all font-mono text-xs text-medium-emphasis">{value}</span>
             </div>
           );
         },
@@ -197,12 +216,12 @@ export function AlertsList({ data, isLoading, sortQueryParams, onSortChange }: A
             : EMPTY_VALUE;
 
           return (
-            <div className="ml-2 flex w-[180px] items-center sm:ml-0 sm:w-[150px]">
-              <span>{formattedDate}</span>
+            <div className="flex w-[140px] items-center whitespace-nowrap">
+              <span className="tabular-nums">{formattedDate}</span>
               {currentStatus ? (
-                <ArrowUp className="ml-1 h-4 w-4 text-green-500" />
+                <ArrowUp aria-hidden="true" className="ml-1 h-4 w-4 text-success-ink" />
               ) : (
-                <ArrowDown className="ml-1 h-4 w-4 text-red-500" />
+                <ArrowDown aria-hidden="true" className="ml-1 h-4 w-4 text-danger-ink" />
               )}
             </div>
           );
@@ -228,13 +247,14 @@ export function AlertsList({ data, isLoading, sortQueryParams, onSortChange }: A
           // its own comment -- so the two defaults differ on purpose.
           const isPaused = row.original.isActive === false;
           return (
-            <div className="flex justify-start mt-3">
+            <div className="flex justify-start">
               {isPaused ? (
                 // Replaces the bar rather than sitting beside it: 24 hours of green/red is a
                 // health display, and health is not meaningful while a monitor is paused.
-                <Badge variant="secondary" className="w-fit">
+                <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-surface-warm px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
                   {t("ALERTS_LIST.PAUSED")}
-                </Badge>
+                </span>
               ) : (
                 <ProgressBar incidents={incidentList} status={status} />
               )}
@@ -244,7 +264,7 @@ export function AlertsList({ data, isLoading, sortQueryParams, onSortChange }: A
       },
       {
         accessorKey: "AlertActions",
-        header: () => <div className="text-center"></div>,
+        header: () => <span className="sr-only">{t("common:ACTIONS")}</span>,
         cell: ({ row }) => {
           const request = row.original.monitorConfigurationType === 0 ? true : false;
           const name = row.original?.name;
@@ -255,7 +275,7 @@ export function AlertsList({ data, isLoading, sortQueryParams, onSortChange }: A
             <div
               onClick={(e) => e.stopPropagation()}
               onKeyDown={(e) => e.stopPropagation()}
-              className="flex justify-center"
+              className="flex justify-end"
             >
               <AlertAction
                 monitorId={row.original.itemId as string}
@@ -271,7 +291,7 @@ export function AlertsList({ data, isLoading, sortQueryParams, onSortChange }: A
         },
       },
     ],
-    [onSortChange, sortQueryParams, projectKey, t],
+    [onSortChange, sortQueryParams, projectKey, t, handleRowClick],
   );
   const table = useReactTable({
     data,
@@ -283,20 +303,18 @@ export function AlertsList({ data, isLoading, sortQueryParams, onSortChange }: A
       },
     },
   });
-  const handleRowClick = (itemId: string) => {
-    if (itemId) {
-      navigate(scoped(`monitor/${itemId}`));
-    }
-  };
 
   return (
     <ScrollArea className="w-full">
-      <Table className="text-sm">
+      <Table className="min-w-[860px] text-[13px]">
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id} className="px-4 py-2 hover:bg-transparent">
+            <TableRow key={headerGroup.id} className="border-border hover:bg-transparent">
               {headerGroup.headers.map((header) => (
-                <TableHead key={header.id} className="font-bold text-medium-emphasis">
+                <TableHead
+                  key={header.id}
+                  className="h-[38px] px-2.5 text-xs font-medium text-muted-foreground first:pl-[18px] last:pr-4 md:px-2.5"
+                >
                   {header.isPlaceholder
                     ? null
                     : flexRender(header.column.columnDef.header, header.getContext())}
@@ -314,12 +332,14 @@ export function AlertsList({ data, isLoading, sortQueryParams, onSortChange }: A
                 <TableRow
                   key={row.id}
                   data-state={row.getIsSelected() && "selected"}
-                  className="text-medium-emphasis"
+                  className="cursor-pointer border-border text-muted-foreground hover:bg-primary/[0.04]"
                   onClick={() => handleRowClick(row.original.itemId)}
-                  isHoverable
                 >
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>
+                    <TableCell
+                      key={cell.id}
+                      className="px-2.5 py-2.5 first:pl-[18px] last:pr-4 md:px-2.5 md:py-2.5"
+                    >
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </TableCell>
                   ))}
@@ -329,7 +349,7 @@ export function AlertsList({ data, isLoading, sortQueryParams, onSortChange }: A
               <TableRow>
                 <TableCell
                   colSpan={table.getAllColumns().length}
-                  className="h-24 text-center text-muted-foreground"
+                  className="h-28 text-center text-[13px] text-muted-foreground"
                 >
                   {t("ALERTS_LIST.NO_RESULTS")}
                 </TableCell>

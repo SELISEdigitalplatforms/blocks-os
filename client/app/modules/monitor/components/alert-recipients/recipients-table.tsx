@@ -85,16 +85,18 @@ const RecipientRow = ({
     .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 
   return (
-    <TableRow>
-      <TableCell className="py-3">
+    <TableRow className="border-border hover:bg-primary/[0.04]">
+      <TableCell className="py-3 pl-[18px] md:pl-[18px]">
         <div className="flex min-w-0 items-center gap-3">
           <span
             aria-hidden="true"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-primary"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-warm text-[13px] font-semibold text-muted-foreground"
           >
             {recipient.email.charAt(0).toUpperCase()}
           </span>
-          <span className="break-all font-medium text-foreground">{recipient.email}</span>
+          <span className="break-all text-[13px] font-medium text-high-emphasis">
+            {recipient.email}
+          </span>
         </div>
       </TableCell>
       <TableCell className="py-3">
@@ -120,7 +122,7 @@ const RecipientRow = ({
           )}
         </div>
       </TableCell>
-      <TableCell className="py-3">
+      <TableCell className="py-3 pr-4 md:pr-4">
         <div className="flex justify-end gap-2">
           <Button
             type="button"
@@ -176,14 +178,14 @@ const RecipientsTable = ({
   return (
     <Table className="min-w-[760px]">
       <TableHeader>
-        <TableRow>
-          <TableHead className="w-[30%] text-foreground">
+        <TableRow className="border-border hover:bg-transparent">
+          <TableHead className="w-[30%] pl-[18px] h-[38px] px-2.5 text-xs font-medium text-muted-foreground md:px-2.5 md:pl-[18px]">
             {t("RECIPIENTS_TABLE.COLUMN_RECIPIENT")}
           </TableHead>
-          <TableHead className="text-foreground">
+          <TableHead className="h-[38px] px-2.5 text-xs font-medium text-muted-foreground md:px-2.5">
             {t("RECIPIENTS_TABLE.COLUMN_GETS_ALERTS_FOR")}
           </TableHead>
-          <TableHead className="w-[180px] text-right text-foreground">
+          <TableHead className="w-[180px] pr-4 text-right h-[38px] px-2.5 text-xs font-medium text-muted-foreground md:px-2.5 md:pr-4">
             {t("common:ACTIONS")}
           </TableHead>
         </TableRow>

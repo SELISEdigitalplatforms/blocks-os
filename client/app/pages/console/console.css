@@ -1,0 +1,314 @@
+/* Console presentation shared with Blocks One; scoped so other OS pages retain their layout. */
+.os-console {
+  --glass: hsl(0 0% 100% / 0.32);
+  --glass-solid: hsl(0 0% 100% / 0.94);
+  --glass-field: hsl(0 0% 100% / 0.88);
+  --frost-edge: 0 0 #0000;
+  --frost-divider: 214 18% 82%;
+  --frost-muted: 215 20% 34%;
+  --frost-chip: 205 63% 89%;
+  --frost-skeleton: hsl(214 28% 62% / 0.24);
+  --frost-chip-foreground: 205 72% 26%;
+  --frost-ring:
+    0 1px 2px hsl(222 26% 13% / 0.06), 0 12px 28px -12px hsl(218 40% 20% / 0.28),
+    0 30px 60px -30px hsl(218 45% 18% / 0.3);
+  --frost-ring-raised:
+    0 2px 4px hsl(222 26% 13% / 0.08), 0 18px 36px -14px hsl(218 40% 20% / 0.36),
+    0 40px 70px -32px hsl(218 45% 18% / 0.36);
+  --frost-paper: 214 28% 93%;
+  --frost-dots: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cfilter id='b' x='-1' y='-1' width='3' height='3'%3E%3CfeGaussianBlur stdDeviation='0.55'/%3E%3C/filter%3E%3Ccircle cx='10' cy='10' r='0.85' fill='%236b809e' fill-opacity='0.62' filter='url(%23b)'/%3E%3C/svg%3E");
+  --radius-sm: 0.5rem;
+}
+.dark .os-console {
+  --glass: hsl(218 32% 18% / 0.4);
+  --glass-solid: hsl(218 30% 13% / 0.96);
+  --glass-field: hsl(218 30% 14% / 0.78);
+  --frost-edge: 0 0 #0000;
+  --frost-divider: 216 18% 30%;
+  --frost-muted: 215 17% 67%;
+  --frost-chip: 205 50% 26%;
+  --frost-skeleton: hsl(214 30% 70% / 0.14);
+  --frost-chip-foreground: 205 80% 88%;
+  --frost-ring: 0 16px 36px -24px hsl(0 0% 0% / 0.7);
+  --frost-ring-raised: 0 22px 44px -22px hsl(0 0% 0% / 0.8);
+  --frost-paper: 218 42% 9%;
+  --frost-dots: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cfilter id='b' x='-1' y='-1' width='3' height='3'%3E%3CfeGaussianBlur stdDeviation='0.55'/%3E%3C/filter%3E%3Ccircle cx='10' cy='10' r='0.85' fill='%235f7393' fill-opacity='0.62' filter='url(%23b)'/%3E%3C/svg%3E");
+}
+.os-console.frost-backdrop {
+  position: relative;
+  isolation: isolate;
+  /* Dotted notebook paper: small, softly blurred slate dots on a 20px grid over a paper a shade deeper than
+       the app background, so white glass stands off it. Flat colour throughout, no fades:
+       the dots are an SVG tile, not a CSS gradient. */
+  background-color: hsl(var(--frost-paper));
+  background-image: var(--frost-dots);
+  background-size: 20px 20px;
+  background-position: 10px 10px;
+}
+
+/* A whole layout in the frosted look: the kit's solid cards and tables inside become glass
+     without each page opting in. A control built like a card (a search box, a view switch)
+     opts out with `data-frost="field"` and gets the field treatment below instead. */
+.os-console .bg-card.shadow-surface-ring:not([data-frost="field"]),
+.os-console [data-table-container],
+.os-console .frost-card {
+  /* Separators inside glass: the app's --border is too pale over the translucent fill. */
+  --border: var(--frost-divider);
+  --border-default: var(--frost-divider);
+  --muted-foreground: var(--frost-muted);
+  /* Secondary chips (badges, "+N") in the logo blue: the kit's pale grey matches the glass. */
+  --secondary: var(--frost-chip);
+  --secondary-foreground: var(--frost-chip-foreground);
+  border: 0;
+  /* The console's corner (rounded-sm), so the glass sits on its layouts unchanged. */
+  border-radius: 0.5rem;
+  background: var(--glass);
+  box-shadow: var(--frost-edge), var(--frost-ring);
+  /* Clear, not frosted: just enough blur to soften the dots, so they read as seen through
+       glass rather than printed on the card. */
+  -webkit-backdrop-filter: blur(1.5px);
+  backdrop-filter: blur(1.5px);
+}
+
+/* The console card's states, which the glass's own shadow would otherwise replace: the
+     hover lift, and the ring a card gets while its tower is hovered in the city. */
+.os-console .bg-card.shadow-surface-ring:not([data-frost="field"]).hover\:shadow-raised:hover {
+  box-shadow: var(--frost-ring-raised);
+}
+
+.os-console .bg-card.shadow-surface-ring:not([data-frost="field"]).ring-2 {
+  box-shadow:
+    0 0 0 2px hsl(var(--primary) / 0.35),
+    var(--frost-ring-raised);
+}
+
+/* Resources cards are clear glass at rest and fill white only on hover or focus. */
+.os-console .frost-hover-fill:is(:hover, :focus-visible) {
+  background: var(--glass-solid);
+}
+
+/* Skeletons on the frosted pages: a flat slate tint that reads on clear glass and on the
+     dotted paper alike (the kit's --muted is near-white and vanishes on glass), breathing
+     slowly rather than blinking. No shimmer: flat colour only. */
+.os-console [data-skeleton] {
+  background-color: var(--frost-skeleton);
+  animation: frost-skeleton 1.8s ease-in-out infinite;
+}
+
+@keyframes frost-skeleton {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .os-console [data-skeleton] {
+    animation: none;
+  }
+}
+
+/* Fields on the glass: near-solid so typing stays crisp, the divider grey as their hairline.
+     Only the fill and hairline change, so the kit's focus ring still shows. */
+.os-console [data-frost="field"] {
+  --border: var(--frost-divider);
+  background-color: var(--glass-field);
+}
+
+/* Glass nested in glass stays flat: one blur and one shadow per stack. */
+.os-console
+  :is(.bg-card.shadow-surface-ring, [data-table-container], .os-console .frost-card)
+  :is(.bg-card.shadow-surface-ring, [data-table-container]) {
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Tables inside glass let it show through: the kit's opaque card fills and its own
+     ring give way to the card's. Rows keep the shared hover tint. */
+.os-console .frost-card [data-table-container],
+.os-console .frost-card table,
+.os-console .frost-card thead,
+.os-console [data-table-container] table,
+.os-console [data-table-container] thead {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+/* Kit tables in the frosted layout read like the Overview's tables: see-through cells
+     (the kit paints each cell solid for sticky columns) and the quieter column labels. */
+.os-console table[data-table] > tbody > tr > td,
+.os-console table[data-table] > tfoot {
+  background-color: transparent;
+}
+
+.os-console table[data-table] > thead > tr > th {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: hsl(var(--primary));
+}
+
+.os-console table[data-table] > thead > tr > th * {
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .os-console .bg-card.shadow-surface-ring:not([data-frost="field"]),
+  .os-console [data-table-container],
+  .os-console .frost-card {
+    background: var(--glass-solid);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .os-console .bg-card.shadow-surface-ring:not([data-frost="field"]),
+  .os-console [data-table-container],
+  .os-console .frost-card {
+    background: var(--glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* The host uses Tailwind v4; keep the console's app-kit elevations and table rows local. */
+.os-console .shadow-surface-ring {
+  box-shadow: 0 0 0 1px hsl(var(--border));
+}
+.os-console [data-frost="field"] {
+  box-shadow: 0 0 0 1px hsl(var(--frost-divider));
+}
+.os-console .bg-card.shadow-surface-ring:not([data-frost="field"]) {
+  box-shadow: var(--frost-edge), var(--frost-ring);
+}
+.os-console .hover\:shadow-raised:hover {
+  box-shadow: var(--frost-ring-raised);
+}
+.os-console table[data-layout="row-cards"] {
+  border-collapse: separate;
+  border-spacing: 0 0.5rem;
+  margin-block: -0.5rem;
+}
+.os-console table[data-layout="row-cards"] > tbody > tr > td {
+  border-block: 1px solid hsl(var(--frost-divider));
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(1.5px);
+  backdrop-filter: blur(1.5px);
+}
+.os-console table[data-layout="row-cards"] > tbody > tr > td:first-child {
+  border-left: 1px solid hsl(var(--frost-divider));
+  border-radius: 8px 0 0 8px;
+}
+.os-console table[data-layout="row-cards"] > tbody > tr > td:last-child {
+  border-right: 1px solid hsl(var(--frost-divider));
+  border-radius: 0 8px 8px 0;
+}
+.os-console table[data-layout="row-cards"] > tbody > tr:is(:hover, :focus-within) > td {
+  background-color: hsl(var(--primary) / 0.05);
+}
+.os-console [data-skeleton] {
+  background-color: var(--frost-skeleton);
+}
+.os-console .city-cloud {
+  animation: os-city-cloud-drift 46s ease-in-out infinite alternate;
+}
+.os-console .road-wheel-spin {
+  animation: os-road-wheel-spin 0.35s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.os-console .motion-breathe {
+  animation: os-city-breathe 3.2s ease-in-out infinite;
+}
+.os-console ::selection {
+  background: hsl(var(--primary) / 0.18);
+}
+.os-console :is(input, button) {
+  caret-color: hsl(var(--primary));
+}
+.os-console {
+  scrollbar-color: hsl(var(--border-default)) transparent;
+  scrollbar-width: thin;
+}
+.console-command-dialog {
+  --radius-sm: 0.5rem;
+  background: var(--glass-pop);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+}
+.console-command-dialog [cmdk-group-heading] {
+  padding: 12px 10px 6px;
+  color: hsl(var(--muted-foreground));
+  font-size: 11px;
+  font-weight: 600;
+}
+.console-command-item {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  gap: 10px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.console-command-item[data-selected="true"] {
+  background: hsl(var(--primary) / 0.09);
+  color: hsl(var(--primary));
+}
+.console-command-item[data-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.console-command-icon {
+  display: flex;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: hsl(var(--surface-warm));
+  color: hsl(var(--muted-foreground));
+}
+.console-command-icon svg {
+  width: 16px;
+  height: 16px;
+}
+@keyframes os-city-cloud-drift {
+  from {
+    transform: translateX(-22px);
+  }
+  to {
+    transform: translateX(22px);
+  }
+}
+@keyframes os-road-wheel-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes os-city-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .os-console :is(.city-cloud, .road-wheel-spin, .motion-breathe, [data-skeleton]) {
+    animation: none;
+  }
+  .os-console *,
+  .console-command-dialog * {
+    transition-duration: 0s !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .os-console table[data-layout="row-cards"] > tbody > tr > td {
+    background: var(--glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

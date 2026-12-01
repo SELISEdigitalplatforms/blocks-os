@@ -1,18 +1,9 @@
-import React, { useMemo } from "react";
+import React, { useId, useMemo } from "react";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui-kits/card/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui-kits/select/select";
+  SectionHeader,
+  segmentedItemClass,
+  segmentedTrackClass,
+} from "@/modules/monitor/components/common/page-header";
 import {
   AreaChart,
   Area,
@@ -68,6 +59,22 @@ type ChartPoint = {
   duration?: number;
 };
 
+/** Token colours for the chart (recharts takes colour strings, so the CSS variables go in raw). */
+const CHART = {
+  line: "hsl(var(--primary))",
+  grid: "hsl(var(--border))",
+  axis: "hsl(var(--muted-foreground))",
+};
+
+/** The time-range options, in order, with the visible short label and the spoken long one. */
+const RANGE_OPTIONS = [
+  { value: "1h", short: "1h", labelKey: "RESPONSE_TIME.RANGE_1H" },
+  { value: "3h", short: "3h", labelKey: "RESPONSE_TIME.RANGE_3H" },
+  { value: "6h", short: "6h", labelKey: "RESPONSE_TIME.RANGE_6H" },
+  { value: "12h", short: "12h", labelKey: "RESPONSE_TIME.RANGE_12H" },
+  { value: "24h", short: "24h", labelKey: "RESPONSE_TIME.RANGE_24H" },
+] as const;
+
 const TIME_RANGES: Record<string, number> = {
   "1h": 60 * 60 * 1000,
   "3h": 3 * 60 * 60 * 1000,
@@ -87,15 +94,17 @@ const CustomTooltip = ({
   if (!active || !payload?.length) return null;
   const d: ChartPoint = payload[0]?.payload;
   return (
-    <div className="rounded-md border bg-white p-3 text-sm shadow-[0_1px_3px_0_rgb(0_0_0/0.1),0_1px_2px_-1px_rgb(0_0_0/0.1)]">
-      <div className="mb-1 font-medium">{new Date(d.ts).toLocaleString()}</div>
-      <div
-        className={d.status === 1 ? "font-semibold text-green-600" : "font-semibold text-red-600"}
-      >
+    <div className="min-w-[150px] rounded-lg bg-foreground px-3 py-2 text-xs leading-relaxed text-background shadow-md">
+      <div className="font-semibold opacity-75">{new Date(d.ts).toLocaleString()}</div>
+      <div className="flex items-center gap-1.5 font-semibold">
+        <span
+          aria-hidden="true"
+          className={`h-2 w-2 rounded-full ${d.status === 1 ? "bg-forest" : "bg-rose"}`}
+        />
         {d.status === 1 ? t("RESPONSE_TIME.UP") : t("RESPONSE_TIME.DOWN")}
       </div>
       {d.duration !== undefined && (
-        <div className="mt-1 text-gray-600">
+        <div className="tabular-nums opacity-90">
           {t("RESPONSE_TIME.DURATION", { duration: formatDuration(d.duration * 1000) })}
         </div>
       )}
@@ -163,6 +172,10 @@ const ResponseTime = ({
   now,
 }: ResponseTimeProps) => {
   const { t } = useT("monitor.monitors");
+  // Unique per instance: the gradient is referenced by id, and the heading labels the section.
+  const uid = useId();
+  const headingId = `status-overview-${uid}`;
+  const gradientId = `status-fade-${uid.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const windowMs = TIME_RANGES[timeRange] ?? TIME_RANGES["1h"];
   const rangeStart = now - windowMs;
   // Where observation starts: the window start, or the monitor's creation if that is later.
@@ -233,72 +246,90 @@ const ResponseTime = ({
   }, [downtimes, observedStart, now, currentStatus, isActive]);
 
   return (
-    <Card className="mb-6 border-none p-0 shadow-none">
-      <CardHeader>
-        <CardTitle className="flex w-full items-center justify-between gap-4">
-          <span>{t("RESPONSE_TIME.STATUS_OVERVIEW")}</span>
-
-          <div className="flex items-center gap-2">
-            <Select value={timeRange} onValueChange={setTimeRange}>
-              <SelectTrigger className="w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="1h">{t("RESPONSE_TIME.RANGE_1H")}</SelectItem>
-                <SelectItem value="3h">{t("RESPONSE_TIME.RANGE_3H")}</SelectItem>
-                <SelectItem value="6h">{t("RESPONSE_TIME.RANGE_6H")}</SelectItem>
-                <SelectItem value="12h">{t("RESPONSE_TIME.RANGE_12H")}</SelectItem>
-                <SelectItem value="24h">{t("RESPONSE_TIME.RANGE_24H")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </CardTitle>
-
-        <CardDescription className="flex flex-wrap gap-6">
-          <span className="flex items-baseline gap-2">
-            <span className="text-sm text-gray-600">{t("RESPONSE_TIME.MONITOR_INTERVAL")}</span>
-            <span className="font-semibold">{formatDuration(interval * 1000)}</span>
-          </span>
-
-          <span className="flex items-baseline gap-2">
-            <span className="text-sm text-gray-600">
-              {request ? t("RESPONSE_TIME.REQUEST_TIMEOUT") : t("RESPONSE_TIME.GRACE_PERIOD")}
-            </span>
-            <span className="font-semibold">{formatDuration(timeout * 1000)}</span>
-          </span>
-        </CardDescription>
-      </CardHeader>
-
-      <CardContent>
-        {/* Metrics */}
-        <div className="mb-6 grid grid-cols-3 gap-4">
-          <div className="rounded border border-green-200 bg-green-50 p-4">
-            <div className="text-sm text-gray-600">{t("RESPONSE_TIME.UPTIME")}</div>
-            <div className="text-2xl font-bold text-green-700">{metrics.uptimePercentage}%</div>
-          </div>
-
-          <div className="rounded border border-red-200 bg-red-50 p-4">
-            <div className="text-sm text-gray-600">{t("RESPONSE_TIME.TOTAL_DOWNTIME")}</div>
-            <div className="text-2xl font-bold text-red-700">{metrics.totalDowntime}</div>
-          </div>
-
-          <div className="rounded border border-blue-200 bg-blue-50 p-4">
-            <div className="text-sm text-gray-600">{t("RESPONSE_TIME.INCIDENTS")}</div>
-            <div className="text-2xl font-bold text-blue-700">{metrics.downtimeCount}</div>
-          </div>
+    <section aria-labelledby={headingId} className="frost-card min-w-0 overflow-hidden">
+      <SectionHeader id={headingId} title={t("RESPONSE_TIME.STATUS_OVERVIEW")}>
+        <div
+          role="group"
+          aria-label={t("RESPONSE_TIME.TIME_RANGE")}
+          className={segmentedTrackClass}
+        >
+          {RANGE_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={timeRange === option.value}
+              aria-label={t(option.labelKey)}
+              title={t(option.labelKey)}
+              className={`${segmentedItemClass} font-mono text-xs`}
+              onClick={() => setTimeRange(option.value)}
+            >
+              {option.short}
+            </button>
+          ))}
         </div>
+      </SectionHeader>
+
+      <div className="flex flex-col gap-4 px-5 pb-5 pt-4">
+        <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
+          <div className="flex items-baseline gap-2">
+            <dt className="text-muted-foreground">{t("RESPONSE_TIME.MONITOR_INTERVAL")}</dt>
+            <dd className="font-semibold text-high-emphasis tabular-nums">
+              {formatDuration(interval * 1000)}
+            </dd>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <dt className="text-muted-foreground">
+              {request ? t("RESPONSE_TIME.REQUEST_TIMEOUT") : t("RESPONSE_TIME.GRACE_PERIOD")}
+            </dt>
+            <dd className="font-semibold text-high-emphasis tabular-nums">
+              {formatDuration(timeout * 1000)}
+            </dd>
+          </div>
+        </dl>
+
+        {/* Figures for the chosen window */}
+        <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div className="rounded-lg bg-surface-warm px-4 py-3">
+            <dt className="text-xs font-medium text-muted-foreground">
+              {t("RESPONSE_TIME.UPTIME")}
+            </dt>
+            <dd className="mt-1 text-2xl font-semibold text-success-ink tabular-nums">
+              {metrics.uptimePercentage}%
+            </dd>
+          </div>
+          <div className="rounded-lg bg-surface-warm px-4 py-3">
+            <dt className="text-xs font-medium text-muted-foreground">
+              {t("RESPONSE_TIME.TOTAL_DOWNTIME")}
+            </dt>
+            <dd
+              className={`mt-1 text-2xl font-semibold tabular-nums ${
+                metrics.downtimeCount > 0 ? "text-danger-ink" : "text-high-emphasis"
+              }`}
+            >
+              {metrics.totalDowntime}
+            </dd>
+          </div>
+          <div className="rounded-lg bg-surface-warm px-4 py-3">
+            <dt className="text-xs font-medium text-muted-foreground">
+              {t("RESPONSE_TIME.INCIDENTS")}
+            </dt>
+            <dd className="mt-1 text-2xl font-semibold text-high-emphasis tabular-nums">
+              {metrics.downtimeCount}
+            </dd>
+          </div>
+        </dl>
 
         {/* Chart */}
-        <ResponsiveContainer width="100%" height={260}>
-          <AreaChart data={chartData}>
+        <ResponsiveContainer width="100%" height={220}>
+          <AreaChart data={chartData} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
             <defs>
-              <linearGradient id="statusGradient" x1="0" x2="0" y1="0" y2="1">
-                <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
-                <stop offset="95%" stopColor="#10b981" stopOpacity={0.05} />
+              <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0" stopColor={CHART.line} stopOpacity={0.14} />
+                <stop offset="1" stopColor={CHART.line} stopOpacity={0} />
               </linearGradient>
             </defs>
 
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
+            <CartesianGrid vertical={false} stroke={CHART.grid} />
 
             <XAxis
               dataKey="ts"
@@ -311,35 +342,40 @@ const ResponseTime = ({
                   minute: "2-digit",
                 })
               }
-              tick={{ fontSize: 12 }}
-              axisLine={{ stroke: "#d1d5db" }}
+              tick={{ fontSize: 11, fill: CHART.axis, fontFamily: "var(--font-mono, monospace)" }}
+              tickLine={false}
+              axisLine={{ stroke: CHART.grid }}
             />
 
             <YAxis
               domain={[0, 1]}
               ticks={[0, 1]}
               tickFormatter={(v) => (v === 1 ? t("RESPONSE_TIME.UP") : t("RESPONSE_TIME.DOWN"))}
-              width={60}
-              tick={{ fontSize: 12 }}
-              axisLine={{ stroke: "#d1d5db" }}
+              width={52}
+              tick={{ fontSize: 11, fill: CHART.axis }}
+              tickLine={false}
+              axisLine={false}
             />
 
-            <Tooltip content={<CustomTooltip />} />
+            <Tooltip
+              content={<CustomTooltip />}
+              cursor={{ stroke: CHART.axis, strokeDasharray: "3 4" }}
+            />
 
-            <ReferenceLine y={0.5} stroke="#e5e7eb" strokeDasharray="3 3" />
+            <ReferenceLine y={0.5} stroke={CHART.grid} strokeDasharray="3 4" />
 
             <Area
               type="stepAfter"
               dataKey="status"
-              stroke="#10b981"
-              strokeWidth={2.5}
-              fill="url(#statusGradient)"
+              stroke={CHART.line}
+              strokeWidth={2}
+              fill={`url(#${gradientId})`}
               isAnimationActive={false}
             />
           </AreaChart>
         </ResponsiveContainer>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 };
 

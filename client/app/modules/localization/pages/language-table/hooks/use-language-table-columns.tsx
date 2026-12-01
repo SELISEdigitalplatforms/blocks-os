@@ -1,7 +1,6 @@
 import { memo, useMemo } from "react";
 import type { ColumnDef, Row } from "@tanstack/react-table";
-import { ChevronRight } from "lucide-react";
-import { Badge, type BadgeProps } from "@/components/ui-kits/badge/badge";
+import { ChevronRight, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { CopyableTableValue } from "@/modules/localization/components/shared/copyable-table-value/copyable-table-value";
@@ -21,12 +20,11 @@ import { useT, type TFunction } from "@seliseblocks/genesis-os/i18n";
 
 const LOCALIZATION_LANGUAGE_TABLE_MODULE = "localization.language-table";
 
-const COMPLETENESS_BADGE_VARIANT: Record<
-  string,
-  { variant: BadgeProps["variant"]; className?: string }
-> = {
-  Complete: { variant: "success" },
-  Partial: { variant: "warning" },
+/** Status ink per completeness value; the dot takes the text colour. */
+const COMPLETENESS_INK: Record<string, string> = {
+  Complete: "text-success-ink",
+  Partial: "text-warn-ink",
+  "No translation": "text-danger-ink",
 };
 
 const CompletenessBadge = ({ value }: { value: string }) => {
@@ -36,14 +34,16 @@ const CompletenessBadge = ({ value }: { value: string }) => {
     Partial: t("USE_LANGUAGE_TABLE_COLUMNS.PARTIAL"),
     "No translation": t("USE_LANGUAGE_TABLE_COLUMNS.NO_TRANSLATION"),
   };
-  const { variant, className } = COMPLETENESS_BADGE_VARIANT[value] ?? {
-    variant: "outline",
-    className: "border-transparent bg-muted text-muted-foreground",
-  };
   return (
-    <Badge variant={variant} className={`rounded-full ${className ?? ""}`}>
+    <span
+      className={cn(
+        "inline-flex items-center gap-[7px] whitespace-nowrap text-xs font-semibold",
+        COMPLETENESS_INK[value] ?? "text-muted-foreground",
+      )}
+    >
+      <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-current" aria-hidden="true" />
       {labels[value] ?? value}
-    </Badge>
+    </span>
   );
 };
 
@@ -62,7 +62,7 @@ const KeyNameCell = memo(({ keyName }: { keyName: string | null | undefined }) =
       displayValue={displayValue}
       label={t("USE_LANGUAGE_TABLE_COLUMNS.KEY_LABEL")}
       className="ml-2 w-full sm:ml-0"
-      valueClassName="max-w-full truncate text-primary"
+      valueClassName="max-w-full truncate font-mono text-xs font-medium text-primary"
       valueTooltip={shouldShowFullValue ? displayValue : undefined}
     />
   );
@@ -70,7 +70,7 @@ const KeyNameCell = memo(({ keyName }: { keyName: string | null | undefined }) =
 KeyNameCell.displayName = "KeyNameCell";
 
 const DateCell = ({ value }: { value: string | null | undefined }) => (
-  <div className="ml-2 sm:ml-0 sm:w-[150px]">
+  <div className="ml-2 text-muted-foreground tabular-nums sm:ml-0 sm:w-[150px]">
     {value ? new Date(value).toLocaleDateString() : "—"}
   </div>
 );
@@ -149,9 +149,11 @@ const buildLanguageColumns = (
     const language = languageListData?.find((candidate) => candidate.languageCode === languageCode);
     const header = (
       <div className="w-[300px] md:w-[200px]">
-        <div className="font-bold text-medium-emphasis flex items-center gap-1">
+        <div className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
           {language?.languageName ?? languageCode}{" "}
-          {language?.isDefault ? t("USE_LANGUAGE_TABLE_COLUMNS.DEFAULT_SUFFIX") : null}
+          {language?.isDefault ? (
+            <span className="font-normal">{t("USE_LANGUAGE_TABLE_COLUMNS.DEFAULT_SUFFIX")}</span>
+          ) : null}
         </div>
       </div>
     );
@@ -163,16 +165,25 @@ const buildLanguageColumns = (
 
       if (isTranslating && !hasValue) {
         return (
-          <span className="text-blue-600 font-medium">
+          <span className="ml-2 inline-flex items-center gap-1.5 font-medium text-primary sm:ml-0">
+            <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             {t("USE_LANGUAGE_TABLE_COLUMNS.TRANSLATING")}
+          </span>
+        );
+      }
+
+      // A missing value has nothing to copy, so it is plain text rather than a copyable value.
+      if (!hasValue) {
+        return (
+          <span className="ml-2 italic text-danger-ink sm:ml-0">
+            {t("USE_LANGUAGE_TABLE_COLUMNS.MISSING")}
           </span>
         );
       }
 
       return (
         <CopyableTableValue
-          value={hasValue ? resource?.value : null}
-          displayValue={hasValue ? undefined : "_"}
+          value={resource?.value}
           label={t("USE_LANGUAGE_TABLE_COLUMNS.LANGUAGE_VALUE", {
             language: language?.languageName ?? languageCode,
           })}
@@ -245,7 +256,7 @@ export const useLanguageTableColumns = ({
           return (
             <Button
               variant="ghost"
-              className="h-8 w-8 p-0"
+              className="h-8 w-8 rounded-lg p-0 text-muted-foreground hover:bg-surface-warm hover:text-high-emphasis"
               aria-label={
                 isExpanded
                   ? t("USE_LANGUAGE_TABLE_COLUMNS.COLLAPSE_KEY", { name: row.original.keyName })

@@ -1,4 +1,3 @@
-import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { UsersTable } from "./users-table";
 import { Pagination } from "@/components/ui-kits/pagination/pagination";
 import { useGetUsers } from "@blocks-idp/iam/hooks/use-user";
@@ -347,130 +346,142 @@ export const Users = () => {
     setQueryParams((params) => ({ ...params, page }));
   };
 
+  const showSelectionBar = isSelecting && selectedCount > 0;
+
   return (
-    <Card>
-      <CardContent>
-        <div
-          data-testid="users-filter-row"
-          className="mb-6 flex w-full min-w-0 flex-row items-center gap-2"
+    <div className="frost-card min-w-0 overflow-hidden">
+      {/* While rows are ticked the bulk action bar takes the toolbar's place, as in
+          the artboard. The toolbar stays mounted (just hidden) so its filter state
+          and queries are untouched when the bar goes away again. */}
+      <div
+        data-testid="users-filter-row"
+        hidden={showSelectionBar}
+        className="flex min-h-[54px] w-full min-w-0 flex-row flex-wrap items-center gap-2 px-3 py-2"
+      >
+        {/* A native disabled fieldset locks every control inside without the
+            toolbar components needing to know selection mode exists. */}
+        <fieldset
+          disabled={isSelecting}
+          data-testid="users-filter-controls"
+          className="flex min-w-0 flex-1 flex-row items-center gap-2 disabled:opacity-60"
         >
-          {/* A native disabled fieldset locks every control inside without the
-              toolbar components needing to know selection mode exists. */}
-          <fieldset
-            disabled={isSelecting}
-            data-testid="users-filter-controls"
-            className="flex min-w-0 flex-1 flex-row items-center gap-2 disabled:opacity-60"
+          <div
+            data-testid="users-search-filter-slot"
+            className="min-w-0 flex-1 overflow-hidden sm:flex-none"
           >
-            <div
-              data-testid="users-search-filter-slot"
-              className="min-w-0 flex-1 overflow-hidden sm:flex-none"
-            >
-              <UsersSearchFilter />
-            </div>
-            <div data-testid="users-advanced-filter-slot" className="shrink-0">
-              <UsersDateFilters />
-            </div>
-          </fieldset>
+            <UsersSearchFilter />
+          </div>
+          <div data-testid="users-advanced-filter-slot" className="shrink-0">
+            <UsersDateFilters />
+          </div>
+        </fieldset>
 
-          <UsersSelectTrigger
-            state={selectTrigger}
-            isSelecting={isSelecting}
-            organizationSpan={organizationSpan}
-            onEnterSelection={() => setIsSelecting(true)}
-            onCancelSelection={exitSelection}
-          />
-        </div>
+        <UsersSelectTrigger
+          state={selectTrigger}
+          isSelecting={isSelecting}
+          organizationSpan={organizationSpan}
+          onEnterSelection={() => setIsSelecting(true)}
+          onCancelSelection={exitSelection}
+        />
+      </div>
 
-        {isSelecting && (canEscalate || isAllMatchingSelected) && (
-          <UsersSelectionBanner
-            pageSelectedCount={pageSelectedCount}
-            matchedTotal={matchedTotal}
-            isAllMatchingSelected={isAllMatchingSelected}
-            onSelectAllMatching={() => setIsAllMatchingSelected(true)}
-            onSelectPageOnly={() => toggleAllOnPage(true)}
-            onClearSelection={() => {
-              setIsAllMatchingSelected(false);
-              setSelectedUserIds(new Set());
-            }}
-          />
-        )}
+      {showSelectionBar && (
+        <UsersSelectionBar
+          selectedCount={selectedCount}
+          organizationLabel={organizationLabel}
+          isBusy={isBusy}
+          onAddRoles={() => setDialogMode("add")}
+          onRemoveRoles={() => setDialogMode("remove")}
+          onCancel={exitSelection}
+        />
+      )}
 
+      {isSelecting && (canEscalate || isAllMatchingSelected) && (
+        <UsersSelectionBanner
+          pageSelectedCount={pageSelectedCount}
+          matchedTotal={matchedTotal}
+          isAllMatchingSelected={isAllMatchingSelected}
+          onSelectAllMatching={() => setIsAllMatchingSelected(true)}
+          onSelectPageOnly={() => toggleAllOnPage(true)}
+          onClearSelection={() => {
+            setIsAllMatchingSelected(false);
+            setSelectedUserIds(new Set());
+          }}
+        />
+      )}
+
+      <div
+        aria-busy={isAwaitingRefresh}
+        className={isAwaitingRefresh ? "opacity-60 transition-opacity" : undefined}
+      >
+        <UsersTable
+          users={users}
+          isLoading={showSkeleton}
+          selectionMode={isSelecting}
+          selectedUserIds={selectedUserIds}
+          onToggleUser={toggleUser}
+          onToggleAllOnPage={toggleAllOnPage}
+        />
+      </div>
+
+      {!isUserLoading && data && data.totalCount > 0 && (
         <div
-          aria-busy={isAwaitingRefresh}
-          className={isAwaitingRefresh ? "opacity-60 transition-opacity" : undefined}
+          data-testid="users-footer"
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-2.5"
         >
-          <UsersTable
-            users={users}
-            isLoading={showSkeleton}
-            selectionMode={isSelecting}
-            selectedUserIds={selectedUserIds}
-            onToggleUser={toggleUser}
-            onToggleAllOnPage={toggleAllOnPage}
-          />
-        </div>
-
-        {!isUserLoading && data && data.totalCount > queryParams.pageSize && (
-          <div className="mt-5 flex items-center md:justify-end">
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {t("BULK_ROLE_REVIEW_DIALOG.MATCHED_COUNT", { count: data.totalCount })}
+          </span>
+          {data.totalCount > queryParams.pageSize && (
             <Pagination
               compact
               page={queryParams.page}
               pageSize={queryParams.pageSize}
-              totalCount={data?.totalCount || 0}
+              totalCount={data.totalCount}
               onChange={onPageChangeHandler}
               onPageSizeChange={(pageSize) =>
                 setQueryParams((params) => ({ ...params, pageSize, page: 1 }))
               }
             />
-          </div>
-        )}
+          )}
+        </div>
+      )}
 
-        {isSelecting && selectedCount > 0 && (
-          <UsersSelectionBar
-            selectedCount={selectedCount}
-            organizationLabel={organizationLabel}
-            isBusy={isBusy}
-            onAddRoles={() => setDialogMode("add")}
-            onRemoveRoles={() => setDialogMode("remove")}
-            onCancel={exitSelection}
-          />
-        )}
+      {dialogMode !== null && (
+        <BulkRolesDialog
+          open
+          mode={dialogMode}
+          projectKey={tenantId}
+          organizationId={effectiveOrganizationId ?? DEFAULT_ORGANIZATION_ID}
+          organizationLabel={organizationLabel}
+          selectedCount={selectedCount}
+          heldRoleCounts={dialogMode === "remove" ? heldRoleCounts : null}
+          isBusy={previewMutation.isPending}
+          onOpenChange={(open) => {
+            if (!open) setDialogMode(null);
+          }}
+          onContinue={handleContinue}
+        />
+      )}
 
-        {dialogMode !== null && (
-          <BulkRolesDialog
-            open
-            mode={dialogMode}
-            projectKey={tenantId}
-            organizationId={effectiveOrganizationId ?? DEFAULT_ORGANIZATION_ID}
-            organizationLabel={organizationLabel}
-            selectedCount={selectedCount}
-            heldRoleCounts={dialogMode === "remove" ? heldRoleCounts : null}
-            isBusy={previewMutation.isPending}
-            onOpenChange={(open) => {
-              if (!open) setDialogMode(null);
-            }}
-            onContinue={handleContinue}
-          />
-        )}
-
-        {draft !== null && (
-          <BulkRoleReviewDialog
-            open
-            mode={draft.mode}
-            organizationLabel={organizationLabel}
-            roleSlugs={draft.roleSlugs}
-            preview={preview}
-            matchedBy={matchedBy}
-            isSubmitting={submitMutation.isPending}
-            onOpenChange={(open) => {
-              if (!open) {
-                setDraft(null);
-                setPreview(null);
-              }
-            }}
-            onSubmit={handleSubmit}
-          />
-        )}
-      </CardContent>
-    </Card>
+      {draft !== null && (
+        <BulkRoleReviewDialog
+          open
+          mode={draft.mode}
+          organizationLabel={organizationLabel}
+          roleSlugs={draft.roleSlugs}
+          preview={preview}
+          matchedBy={matchedBy}
+          isSubmitting={submitMutation.isPending}
+          onOpenChange={(open) => {
+            if (!open) {
+              setDraft(null);
+              setPreview(null);
+            }
+          }}
+          onSubmit={handleSubmit}
+        />
+      )}
+    </div>
   );
 };

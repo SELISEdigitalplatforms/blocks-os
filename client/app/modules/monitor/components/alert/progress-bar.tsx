@@ -1,4 +1,3 @@
-import { Card } from "@/components/ui-kits/card/card";
 import { IIncidentSummaries } from "@/modules/monitor/models/alerts.model";
 import React, { useState, useMemo } from "react";
 import { useT } from "@seliseblocks/genesis-os/i18n";
@@ -54,7 +53,7 @@ const ProgressBar = ({ incidents, status }: IProgressBar) => {
   }, [timeSlots]);
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div className="flex items-center gap-2.5">
       <div className="flex gap-[2px]">
         {timeSlots.map((slot, index) => (
           <IndividualBar
@@ -66,7 +65,9 @@ const ProgressBar = ({ incidents, status }: IProgressBar) => {
           />
         ))}
       </div>
-      <span className="text-xs font-medium text-medium-emphasis">{progress}%</span>
+      <span className="w-9 text-right text-[13px] font-semibold text-high-emphasis tabular-nums">
+        {progress}%
+      </span>
     </div>
   );
 };
@@ -104,19 +105,19 @@ const IndividualBar = ({
   return (
     <div className="relative">
       <div
-        className={`h-6 w-[4.4px] rounded-[2px] ${
-          status ? "bg-green-500 hover:bg-green-700" : "bg-red-500 hover:bg-red-700"
+        className={`h-6 w-[5px] rounded-[2px] transition-opacity hover:opacity-70 ${
+          status ? "bg-forest" : "bg-rose"
         }`}
         onMouseEnter={() => setShowTooltip(true)}
         onMouseLeave={() => setShowTooltip(false)}
       />
 
       {showTooltip && (
-        <Card className="pointer-events-none absolute bottom-full right-1/3 z-50 whitespace-nowrap">
+        <div className="frost-pop pointer-events-none absolute bottom-full right-1/3 z-50 mb-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-high-emphasis">
           <div className="flex flex-col gap-1 text-xs">
             <div className="flex gap-2">
               <span>{formatDate(startTime)}</span>
-              <span>
+              <span className="font-mono text-muted-foreground">
                 {formatTime(startTime)} - {formatTime(endTime)}
               </span>
             </div>
@@ -126,7 +127,7 @@ const IndividualBar = ({
                 : t("PROGRESS_BAR.DOWN", { percent: downtimePercentage.toFixed(1) })}
             </span>
           </div>
-        </Card>
+        </div>
       )}
     </div>
   );

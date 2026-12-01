@@ -19,6 +19,7 @@ import { flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-tabl
 import { useQueryClient } from "@tanstack/react-query";
 import type { OnChangeFn, Row, RowSelectionState } from "@tanstack/react-table";
 import {
+  AlertTriangle,
   EllipsisVertical,
   FolderInput,
   FolderOutput,
@@ -26,6 +27,7 @@ import {
   PencilLine,
   Plus,
   Rocket,
+  SearchX,
   Settings2,
   Trash,
   Wand,
@@ -33,8 +35,8 @@ import {
   X,
   CircleAlert,
   LoaderCircle,
+  type LucideIcon,
 } from "lucide-react";
-import { Badge } from "@/components/ui-kits/badge/badge";
 import {
   Tooltip,
   TooltipContent,
@@ -42,7 +44,6 @@ import {
   TooltipTrigger,
 } from "@/modules/localization/components/shared/tooltip/tooltip";
 import { Button } from "@/components/ui-kits/button/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import {
@@ -62,7 +63,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui-kits/table/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui-kits/tabs/tabs";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  underlineTabsListClass,
+  underlineTabTriggerClass,
+} from "@/components/ui-kits/tabs/tabs";
 import {
   LanguageTableToolbar,
   useKeysFilterQueryParams,
@@ -98,7 +106,10 @@ import type {
   ILanguageConfig,
 } from "@/modules/localization/models/language";
 import { toast } from "@/hooks/use-toast";
-import { FilterControls, type SortValue } from "@/modules/localization/components/shared/filter-toolbar";
+import {
+  FilterControls,
+  type SortValue,
+} from "@/modules/localization/components/shared/filter-toolbar";
 import { InlineKeyDetails } from "./components/inline-key-details";
 import { DuplicateKeysChips } from "./components/duplicate-keys-chips";
 import { BulkEditKeysDialog } from "./components/bulk-edit-keys-dialog";
@@ -180,6 +191,12 @@ const getTableColumnClassName = (columnId: string) => {
   return "w-36";
 };
 
+/** Header and card-toolbar buttons: 36px, 8px radius, the artboard's secondary button. */
+const HEADER_BUTTON_CLASS =
+  "h-9 gap-2 rounded-lg border-border-default bg-card px-3.5 text-[13px] font-semibold text-high-emphasis shadow-none hover:bg-surface-warm";
+const PAGE_TAB_TRIGGER_CLASS = `${underlineTabTriggerClass} min-h-10 whitespace-nowrap pb-2.5 text-[13px] font-semibold data-[state=active]:text-high-emphasis`;
+const COLUMN_SEARCH_CLASS = "h-7 w-full rounded-lg border-border-default bg-card text-xs";
+
 type KeysFilterQueryParams = ReturnType<typeof useKeysFilterQueryParams>["queryParams"];
 
 const hasActiveKeyFilters = (
@@ -251,7 +268,7 @@ const getKeyTableLayout = ({
     ? { maxHeight: "calc(100dvh - 280px)", minHeight: "320px" }
     : { minHeight: `${minHeight}px` },
   ariaRowCount: isAllView ? allViewRowCount : undefined,
-  headerClassName: isAllView ? "sticky top-0 z-20 bg-card" : undefined,
+  headerClassName: isAllView ? "sticky top-0 z-20" : undefined,
   paginationPage: isAllView ? 0 : pageNumber,
   // In the All view the select shows its "All (n)" option, which is the total.
   paginationPageSize: isAllView ? totalCount : pagedPageSize,
@@ -330,18 +347,17 @@ function LanguageTableEmptyState({
   const { t } = useT(LOCALIZATION_LANGUAGE_TABLE_MODULE);
   if (isGlossaryIssuesFilterOn && !importProgress) {
     return (
-      <div className="flex flex-col items-center gap-3 py-12">
-        <p className="font-medium text-high-emphasis">{t("LANGUAGE_TABLE.NO_GLOSSARY_ISSUES")}</p>
-      </div>
+      <EmptyStateMessage icon={AlertTriangle} title={t("LANGUAGE_TABLE.NO_GLOSSARY_ISSUES")} />
     );
   }
 
   if (hasActiveFilters && !importProgress) {
     return (
-      <div className="flex flex-col items-center gap-3 py-12">
-        <p className="font-medium text-high-emphasis">{t("LANGUAGE_TABLE.NO_MATCHING_KEYS")}</p>
-        <p className="text-muted-foreground">{t("LANGUAGE_TABLE.NO_MATCHING_KEYS_HINT")}</p>
-      </div>
+      <EmptyStateMessage
+        icon={SearchX}
+        title={t("LANGUAGE_TABLE.NO_MATCHING_KEYS")}
+        hint={t("LANGUAGE_TABLE.NO_MATCHING_KEYS_HINT")}
+      />
     );
   }
 
@@ -350,9 +366,29 @@ function LanguageTableEmptyState({
   }
 
   return (
-    <div className="flex min-h-[280px] flex-col items-center justify-center gap-3 px-4 py-12">
-      <p className="font-medium text-high-emphasis">{t("LANGUAGE_TABLE.NO_KEYS_YET")}</p>
-      <p className="text-muted-foreground">{t("LANGUAGE_TABLE.NO_KEYS_YET_HINT")}</p>
+    <EmptyStateMessage
+      icon={Languages}
+      title={t("LANGUAGE_TABLE.NO_KEYS_YET")}
+      hint={t("LANGUAGE_TABLE.NO_KEYS_YET_HINT")}
+    />
+  );
+}
+
+/** The table's empty state: an icon tile over a title and an optional hint, centred in the card. */
+function EmptyStateMessage({
+  icon: Icon,
+  title,
+  hint,
+}: Readonly<{ icon: LucideIcon; title: string; hint?: string }>) {
+  return (
+    <div className="flex min-h-[280px] flex-col items-center justify-center gap-3 px-4 py-12 text-center">
+      <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-warm text-muted-foreground">
+        <Icon className="h-5 w-5" aria-hidden="true" />
+      </span>
+      <div className="max-w-md space-y-1">
+        <p className="text-sm font-semibold text-high-emphasis">{title}</p>
+        {hint && <p className="text-[13px] text-muted-foreground">{hint}</p>}
+      </div>
     </div>
   );
 }
@@ -381,7 +417,10 @@ const getBulkEditDisabledReason = (
 };
 
 /** A bulk action that may be disabled; the reason shows on hover and keyboard focus. */
-function BulkActionReason({ reason, children }: Readonly<{ reason?: string; children: ReactNode }>) {
+function BulkActionReason({
+  reason,
+  children,
+}: Readonly<{ reason?: string; children: ReactNode }>) {
   const reasonId = useId();
   if (!reason) return children;
   return (
@@ -426,6 +465,9 @@ interface BulkSelectionBarProps {
   onBulkDelete: () => void;
 }
 
+const BULK_SECONDARY_BUTTON_CLASS =
+  "h-8 rounded-lg border-border-default bg-card px-3 text-[13px] font-semibold text-high-emphasis shadow-none hover:bg-surface-warm";
+
 function BulkSelectionBar({
   selectedCount,
   selectedKeysCount,
@@ -458,26 +500,31 @@ function BulkSelectionBar({
     : getSelectedKeysLabel(selectedKeysCount, totalForLabel);
 
   return (
-    <div className="mb-4 flex items-center justify-between gap-2 rounded bg-blocks-primary-shades-300 px-4 py-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-primary/20 bg-primary/10 px-3 py-2 sm:px-4">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Button
           type="button"
           size="icon"
           variant="ghost"
-          className="h-9 w-9 shrink-0"
+          className="h-8 w-8 shrink-0 rounded-lg text-medium-emphasis hover:bg-primary/10 hover:text-high-emphasis"
           aria-label={t("LANGUAGE_TABLE.CLEAR_SELECTION")}
           title={t("LANGUAGE_TABLE.CLEAR_SELECTION")}
           onClick={onClearSelection}
         >
           <X className="h-4 w-4" />
         </Button>
-        <span className="text-sm font-medium" aria-live="polite">{selectionLabel}</span>
+        <span
+          className="text-[13px] font-semibold text-high-emphasis tabular-nums"
+          aria-live="polite"
+        >
+          {selectionLabel}
+        </span>
         {canEscalateToAllMatching && !isAllMatchingOverLimit && (
           <Button
             type="button"
             variant="link"
             size="xs"
-            className="h-auto p-0"
+            className="h-auto p-0 text-[13px] font-semibold"
             disabled={isBulkActionPending}
             onClick={onSelectAllMatching}
           >
@@ -488,14 +535,14 @@ function BulkSelectionBar({
           </Button>
         )}
         {canEscalateToAllMatching && isAllMatchingOverLimit && (
-          <span className="text-sm text-medium-emphasis">{overLimitText}</span>
+          <span className="text-[13px] text-muted-foreground">{overLimitText}</span>
         )}
         {isAllMatchingSelected && (
           <Button
             type="button"
             variant="link"
             size="xs"
-            className="h-auto p-0"
+            className="h-auto p-0 text-[13px] font-semibold"
             disabled={isBulkActionPending}
             onClick={onSelectLoadedOnly}
           >
@@ -508,6 +555,7 @@ function BulkSelectionBar({
           <Button
             size="sm"
             variant="default"
+            className="h-8 rounded-lg px-3 text-[13px] font-semibold shadow-none"
             disabled={!!bulkEditDisabledReason || isBulkActionPending}
             onClick={onBulkEdit}
           >
@@ -521,7 +569,7 @@ function BulkSelectionBar({
             variant="outline"
             disabled={!!bulkActionLimitReason || isBulkActionPending}
             onClick={onBulkTranslate}
-            className="border-primary text-primary hover:bg-primary hover:text-primary-foreground"
+            className={BULK_SECONDARY_BUTTON_CLASS}
           >
             <Languages className="lg:mr-1 h-4 w-4" />
             <span className="sr-only lg:not-sr-only">{t(LANGUAGE_TABLE_TRANSLATE)}</span>
@@ -533,7 +581,7 @@ function BulkSelectionBar({
             variant="outline"
             disabled={!!bulkActionLimitReason || isBulkActionPending}
             onClick={onBulkDelete}
-            className="border-error text-error hover:bg-error hover:text-primary-foreground"
+            className={`${BULK_SECONDARY_BUTTON_CLASS} text-danger-ink hover:bg-rose-soft hover:text-danger-ink`}
           >
             <Trash className="lg:mr-1 h-4 w-4" />
             <span className="sr-only lg:not-sr-only">{t(COMMON_DELETE)}</span>
@@ -548,8 +596,10 @@ function AllViewLoadError({ onRetry }: Readonly<{ onRetry: () => void }>) {
   const { t } = useT(LOCALIZATION_LANGUAGE_TABLE_MODULE);
   return (
     <div className="flex items-center justify-center gap-3">
-      <span className="text-sm text-medium-emphasis">{t("LANGUAGE_TABLE.LOAD_MORE_FAILED")}</span>
-      <Button variant="outline" size="sm" onClick={onRetry}>
+      <span className="text-[13px] text-muted-foreground">
+        {t("LANGUAGE_TABLE.LOAD_MORE_FAILED")}
+      </span>
+      <Button variant="outline" size="sm" className="h-8 rounded-lg" onClick={onRetry}>
         {t("common:RETRY")}
       </Button>
     </div>
@@ -590,19 +640,21 @@ function ImportProgressState({
       aria-live="polite"
       aria-busy={isProcessing}
     >
-      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blocks-primary-shades-300 text-primary">
+      <div
+        className={`flex h-10 w-10 items-center justify-center rounded-lg ${isFailed ? "bg-rose-soft text-danger-ink" : "bg-primary/10 text-primary"}`}
+      >
         {isFailed ? (
-          <CircleAlert className="h-5 w-5 text-error" aria-hidden="true" />
+          <CircleAlert className="h-5 w-5" aria-hidden="true" />
         ) : (
           <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" />
         )}
       </div>
       <div className="max-w-xl space-y-1 text-center">
-        <p className="font-medium text-high-emphasis">{title}</p>
-        <p className="text-sm text-medium-emphasis">{description}</p>
+        <p className="text-sm font-semibold text-high-emphasis">{title}</p>
+        <p className="text-[13px] text-muted-foreground">{description}</p>
       </div>
       <p
-        className="max-w-xs truncate text-xs text-low-emphasis"
+        className="max-w-xs truncate font-mono text-xs text-muted-foreground"
         title={getImportFileLabel(importProgress.fileNames)}
       >
         {getImportFileLabel(importProgress.fileNames)}
@@ -710,6 +762,7 @@ export function LanguageTable() {
   "use no memo";
 
   const { t } = useT(LOCALIZATION_LANGUAGE_TABLE_MODULE);
+  const translationsHeadingId = useId();
   const {
     selectedLanguages,
     setSelectedLanguages,
@@ -1409,7 +1462,7 @@ export function LanguageTable() {
   // Placeholder rows with stable keys, so a loading table doesn't remount them every render.
   const renderSkeletonRows = () =>
     SKELETON_ROW_IDS.slice(0, skeletonRowCount).map((skeletonRowId) => (
-      <TableRow key={skeletonRowId} className="group h-9 md:h-11">
+      <TableRow key={skeletonRowId} className="group h-9 border-border md:h-11">
         {table.getVisibleLeafColumns().map((column) => (
           <TableCell key={column.id} className={getStickyBodyCellClassName(column.id)}>
             <Skeleton className={getTableSkeletonClassName(column.id)} />
@@ -1420,6 +1473,19 @@ export function LanguageTable() {
     ));
 
   const tableColSpan = table.getVisibleLeafColumns().length + 1;
+  // The default language is the source text; its column gets the faint source tint.
+  const sourceColumnId = `resources_${defaultLanguageCode}`;
+  const languageCount = languageListData?.length ?? 0;
+  const pageSummary = [
+    t("LANGUAGE_TABLE.KEYS_COUNT", {
+      count: stableTotalCount,
+      formatted: stableTotalCount.toLocaleString(),
+    }),
+    t("LANGUAGE_TABLE.LANGUAGES_COUNT", {
+      count: languageCount,
+      formatted: languageCount.toLocaleString(),
+    }),
+  ].join(" · ");
   // Column header row(s) plus the per-column search row.
   const headerRowCount = table.getHeaderGroups().length + 1;
   const layout = getKeyTableLayout({
@@ -1438,20 +1504,31 @@ export function LanguageTable() {
       <>
         <TableRow
           isHoverable
-          className="group font-normal text-medium-emphasis"
+          tabIndex={0}
+          className="group border-border text-[13px] font-normal text-medium-emphasis hover:bg-primary/[0.04] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           data-state={row.getIsSelected() && "selected"}
           aria-rowindex={ariaRowIndex}
           onClick={() => handleRowClick(row.original.itemId)}
+          onKeyDown={(event) => {
+            // Only the row itself opens the key; keys pressed in its checkbox or buttons stay theirs.
+            if (event.target !== event.currentTarget) return;
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            handleRowClick(row.original.itemId);
+          }}
         >
           {row.getVisibleCells().map((cell) => (
-            <TableCell key={cell.id} className={getStickyBodyCellClassName(cell.column.id)}>
+            <TableCell
+              key={cell.id}
+              className={`${getStickyBodyCellClassName(cell.column.id)} ${cell.column.id === sourceColumnId ? "bg-primary/[0.03] text-high-emphasis" : ""}`}
+            >
               {flexRender(cell.column.columnDef.cell, cell.getContext())}
             </TableCell>
           ))}
           <TableCell aria-hidden="true" className="p-0" />
         </TableRow>
         {isRowExpanded && (
-          <TableRow className="border-none bg-blocks-primary-shades-300 hover:bg-blocks-primary-shades-300">
+          <TableRow className="border-border bg-surface-warm hover:bg-surface-warm">
             <TableCell colSpan={tableColSpan} className="p-0">
               <InlineKeyDetails
                 key={`${row.original.itemId}-${row.original.lastUpdateDate}-${languageListData?.map((language) => language.languageCode).join(",")}`}
@@ -1468,457 +1545,435 @@ export function LanguageTable() {
     );
   };
 
+  const isKeysTab = tabId !== "history";
+
   return (
-    <main className="flex flex-col">
-      <div className="flex w-full flex-col">
-        <div className="flex w-full justify-between text-high-emphasis">
-          <div className="item-center flex gap-2">
-            <h3 className="text-2xl font-bold tracking-tight">
-              {t("LANGUAGE_TABLE.CONFIGURE_KEYS")}
-            </h3>
+    <main className="flex min-w-0 flex-col">
+      <Tabs value={tabId} className="flex w-full min-w-0 flex-col">
+        <header className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold leading-tight tracking-[-0.03em] text-high-emphasis sm:text-[28px]">
+              {isKeysTab
+                ? t("LANGUAGE_TABLE.TAB_TRANSLATION_KEYS")
+                : t("LANGUAGE_TABLE.TAB_HISTORY")}
+            </h1>
+            <div className="mt-1 min-h-5 text-[13px] text-muted-foreground">
+              {!isKeysTab && t("LANGUAGE_TABLE.HISTORY_DESCRIPTION")}
+              {isKeysTab &&
+                (isLoading ? (
+                  <Skeleton className="h-4 w-44 rounded-lg" />
+                ) : (
+                  <p className="tabular-nums">{pageSummary}</p>
+                ))}
+            </div>
           </div>
-        </div>
-        <Tabs value={tabId} className="mt-[18px] flex w-full flex-col md:mt-[24px]">
-          <div className="mb-5 flex flex-col gap-3 text-base sm:flex-row sm:items-center">
-            <TabsList className="grid h-auto w-full grid-cols-2 bg-blocks-primary-shades-300 p-1 sm:flex sm:h-[42px] sm:w-auto">
-              <TabsTrigger
-                onClick={() => setTabId("keys")}
-                value="keys"
-                className="h-8 whitespace-nowrap"
-              >
-                {t("LANGUAGE_TABLE.TAB_TRANSLATION_KEYS")}
-              </TabsTrigger>
-              <TabsTrigger
-                onClick={() => setTabId("history")}
-                value="history"
-                className="h-8 whitespace-nowrap"
-              >
-                {t("LANGUAGE_TABLE.TAB_HISTORY")}
-              </TabsTrigger>
-            </TabsList>
-            {tabId === "keys" ? (
-              <div className="grid w-full grid-cols-3 gap-2 sm:ml-auto sm:flex sm:w-auto sm:items-center">
-                <DropdownMenu modal={false}>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      onClick={(e) => e.stopPropagation()}
-                      variant="outline"
-                      className="h-10 w-full p-0 sm:w-10"
-                    >
-                      <EllipsisVertical width={20} height={20} />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      className="cursor-pointer"
-                      onSelect={(e) => {
-                        e.preventDefault();
-                        handleImportClick();
-                      }}
-                    >
-                      <FolderInput className="mr-2 h-4 w-4" />
-                      <span>{t("LANGUAGE_TABLE.IMPORT_KEYS")}</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="cursor-pointer"
-                      onSelect={(e) => {
-                        e.preventDefault();
-                        handleExportClick();
-                      }}
-                    >
-                      <FolderOutput className="mr-2 h-4 w-4" />
-                      <span>{t("LANGUAGE_TABLE.EXPORT_KEYS")}</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="cursor-pointer"
-                      onSelect={() => navigate(scoped("services/language/export-history"))}
-                    >
-                      <History className="mr-2 h-4 w-4" />
-                      <span>{t("LANGUAGE_TABLE.EXPORT_HISTORY")}</span>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <Dialog open={isImportDialogOpen} onOpenChange={setIsImportDialogOpen}>
-                  {isImportDialogOpen && (
-                    <ImportFileModal
-                      dialogTitle={t("LANGUAGE_TABLE.IMPORT_KEYS_TITLE")}
-                      data={[]}
-                      projectKey={tenantId}
-                      onClose={() => setIsImportDialogOpen(false)}
-                      onImportStarted={onImportStarted}
-                      onImportRequestFailed={onImportRequestFailed}
-                    />
-                  )}
-                </Dialog>
-                <Dialog open={isExportDialogOpen} onOpenChange={setIsExportDialogOpen}>
-                  <ExportKey
-                    open={isExportDialogOpen}
-                    onClose={() => setIsExportDialogOpen(false)}
+          {isKeysTab && (
+            <div className="grid w-full grid-cols-[auto_1fr_1fr] gap-2 sm:flex sm:w-auto sm:items-center">
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    onClick={(e) => e.stopPropagation()}
+                    variant="outline"
+                    className={`${HEADER_BUTTON_CLASS} w-9 px-0`}
+                    aria-label={t("LANGUAGE_TABLE.MORE_ACTIONS")}
+                    title={t("LANGUAGE_TABLE.MORE_ACTIONS")}
+                  >
+                    <EllipsisVertical className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-48 rounded-lg">
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    onSelect={(e) => {
+                      e.preventDefault();
+                      handleImportClick();
+                    }}
+                  >
+                    <FolderInput className="mr-2 h-4 w-4" aria-hidden="true" />
+                    <span>{t("LANGUAGE_TABLE.IMPORT_KEYS")}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    onSelect={(e) => {
+                      e.preventDefault();
+                      handleExportClick();
+                    }}
+                  >
+                    <FolderOutput className="mr-2 h-4 w-4" aria-hidden="true" />
+                    <span>{t("LANGUAGE_TABLE.EXPORT_KEYS")}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    onSelect={() => navigate(scoped("services/language/export-history"))}
+                  >
+                    <History className="mr-2 h-4 w-4" aria-hidden="true" />
+                    <span>{t("LANGUAGE_TABLE.EXPORT_HISTORY")}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Dialog open={isImportDialogOpen} onOpenChange={setIsImportDialogOpen}>
+                {isImportDialogOpen && (
+                  <ImportFileModal
+                    dialogTitle={t("LANGUAGE_TABLE.IMPORT_KEYS_TITLE")}
+                    data={[]}
+                    projectKey={tenantId}
+                    onClose={() => setIsImportDialogOpen(false)}
+                    onImportStarted={onImportStarted}
+                    onImportRequestFailed={onImportRequestFailed}
                   />
-                </Dialog>
+                )}
+              </Dialog>
+              <Dialog open={isExportDialogOpen} onOpenChange={setIsExportDialogOpen}>
+                <ExportKey open={isExportDialogOpen} onClose={() => setIsExportDialogOpen(false)} />
+              </Dialog>
+              <Button
+                onClick={onPublishChangesClick}
+                variant="outline"
+                className={HEADER_BUTTON_CLASS}
+                disabled={areLanguageKeyActionsDisabled}
+              >
+                <Rocket className="h-4 w-4" aria-hidden="true" />
+                <span>{t("LANGUAGE_TABLE.PUBLISH_CHANGES")}</span>
+              </Button>
+              <Button
+                variant="default"
+                className={`${HEADER_BUTTON_CLASS} border-0 bg-primary text-primary-foreground hover:bg-primary-hover`}
+                onClick={() => navigate(scoped("services/language/translations/new-key"))}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>{t("LANGUAGE_TABLE.NEW_KEY")}</span>
+              </Button>
+            </div>
+          )}
+        </header>
+        <TabsList className={`${underlineTabsListClass} mt-5 border-border sm:mt-6`}>
+          <TabsTrigger
+            onClick={() => setTabId("keys")}
+            value="keys"
+            className={PAGE_TAB_TRIGGER_CLASS}
+          >
+            {t("LANGUAGE_TABLE.TAB_TRANSLATION_KEYS")}
+          </TabsTrigger>
+          <TabsTrigger
+            onClick={() => setTabId("history")}
+            value="history"
+            className={PAGE_TAB_TRIGGER_CLASS}
+          >
+            {t("LANGUAGE_TABLE.TAB_HISTORY")}
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="keys" className="mt-5 sm:mt-6">
+          <section
+            aria-labelledby={translationsHeadingId}
+            className="frost-card flex min-w-0 flex-col"
+          >
+            <div className="flex min-h-[54px] flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2 sm:px-4">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h2
+                  id={translationsHeadingId}
+                  className="text-[15px] font-semibold tracking-[-0.01em] text-high-emphasis"
+                >
+                  {t("LANGUAGE_TABLE.TRANSLATIONS")}
+                </h2>
+                <DuplicateKeysChips />
+              </div>
+              <div className="flex items-center gap-2">
                 <Button
-                  onClick={onPublishChangesClick}
-                  size="default"
                   variant="outline"
-                  className="w-full shadow-none sm:w-auto"
+                  className={HEADER_BUTTON_CLASS}
+                  onClick={handleAutoTranslateClick}
                   disabled={areLanguageKeyActionsDisabled}
                 >
-                  <Rocket className="h-5 w-5 lg:mr-2" />
+                  <Wand className="h-4 w-4 text-primary" aria-hidden="true" />
                   <span className="sr-only lg:not-sr-only">
-                    {t("LANGUAGE_TABLE.PUBLISH_CHANGES")}
+                    {t("LANGUAGE_TABLE.AUTO_TRANSLATE_ALL")}
                   </span>
                 </Button>
-                <Button
-                  size="default"
-                  variant="default"
-                  className="w-full bg-primary text-primary-foreground shadow-none sm:w-auto"
-                  onClick={() => navigate(scoped("services/language/translations/new-key"))}
-                >
-                  <Plus className="h-5 w-5 lg:mr-2" />
-                  <span className="sr-only lg:not-sr-only">{t("LANGUAGE_TABLE.NEW_KEY")}</span>
-                </Button>
-              </div>
-            ) : (
-              <div className="ml-auto flex items-center gap-2"></div>
-            )}
-          </div>
-          <TabsContent value="keys">
-            <Card className="rounded shadow-none">
-              <CardHeader className="flex flex-row items-center justify-between">
-                <div className="flex flex-wrap items-center gap-2">
-                  <CardTitle className="text-xl text-high-emphasis">
-                    {t("LANGUAGE_TABLE.TRANSLATIONS")}
-                  </CardTitle>
-                  {!isLoading && (
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger
-                          type="button"
-                          className="inline-flex cursor-default rounded-full"
-                          aria-label={t("LANGUAGE_TABLE.TOTAL_KEYS_ARIA", {
-                            count: stableTotalCount,
-                            formatted: stableTotalCount.toLocaleString(),
-                          })}
-                        >
-                          <Badge
-                            variant="outline"
-                            className="rounded-full border-transparent bg-secondary text-secondary-foreground"
-                          >
-                            {t("LANGUAGE_TABLE.KEYS_COUNT", {
-                              count: stableTotalCount,
-                              formatted: stableTotalCount.toLocaleString(),
-                            })}
-                          </Badge>
-                        </TooltipTrigger>
-                        <TooltipContent>{t("LANGUAGE_TABLE.TOTAL_KEYS")}</TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  )}
-                  <DuplicateKeysChips />
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="default"
-                    variant="default"
-                    onClick={handleAutoTranslateClick}
-                    disabled={areLanguageKeyActionsDisabled}
-                  >
-                    <Wand className="h-5 w-5 lg:mr-2" />
-                    <span className="sr-only lg:not-sr-only">
-                      {t("LANGUAGE_TABLE.AUTO_TRANSLATE_ALL")}
-                    </span>
-                  </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="outline">
-                        <Settings2 className="h-4 w-4 lg:mr-2" />
-                        <span className="sr-only lg:not-sr-only">{t("common:VIEW")}</span>
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuLabel>
-                        <div className="flex items-center space-x-2">
-                          <Checkbox
-                            id="terms"
-                            checked={selectedLanguages.length === languageListData?.length}
-                            onCheckedChange={selectAll}
-                          />
-                          <label htmlFor="terms">{t("LANGUAGE_TABLE.LANGUAGES")}</label>
-                        </div>
-                      </DropdownMenuLabel>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuSeparator />
-                      {languageListData?.map((language) => (
-                        <DropdownMenuCheckboxItem
-                          key={language.languageCode}
-                          checked={selectedLanguages.includes(language.languageCode)}
-                          onCheckedChange={() => toggleLanguage(language.languageCode)}
-                        >
-                          {language.languageName}
-                        </DropdownMenuCheckboxItem>
-                      ))}
-                      <DropdownMenuSeparator />
-                      <DropdownMenuCheckboxItem
-                        checked={selectedOptionalColumns.includes("completeness")}
-                        onCheckedChange={() => toggleOptionalColumn("completeness")}
-                      >
-                        {t("LANGUAGE_TABLE.COMPLETENESS")}
-                      </DropdownMenuCheckboxItem>
-                      <DropdownMenuCheckboxItem
-                        checked={selectedOptionalColumns.includes("createDate")}
-                        onCheckedChange={() => toggleOptionalColumn("createDate")}
-                      >
-                        {t("LANGUAGE_TABLE.CREATED_DATE")}
-                      </DropdownMenuCheckboxItem>
-                      <DropdownMenuCheckboxItem
-                        checked={selectedOptionalColumns.includes("lastUpdateDate")}
-                        onCheckedChange={() => toggleOptionalColumn("lastUpdateDate")}
-                      >
-                        {t("LANGUAGE_TABLE.LAST_UPDATED_DATE")}
-                      </DropdownMenuCheckboxItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </CardHeader>
-              <BulkSelectionBar
-                selectedCount={selectedCount}
-                selectedKeysCount={selectedKeys.length}
-                isAllMatchingSelected={isAllMatchingSelected}
-                isAllView={isAllView}
-                allViewTotalCount={allViewTotalCount}
-                canEscalateToAllMatching={canEscalateToAllMatching}
-                isAllMatchingOverLimit={isAllMatchingOverLimit}
-                overLimitText={overLimitText}
-                isBulkActionPending={isBulkActionPending}
-                bulkEditDisabledReason={bulkEditDisabledReason}
-                bulkActionLimitReason={bulkActionLimitReason}
-                onClearSelection={() => setRowSelection({})}
-                onSelectAllMatching={selectAllMatching}
-                onSelectLoadedOnly={leaveAllMatching}
-                onBulkEdit={() => setIsBulkEditDialogOpen(true)}
-                onBulkTranslate={() => setIsBulkTranslateDialogOpen(true)}
-                onBulkDelete={() => setIsBulkDeleteDialogOpen(true)}
-              />
-              <div className="mb-4">
-                {isLanguageModulesLoading ? (
-                  <div className="flex flex-wrap items-center gap-4">
-                    <Skeleton className="h-8 w-[150px] rounded border-dashed" />
-                    <Skeleton className="h-8 w-[180px] rounded border-dashed" />
-                    <Skeleton className="h-8 w-[140px] rounded border-dashed" />
-                    <Skeleton className="h-8 w-[160px] rounded border-dashed" />
-                    <Skeleton className="h-8 w-[170px] rounded border-dashed" />
-                  </div>
-                ) : (
-                  <LanguageTableToolbar
-                    languageModulesData={languageModules || []}
-                    languagesData={languageListData || []}
-                    glossaryIssueCount={glossaryIssueCount}
-                    disabled={areTableFiltersDisabled}
-                  />
-                )}
-              </div>
-              <CardContent>
-                {showDuplicatesTruncatedNote && (
-                  <p
-                    className="mb-2 text-sm text-medium-emphasis"
-                    data-testid="duplicates-truncated-note"
-                  >
-                    {t("LANGUAGE_TABLE.DUPLICATES_TRUNCATED")}
-                  </p>
-                )}
-                <div
-                  className={layout.viewportClassName}
-                  style={layout.viewportStyle}
-                  data-testid="language-table-viewport"
-                  ref={tableViewportRef}
-                >
-                  <Table className="table-fixed text-sm" aria-rowcount={layout.ariaRowCount}>
-                    <colgroup>
-                      {table.getVisibleLeafColumns().map((column) => (
-                        <col
-                          key={column.id}
-                          className={getTableColumnClassName(column.id)}
-                          style={
-                            stretchedColumnWidths[column.id]
-                              ? { width: `${stretchedColumnWidths[column.id]}px` }
-                              : undefined
-                          }
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" className={HEADER_BUTTON_CLASS}>
+                      <Settings2 className="h-4 w-4" aria-hidden="true" />
+                      <span className="sr-only lg:not-sr-only">{t("common:VIEW")}</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="min-w-52 rounded-lg">
+                    <DropdownMenuLabel>
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id="terms"
+                          checked={selectedLanguages.length === languageListData?.length}
+                          onCheckedChange={selectAll}
                         />
-                      ))}
-                      <col />
-                    </colgroup>
-                    <TableHeader ref={tableHeaderRef} className={layout.headerClassName}>
-                      {table.getHeaderGroups().map((headerGroup) => (
-                        <TableRow key={headerGroup.id} className="border-none hover:bg-transparent">
-                          {headerGroup.headers.map((header) => (
-                            <TableHead
-                              key={header.id}
-                              className={`h-0 align-top font-bold text-medium-emphasis ${getStickyHeaderClassName(header.column.id)}`}
-                            >
-                              {header.isPlaceholder
-                                ? null
-                                : flexRender(header.column.columnDef.header, header.getContext())}
-                            </TableHead>
-                          ))}
-                          <TableHead aria-hidden="true" className="h-0 p-0" />
-                        </TableRow>
-                      ))}
-
-                      <TableRow className="hover:bg-transparent">
-                        {table.getAllColumns().map((column) => {
-                          if (column.id === "keyName") {
-                            return (
-                              <TableHead
-                                key={column.id}
-                                className="py-1 font-bold text-medium-emphasis"
-                              >
-                                <div className="w-[300px] md:w-[200px]">
-                                  <FilterControls.SearchInput
-                                    value={keySearch}
-                                    onChange={updateKeySearch}
-                                    placeholder={t("LANGUAGE_TABLE.SEARCH_PLACEHOLDER")}
-                                    className="h-7 w-full text-xs"
-                                    disabled={areTableFiltersDisabled}
-                                  />
-                                </div>
-                              </TableHead>
-                            );
-                          }
-
-                          if (column.id.includes("resources_")) {
-                            const lang = column.id.replace("resources_", "");
-                            return (
-                              <TableHead
-                                key={column.id}
-                                className="py-1 font-bold text-medium-emphasis"
-                              >
-                                <div className="w-[300px] md:w-[200px]">
-                                  <FilterControls.SearchInput
-                                    value={resourceSearchMap[lang] ?? ""}
-                                    onChange={(value) => updateResourceSearch(lang, value)}
-                                    placeholder={t("LANGUAGE_TABLE.SEARCH_PLACEHOLDER")}
-                                    className="h-7 w-full text-xs"
-                                    disabled={areTableFiltersDisabled}
-                                  />
-                                </div>
-                              </TableHead>
-                            );
-                          }
-                          return (
-                            <TableHead
-                              key={column.id}
-                              className={getStickyHeaderClassName(column.id)}
-                            />
-                          );
-                        })}
-                        <TableHead aria-hidden="true" className="p-0" />
-                      </TableRow>
-                    </TableHeader>
-                    <LanguageTableRows
-                      isAllView={isAllView}
-                      showLoadingSkeleton={showLoadingSkeleton}
-                      rows={tableRows}
-                      renderSkeletonRows={renderSkeletonRows}
-                      renderKeyRow={renderKeyRow}
-                      scrollElementRef={tableViewportRef}
-                      headerRef={tableHeaderRef}
-                      headerRowCount={headerRowCount}
-                      colSpan={tableColSpan}
-                      headCursor={allViewQuery.data?.pageParams[0]}
-                      hasNextPage={allViewQuery.hasNextPage}
-                      isFetchingNextPage={allViewQuery.isFetchingNextPage}
-                      isFetchNextPageError={allViewQuery.isFetchNextPageError}
-                      isAllViewError={allViewQuery.isError}
-                      onLoadMore={loadNextAllViewChunk}
-                      onBackToTop={resetAllView}
-                      onRefetchAllView={() => void allViewQuery.refetch()}
-                      hasActiveFilters={hasActiveFilters}
-                      isGlossaryIssuesFilterOn={queryParams.glossaryIssues}
-                      importProgress={importProgress}
-                    />
-                  </Table>
+                        <label htmlFor="terms">{t("LANGUAGE_TABLE.LANGUAGES")}</label>
+                      </div>
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    {languageListData?.map((language) => (
+                      <DropdownMenuCheckboxItem
+                        key={language.languageCode}
+                        checked={selectedLanguages.includes(language.languageCode)}
+                        onCheckedChange={() => toggleLanguage(language.languageCode)}
+                      >
+                        {language.languageName}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuCheckboxItem
+                      checked={selectedOptionalColumns.includes("completeness")}
+                      onCheckedChange={() => toggleOptionalColumn("completeness")}
+                    >
+                      {t("LANGUAGE_TABLE.COMPLETENESS")}
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuCheckboxItem
+                      checked={selectedOptionalColumns.includes("createDate")}
+                      onCheckedChange={() => toggleOptionalColumn("createDate")}
+                    >
+                      {t("LANGUAGE_TABLE.CREATED_DATE")}
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuCheckboxItem
+                      checked={selectedOptionalColumns.includes("lastUpdateDate")}
+                      onCheckedChange={() => toggleOptionalColumn("lastUpdateDate")}
+                    >
+                      {t("LANGUAGE_TABLE.LAST_UPDATED_DATE")}
+                    </DropdownMenuCheckboxItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </div>
+            <div className="border-t border-border px-3 py-2.5 sm:px-4">
+              {isLanguageModulesLoading ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Skeleton className="h-8 w-[150px] rounded-lg" />
+                  <Skeleton className="h-8 w-[180px] rounded-lg" />
+                  <Skeleton className="h-8 w-[140px] rounded-lg" />
+                  <Skeleton className="h-8 w-[160px] rounded-lg" />
+                  <Skeleton className="h-8 w-[170px] rounded-lg" />
                 </div>
-              </CardContent>
-              {stableTotalCount > 0 && (
-                <div
-                  className={`mt-5 flex min-h-10 items-center md:justify-end ${showLoadingSkeleton ? "invisible pointer-events-none" : ""}`}
-                  aria-hidden={showLoadingSkeleton || undefined}
-                >
-                  <Pagination
-                    page={layout.paginationPage}
-                    pageSize={layout.paginationPageSize}
-                    totalCount={stableTotalCount}
-                    pageSizeOptions={pageSizeOptions}
-                    onChange={onPageChangeHandler}
-                    onPageSizeChange={onPageSizeChangeHandler}
-                    mode={layout.paginationMode}
-                    loadedCount={tableData.length}
-                  />
-                </div>
+              ) : (
+                <LanguageTableToolbar
+                  languageModulesData={languageModules || []}
+                  languagesData={languageListData || []}
+                  glossaryIssueCount={glossaryIssueCount}
+                  disabled={areTableFiltersDisabled}
+                />
               )}
-            </Card>
-            <Dialog open={isAutoTranslateDialogOpen} onOpenChange={setIsAutoTranslateDialogOpen}>
-              <AutoTranslate onClose={() => setIsAutoTranslateDialogOpen(false)} />
-            </Dialog>
-          </TabsContent>
-          <TabsContent value="history">
-            <LocalizationTimeline />
-          </TabsContent>
-          <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-            <ConfirmationModal
-              onCancel={() => {}}
-              onConfirm={onConfirmDelete}
-              data={deleteLanguageKeyModalData}
-              buttonState={{ confirm: { disable: isDeleteLanguageKeyPending } }}
+            </div>
+            <BulkSelectionBar
+              selectedCount={selectedCount}
+              selectedKeysCount={selectedKeys.length}
+              isAllMatchingSelected={isAllMatchingSelected}
+              isAllView={isAllView}
+              allViewTotalCount={allViewTotalCount}
+              canEscalateToAllMatching={canEscalateToAllMatching}
+              isAllMatchingOverLimit={isAllMatchingOverLimit}
+              overLimitText={overLimitText}
+              isBulkActionPending={isBulkActionPending}
+              bulkEditDisabledReason={bulkEditDisabledReason}
+              bulkActionLimitReason={bulkActionLimitReason}
+              onClearSelection={() => setRowSelection({})}
+              onSelectAllMatching={selectAllMatching}
+              onSelectLoadedOnly={leaveAllMatching}
+              onBulkEdit={() => setIsBulkEditDialogOpen(true)}
+              onBulkTranslate={() => setIsBulkTranslateDialogOpen(true)}
+              onBulkDelete={() => setIsBulkDeleteDialogOpen(true)}
             />
-          </Dialog>
-          <Dialog open={isPublishChangesDialogOpen} onOpenChange={setIsPublishChangesDialogOpen}>
-            <ConfirmationModal
-              onCancel={() => {}}
-              onConfirm={generateUilmFiles}
-              data={publishChangesModalData}
-              buttonState={{ confirm: { disable: isPending } }}
-            />
-          </Dialog>
-          <Dialog open={isTranslateDialogOpen} onOpenChange={setIsTranslateDialogOpen}>
-            <ConfirmationModal
-              onCancel={() => {}}
-              onConfirm={onConfirmTranslate}
-              data={translateKeyModalData}
-              buttonState={{ confirm: { disable: isTranslatingKey } }}
-            />
-          </Dialog>
-          <Dialog open={isBulkDeleteDialogOpen} onOpenChange={setIsBulkDeleteDialogOpen}>
-            <ConfirmationModal
-              onCancel={() => {}}
-              onConfirm={onConfirmBulkDelete}
-              data={bulkDeleteModalData}
-              buttonState={{ confirm: { disable: isBulkDeletingKeys } }}
-            />
-          </Dialog>
-          <Dialog open={isBulkTranslateDialogOpen} onOpenChange={setIsBulkTranslateDialogOpen}>
-            <ConfirmationModal
-              onCancel={() => {}}
-              onConfirm={onConfirmBulkTranslate}
-              data={bulkTranslateModalData}
-              buttonState={{ confirm: { disable: isBulkTranslatingKeys } }}
-            />
-          </Dialog>
-          <Dialog open={isBulkEditDialogOpen} onOpenChange={setIsBulkEditDialogOpen}>
-            {isBulkEditDialogOpen && (
-              <BulkEditKeysDialog
-                keys={loadedSelectedRows}
-                languages={languageListData ?? []}
-                onCancel={() => setIsBulkEditDialogOpen(false)}
-                onSaved={() => {
-                  setIsBulkEditDialogOpen(false);
-                  setRowSelection({});
-                }}
-              />
+            {showDuplicatesTruncatedNote && (
+              <p
+                className="border-t border-border bg-sunset-soft px-3 py-2 text-[13px] text-warn-ink sm:px-4"
+                data-testid="duplicates-truncated-note"
+              >
+                {t("LANGUAGE_TABLE.DUPLICATES_TRUNCATED")}
+              </p>
             )}
+            <div
+              className={`${layout.viewportClassName} border-t border-border bg-card last:rounded-b-[12px]`}
+              style={layout.viewportStyle}
+              data-testid="language-table-viewport"
+              ref={tableViewportRef}
+            >
+              <Table className="table-fixed text-[13px]" aria-rowcount={layout.ariaRowCount}>
+                <colgroup>
+                  {table.getVisibleLeafColumns().map((column) => (
+                    <col
+                      key={column.id}
+                      className={getTableColumnClassName(column.id)}
+                      style={
+                        stretchedColumnWidths[column.id]
+                          ? { width: `${stretchedColumnWidths[column.id]}px` }
+                          : undefined
+                      }
+                    />
+                  ))}
+                  <col />
+                </colgroup>
+                <TableHeader
+                  ref={tableHeaderRef}
+                  className={`bg-surface-warm ${layout.headerClassName ?? ""}`}
+                >
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <TableRow key={headerGroup.id} className="border-none hover:bg-transparent">
+                      {headerGroup.headers.map((header) => (
+                        <TableHead
+                          key={header.id}
+                          className={`h-0 pt-3 align-top text-xs font-medium text-muted-foreground ${getStickyHeaderClassName(header.column.id)}`}
+                        >
+                          {header.isPlaceholder
+                            ? null
+                            : flexRender(header.column.columnDef.header, header.getContext())}
+                        </TableHead>
+                      ))}
+                      <TableHead aria-hidden="true" className="h-0 p-0" />
+                    </TableRow>
+                  ))}
+
+                  <TableRow className="border-b border-border-default hover:bg-transparent">
+                    {table.getAllColumns().map((column) => {
+                      if (column.id === "keyName") {
+                        return (
+                          <TableHead key={column.id} className="py-1.5">
+                            <div className="w-[300px] md:w-[200px]">
+                              <FilterControls.SearchInput
+                                value={keySearch}
+                                onChange={updateKeySearch}
+                                placeholder={t("LANGUAGE_TABLE.SEARCH_PLACEHOLDER")}
+                                className={COLUMN_SEARCH_CLASS}
+                                disabled={areTableFiltersDisabled}
+                              />
+                            </div>
+                          </TableHead>
+                        );
+                      }
+
+                      if (column.id.includes("resources_")) {
+                        const lang = column.id.replace("resources_", "");
+                        return (
+                          <TableHead key={column.id} className="py-1.5">
+                            <div className="w-[300px] md:w-[200px]">
+                              <FilterControls.SearchInput
+                                value={resourceSearchMap[lang] ?? ""}
+                                onChange={(value) => updateResourceSearch(lang, value)}
+                                placeholder={t("LANGUAGE_TABLE.SEARCH_PLACEHOLDER")}
+                                className={COLUMN_SEARCH_CLASS}
+                                disabled={areTableFiltersDisabled}
+                              />
+                            </div>
+                          </TableHead>
+                        );
+                      }
+                      return (
+                        <TableHead
+                          key={column.id}
+                          className={getStickyHeaderClassName(column.id)}
+                        />
+                      );
+                    })}
+                    <TableHead aria-hidden="true" className="p-0" />
+                  </TableRow>
+                </TableHeader>
+                <LanguageTableRows
+                  isAllView={isAllView}
+                  showLoadingSkeleton={showLoadingSkeleton}
+                  rows={tableRows}
+                  renderSkeletonRows={renderSkeletonRows}
+                  renderKeyRow={renderKeyRow}
+                  scrollElementRef={tableViewportRef}
+                  headerRef={tableHeaderRef}
+                  headerRowCount={headerRowCount}
+                  colSpan={tableColSpan}
+                  headCursor={allViewQuery.data?.pageParams[0]}
+                  hasNextPage={allViewQuery.hasNextPage}
+                  isFetchingNextPage={allViewQuery.isFetchingNextPage}
+                  isFetchNextPageError={allViewQuery.isFetchNextPageError}
+                  isAllViewError={allViewQuery.isError}
+                  onLoadMore={loadNextAllViewChunk}
+                  onBackToTop={resetAllView}
+                  onRefetchAllView={() => void allViewQuery.refetch()}
+                  hasActiveFilters={hasActiveFilters}
+                  isGlossaryIssuesFilterOn={queryParams.glossaryIssues}
+                  importProgress={importProgress}
+                />
+              </Table>
+            </div>
+            {stableTotalCount > 0 && (
+              <div
+                data-testid="language-table-footer"
+                className={`flex min-h-12 items-center border-t border-border px-3 py-2 text-xs text-muted-foreground tabular-nums sm:px-4 md:justify-end ${showLoadingSkeleton ? "invisible pointer-events-none" : ""}`}
+                aria-hidden={showLoadingSkeleton || undefined}
+              >
+                <Pagination
+                  page={layout.paginationPage}
+                  pageSize={layout.paginationPageSize}
+                  totalCount={stableTotalCount}
+                  pageSizeOptions={pageSizeOptions}
+                  onChange={onPageChangeHandler}
+                  onPageSizeChange={onPageSizeChangeHandler}
+                  mode={layout.paginationMode}
+                  loadedCount={tableData.length}
+                />
+              </div>
+            )}
+          </section>
+          <Dialog open={isAutoTranslateDialogOpen} onOpenChange={setIsAutoTranslateDialogOpen}>
+            <AutoTranslate onClose={() => setIsAutoTranslateDialogOpen(false)} />
           </Dialog>
-        </Tabs>
-      </div>
+        </TabsContent>
+        <TabsContent value="history" className="mt-5 sm:mt-6">
+          <LocalizationTimeline />
+        </TabsContent>
+        <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+          <ConfirmationModal
+            onCancel={() => {}}
+            onConfirm={onConfirmDelete}
+            data={deleteLanguageKeyModalData}
+            buttonState={{ confirm: { disable: isDeleteLanguageKeyPending } }}
+          />
+        </Dialog>
+        <Dialog open={isPublishChangesDialogOpen} onOpenChange={setIsPublishChangesDialogOpen}>
+          <ConfirmationModal
+            onCancel={() => {}}
+            onConfirm={generateUilmFiles}
+            data={publishChangesModalData}
+            buttonState={{ confirm: { disable: isPending } }}
+          />
+        </Dialog>
+        <Dialog open={isTranslateDialogOpen} onOpenChange={setIsTranslateDialogOpen}>
+          <ConfirmationModal
+            onCancel={() => {}}
+            onConfirm={onConfirmTranslate}
+            data={translateKeyModalData}
+            buttonState={{ confirm: { disable: isTranslatingKey } }}
+          />
+        </Dialog>
+        <Dialog open={isBulkDeleteDialogOpen} onOpenChange={setIsBulkDeleteDialogOpen}>
+          <ConfirmationModal
+            onCancel={() => {}}
+            onConfirm={onConfirmBulkDelete}
+            data={bulkDeleteModalData}
+            buttonState={{ confirm: { disable: isBulkDeletingKeys } }}
+          />
+        </Dialog>
+        <Dialog open={isBulkTranslateDialogOpen} onOpenChange={setIsBulkTranslateDialogOpen}>
+          <ConfirmationModal
+            onCancel={() => {}}
+            onConfirm={onConfirmBulkTranslate}
+            data={bulkTranslateModalData}
+            buttonState={{ confirm: { disable: isBulkTranslatingKeys } }}
+          />
+        </Dialog>
+        <Dialog open={isBulkEditDialogOpen} onOpenChange={setIsBulkEditDialogOpen}>
+          {isBulkEditDialogOpen && (
+            <BulkEditKeysDialog
+              keys={loadedSelectedRows}
+              languages={languageListData ?? []}
+              onCancel={() => setIsBulkEditDialogOpen(false)}
+              onSaved={() => {
+                setIsBulkEditDialogOpen(false);
+                setRowSelection({});
+              }}
+            />
+          )}
+        </Dialog>
+      </Tabs>
     </main>
   );
 }

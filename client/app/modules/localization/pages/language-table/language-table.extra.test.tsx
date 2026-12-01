@@ -593,7 +593,7 @@ describe("language-table (extra coverage)", () => {
       expect(screen.getByText("German")).toBeTruthy();
     });
 
-    it("renders an underscore without a copy action for missing language values", () => {
+    it("marks missing language values as Missing without a copy action", () => {
       primeStore(["de-DE"], []);
       const key = oneKey().keys[0];
       setKeys({
@@ -611,7 +611,7 @@ describe("language-table (extra coverage)", () => {
 
       renderWithProviders(<LanguageTable />);
 
-      expect(screen.getAllByText("_")).toHaveLength(2);
+      expect(screen.getAllByText("Missing")).toHaveLength(2);
       expect(screen.queryByRole("button", { name: "Copy German value" })).toBeNull();
     });
 
@@ -899,9 +899,7 @@ describe("language-table (extra coverage)", () => {
 
   describe("top toolbar menu", () => {
     const openTopMenu = (container: HTMLElement) =>
-      within(container)
-        .getAllByRole("button")
-        .find((b) => b.className.includes("sm:w-10"))!;
+      within(container).getByRole("button", { name: "More actions" });
 
     it("opens the import keys action", async () => {
       const user = userEvent.setup();
@@ -1037,9 +1035,8 @@ describe("language-table (extra coverage)", () => {
       setKeys({ totalCount: 200, keys: oneKey().keys });
       const { container } = renderWithProviders(<LanguageTable />);
       expect(screen.getByText(/Rows per page/)).toBeTruthy();
-      // Target the pagination footer specifically (avoids the row-action
-      // ellipsis which shares the h-8 w-8 p-0 class).
-      const footer = container.querySelector(".mt-5") as HTMLElement;
+      // Target the pagination footer specifically (avoids the row-action buttons).
+      const footer = within(container).getByTestId("language-table-footer");
       const navButtons = Array.from(footer.querySelectorAll("button")).filter(
         (b) => !(b as HTMLButtonElement).disabled,
       );

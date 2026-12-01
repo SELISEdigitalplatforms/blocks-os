@@ -66,11 +66,11 @@ describe("UsersTable", () => {
   // });
 
   it.each([
-    ["Active", "Active", "bg-green-100"],
-    ["PendingVerification", "Inactive", "bg-red-100"],
-    ["Suspended", "Suspended", "bg-warning-100"],
-    ["Deactivated", "Deactivated", "bg-secondary"],
-  ])("shows the %s account state as its own badge", (accountState, label, colour) => {
+    ["Active", "Active", "text-success-ink"],
+    ["PendingVerification", "Inactive", "text-danger-ink"],
+    ["Suspended", "Suspended", "text-warn-ink"],
+    ["Deactivated", "Deactivated", "text-muted-foreground"],
+  ])("shows the %s account state as its own status", (accountState, label, colour) => {
     renderTable({ users: [user({ active: accountState === "Active", accountState })] });
     expect(screen.getByText(label).className).toContain(colour);
   });
@@ -93,13 +93,13 @@ describe("UsersTable", () => {
     expect(screen.getByText("Deactivated")).toBeTruthy();
   });
 
-  it("adds a lockout badge without replacing an active user's status", () => {
+  it("adds a lockout status without replacing an active user's status", () => {
     renderTable({ users: [user({ active: true, isLockedOut: true })] });
     expect(screen.getByText("Active")).toBeTruthy();
-    expect(screen.getByText("Locked out").className).toContain("bg-red-100");
+    expect(screen.getByText("Locked out").className).toContain("text-danger-ink");
   });
 
-  it("does not show a lockout badge when isLockedOut is false or omitted", () => {
+  it("does not show a lockout status when isLockedOut is false or omitted", () => {
     renderTable({
       users: [user({ itemId: "false", isLockedOut: false }), user({ itemId: "omitted" })],
     });

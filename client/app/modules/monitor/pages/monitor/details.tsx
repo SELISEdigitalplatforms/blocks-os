@@ -1,10 +1,8 @@
 "use client";
 import { BackIconButton } from "@/modules/monitor/components/common/back-buttons";
-import { Badge } from "@/components/ui-kits/badge/badge";
+import { MonitorPageHeader, SectionHeader } from "@/modules/monitor/components/common/page-header";
 import { Button } from "@/components/ui-kits/button/button";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
-import { Separator } from "@/components/ui-kits/separator/separator";
 import AlertAction from "@/modules/monitor/components/alert/alert-action";
 import {
   isManagedByBlocks,
@@ -61,31 +59,24 @@ interface MonitorSummaryProps {
 
 const MonitorDetailsSkeleton = () => {
   return (
-    <main>
-      <div className="flex flex-col gap-4">
-        <MonitorCardSkeleton />
-
-        <Card className="flex flex-col p-6">
-          <CardHeader className="text-lg font-semibold">
-            {/* Summary Cards Skeleton */}
-            <div className="my-2 flex w-full gap-10">
-              <Skeleton className="h-24 flex-1 rounded-md" />
-              <Skeleton className="h-24 flex-1 rounded-md" />
-              <Skeleton className="h-24 flex-1 rounded-md" />
-              <Skeleton className="h-24 flex-1 rounded-md" />
-            </div>
-          </CardHeader>
-
-          <CardContent>
-            {/* Response Time Chart Skeleton */}
-            <ResponseSkeletonLoader />
-            <Separator orientation="horizontal" className="mb-6" />
-            {/* Incident List Skeleton */}
-            <LoadingListSkelton length={5} />
-          </CardContent>
-        </Card>
+    <div className="flex flex-col gap-6">
+      <Skeleton className="h-8 w-64 rounded-lg" />
+      <div className="frost-card grid grid-cols-2 gap-4 p-5 lg:grid-cols-4">
+        <Skeleton className="h-16 rounded-lg" />
+        <Skeleton className="h-16 rounded-lg" />
+        <Skeleton className="h-16 rounded-lg" />
+        <Skeleton className="h-16 rounded-lg" />
       </div>
-    </main>
+      <div className="flex flex-wrap items-start gap-6">
+        <div className="frost-card min-w-0 flex-[999_1_560px] px-5 pb-5 pt-4">
+          <ResponseSkeletonLoader />
+          <LoadingListSkelton length={5} />
+        </div>
+        <div className="min-w-0 flex-[1_1_340px]">
+          <MonitorCardSkeleton />
+        </div>
+      </div>
+    </div>
   );
 };
 export const formatDuration = (ms: number) => {
@@ -110,12 +101,6 @@ export const formatDuration = (ms: number) => {
     return `${minutes}m${secondsStr}`;
   }
   return `${seconds}s`;
-};
-
-const getBorderColorClass = (index: number) => {
-  if (index === 1) return "border-l-blocks-secondary-500";
-  if (index === 2) return "border-l-chart-blue";
-  return "border-l-chart-purple";
 };
 
 /**
@@ -153,58 +138,54 @@ const MonitorSummary = ({
   const statusDuration = formatDuration(Math.max(0, now - since));
 
   return (
-    <div className="my-6 flex w-full flex-col gap-4 md:flex-row md:gap-10">
+    <div className="frost-card grid grid-cols-1 py-1 sm:grid-cols-2 lg:grid-cols-4">
       {data.map((item, index) => {
         if (item.type === "status") {
           // Paused monitors are not being checked, so up/down says nothing true about them.
-          // Everything that encodes health here -- the border, the text colour, the status word
+          // Everything that encodes health here -- the dot, the text colour, the status word
           // and the "Currently up for ..." line -- drops out together rather than leaving a
-          // green card that also says "Paused".
+          // green tile that also says "Paused".
           const isPaused = isActive === false;
-          let statusBorderColor = "border-l-red-500";
-          if (isPaused) {
-            statusBorderColor = "border-l-muted";
-          } else if (status) {
-            statusBorderColor = "border-l-green-500";
-          }
+          let health: "paused" | "up" | "down" = "down";
+          if (isPaused) health = "paused";
+          else if (status) health = "up";
 
           return (
-            <Card
+            <div
               key={`status-${index}`} //nosonar
-              className={`flex flex-1 flex-col rounded-md border-0 border-l-8 shadow-none ${statusBorderColor} bg-transparent py-2 pl-4`}
+              data-health={health}
+              className="flex flex-col gap-1.5 px-5 py-3.5"
             >
-              <CardTitle className="text-base font-medium">
+              <p className="text-xs font-medium text-muted-foreground">
                 {t("MONITOR_DETAILS_PAGE.CURRENT_STATUS")}
-              </CardTitle>
-              <CardContent className="mt-3 flex flex-col gap-3">
-                {isPaused ? (
-                  // w-fit: Badge is a block-level flex element and this column is flex-col, so
-                  // without it the badge stretches into a full-width strip.
-                  <Badge variant="secondary" className="w-fit">
-                    {t("MONITOR_DETAILS_PAGE.PAUSED")}
-                  </Badge>
-                ) : (
-                  <>
-                    <span
-                      className={`text-xl font-semibold capitalize ${
-                        status ? "text-green-500" : "text-red-500"
-                      }`}
-                    >
-                      {status
-                        ? t("MONITOR_DETAILS_PAGE.STATUS_UP")
-                        : t("MONITOR_DETAILS_PAGE.STATUS_DOWN")}
-                    </span>
-                    <span className="text-xs font-medium text-medium-emphasis">
-                      {status
-                        ? t("MONITOR_DETAILS_PAGE.CURRENTLY_UP_FOR", { duration: statusDuration })
-                        : t("MONITOR_DETAILS_PAGE.CURRENTLY_DOWN_FOR", {
-                            duration: statusDuration,
-                          })}
-                    </span>
-                  </>
-                )}
-              </CardContent>
-            </Card>
+              </p>
+              {isPaused ? (
+                <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-surface-warm px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+                  {t("MONITOR_DETAILS_PAGE.PAUSED")}
+                </span>
+              ) : (
+                <>
+                  <span
+                    className={`inline-flex items-center gap-2 text-xl font-semibold capitalize ${
+                      status ? "text-success-ink" : "text-danger-ink"
+                    }`}
+                  >
+                    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-current" />
+                    {status
+                      ? t("MONITOR_DETAILS_PAGE.STATUS_UP")
+                      : t("MONITOR_DETAILS_PAGE.STATUS_DOWN")}
+                  </span>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {status
+                      ? t("MONITOR_DETAILS_PAGE.CURRENTLY_UP_FOR", { duration: statusDuration })
+                      : t("MONITOR_DETAILS_PAGE.CURRENTLY_DOWN_FOR", {
+                          duration: statusDuration,
+                        })}
+                  </span>
+                </>
+              )}
+            </div>
           );
         }
 
@@ -214,27 +195,22 @@ const MonitorSummary = ({
         const uptimePercentage = formatUptime(observedMs, item.totalDurationMs!);
 
         return (
-          <Card
-            key={item.range}
-            className={`flex flex-1 flex-col gap-2 rounded-md border-0 border-l-8 bg-transparent py-1 pl-4 shadow-none ${getBorderColorClass(
-              index,
-            )}`}
-          >
-            <CardTitle className="text-base font-medium">
+          <div key={item.range} className="flex flex-col gap-1.5 px-5 py-3.5">
+            <p className="text-xs font-medium text-muted-foreground">
               {t("MONITOR_DETAILS_PAGE.LAST_DAYS", {
                 count: Number.parseInt(item.range ?? "0", 10),
               })}
-            </CardTitle>
-            <CardContent className="mt-3 flex flex-col gap-3">
-              <span className="text-xl font-semibold">{uptimePercentage}%</span>
-              <span className="text-xs font-medium text-primary">
-                {t("MONITOR_DETAILS_PAGE.INCIDENTS_DOWN", {
-                  count: item.incidentCount ?? 0,
-                  duration: formatDuration(item.totalDurationMs!),
-                })}
-              </span>
-            </CardContent>
-          </Card>
+            </p>
+            <span className="text-xl font-semibold text-high-emphasis tabular-nums">
+              {uptimePercentage}%
+            </span>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {t("MONITOR_DETAILS_PAGE.INCIDENTS_DOWN", {
+                count: item.incidentCount ?? 0,
+                duration: formatDuration(item.totalDurationMs!),
+              })}
+            </span>
+          </div>
         );
       })}
     </div>
@@ -297,130 +273,152 @@ const MonitorDetailsPage = () => {
     ...(data?.dateRangeSummary || []),
   ];
 
+  const monitorUrl = monitorData?.data?.url;
+
   return (
-    <div>
-      <div className="mb-[18px] flex items-center justify-between md:mb-[24px]">
-        <div className="flex items-center gap-1">
+    <div className="flex flex-col gap-[22px]">
+      <MonitorPageHeader
+        leading={
           <BackIconButton
             data-testid="back-button"
-            icon={<ArrowLeft className="h-6 w-6" />}
+            icon={<ArrowLeft aria-hidden="true" className="h-5 w-5" />}
             onClick={() => navigate(-1)}
-            className="h-8 w-8"
+            className="mt-0.5 h-8 w-8 shrink-0 rounded-lg"
           />
-          <h1 className="text-lg font-semibold md:text-2xl break-all max-w-[40vw]">
-            {monitorData?.data?.name}
-          </h1>
-        </div>
-        <div className="flex items-center gap-2">
-          {/* Read-only, so offered on Blocks-managed monitors too, which hide Configure below. */}
-          <Button
-            variant="outline"
-            data-testid="export-report-button"
-            aria-label={t("EXPORT_REPORT.BUTTON")}
-            onClick={() => setExportOpen(true)}
-          >
-            <Download className="h-4 w-4 sm:mr-2" />
-            <span className="hidden sm:inline">{t("EXPORT_REPORT.BUTTON")}</span>
-          </Button>
-          {/* Blocks-managed monitors (Infrastructure, Blocks services) cannot be changed (Rollbar #420/#1945). */}
-          {!isManagedByBlocks(monitorSourceType) && (
-            <>
-              <Button
-                variant="outline"
-                className="flex-1 sm:flex-none"
-                onClick={() => setOpen((open) => !open)}
-              >
-                <Settings className="mr-2 h-4 w-4" />
-                {t("MONITOR_DETAILS_PAGE.CONFIGURE")}
-              </Button>
-              <AlertAction
-                monitorId={monitorId as string}
-                isActive={monitorData?.data?.isActive ?? false}
-                name={monitorData?.data?.name || ""}
-                request={request}
-                projectKey={projectKey}
-                monitorSourceType={monitorSourceType}
-              >
-                <Button variant="outline" size="icon" aria-label={t("common:ACTIONS")}>
-                  <EllipsisVertical className="h-4 w-4" />
+        }
+        title={monitorData?.data?.name}
+        titleClassName="break-all"
+        description={
+          monitorUrl ? <span className="break-all font-mono text-xs">{monitorUrl}</span> : undefined
+        }
+        actions={
+          <>
+            {/* Read-only, so offered on Blocks-managed monitors too, which hide Configure below. */}
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="export-report-button"
+              aria-label={t("EXPORT_REPORT.BUTTON")}
+              onClick={() => setExportOpen(true)}
+              className="gap-1.5"
+            >
+              <Download aria-hidden="true" className="h-4 w-4" />
+              <span className="hidden sm:inline">{t("EXPORT_REPORT.BUTTON")}</span>
+            </Button>
+            {/* Blocks-managed monitors (Infrastructure, Blocks services) cannot be changed (Rollbar #420/#1945). */}
+            {!isManagedByBlocks(monitorSourceType) && (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => setOpen((open) => !open)}
+                >
+                  <Settings aria-hidden="true" className="h-4 w-4" />
+                  {t("MONITOR_DETAILS_PAGE.CONFIGURE")}
                 </Button>
-              </AlertAction>
-            </>
-          )}
-        </div>
-      </div>
+                <AlertAction
+                  monitorId={monitorId as string}
+                  isActive={monitorData?.data?.isActive ?? false}
+                  name={monitorData?.data?.name || ""}
+                  request={request}
+                  projectKey={projectKey}
+                  monitorSourceType={monitorSourceType}
+                >
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="h-9 w-9"
+                    aria-label={t("common:ACTIONS")}
+                  >
+                    <EllipsisVertical aria-hidden="true" className="h-4 w-4" />
+                  </Button>
+                </AlertAction>
+              </>
+            )}
+          </>
+        }
+      />
       <ExportReportDialog
         open={exportOpen}
         onOpenChange={setExportOpen}
         scope={{ kind: "monitor", monitorId, name: monitorData?.data?.name || monitorId }}
       />
-      <div className="flex flex-col gap-5">
-        <MonitorCard
-          repoName={monitorData?.data?.repoName}
-          externalServiceName={monitorData?.data?.externalServiceName}
-          url={monitorData?.data?.url || ""}
-          request={request}
-          emails={monitorData?.data?.emails || []}
-          monitorSourceType={monitorSourceType}
-          alertRecipientsPath={scoped("alert-recipients")}
-        />
-        <Card className="flex flex-col px-6 py-2">
-          <CardHeader className="text-lg font-semibold">
-            <MonitorSummary
-              data={summaryData}
-              status={monitorData?.data?.currentStatus ?? false}
-              // `?? true`, not `?? false`: unexpected data must read as active (C4). The
-              // AlertAction call above deliberately keeps `?? false` -- it sends `!isActive`, so
-              // that default offers to activate rather than to pause a possibly-running monitor.
-              isActive={monitorData?.data?.isActive ?? true}
-              lastIncidentAt={monitorData?.data?.lastIncidentAt}
-              createdAt={monitorData?.data?.createdDate as string}
-              asOf={detailsUpdatedAt}
-            />
-          </CardHeader>
-          <CardContent>
-            <ResponseTime
-              request={request}
-              interval={intervalInSeconds || 30}
-              timeout={timePeriod || 60}
-              data={rtData?.data || []}
-              timeRange={timeRange}
-              setTimeRange={setTimeRange}
-              currentStatus={monitorData?.data?.currentStatus || false}
-              createdAt={monitorData?.data?.createdDate}
-              now={rtUpdatedAt}
-              // Same `?? true` default as the status card: the chart must not assert a current
-              // up/down state while the page is showing "Paused".
-              isActive={monitorData?.data?.isActive ?? true}
-            />
-            <Separator orientation="horizontal" className="mb-6" />
-            <div className="flex flex-col gap-5">
-              <div className="flex w-full justify-between">
-                <span className="text-lg font-semibold">
-                  {t("MONITOR_DETAILS_PAGE.LATEST_INCIDENTS")}
-                </span>
-                {data?.monitorIncidents && data.monitorIncidents.length > 4 && (
-                  <Button
-                    variant="outline"
-                    onClick={() => navigate(scoped(`monitor/incidents/${monitorId}`))}
-                  >
-                    {t("MONITOR_DETAILS_PAGE.VIEW_ALL_INCIDENTS")}
-                  </Button>
-                )}
-              </div>
-              <IncidentList
-                data={data?.monitorIncidents || []}
-                showLastStatus={request}
-                isLoading={isLoading || isMonitorLoading || isRTLoading}
-              />
-            </div>
-          </CardContent>
 
-          <MonitorModal open={open} onOpenChange={setOpen} itemId={monitorId}>
-            <EditSingleMonitorForm itemId={monitorId} onSuccess={() => setOpen(false)} />
-          </MonitorModal>
-        </Card>
+      <MonitorSummary
+        data={summaryData}
+        status={monitorData?.data?.currentStatus ?? false}
+        // `?? true`, not `?? false`: unexpected data must read as active (C4). The
+        // AlertAction call above deliberately keeps `?? false` -- it sends `!isActive`, so
+        // that default offers to activate rather than to pause a possibly-running monitor.
+        isActive={monitorData?.data?.isActive ?? true}
+        lastIncidentAt={monitorData?.data?.lastIncidentAt}
+        createdAt={monitorData?.data?.createdDate as string}
+        asOf={detailsUpdatedAt}
+      />
+
+      <div className="flex flex-wrap items-start gap-6">
+        {/* Main column: the status chart, then the incident log. */}
+        <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-6">
+          <ResponseTime
+            request={request}
+            interval={intervalInSeconds || 30}
+            timeout={timePeriod || 60}
+            data={rtData?.data || []}
+            timeRange={timeRange}
+            setTimeRange={setTimeRange}
+            currentStatus={monitorData?.data?.currentStatus || false}
+            createdAt={monitorData?.data?.createdDate}
+            now={rtUpdatedAt}
+            // Same `?? true` default as the status card: the chart must not assert a current
+            // up/down state while the page is showing "Paused".
+            isActive={monitorData?.data?.isActive ?? true}
+          />
+
+          <section
+            aria-labelledby="monitor-incidents-heading"
+            className="frost-card min-w-0 overflow-hidden"
+          >
+            <SectionHeader
+              id="monitor-incidents-heading"
+              title={t("MONITOR_DETAILS_PAGE.LATEST_INCIDENTS")}
+            >
+              {data?.monitorIncidents && data.monitorIncidents.length > 4 && (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  className="h-[30px] rounded-lg px-3 text-[13px] font-semibold"
+                  onClick={() => navigate(scoped(`monitor/incidents/${monitorId}`))}
+                >
+                  {t("MONITOR_DETAILS_PAGE.VIEW_ALL_INCIDENTS")}
+                </Button>
+              )}
+            </SectionHeader>
+            <IncidentList
+              data={data?.monitorIncidents || []}
+              showLastStatus={request}
+              isLoading={isLoading || isMonitorLoading || isRTLoading}
+            />
+          </section>
+        </div>
+
+        {/* Side column: what is being checked and who hears about it. */}
+        <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-6">
+          <MonitorCard
+            repoName={monitorData?.data?.repoName}
+            externalServiceName={monitorData?.data?.externalServiceName}
+            url={monitorData?.data?.url || ""}
+            request={request}
+            emails={monitorData?.data?.emails || []}
+            monitorSourceType={monitorSourceType}
+            alertRecipientsPath={scoped("alert-recipients")}
+          />
+        </aside>
       </div>
+
+      <MonitorModal open={open} onOpenChange={setOpen} itemId={monitorId}>
+        <EditSingleMonitorForm itemId={monitorId} onSuccess={() => setOpen(false)} />
+      </MonitorModal>
     </div>
   );
 };

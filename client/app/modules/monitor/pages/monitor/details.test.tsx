@@ -323,10 +323,9 @@ describe("MonitorDetailsPage paused state", () => {
     expect(screen.queryByText(/Currently (up|down) for/)).toBeNull();
     const card = statusCard();
     expect(card.textContent).not.toMatch(/\b(up|down)\b/i);
-    expect(container.querySelector(".text-green-500")).toBeNull();
-    expect(container.querySelector(".border-l-green-500")).toBeNull();
-    expect(container.querySelector(".border-l-red-500")).toBeNull();
-    expect(container.querySelector(".border-l-muted")).toBeTruthy();
+    expect(container.querySelector(".text-success-ink")).toBeNull();
+    expect(container.querySelector(".text-danger-ink")).toBeNull();
+    expect(card).toHaveAttribute("data-health", "paused");
   });
 
   it("shows Paused for a monitor whose last known status was down", () => {

@@ -58,7 +58,7 @@ describe("language-table sticky column helpers", () => {
     const selectClasses = getStickyBodyCellClassName("select");
     const actionsClasses = getStickyBodyCellClassName("actions");
 
-    expect(selectClasses).toContain("bg-background");
+    expect(selectClasses).toContain("bg-card");
     expect(selectClasses).toContain("pl-2");
     expect(selectClasses).toContain("pr-2");
     expect(selectClasses).toContain("group-hover:bg-[linear-gradient(");

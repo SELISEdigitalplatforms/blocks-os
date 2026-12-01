@@ -2,15 +2,12 @@
 
 import { FilterControls, SortValue } from "@seliseblocks/genesis-os/components";
 import { Button } from "@/components/ui-kits/button/button";
-import { Card, CardContent } from "@/components/ui-kits/card/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui-kits/select/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui-kits/tabs/tabs";
+import {
+  MonitorPageHeader,
+  segmentedItemClass,
+  segmentedTrackClass,
+} from "@/modules/monitor/components/common/page-header";
 import { AlertsList } from "@/modules/monitor/components/alert/alerts-list";
 import { useAlertFilterQueryParams } from "@/modules/monitor/components/alert/use-alert-filter-query-params";
 import { AddSingleMonitorForm } from "@/modules/monitor/components/monitor/form/add-monitor-form";
@@ -74,96 +71,73 @@ const MonitorPage = () => {
   };
 
   return (
-    <main className="space-y-4">
-      <div className="flex items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-lg font-semibold md:text-2xl">{t("MONITOR_PAGE.TITLE")}</h1>
-          <p className="text-sm text-muted-foreground">{t("MONITOR_PAGE.DESCRIPTION")}</p>
+    <div className="flex flex-col gap-[22px]">
+      <MonitorPageHeader
+        title={t("MONITOR_PAGE.TITLE")}
+        description={t("MONITOR_PAGE.DESCRIPTION")}
+        actions={
+          <>
+            <Button variant="outline" size="sm" className="gap-2" asChild>
+              <a href={getAreaSwaggerUrl("monitor")} target="_blank" rel="noopener noreferrer">
+                <BookOpen aria-hidden="true" className="h-3.5 w-3.5" />
+                {t("MONITOR_PAGE.API_DOCS")}
+              </a>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="export-report-button"
+              aria-label={t("EXPORT_REPORT.BUTTON")}
+              onClick={() => setExportOpen(true)}
+              className="gap-1.5"
+            >
+              <Download aria-hidden="true" className="h-4 w-4" />
+              <span className="hidden sm:inline">{t("EXPORT_REPORT.BUTTON")}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              data-testid="add-monitor-button"
+              onClick={() => setOpen(true)}
+              className="gap-1.5"
+            >
+              <Plus aria-hidden="true" className="h-4 w-4" />
+              {t("MONITOR_PAGE.ADD_MONITOR")}
+            </Button>
+          </>
+        }
+      />
+
+      {/* Monitors of the selected tab: tab switch in the section's title row, table below. */}
+      <section
+        aria-label={tabLabels[queryParams.tab as MonitorTabKey]}
+        className="frost-card min-w-0 overflow-hidden"
+      >
+        <div className="flex min-h-[54px] flex-wrap items-center gap-3 border-b border-border py-2 pl-[18px] pr-3">
+          <Tabs value={queryParams.tab} onValueChange={handleTabChange}>
+            <TabsList className={segmentedTrackClass}>
+              {(Object.keys(MONITOR_TABS) as MonitorTabKey[]).map((key) => (
+                <TabsTrigger key={key} value={key} className={segmentedItemClass}>
+                  {tabLabels[key]}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
         </div>
-        <a
-          href={getAreaSwaggerUrl("monitor")}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Button variant="outline" className="gap-2 items-center justify-center">
-            <BookOpen className="h-3.5 w-3.5" />
-            {t("MONITOR_PAGE.API_DOCS")}
-          </Button>
-        </a>
-      </div>
 
-      <div className="flex items-center justify-between gap-3">
-        <Tabs value={queryParams.tab} onValueChange={handleTabChange}>
-          <div className="flex items-center justify-between rounded text-base">
-            {/* Mobile Select */}
-            <div className="md:hidden">
-              <Select value={queryParams.tab} onValueChange={handleTabChange}>
-                <SelectTrigger className="w-32">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(Object.keys(MONITOR_TABS) as MonitorTabKey[]).map((key) => (
-                    <SelectItem key={key} value={key}>
-                      {tabLabels[key]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+        <AlertsList
+          data={data?.data || []}
+          isLoading={isLoading}
+          sortQueryParams={{
+            property: queryParams.sortProperty,
+            isDescending: queryParams.isDescending,
+          }}
+          onSortChange={handleSortChange}
+        />
 
-            {/* Desktop Tabs */}
-            <div className="hidden md:block">
-              <TabsList>
-                {(Object.keys(MONITOR_TABS) as MonitorTabKey[]).map((key) => (
-                  <TabsTrigger key={key} value={key}>
-                    {tabLabels[key]}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </div>
-          </div>
-        </Tabs>
-
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            data-testid="export-report-button"
-            aria-label={t("EXPORT_REPORT.BUTTON")}
-            onClick={() => setExportOpen(true)}
-            className="gap-1 items-center justify-center"
-          >
-            <Download size={16} />
-            <span className="hidden sm:inline">{t("EXPORT_REPORT.BUTTON")}</span>
-          </Button>
-          <Button
-            type="button"
-            data-testid="add-monitor-button"
-            onClick={() => setOpen(true)}
-            className="gap-1 items-center justify-center"
-          >
-            <Plus size={16} />
-            {t("MONITOR_PAGE.ADD_MONITOR")}
-          </Button>
-        </div>
-      </div>
-
-      {/* Alert List Table */}
-      <Card>
-        <CardContent>
-          <AlertsList
-            data={data?.data || []}
-            isLoading={isLoading}
-            sortQueryParams={{
-              property: queryParams.sortProperty,
-              isDescending: queryParams.isDescending,
-            }}
-            onSortChange={handleSortChange}
-          />
-        </CardContent>
-        {/* Pagination */}
         {data?.totalCount !== undefined && (
-          <div className="mt-5 flex items-center md:justify-end">
+          <div className="flex items-center border-t border-border px-4 py-3 md:justify-end">
             <FilterControls.TablePagination
               pageIndex={queryParams.page}
               pageSize={queryParams.pageSize}
@@ -174,7 +148,7 @@ const MonitorPage = () => {
             />
           </div>
         )}
-      </Card>
+      </section>
 
       {/* Covers every monitor of the selected tab, not just the visible page. */}
       <ExportReportDialog
@@ -191,7 +165,7 @@ const MonitorPage = () => {
       <MonitorModal open={open} onOpenChange={setOpen} itemId={null}>
         <AddSingleMonitorForm itemId={null} onSuccess={() => setOpen(false)} />
       </MonitorModal>
-    </main>
+    </div>
   );
 };
 

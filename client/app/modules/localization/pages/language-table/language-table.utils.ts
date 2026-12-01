@@ -69,20 +69,26 @@ export const STICKY_LEFT_COLUMN_IDS = new Set(["select", "actions"]);
 
 export const isStickyLeftColumn = (columnId: string) => STICKY_LEFT_COLUMN_IDS.has(columnId);
 
+// Sticky cells need an opaque fill so scrolled cells don't show through: the header's warm surface
+// in the header, the card surface (with the row's hover / selected tint layered on) in the body.
 export const getStickyHeaderClassName = (columnId: string) => {
   if (columnId === "select") {
-    return "sticky left-0 z-10 bg-background pl-2 pr-2 md:pl-2 md:pr-2 has-[[role=checkbox]]:pr-2";
+    return "sticky left-0 z-10 bg-surface-warm pl-2 pr-2 md:pl-2 md:pr-2 has-[[role=checkbox]]:pr-2";
   }
-  if (columnId === "actions") return "sticky left-8 z-10 bg-background pl-2 pr-2 md:pl-2 md:pr-2";
+  if (columnId === "actions") return "sticky left-8 z-10 bg-surface-warm pl-2 pr-2 md:pl-2 md:pr-2";
   return "";
 };
 
+const STICKY_BODY_TINT_CLASS =
+  "bg-card group-hover:bg-[linear-gradient(hsl(var(--primary)/0.04),hsl(var(--primary)/0.04))] group-data-[state=selected]:bg-muted";
+
 export const getStickyBodyCellClassName = (columnId: string) => {
   if (columnId === "select") {
-    return "sticky left-0 z-10 bg-background pl-2 pr-2 py-0 md:pl-2 md:pr-2 md:py-0 has-[[role=checkbox]]:pr-2 group-hover:bg-[linear-gradient(hsl(var(--muted)/0.5),hsl(var(--muted)/0.5))] group-data-[state=selected]:bg-muted";
+    // The selected row is marked by a primary bar on its leading edge.
+    return `sticky left-0 z-10 ${STICKY_BODY_TINT_CLASS} pl-2 pr-2 py-0 md:pl-2 md:pr-2 md:py-0 has-[[role=checkbox]]:pr-2 group-data-[state=selected]:shadow-[inset_2px_0_0_hsl(var(--primary))]`;
   }
   if (columnId === "actions") {
-    return "sticky left-8 z-10 bg-background pl-2 pr-2 py-0 md:pl-2 md:pr-2 md:py-0 group-hover:bg-[linear-gradient(hsl(var(--muted)/0.5),hsl(var(--muted)/0.5))] group-data-[state=selected]:bg-muted";
+    return `sticky left-8 z-10 ${STICKY_BODY_TINT_CLASS} pl-2 pr-2 py-0 md:pl-2 md:pr-2 md:py-0`;
   }
   return "";
 };

@@ -118,6 +118,7 @@
   "RESPONSE_TIME.RANGE_6H": "Last 6 Hours",
   "RESPONSE_TIME.REQUEST_TIMEOUT": "Request timeout",
   "RESPONSE_TIME.STATUS_OVERVIEW": "Status Overview",
+  "RESPONSE_TIME.TIME_RANGE": "Time range",
   "RESPONSE_TIME.TOTAL_DOWNTIME": "Total Downtime",
   "RESPONSE_TIME.UP": "Up",
   "RESPONSE_TIME.UPTIME": "Uptime",

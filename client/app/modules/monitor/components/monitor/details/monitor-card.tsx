@@ -1,5 +1,4 @@
-import { Badge } from "@/components/ui-kits/badge/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
+import { SectionHeader } from "@/modules/monitor/components/common/page-header";
 import { hasManagedRecipients } from "@/modules/monitor/components/alert-recipients/alert-recipients.utils";
 import { ArrowRight, Layers } from "lucide-react";
 import { GitHubIcon } from "@/modules/monitor/components/icons/github-icon";
@@ -30,54 +29,59 @@ const MonitorCard = ({
 }: IMonitorCard) => {
   const { t } = useT("monitor.monitors");
   return (
-    <Card className="rounded-lg border shadow-xs">
-      <CardHeader>
-        <CardTitle className="text-base font-semibold text-high-emphasis">
-          {t("MONITOR_CARD.GENERAL_INFORMATION")}
-        </CardTitle>
-      </CardHeader>
+    <section
+      aria-labelledby="monitor-general-heading"
+      className="frost-card min-w-0 overflow-hidden"
+    >
+      <SectionHeader id="monitor-general-heading" title={t("MONITOR_CARD.GENERAL_INFORMATION")} />
 
-      <CardContent className="grid grid-cols-1 gap-x-8 gap-y-6 text-sm text-muted-foreground sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-8 gap-y-5 px-[18px] pb-5 pt-4 text-[13px] text-muted-foreground">
         {/* Tagged Service */}
 
         <div>
-          <div className="mb-1 text-xs font-medium text-foreground">
+          <div className="mb-1 text-xs font-medium text-muted-foreground">
             {t("MONITOR_CARD.TAGGED_SERVICE")}
           </div>
 
           <RenderConditionally condition={!!repoName}>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="break-all">{t("MONITOR_CARD.DEPLOYED_SERVICE")}</span>
+              <span className="break-all text-muted-foreground">
+                {t("MONITOR_CARD.DEPLOYED_SERVICE")}
+              </span>
               <div className="flex flex-wrap items-center gap-1">
-                <GitHubIcon className="h-4 w-4 text-foreground" />
-                <span className="break-all font-medium text-foreground">{repoName}</span>
+                <GitHubIcon aria-hidden="true" className="h-4 w-4 text-high-emphasis" />
+                <span className="break-all font-mono text-xs text-high-emphasis">{repoName}</span>
               </div>
             </div>
           </RenderConditionally>
 
           <RenderConditionally condition={!!externalServiceName}>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="break-all">{t("MONITOR_CARD.MY_SERVICE")}</span>
+              <span className="break-all text-muted-foreground">
+                {t("MONITOR_CARD.MY_SERVICE")}
+              </span>
               <div className="flex flex-wrap items-center gap-1">
-                <Layers size={14} className="text-foreground" />
-                <span className="break-all font-medium text-foreground">{externalServiceName}</span>
+                <Layers aria-hidden="true" size={14} className="text-high-emphasis" />
+                <span className="break-all font-mono text-xs text-high-emphasis">
+                  {externalServiceName}
+                </span>
               </div>
             </div>
           </RenderConditionally>
 
           {!repoName && !externalServiceName && (
-            <span className="text-foreground">{t("MONITOR_CARD.NONE")}</span>
+            <span className="text-high-emphasis">{t("MONITOR_CARD.NONE")}</span>
           )}
         </div>
 
         {/* URL to monitor */}
         <div>
-          <div className="mb-1 text-xs font-medium text-foreground">
+          <div className="mb-1 text-xs font-medium text-muted-foreground">
             {request ? t("MONITOR_CARD.URL_TO_MONITOR") : t("MONITOR_CARD.HEARTBEAT_URL")}
           </div>
           <a
             href={url}
-            className="break-all text-blue-600 hover:underline"
+            className="break-all rounded-sm font-mono text-xs text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -86,19 +90,19 @@ const MonitorCard = ({
         </div>
 
         {/* Monitor type */}
-        <div className={`sm:${request ? "col-span-2" : "col-span-1"}`}>
-          <div className="mb-1 text-xs font-medium text-foreground">
+        <div>
+          <div className="mb-1 text-xs font-medium text-muted-foreground">
             {t("MONITOR_CARD.MONITOR_TYPE")}
           </div>
-          <div className="text-foreground">
+          <div className="text-high-emphasis">
             {request ? t("MONITOR_CARD.HTTP_CHECK") : t("MONITOR_CARD.HEARTBEAT")}
           </div>
         </div>
 
         {/* Notification recipients: read-only, managed on the Alert recipients page (H12). */}
         {hasManagedRecipients(monitorSourceType) && (
-          <div className="sm:col-span-2">
-            <div className="mb-1.5 text-xs font-medium text-foreground">
+          <div className="border-t border-border pt-4">
+            <div className="mb-1.5 text-xs font-medium text-muted-foreground">
               {t("MONITOR_CARD.NOTIFICATION_RECIPIENTS")}
             </div>
             {emails.length > 0 ? (
@@ -108,9 +112,9 @@ const MonitorCard = ({
               >
                 {emails.map((email) => (
                   <li key={email}>
-                    <Badge variant="outline" className="rounded-full px-2.5 font-normal">
+                    <span className="inline-flex items-center rounded-full border border-border-default px-2.5 py-0.5 text-xs text-medium-emphasis">
                       {email}
-                    </Badge>
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -119,15 +123,15 @@ const MonitorCard = ({
             )}
             <Link
               to={alertRecipientsPath}
-              className="mt-2 inline-flex min-h-8 items-center gap-1 text-[13px] font-semibold text-primary hover:underline"
+              className="mt-2 inline-flex min-h-8 items-center gap-1 rounded-sm text-[13px] font-semibold text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               {t("MONITOR_CARD.OPEN_ALERT_RECIPIENTS")}
               <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
             </Link>
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 };
 

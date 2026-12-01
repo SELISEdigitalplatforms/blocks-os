@@ -1,6 +1,7 @@
 import { AuthResolver, ProtectedGuard, PublicGuard } from "@seliseblocks/genesis-os/guards";
 import { ConsoleLayout } from "@seliseblocks/genesis-os/layouts";
-import { CallbackPage, ConsolePage, LoginPage, ProfilePage } from "@seliseblocks/genesis-os/pages";
+import { CallbackPage, LoginPage, ProfilePage } from "@seliseblocks/genesis-os/pages";
+import { ConsoleRoute } from "@/pages/console/console-route";
 import { createBrowserRouter, matchRoutes, Navigate, Outlet, useLocation } from "react-router";
 import { navigationMenus } from "@/constants/navigation-menus";
 import { ScopedDashboardRoute } from "@/routes/scoped-dashboard-route";
@@ -180,7 +181,7 @@ export const router = createBrowserRouter([
                   { path: "profile", element: <ProfilePage /> },
                   {
                     path: "console",
-                    element: <ConsolePage canCreateProject />,
+                    element: <ConsoleRoute />,
                   },
                   {
                     path: "create-project",

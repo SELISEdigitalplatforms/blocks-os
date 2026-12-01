@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@/components/ui-kits/button/button";
-import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { Input } from "@/components/ui-kits/input/input";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import {
@@ -16,6 +15,7 @@ import {
   storedAllMonitors,
   getUndoNothingLeft,
 } from "@/modules/monitor/components/alert-recipients/alert-recipients.utils";
+import { MonitorPageHeader } from "@/modules/monitor/components/common/page-header";
 import CoverageBadge from "@/modules/monitor/components/alert-recipients/coverage-badge";
 import RecipientDialog from "@/modules/monitor/components/alert-recipients/recipient-dialog";
 import RecipientsTable from "@/modules/monitor/components/alert-recipients/recipients-table";
@@ -228,29 +228,28 @@ const AlertRecipientsPage = () => {
   };
 
   return (
-    <main className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1.5">
-          <h1 className="text-lg font-semibold md:text-2xl">{t("ALERT_RECIPIENTS_PAGE.TITLE")}</h1>
-          <p className="text-muted-foreground">
-            {t("ALERT_RECIPIENTS_PAGE.SUBTITLE", { projectName })}
-          </p>
-        </div>
-        <Button
-          type="button"
-          className="gap-1"
-          disabled={!hasData || !hasMonitors}
-          onClick={() => setDialog({ mode: "add" })}
-        >
-          <Plus aria-hidden="true" size={16} />
-          {t("ALERT_RECIPIENTS_PAGE.ADD_RECIPIENT")}
-        </Button>
-      </div>
+    <div className="flex flex-col gap-[22px]">
+      <MonitorPageHeader
+        title={t("ALERT_RECIPIENTS_PAGE.TITLE")}
+        description={t("ALERT_RECIPIENTS_PAGE.SUBTITLE", { projectName })}
+        actions={
+          <Button
+            type="button"
+            size="sm"
+            className="gap-1.5"
+            disabled={!hasData || !hasMonitors}
+            onClick={() => setDialog({ mode: "add" })}
+          >
+            <Plus aria-hidden="true" className="h-4 w-4" />
+            {t("ALERT_RECIPIENTS_PAGE.ADD_RECIPIENT")}
+          </Button>
+        }
+      />
 
       {/* Always mounted, so screen readers announce the notice when its text appears. */}
       <output aria-live="polite" className={notice ? undefined : "sr-only"}>
         {notice && (
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 py-2 pl-4 pr-2 text-sm text-foreground">
+          <div className="frost-card flex flex-wrap items-center gap-3 py-2 pl-4 pr-2 text-[13px] text-high-emphasis">
             <span className="flex-1">{removedNotice(notice.email, notice.removed)}</span>
             {canUndo && (
               <Button
@@ -272,9 +271,12 @@ const AlertRecipientsPage = () => {
         )}
       </output>
 
-      <Card className="overflow-hidden">
+      <section
+        aria-label={t("ALERT_RECIPIENTS_PAGE.TITLE")}
+        className="frost-card min-w-0 overflow-hidden"
+      >
         {hasData && hasMonitors && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
+          <div className="flex min-h-[54px] flex-wrap items-center justify-between gap-3 border-b border-border py-2 pl-[18px] pr-3">
             <div className="relative min-w-[220px] flex-[0_1_320px]">
               <Search
                 aria-hidden="true"
@@ -285,20 +287,20 @@ const AlertRecipientsPage = () => {
                 aria-label={t("ALERT_RECIPIENTS_PAGE.SEARCH")}
                 placeholder={t("ALERT_RECIPIENTS_PAGE.SEARCH")}
                 value={search}
-                className="pl-9"
+                className="h-9 rounded-lg border-border-default bg-card pl-9 text-[13px]"
                 onChange={(event) => setSearch(event.target.value)}
               />
             </div>
             <CoverageBadge total={monitors.length} withoutRecipients={withoutRecipients} />
           </div>
         )}
-        <CardContent className="p-0">{renderBody()}</CardContent>
+        <div>{renderBody()}</div>
         {hasData && (
-          <div className="border-t bg-muted/40 px-6 py-3.5 text-[13px] text-muted-foreground">
+          <div className="border-t border-border bg-surface-warm/40 px-[18px] py-3 text-xs text-muted-foreground">
             {t("ALERT_RECIPIENTS_PAGE.FOOTER", { max: maxEmailsPerMonitor })}
           </div>
         )}
-      </Card>
+      </section>
 
       {dialog && data && (
         <RecipientDialog
@@ -312,7 +314,7 @@ const AlertRecipientsPage = () => {
           onClose={() => setDialog(null)}
         />
       )}
-    </main>
+    </div>
   );
 };
 

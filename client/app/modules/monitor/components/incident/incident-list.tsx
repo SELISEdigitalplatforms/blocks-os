@@ -113,12 +113,14 @@ const IncidentList = ({
         ),
         cell: ({ row }) => {
           const isResolved = row.original.isResolved;
-          const statusClass = isResolved
-            ? "text-green-600 bg-green-100 px-2 py-1 rounded-full"
-            : "text-red-600 bg-red-100 px-2 py-1 rounded-full";
           return (
-            <div className="ml-2 flex w-[100px] flex-row items-center gap-2 sm:ml-0">
-              <span className={statusClass}>
+            <div className="flex w-[104px] items-center">
+              <span
+                className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+                  isResolved ? "text-success-ink" : "text-danger-ink"
+                }`}
+              >
+                <span aria-hidden="true" className="h-[7px] w-[7px] rounded-full bg-current" />
                 {isResolved ? t("INCIDENT_LIST.RESOLVED") : t("INCIDENT_LIST.UNRESOLVED")}
               </span>
             </div>
@@ -139,8 +141,10 @@ const IncidentList = ({
                 />
               ),
               cell: (cell: CellContext<IncidentTree, string | undefined>) => (
-                <div className="ml-2 flex items-center sm:ml-0 sm:w-[100px]">
-                  <span>{cell.row.original.lastStatusCode}</span>
+                <div className="flex w-[72px] items-center">
+                  <span className="font-mono text-xs text-medium-emphasis">
+                    {cell.row.original.lastStatusCode}
+                  </span>
                 </div>
               ),
             },
@@ -159,8 +163,10 @@ const IncidentList = ({
           />
         ),
         cell: ({ row }) => (
-          <div className="ml-2 flex items-center sm:ml-0 sm:w-[100px]">
-            <span>{parseFailureReason(row.original.failureReason)}</span>
+          <div className="flex min-w-[220px] max-w-[420px] items-center">
+            <span className="break-words text-[13px] text-high-emphasis">
+              {parseFailureReason(row.original.failureReason)}
+            </span>
           </div>
         ),
       },
@@ -180,8 +186,8 @@ const IncidentList = ({
         cell: ({ row }) => {
           const started = new Date(row.original.startTime).toLocaleString();
           return (
-            <div className="ml-2 flex w-[180px] items-center sm:ml-0 sm:w-[150px]">
-              <span>{started}</span>
+            <div className="flex w-[160px] items-center">
+              <span className="font-mono text-xs">{started}</span>
             </div>
           );
         },
@@ -203,8 +209,14 @@ const IncidentList = ({
           const endTime = row.original.endTime ? new Date(row.original.endTime) : null;
           const isOngoing = !endTime || endTime < startTime;
           return (
-            <div className="ml-2 flex w-[180px] items-center sm:ml-0 sm:w-[150px]">
-              <span>{isOngoing ? t("INCIDENT_LIST.ONGOING") : endTime?.toLocaleString()}</span>
+            <div className="flex w-[160px] items-center">
+              {isOngoing ? (
+                <span className="text-xs font-semibold text-warn-ink">
+                  {t("INCIDENT_LIST.ONGOING")}
+                </span>
+              ) : (
+                <span className="font-mono text-xs">{endTime?.toLocaleString()}</span>
+              )}
             </div>
           );
         },
@@ -229,8 +241,10 @@ const IncidentList = ({
             durationSec = Math.floor((now - start) / 1000);
           }
           return (
-            <div className="ml-2 flex w-[180px] items-center sm:ml-0 sm:w-[100px]">
-              <span>{formatDuration(durationSec * 1000)}</span>
+            <div className="flex w-[88px] items-center">
+              <span className="font-mono text-xs tabular-nums">
+                {formatDuration(durationSec * 1000)}
+              </span>
             </div>
           );
         },
@@ -246,56 +260,64 @@ const IncidentList = ({
   });
 
   return (
-    <ScrollArea className="w-full">
-      <Table className="text-sm">
-        <TableHeader>
-          {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id} className="px-4 py-2 hover:bg-transparent">
-              {headerGroup.headers.map((header) => (
-                <TableHead key={header.id} className="font-bold text-medium-emphasis">
-                  {header.isPlaceholder
-                    ? null
-                    : flexRender(header.column.columnDef.header, header.getContext())}
-                </TableHead>
-              ))}
-            </TableRow>
-          ))}
-        </TableHeader>
-
-        {isLoading ? (
-          <TableLoadingSkeleton table={table} />
-        ) : (
-          <TableBody>
-            {table.getRowModel().rows.length ? (
-              table.getRowModel().rows.map((row) => (
-                <TableRow
-                  key={row.id}
-                  data-state={row.getIsSelected() && "selected"}
-                  className="text-medium-emphasis"
-                  isHoverable
-                >
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
-            ) : (
-              <TableRow>
-                <TableCell
-                  colSpan={table.getAllColumns().length}
-                  className="h-24 text-center text-muted-foreground"
-                >
-                  {t("INCIDENT_LIST.NO_RESULTS")}
-                </TableCell>
+    <div className="min-w-0">
+      <ScrollArea className="w-full">
+        <Table className="min-w-[780px] text-[13px]">
+          <TableHeader>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id} className="border-border hover:bg-transparent">
+                {headerGroup.headers.map((header) => (
+                  <TableHead
+                    key={header.id}
+                    className="h-[38px] px-2.5 text-xs font-medium text-muted-foreground first:pl-[18px] last:pr-4 md:px-2.5"
+                  >
+                    {header.isPlaceholder
+                      ? null
+                      : flexRender(header.column.columnDef.header, header.getContext())}
+                  </TableHead>
+                ))}
               </TableRow>
-            )}
-          </TableBody>
-        )}
-      </Table>
+            ))}
+          </TableHeader>
+
+          {isLoading ? (
+            <TableLoadingSkeleton table={table} />
+          ) : (
+            <TableBody>
+              {table.getRowModel().rows.length ? (
+                table.getRowModel().rows.map((row) => (
+                  <TableRow
+                    key={row.id}
+                    data-state={row.getIsSelected() && "selected"}
+                    className="border-border text-muted-foreground hover:bg-primary/[0.04]"
+                  >
+                    {row.getVisibleCells().map((cell) => (
+                      <TableCell
+                        key={cell.id}
+                        className="px-2.5 py-2.5 first:pl-[18px] last:pr-4 md:px-2.5 md:py-2.5"
+                      >
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))
+              ) : (
+                <TableRow>
+                  <TableCell
+                    colSpan={table.getAllColumns().length}
+                    className="h-28 text-center text-[13px] text-muted-foreground"
+                  >
+                    {t("INCIDENT_LIST.NO_RESULTS")}
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          )}
+        </Table>
+        <ScrollBar orientation="horizontal" />
+      </ScrollArea>
       {totalCount > pageSize && (
-        <div className="mt-5 flex items-center justify-end">
+        <div className="flex items-center border-t border-border px-4 py-3 md:justify-end">
           <FilterControls.TablePagination
             pageIndex={pageNumber}
             pageSize={pageSize}
@@ -306,9 +328,7 @@ const IncidentList = ({
           />
         </div>
       )}
-
-      <ScrollBar orientation="horizontal" />
-    </ScrollArea>
+    </div>
   );
 };
 

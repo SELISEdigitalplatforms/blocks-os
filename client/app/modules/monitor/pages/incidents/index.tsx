@@ -1,6 +1,6 @@
 import type { SortValue } from "@seliseblocks/genesis-os/components";
 import { Button } from "@/components/ui-kits/button/button";
-import { Card, CardContent } from "@/components/ui-kits/card/card";
+import { MonitorPageHeader } from "@/modules/monitor/components/common/page-header";
 import IncidentList from "@/modules/monitor/components/incident/incident-list";
 import { useIncidentFilterQueryParams } from "@/modules/monitor/components/incident/use-incident-query-filter-params";
 import { useGetAllIncidentList } from "@/modules/monitor/hooks/use-alerts";
@@ -38,40 +38,37 @@ const IncidentPage = () => {
   };
 
   return (
-    <main>
-      <div className="hidden md:flex"></div>
-      <div className="mb-[18px] md:mb-[20px]">
-        <div className="flex items-center">
+    <div className="flex flex-col gap-[22px]">
+      <MonitorPageHeader
+        leading={
           <Button
             size="icon"
             variant="ghost"
-            className="h-8 w-8"
+            className="mt-0.5 h-8 w-8 shrink-0 rounded-lg"
             aria-label={t("common:BACK")}
             onClick={() => navigate(-1)}
           >
-            <ArrowLeft className="h-6 w-6" />
+            <ArrowLeft aria-hidden="true" className="h-5 w-5" />
           </Button>
-          <span className="text-lg font-semibold md:text-2xl">{t("INCIDENT_PAGE.TITLE")}</span>
-        </div>
-      </div>
-      <Card className="h-full">
-        <CardContent>
-          <IncidentList
-            isLoading={isLoading}
-            data={data?.data || []}
-            totalCount={data?.totalCount}
-            pageSize={queryParams.pageSize}
-            pageNumber={queryParams.page}
-            onPageChange={handlePageChange}
-            sortQueryParams={{
-              property: queryParams.sortProperty,
-              isDescending: queryParams.isDescending,
-            }}
-            onSortChange={handleSortChange}
-          />
-        </CardContent>
-      </Card>
-    </main>
+        }
+        title={t("INCIDENT_PAGE.TITLE")}
+      />
+      <section aria-label={t("INCIDENT_PAGE.TITLE")} className="frost-card min-w-0 overflow-hidden">
+        <IncidentList
+          isLoading={isLoading}
+          data={data?.data || []}
+          totalCount={data?.totalCount}
+          pageSize={queryParams.pageSize}
+          pageNumber={queryParams.page}
+          onPageChange={handlePageChange}
+          sortQueryParams={{
+            property: queryParams.sortProperty,
+            isDescending: queryParams.isDescending,
+          }}
+          onSortChange={handleSortChange}
+        />
+      </section>
+    </div>
   );
 };
 export default IncidentPage;

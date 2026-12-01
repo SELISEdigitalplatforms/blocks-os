@@ -103,16 +103,20 @@ export const AuthenticationConfigLayout = () => {
         className="flex min-h-0 flex-col overflow-hidden"
         style={topOffset ? { height: `calc(100vh - ${topOffset}px)` } : undefined}
       >
-        <div className="flex-1 overflow-y-auto px-6 pb-6 pt-4">
+        {/* The scroll container carries the watercolor wall, so it stays put behind
+            the frosted cards while the content scrolls over it. */}
+        <div className="frost-backdrop flex-1 overflow-y-auto px-4 pb-10 pt-5 sm:px-7 sm:pb-14 sm:pt-8">
           {!isSettingsPath && currentItem && (
-            <header className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-              <div className="space-y-1">
-                <h1 className="text-xl font-semibold tracking-tight text-[hsl(var(--high-emphasis))] sm:text-2xl">
+            <header className="mb-5 flex flex-wrap items-end justify-between gap-4 sm:mb-6">
+              <div className="min-w-0">
+                <h1 className="text-2xl font-semibold leading-[1.15] tracking-[-0.032em] text-high-emphasis sm:text-[28px]">
                   {currentItem.label}
                 </h1>
-                <p className="text-sm text-muted-foreground">{currentItem.desc}</p>
+                <p className="mt-[5px] text-[13px] text-muted-foreground">{currentItem.desc}</p>
               </div>
-              <div className="flex shrink-0 items-center justify-end gap-2">{headerActions}</div>
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                {headerActions}
+              </div>
             </header>
           )}
           <Outlet />

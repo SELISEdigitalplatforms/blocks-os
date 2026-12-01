@@ -11,13 +11,25 @@ import { ModuleTable } from "@/modules/localization/pages/modules/module-table/m
 import { ModuleDetails } from "@/modules/localization/pages/modules/module-details/module-details";
 import { ExtensionGuides } from "@/modules/localization/pages/extension-guides/extension-guides";
 
-function LocalizationPageLayout({ children }: { children: React.ReactNode }) {
-  return <div className="h-full w-full min-w-0 p-6">{children}</div>;
+function LocalizationPageLayout({
+  children,
+  frosted = false,
+}: {
+  children: React.ReactNode;
+  /** Paints the watercolor wall behind the page, for pages whose cards are frosted glass. */
+  frosted?: boolean;
+}) {
+  if (!frosted) return <div className="h-full w-full min-w-0 p-6">{children}</div>;
+  return (
+    <div className="frost-backdrop min-h-full w-full min-w-0 px-4 pb-14 pt-6 sm:px-7 sm:pt-8">
+      <div className="mx-auto w-full max-w-[1520px]">{children}</div>
+    </div>
+  );
 }
 
 export function LocalizationLanguageHomePage() {
   return (
-    <LocalizationPageLayout>
+    <LocalizationPageLayout frosted>
       <LanguageTable />
     </LocalizationPageLayout>
   );

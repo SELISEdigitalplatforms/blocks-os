@@ -126,9 +126,12 @@ describe("ResponseTime", () => {
   it("invokes setTimeRange when a new range is selected", async () => {
     const setTimeRange = vi.fn();
     render(<ResponseTime {...baseProps} setTimeRange={setTimeRange} />);
-    await userEvent.click(screen.getByRole("combobox"));
-    const option = await screen.findByText("Last 24 Hours");
-    await userEvent.click(option);
+    // A segmented control: one pressed button per range, named by its long label.
+    expect(screen.getByRole("button", { name: "Last 1 Hour" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Last 24 Hours" }));
     expect(setTimeRange).toHaveBeenCalledWith("24h");
   });
 });
