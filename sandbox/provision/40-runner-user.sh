@@ -202,8 +202,8 @@ RUNNER__ReservedHostMemoryMb=2048
 # --- Sandbox reuse (sandbox/REUSE.md). On by default; set false for one fresh sandbox per run ---
 # RUNNER__BuildImage=
 # RUNNER__SandboxReuse=true
-# RUNNER__WarmIdleSeconds=600
-# RUNNER__WarmExtraIdleSeconds=60
+# RUNNER__WarmIdleSeconds=3600        # temporarily (was 600)
+# RUNNER__WarmExtraIdleSeconds=180    # temporarily (was 60)
 # RUNNER__WarmMaxCalls=1000
 # RUNNER__WarmMaxAgeSeconds=3600
 # RUNNER__WarmMemoryHighWaterPercent=90

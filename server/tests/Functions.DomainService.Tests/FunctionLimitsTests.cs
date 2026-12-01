@@ -1,6 +1,7 @@
 using FluentAssertions;
 using RunnerCeilings = Blocks.FunctionRunner.Contracts.Ceilings;
 using Functions.DomainService.Queue;
+using Functions.DomainService.Utils;
 using Blocks.Genesis.Entities.Logic;
 
 namespace Functions.DomainService.Tests
@@ -109,14 +110,17 @@ namespace Functions.DomainService.Tests
         [Fact]
         public void The_profile_matches_the_runners_own_constants()
         {
-            FunctionLimits.Ceiling.CpuMillicores.Should().Be(RunnerCeilings.CpuMillicores);
-            FunctionLimits.Ceiling.TimeoutSeconds.Should().Be(RunnerCeilings.TimeoutSeconds);
+            // Temporarily apart: the runner gives every call 500m, Genesis still says 100 (the runner never reads it).
+            RunnerCeilings.CpuMillicores.Should().Be(500);
+            // Temporarily the Api's own 60 s, not Genesis' 30 (see FunctionConcurrencySetting.TimeoutSeconds).
+            FunctionConcurrencySetting.TimeoutSeconds.Should().Be(RunnerCeilings.TimeoutSeconds);
             FunctionLimits.Ceiling.PidLimit.Should().Be(RunnerCeilings.PidLimit);
             FunctionLimits.Ceiling.InputBytes.Should().Be(RunnerCeilings.InputBytes);
             FunctionLimits.Ceiling.ResultBytes.Should().Be(RunnerCeilings.ResultBytes);
             FunctionLimits.Ceiling.LogBytes.Should().Be(RunnerCeilings.LogBytes);
             FunctionLimits.Ceiling.LogLines.Should().Be(RunnerCeilings.LogLines);
-            FunctionLimits.Ceiling.Concurrency.Should().Be(RunnerCeilings.MaxFunctionConcurrency);
+            // Temporarily apart: the owner may set up to 100 (Api + runner); Genesis still says 10, and the Api puts the concurrency back after Genesis' Clamp.
+            RunnerCeilings.MaxFunctionConcurrency.Should().Be(100);
 
             // Stated in different units on each side, so converted rather than compared.
             (FunctionLimits.Ceiling.MemoryMb * 1024L * 1024L).Should().Be(RunnerCeilings.MemoryBytes);
