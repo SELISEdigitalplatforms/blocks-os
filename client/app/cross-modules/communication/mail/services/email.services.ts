@@ -220,7 +220,7 @@ class EmailService {
   setProjectFallback = (
     payload: ISetProjectFallbackPayload,
   ): Promise<{
-    errors: null | unknown;
+    errors: unknown;
     isSuccess: boolean;
     itemId: string;
   }> =>
