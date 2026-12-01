@@ -228,20 +228,9 @@ namespace Mail.DomainService.Services
                 return new MailServerConfigurationChoice(organizationDefault, MailConfigurationSource.OrganizationDefault);
             }
 
-            // Several lists hold the organization only while two assignments race (C11): the lowest id wins, and the
-            // caller logs the tie, until the next assignment of that organization leaves it on one list.
-            if (organization != MailOrganization.Default)
+            if (SharedDefaultFor(found, organization) is { } sharedDefault)
             {
-                var shared = found.FindAll(c =>
-                    c.DefaultForOrganizationIds?.Contains(organization) == true
-                    && MailOrganization.Owns(MailOrganization.Default, c.OrganizationId));
-                if (shared.Count > 0)
-                {
-                    return new MailServerConfigurationChoice(shared[0], MailConfigurationSource.OrganizationSharedDefault)
-                    {
-                        TiedConfigurationIds = shared.Count > 1 ? shared.ConvertAll(c => c.ItemId) : []
-                    };
-                }
+                return sharedDefault;
             }
 
             // Several marks only while two sets race; the lowest id wins until the later set clears the other.
@@ -255,6 +244,30 @@ namespace Mail.DomainService.Services
             return projectDefault is null
                 ? MailServerConfigurationChoice.None
                 : new MailServerConfigurationChoice(projectDefault, MailConfigurationSource.ProjectDefault);
+        }
+
+        /// <summary>
+        /// The Default organization configuration whose DefaultForOrganizationIds lists <paramref name="organization"/>,
+        /// or null; never for the Default organization itself (C18). <paramref name="found"/> is sorted by id, so while
+        /// two assignments race and several lists hold the organization (C11) the lowest id wins, with the tie for the
+        /// caller to log, until the next assignment of that organization leaves it on one list.
+        /// </summary>
+        private static MailServerConfigurationChoice? SharedDefaultFor(List<MailServerConfiguration> found, string organization)
+        {
+            if (organization == MailOrganization.Default)
+            {
+                return null;
+            }
+
+            var shared = found.FindAll(c =>
+                c.DefaultForOrganizationIds?.Contains(organization) == true
+                && MailOrganization.Owns(MailOrganization.Default, c.OrganizationId));
+            return shared.Count == 0
+                ? null
+                : new MailServerConfigurationChoice(shared[0], MailConfigurationSource.OrganizationSharedDefault)
+                {
+                    TiedConfigurationIds = shared.Count > 1 ? shared.ConvertAll(c => c.ItemId) : []
+                };
         }
 
         /// <summary>
