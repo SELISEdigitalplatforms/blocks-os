@@ -207,10 +207,14 @@ namespace Workflow.DomainService.Services
         {
             try
             {
+                // Only a Webhook trigger node may be started here. Any other node id (a Manual Trigger, an action,
+                // another trigger type) gets the same answer as an unknown id, before auth or the body is read.
                 var triggerNode = workflow.Nodes.FirstOrDefault(n => n.Id == triggerId);
-                if (triggerNode == null)
+                if (triggerNode == null
+                    || !string.Equals(triggerNode.Type, LogicConstants.WebhookTriggerNodeType, StringComparison.Ordinal)
+                    || !string.Equals(triggerNode.Category, LogicConstants.TriggerCategory, StringComparison.Ordinal))
                 {
-                    _logger.LogError("Trigger node {TriggerId} not found in workflow {WorkflowId}", triggerId, workflow.ItemId);
+                    _logger.LogError("Webhook trigger node {TriggerId} not found in workflow {WorkflowId}", triggerId, workflow.ItemId);
                     return new WorkflowWebhookResponseDto
                     {
                         ExecutionId = null,

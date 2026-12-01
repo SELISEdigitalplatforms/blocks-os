@@ -61,7 +61,7 @@ public partial class SchemaImportService
             throw new SchemaImportValidationException([$"The file is larger than {SchemaImportFileReader.MaxFileBytes / (1024 * 1024)} MB."]);
         var file = SchemaExchangeCodec.Read(jsonBytes);
         if (!string.Equals(file.ContentHash, importEvent.ContentHash, StringComparison.OrdinalIgnoreCase))
-            throw new SchemaImportValidationException([SchemaExchangeCodec.ChangedAfterExport]);
+            throw new SchemaImportValidationException([SchemaExchangeCodec.ChangedAfterReview]);
         if (SchemaImportAnalyzer.HasNullEntries(file))
             throw new SchemaImportValidationException([SchemaExchangeCodec.NotAnExportFile]);
         SchemaImportAnalyzer.Prepare(file);
