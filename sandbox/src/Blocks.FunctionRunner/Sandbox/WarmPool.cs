@@ -677,8 +677,8 @@ namespace Blocks.FunctionRunner.Sandbox
 
         /// <summary>
         /// The warm clean-up (RUNNER-FLOW step 6), on its own timer: per function, the most recently
-        /// used idle sandbox is kept up to <see cref="RunnerOptions.WarmIdleSeconds"/> (600 s) idle and
-        /// every other idle one up to <see cref="RunnerOptions.WarmExtraIdleSeconds"/> (60 s); older than
+        /// used idle sandbox is kept up to <see cref="RunnerOptions.WarmIdleSeconds"/> (1 h) idle and
+        /// every other idle one up to <see cref="RunnerOptions.WarmExtraIdleSeconds"/> (3 min); older than
         /// <see cref="RunnerOptions.WarmMaxAgeSeconds"/> (1 h) or dead → removed. Busy ones are left alone.
         /// </summary>
         /// <returns>How many were destroyed.</returns>

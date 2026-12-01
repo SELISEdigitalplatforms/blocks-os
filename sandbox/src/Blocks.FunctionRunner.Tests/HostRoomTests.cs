@@ -58,7 +58,7 @@ namespace Blocks.FunctionRunner.Tests
         [Fact]
         public void A_busy_machine_refuses_a_start_but_still_takes_a_warm_call()
         {
-            // 8 cores, 1.5 reserved: 6.5 for sandboxes. 7.8 busy leaves 0.2 — enough for the run CPU, not the start boost.
+            // 8 cores, 1.5 reserved: 6.5 for sandboxes. 7.8 busy leaves 0.2 — enough for a warm call (0.1 floor), not the start boost (1).
             var room = Room(new CalmHost { Cores = 8, BusyCores = 7.8 });
 
             room.TryStartCold(Ceilings.MemoryBytes, out var refusal).Should().BeNull();
@@ -89,8 +89,9 @@ namespace Blocks.FunctionRunner.Tests
         [Fact]
         public void At_most_three_cold_starts_at_once_and_a_released_one_frees_its_place()
         {
-            var room = Room(new CalmHost());
-            var starts = Enumerable.Range(0, 3).Select(i => room.TryStartCold(Ceilings.MemoryBytes, out _)).ToList();
+            // 64 cores, so the CPU check leaves room for every start and only the start limit refuses.
+            var room = Room(new CalmHost { Cores = 64 });
+            var starts = Enumerable.Range(0, HostRoom.MaxColdStarts).Select(i => room.TryStartCold(Ceilings.MemoryBytes, out _)).ToList();
             starts.Should().OnlyContain(s => s != null);
 
             room.TryStartCold(Ceilings.MemoryBytes, out var refusal).Should().BeNull();

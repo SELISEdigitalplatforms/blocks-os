@@ -419,16 +419,18 @@ namespace Blocks.FunctionRunner.Options
         /// it gets no CPU — so this is the memory a quiet function is allowed to keep.
         /// </summary>
         [Range(5, 86_400)]
-        public int WarmIdleSeconds { get; set; } = 600;
+        // public int WarmIdleSeconds { get; set; } = 600;
+        public int WarmIdleSeconds { get; set; } = 3600; // temporarily 1 h (was 10 min), so a function called now and then stays warm and skips the cold start
 
         /// <summary>
         /// How long the <em>other</em> idle sandboxes of a function may sit idle, as
         /// <c>RUNNER__WarmExtraIdleSeconds</c>: one per function is kept for
-        /// <see cref="WarmIdleSeconds"/> (600 s), every extra one is removed after this (60 s,
+        /// <see cref="WarmIdleSeconds"/> (temporarily 1 h, was 600 s), every extra one is removed after this (temporarily 3 min, was 60 s,
         /// RUNNER-FLOW step 6.1). A burst leaves several behind; only one is worth its RAM for long.
         /// </summary>
         [Range(5, 86_400)]
-        public int WarmExtraIdleSeconds { get; set; } = 60;
+        // public int WarmExtraIdleSeconds { get; set; } = 60;
+        public int WarmExtraIdleSeconds { get; set; } = 180; // temporarily 3 min (was 60 s), so containers left by one burst serve the next one too
 
         /// <summary>
         /// Calls one sandbox serves before it is recycled, as <c>RUNNER__WarmMaxCalls</c>. A bound
