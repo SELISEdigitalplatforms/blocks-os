@@ -1,5 +1,6 @@
 import { expect, type Browser, type Page, type TestInfo } from "@playwright/test";
 import { callMailApi, type MailApi } from "../email-management/mail-template-subject";
+import { notifications } from "../identity-and-access/user-status";
 import { openEmailPageWithApi } from "./assign-templates";
 import {
   cardTrigger,
@@ -133,7 +134,7 @@ export async function expectProjectDefaultChip(page: Page, configName: string, s
 export async function setAsProjectDefaultFlow(page: Page, configName: string) {
   await chooseFromConfigMenu(page, configName, SET_ITEM);
   await expect(
-    page.getByText(`${configName} is now the project default.`, { exact: true }),
+    notifications(page).getByText(`${configName} is now the project default.`, { exact: true }),
   ).toBeVisible({ timeout: 15_000 });
   await expectProjectDefaultChip(page, configName, true);
 }
@@ -165,7 +166,9 @@ export async function verifyEditCheckboxCheckedFlow(page: Page, configName: stri
 export async function removeAsProjectDefaultFlow(page: Page, configName: string) {
   await chooseFromConfigMenu(page, configName, REMOVE_ITEM);
   await expect(
-    page.getByText(`${configName} is no longer the project default.`, { exact: true }),
+    notifications(page).getByText(`${configName} is no longer the project default.`, {
+      exact: true,
+    }),
   ).toBeVisible({ timeout: 15_000 });
   await expectProjectDefaultChip(page, configName, false);
 }
