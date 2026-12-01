@@ -7,6 +7,7 @@ import { CommandPaletteProvider } from "@/components/layout/command-palette/comm
 import { useNavSections } from "@/hooks/use-nav-sections";
 import { useSidebarPreferencesSync } from "@/hooks/use-sidebar-preferences-sync";
 import { type Menu } from "@/models/menu-models";
+import "@/layouts/project-overview/project.css";
 
 /**
  * The project-scoped (`/app/:itemId/*`) chrome, as in Blocks One: the grouped sidebar with the
@@ -25,7 +26,9 @@ export function AppShell({
   return (
     <BreadcrumbTrailProvider>
       <CommandPaletteProvider sections={sections}>
-        <SidebarProvider>
+        {/* The project shell's scope (`project.css`): its corner radius and hairline ring, so the
+            sidebar's search button and controls look the same as on /app/project. */}
+        <SidebarProvider className="os-project-shell">
           <AppSidebar sections={sections} />
           <SidebarInset className="flex h-svh min-w-0 flex-col overflow-hidden bg-surface-app">
             <AppTopbar sections={sections} />

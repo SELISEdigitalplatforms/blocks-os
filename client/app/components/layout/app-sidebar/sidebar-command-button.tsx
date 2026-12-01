@@ -1,6 +1,7 @@
 import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatShortcut } from "@/pages/console/palette";
+import { tStatic, useT } from "@seliseblocks/genesis-os";
 
 type SidebarCommandButtonProps = {
   onClick: () => void;
@@ -12,6 +13,7 @@ type SidebarCommandButtonProps = {
  * quiet search field, with the shortcut's keys as separate key caps.
  */
 export function SidebarCommandButton({ onClick, className }: SidebarCommandButtonProps) {
+  useT("os.project-layout");
   const keys = formatShortcut({ key: "k", mod: true });
   // One cap per key: "⌘K" on a Mac, "Ctrl+K" elsewhere.
   const caps = keys.includes("+") ? keys.split("+") : [...keys];
@@ -29,7 +31,7 @@ export function SidebarCommandButton({ onClick, className }: SidebarCommandButto
       )}
     >
       <Search aria-hidden="true" className="h-4 w-4 shrink-0" />
-      <span className="flex-1 truncate">Search or jump to…</span>
+      <span className="flex-1 truncate">{tStatic("os.project-layout", "SEARCH_OR_JUMP")}</span>
       <span aria-hidden="true" className="ml-auto flex shrink-0 items-center gap-0.5">
         {caps.map((cap) => (
           <kbd
