@@ -157,7 +157,7 @@ export const WorkflowEditorEdgeDefault = ({
                     clearHideTimer();
                     deleteEdge(id);
                   }}
-                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-medium-emphasis shadow-xs transition-colors hover:border-destructive hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-medium-emphasis shadow-xs transition-shadow hover:shadow-[0_0_8px_hsl(var(--ring)/0.45)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Trash className="h-3.5 w-3.5" />
                 </button>
