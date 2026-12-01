@@ -57,7 +57,8 @@ export const WorkflowEditorEdgeDefault = ({
     hideTimer.current = setTimeout(() => setIsHovered(false), HOVER_HIDE_DELAY_MS);
   };
   useEffect(() => clearHideTimer, []);
-  const isDeleteVisible = canDelete && isHovered;
+  // Selected too: touch screens have no hover, and a clicked edge is the one the user means.
+  const isDeleteVisible = canDelete && (isHovered || !!selected);
   // Editor: traversed by the last step run. Execution editor: traversed in the viewed execution.
   const isTraversed = stepExecutionTraversedEdgeIds?.has(id) || data?.isExecutionTraversed === true;
   const executedNode = isTraversed ? executedNodes.find(n => n.nodeId === source) : undefined;
