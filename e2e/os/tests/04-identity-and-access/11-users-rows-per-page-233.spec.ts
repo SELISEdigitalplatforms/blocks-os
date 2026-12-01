@@ -23,24 +23,29 @@ async function expectFirstPageAtSize25(
   page: Page,
   total: number,
   firstTenIds: string[],
-  requests: Array<{ page: number; pageSize: number }>,
+  capture: ReturnType<typeof captureUsersListRequestsFlow>,
   settled: UsersListResponse,
 ) {
-  // H1, C5, C9: every users request after the choice asks for page 0 at size 25.
-  expect(requests.length, "users list requests after choosing 25").toBeGreaterThan(0);
-  for (const request of requests) {
-    expect(request, "users list request after choosing 25").toEqual({ page: 0, pageSize: 25 });
-  }
   // H4: the URL carries the new size and no later page.
   await expect(page).toHaveURL(/[?&]pageSize=25(&|$)/);
   expect(page.url()).not.toMatch(/[?&]page=[1-9]/);
   // H7: all users up to 25, starting with the same users as page 1 at size 10.
   expect(settled.rows.length).toBe(Math.min(total, 25));
-  expect(settled.rows.slice(0, 10).map((row) => row.itemId)).toEqual(firstTenIds);
+  expect(
+    settled.rows.slice(0, 10).map((row) => row.itemId),
+    "first ten ids at size 25 vs page 1 at size 10",
+  ).toEqual(firstTenIds);
   await expect(page.getByRole("button", { name: settled.rows[0].email })).toBeVisible({
     timeout: 15_000,
   });
   await expect(usersEmptyStateText(page)).toBeHidden();
+  // H1, C5, C9: once the list has settled, every users request since the choice asked for
+  // page 0 at size 25 (so no wrong-page fetch happened in between).
+  capture.stop();
+  expect(capture.requests.length, "users list requests after choosing 25").toBeGreaterThan(0);
+  for (const request of capture.requests) {
+    expect(request, "users list request after choosing 25").toEqual({ page: 0, pageSize: 25 });
+  }
   // H8: the bar is hidden when everything fits, as today; otherwise it reads page 1.
   if (total <= 25) {
     await expect(usersPageLabel(page)).toBeHidden();
@@ -79,8 +84,7 @@ test.describe("flows", () => {
         () => chooseUsersRowsPerPageFlow(page, 10, 25),
         { pageSize: 25 },
       );
-      capture.stop();
-      await expectFirstPageAtSize25(page, total, firstTenIds, capture.requests, settled);
+      await expectFirstPageAtSize25(page, total, firstTenIds, capture, settled);
     });
 
     await test.step("§10 step 5 (H2 C3): choose 25 on page 2", async () => {
@@ -101,8 +105,7 @@ test.describe("flows", () => {
         () => chooseUsersRowsPerPageFlow(page, 10, 25),
         { pageSize: 25 },
       );
-      capture.stop();
-      await expectFirstPageAtSize25(page, total, firstTenIds, capture.requests, settled);
+      await expectFirstPageAtSize25(page, total, firstTenIds, capture, settled);
     });
 
     await test.step("§10 step 6 (C1, D3): a past-end URL is used as given", async () => {
@@ -120,7 +123,7 @@ test.describe("flows", () => {
       // No automatic step back: give the page time to (wrongly) correct itself.
       await page.waitForTimeout(3_000);
       capture.stop();
-      expect(page.url()).toContain(`page=${pastEnd}`);
+      expect(page.url()).toMatch(new RegExp(`[?&]page=${pastEnd}(&|$)`));
       for (const request of capture.requests) {
         expect(request, "users list request for the past-end URL").toEqual({
           page: pastEnd,
