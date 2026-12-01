@@ -262,12 +262,16 @@ namespace Mail.DomainService.Services
             var shared = found.FindAll(c =>
                 c.DefaultForOrganizationIds?.Contains(organization) == true
                 && MailOrganization.Owns(MailOrganization.Default, c.OrganizationId));
-            return shared.Count == 0
-                ? null
-                : new MailServerConfigurationChoice(shared[0], MailConfigurationSource.OrganizationSharedDefault)
-                {
-                    TiedConfigurationIds = shared.Count > 1 ? shared.ConvertAll(c => c.ItemId) : []
-                };
+            if (shared.Count == 0)
+            {
+                return null;
+            }
+
+            IReadOnlyList<string> tied = shared.Count > 1 ? shared.ConvertAll(c => c.ItemId) : [];
+            return new MailServerConfigurationChoice(shared[0], MailConfigurationSource.OrganizationSharedDefault)
+            {
+                TiedConfigurationIds = tied
+            };
         }
 
         /// <summary>
