@@ -125,7 +125,8 @@ describe("Users — Rows per page returns to the first page", () => {
         "&joinedOn-start=2026-01-01&sort-property=Email&sort-isDescending=true",
     );
     const beforeChange = lastRequest();
-    expect(beforeChange).toMatchObject({ page: 2, pageSize: 10 });
+    expect(beforeChange).toMatchObject({ page: 2, pageSize: 10, query: "alice" });
+    expect(beforeChange.filter).toMatchObject({ name: "alice", joinedOn: "2026-01-01" });
     const before = h.requests.length;
     onUrlUpdate.mockClear();
 
@@ -140,7 +141,10 @@ describe("Users — Rows per page returns to the first page", () => {
     expect(afterChange.sort).toEqual(beforeChange.sort);
     expect(afterChange.sort).toEqual({ property: "Email", isDescending: true });
 
-    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled());
+    // Let any later (wrong) update land before counting.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(onUrlUpdate).toHaveBeenCalledTimes(1);
     const url = lastUrl(onUrlUpdate);
     expect(url.get("pageSize")).toBe("25");
     expect([null, "0"]).toContain(url.get("page"));
