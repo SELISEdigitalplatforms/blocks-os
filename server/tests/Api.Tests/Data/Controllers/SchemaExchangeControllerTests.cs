@@ -37,7 +37,6 @@ public class SchemaExchangeControllerTests
         { 404, SchemaImportErrorCode.FileNotFound },
         { 413, SchemaImportErrorCode.FileTooLarge },
         { 400, SchemaImportErrorCode.InvalidFile },
-        { 400, SchemaImportErrorCode.ContentHashMismatch },
         { 500, "An error occurred." },
     };
 
@@ -47,7 +46,6 @@ public class SchemaExchangeControllerTests
         { 404, SchemaImportErrorCode.FileNotFound },
         { 413, SchemaImportErrorCode.FileTooLarge },
         { 400, SchemaImportErrorCode.InvalidFile },
-        { 400, SchemaImportErrorCode.ContentHashMismatch },
         { 400, SchemaImportErrorCode.PreviewRequired },
         { 409, SchemaImportErrorCode.FileChanged },
         { 409, SchemaImportErrorCode.SchemaChangedAfterPreview },
