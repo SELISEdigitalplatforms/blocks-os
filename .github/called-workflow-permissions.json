@@ -11,19 +11,19 @@
       "contents": "write"
     }
   },
-  "SELISEdigitalplatforms/blocks-inventory/.github/workflows/sonarqube-dotnet.yml@a9c7946993ffc683744ade542039bcf90242d52c": {
+  "./.github/workflows/sonarqube-client.yml": {
+    "sonarqube-analysis": {
+      "contents": "read",
+      "pull-requests": "write"
+    }
+  },
+  "SELISEdigitalplatforms/blocks-inventory/.github/workflows/sonarqube-dotnet.yml@0e4378dc9162125d2c593b7023c258435bc05bd4": {
     "sonarqube-dotnet-analysis": {
       "contents": "read",
       "pull-requests": "write"
     },
     "sonarqube-quality-gate": {
       "contents": "read"
-    }
-  },
-  "./.github/workflows/sonarqube-client.yml": {
-    "sonarqube-analysis": {
-      "contents": "read",
-      "pull-requests": "write"
     }
   }
 }
