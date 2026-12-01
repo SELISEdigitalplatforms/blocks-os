@@ -56,9 +56,10 @@ namespace Configuration.DomainService.Shared.Services
         /// <summary>
         /// Sets <see cref="MailServerConfiguration.IsProjectFallback"/> and the audit fields of one configuration in
         /// place, leaving every other field of the stored document untouched. Throws
-        /// <see cref="UnauthorizedAccessException"/> when the data access policy denies the update.
+        /// <see cref="UnauthorizedAccessException"/> when the data access policy denies the update. False when
+        /// nothing matched: the configuration is gone, or the policy's edit filter leaves it out.
         /// </summary>
-        Task SetMailProjectFallbackAsync(string configurationId, bool isProjectFallback, DateTime lastUpdatedDate, string lastUpdatedBy);
+        Task<bool> SetMailProjectFallbackAsync(string configurationId, bool isProjectFallback, DateTime lastUpdatedDate, string lastUpdatedBy);
 
         /// <summary>
         /// Clears <see cref="MailServerConfiguration.IsProjectFallback"/>, in one update, on every configuration saved

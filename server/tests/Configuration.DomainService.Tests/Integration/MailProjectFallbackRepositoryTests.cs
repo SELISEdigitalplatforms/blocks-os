@@ -76,7 +76,7 @@ namespace Configuration.DomainService.Tests.Integration
             var at = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
             await InsertAsync("g1", null, at.AddDays(-1));
 
-            await Repository().SetMailProjectFallbackAsync(Id("g1"), true, at, "admin-1");
+            (await Repository().SetMailProjectFallbackAsync(Id("g1"), true, at, "admin-1")).Should().BeTrue();
 
             var raw = await RawAsync("g1");
             raw["IsProjectFallback"].AsBoolean.Should().BeTrue();
@@ -95,6 +95,12 @@ namespace Configuration.DomainService.Tests.Integration
             await Repository().SetMailProjectFallbackAsync(Id("g1"), false, at, "admin-1");
 
             (await MarkedAsync("g1")).Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task SetMailProjectFallback_OnAMissingConfiguration_ReportsNothingWritten()
+        {
+            (await Repository().SetMailProjectFallbackAsync(Id("gone"), true, DateTime.UtcNow, "admin-1")).Should().BeFalse();
         }
 
         // ---------- C15 ----------

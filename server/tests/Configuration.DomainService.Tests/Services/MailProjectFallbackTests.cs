@@ -49,7 +49,7 @@ namespace Configuration.DomainService.Tests.Services
             _repo.Setup(r => r.ClearOtherProjectFallbacksAsync(It.IsAny<string>(), It.IsAny<DateTime>()))
                  .Returns(Task.CompletedTask);
             _repo.Setup(r => r.SetMailProjectFallbackAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<DateTime>(), It.IsAny<string>()))
-                 .Returns(Task.CompletedTask);
+                 .ReturnsAsync(true);
             _repo.Setup(r => r.UpdateMailSenderNameAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<string>()))
                  .Returns(Task.CompletedTask);
             _secrets.Setup(s => s.SetAsync(It.IsAny<SetSecretRequest>(), It.IsAny<CancellationToken>()))
@@ -150,7 +150,7 @@ namespace Configuration.DomainService.Tests.Services
             DateTime written = default;
             _repo.Setup(r => r.SetMailProjectFallbackAsync("g1", true, It.IsAny<DateTime>(), "admin-1"))
                  .Callback<string, bool, DateTime, string>((_, _, at, _) => written = at)
-                 .Returns(Task.CompletedTask);
+                 .ReturnsAsync(true);
 
             var result = await Service().SetProjectFallbackAsync(Set("g1", true));
 
@@ -208,20 +208,51 @@ namespace Configuration.DomainService.Tests.Services
 
         // ---------- C6: no-op ----------
 
-        [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public async Task Set_ToTheStoredState_AnswersSuccessWithoutAWrite(bool value)
+        [Fact]
+        public async Task Remove_WhenNotTheProjectDefault_AnswersSuccessWithoutAWrite()
         {
             using var _ = new BlocksTestContext();
-            GivenStored(Stored("g1", isProjectFallback: value));
+            GivenStored(Stored("g1"));
 
-            var result = await Service().SetProjectFallbackAsync(Set("g1", value));
+            var result = await Service().SetProjectFallbackAsync(Set("g1", false));
 
             result.Outcome.Should().Be(MailConfigurationOutcome.Success);
             result.Response.ItemId.Should().Be("g1");
             result.Response.Errors.Should().BeNull();
             VerifyNoWrite();
+        }
+
+        [Fact]
+        public async Task Set_WhenAlreadyTheProjectDefault_DoesNotWriteItButSettlesStrayMarks()
+        {
+            // C6 and C9: no write to the configuration; marks a failed clear left on earlier ones are cleared.
+            using var _ = new BlocksTestContext();
+            var stored = Stored("g1", isProjectFallback: true);
+            stored.LastUpdatedDate = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+            GivenStored(stored);
+
+            var result = await Service().SetProjectFallbackAsync(Set("g1", true));
+
+            result.Outcome.Should().Be(MailConfigurationOutcome.Success);
+            result.Response.Errors.Should().BeNull();
+            _repo.Verify(r => r.SetMailProjectFallbackAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<DateTime>(), It.IsAny<string>()), Times.Never);
+            _repo.Verify(r => r.ClearOtherProjectFallbacksAsync("g1", stored.LastUpdatedDate), Times.Once);
+        }
+
+        [Fact]
+        public async Task Set_WhenTheUpdateMatchesNothing_IsConfigurationNotFoundAndClearsNothing()
+        {
+            // Deleted after the lookup, or readable but outside the policy's edit filter.
+            using var _ = new BlocksTestContext();
+            GivenStored(Stored("g1"));
+            _repo.Setup(r => r.SetMailProjectFallbackAsync("g1", true, It.IsAny<DateTime>(), It.IsAny<string>()))
+                 .ReturnsAsync(false);
+
+            var result = await Service().SetProjectFallbackAsync(Set("g1", true));
+
+            result.Outcome.Should().Be(MailConfigurationOutcome.Invalid);
+            result.Response.Errors.Should().Equal(new Dictionary<string, string> { ["ConfigurationId"] = "Configuration not found" });
+            _repo.Verify(r => r.ClearOtherProjectFallbacksAsync(It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
         }
 
         // ---------- C2, C3, C4 ----------

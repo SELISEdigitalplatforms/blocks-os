@@ -441,16 +441,28 @@ namespace Configuration.DomainService.Mail.Services
                 return MailConfigurationMutationResult.Invalid(ConfigurationIdField, refusal);
             }
 
-            // Already in the asked-for state: nothing to write.
+            // Already in the asked-for state: the configuration is not written. Setting the mark again still
+            // settles marks a failed clear left on others (C9); it touches only marks saved before this one.
             if (existing.IsProjectFallback == isProjectFallback)
             {
+                if (isProjectFallback)
+                {
+                    await ClearOtherProjectFallbacksAsync(existing.ItemId, existing.LastUpdatedDate).ConfigureAwait(false);
+                }
                 return MailConfigurationMutationResult.Success(existing.ItemId);
             }
 
             var savedAt = DateTime.UtcNow;
-            await _configurationRepository
+            var written = await _configurationRepository
                 .SetMailProjectFallbackAsync(existing.ItemId, isProjectFallback, savedAt, BlocksContext.GetContext()?.UserId ?? "")
                 .ConfigureAwait(false);
+
+            // Deleted since the lookup, or outside the policy's edit filter: nothing changed, so the other
+            // configurations keep their marks too.
+            if (!written)
+            {
+                return MailConfigurationMutationResult.Invalid(ConfigurationIdField, ConfigurationNotFound);
+            }
 
             if (isProjectFallback)
             {
