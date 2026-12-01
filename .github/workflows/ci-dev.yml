@@ -272,7 +272,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: SELISEdigitalplatforms/blocks-inventory/.github/workflows/sonarqube-dotnet.yml@0e4378dc9162125d2c593b7023c258435bc05bd4
+    uses: SELISEdigitalplatforms/blocks-inventory/.github/workflows/sonarqube-dotnet.yml@376e6325448f99b321e54ebdb38619d1abfaf4de
     with:
       SOLUTION_NAME: ${{ needs.initialization.outputs.solution_name }}
       WORKING_DIRECTORY: "server"
@@ -286,6 +286,8 @@ jobs:
       DOTNET_SONARSCANNER_VERSION: "5.15.0"
       JAVA_VERSION: "17"
       SKIP_QUALITY_GATE: true
+      # Keep the compiler and analyzer warnings (about 40,000, each printed twice) out of the job log. SonarQube still analyses them.
+      DOTNET_BUILD_ARGS: "-clp:ErrorsOnly"
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_GLOBAL }}
       SELISE_GITHUB_PAT: ${{ secrets.SELISE_GITHUB_PAT }}
