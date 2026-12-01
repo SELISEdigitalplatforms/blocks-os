@@ -19,6 +19,11 @@ namespace Mail.DomainService.Mails
         None,
         Template,
         OrganizationDefault,
+
+        /// <summary>The project default (<see cref="MailServerConfiguration.IsProjectFallback"/>).</summary>
+        ProjectFallback,
+
+        /// <summary>The platform record (<see cref="MailServerConfiguration.IsDefault"/>); logged as <c>project-default</c> as before.</summary>
         ProjectDefault
     }
 
@@ -32,6 +37,7 @@ namespace Mail.DomainService.Mails
         {
             MailConfigurationSource.Template => "template",
             MailConfigurationSource.OrganizationDefault => "organization-default",
+            MailConfigurationSource.ProjectFallback => "project-fallback",
             MailConfigurationSource.ProjectDefault => "project-default",
             _ => "none"
         };

@@ -841,17 +841,16 @@ public class SchemaImportServiceTests
     }
 
     [Fact]
-    public async Task ProcessImport_V2EditedAfterExport_WritesNothing()
+    public async Task ProcessImport_V2EditedAfterExport_ImportsTheEditedContent()
     {
-        // C4, example 3
-        var text = System.Text.Encoding.UTF8.GetString(V2(SchemaExportOption.All, Doc("Order", SchemaType.Entity, Field("email", unique: true))));
-        var edited = System.Text.Encoding.UTF8.GetBytes(text.Replace("\"Orders\"", "\"Orderz\"", StringComparison.Ordinal));
+        // A file edited by hand imports like any other (as the version 1 file always did); its ContentHash is not checked.
+        var upserted = CaptureUpserts();
+        var text = System.Text.Encoding.UTF8.GetString(V2(SchemaExportOption.Schema, Doc("Person", SchemaType.Dto, Field("Email"))));
+        var edited = System.Text.Encoding.UTF8.GetBytes(text.Replace("\"Email\"", "\"Mail\"", StringComparison.Ordinal));
 
-        var exception = await Assert.ThrowsAsync<SchemaImportValidationException>(() => _service.ProcessImportAsync(Event, edited));
+        await _service.ProcessImportAsync(Event, edited);
 
-        exception.Errors.Should().Equal("The file was changed after it was exported. Export it again.");
-        _repo.VerifyNoOtherCalls();
-        VerifyNoIndexCall();
+        upserted.Single().Fields.Select(f => f.Name).Should().Contain("Mail").And.NotContain("Email");
     }
 
     [Theory]

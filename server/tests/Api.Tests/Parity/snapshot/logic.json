@@ -954,6 +954,13 @@
   {
     "area": "logic",
     "method": "POST",
+    "template": "api/Workflow/ManualRun",
+    "anonymous": false,
+    "source": "blocks-os-net-react#161 (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
     "template": "api/Workflow/PublishNewVersion",
     "anonymous": false,
     "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"

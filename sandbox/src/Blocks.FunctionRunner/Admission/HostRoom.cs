@@ -24,7 +24,8 @@ namespace Blocks.FunctionRunner.Admission
     public sealed class HostRoom
     {
         /// <summary>Cold starts at the same time per runner (RUNNER-FLOW step 10).</summary>
-        public const int MaxColdStarts = 3;
+        // public const int MaxColdStarts = 3;
+        public const int MaxColdStarts = 20; // temporarily 20 (was 3), so a burst of calls does not start its containers three at a time
 
         /// <summary>Tests wait while less than this share of the sandbox CPU is free (step 7).</summary>
         internal const double TestMinFreeFraction = 0.30;
@@ -196,7 +197,8 @@ namespace Blocks.FunctionRunner.Admission
             return inFlight >= MaxColdStarts ? RoomRefusal.ColdStarts : RoomRefusal.None;
         }
 
-        private static double RunCpuCores => Ceilings.CpuMillicores / 1000.0;
+        // private static double RunCpuCores => Ceilings.CpuMillicores / 1000.0;
+        private static double RunCpuCores => 0.1; // temporarily fixed at 0.1 core (the run CPU is now 0.5), so warm calls wait no sooner than before
 
         private double StartCpuCores =>
             Math.Max(Ceilings.CpuMillicores, _options.StartBoostMillicores) / 1000.0;

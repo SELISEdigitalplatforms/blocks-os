@@ -4,6 +4,7 @@ using Workflow.DomainService.Dtos;
 using Workflow.DomainService.Services;
 using Workflow.DomainService.Logging;
 using System.Text.Json;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Authorization;
 
 namespace Api.Controllers.Logic
@@ -15,6 +16,7 @@ namespace Api.Controllers.Logic
     /// </summary>
     [ApiController]
     [Route("[controller]/[action]")]
+    [SuppressMessage("Major Code Smell", "S6960:Controllers should not have mixed responsibilities", Justification = "Splitting would change controller names, Swagger grouping and operation ids that clients rely on.")]
     public class WorkflowController : ControllerBase
     {
 
@@ -313,6 +315,20 @@ namespace Api.Controllers.Logic
             var tenantId = GetTenantId();
             var executions = await _workflowExecutionService.StepExecuteAsync(tenantId, dto);
             return Ok(executions);
+        }
+
+        /// <summary>
+        /// <c>POST</c> — queues a test run of the saved draft that starts at the given Manual Trigger, under the
+        /// caller's identity; <c>itemId</c> is the new execution's id. The run continues on the node queues.
+        /// </summary>
+        [HttpPost]
+        [ProtectedEndPoint("blocks-logic::workflow::manage")]
+        [SuppressMessage("Style", "IDE1006", Justification = "The method name is the route's action name (Workflow/ManualRun).")]
+        public async Task<IActionResult> ManualRun([FromBody] ManualRunRequestDto dto)
+        {
+            var tenantId = GetTenantId();
+            var response = await _workflowExecutionService.ManualRunAsync(tenantId, dto).ConfigureAwait(false);
+            return Ok(response);
         }
 
         /// <summary><c>POST</c> — fires a listener-type trigger by hand.</summary>

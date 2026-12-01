@@ -132,7 +132,7 @@ namespace Blocks.FunctionRunner.Tests
         [Fact]
         public async Task A_start_refused_because_three_are_already_starting_evicts_nothing()
         {
-            var (pool, _, room) = Pool();
+            var (pool, _, room) = Pool(host: new CalmHost { Cores = 64 });
             await using var __ = pool;
             (await pool.WarmUpAsync(Key with { FunctionId = "other" }, 1)).Should().Be(1);
             var held = Enumerable.Range(0, HostRoom.MaxColdStarts)

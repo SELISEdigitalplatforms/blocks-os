@@ -175,10 +175,6 @@ public partial class SchemaImportService
             SchemaImportAnalyzer.Prepare(file);
             return (file, null);
         }
-        catch (SchemaImportValidationException ex) when (ex.Errors.Count == 1 && ex.Errors[0] == SchemaExchangeCodec.ChangedAfterExport)
-        {
-            return (null, Error<T>(SchemaImportErrorCode.ContentHashMismatch, 400, [new ValidationFailure("ContentHash", SchemaExchangeCodec.ChangedAfterExport)]));
-        }
         catch (SchemaImportValidationException ex)
         {
             return (null, Error<T>(SchemaImportErrorCode.InvalidFile, 400, ex.Errors.Select(e => new ValidationFailure("File", e)).ToList()));

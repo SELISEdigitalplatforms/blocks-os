@@ -227,15 +227,19 @@ namespace Workers.Tests.LocalizationHost
         }
 
         [Fact]
-        public async Task Consume_WithoutTrackerId_DoesNotUpdateTrackerOrPublishOnSuccess()
+        public async Task Consume_WithoutTrackerId_NotifiesSuccessOnceWithoutUpdatingTheTracker()
         {
             SetupEmptySource();
 
             await _consumer.Consume(Event(trackerId: null));
 
+            // Success is reported like failure (SPEC7 H6): the notification always, tracker steps only with a TrackerId.
             _migrationRepository.Verify(x => x.UpdateMigrationTrackerAsync(It.IsAny<string>(), It.IsAny<ServiceMigrationStatus>()), Times.Never);
+            _messageClient.Verify(x => x.SendToMassConsumerAsync(It.IsAny<ConsumerMessage<MigrationCompletionEvent>>()), Times.Never);
             _keyManagementService.Verify(x => x.PublishEnvironmentDataMigrationNotification(
-                It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+                true, null, "source", "target"), Times.Once);
+            _keyManagementService.Verify(x => x.PublishEnvironmentDataMigrationNotification(
+                It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
         }
 
         [Fact]

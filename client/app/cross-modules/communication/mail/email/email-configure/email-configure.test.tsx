@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -19,7 +19,17 @@ const h = vi.hoisted(() => ({
   },
   organizationNames: {} as Record<string, string>,
   addOpen: false,
+  setProjectFallback: {
+    mutateAsync: vi.fn(),
+    isPending: false,
+    variables: undefined as { configurationId: string; isProjectFallback: boolean } | undefined,
+  },
+  deleteProps: [] as Record<string, unknown>[],
+  toast: vi.fn(),
+  showErrorToast: vi.fn(),
 }));
+
+vi.mock("@/hooks/use-toast", () => ({ toast: h.toast, showErrorToast: h.showErrorToast }));
 
 // Tooltip re-exports blocks-kit (process.env at load); passthrough keeps it renderable.
 vi.mock("@/components/ui-kits/tooltip/tooltip", () => ({
@@ -65,11 +75,14 @@ vi.mock(
   async () => {
     const { DialogContent, DialogTitle } = await import("@/components/ui-kits/dialog/dialog");
     return {
-      default: ({ configId }: { configId: string }) => (
-        <DialogContent aria-describedby={undefined}>
-          <DialogTitle>{`Delete: ${configId}`}</DialogTitle>
-        </DialogContent>
-      ),
+      default: (props: { configId: string; projectDefaultName?: string }) => {
+        h.deleteProps.push(props);
+        return (
+          <DialogContent aria-describedby={undefined}>
+            <DialogTitle>{`Delete: ${props.configId}`}</DialogTitle>
+          </DialogContent>
+        );
+      },
     };
   },
 );
@@ -95,6 +108,7 @@ vi.mock("@blocks-communication/mail/hooks/use-email-config", () => ({
     h.usageCalls.push(configurationId);
     return { refetch: vi.fn(), ...(h.usage[configurationId] ?? { data: 0 }) };
   },
+  useSetProjectFallback: () => h.setProjectFallback,
 }));
 vi.mock("@blocks-communication/mail/hooks/use-email-organization", () => ({
   useEmailOrganization: () => h.organization,
@@ -126,7 +140,10 @@ const openMenu = (name: string) => {
   });
   return screen.queryAllByRole("menuitem").map((item) => item.textContent);
 };
-const chooseFromMenu = (name: string, item: "Edit" | "Delete") => {
+const chooseFromMenu = (
+  name: string,
+  item: "Edit" | "Delete" | "Set as project default" | "Remove as project default",
+) => {
   openMenu(name);
   fireEvent.click(screen.getByRole("menuitem", { name: item }));
 };
@@ -161,6 +178,8 @@ describe("EmailConfiguration", () => {
     };
     h.organizationNames = {};
     h.addOpen = false;
+    h.setProjectFallback = { mutateAsync: vi.fn(), isPending: false, variables: undefined };
+    h.deleteProps = [];
   });
 
   it("starts a fresh edit form each time the dialog opens, so Cancel drops unsaved input", () => {
@@ -438,7 +457,7 @@ describe("EmailConfiguration", () => {
 
       expect(h.configsCalls.at(-1)).toEqual(["default", true]);
       expect(screen.getByText("Default organization · 2 configurations")).toBeTruthy();
-      expect(screen.getByText("PROJECT DEFAULT")).toBeTruthy();
+      expect(screen.getByText("PLATFORM DEFAULT")).toBeTruthy();
       expect(screen.queryByText("From the Default organization")).toBeNull();
     });
 
@@ -462,7 +481,7 @@ describe("EmailConfiguration", () => {
         .map((heading) => heading.textContent);
       expect(headings).toEqual(["Acme Corp · 2 configurations", "From the Default organization"]);
       expect(screen.getByText("ORG DEFAULT")).toBeTruthy();
-      expect(screen.getByText("PROJECT DEFAULT")).toBeTruthy();
+      expect(screen.getByText("PLATFORM DEFAULT")).toBeTruthy();
       // The organization's first card is the expanded one, with its organization.
       expect(screen.getByText("Acme Corp")).toBeTruthy();
     });
@@ -518,6 +537,244 @@ describe("EmailConfiguration", () => {
       expect(screen.queryByText("From the Default organization")).toBeNull();
       expect(screen.getByText("Acme SMTP")).toBeTruthy();
       expect(screen.getByText("Gmail Test")).toBeTruthy();
+    });
+  });
+
+  describe("project default (Phase 1)", () => {
+    const platform = {
+      ...outbound,
+      itemId: "default-1",
+      name: "Default",
+      isDefault: true,
+      organizationId: "default",
+    };
+    const gmail = { ...outbound, itemId: "gmail-1", name: "Gmail Test", organizationId: "default" };
+    const inbound = { ...outbound, itemId: "in-1", name: "Inbox", isInbound: true };
+    const acme = { ...outbound, itemId: "acme-1", name: "Acme SMTP", organizationId: "acme" };
+    const withConfigs = (...configurations: Record<string, unknown>[]) => {
+      h.config = { isLoading: false, data: { configurations } };
+    };
+
+    it("shows PLATFORM DEFAULT and PROJECT DEFAULT without organizations, but no ORG DEFAULT (H5, D5)", () => {
+      withConfigs(platform, { ...gmail, isProjectFallback: true, isOrganizationDefault: true });
+      render(<EmailConfigurationPage />);
+
+      expect(screen.getByRole("button", { name: "Default PLATFORM DEFAULT" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Gmail Test PROJECT DEFAULT" })).toBeTruthy();
+      expect(screen.queryByText("ORG DEFAULT")).toBeNull();
+    });
+
+    it("shows both chips on the Default organization page with organizations (H5)", () => {
+      h.organization = { ...h.organization, isMultiOrgEnabled: true };
+      withConfigs(platform, { ...gmail, isProjectFallback: true });
+      render(<EmailConfigurationPage />);
+
+      expect(screen.getByText("PLATFORM DEFAULT")).toBeTruthy();
+      expect(screen.getByText("PROJECT DEFAULT")).toBeTruthy();
+    });
+
+    it("shows both chips in the shared section of an organization's page, without the action (H5, C13)", () => {
+      h.organization = {
+        ...h.organization,
+        isMultiOrgEnabled: true,
+        selectedOrganizationId: "acme",
+      };
+      h.organizationNames = { acme: "Acme Corp" };
+      withConfigs(platform, { ...gmail, isProjectFallback: true }, acme);
+      render(<EmailConfigurationPage />);
+
+      expect(screen.getByText("PLATFORM DEFAULT")).toBeTruthy();
+      expect(screen.getByText("PROJECT DEFAULT")).toBeTruthy();
+      expect(openMenu("Gmail Test")).toEqual(["Assign templates", "Edit", "Delete"]);
+    });
+
+    it("offers Set as project default on an eligible card, between Assign templates and Edit", () => {
+      withConfigs(platform, gmail);
+      render(<EmailConfigurationPage />);
+
+      expect(openMenu("Gmail Test")).toEqual([
+        "Assign templates",
+        "Set as project default",
+        "Edit",
+        "Delete",
+      ]);
+    });
+
+    it("never offers it on the platform record, inbound or another organization's cards (C13)", () => {
+      withConfigs(platform, inbound, acme);
+      render(<EmailConfigurationPage />);
+
+      expect(openMenu("Default")).toEqual(["Assign templates", "Edit"]);
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      expect(openMenu("Inbox")).toEqual(["Edit", "Delete"]);
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      expect(openMenu("Acme SMTP")).toEqual(["Assign templates", "Edit", "Delete"]);
+    });
+
+    it("never offers it, nor the chips, in another host (C13)", () => {
+      withConfigs(platform, { ...gmail, isProjectFallback: true });
+      render(<EmailConfiguration />);
+
+      expect(screen.queryByText("PLATFORM DEFAULT")).toBeNull();
+      expect(screen.queryByText("PROJECT DEFAULT")).toBeNull();
+      expect(openMenu("Gmail Test")).toEqual(["Edit", "Delete"]);
+    });
+
+    it("sets the project default and says so (H1)", async () => {
+      h.setProjectFallback.mutateAsync.mockResolvedValue({ isSuccess: true, itemId: "gmail-1" });
+      withConfigs(platform, gmail);
+      render(<EmailConfigurationPage />);
+
+      chooseFromMenu("Gmail Test", "Set as project default");
+
+      await waitFor(() =>
+        expect(h.toast).toHaveBeenCalledWith({
+          variant: "success",
+          title: "Success",
+          description: "Gmail Test is now the project default.",
+        }),
+      );
+      expect(h.setProjectFallback.mutateAsync).toHaveBeenCalledWith({
+        configurationId: "gmail-1",
+        isProjectFallback: true,
+      });
+    });
+
+    it("removes the project default and says so (H3)", async () => {
+      h.setProjectFallback.mutateAsync.mockResolvedValue({ isSuccess: true, itemId: "gmail-1" });
+      withConfigs(platform, { ...gmail, isProjectFallback: true });
+      render(<EmailConfigurationPage />);
+
+      chooseFromMenu("Gmail Test", "Remove as project default");
+
+      await waitFor(() =>
+        expect(h.toast).toHaveBeenCalledWith(
+          expect.objectContaining({ description: "Gmail Test is no longer the project default." }),
+        ),
+      );
+      expect(h.setProjectFallback.mutateAsync).toHaveBeenCalledWith({
+        configurationId: "gmail-1",
+        isProjectFallback: false,
+      });
+    });
+
+    it("shows the server's message when the set is refused (C14)", async () => {
+      const errors = { ConfigurationId: "Configuration not found" };
+      h.setProjectFallback.mutateAsync.mockResolvedValue({ isSuccess: false, errors });
+      withConfigs(platform, gmail);
+      render(<EmailConfigurationPage />);
+
+      chooseFromMenu("Gmail Test", "Set as project default");
+
+      await waitFor(() => expect(h.showErrorToast).toHaveBeenCalledWith({ errors }));
+      expect(h.toast).not.toHaveBeenCalled();
+    });
+
+    it("shows the server's message when the request fails (C14)", async () => {
+      const errors = { ConfigurationId: "An inbound configuration can't be the project default" };
+      h.setProjectFallback.mutateAsync.mockRejectedValue({ errors });
+      withConfigs(platform, gmail);
+      render(<EmailConfigurationPage />);
+
+      chooseFromMenu("Gmail Test", "Set as project default");
+
+      await waitFor(() => expect(h.showErrorToast).toHaveBeenCalledWith({ errors }));
+    });
+
+    it("falls back to the generic message for a failure without errors (C14)", async () => {
+      h.setProjectFallback.mutateAsync.mockRejectedValue(new Error("network"));
+      withConfigs(platform, gmail);
+      render(<EmailConfigurationPage />);
+
+      chooseFromMenu("Gmail Test", "Set as project default");
+
+      await waitFor(() => expect(h.showErrorToast).toHaveBeenCalledWith({ errors: undefined }));
+    });
+
+    it("disables the item while its request is pending, on that card only (C14)", () => {
+      const other = { ...gmail, itemId: "gmail-2", name: "Other Gmail" };
+      h.setProjectFallback = {
+        ...h.setProjectFallback,
+        isPending: true,
+        variables: { configurationId: "gmail-1", isProjectFallback: true },
+      };
+      withConfigs(platform, gmail, other);
+      render(<EmailConfigurationPage />);
+
+      openMenu("Gmail Test");
+      expect(
+        screen
+          .getByRole("menuitem", { name: "Set as project default" })
+          .hasAttribute("data-disabled"),
+      ).toBe(true);
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      openMenu("Other Gmail");
+      expect(
+        screen
+          .getByRole("menuitem", { name: "Set as project default" })
+          .hasAttribute("data-disabled"),
+      ).toBe(false);
+    });
+
+    it("shows the banner naming the platform default while there is no project default (H13)", () => {
+      withConfigs(platform, gmail);
+      render(<EmailConfigurationPage />);
+
+      expect(
+        screen.getByText(
+          "No project default yet. Organizations without a default of their own send through Default, the platform default.",
+        ),
+      ).toBeTruthy();
+    });
+
+    it("hides the banner once a project default exists (H13)", () => {
+      withConfigs(platform, { ...gmail, isProjectFallback: true });
+      render(<EmailConfigurationPage />);
+      expect(screen.queryByText(/^No project default yet\./)).toBeNull();
+    });
+
+    it("hides the banner without an eligible configuration or a platform record (H13)", () => {
+      withConfigs(platform, inbound, acme);
+      const { unmount } = render(<EmailConfigurationPage />);
+      expect(screen.queryByText(/^No project default yet\./)).toBeNull();
+      unmount();
+
+      withConfigs(gmail);
+      render(<EmailConfigurationPage />);
+      expect(screen.queryByText(/^No project default yet\./)).toBeNull();
+    });
+
+    it("hides the banner on another organization's page and in other hosts (H13)", () => {
+      withConfigs(platform, gmail);
+      const { unmount } = render(<EmailConfiguration />);
+      expect(screen.queryByText(/^No project default yet\./)).toBeNull();
+      unmount();
+
+      h.organization = {
+        ...h.organization,
+        isMultiOrgEnabled: true,
+        selectedOrganizationId: "acme",
+      };
+      render(<EmailConfigurationPage />);
+      expect(screen.queryByText(/^No project default yet\./)).toBeNull();
+    });
+
+    it("tells the delete dialog when the configuration is the project default (H14)", () => {
+      withConfigs(
+        platform,
+        { ...gmail, isProjectFallback: true },
+        { ...gmail, itemId: "g2", name: "G2" },
+      );
+      render(<EmailConfigurationPage />);
+
+      chooseFromMenu("Gmail Test", "Delete");
+      expect(h.deleteProps.at(-1)).toMatchObject({
+        configId: "gmail-1",
+        projectDefaultName: "Gmail Test",
+      });
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      chooseFromMenu("G2", "Delete");
+      expect(h.deleteProps.at(-1)).toMatchObject({ configId: "g2", projectDefaultName: undefined });
     });
   });
 });

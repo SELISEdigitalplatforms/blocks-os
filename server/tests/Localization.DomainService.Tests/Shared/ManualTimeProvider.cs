@@ -20,6 +20,12 @@ namespace Localization.DomainService.Tests.Shared
             return timer;
         }
 
+        /// <summary>Timers that are set and not yet fired or disposed (for waiting until a retry has armed its delay).</summary>
+        public int PendingTimers
+        {
+            get { lock (_timers) return _timers.Count(t => t.DueAt != null); }
+        }
+
         public void Advance(TimeSpan by)
         {
             _now += by;

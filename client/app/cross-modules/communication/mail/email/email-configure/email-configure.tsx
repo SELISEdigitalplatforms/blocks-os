@@ -4,11 +4,20 @@ import DeleteEmailConfig from "@blocks-communication/mail/components/email-servi
 import NewConfiguration from "@blocks-communication/mail/components/email-service/modals/new-configuration/new-configuration";
 import { AssignTemplatesDialog } from "@blocks-communication/mail/components/email-service/modals/assign-templates/assign-templates";
 import EditDefaultSenderName from "@blocks-communication/mail/components/email-service/modals/edit-default-sender-name/edit-default-sender-name";
-import { EmailConfigCard } from "@blocks-communication/mail/components/email-service/email-config-card/email-config-card";
+import {
+  EmailConfigCard,
+  isProjectDefaultEligible,
+} from "@blocks-communication/mail/components/email-service/email-config-card/email-config-card";
 import { Accordion } from "@/components/ui-kits/accordion/accordion";
+import { Banner } from "@/components/ui-kits/banner/banner";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { IEmailConfig } from "@blocks-communication/mail/models/email";
-import { useGetEmailSecretConfigs } from "@blocks-communication/mail/hooks/use-email-config";
+import {
+  useGetEmailSecretConfigs,
+  useSetProjectFallback,
+} from "@blocks-communication/mail/hooks/use-email-config";
+import { showErrorToast, toast } from "@/hooks/use-toast";
+import { isErrorWithErrors } from "@/lib/error";
 import { useEmailOrganization } from "@blocks-communication/mail/hooks/use-email-organization";
 import {
   DEFAULT_ORGANIZATION_ID,
@@ -42,6 +51,46 @@ interface ConfigListProps {
    * dialog (hosts other than the Email page).
    */
   assignConfigs?: IEmailConfig[];
+  /** The PLATFORM DEFAULT and PROJECT DEFAULT chips, which the Email page shows with or without organizations. */
+  showDefaultChips?: boolean;
+  /**
+   * Whether the cards offer "Set/Remove as project default": the Email page while it shows the
+   * Default organization, or without organizations. Never on another organization's page.
+   */
+  canChangeProjectDefault?: boolean;
+}
+
+/**
+ * Sets or removes the project default for one configuration, with the toasts the Email page shows.
+ * Nothing changes on the card until the list refetches, so a failure leaves it as it was.
+ */
+function useToggleProjectDefault() {
+  const { t } = useT("os.communication.mail");
+  const { mutateAsync, isPending, variables } = useSetProjectFallback();
+  const toggle = async (config: IEmailConfig) => {
+    const isProjectFallback = !config.isProjectFallback;
+    try {
+      const res = await mutateAsync({ configurationId: config.itemId, isProjectFallback });
+      if (res.isSuccess) {
+        toast({
+          variant: "success",
+          title: t("common:SUCCESS"),
+          description: isProjectFallback
+            ? t("EMAIL_CONFIGURE.PROJECT_DEFAULT_SET", { name: config.name })
+            : t("EMAIL_CONFIGURE.PROJECT_DEFAULT_REMOVED", { name: config.name }),
+        });
+      } else {
+        showErrorToast({ errors: res.errors });
+      }
+    } catch (error) {
+      showErrorToast({ errors: isErrorWithErrors(error) ? error.errors : undefined });
+    }
+  };
+  return {
+    toggle,
+    isPendingFor: (config: IEmailConfig) =>
+      isPending && variables?.configurationId === config.itemId,
+  };
 }
 
 /**
@@ -55,8 +104,11 @@ function ConfigList({
   organizationNameOf,
   expandFirst,
   assignConfigs,
+  showDefaultChips = false,
+  canChangeProjectDefault = false,
 }: Readonly<ConfigListProps>) {
   const { t } = useT("os.communication.mail");
+  const projectDefault = useToggleProjectDefault();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [assigningId, setAssigningId] = useState<string | null>(null);
@@ -78,6 +130,11 @@ function ConfigList({
           onEdit={() => setEditingId(config.itemId)}
           onDelete={() => setDeletingId(config.itemId)}
           onAssign={assignConfigs ? () => setAssigningId(config.itemId) : undefined}
+          showDefaultChips={showDefaultChips}
+          onToggleProjectDefault={
+            canChangeProjectDefault ? () => void projectDefault.toggle(config) : undefined
+          }
+          projectDefaultPending={projectDefault.isPendingFor(config)}
         >
           <Dialog
             open={editingId === config.itemId}
@@ -107,7 +164,11 @@ function ConfigList({
             onOpenChange={(isOpen) => setDeletingId(isOpen ? config.itemId : null)}
           >
             {deletingId === config.itemId && (
-              <DeleteEmailConfig configId={config.itemId} onClose={() => setDeletingId(null)} />
+              <DeleteEmailConfig
+                configId={config.itemId}
+                projectDefaultName={config.isProjectFallback ? config.name : undefined}
+                onClose={() => setDeletingId(null)}
+              />
             )}
           </Dialog>
           {assignConfigs && (
@@ -178,6 +239,25 @@ const splitByOrganization = (
     : [],
 });
 
+/**
+ * "No project default yet", naming the platform default: shown while no configuration is the
+ * project default and at least one could be. Nothing when the platform record isn't loaded.
+ */
+function NoProjectDefaultBanner({ configs }: Readonly<{ configs: IEmailConfig[] }>) {
+  const { t } = useT("os.communication.mail");
+  const platformDefault = configs.find((config) => config.isDefault && !config.isInbound);
+  const show =
+    !!platformDefault &&
+    !configs.some((config) => config.isProjectFallback) &&
+    configs.some(isProjectDefaultEligible);
+  if (!show) return null;
+  return (
+    <Banner variant="info" className="mb-0 mt-6">
+      {t("EMAIL_CONFIGURE.NO_PROJECT_DEFAULT", { name: platformDefault.name })}
+    </Banner>
+  );
+}
+
 /** No configurations: the project's empty state, or the selected organization's. */
 function ConfigurationsEmptyState({ organizationName }: Readonly<{ organizationName?: string }>) {
   const { t } = useT("os.communication.mail");
@@ -217,6 +297,9 @@ export function EmailConfiguration({
   );
   // Assign templates is an Email-page action (SPEC32 H6); other hosts list cards only.
   const assignConfigs = organizationScoped ? (secretData?.configurations ?? []) : undefined;
+  // The project default is changed on the Email page while it shows the Default organization, or
+  // when the project has no organizations; an organization's page only lists the shared cards.
+  const canChangeProjectDefault = organizationScoped && !listed.isOtherOrganization;
   const { organizationConfigs, sharedConfigs } = splitByOrganization(
     secretData?.configurations || [],
     listed,
@@ -266,6 +349,7 @@ export function EmailConfiguration({
           )}
         </div>
       )}
+      {canChangeProjectDefault && <NoProjectDefaultBanner configs={organizationConfigs} />}
       {organizationConfigs.length > 0 ? (
         <ConfigList
           configs={organizationConfigs}
@@ -273,6 +357,8 @@ export function EmailConfiguration({
           organizationNameOf={listed.organizationNameOf}
           expandFirst
           assignConfigs={assignConfigs}
+          showDefaultChips={organizationScoped}
+          canChangeProjectDefault={canChangeProjectDefault}
         />
       ) : (
         <ConfigurationsEmptyState
@@ -295,6 +381,7 @@ export function EmailConfiguration({
             organizationNameOf={listed.organizationNameOf}
             expandFirst={organizationConfigs.length === 0}
             assignConfigs={assignConfigs}
+            showDefaultChips={organizationScoped}
           />
         </section>
       )}

@@ -19,7 +19,8 @@ public static class SchemaExchangeCodec
 {
     public const string NotAnExportFile = "The file is not a Blocks schema export file.";
     public const string InvalidOptions = "The file's Options are not valid.";
-    public const string ChangedAfterExport = "The file was changed after it was exported. Export it again.";
+    /// <summary>The import job's file is not the one the user reviewed (its content hash differs from the review's).</summary>
+    public const string ChangedAfterReview = "The file changed after your review. Review it again.";
 
     /// <summary>The message for a file of another <c>SchemaVersion</c>.</summary>
     public static string UnreadableVersion(string version) =>
@@ -116,21 +117,18 @@ public static class SchemaExchangeCodec
         var options = ParseOptions(optionsNode) ?? throw Invalid(InvalidOptions);
 
         var schemasNode = Member(file, "Schemas");
-        var hash = Member(file, "ContentHash") is JsonValue hashValue && hashValue.GetValueKind() == JsonValueKind.String
-            ? hashValue.GetValue<string>().Trim()
-            : null;
-        if (hash is null || !string.Equals(hash, ContentHash(optionsNode, schemasNode), StringComparison.OrdinalIgnoreCase))
-            throw Invalid(ChangedAfterExport);
-
         if (schemasNode is not JsonArray)
             throw new JsonException("Schemas is not an array.");
 
+        // The file's own ContentHash is not checked: a file edited after export imports like any other (as the
+        // version 1 file always did). The hash is recomputed from the content and only ties the reviewed file to
+        // the applied one; for an unedited file it equals the value the export wrote.
         return new SchemaExportFile
         {
             SchemaVersion = SchemaExportFile.CurrentVersion,
             Options = options,
             ExportedAt = Member(file, "ExportedAt") is JsonValue at && at.TryGetValue<DateTime>(out var exportedAt) ? exportedAt : null,
-            ContentHash = hash.ToLowerInvariant(),
+            ContentHash = ContentHash(optionsNode, schemasNode),
             Schemas = schemasNode.Deserialize<List<SchemaExportDocument>>(_readOptions) ?? [],
         };
     }

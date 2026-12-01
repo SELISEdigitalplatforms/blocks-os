@@ -60,6 +60,30 @@ describe("template configuration helpers", () => {
     ).toBeUndefined();
   });
 
+  it("resolves Organization default to the organization's default, then the project default, then the platform default (H10)", () => {
+    const platform = config({ itemId: "platform", organizationId: "default", isDefault: true });
+    const project = config({
+      itemId: "project",
+      organizationId: "default",
+      isProjectFallback: true,
+    });
+    const acmeDefault = config({
+      itemId: "acme-own",
+      organizationId: "acme",
+      isOrganizationDefault: true,
+    });
+    const inboundProject = config({ itemId: "in", isInbound: true, isProjectFallback: true });
+
+    expect(resolveOrganizationDefault([platform, project, acmeDefault], "acme")?.itemId).toBe(
+      "acme-own",
+    );
+    expect(resolveOrganizationDefault([platform, project, acmeDefault], "initech")?.itemId).toBe(
+      "project",
+    );
+    expect(resolveOrganizationDefault([platform, project], "default")?.itemId).toBe("project");
+    expect(resolveOrganizationDefault([platform, inboundProject], "acme")?.itemId).toBe("platform");
+  });
+
   it("names a language from the project's languages, else shows its code (D10)", () => {
     const languages = [{ languageCode: "en-US", languageName: "English" }];
     expect(languageNameOf("en-US", languages)).toBe("English");

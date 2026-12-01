@@ -229,7 +229,6 @@ public class SchemaImportEventConsumerTests
         _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
 
     [Theory]
-    [InlineData("""{"Format":"blocks.data.schema-export","SchemaVersion":2,"Options":["Schema"],"ContentHash":"0000","Schemas":[]}""", "The file was changed after it was exported. Export it again.")]
     [InlineData("""{"Format":"something-else","SchemaVersion":2,"Options":["Schema"],"Schemas":[]}""", "The file is not a Blocks schema export file.")]
     [InlineData("""{"Format":"blocks.data.schema-export","SchemaVersion":3,"Options":["Schema"],"Schemas":[]}""", "This file uses export version 3, which this Blocks version cannot read.")]
     [InlineData("""{"Format":"blocks.data.schema-export","SchemaVersion":2,"Options":["Schema","All"],"Schemas":[]}""", "The file's Options are not valid.")]
