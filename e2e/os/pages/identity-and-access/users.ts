@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import path from "path";
+import { uniqueTestEmail } from "../../../support/env";
 import { openIam } from "../../../support/os-helpers";
 
 // The repo merge (65937694) moved the pages under e2e/os/ but kept the shared fixture in
@@ -462,4 +463,125 @@ export async function paginateHistoryListFlow(page: Page) {
   }
   await nextPageButton.click();
   await expect(page).toHaveURL(/[?&]page=1/, { timeout: 8_000 });
+}
+
+// ── Rows per page (#233 / #234) ───────────────────────────────────────────────
+// The users list is one POST to IAM's /api/iam/users; /users/create and the other
+// /users/... calls do not match. Only page, pageSize and the ids/emails of the rows are
+// read, never tokens, cookies or whole bodies.
+
+export type UsersListRequest = { page: number; pageSize: number };
+export type UsersListResponse = UsersListRequest & {
+  totalCount: number;
+  rows: Array<{ itemId: string; email: string }>;
+};
+
+export function isUsersListRequest(request: { method(): string; url(): string }) {
+  return (
+    request.method() === "POST" && /\/api\/iam\/users\/?$/i.test(new URL(request.url()).pathname)
+  );
+}
+
+/** Records the page and size of every users list request from now until stop() is called. */
+export function captureUsersListRequestsFlow(page: Page) {
+  const requests: UsersListRequest[] = [];
+  const onRequest = (
+    request: Parameters<typeof isUsersListRequest>[0] & { postDataJSON(): unknown },
+  ) => {
+    if (!isUsersListRequest(request)) return;
+    const body = (request.postDataJSON() ?? {}) as Partial<UsersListRequest>;
+    requests.push({ page: Number(body.page), pageSize: Number(body.pageSize) });
+  };
+  page.on("request", onRequest);
+  return { requests, stop: () => page.off("request", onRequest) };
+}
+
+/**
+ * Runs `action` and returns the first users list response that answers a request matching
+ * `expected` (page and/or size), so a response to an earlier request cannot be taken for it.
+ */
+export async function usersListResponseFlow(
+  page: Page,
+  action: () => Promise<unknown>,
+  expected: Partial<UsersListRequest> = {},
+): Promise<UsersListResponse> {
+  const responsePromise = page.waitForResponse(
+    (response) => {
+      const request = response.request();
+      if (!isUsersListRequest(request)) return false;
+      const body = (request.postDataJSON() ?? {}) as Partial<UsersListRequest>;
+      return (
+        (expected.page === undefined || body.page === expected.page) &&
+        (expected.pageSize === undefined || body.pageSize === expected.pageSize)
+      );
+    },
+    { timeout: 30_000 },
+  );
+  await action();
+  const response = await responsePromise;
+  expect(response.status(), "users list response status").toBeLessThan(400);
+  const body = (response.request().postDataJSON() ?? {}) as UsersListRequest;
+  const json = (await response.json()) as {
+    totalCount?: number;
+    data?: Array<{ itemId: string; email: string }>;
+  };
+  return {
+    page: body.page,
+    pageSize: body.pageSize,
+    totalCount: json.totalCount ?? 0,
+    rows: (json.data ?? []).map(({ itemId, email }) => ({ itemId, email })),
+  };
+}
+
+/** Opens IAM › Users with the given query string (for example "?page=1&pageSize=50"). */
+export async function openUsersWithQueryFlow(page: Page, query = "") {
+  await openIam(page, `user${query}`, "Users");
+  await waitForUsersListSettledFlow(page);
+}
+
+/**
+ * Makes sure the run's project lists at least `minimum` users, inviting the missing ones
+ * into the Default organization with unique addresses. Returns the final total.
+ */
+export async function ensureAtLeastUsersFlow(page: Page, minimum: number, localPart: string) {
+  let total = (await usersListResponseFlow(page, () => navigateToUsersFlow(page))).totalCount;
+  if (total >= minimum) return total;
+
+  for (let i = 0; i < minimum - total; i++) {
+    await openInviteUserDialogFlow(page);
+    await sendInviteFlow(page, uniqueTestEmail(`${localPart}-${i}`));
+  }
+  // An invite can take a moment to show up in the list (see openInvitedUserDetailsFlow).
+  for (let attempt = 0; attempt < 6 && total < minimum; attempt++) {
+    if (attempt > 0) await page.waitForTimeout(10_000);
+    total = (await usersListResponseFlow(page, () => openUsersWithQueryFlow(page))).totalCount;
+  }
+  expect(
+    total,
+    `the project should list at least ${minimum} users after the invites`,
+  ).toBeGreaterThanOrEqual(minimum);
+  return total;
+}
+
+/** Picks a Rows per page size in the Users pagination bar (the select that shows `current`). */
+export async function chooseUsersRowsPerPageFlow(page: Page, current: number, size: number) {
+  const sizeSelect = page
+    .getByRole("combobox")
+    .filter({ has: page.getByText(`${current}`, { exact: true }) });
+  await expect(sizeSelect).toBeVisible({ timeout: 10_000 });
+  await sizeSelect.click();
+  await page.getByRole("option", { name: `${size}`, exact: true }).click();
+}
+
+export async function goToNextUsersPageFlow(page: Page) {
+  await page.getByRole("button", { name: "Go to next page" }).click();
+}
+
+export function usersPageLabel(page: Page) {
+  return page.getByText(/^Page \d+ of \d+$/);
+}
+
+/** Exported wrapper: the private usersEmptyState above stays as it is (spec: existing helpers unchanged). */
+export function usersEmptyStateText(page: Page) {
+  return usersEmptyState(page);
 }

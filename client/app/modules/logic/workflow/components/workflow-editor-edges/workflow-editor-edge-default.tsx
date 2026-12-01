@@ -57,7 +57,8 @@ export const WorkflowEditorEdgeDefault = ({
     hideTimer.current = setTimeout(() => setIsHovered(false), HOVER_HIDE_DELAY_MS);
   };
   useEffect(() => clearHideTimer, []);
-  const isDeleteVisible = canDelete && isHovered;
+  // Selected too: touch screens have no hover, and a clicked edge is the one the user means.
+  const isDeleteVisible = canDelete && (isHovered || !!selected);
   // Editor: traversed by the last step run. Execution editor: traversed in the viewed execution.
   const isTraversed = stepExecutionTraversedEdgeIds?.has(id) || data?.isExecutionTraversed === true;
   const executedNode = isTraversed ? executedNodes.find(n => n.nodeId === source) : undefined;
@@ -156,7 +157,7 @@ export const WorkflowEditorEdgeDefault = ({
                     clearHideTimer();
                     deleteEdge(id);
                   }}
-                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-medium-emphasis shadow-xs transition-colors hover:border-destructive hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-medium-emphasis shadow-xs transition-shadow hover:shadow-[0_0_8px_hsl(var(--ring)/0.45)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Trash className="h-3.5 w-3.5" />
                 </button>
