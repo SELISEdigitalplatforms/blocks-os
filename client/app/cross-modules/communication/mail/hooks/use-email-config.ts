@@ -54,7 +54,7 @@ export const useSetProjectFallback = () => {
     mutationKey: ["email-config", "project-fallback"],
     mutationFn: emailService.setProjectFallback,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["email-configs"] });
+      void queryClient.invalidateQueries({ queryKey: ["email-configs"] });
     },
   });
 };

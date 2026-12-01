@@ -84,12 +84,7 @@ namespace Configuration.DomainService.Mail.Services
                 }
             }
 
-            // The project default spans organizations, so only an unconfined caller may change it (403).
-            if (configuration.IsProjectFallback is { } requestedFallback
-                && requestedFallback != (existing?.IsProjectFallback ?? false))
-            {
-                CallerOrganization.EnsureUnconfined();
-            }
+            EnsureMayChangeProjectFallback(configuration, existing);
 
             if (!_providers.TryResolve(configuration.Provider, configuration.IsInbound, out var definition, out var providerError))
             {
@@ -180,12 +175,8 @@ namespace Configuration.DomainService.Mail.Services
                 throw;
             }
 
-            // After the save, so the new default exists before the old one loses its mark.
-            await ClearOtherOrganizationDefaultsAsync(entity).ConfigureAwait(false);
-            if (configuration.IsProjectFallback == true)
-            {
-                await ClearOtherProjectFallbacksAsync(entity.ItemId, entity.LastUpdatedDate).ConfigureAwait(false);
-            }
+            // After the save, so the new defaults exist before the old ones lose their marks.
+            await ClearOtherDefaultsAfterSaveAsync(configuration, entity).ConfigureAwait(false);
 
             _logger.LogInformation("Saving mail configuration end -- Success");
             return MailConfigurationMutationResult.Success(entity.ItemId);
@@ -475,6 +466,28 @@ namespace Configuration.DomainService.Mail.Services
                 isProjectFallback ? "set" : "removed",
                 LogSafe.Value(existing.ItemId));
             return MailConfigurationMutationResult.Success(existing.ItemId);
+        }
+
+        /// <summary>The project default spans organizations, so only an unconfined caller may change it (403).</summary>
+        private static void EnsureMayChangeProjectFallback(MailConfiguration configuration, MailServerConfiguration? existing)
+        {
+            if (configuration.IsProjectFallback is { } requested && requested != (existing?.IsProjectFallback ?? false))
+            {
+                CallerOrganization.EnsureUnconfined();
+            }
+        }
+
+        /// <summary>
+        /// Clears the organization's other default marks, and every other project-default mark when the save asked
+        /// for it; both best effort.
+        /// </summary>
+        private async Task ClearOtherDefaultsAfterSaveAsync(MailConfiguration configuration, MailServerConfiguration entity)
+        {
+            await ClearOtherOrganizationDefaultsAsync(entity).ConfigureAwait(false);
+            if (configuration.IsProjectFallback == true)
+            {
+                await ClearOtherProjectFallbacksAsync(entity.ItemId, entity.LastUpdatedDate).ConfigureAwait(false);
+            }
         }
 
         /// <summary>
