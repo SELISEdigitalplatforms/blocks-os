@@ -13,9 +13,10 @@ using Blocks.Genesis.Entities.Logic;
 namespace Workflow.DomainService.Tests
 {
     /// <summary>
-    /// #164 C6, C7, example 4: a Manual Trigger's id is refused by the webhook endpoints. Its stored parameters are
-    /// always <c>{}</c>, so the production webhook finds no <c>authType</c> and fails closed (401) before reading the
-    /// body; the test webhook answers "not listening" because TriggerListener never enables a Manual Trigger.
+    /// #164 C6, C7, example 4: a Manual Trigger's id is refused by the webhook endpoints. Only a node of type
+    /// <c>webhook</c> and category <c>trigger</c> may start a webhook run; any other node id gets the same
+    /// "Workflow not found" answer as an unknown id, before auth or the body is read, whatever its parameters say.
+    /// The test webhook answers "not listening" because TriggerListener never enables a Manual Trigger.
     /// </summary>
     public sealed class ManualWebhookRefusalTests : IDisposable
     {
@@ -74,25 +75,70 @@ namespace Workflow.DomainService.Tests
             _messages.Verify(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<AddExcuationNodeEvent>>()), Times.Never);
         }
 
-        [Fact] // C6, example 4
-        public async Task The_production_webhook_refuses_a_published_manual_node_with_401_before_reading_the_body()
+        private void PublishSnapshot(WorkflowEntity snapshot)
         {
-            SavedGraph().Nodes[0].Parameters.Should().BeEmpty();
             _workflows.Setup(r => r.GetWorkflowAsync("tenant-1", "wf1")).ReturnsAsync(new WorkflowEntity
             {
                 TenantId = "tenant-1", ItemId = "wf1", IsPublished = true, PublishedVersionId = "ver-1",
             });
             _versions.Setup(r => r.GetWorkflowVersionAsync("tenant-1", "ver-1")).ReturnsAsync(new WorkflowVersionEntity
             {
-                TenantId = "tenant-1", ItemId = "ver-1", WorkflowId = "wf1", Name = "v1", Snapshot = SavedGraph(),
+                TenantId = "tenant-1", ItemId = "ver-1", WorkflowId = "wf1", Name = "v1", Snapshot = snapshot,
             });
+        }
 
-            var act = () => _sut.TriggerWebhookAsync("wf1", "m1", "tenant-1", WebhookRequests.Json("{\"a\":1}"));
+        /// <summary>The same graph as <see cref="SavedGraph"/> but not cleaned, so the Manual Trigger keeps <c>authType: none</c>.</summary>
+        private static WorkflowEntity UncleanedGraph()
+        {
+            var graph = SavedGraph();
+            graph.Nodes[0].Parameters = new BsonDocument { { "authType", "none" } };
+            graph.Nodes[1].Parameters = new BsonDocument { { "authType", "none" } };
+            return graph;
+        }
 
-            await act.Should().ThrowAsync<UnauthorizedAccessException>();
+        private void VerifyRefusedAsNotFound(Workflow.DomainService.Dtos.WorkflowWebhookResponseDto? result)
+        {
+            result.Should().NotBeNull();
+            result!.ExecutionId.Should().BeNull();
+            result.Status.Should().Be("Workflow not found");
             VerifyNothingCreated();
             _intake.VerifyNoOtherCalls();
             _auth.VerifyNoOtherCalls();
+        }
+
+        [Fact] // C6, example 4
+        public async Task The_production_webhook_answers_not_found_for_a_published_manual_node()
+        {
+            SavedGraph().Nodes[0].Parameters.Should().BeEmpty();
+            PublishSnapshot(SavedGraph());
+
+            var result = await _sut.TriggerWebhookAsync("wf1", "m1", "tenant-1", WebhookRequests.Json("{\"a\":1}"));
+
+            VerifyRefusedAsNotFound(result);
+        }
+
+        [Theory]
+        [InlineData("m1")]    // Manual Trigger carrying authType: none
+        [InlineData("code1")] // an action node carrying authType: none
+        public async Task ProductionWebhookAnswersNotFoundForNonWebhookNodeWithAuthTypeNoneAsync(string nodeId)
+        {
+            PublishSnapshot(UncleanedGraph());
+
+            var result = await _sut.TriggerWebhookAsync("wf1", nodeId, "tenant-1", WebhookRequests.Json("{\"a\":1}"));
+
+            VerifyRefusedAsNotFound(result);
+        }
+
+        [Fact]
+        public async Task TestWebhookAnswersNotFoundForManualNodeListedAsListeningAsync()
+        {
+            var draft = UncleanedGraph();
+            draft.TestMeta = new TestWorkflowMeta { IsListening = true, ListenerTriggerNodes = [draft.Nodes[0]] };
+            _workflows.Setup(r => r.GetWorkflowAsync("tenant-1", "wf1")).ReturnsAsync(draft);
+
+            var result = await _sut.TriggerTestWebhookAsync("wf1", "m1", "tenant-1", WebhookRequests.Json("{}"));
+
+            VerifyRefusedAsNotFound(result);
         }
 
         [Fact] // C7
