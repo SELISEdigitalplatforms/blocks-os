@@ -284,7 +284,8 @@ jobs:
       # 18.x collects coverage on ubuntu-26.04 and supports .NET 10 (the 17.13.1 default came back with 0%).
       DOTNET_COVERAGE_VERSION: "18.12.0"
       DOTNET_SONARSCANNER_VERSION: "5.15.0"
-      JAVA_VERSION: "17"
+      # The SonarQube server (13.x) refuses scanners that run on Java 17.
+      JAVA_VERSION: "21"
       SKIP_QUALITY_GATE: true
       # Keep the compiler and analyzer warnings (about 40,000, each printed twice) out of the job log. SonarQube still analyses them.
       DOTNET_BUILD_ARGS: "-clp:ErrorsOnly"
