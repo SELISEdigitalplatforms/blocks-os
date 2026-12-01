@@ -1,0 +1,94 @@
+name: Sandbox CI/CD - Dev Environment
+
+# The Functions runner VM (sandbox/), dev environment only. Migrated from blocks-logic's
+# sandbox-ci.yml; stg and prod still deploy from there until they move too.
+#
+# A push to dev tests the runner and then deploys it to the dev runner VM. That VM carries a
+# self-hosted Actions runner registered to this repository and labelled `sandbox-dev`, so the
+# deploy job can only ever land on it. The `dev` GitHub Environment may hold a `SANDBOX_ENV`
+# secret to (re)seed the VM's runner.env; without it the VM's existing
+# /etc/blocks-runner/runner.env is used.
+#
+# Pull requests only build and test, on a GitHub-hosted runner: nothing from an unmerged branch
+# ever runs on the sandbox VM.
+
+on:
+  push:
+    branches: [dev]
+    paths: [sandbox/**, .github/workflows/sandbox-ci-dev.yml]
+  pull_request:
+    branches: [dev]
+    paths: [sandbox/**, .github/workflows/sandbox-ci-dev.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+
+      - name: Runner test suite
+        run: dotnet test sandbox/src/Blocks.FunctionRunner.slnx -c Release --nologo
+
+      - name: Runtime bootstrap suite
+        working-directory: sandbox/runtime-image
+        run: node --test runtime/*.test.mjs
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: [test]
+    runs-on: [self-hosted, sandbox-dev]
+    environment: dev
+    timeout-minutes: 60
+    # One deploy at a time; never cancel one half-way through a host change.
+    concurrency:
+      group: sandbox-deploy-dev
+      cancel-in-progress: false
+    steps:
+      # deploy.sh runs under sudo, so its build output (bin/, obj/) is root-owned; the next run's
+      # checkout, which runs as the runner user, cannot delete it and fails with EACCES.
+      - name: Reclaim workspace ownership from the previous deploy
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then
+            sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Optional: the runner VM reaches Key Vault with its Azure Arc identity, so the secret is only
+      # needed to (re)seed /etc/blocks-runner/runner.env. Without it, deploy uses the file already there.
+      - name: Write runner.env from the environment's secret (if provided)
+        env:
+          SANDBOX_ENV: ${{ secrets.SANDBOX_ENV }}
+        run: |
+          if [ -z "$SANDBOX_ENV" ]; then
+            echo "SANDBOX_ENV not set - using existing /etc/blocks-runner/runner.env on the VM"
+            exit 0
+          fi
+          umask 077
+          printf '%s\n' "$SANDBOX_ENV" > "$RUNNER_TEMP/runner.env"
+          chmod 600 "$RUNNER_TEMP/runner.env"
+
+      - name: Provision, build, test, install, verify
+        run: |
+          if [ -f "$RUNNER_TEMP/runner.env" ]; then
+            sudo ./sandbox/deploy.sh --env-file "$RUNNER_TEMP/runner.env"
+          else
+            sudo ./sandbox/deploy.sh
+          fi
+
+      - name: Clean up secret file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/runner.env"

@@ -57,6 +57,11 @@ namespace Workflow.DomainService.Utils
         public const string ActionTriggerNodeType = "blocksEvent";
         /// <summary>Node type of the Error Trigger, which starts a workflow when another workflow's production run fails.</summary>
         public const string ErrorTriggerNodeType = "errorTrigger";
+        /// <summary>
+        /// Node type of the Manual Trigger (v2 only), started by hand from the editor. Its parameters are always
+        /// <c>{}</c>, so the webhook endpoints refuse its id (no <c>authType</c>).
+        /// </summary>
+        public const string ManualTriggerNodeType = "manual";
         /// <summary>Failed production runs whose workflow has an alert set; the Worker starts the alert's error workflow.</summary>
         public const string ErrorTriggerQueue = "blocks_logic_workflow_error_trigger_listener";
         /// <summary>The <c>Category</c> of every trigger node.</summary>
