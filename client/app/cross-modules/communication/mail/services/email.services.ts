@@ -216,7 +216,6 @@ class EmailService {
       }));
   };
 
-  /** How many templates name the configuration, across every organization and language. */
   /** Marks or unmarks a Default organization configuration as the project default. */
   setProjectFallback = (
     payload: ISetProjectFallbackPayload,
@@ -237,6 +236,7 @@ class EmailService {
         itemId: response?.itemId ?? payload.configurationId,
       }));
 
+  /** How many templates name the configuration, across every organization and language. */
   getConfigurationUsage = (configurationId: string): Promise<number> =>
     http
       .get<{ isSuccess: boolean; templateCount?: number }>(

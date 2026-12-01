@@ -256,7 +256,7 @@ namespace Configuration.DomainService.Shared.Services
                 "ConfigurationRepository.ClearOtherOrganizationDefaultsAsync");
         }
 
-        public async Task SetMailProjectFallbackAsync(string configurationId, bool isProjectFallback, DateTime lastUpdatedDate, string lastUpdatedBy)
+        public async Task<bool> SetMailProjectFallbackAsync(string configurationId, bool isProjectFallback, DateTime lastUpdatedDate, string lastUpdatedBy)
         {
             var collection = _dbContextProvider.GetCollection<MailServerConfiguration>(_mailConfigurationCollectionName);
 
@@ -273,7 +273,8 @@ namespace Configuration.DomainService.Shared.Services
                 throw new UnauthorizedAccessException("Access to the mail configuration was denied by the data access policy.");
 
             await _dataAccess.CheckUpdateAsync(OsSchemas.MailServerConfiguration, update, "ConfigurationRepository.SetMailProjectFallbackAsync");
-            await collection.UpdateOneAsync(editFilter, update);
+            var result = await collection.UpdateOneAsync(editFilter, update);
+            return result.MatchedCount > 0;
         }
 
         public async Task ClearOtherProjectFallbacksAsync(string keepConfigurationId, DateTime savedAt)
