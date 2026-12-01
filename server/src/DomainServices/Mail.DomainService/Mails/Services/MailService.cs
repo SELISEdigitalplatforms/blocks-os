@@ -259,6 +259,17 @@ namespace Mail.DomainService.Mails
                 ? MailServerConfigurationChoice.None
                 : await _mailRepository.GetMailServerConfigurationForSendAsync(template.MailConfigurationId, organizationId);
 
+            if (configuration.TiedConfigurationIds.Count > 1)
+            {
+                // Only while two assignments of the organization race (C11); the next assignment settles it. Ids only.
+                _logger.LogWarning(
+                    "MAIL MAPPING: {Count} shared configurations list organization {OrganizationId}; using the lowest ItemId {ConfigurationId}. configurationIds={ConfigurationIds}",
+                    configuration.TiedConfigurationIds.Count,
+                    MailLog.SingleLine(organizationId),
+                    MailLog.SingleLine(configuration.Configuration!.ItemId),
+                    MailLog.SingleLine(string.Join(",", configuration.TiedConfigurationIds)));
+            }
+
             // H11 fields and ids only, each on one line: no request value (purpose, language and recipients are on the
             // MAIL REQUESTED and MAIL REJECTED lines, which carry the correlation id and this mailId).
             var mailId = Guid.NewGuid().ToString();

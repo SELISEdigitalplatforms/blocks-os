@@ -6,6 +6,7 @@ import {
   languageNameOf,
   outboundConfigurationGroups,
   resolveOrganizationDefault,
+  sharedOrganizationDefault,
   toConfigurationValue,
 } from "./template-organization";
 
@@ -82,6 +83,65 @@ describe("template configuration helpers", () => {
     );
     expect(resolveOrganizationDefault([platform, project], "default")?.itemId).toBe("project");
     expect(resolveOrganizationDefault([platform, inboundProject], "acme")?.itemId).toBe("platform");
+  });
+
+  describe("shared organization default (Phase 2, H12)", () => {
+    const platform = config({ itemId: "platform", organizationId: "default", isDefault: true });
+    const project = config({
+      itemId: "project",
+      organizationId: "default",
+      isProjectFallback: true,
+    });
+    const g2 = config({ itemId: "g2", defaultForOrganizationIds: ["acme", "globex"] });
+    const g3 = config({
+      itemId: "g3",
+      organizationId: "default",
+      defaultForOrganizationIds: ["initech"],
+    });
+    const acmeOwn = config({
+      itemId: "acme-own",
+      organizationId: "acme",
+      isOrganizationDefault: true,
+    });
+    const all = [platform, project, g2, g3, acmeOwn];
+
+    it("puts the organization's own default first, then the shared one, then the project and platform defaults", () => {
+      expect(resolveOrganizationDefault(all, "acme")?.itemId).toBe("acme-own");
+      expect(resolveOrganizationDefault(all, "globex")?.itemId).toBe("g2");
+      expect(resolveOrganizationDefault(all, "initech")?.itemId).toBe("g3");
+      expect(resolveOrganizationDefault(all, "umbrella")?.itemId).toBe("project");
+      expect(resolveOrganizationDefault([platform, g2], "umbrella")?.itemId).toBe("platform");
+    });
+
+    it("never resolves the Default organization through a list (C18)", () => {
+      const listsDefault = config({ itemId: "odd", defaultForOrganizationIds: ["default"] });
+      expect(sharedOrganizationDefault([listsDefault], "default")).toBeUndefined();
+      expect(resolveOrganizationDefault([platform, project, listsDefault], "default")?.itemId).toBe(
+        "project",
+      );
+    });
+
+    it("picks the lowest id, in ordinal order, when two configurations list the organization (C11)", () => {
+      const upper = config({ itemId: "B-1", defaultForOrganizationIds: ["acme"] });
+      const lower = config({ itemId: "a-1", defaultForOrganizationIds: ["acme"] });
+      const lowest = config({ itemId: "A-1", defaultForOrganizationIds: ["acme"] });
+      expect(sharedOrganizationDefault([lower, upper], "acme")?.itemId).toBe("B-1");
+      expect(sharedOrganizationDefault([lower, lowest, upper], "acme")?.itemId).toBe("A-1");
+    });
+
+    it("ignores inbound and other organizations' configurations that list it", () => {
+      const inbound = config({
+        itemId: "in",
+        isInbound: true,
+        defaultForOrganizationIds: ["acme"],
+      });
+      const other = config({
+        itemId: "globex-1",
+        organizationId: "globex",
+        defaultForOrganizationIds: ["acme"],
+      });
+      expect(sharedOrganizationDefault([inbound, other], "acme")).toBeUndefined();
+    });
   });
 
   it("names a language from the project's languages, else shows its code (D10)", () => {

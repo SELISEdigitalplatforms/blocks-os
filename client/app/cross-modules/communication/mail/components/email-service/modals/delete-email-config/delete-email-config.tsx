@@ -21,11 +21,17 @@ interface DeleteEmailConfigProps {
    * organizations without a default of their own fall back to the platform default.
    */
   projectDefaultName?: string;
+  /**
+   * The configuration's name and how many organizations share it as their default: with any, the
+   * dialog warns where their mail goes next.
+   */
+  sharedDefault?: { name: string; count: number };
 }
 const DeleteEmailConfig: React.FC<DeleteEmailConfigProps> = ({
   configId,
   onClose,
   projectDefaultName,
+  sharedDefault,
 }) => {
   const { t } = useT("os.communication.mail");
   const { isPending, mutateAsync } = useDeleteEmailConfig();
@@ -77,6 +83,11 @@ const DeleteEmailConfig: React.FC<DeleteEmailConfigProps> = ({
       {projectDefaultName && (
         <Banner variant="warning" className="mb-0">
           {t("DELETE_EMAIL_CONFIG.PROJECT_DEFAULT_WARNING", { name: projectDefaultName })}
+        </Banner>
+      )}
+      {!!sharedDefault?.count && (
+        <Banner variant="warning" className="mb-0">
+          {t("DELETE_EMAIL_CONFIG.SHARED_DEFAULT_WARNING", sharedDefault)}
         </Banner>
       )}
       <DialogFooter className="flex flex-row gap-2">
