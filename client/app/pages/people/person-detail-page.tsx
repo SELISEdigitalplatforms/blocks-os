@@ -8,7 +8,7 @@ import { useNavigate, useParams } from "react-router";
 import { useGetUserById } from "@blocks-idp/iam/hooks/use-user";
 import { PeopleStatusBadge } from "@/components/people/status-badge";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
-import { Button } from "@/components/ui-kits/button/button";
+import { Button } from "@/layouts/project-overview/project-button";
 import { ArrowLeft } from "lucide-react";
 import { useGetPeople } from "@/hooks/use-people";
 import { useGetProjects } from "@/hooks/use-project";
@@ -129,7 +129,7 @@ export const PersonDetailPage = () => {
             <Skeleton className="h-8 w-48" />
           ) : (
             <>
-              <h1 className="min-w-0 text-2xl font-bold tracking-tight">
+              <h1 className="min-w-0 text-xl font-semibold tracking-tight sm:text-2xl">
                 {fullName || t("PERSON_DETAIL_PAGE.PERSON_S_DETAILS")}
               </h1>
               {isPending && (

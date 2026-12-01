@@ -18,6 +18,10 @@
   --frost-paper: 214 28% 93%;
   --frost-dots: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cfilter id='b' x='-1' y='-1' width='3' height='3'%3E%3CfeGaussianBlur stdDeviation='0.55'/%3E%3C/filter%3E%3Ccircle cx='10' cy='10' r='0.85' fill='%236b809e' fill-opacity='0.62' filter='url(%23b)'/%3E%3C/svg%3E");
   --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.5rem;
+  --radius-2xl: 2rem;
 }
 .dark .os-console {
   --glass: hsl(218 32% 18% / 0.4);
@@ -59,6 +63,12 @@
   /* Secondary chips (badges, "+N") in the logo blue: the kit's pale grey matches the glass. */
   --secondary: var(--frost-chip);
   --secondary-foreground: var(--frost-chip-foreground);
+  /* Tailwind 4 aliases must resolve here, where the glass overrides live. */
+  --color-border: hsl(var(--border));
+  --color-border-default: hsl(var(--border-default));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
   border: 0;
   /* The console's corner (rounded-sm), so the glass sits on its layouts unchanged. */
   border-radius: 0.5rem;
@@ -111,6 +121,7 @@
      Only the fill and hairline change, so the kit's focus ring still shows. */
 .os-console [data-frost="field"] {
   --border: var(--frost-divider);
+  --color-border: hsl(var(--border));
   background-color: var(--glass-field);
 }
 

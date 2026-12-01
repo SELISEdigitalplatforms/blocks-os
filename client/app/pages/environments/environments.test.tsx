@@ -1,7 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { fireEvent, render as rtlRender, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const render = (ui: React.ReactNode) => rtlRender(<NuqsTestingAdapter>{ui}</NuqsTestingAdapter>);
 
 const h = vi.hoisted(() => ({
   selectedTenantGroup: "tg-1" as string | null,

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Package, Users, BookMinus, Settings, AlertTriangle } from "lucide-react";
-import { Button } from "@/components/ui-kits/button/button";
-import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
+import { Button } from "@/layouts/project-overview/project-button";
+import { Card, CardContent, CardHeader } from "@/layouts/project-overview/project-card";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";

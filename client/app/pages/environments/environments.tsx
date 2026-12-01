@@ -1,8 +1,13 @@
+import { PageHeader } from "@/components/page-header/page-header";
+import { Badge } from "@/layouts/project-overview/project-badge";
+import { SectionHeading } from "@/components/section-heading/section-heading";
+import { projectText } from "@/layouts/project-overview/project-text";
+import { parseAsBoolean, useQueryState } from "nuqs";
 import { AddEnvironmentModal } from "@/components/environment-card/add-environment-modal";
 import { EnvironmentCard } from "@/components/environment-card/environment-card";
 import { EnvironmentMigrationWizard } from "@/components/environment-migration/environment-migration-wizard";
 import { ProjectCardLoading } from "@/components/project-card/loading";
-import { Button } from "@/components/ui-kits/button/button";
+import { Button } from "@/layouts/project-overview/project-button";
 import {
   Dialog,
   DialogContent,
@@ -27,7 +32,7 @@ import {
 import { useProjectPermissions } from "@/hooks/use-project-access";
 import { useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { ArrowRightLeft, CircleHelp, Plus } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router";
 
 const KEY_START_MIGRATION = "ENVIRONMENTS.START_MIGRATION";
@@ -42,7 +47,7 @@ const ProjectGroupLoading = () => (
           <Skeleton className="h-10 w-40" />
         </div>
       </div>
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {Array(8)
           .fill(1)
           .map((_, index) => (
@@ -55,11 +60,10 @@ const ProjectGroupLoading = () => (
 export const EnvironmentsPage = () => {
   const { t } = useT("os.environments");
   const groupId = useProjectStore().selectedTenantGroup;
-  const {
-    data: environmentList,
-    isLoading,
-    isFetching,
-  } = useGetProjects({ tenantGroupId: groupId ?? "", enabled: !!groupId });
+  const { data: environmentList, isLoading } = useGetProjects({
+    tenantGroupId: groupId ?? "",
+    enabled: !!groupId,
+  });
   // Reads standing from the project-access endpoint rather than People/Gets. That call was
   // only ever made for its isOwner flag, and it now needs the `people::view` grant — so a
   // contributor granted only environments would have been 403'd on a page that has nothing to
@@ -67,6 +71,13 @@ export const EnvironmentsPage = () => {
   const { isOwner, can } = useProjectPermissions(groupId ?? undefined);
   const [addEnvModalOpen, setAddEnvModalOpen] = useState(false);
   const navigate = useNavigate();
+  const [newEnv, setNewEnv] = useQueryState("newEnv", parseAsBoolean.withDefault(false));
+  useEffect(() => {
+    if (!newEnv || !environmentList || !isOwner || environmentList[0]?.projects.length >= 8) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- open a modal requested by a URL command
+    setAddEnvModalOpen(true);
+    void setNewEnv(null);
+  }, [newEnv, environmentList, isOwner, setNewEnv]);
   const { data: migrationStatus, refetch: refetchMigrationStatus } = useGetMigrationStatus(
     groupId as string,
   );
@@ -86,7 +97,7 @@ export const EnvironmentsPage = () => {
   const handleAddEnvModalClose = () => {
     setAddEnvModalOpen(false);
   };
-  if (isLoading || isFetching || !environmentList || !environmentList[0]?.projects[0]) {
+  if (isLoading || !environmentList || !environmentList[0]?.projects[0]) {
     return <ProjectGroupLoading />;
   }
   // Creating an environment is owner-only and deliberately absent from the grant catalog:
@@ -101,81 +112,81 @@ export const EnvironmentsPage = () => {
   return (
     <main className="flex flex-1 flex-col gap-4 p-6 md:gap-6">
       <div>
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h4 className="text-lg font-semibold md:text-xl">{t("ENVIRONMENTS.TITLE")}</h4>
-            {/* The eight-environment cap is already enforced by hiding New Environment;
-                saying so up front beats the button quietly disappearing. */}
-            <p className="mt-0.5 text-sm text-medium-emphasis">
+        <PageHeader
+          title={t("ENVIRONMENTS.TITLE")}
+          description={projectText("ENVIRONMENTS_DESCRIPTION")}
+          titleSuffix={
+            <Badge variant="secondary" className="shrink-0 text-[11px] font-medium">
               {t("ENVIRONMENTS.USED_OF_MAX", { used: environmentList[0]?.projects?.length ?? 0 })}
-            </p>
-          </div>
-          <div className="flex gap-2 sm:gap-4">
-            {canStartMigration && (
-              <Button
-                variant="outline"
-                size="sm"
-                aria-label={t(KEY_START_MIGRATION)}
-                onClick={() => navigate("/app/data-migration")}
-                className="h-10 whitespace-nowrap text-sm"
-              >
-                <ArrowRightLeft className="mr-2 h-4 w-4" />
-                <span className="hidden sm:inline">{t(KEY_START_MIGRATION)}</span>
-              </Button>
-            )}
-            {canMigrate && !canStartMigration && (
-              <TooltipProvider>
-                <Tooltip>
-                  {/* A disabled button gets no pointer or focus events, so the focusable
+            </Badge>
+          }
+          actions={
+            <>
+              {" "}
+              {canStartMigration && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={t(KEY_START_MIGRATION)}
+                  onClick={() => navigate("/app/data-migration")}
+                  className="h-9 whitespace-nowrap text-sm"
+                >
+                  <ArrowRightLeft className="mr-2 h-4 w-4" />
+                  <span className="hidden sm:inline">{t(KEY_START_MIGRATION)}</span>
+                </Button>
+              )}
+              {canMigrate && !canStartMigration && (
+                <TooltipProvider>
+                  <Tooltip>
+                    {/* A disabled button gets no pointer or focus events, so the focusable
                       wrapper is what opens the explanation. */}
-                  <TooltipTrigger asChild>
-                    <span
-                      tabIndex={0}
-                      data-testid="start-migration-disabled-trigger"
-                      className="inline-flex"
-                    >
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        aria-label={t(KEY_START_MIGRATION)}
-                        disabled
-                        className="h-10 whitespace-nowrap text-sm"
+                    <TooltipTrigger asChild>
+                      <span
+                        tabIndex={0}
+                        data-testid="start-migration-disabled-trigger"
+                        className="inline-flex"
                       >
-                        <ArrowRightLeft className="mr-2 h-4 w-4" />
-                        <span className="hidden sm:inline">{t(KEY_START_MIGRATION)}</span>
-                      </Button>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent className="border-none bg-neutral-500 text-white shadow-none">
-                    {t("ENVIRONMENTS.ADD_ANOTHER_TO_MIGRATE")}
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            )}
-            {canAddEnvironment && (
-              <Button
-                variant="default"
-                size="sm"
-                onClick={() => setAddEnvModalOpen(true)}
-                className="h-10 whitespace-nowrap text-sm"
-              >
-                <Plus className="mr-2 h-4 w-4" />
-                <span className="hidden sm:inline">{t("ENVIRONMENTS.NEW_ENVIRONMENT")}</span>
-              </Button>
-            )}
-          </div>
-        </div>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          aria-label={t(KEY_START_MIGRATION)}
+                          disabled
+                          className="h-9 whitespace-nowrap text-sm"
+                        >
+                          <ArrowRightLeft className="mr-2 h-4 w-4" />
+                          <span className="hidden sm:inline">{t(KEY_START_MIGRATION)}</span>
+                        </Button>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent className="border-none bg-neutral-500 text-white shadow-none">
+                      {t("ENVIRONMENTS.ADD_ANOTHER_TO_MIGRATE")}
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              )}
+              {canAddEnvironment && (
+                <Button
+                  aria-label={t("ENVIRONMENTS.NEW_ENVIRONMENT")}
+                  variant="default"
+                  size="sm"
+                  onClick={() => setAddEnvModalOpen(true)}
+                  className="h-9 whitespace-nowrap text-sm"
+                >
+                  <Plus className="mr-2 h-4 w-4" />
+                  <span className="hidden sm:inline">{t("ENVIRONMENTS.NEW_ENVIRONMENT")}</span>
+                </Button>
+              )}
+            </>
+          }
+        />
         {environmentList[0]?.isShared && (
-          <div className="mb-4 mt-6 border-b-2 border-border pb-2">
-            <h5 className="text-sm font-medium text-muted-foreground">
-              {t("ENVIRONMENTS.SHARED_WITH_YOU")}
-            </h5>
-          </div>
+          <SectionHeading className="mb-3" title={t("ENVIRONMENTS.SHARED_WITH_YOU")} />
         )}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {environmentList[0]?.projects?.map((project) => (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {environmentList[0]?.projects?.map((project, index) => (
             <EnvironmentCard
               key={`shared-${project.itemId}`}
+              index={index}
               project={project}
               isMigrationOngoing={
                 getMigrationStateForTarget(migrationStatus, project.tenantId) === "in-progress"
@@ -188,14 +199,14 @@ export const EnvironmentsPage = () => {
         </div>
         {environmentList[0]?.isShared && environmentList[0]?.nonSharedProject?.length > 0 && (
           <>
-            <div className="mb-4 mt-8 border-b-2 border-border pb-2">
-              <h5 className="text-sm font-medium text-muted-foreground">
-                {t("ENVIRONMENTS.OTHERS")}
-              </h5>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <SectionHeading className="mb-3 mt-8" title={t("ENVIRONMENTS.OTHERS")} />
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
               {environmentList[0]?.nonSharedProject?.map((project) => (
-                <div key={`others-${project.itemId}`} className="pointer-events-none grayscale">
+                <div
+                  key={`others-${project.itemId}`}
+                  className="pointer-events-none grayscale"
+                  inert
+                >
                   <EnvironmentCard
                     key={`others-${project.itemId}`}
                     project={project}

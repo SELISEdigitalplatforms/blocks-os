@@ -1,11 +1,13 @@
+import { PageHeader } from "@/components/page-header/page-header";
+import { TableToolbar } from "@/components/table-toolbar/table-toolbar";
 import { InvitePeople } from "./invite-people";
 import { PeopleList } from "./people-list";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
-import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
+import { Card, CardContent, CardHeader } from "@/layouts/project-overview/project-card";
 import { useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { useGetPeople } from "@/hooks/use-people";
 import { useProjectPermissions } from "@/hooks/use-project-access";
-import { usePeopleFilterQueryParams } from "./people-filter-toolbar";
+import { PeopleFilterToolbar, usePeopleFilterQueryParams } from "./people-filter-toolbar";
 import { useMemo } from "react";
 
 export const PeopleManagementLoading = () => (
@@ -14,7 +16,7 @@ export const PeopleManagementLoading = () => (
       <Skeleton className="h-8 w-24" />
       <Skeleton className="h-10 w-32" />
     </div>
-    <div className="mb-5 mt-4 flex w-full flex-col">
+    <div className="mb-5 flex w-full flex-col">
       <Card>
         <CardHeader>
           <Skeleton className="h-10 w-full" />
@@ -82,20 +84,28 @@ export const PeopleManagement = () => {
 
   return (
     <main className="flex flex-col p-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h4 className="text-lg font-semibold md:text-xl">{t("PEOPLE_MANAGEMENT.PEOPLE")}</h4>
-          <p className="mt-0.5 text-sm text-medium-emphasis">
-            {t("PEOPLE_MANAGEMENT.MEMBER_COUNT", { count: data?.totalCount ?? 0 })}
-            {pendingCount > 0 && t("PEOPLE_MANAGEMENT.PENDING", { count: pendingCount })}
-          </p>
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          <InvitePeople existingEmails={existingEmails} canInvite={can("people", "invite")} />
-        </div>
-      </div>
-      <div className="mb-5 mt-4 flex w-full flex-col">
+      <PageHeader
+        title={t("PEOPLE_MANAGEMENT.PEOPLE")}
+        className="mb-3 sm:mb-4"
+        description={
+          t("PEOPLE_MANAGEMENT.MEMBER_COUNT", { count: data?.totalCount ?? 0 }) +
+          (pendingCount > 0 ? t("PEOPLE_MANAGEMENT.PENDING", { count: pendingCount }) : "")
+        }
+        toolbar={
+          <TableToolbar
+            actions={
+              can("people", "invite") ? (
+                <InvitePeople existingEmails={existingEmails} canInvite />
+              ) : null
+            }
+          >
+            <PeopleFilterToolbar />
+          </TableToolbar>
+        }
+      />
+      <div className="mb-5 flex w-full flex-col">
         <PeopleList
+          showToolbar={false}
           data={data}
           canInvite={can("people", "invite")}
           canRemove={can("people", "remove")}

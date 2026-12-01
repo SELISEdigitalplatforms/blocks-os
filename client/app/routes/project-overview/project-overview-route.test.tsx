@@ -149,7 +149,7 @@ describe("ProjectOverviewRoute", () => {
   it("shows the loading spinner while projects load", () => {
     h.projects = { data: undefined, isLoading: true, isError: false };
     renderRoute();
-    expect(screen.getByText("loading spinner")).toBeTruthy();
+    expect(screen.getByLabelText("Loading project")).toBeTruthy();
   });
 
   it("renders the layout and outlet for a valid tenant group", () => {

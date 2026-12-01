@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
-import { Button } from "@/components/ui-kits/button/button";
+import { Button } from "@/layouts/project-overview/project-button";
 import { useCreateProject } from "@/hooks/use-project";
 import { environmentOptions } from "@/constants/environment-options";
 import { isErrorWithErrors, showErrorToast } from "@seliseblocks/genesis-os/utils";

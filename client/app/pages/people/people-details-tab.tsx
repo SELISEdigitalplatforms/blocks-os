@@ -1,5 +1,5 @@
 import { User } from "@blocks-idp/iam/models/user";
-import { Card } from "@/components/ui-kits/card/card";
+import { Card } from "@/layouts/project-overview/project-card";
 import { CopyToClipboardButton } from "@/components/copy-to-clipboard-button";
 import { checkValidDate, formatFullDate } from "@/lib/utils";
 import { getUserDisplayName, getUserInitials } from "@blocks-idp/iam/utils/user-display-name";

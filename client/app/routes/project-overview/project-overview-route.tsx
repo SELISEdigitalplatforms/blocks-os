@@ -1,8 +1,8 @@
 import { useProjectPermissions } from "@/hooks/use-project-access";
 import { useGetProjects } from "@/hooks/use-project";
 import { ProjectOverviewLayout } from "@/layouts/project-overview/project-overview-layout";
-import { useT } from "@seliseblocks/genesis-os";
-import { AppLoadingSpinner } from "@seliseblocks/genesis-os/components";
+import { useT, tStatic } from "@seliseblocks/genesis-os";
+import { PageSkeleton } from "@/components/page-skeleton/page-skeleton";
 import type { LayoutProps } from "@seliseblocks/genesis-os/layouts";
 import { useProjectStore } from "@seliseblocks/genesis-os/store";
 import type { Menu } from "@seliseblocks/genesis-os/types";
@@ -127,7 +127,12 @@ export function ProjectOverviewRoute({
   }, [tenantGroupId, data, setTenantGroup, setSelectedProject]);
 
   if (!tenantGroupId) return <Navigate to={consolePath} replace />;
-  if (isLoading || isAccessLoading) return <AppLoadingSpinner />;
+  if (isLoading || isAccessLoading)
+    return (
+      <ProjectOverviewLayout navigationMenus={[]} redirectPaths={redirectPaths}>
+        <PageSkeleton label={tStatic("os.project-layout", "LOADING_PROJECT")} />
+      </ProjectOverviewLayout>
+    );
 
   // getProjects filters by tenantGroupId server-side, so a non-empty result
   // means the id resolves to a real project group.

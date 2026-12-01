@@ -1,12 +1,8 @@
+import { projectText } from "@/layouts/project-overview/project-text";
 import { ExternalLink } from "lucide-react";
-import { Badge } from "@/components/ui-kits/badge/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui-kits/card/card";
+import { Badge } from "@/layouts/project-overview/project-badge";
+import { Card, CardContent } from "@/layouts/project-overview/project-card";
+import { SectionHeading } from "@/components/section-heading/section-heading";
 import {
   Table,
   TableBody,
@@ -14,7 +10,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "@/components/ui-kits/table/table";
+} from "@/layouts/project-overview/project-table";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { CopyToClipboardButton } from "@/components/copy-to-clipboard-button";
 import { MaskedText } from "@/components/masked-text";
@@ -22,7 +18,6 @@ import { environmentOptions } from "@/constants/environment-options";
 import { formatDate } from "@/lib/utils";
 import { IProject } from "@/models/project.model";
 import { useGetEnvRepositories } from "@/hooks/use-project";
-import { useT } from "@seliseblocks/genesis-os";
 
 const DEFAULT_LAST_DEPLOYMENT = "0001-01-01T00:00:00";
 
@@ -59,7 +54,6 @@ const EnvironmentDomain = ({
   project: IProject;
   hasDeployment: boolean;
 }) => {
-  const { t } = useT("os.settings");
   const [primary, ...rest] = project.applications ?? [];
   if (!primary) return <span className="text-muted-foreground">-</span>;
   return (
@@ -77,11 +71,11 @@ const EnvironmentDomain = ({
       ) : (
         <span
           className="flex max-w-[220px] items-center gap-2 truncate text-muted-foreground"
-          title={t("ENVIRONMENTS_CARD.NO_REPOSITORY_HAS_BEEN_DEPLOYED")}
+          title={projectText("UI_NO_REPOSITORY_HAS_BEEN_DEPLOYED_FOR_THIS_ENVIRONMENT_YET")}
         >
           <span className="truncate">{primary.domain.replace(/^https?:\/\//, "")}</span>
           <Badge variant="outline" className="w-fit shrink-0 text-[10px]">
-            {t("ENVIRONMENTS_CARD.NOT_DEPLOYED")}
+            {projectText("UI_NOT_DEPLOYED")}
           </Badge>
         </span>
       )}
@@ -116,7 +110,6 @@ type EnvironmentsCardProps = {
 };
 
 export const EnvironmentsCard = ({ environments, isLoading = false }: EnvironmentsCardProps) => {
-  const { t } = useT("os.settings");
   const firstTenantId = environments[0]?.tenantId || "";
   const {
     data: envRepositories,
@@ -132,44 +125,39 @@ export const EnvironmentsCard = ({ environments, isLoading = false }: Environmen
   const showRowLoading = isLoading || (isRepoDataLoading && !envRepositories?.data);
 
   return (
-    <Card>
-      <CardHeader className="mb-4 flex flex-col gap-1">
-        <CardTitle>{t("ENVIRONMENTS_CARD.ENVIRONMENTS")}</CardTitle>
-        <CardDescription>
-          {t("ENVIRONMENTS_CARD.ENVIRONMENTS_PROVISIONED_FOR_THIS")}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="text-xs md:text-sm">
-                {t("ENVIRONMENTS_CARD.ENVIRONMENT")}
-              </TableHead>
-              <TableHead className="text-xs md:text-sm">
-                {t("ENVIRONMENTS_CARD.X_BLOCKS_KEY")}
-              </TableHead>
-              <TableHead className="text-xs md:text-sm">{t("ENVIRONMENTS_CARD.DOMAIN")}</TableHead>
-              <TableHead className="text-xs md:text-sm">
-                {t("ENVIRONMENTS_CARD.CREATED_ON")}
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {showRowLoading && <EnvironmentsTableLoading />}
-            {!showRowLoading &&
-              (environments.length === 0 ? (
+    <section className="space-y-3">
+      <SectionHeading
+        title={projectText("UI_ENVIRONMENTS")}
+        description={projectText(
+          "UI_ENVIRONMENTS_PROVISIONED_FOR_THIS_PROJECT_AND_THEIR_PUBLIC_DOMAINS",
+        )}
+      />
+      <Card className="overflow-hidden p-0">
+        <CardContent className="[&_[data-table-container]]:rounded-none [&_[data-table-container]]:shadow-none">
+          <Table aria-label={projectText("UI_PROJECT_ENVIRONMENTS")} className="min-w-[760px]">
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>{projectText("UI_ENVIRONMENT")}</TableHead>
+                <TableHead>{projectText("UI_X_BLOCKS_KEY")}</TableHead>
+                <TableHead>{projectText("UI_DOMAIN")}</TableHead>
+                <TableHead>{projectText("UI_CREATED_ON")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {showRowLoading ? (
+                <EnvironmentsTableLoading />
+              ) : environments.length === 0 ? (
                 <TableRow>
                   <TableCell
                     colSpan={COLUMN_COUNT}
                     className="h-24 text-center text-sm text-muted-foreground"
                   >
-                    {t("ENVIRONMENTS_CARD.NO_ENVIRONMENTS_FOUND_FOR_THIS")}
+                    {projectText("UI_NO_ENVIRONMENTS_FOUND_FOR_THIS_PROJECT")}
                   </TableCell>
                 </TableRow>
               ) : (
                 environments.map((environment) => (
-                  <TableRow key={environment.itemId} className="text-xs md:text-sm">
+                  <TableRow key={environment.itemId} className="text-sm">
                     <TableCell>
                       <EnvironmentBadge environment={environment.environment} />
                     </TableCell>
@@ -195,10 +183,11 @@ export const EnvironmentsCard = ({ environments, isLoading = false }: Environmen
                     </TableCell>
                   </TableRow>
                 ))
-              ))}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+    </section>
   );
 };

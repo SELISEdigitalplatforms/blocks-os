@@ -52,6 +52,7 @@ vi.mock("./people-list", () => ({
 // The filter toolbar hook is backed by nuqs, which needs a framework adapter.
 // Stub it so the component can read stable query params without one.
 vi.mock("./people-filter-toolbar", () => ({
+  PeopleFilterToolbar: () => <div>people filters</div>,
   usePeopleFilterQueryParams: () => ({
     queryParams: { page: 0, pageSize: 10, search: "", searchField: "email" },
     setQueryParams: vi.fn(),

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { Button } from "@/components/ui-kits/button/button";
+import { Button } from "@/layouts/project-overview/project-button";
 import {
   Dialog,
   DialogClose,
@@ -28,7 +28,7 @@ import {
   FormItem,
   FormMessage,
 } from "@/components/ui-kits/form/form";
-import { Input } from "@/components/ui-kits/input/input";
+import { Input } from "@/layouts/project-overview/project-input";
 import { useProjectStore, useT, tStatic } from "@seliseblocks/genesis-os";
 import { useInvitePeople } from "@/hooks/use-people";
 import { useGetProjects } from "@/hooks/use-project";

@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 type PageHeaderProps = {
   title: string;
@@ -7,6 +7,8 @@ type PageHeaderProps = {
   className?: string;
   actions?: ReactNode;
   titleSuffix?: ReactNode;
+  toolbarRef?: Ref<HTMLDivElement>;
+  toolbar?: ReactNode;
 };
 
 export const PageHeader = ({
@@ -15,6 +17,8 @@ export const PageHeader = ({
   className,
   actions,
   titleSuffix,
+  toolbarRef,
+  toolbar,
 }: PageHeaderProps) => {
   const heading = (
     <>
@@ -28,19 +32,23 @@ export const PageHeader = ({
     </>
   );
 
-  if (!actions) {
-    return <header className={cn("mb-4 space-y-1 sm:mb-6", className)}>{heading}</header>;
+  if (toolbarRef || toolbar || actions) {
+    return (
+      <header
+        className={cn(
+          "mb-4 flex flex-wrap items-end justify-between gap-3 sm:mb-6 sm:gap-4",
+          className,
+        )}
+      >
+        <div className="min-w-0 flex-1 basis-64 space-y-1">{heading}</div>
+        <div ref={toolbarRef} className="ml-auto w-full min-w-0 max-w-full sm:w-auto">
+          {toolbar ?? (
+            <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
+          )}
+        </div>
+      </header>
+    );
   }
 
-  return (
-    <header
-      className={cn(
-        "mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-start sm:justify-between sm:gap-4",
-        className,
-      )}
-    >
-      <div className="space-y-1">{heading}</div>
-      <div className="flex shrink-0 items-center justify-end gap-2">{actions}</div>
-    </header>
-  );
+  return <header className={cn("mb-4 space-y-1 sm:mb-6", className)}>{heading}</header>;
 };

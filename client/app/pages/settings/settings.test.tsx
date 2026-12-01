@@ -1,6 +1,9 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { render as rtlRender, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const render = (ui: React.ReactNode) => rtlRender(<NuqsTestingAdapter>{ui}</NuqsTestingAdapter>);
 
 const h = vi.hoisted(() => ({
   selectedProject: { itemId: "p-1", name: "Acme" } as { itemId: string; name: string } | null,
@@ -103,7 +106,10 @@ describe("SettingsPage", () => {
       }),
     );
     expect(h.toast).toHaveBeenCalledWith(
-      expect.objectContaining({ variant: "success", description: "Project name updated successfully" }),
+      expect.objectContaining({
+        variant: "success",
+        description: "Project name updated successfully",
+      }),
     );
   });
 
@@ -118,9 +124,9 @@ describe("SettingsPage", () => {
     await user.type(input, "ab");
 
     expect(await screen.findByText("Project name must be at least 3 characters")).toBeTruthy();
-    expect((within(dialog).getByRole("button", { name: "Update" }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    expect(
+      (within(dialog).getByRole("button", { name: "Update" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
   });
 
   it("shows an error toast when the update returns errors", async () => {
@@ -137,7 +143,10 @@ describe("SettingsPage", () => {
 
     await waitFor(() =>
       expect(h.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ variant: "destructive", description: "Failed to update project name" }),
+        expect.objectContaining({
+          variant: "destructive",
+          description: "Failed to update project name",
+        }),
       ),
     );
   });
@@ -156,7 +165,10 @@ describe("SettingsPage", () => {
 
     await waitFor(() =>
       expect(h.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ variant: "destructive", description: "An unexpected error occurred" }),
+        expect.objectContaining({
+          variant: "destructive",
+          description: "An unexpected error occurred",
+        }),
       ),
     );
   });

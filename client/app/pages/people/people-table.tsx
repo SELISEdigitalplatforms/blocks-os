@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui-kits/button/button";
+import { Button } from "@/layouts/project-overview/project-button";
 import {
   Dialog,
   DialogContent,
@@ -21,7 +21,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "@/components/ui-kits/table/table";
+} from "@/layouts/project-overview/project-table";
 import {
   CellContext,
   ColumnDef,
@@ -39,7 +39,7 @@ import { PeopleGroupedByEnvironments } from "@/models/people";
 import { useProjectStore, useT, tStatic } from "@seliseblocks/genesis-os";
 import { useAuthStore } from "@seliseblocks/genesis-os/store";
 import { environmentOptions } from "@/constants/environment-options";
-import { Badge } from "@/components/ui-kits/badge/badge";
+import { Badge } from "@/layouts/project-overview/project-badge";
 import { PeopleStatusBadge } from "@/components/people/status-badge";
 import { getUserDisplayName } from "@blocks-idp/iam/utils/user-display-name";
 
@@ -185,14 +185,16 @@ export const PeopleTable = ({
         accessorFn: (row) => getUserDisplayName(row.peopleDetails),
         header: () => (
           <div className="flex w-[220px] items-center">
-            <span className="font-bold text-medium-emphasis">{t("common:NAME")}</span>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-primary">
+              {t("common:NAME")}
+            </span>
           </div>
         ),
         cell: (info) => {
           const displayName = getUserDisplayName(info.row.original.peopleDetails);
 
           return (
-            <div className="ml-2 flex items-center gap-3 sm:ml-0">
+            <div className="flex items-center gap-3">
               <div className="relative flex h-8 w-8 min-w-8 items-center justify-center overflow-hidden rounded-full bg-muted">
                 {info.row.original.peopleDetails.profileImageUrl ? (
                   <img
@@ -212,7 +214,7 @@ export const PeopleTable = ({
                 !info.row.original.sharedEnviroments.some((env) => env.isCreator) && (
                   <PeopleStatusBadge
                     status={tStatic("os.people", "PEOPLE_TABLE.PENDING_INVITE")}
-                    className="w-fit bg-warning-100 px-2 py-0.5 text-[10px] text-xs font-normal text-warning-700"
+                    className="w-fit bg-warning-100 px-2 py-0.5 text-xs font-normal text-warning-700"
                   />
                 )}
               {/* Inactive: the account itself is not activated yet (no password / unverified).
@@ -222,7 +224,7 @@ export const PeopleTable = ({
                 !info.row.original.sharedEnviroments.some((env) => env.isCreator) && (
                   <PeopleStatusBadge
                     status="Inactive"
-                    className="w-fit bg-blocks-error-100 px-2 py-0.5 text-[10px] text-xs font-normal text-blocks-error-800"
+                    className="w-fit bg-blocks-error-100 px-2 py-0.5 text-xs font-normal text-blocks-error-800"
                   />
                 )}
             </div>
@@ -238,7 +240,9 @@ export const PeopleTable = ({
         id: "role",
         header: () => (
           <div className="flex w-[110px] items-center">
-            <span className="font-bold text-medium-emphasis">{t("PEOPLE_TABLE.ROLE")}</span>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-primary">
+              {t("PEOPLE_TABLE.ROLE")}
+            </span>
           </div>
         ),
         cell: ({ row }: CellContext<PeopleGroupedByEnvironments, unknown>) => {
@@ -247,13 +251,13 @@ export const PeopleTable = ({
             row.original.sharedEnviroments.every((env) => env.isCreator);
 
           return (
-            <div className="ml-2 sm:ml-0">
+            <div>
               <PeopleStatusBadge
                 status={isOwner ? t("PEOPLE_TABLE.OWNER") : t("PEOPLE_TABLE.CONTRIBUTOR")}
                 className={
                   isOwner
                     ? "w-fit bg-primary/10 px-2 py-0.5 text-xs font-normal text-primary"
-                    : "w-fit bg-neutral-100 px-2 py-0.5 text-xs font-normal text-medium-emphasis dark:bg-primary/10 dark:text-primary"
+                    : "w-fit bg-neutral-100 px-2 py-0.5 text-xs font-normal text-medium-emphasis"
                 }
               />
             </div>
@@ -265,11 +269,13 @@ export const PeopleTable = ({
         accessorFn: (row) => row.peopleDetails.email,
         header: () => (
           <div className="flex w-[180px] items-center">
-            <span className="font-bold text-medium-emphasis">{t("common:EMAIL")}</span>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-primary">
+              {t("common:EMAIL")}
+            </span>
           </div>
         ),
         cell: (info) => (
-          <div className="ml-2 w-[250px] truncate lowercase sm:ml-0 md:w-[300px]">
+          <div className="w-[250px] truncate lowercase md:w-[300px]">
             {info.row.original.peopleDetails.email || "-"}
           </div>
         ),
@@ -278,7 +284,9 @@ export const PeopleTable = ({
         id: "environments",
         header: () => (
           <div className="flex w-[180px] items-center">
-            <span className="font-bold text-medium-emphasis">{t("PEOPLE_TABLE.ENVIRONMENTS")}</span>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-primary">
+              {t("PEOPLE_TABLE.ENVIRONMENTS")}
+            </span>
           </div>
         ),
         cell: ({ row }: CellContext<PeopleGroupedByEnvironments, unknown>) => {
@@ -289,7 +297,7 @@ export const PeopleTable = ({
           const moreCount = totalEnvs - 2;
 
           return (
-            <div className="ml-2 flex w-[180px] flex-wrap gap-1 sm:ml-0 md:w-[240px]">
+            <div className="flex w-[180px] flex-wrap gap-1 md:w-[240px]">
               {totalEnvs > 0 ? (
                 <>
                   {displayedEnvs.map((env) => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo, useCallback } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/layouts/project-overview/project-card";
 import { CircleMinus, Plus } from "lucide-react";
 import { User } from "@blocks-idp/iam/models/user";
 import { useRemoveEnvironmentAccess, useInvitePeople } from "@/hooks/use-people";

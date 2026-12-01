@@ -1,10 +1,14 @@
+import { projectText } from "@/layouts/project-overview/project-text";
+import { PageHeader } from "@/components/page-header/page-header";
+import { SectionHeading } from "@/components/section-heading/section-heading";
+import { parseAsBoolean, useQueryState } from "nuqs";
 import { ReactNode, useEffect, useState } from "react";
 import { Pencil, Loader } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Button } from "@/components/ui-kits/button/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
+import { Button } from "@/layouts/project-overview/project-button";
+import { Card, CardContent, CardHeader } from "@/layouts/project-overview/project-card";
 import {
   Dialog,
   DialogContent,
@@ -12,7 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui-kits/dialog/dialog";
-import { Input } from "@/components/ui-kits/input/input";
+import { Input } from "@/layouts/project-overview/project-input";
 import { Label } from "@/components/ui-kits/label/label";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { toast } from "@/hooks/use-toast";
@@ -41,7 +45,7 @@ const SettingsLoading = () => (
       <CardContent className="space-y-6">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           {Array.from({ length: 4 }).map((_, index) => (
-            <div key={index} className="space-y-1">
+            <div key={index} className="min-w-0 space-y-1">
               <Skeleton className="h-4 w-24" />
               <Skeleton className="h-5 w-32" />
             </div>
@@ -54,8 +58,8 @@ const SettingsLoading = () => (
 );
 const InfoField = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="space-y-1">
-    <p className="text-sm text-muted-foreground">{label}</p>
-    <div className="font-medium">{children}</div>
+    <p className="text-xs text-muted-foreground">{label}</p>
+    <div className="break-words text-sm font-medium text-high-emphasis">{children}</div>
   </div>
 );
 const createProjectNameSchema = () =>
@@ -106,6 +110,16 @@ export const SettingsPage = () => {
       }
     }
   }, [project, selectedProject, setSelectedProject]);
+  const [editProject, setEditProject] = useQueryState(
+    "editProject",
+    parseAsBoolean.withDefault(false),
+  );
+  useEffect(() => {
+    if (!editProject || !canRename) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- open the rename form requested by a URL command
+    setIsEditOpen(true);
+    void setEditProject(null);
+  }, [editProject, canRename, setEditProject]);
   if (isLoading) return <SettingsLoading />;
   const handleSave = async (values: ProjectNameForm) => {
     if (!project) return;
@@ -140,34 +154,53 @@ export const SettingsPage = () => {
   const formattedDate = formatDate(new Date(project?.createdDate || ""));
   return (
     <main className="flex flex-col gap-6 p-6">
-      <h4 className="text-lg font-semibold md:text-xl">{t("SETTINGS.PROJECT_SETTINGS")}</h4>
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0">
-          <CardTitle>{t("SETTINGS.GENERAL_INFORMATION")}</CardTitle>
-          {canRename && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-10"
-              aria-label={t("SETTINGS.EDIT_PROJECT_NAME")}
-              onClick={() => setIsEditOpen(true)}
-            >
-              <Pencil className="mr-2 h-4 w-4" />
-              <span>{t("common:EDIT")}</span>
-            </Button>
-          )}
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            <InfoField label={t("common:NAME")}>{project?.name || "-"}</InfoField>
-            <InfoField label={t("SETTINGS.CREATED_ON")}>{formattedDate}</InfoField>
-            <InfoField label={t("SETTINGS.ENVIRONMENTS")}>{environments.length || "-"}</InfoField>
-            <InfoField label={t("SETTINGS.PLAN")}>{t("SETTINGS.FREE")}</InfoField>
-          </div>
-        </CardContent>
-      </Card>
+      <PageHeader
+        title={projectText("UI_PROJECT_SETTINGS")}
+        description={projectText("UI_MANAGE_THIS_PROJECT_S_DETAILS_AND_CONFIGURATION")}
+        className="mb-0 sm:mb-0"
+      />
+      <section className="space-y-2">
+        <SectionHeading
+          title={projectText("UI_GENERAL_INFORMATION")}
+          description={projectText("UI_PROJECT_DETAILS_AT_A_GLANCE")}
+        />
+        <Card className="px-4 py-3">
+          <CardContent>
+            <div className="grid grid-cols-2 gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]">
+              <InfoField label={projectText("UI_NAME")}>
+                {isLoading ? (
+                  <Skeleton className="h-5 w-full max-w-40" />
+                ) : (
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="min-w-0 break-words">{project?.name || "-"}</span>
+                    {canRename && project && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 w-6 shrink-0 p-0 text-muted-foreground"
+                        aria-label={projectText("UI_EDIT_PROJECT_NAME")}
+                        title={projectText("UI_EDIT_PROJECT_NAME")}
+                        onClick={() => setIsEditOpen(true)}
+                      >
+                        <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </InfoField>
+              <InfoField label={projectText("UI_CREATED_ON")}>
+                {isLoading ? <Skeleton className="h-5 w-full max-w-32" /> : formattedDate}
+              </InfoField>
+              <InfoField label={projectText("UI_ENVIRONMENTS")}>
+                {isLoading ? <Skeleton className="h-5 w-8" /> : environments.length || "-"}
+              </InfoField>
+              <InfoField label={projectText("UI_PLAN")}>{projectText("UI_FREE")}</InfoField>
+            </div>
+          </CardContent>
+        </Card>
+      </section>
 
-      <EnvironmentsCard environments={environments} />
+      <EnvironmentsCard environments={environments} isLoading={isLoading} />
       <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>

@@ -35,7 +35,7 @@ vi.mock("./people-table", () => ({
   ),
 }));
 
-vi.mock("@/components/ui-kits/pagination/pagination", () => ({
+vi.mock("@/layouts/project-overview/project-pagination", () => ({
   Pagination: () => <div data-testid="pagination">pagination</div>,
 }));
 

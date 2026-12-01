@@ -1,6 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const render = (ui: React.ReactNode) => rtlRender(<NuqsTestingAdapter>{ui}</NuqsTestingAdapter>);
 
 const h = vi.hoisted(() => ({
   selectedTenantGroup: "group-1" as string | undefined,
@@ -100,6 +103,12 @@ const fakeServer =
     };
   };
 
+const openSearch = () => {
+  const trigger = screen.queryByRole("button", { name: "Search repositories" });
+  if (trigger?.getAttribute("aria-expanded") === "false") fireEvent.click(trigger);
+  return screen.getByPlaceholderText("Search repositories...");
+};
+
 describe("RepositoriesPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -176,11 +185,9 @@ describe("RepositoriesPage", () => {
       ]),
     );
     render(<RepositoriesPage />);
-    await user.type(screen.getByPlaceholderText("Search repositories..."), "other");
+    await user.type(openSearch(), "other");
 
-    await waitFor(() =>
-      expect(h.useGetAssets).toHaveBeenLastCalledWith("group-1", 0, 12, "other"),
-    );
+    await waitFor(() => expect(h.useGetAssets).toHaveBeenLastCalledWith("group-1", 0, 12, "other"));
     await waitFor(() => expect(screen.queryByText("acme/service")).toBeNull());
     expect(screen.getByText("other/repo")).toBeTruthy();
   });
@@ -189,7 +196,7 @@ describe("RepositoriesPage", () => {
     const user = userEvent.setup();
     h.useGetAssets.mockImplementation(fakeServer([resource]));
     render(<RepositoriesPage />);
-    await user.type(screen.getByPlaceholderText("Search repositories..."), "zzz-nope");
+    await user.type(openSearch(), "zzz-nope");
     expect(await screen.findByText("No repositories found.")).toBeTruthy();
     // The search box has to survive an empty result, otherwise the term cannot be cleared.
     expect(screen.getByPlaceholderText("Search repositories...")).toBeTruthy();
@@ -235,7 +242,7 @@ describe("RepositoriesPage", () => {
     await user.click(nextPage);
     await waitFor(() => expect(h.useGetAssets).toHaveBeenLastCalledWith("group-1", 1, 12, ""));
 
-    await user.type(screen.getByPlaceholderText("Search repositories..."), "repo-2");
+    await user.type(openSearch(), "repo-2");
 
     await waitFor(() =>
       expect(h.useGetAssets).toHaveBeenLastCalledWith("group-1", 0, 12, "repo-2"),
@@ -344,7 +351,10 @@ describe("RepositoriesPage", () => {
       }),
     );
     expect(h.toast).toHaveBeenCalledWith(
-      expect.objectContaining({ variant: "success", description: "Repository removed successfully" }),
+      expect.objectContaining({
+        variant: "success",
+        description: "Repository removed successfully",
+      }),
     );
     expect(h.refetch).toHaveBeenCalled();
   });

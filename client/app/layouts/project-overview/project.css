@@ -1,0 +1,115 @@
+.os-project-shell {
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --sidebar-background: 214 45% 98%;
+}
+.dark .os-project-shell {
+  --sidebar-background: 218 34% 12%;
+}
+.os-project-shell > aside {
+  background: hsl(var(--sidebar-background));
+}
+.os-project-shell .shadow-surface-ring {
+  box-shadow: 0 0 0 1px hsl(var(--border));
+}
+.os-project-pages {
+  --radius-sm: 0.5rem;
+}
+.os-project-pages > main {
+  width: 100%;
+  max-width: 1520px;
+  margin-inline: auto;
+}
+/* Keep the shared table contract intact: the glass rules use these data markers. */
+.os-project-pages table[data-table] {
+  width: 100%;
+  border-collapse: collapse;
+  background: transparent;
+}
+.os-project-pages table[data-table] > thead > tr > th {
+  height: 40px;
+  padding: 0 20px;
+  border-bottom: 1px solid hsl(var(--border-default));
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: hsl(var(--primary));
+}
+.os-project-pages table[data-table] > thead > tr > th :where(div, span, button, a) {
+  font-size: inherit;
+  font-weight: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+/* Table filters retain the normal field typography, as in Blocks One. */
+.os-project-pages table[data-table] > thead > tr > th :is(input, textarea, [role="combobox"]),
+.os-project-pages table[data-table] > thead > tr > th [role="combobox"] :where(div, span) {
+  font-size: 14px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.os-project-pages table[data-table] > tbody > tr > td {
+  padding: 16px 20px;
+  border-top: 1px solid hsl(var(--border) / 0.5);
+  background-color: transparent;
+  transition: background-color 150ms;
+}
+.os-project-pages
+  table[data-table]
+  > tbody
+  > tr:not([data-details="true"]):is(:hover, :focus-within)
+  > td {
+  background-image: linear-gradient(hsl(var(--surface-warm) / 0.4), hsl(var(--surface-warm) / 0.4));
+}
+.os-project-pages table[data-table] > tbody > tr[aria-disabled="true"] {
+  opacity: 0.6;
+}
+.os-project-pages [data-skeleton] {
+  background: var(--frost-skeleton);
+}
+.os-project-pages input:not([type="checkbox"]) {
+  min-width: 0;
+}
+.os-project-shell [role="navigation"] {
+  scrollbar-width: thin;
+}
+.os-project-shell ::selection {
+  background: hsl(var(--primary) / 0.18);
+}
+@media (prefers-reduced-motion: reduce) {
+  .os-project-shell [class*="animate-"] {
+    animation: none;
+  }
+}
+
+/* Project forms use the same glass as the board while retaining the shared dialog behavior. */
+body:has(.os-project-shell) [role="dialog"]:not(.command-palette-glass):not(.os-project-shell) {
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  border: 0;
+  background: hsl(0 0% 100% / 0.78);
+  box-shadow: 0 18px 36px -14px hsl(var(--foreground) / 0.22);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+}
+.dark
+  body:has(.os-project-shell)
+  [role="dialog"]:not(.command-palette-glass):not(.os-project-shell) {
+  background: hsl(var(--card) / 0.8);
+}
+@media (prefers-reduced-transparency: reduce) {
+  body:has(.os-project-shell) [role="dialog"]:not(.command-palette-glass):not(.os-project-shell) {
+    background: hsl(var(--card));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Select menus render through a portal, outside the project shell. */
+.os-project-select {
+  --radius-sm: 0.5rem;
+}
