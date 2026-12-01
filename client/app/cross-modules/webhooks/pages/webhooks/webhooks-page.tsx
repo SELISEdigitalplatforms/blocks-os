@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Loader2, Plus, Webhook } from "lucide-react";
+import { Plus, Webhook } from "lucide-react";
+import { GlassListSkeleton } from "@/components/glass-list-skeleton/glass-list-skeleton";
 import { parseAsBoolean, useQueryState } from "nuqs";
 import { Link, useNavigate } from "react-router";
 import { useT } from "@seliseblocks/genesis-os";
@@ -44,11 +45,7 @@ export function WebhooksPage() {
   const addDialog = <WebhookFormDialog open={isAddOpen} onOpenChange={setIsAddOpen} />;
 
   if (isLoading) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground/40" />
-      </div>
-    );
+    return <GlassListSkeleton toolbar sections={[5]} columns={4} />;
   }
 
   if (isError) {

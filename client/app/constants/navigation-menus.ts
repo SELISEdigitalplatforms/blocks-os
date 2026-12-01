@@ -112,6 +112,7 @@ export const navigationMenus: Menu[] = [
     },
     disabled: true, // Temporarily disabled
   },
+  { type: "separator", id: "separator-os", app: "OS" },
   { type: "separator", id: "separator-identity" },
   {
     id: "service-identity__secret-management",

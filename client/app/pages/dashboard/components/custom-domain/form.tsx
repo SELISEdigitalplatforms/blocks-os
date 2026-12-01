@@ -7,7 +7,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui-kits/select/select";
+} from "@/layouts/project-overview/project-select";
 import {
   Form,
   FormControl,
@@ -15,7 +15,7 @@ import {
   FormItem,
   FormMessage,
 } from "@/components/ui-kits/form/form";
-import { Button } from "@/components/ui-kits/button/button";
+import { Button } from "@/layouts/project-overview/project-button";
 import { useT, tStatic } from "@seliseblocks/genesis-os";
 
 const createFormSchema = () =>

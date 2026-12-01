@@ -53,7 +53,7 @@ export const ServiceList = () => {
           <AccordionItem
             value={service.itemId}
             key={service.itemId}
-            className="rounded-sm border bg-background"
+            className="rounded-sm border bg-card"
           >
             <ServiceCard
               key={service.itemId}

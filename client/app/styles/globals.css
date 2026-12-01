@@ -20,6 +20,14 @@
 }
 
 @theme {
+  --color-sidebar: hsl(var(--sidebar-background));
+  --color-sidebar-foreground: hsl(var(--sidebar-foreground));
+  --color-sidebar-primary: hsl(var(--sidebar-primary));
+  --color-sidebar-primary-foreground: hsl(var(--sidebar-primary-foreground));
+  --color-sidebar-accent: hsl(var(--sidebar-accent));
+  --color-sidebar-accent-foreground: hsl(var(--sidebar-accent-foreground));
+  --color-sidebar-border: hsl(var(--sidebar-border));
+  --color-sidebar-ring: hsl(var(--sidebar-ring));
   /* Blocks mineral palette (see :root below), the console's names. */
   --color-primary-hover: hsl(var(--primary-hover));
   --color-primary-active: hsl(var(--primary-active));
@@ -1013,4 +1021,174 @@
     opacity: 1;
     transform: none;
   }
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Modals in the Blocks One frosted look: every dialog, sheet and drawer (the kit's
+   `*Content` carry `modal-glass`). Frosted rather than clear, like the command palette:
+   heavy blur so the page behind never competes with the form, a soft raised shadow, no
+   rim. Unlayered on purpose, so a caller's leftover `bg-*`, `border` or `shadow-lg` can't
+   turn one modal back to solid. Mirrors Blocks One's `.modal-glass`; the tokens are
+   prefixed so they don't collide with the page glass (`.os-console`), which differs.
+   ────────────────────────────────────────────────────────────────────────── */
+:root {
+  --modal-glass: hsl(0 0% 100% / 0.78);
+  --modal-field: hsl(0 0% 100% / 0.88);
+  --modal-tile: hsl(0 0% 100% / 0.45);
+  --modal-divider: 214 18% 82%;
+  --modal-muted: 215 20% 34%;
+  --modal-chip: 205 63% 89%;
+  --modal-chip-foreground: 205 72% 26%;
+  --modal-ring:
+    0 2px 4px hsl(222 26% 13% / 0.08), 0 18px 36px -14px hsl(218 40% 20% / 0.36),
+    0 40px 70px -32px hsl(218 45% 18% / 0.36);
+}
+:root[class~="dark"] {
+  --modal-glass: hsl(218 30% 13% / 0.8);
+  --modal-field: hsl(218 30% 14% / 0.78);
+  --modal-tile: hsl(218 30% 20% / 0.5);
+  --modal-divider: 216 18% 30%;
+  --modal-muted: 215 17% 67%;
+  --modal-chip: 205 50% 26%;
+  --modal-chip-foreground: 205 80% 88%;
+  --modal-ring: 0 22px 44px -22px hsl(0 0% 0% / 0.8);
+}
+.modal-glass:not(.command-palette-glass) {
+  --border: var(--modal-divider);
+  --border-default: var(--modal-divider);
+  --muted-foreground: var(--modal-muted);
+  --secondary: var(--modal-chip);
+  --secondary-foreground: var(--modal-chip-foreground);
+  /* Tailwind 4 aliases resolve at :root; re-resolve them where the overrides live. */
+  --color-border: hsl(var(--border));
+  --color-border-default: hsl(var(--border-default));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  border-color: hsl(var(--modal-divider) / 0.7);
+  background: var(--modal-glass);
+  box-shadow: var(--modal-ring);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+}
+/* Centred dialogs have no edge to sit on, so no hairline; sheets and drawers keep theirs. */
+.modal-glass.grid {
+  border-width: 0;
+}
+/* Cards inside a modal are lighter tiles on it, not a second blur and shadow. */
+.modal-glass:not(.command-palette-glass) .bg-card.border,
+.modal-glass:not(.command-palette-glass) .bg-card.shadow-surface-ring {
+  border-color: hsl(var(--modal-divider) / 0.8);
+  background: var(--modal-tile);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* Fields on a modal: near-solid so typing stays crisp. */
+.modal-glass:not(.command-palette-glass)
+  :is(input, textarea, [role="combobox"]):is(.bg-background, .bg-card, .bg-transparent),
+.modal-glass:not(.command-palette-glass) [data-frost="field"] {
+  background-color: var(--modal-field);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .modal-glass:not(.command-palette-glass) {
+    background: hsl(var(--popover));
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .modal-glass:not(.command-palette-glass) {
+    background: hsl(var(--popover));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Dropdowns (menus, selects, popovers, hover cards) are `frost-pop` glass. A combobox's
+   command list inside one is see-through, so the glass isn't hidden behind a solid fill. */
+.frost-pop [cmdk-root] {
+  background: transparent;
+}
+
+/* Empty states ("No matching secrets", "No data yet"): frosted glass like the cards around
+   them. On their own they are a glass card; inside a card, table or modal they let that
+   surface show through rather than paint a solid block on it. The icon tile takes a soft
+   primary tint, since the kit's --muted is near-white and vanishes on glass. */
+[data-empty-state] {
+  border-color: hsl(var(--border) / 0.6);
+  background: var(--glass);
+  box-shadow: var(--frost-edge), var(--frost-ring);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  backdrop-filter: blur(24px) saturate(1.8);
+}
+:is(.bg-card, .frost-card, .modal-glass, [data-table-container], table) [data-empty-state] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+[data-empty-state] [data-empty-state-icon] {
+  background: hsl(var(--primary) / 0.1);
+  color: hsl(var(--primary));
+}
+[data-empty-state] [data-empty-state-icon] svg {
+  color: inherit;
+}
+@media (prefers-reduced-transparency: reduce) {
+  [data-empty-state] {
+    background: hsl(var(--card));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Outline buttons on glass (the frosted pages and every modal): a translucent white pane with
+   a hairline instead of a solid white block, filling in on hover. Matched by the kit's outline
+   signature (`border-input bg-background`), which hand-rolled outline links share. */
+:root {
+  --glass-button: hsl(0 0% 100% / 0.55);
+  --glass-button-hover: hsl(0 0% 100% / 0.9);
+}
+:root[class~="dark"] {
+  --glass-button: hsl(218 30% 18% / 0.5);
+  --glass-button-hover: hsl(218 30% 22% / 0.8);
+}
+:is(.os-console, .modal-glass) :is(button, a).border-input.bg-background {
+  border-color: hsl(var(--modal-divider));
+  background-color: var(--glass-button);
+  -webkit-backdrop-filter: blur(8px) saturate(1.4);
+  backdrop-filter: blur(8px) saturate(1.4);
+}
+:is(.os-console, .modal-glass)
+  :is(button, a).border-input.bg-background:is(:hover, :focus-visible) {
+  background-color: var(--glass-button-hover);
+}
+
+/* Bordered boxes inside a modal that carry no fill of their own (a status row, radio option
+   cards, an upload drop zone) are white fields on the glass, not see-through outlines. */
+.modal-glass:not(.command-palette-glass)
+  :is(div, label, section, fieldset).border:is(.rounded-sm, .rounded-md, .rounded-lg):not(
+    [class*="bg-"]
+  ),
+.modal-glass:not(.command-palette-glass) .border-dashed {
+  background-color: var(--modal-field);
+}
+/* A selected option card keeps its primary tint over the white. */
+.modal-glass:not(.command-palette-glass) .border.border-primary[class*="bg-primary/"] {
+  background-image: linear-gradient(hsl(var(--primary) / 0.06), hsl(var(--primary) / 0.06));
+  background-color: var(--modal-field);
+}
+
+/* Search boxes on the frosted pages: genesis's `SearchInput` is a `border bg-background`
+   wrapper around its own input. The wrapper takes the field glass and the input inside goes
+   transparent, so there is one white pane rather than a white box in a grey one. */
+.os-console div.border.bg-background:has(> input),
+.os-console div.border.bg-background:has(> svg + input) {
+  border-color: hsl(var(--frost-divider));
+  background-color: var(--glass-field);
+}
+.os-console div.border.bg-background > input {
+  background-color: transparent;
 }

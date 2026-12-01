@@ -79,11 +79,18 @@ describe("DomainTable", () => {
     expect(screen.getByText("Unverified")).toBeTruthy();
   });
 
-  it("aligns the search field to the left of the table", () => {
+  it("expands the section search and returns focus on Escape", async () => {
+    const user = userEvent.setup();
     render(<DomainTable data={domains} />);
-    const search = screen.getByPlaceholderText("Search domains...");
-    expect(search.parentElement?.parentElement?.className).toContain("justify-start");
-    expect(search.className).toContain("w-64");
+    const trigger = screen.getByRole("button", { name: "Search domains" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await user.click(trigger);
+    const field = screen.getByRole("searchbox", { name: "Search domains" });
+    expect(field.closest("header")).toBeTruthy();
+    expect(field).toBe(document.activeElement);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toBe(document.activeElement));
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("renders an empty state when there are no domains", () => {

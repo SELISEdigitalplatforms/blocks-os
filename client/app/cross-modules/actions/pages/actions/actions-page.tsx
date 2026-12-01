@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Loader2, Zap } from "lucide-react";
+import { Zap } from "lucide-react";
+import { GlassListSkeleton } from "@/components/glass-list-skeleton/glass-list-skeleton";
 import { useT } from "@seliseblocks/genesis-os";
 import { Button } from "@/components/ui-kits/button/button";
 import { FilterControls } from "@/components/filter-toolbar";
@@ -94,11 +95,7 @@ export function ActionsPage() {
   };
 
   if (isLoading) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground/40" />
-      </div>
-    );
+    return <GlassListSkeleton toolbar sectionTitles sections={[4, 3]} columns={5} />;
   }
 
   if (isError) {

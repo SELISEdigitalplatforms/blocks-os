@@ -1,4 +1,4 @@
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui-kits/card/card";
+import { Card, CardHeader, CardTitle, CardContent } from "@/layouts/project-overview/project-card";
 import { getRuntimeEnv } from "@/lib/runtime-env";
 import { InfoIcon } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";

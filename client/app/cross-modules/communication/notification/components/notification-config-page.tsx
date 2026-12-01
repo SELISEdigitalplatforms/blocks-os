@@ -22,7 +22,7 @@ export function NotificationConfigPage({
   const { data, isLoading, isError } = useGetNotificationConfig(itemId);
 
   if (itemId && isLoading) {
-    return <Skeleton className="h-64 w-full max-w-[880px] rounded" />;
+    return <Skeleton className="h-64 w-full rounded" />;
   }
   if (itemId && (isError || !data?.itemId)) {
     return (

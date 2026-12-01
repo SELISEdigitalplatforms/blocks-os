@@ -8,7 +8,7 @@ import {
 } from "@/components/ui-kits/dialog/dialog";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { Label } from "@/components/ui-kits/label/label";
-import { Button } from "@/components/ui-kits/button/button";
+import { Button } from "@/layouts/project-overview/project-button";
 import type { IDomain } from "@/models/project.model";
 import { getRuntimeEnv } from "@/lib/runtime-env";
 import { Info } from "lucide-react";

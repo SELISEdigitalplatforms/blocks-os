@@ -55,7 +55,7 @@ const Section = ({ id, title, description, children }: SectionProps) => (
   <section
     id={sectionDomId(id)}
     aria-labelledby={`${sectionDomId(id)}-title`}
-    className="scroll-mt-4 rounded-lg border bg-card p-5 sm:p-6"
+    className="scroll-mt-4 rounded-sm border bg-card p-5 sm:p-6"
   >
     <div className="mb-5 space-y-1">
       <h2 id={`${sectionDomId(id)}-title`} className="text-base font-semibold text-high-emphasis">
@@ -76,8 +76,8 @@ const PageSkeleton = () => {
       aria-label={t("OIDC_CLIENT_PAGE.LOADING")}
     >
       <Skeleton className="h-4 w-28" />
-      <Skeleton className="h-24 w-full rounded-lg" />
-      <Skeleton className="h-64 w-full rounded-lg" />
+      <Skeleton className="h-24 w-full rounded-sm" />
+      <Skeleton className="h-64 w-full rounded-sm" />
     </div>
   );
 };
@@ -85,7 +85,7 @@ const PageSkeleton = () => {
 const NotFound = ({ listPath }: Readonly<{ listPath: string }>) => {
   const { t } = useT(I18N_MODULE);
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-3 rounded-lg border bg-card p-6">
+    <div className="mx-auto w-full max-w-6xl space-y-3 rounded-sm border bg-card p-6">
       <h1 className="text-base font-semibold text-high-emphasis">
         {t("OIDC_CLIENT_PAGE.NOT_FOUND_TITLE")}
       </h1>
@@ -118,7 +118,7 @@ const OidcClientHeader = ({ clientId, name, credential, loginPolicy }: HeaderPro
     : "";
 
   return (
-    <header className="flex items-start gap-3 rounded-lg border bg-card p-5">
+    <header className="flex items-start gap-3 rounded-sm border bg-card p-5">
       <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary/10">
         <Shield className="h-5 w-5 text-primary" />
       </div>
@@ -173,7 +173,7 @@ const SectionNav = ({ sections, active, onSelect }: SectionNavProps) => {
   return (
     <nav
       aria-label={t("OIDC_CLIENT_PAGE.SECTIONS")}
-      className="hidden w-52 shrink-0 flex-col gap-0.5 rounded-lg border bg-card p-2 lg:flex"
+      className="hidden w-52 shrink-0 flex-col gap-0.5 rounded-sm border bg-card p-2 lg:flex"
     >
       {sections.map((section) => (
         <button
@@ -271,7 +271,7 @@ const OidcClientSections = ({ ctl, titleOf, listPath }: OidcClientSectionsProps)
           </Section>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border bg-card p-4">
           <p className="text-sm text-muted-foreground">{t("OIDC_CLIENT_PAGE.SAVE_HINT")}</p>
           <div className="flex gap-2">
             <Button asChild variant="outline">

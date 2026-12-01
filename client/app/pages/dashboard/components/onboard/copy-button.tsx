@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui-kits/button/button";
+import { Button } from "@/layouts/project-overview/project-button";
 import { cn } from "@/lib/utils";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";

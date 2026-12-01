@@ -110,11 +110,18 @@ describe("ProjectRepoTable", () => {
     expect(screen.queryByPlaceholderText("Search repositories...")).toBeNull();
   });
 
-  it("aligns the search field to the left of the table", () => {
+  it("expands the section search and returns focus on Escape", async () => {
+    const user = userEvent.setup();
     renderTable([repo()]);
-    const search = screen.getByPlaceholderText("Search repositories...");
-    expect(search.parentElement?.parentElement?.className).toContain("justify-start");
-    expect(search.className).toContain("w-64");
+    const trigger = screen.getByRole("button", { name: "Search repositories" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await user.click(trigger);
+    const field = screen.getByRole("searchbox", { name: "Search repositories" });
+    expect(field.closest("header")).toBeTruthy();
+    expect(field).toBe(document.activeElement);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toBe(document.activeElement));
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("filters repository names by case-insensitive substring without changing source data", async () => {

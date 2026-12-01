@@ -158,7 +158,7 @@ export function EmailConfigCard({
   return (
     <AccordionItem
       value={config.itemId}
-      className={cn("rounded-sm border bg-background px-4", !isFirst && "mt-6")}
+      className={cn("rounded-sm border bg-card px-4", !isFirst && "mt-6")}
     >
       {/* The menu sits beside the trigger, not inside it: a button inside the accordion's button
           is invalid, and would fold "More actions for …" into the card's own accessible name. */}

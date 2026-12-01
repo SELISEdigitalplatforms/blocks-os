@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,7 +25,11 @@ describe("OnboardProject", () => {
 
   it("opens the dialog with the selected project", async () => {
     const user = userEvent.setup();
-    render(<OnboardProject />);
+    render(
+      <MemoryRouter>
+        <OnboardProject />
+      </MemoryRouter>,
+    );
 
     expect(screen.queryByTestId("onboard-dialog")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Bootstrap" }));
@@ -34,7 +39,11 @@ describe("OnboardProject", () => {
 
   it("still renders while the project is unavailable", () => {
     h.project = undefined;
-    render(<OnboardProject />);
+    render(
+      <MemoryRouter>
+        <OnboardProject />
+      </MemoryRouter>,
+    );
     expect(screen.getByRole("button", { name: "Bootstrap" })).toBeTruthy();
   });
 });

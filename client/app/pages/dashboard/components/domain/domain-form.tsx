@@ -6,8 +6,8 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui-kits/form/form";
-import { Input } from "@/components/ui-kits/input/input";
-import { Button } from "@/components/ui-kits/button/button";
+import { Input } from "@/layouts/project-overview/project-input";
+import { Button } from "@/layouts/project-overview/project-button";
 import { DialogClose, DialogFooter } from "@/components/ui-kits/dialog/dialog";
 import { useUpdateProject } from "@/hooks/use-project";
 import type { IDomain } from "@/models/project.model";

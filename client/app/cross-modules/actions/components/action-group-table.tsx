@@ -142,7 +142,7 @@ function ActionRows({
         <TableRow id={panelId}>
           <TableCell colSpan={5} className="bg-muted/30">
             <p className="mb-2 text-xs text-muted-foreground">{t("ACTIONS_PAGE.PAYLOAD_HINT")}</p>
-            <pre className="overflow-x-auto rounded-sm border border-border bg-background p-3 text-xs">
+            <pre className="overflow-x-auto rounded-sm border border-border bg-white p-3 text-xs dark:bg-card">
               <code>{buildPayloadExample(action)}</code>
             </pre>
           </TableCell>

@@ -1,19 +1,27 @@
-import { useState } from "react";
-import { Plus } from "lucide-react";
-import { Button } from "@/components/ui-kits/button/button";
-import { DashboardSectionCard } from "@seliseblocks/genesis-os/components";
+import { useEffect, useState } from "react";
+import { parseAsBoolean, useQueryState } from "nuqs";
 import { DomainFormDialog } from "./domain-form-dialog";
 import { DomainTable } from "./domain-table";
 import type { IDomain } from "@/models/project.model";
-import { useT } from "@seliseblocks/genesis-os";
 
 interface DomainsSectionProps {
   applications: IDomain[];
 }
 
 export const DomainsSection = ({ applications }: DomainsSectionProps) => {
-  const { t } = useT("os.dashboard");
   const [addDialogOpen, setAddDialogOpen] = useState(false);
+
+  // Lets the command palette's "Add Domain" action deep-link here via `?addDomain=true`.
+  const [addDomainQueryParam, setAddDomainQueryParam] = useQueryState(
+    "addDomain",
+    parseAsBoolean.withDefault(false),
+  );
+  useEffect(() => {
+    if (!addDomainQueryParam) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronizing with the URL's deep-link flag, not deriving local state
+    setAddDialogOpen(true);
+    void setAddDomainQueryParam(null);
+  }, [addDomainQueryParam, setAddDomainQueryParam]);
 
   return (
     <>
@@ -24,24 +32,7 @@ export const DomainsSection = ({ applications }: DomainsSectionProps) => {
         // No application prop → add mode
       />
 
-      <DashboardSectionCard
-        title={t("DOMAIN_SECTION.DOMAINS")}
-        description={t("DOMAIN_SECTION.DOMAINS_WHERE_YOUR_APPS_ARE")}
-        contentClassName="p-0"
-        headerRight={
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            onClick={() => setAddDialogOpen(true)}
-          >
-            <Plus className="h-4 w-4" />
-            {t("DOMAIN_SECTION.ADD_DOMAIN")}
-          </Button>
-        }
-      >
-        <DomainTable data={applications} />
-      </DashboardSectionCard>
+      <DomainTable data={applications} onAddDomain={() => setAddDialogOpen(true)} />
     </>
   );
 };

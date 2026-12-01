@@ -85,7 +85,7 @@ export function MessagingConfiguration() {
           <AccordionItem
             key={config.id}
             value={config.id}
-            className={`rounded-sm border bg-background px-4 ${index > 0 ? "mt-6" : ""}`}
+            className={`rounded-sm border bg-card px-4 ${index > 0 ? "mt-6" : ""}`}
           >
             <AccordionTrigger className="text-xl font-semibold">{config.title}</AccordionTrigger>
             <AccordionContent>

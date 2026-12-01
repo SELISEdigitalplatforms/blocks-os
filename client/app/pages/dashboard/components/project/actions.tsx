@@ -27,8 +27,7 @@ export const ProjectActions = ({
     // Onboarding instructions are useful to every member, so they sit outside
     // the owner-only guard that gates deletion.
     <RenderConditionally condition={!isDisabled}>
-      <div className="flex items-center gap-2">
-        {/* <EditProject /> */}
+      <div className="flex shrink-0 items-center gap-2 sm:pt-1">
         <OnboardProject />
         <RenderConditionally condition={isOwner}>
           <ArchiveProject />
@@ -38,10 +37,9 @@ export const ProjectActions = ({
   );
 };
 
-const ProjectActionsSkeleton = () => {
+export const ProjectActionsSkeleton = () => {
   return (
     <div className="flex items-center gap-2">
-      {/* <Skeleton className="h-10 w-20 rounded-md" /> */}
       <Skeleton className="h-10 w-28 rounded-md" />
       <Skeleton className="h-10 w-32 rounded-md" />
     </div>

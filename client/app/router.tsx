@@ -240,9 +240,7 @@ export const router = createBrowserRouter([
               // ── Dashboard layout (impersonated routes, scoped by :itemId) ──
               {
                 path: ":itemId",
-                element: (
-                  <ScopedDashboardRoute redirectPaths={redirectPaths} navigationMenus={navigationMenus} />
-                ),
+                element: <ScopedDashboardRoute navigationMenus={navigationMenus} />,
                 children: [
                   {
                     index: true,

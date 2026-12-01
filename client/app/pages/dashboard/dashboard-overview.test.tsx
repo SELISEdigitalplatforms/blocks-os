@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { MemoryRouter } from "react-router";
 import type { IEnvRepository } from "@seliseblocks/genesis-os/models";
 import type { IDomain } from "@/models/project.model";
@@ -33,13 +34,7 @@ vi.mock("@seliseblocks/genesis-os", async (importOriginal) => {
 });
 
 vi.mock("@seliseblocks/genesis-os/components", () => ({
-  DashboardSectionCard: ({
-    title,
-    children,
-  }: {
-    title: string;
-    children: React.ReactNode;
-  }) => (
+  DashboardSectionCard: ({ title, children }: { title: string; children: React.ReactNode }) => (
     <section>
       <h2>{title}</h2>
       {children}
@@ -75,14 +70,29 @@ vi.mock("./components/domain/domain-form-dialog", () => ({
 }));
 vi.mock("./components/cname/dialog", () => ({ CnameValidatorDialog: () => null }));
 vi.mock("./components/custom-domain/dialog", () => ({ SetCustomDomainDialog: () => null }));
-vi.mock("./components/project/overview", () => ({ ProjectOverview: () => null }));
-vi.mock("./components/project/actions", () => ({ ProjectActions: () => null }));
+vi.mock("./components/project/overview", () => ({
+  ProjectOverview: () => null,
+  ProjectOverviewSkeleton: () => null,
+}));
+vi.mock("./components/project/actions", () => ({
+  ProjectActions: () => null,
+  ProjectActionsSkeleton: () => null,
+}));
 
 import { createWrapper } from "@/test-utils/test-providers/query-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { projectService } from "@/services/project.service";
 import { projectService as crossProjectService } from "@blocks-identifier/services/project.service";
 import { DashboardOverview } from "./dashboard-overview";
+vi.mock("./components/project/metadata", () => ({
+  ProjectMetadata: () => null,
+  ProjectMetadataSkeleton: () => null,
+}));
+const TestedDashboard = () => (
+  <NuqsTestingAdapter>
+    <DashboardOverview />
+  </NuqsTestingAdapter>
+);
 
 const applications = Array.from({ length: 12 }, (_item, index) => ({
   domain: `domain-${index + 1}.com`,
@@ -106,6 +116,11 @@ const project = {
   isDisabled: false,
   applications,
 };
+
+const findRepository = async (name: string) =>
+  within(await screen.findByRole("table", { name: "Repositories" })).findByText(name);
+const queryRepository = (name: string) =>
+  within(screen.getByRole("table", { name: "Repositories" })).queryByText(name);
 
 /** Next is the third of the four navigation buttons the shared control renders. */
 const nextButtonWithin = (indicator: HTMLElement) => {
@@ -134,16 +149,16 @@ describe("DashboardOverview pagination (#471)", () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter>
-        <DashboardOverview />
+        <TestedDashboard />
       </MemoryRouter>,
       { wrapper: createWrapper() },
     );
 
     // Both sections have loaded, each showing its first page only.
     expect(await screen.findByText("domain-1.com")).toBeTruthy();
-    expect(await screen.findByText("repo-1")).toBeTruthy();
+    expect(await findRepository("repo-1")).toBeTruthy();
     expect(screen.queryByText("domain-6.com")).toBeNull();
-    expect(screen.queryByText("repo-6")).toBeNull();
+    expect(queryRepository("repo-6")).toBeNull();
 
     expect(getProject).toHaveBeenCalledTimes(1);
     expect(getEnvRepositories).toHaveBeenCalledTimes(1);
@@ -156,7 +171,7 @@ describe("DashboardOverview pagination (#471)", () => {
     }
 
     expect(await screen.findByText("domain-6.com")).toBeTruthy();
-    expect(await screen.findByText("repo-6")).toBeTruthy();
+    expect(await findRepository("repo-6")).toBeTruthy();
 
     // The whole point of doing this client side: paging is not a round trip.
     expect(getProject).toHaveBeenCalledTimes(1);
@@ -206,13 +221,13 @@ describe("DashboardOverview pagination (#471)", () => {
     const { rerender } = render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter>
-          <DashboardOverview />
+          <TestedDashboard />
         </MemoryRouter>
       </QueryClientProvider>,
     );
 
     expect(await screen.findByText("domain-1.com")).toBeTruthy();
-    expect(await screen.findByText("repo-1")).toBeTruthy();
+    expect(await findRepository("repo-1")).toBeTruthy();
 
     // BOTH sections are advanced: paging only Domains would let the repositories key
     // be removed without failing anything.
@@ -223,13 +238,13 @@ describe("DashboardOverview pagination (#471)", () => {
     await user.click(nextIn(/domains pagination/i));
     await user.click(nextIn(/repositories pagination/i));
     expect(await screen.findByText("domain-6.com")).toBeTruthy();
-    expect(await screen.findByText("repo-6")).toBeTruthy();
+    expect(await findRepository("repo-6")).toBeTruthy();
 
     h.tenant = "tenant-2";
     rerender(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter>
-          <DashboardOverview />
+          <TestedDashboard />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -237,8 +252,8 @@ describe("DashboardOverview pagination (#471)", () => {
     // Both sections start the new project on their own first page, not on page 2.
     expect(await screen.findByText("other-1.com")).toBeTruthy();
     expect(screen.queryByText("other-6.com")).toBeNull();
-    expect(await screen.findByText("repo-1")).toBeTruthy();
-    expect(screen.queryByText("repo-6")).toBeNull();
+    expect(await findRepository("repo-1")).toBeTruthy();
+    expect(queryRepository("repo-6")).toBeNull();
 
     const indicatorIn = (name: RegExp) =>
       within(screen.getAllByRole("navigation", { name })[0]).getByText(/^Page \d+ of \d+$/)

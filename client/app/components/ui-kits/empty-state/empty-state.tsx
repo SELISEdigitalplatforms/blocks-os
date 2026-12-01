@@ -23,9 +23,12 @@ export function EmptyState({
   descriptionRole,
 }: Readonly<EmptyStateProps>) {
   return (
-    <Card className={className}>
+    <Card data-empty-state="" className={className}>
       <CardContent className="flex flex-col items-center justify-center py-16">
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
+        <div
+          data-empty-state-icon=""
+          className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted"
+        >
           <Icon className="h-7 w-7 text-muted-foreground" />
         </div>
         <p className="text-base font-medium text-high-emphasis">{title}</p>

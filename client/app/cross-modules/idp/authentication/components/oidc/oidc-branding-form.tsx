@@ -158,11 +158,11 @@ const colorPickerValue = (value: string) => {
 };
 
 const TemplateSkeleton = () => (
-  <Card className="overflow-hidden rounded-xl bg-card p-0 shadow-xs">
+  <Card className="overflow-hidden rounded-md bg-card p-0">
     <CardContent>
       <div className="grid min-h-136 min-w-0 grid-cols-1 xl:h-[calc(100dvh-10rem)] xl:max-h-184 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <section className="flex border-b xl:border-b-0 xl:border-r">
-          <div className="hidden w-22 shrink-0 space-y-2 border-r bg-muted/20 p-2 xl:block">
+          <div className="hidden w-22 shrink-0 space-y-2 border-r bg-white/25 p-2 dark:bg-white/5 xl:block">
             {[0, 1, 2, 3].map((item) => (
               <Skeleton key={item} className="h-17 w-full rounded-lg" />
             ))}
@@ -174,7 +174,7 @@ const TemplateSkeleton = () => (
             <Skeleton className="h-48 w-full rounded-xl" />
           </div>
         </section>
-        <section className="flex items-center justify-center bg-muted/20 p-6">
+        <section className="flex items-center justify-center p-6">
           <Skeleton className="h-[460px] w-full max-w-xl rounded-xl" />
         </section>
       </div>
@@ -835,15 +835,15 @@ export const OidcBrandingForm = () => {
   ];
 
   return (
-    <Card className="overflow-hidden rounded-xl bg-card p-0 shadow-xs">
+    <Card className="overflow-hidden rounded-md bg-card p-0">
       <CardContent>
         <Tabs
           value={editorTab}
           onValueChange={handleEditorTabChange}
           className="grid min-w-0 grid-cols-1 xl:h-[calc(100dvh-10rem)] xl:min-h-136 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]"
         >
-          <section className="flex min-h-0 min-w-0 flex-col border-b border-border bg-card xl:flex-row xl:border-b-0 xl:border-r">
-            <div className="shrink-0 border-b border-border bg-muted/20 p-2 xl:w-22 xl:border-b-0 xl:border-r">
+          <section className="flex min-h-0 min-w-0 flex-col border-b border-border bg-transparent xl:flex-row xl:border-b-0 xl:border-r">
+            <div className="shrink-0 border-b border-border bg-white/25 p-2 dark:bg-white/5 xl:w-22 xl:border-b-0 xl:border-r">
               <TabsList
                 className="grid h-auto w-full grid-cols-4 gap-1 rounded-lg bg-transparent p-0 xl:flex xl:h-full xl:flex-col xl:justify-start xl:gap-2"
                 aria-label={t("OIDC_BRANDING_FORM.SECTIONS_LABEL")}
@@ -865,7 +865,7 @@ export const OidcBrandingForm = () => {
               <div className="p-4 sm:p-5">
                 <TabsContent value="branding" className="m-0 space-y-6">
                   <div className="flex gap-3">
-                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/30 text-muted-foreground">
+                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                       <Brush className="h-4 w-4" aria-hidden />
                     </div>
                     <div>
@@ -951,7 +951,7 @@ export const OidcBrandingForm = () => {
 
                 <TabsContent value="theme" className="m-0 space-y-6">
                   <div className="flex gap-3">
-                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/30 text-muted-foreground">
+                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                       <Palette className="h-4 w-4" aria-hidden />
                     </div>
                     <div>
@@ -1012,7 +1012,7 @@ export const OidcBrandingForm = () => {
 
                 <TabsContent value="pages" className="m-0 space-y-6">
                   <div className="flex gap-3">
-                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/30 text-muted-foreground">
+                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                       <FileText className="h-4 w-4" aria-hidden />
                     </div>
                     <div>
@@ -1142,7 +1142,7 @@ export const OidcBrandingForm = () => {
                       );
                     })}
                   </div>
-                  <div className="space-y-4 rounded-lg border border-border bg-muted/20 p-3">
+                  <div className="space-y-4 rounded-lg border border-border bg-[var(--glass-field)] p-3">
                     <div className="space-y-1.5">
                       <Label htmlFor="page-shared-footerText" className="text-xs">
                         {t("OIDC_BRANDING_FORM.FOOTER")} <span className="text-destructive">*</span>
@@ -1226,7 +1226,7 @@ export const OidcBrandingForm = () => {
 
                 <TabsContent value="layout" className="m-0 space-y-6">
                   <div className="flex gap-3">
-                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/30 text-muted-foreground">
+                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                       <PanelRight className="h-4 w-4" aria-hidden />
                     </div>
                     <div>
@@ -1264,8 +1264,8 @@ export const OidcBrandingForm = () => {
             </ScrollArea>
           </section>
 
-          <section className="flex min-h-0 min-w-0 flex-col bg-muted/20">
-            <div className="flex min-h-14 items-center justify-between gap-3 border-b border-border bg-card/80 px-4 py-3 sm:px-5">
+          <section className="flex min-h-0 min-w-0 flex-col bg-white/20 dark:bg-white/5">
+            <div className="flex min-h-14 items-center justify-between gap-3 border-b border-border bg-white/40 px-4 py-3 backdrop-blur-sm dark:bg-white/5 sm:px-5">
               <div>
                 <h2 className="text-sm font-semibold text-high-emphasis">
                   {t("OIDC_BRANDING_FORM.LIVE_PREVIEW")}
@@ -1293,7 +1293,7 @@ export const OidcBrandingForm = () => {
               </div>
             </div>
             <div className="flex min-h-[500px] flex-1 items-center justify-center p-3 sm:min-h-[560px] sm:p-4 lg:min-h-[620px] xl:min-h-0 xl:p-3">
-              <div className="h-full max-h-full w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-background shadow-xs">
+              <div className="h-full max-h-full w-full max-w-2xl overflow-hidden rounded-md border border-border bg-background shadow-[var(--frost-ring)]">
                 <OidcTemplatePreview
                   template={previewTemplate}
                   selectedPage={selectedPage}

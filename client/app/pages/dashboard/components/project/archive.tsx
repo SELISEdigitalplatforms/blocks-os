@@ -6,7 +6,7 @@ import { Archive } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { showErrorToast, showSuccessToast } from "@seliseblocks/genesis-os/utils";
-import { Button } from "@/components/ui-kits/button/button";
+import { Button } from "@/layouts/project-overview/project-button";
 import { ConfirmationModal } from "@/components/confirmation-modal/confirmation-modal";
 import { useT } from "@seliseblocks/genesis-os";
 

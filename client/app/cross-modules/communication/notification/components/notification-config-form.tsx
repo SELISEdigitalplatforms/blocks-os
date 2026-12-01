@@ -221,7 +221,7 @@ export function NotificationConfigForm({
         }
         onBack={onClose}
       />
-      <Card className="max-w-[880px]">
+      <Card>
         <form
           onSubmit={(event) => {
             event.preventDefault();

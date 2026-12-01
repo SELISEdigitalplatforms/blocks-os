@@ -1,0 +1,10 @@
+/* The dashboard shares the console's paper and glass, including its scoped Tailwind aliases. */
+.os-dashboard table[data-dashboard-table] {
+  background: transparent;
+}
+.os-dashboard table[data-dashboard-table] > tbody > tr > td {
+  background-color: transparent;
+}
+.os-dashboard table[data-dashboard-table] > thead > tr > th {
+  color: hsl(var(--primary));
+}

@@ -87,7 +87,8 @@
 }
 
 /* Project forms use the same glass as the board while retaining the shared dialog behavior. */
-body:has(.os-project-shell) [role="dialog"]:not(.command-palette-glass):not(.os-project-shell) {
+body:has(:is(.os-project-shell, .os-dashboard, .os-secret-pages))
+  [role="dialog"]:not(.command-palette-glass):not(.os-project-shell) {
   --radius-sm: 0.5rem;
   --radius-md: 0.75rem;
   border: 0;
@@ -97,12 +98,13 @@ body:has(.os-project-shell) [role="dialog"]:not(.command-palette-glass):not(.os-
   backdrop-filter: blur(24px) saturate(1.6);
 }
 .dark
-  body:has(.os-project-shell)
+  body:has(:is(.os-project-shell, .os-dashboard, .os-secret-pages))
   [role="dialog"]:not(.command-palette-glass):not(.os-project-shell) {
   background: hsl(var(--card) / 0.8);
 }
 @media (prefers-reduced-transparency: reduce) {
-  body:has(.os-project-shell) [role="dialog"]:not(.command-palette-glass):not(.os-project-shell) {
+  body:has(:is(.os-project-shell, .os-dashboard, .os-secret-pages))
+    [role="dialog"]:not(.command-palette-glass):not(.os-project-shell) {
     background: hsl(var(--card));
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

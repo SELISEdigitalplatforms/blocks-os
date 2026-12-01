@@ -1,4 +1,5 @@
-import { Loader2, RotateCw } from "lucide-react";
+import { RotateCw } from "lucide-react";
+import { GlassListSkeleton } from "@/components/glass-list-skeleton/glass-list-skeleton";
 import { useState } from "react";
 import { Banner } from "@/components/ui-kits/banner/banner";
 import { Button } from "@/components/ui-kits/button/button";
@@ -28,11 +29,7 @@ export default function IntegrationPage() {
   } = useIntegrationConnections();
 
   if (isLoading) {
-    return (
-      <div className="flex justify-center py-16">
-        <Loader2 className="h-6 w-6 animate-spin text-medium-emphasis" />
-      </div>
-    );
+    return <GlassListSkeleton sections={[3]} columns={3} />;
   }
 
   // Without the record the page cannot tell whether setup already ran, so it must not offer

@@ -43,7 +43,7 @@ const PROJECT_MENUS = new Set([
 ]);
 const text = (key: string) => tStatic("os.project-layout", key);
 
-function AppearanceAndProfile() {
+export function AppearanceAndProfile() {
   const { theme, setTheme } = useTheme();
   const user = useUserStore((state) => state.userDetails);
   const signOut = useSignOut();

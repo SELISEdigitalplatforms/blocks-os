@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Lock, X } from "lucide-react";
 import { LoadingButton } from "@seliseblocks/genesis-os/components";
-import { Button } from "@/components/ui-kits/button/button";
+import { Button } from "@/layouts/project-overview/project-button";
 import {
   Dialog,
   DialogContent,

@@ -1,8 +1,10 @@
+import {
+  useDashboardTranslations,
+  type DashboardTranslate,
+} from "@/pages/dashboard/use-dashboard-translations";
 import { useUpdateProject } from "@/hooks/use-project";
-import { useDomainSetupGuide } from "@/hooks/use-domain-setup";
 import { cn } from "@/lib/utils";
 import type { IDomain } from "@/models/project.model";
-import type { IDomainSetupGuideItem } from "@/models/domain-setup.model";
 import {
   createColumnHelper,
   flexRender,
@@ -10,36 +12,37 @@ import {
   getPaginationRowModel,
   useReactTable,
 } from "@tanstack/react-table";
-import { Plug, Settings, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Globe2, Plus, Plug, Settings, ShieldCheck, Trash2 } from "lucide-react";
 import { useLayoutEffect, useMemo, useState } from "react";
-import { FilterControls } from "@/components/filter-toolbar";
-import { Pagination } from "@/components/ui-kits/pagination/pagination";
+import {
+  DashboardTablePagination,
+  DashboardTableSearch,
+  DashboardTableSection,
+} from "../dashboard-table-section";
+import { Button } from "@/layouts/project-overview/project-button";
 import { DASHBOARD_TABLE_PAGE_SIZE } from "../dashboard.constant";
 import { DomainFormDialog } from "./domain-form-dialog";
 import { DomainAction } from "./domain.constant";
 import { showErrorToast, showSuccessToast } from "@seliseblocks/genesis-os/utils";
 import { DomainSetupDialog } from "../domain-setup";
-import {
-  Button,
-  CopyToClipboardButton,
-  RenderConditionally,
-} from "@seliseblocks/genesis-os/components";
+import { useDomainSetupGuide } from "@/hooks/use-domain-setup";
+import type { IDomainSetupGuideItem } from "@/models/domain-setup.model";
+import { CopyToClipboardButton, RenderConditionally } from "@seliseblocks/genesis-os/components";
 import { DomainDeleteDialog } from "./domain-delete-dialog";
-import { useT, tStatic } from "@seliseblocks/genesis-os";
-
-const I18N_MODULE = "os.dashboard";
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
 const StatusBadge = ({ verified }: { verified: boolean }) => {
-  const { t } = useT(I18N_MODULE);
+  const { t } = useDashboardTranslations();
   return verified ? (
-    <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">
-      {t("DOMAIN_TABLE.VERIFIED")}
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-forest-soft px-2.5 py-1 text-[11px] font-medium text-success-ink">
+      <Check className="h-3 w-3" aria-hidden="true" />
+      {t("DOMAIN_TABLE.VERIFIED")}{" "}
     </span>
   ) : (
-    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-      {t("DOMAIN_TABLE.UNVERIFIED")}
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-sunset-soft px-2.5 py-1 text-[11px] font-medium text-warn-ink">
+      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+      {t("DOMAIN_TABLE.UNVERIFIED")}{" "}
     </span>
   );
 };
@@ -49,9 +52,20 @@ const StatusBadge = ({ verified }: { verified: boolean }) => {
 const columnHelper = createColumnHelper<IDomain>();
 
 const CopyableDomainValue = ({ value, muted = false }: { value: string; muted?: boolean }) => (
-  <CopyToClipboardButton textToCopy={value} isHoverable className="min-w-0">
+  <CopyToClipboardButton
+    textToCopy={value}
+    isHoverable
+    className={cn(
+      "min-w-0",
+      muted && "relative [&>div]:absolute [&>div]:left-full [&>div]:ml-2 [&>div]:min-w-0",
+    )}
+  >
     <span
-      className={cn("break-all text-sm", muted ? "text-muted-foreground" : "text-high-emphasis")}
+      title={value}
+      className={cn(
+        "block max-w-[24rem] truncate text-[13px]",
+        muted ? "font-mono text-muted-foreground" : "font-medium text-high-emphasis",
+      )}
     >
       {value}
     </span>
@@ -67,16 +81,16 @@ const ApiBaseUrlCell = ({
   guide?: IDomainSetupGuideItem;
   isGuideLoading: boolean;
 }) => {
-  const { t } = useT(I18N_MODULE);
+  const { t } = useDashboardTranslations();
   if (!domain.isDomainVerified) {
     return (
-      <span className="text-sm text-muted-foreground">
+      <span className="text-[13px] text-muted-foreground">
         {t("DOMAIN_TABLE.AVAILABLE_AFTER_VERIFICATION")}
       </span>
     );
   }
   if (!guide?.apiBaseUrl) {
-    return <span className="text-sm text-muted-foreground">{isGuideLoading ? "…" : "—"}</span>;
+    return <span className="text-[13px] text-muted-foreground">{isGuideLoading ? "…" : "—"}</span>;
   }
   return (
     <CopyToClipboardButton textToCopy={guide.apiBaseUrl} isHoverable className="min-w-0">
@@ -86,6 +100,7 @@ const ApiBaseUrlCell = ({
 };
 
 const buildColumns = (
+  t: DashboardTranslate,
   onEdit: (domain: IDomain) => void,
   onDeleteRequest: (domain: IDomain) => void,
   onSetup: (domain: IDomain) => void,
@@ -93,20 +108,31 @@ const buildColumns = (
   isGuideLoading: boolean,
 ) => [
   columnHelper.accessor("domain", {
-    header: tStatic(I18N_MODULE, "DOMAIN_TABLE.DOMAIN"),
-    cell: (info) => <CopyableDomainValue value={info.getValue()} />,
+    header: t("DOMAIN_TABLE.DOMAIN"),
+    cell: (info) => (
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm bg-surface-warm text-muted-foreground">
+          <Globe2 className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" />
+        </span>
+        <CopyableDomainValue value={info.getValue()} />
+      </div>
+    ),
   }),
   columnHelper.accessor("isDomainVerified", {
-    header: tStatic(I18N_MODULE, "DOMAIN_TABLE.DNS_STATUS"),
+    header: t("DOMAIN_TABLE.DNS_STATUS"),
     cell: (info) => <StatusBadge verified={info.getValue()} />,
   }),
   columnHelper.accessor("cookieDomain", {
-    header: tStatic(I18N_MODULE, "DOMAIN_TABLE.COOKIE_DOMAIN"),
-    cell: (info) => <CopyableDomainValue value={info.getValue()} muted />,
+    header: t("DOMAIN_TABLE.COOKIE_DOMAIN"),
+    cell: (info) => (
+      <div className="flex min-w-0 justify-center">
+        <CopyableDomainValue value={info.getValue()} muted />
+      </div>
+    ),
   }),
   columnHelper.display({
     id: "apiBaseUrl",
-    header: tStatic(I18N_MODULE, "DOMAIN_TABLE.API_BASE_URL"),
+    header: t("DOMAIN_TABLE.API_BASE_URL"),
     cell: ({ row }) => (
       <ApiBaseUrlCell
         domain={row.original}
@@ -117,28 +143,30 @@ const buildColumns = (
   }),
   columnHelper.display({
     id: "actions",
-    header: tStatic(I18N_MODULE, "common:ACTIONS"),
+    header: () => <span className="sr-only">{t("common:ACTIONS")}</span>,
     cell: ({ row }) => {
       const domain = row.original;
       return (
-        <div className="flex items-center gap-1">
+        <div className="flex items-center justify-end gap-1">
           <Button
             variant="ghost"
             size="icon"
-            title={tStatic(I18N_MODULE, "DOMAIN_TABLE.DELETE_DOMAIN")}
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            title={t("DOMAIN_TABLE.DELETE_DOMAIN")}
+            aria-label={t("DOMAIN_TABLE.DELETE_DOMAIN")}
+            className="order-last h-8 w-8 rounded-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
             onClick={() => onDeleteRequest(domain)}
           >
             <Trash2 className="h-4 w-4" />
           </Button>
 
-          {/* Editing and setup — only while a domain is unverified */}
+          {/* Configure + CNAME lookup — only for unverified domains */}
           <RenderConditionally condition={!domain.isDomainVerified}>
             <Button
               variant="ghost"
               size="icon"
-              title={tStatic(I18N_MODULE, "DOMAIN_TABLE.CONFIGURE_DOMAIN")}
-              aria-label={tStatic(I18N_MODULE, "DOMAIN_TABLE.CONFIGURE_DOMAIN")}
+              title={t("DOMAIN_TABLE.CONFIGURE_DOMAIN")}
+              aria-label={t("DOMAIN_TABLE.CONFIGURE_DOMAIN")}
+              className="h-8 w-8 rounded-sm hover:bg-surface-warm"
               onClick={() => onEdit(domain)}
             >
               <Settings className="h-4 w-4 text-muted-foreground" />
@@ -146,21 +174,21 @@ const buildColumns = (
             <Button
               variant="ghost"
               size="icon"
-              title={tStatic(I18N_MODULE, "DOMAIN_TABLE.SET_UP_DOMAIN")}
-              aria-label={tStatic(I18N_MODULE, "DOMAIN_TABLE.SET_UP_DOMAIN")}
+              title={t("DOMAIN_TABLE.SET_UP_DOMAIN")}
+              aria-label={t("DOMAIN_TABLE.SET_UP_DOMAIN")}
+              className="h-8 w-8 rounded-sm hover:bg-surface-warm"
               onClick={() => onSetup(domain)}
             >
               <ShieldCheck className="h-4 w-4 text-muted-foreground" />
             </Button>
           </RenderConditionally>
-
-          {/* How to call Blocks from an app on this domain — once it is verified */}
           <RenderConditionally condition={domain.isDomainVerified}>
             <Button
               variant="ghost"
               size="icon"
-              title={tStatic(I18N_MODULE, "DOMAIN_TABLE.CONNECT_APP")}
-              aria-label={tStatic(I18N_MODULE, "DOMAIN_TABLE.CONNECT_APP")}
+              className="h-8 w-8 rounded-sm hover:bg-surface-warm"
+              title={t("DOMAIN_TABLE.CONNECT_APP")}
+              aria-label={t("DOMAIN_TABLE.CONNECT_APP")}
               onClick={() => onSetup(domain)}
             >
               <Plug className="h-4 w-4 text-muted-foreground" />
@@ -176,10 +204,11 @@ const buildColumns = (
 
 interface DomainTableProps {
   data: IDomain[];
+  onAddDomain?: () => void;
 }
 
-export const DomainTable = ({ data }: DomainTableProps) => {
-  const { t } = useT(I18N_MODULE);
+export const DomainTable = ({ data, onAddDomain }: DomainTableProps) => {
+  const { t } = useDashboardTranslations();
   const { mutateAsync, isPending } = useUpdateProject();
   const { data: setupGuide, isLoading: isGuideLoading } = useDomainSetupGuide();
   const guideByDomain = useMemo(
@@ -239,6 +268,7 @@ export const DomainTable = ({ data }: DomainTableProps) => {
 
   // ── Table ──────────────────────────────────────────────────────────────────
   const columns = buildColumns(
+    t,
     handleEdit,
     handleDeleteRequest,
     handleSetup,
@@ -311,81 +341,112 @@ export const DomainTable = ({ data }: DomainTableProps) => {
         }}
       />
 
-      {data.length > 0 && (
-        <div className="mb-4 flex justify-start">
-          <FilterControls.SearchInput
-            value={search}
-            onChange={handleSearchChange}
-            placeholder={t("DOMAIN_TABLE.SEARCH_DOMAINS")}
-            className="w-64"
-          />
-        </div>
-      )}
-
-      {/* Table — min width keeps columns readable and scrolls horizontally
+      <DashboardTableSection
+        title={t("DOMAIN_SECTION.DOMAINS")}
+        description={t("CONSOLE.DOMAINS_DESCRIPTION")}
+        tools={
+          <>
+            {data.length > 0 && (
+              <DashboardTableSearch
+                value={search}
+                onChange={handleSearchChange}
+                placeholder={t("DOMAIN_TABLE.SEARCH_DOMAINS")}
+              />
+            )}
+            {onAddDomain && (
+              <Button size="sm" className="gap-1.5 rounded-sm shadow-sm" onClick={onAddDomain}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                {t("DOMAIN_SECTION.ADD_DOMAIN")}{" "}
+              </Button>
+            )}
+          </>
+        }
+      >
+        {/* Table — min width keeps columns readable and scrolls horizontally
           on narrow screens, matching the repo table's behavior */}
-      <div className="relative w-full overflow-x-auto">
-        <table className="w-full min-w-[800px] text-sm">
-          <thead>
-            {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id} className="border-b border-border">
-                {headerGroup.headers.map((header) => (
-                  <th
-                    key={header.id}
-                    className={cn(
-                      "h-12 px-4 text-left text-xs font-semibold uppercase tracking-wide text-medium-emphasis",
-                      header.id === "actions" && "w-32",
-                    )}
-                  >
-                    {flexRender(header.column.columnDef.header, header.getContext())}
-                  </th>
-                ))}
-              </tr>
-            ))}
-          </thead>
-          <tbody>
-            {table.getRowModel().rows.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={columns.length}
-                  className="py-10 text-center text-sm text-muted-foreground"
-                >
-                  {data.length === 0
-                    ? t("DOMAIN_TABLE.NO_DOMAINS_CONFIGURED_YET")
-                    : t("DOMAIN_TABLE.NO_DOMAINS_MATCH_YOUR_SEARCH")}
-                </td>
-              </tr>
-            ) : (
-              table.getRowModel().rows.map((row) => (
-                <tr key={row.id} className="border-b border-border last:border-0">
-                  {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id} className="p-2 md:px-4 md:py-3">
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </td>
+        <div className="relative w-full overflow-x-auto">
+          <table
+            data-dashboard-table=""
+            aria-label={t("DOMAIN_SECTION.DOMAINS")}
+            className="w-full min-w-[960px] table-fixed border-collapse text-sm"
+          >
+            <colgroup>
+              <col className="w-[28%]" />
+              <col className="w-40" />
+              <col />
+              <col className="w-[28%]" />
+              <col className="w-32" />
+            </colgroup>
+            <thead className="border-b border-border-default">
+              {table.getHeaderGroups().map((headerGroup) => (
+                <tr key={headerGroup.id}>
+                  {headerGroup.headers.map((header) => (
+                    <th
+                      key={header.id}
+                      scope="col"
+                      className={cn(
+                        "h-10 px-5 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-primary",
+                        header.id === "cookieDomain" && "text-center",
+                        header.id === "actions" && "w-32 text-right",
+                      )}
+                    >
+                      {flexRender(header.column.columnDef.header, header.getContext())}
+                    </th>
                   ))}
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              ))}
+            </thead>
+            <tbody>
+              {table.getRowModel().rows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={columns.length}
+                    className="px-5 py-12 text-center text-sm text-muted-foreground"
+                  >
+                    <Globe2
+                      className="mx-auto mb-3 h-6 w-6 text-muted-foreground/50"
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    />
+                    {data.length === 0
+                      ? t("DOMAIN_TABLE.NO_DOMAINS_CONFIGURED_YET")
+                      : t("DOMAIN_TABLE.NO_DOMAINS_MATCH_YOUR_SEARCH")}
+                  </td>
+                </tr>
+              ) : (
+                table.getRowModel().rows.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="border-t border-border/50 transition-colors hover:bg-surface-warm/40 focus-within:bg-surface-warm/40"
+                  >
+                    {row.getVisibleCells().map((cell) => (
+                      <td
+                        key={cell.id}
+                        className={cn(
+                          "px-5 py-4 align-middle",
+                          cell.column.id === "domain" && "min-w-0",
+                        )}
+                      >
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
 
-      {/* Pagination — omitted entirely when there is nothing to page through, so the
+        {/* Pagination — omitted entirely when there is nothing to page through, so the
           empty state is not captioned "Page 1 of 1". No page-size selector: the size is
           fixed at five. */}
-      {filteredData.length > 0 && (
-        <nav
-          aria-label={t("DOMAIN_TABLE.DOMAINS_PAGINATION")}
-          className="mt-4 flex items-center md:justify-end"
-        >
-          <Pagination
-            page={pageIndex}
-            pageSize={DASHBOARD_TABLE_PAGE_SIZE}
-            totalCount={filteredData.length}
-            onChange={(nextPageIndex) => table.setPageIndex(nextPageIndex)}
-          />
-        </nav>
-      )}
+        <DashboardTablePagination
+          label={t("DOMAIN_SECTION.DOMAINS")}
+          page={pageIndex}
+          totalCount={filteredData.length}
+          onPageChange={(nextPageIndex) => table.setPageIndex(nextPageIndex)}
+        />
+      </DashboardTableSection>
     </>
   );
 };

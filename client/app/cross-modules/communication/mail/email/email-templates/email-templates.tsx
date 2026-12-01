@@ -64,7 +64,7 @@ const EmailTemplates = () => {
           </div>
         </div>
         <TabsContent value="designed">
-          <div className="rounded-sm border bg-background p-4">
+          <div className="rounded-sm border bg-card p-4">
             <h1 className="text-xl font-semibold">{t("EMAIL_TEMPLATES.SECTION_TEMPLATES")}</h1>
             <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {templateData.map((item) => (
@@ -84,7 +84,7 @@ const EmailTemplates = () => {
           </div>
         </TabsContent>
         <TabsContent value="myTemplates">
-          <div className="rounded-sm border bg-background p-4">
+          <div className="rounded-sm border bg-card p-4">
             <h1 className="text-xl font-semibold">{t("EMAIL_TEMPLATES.SECTION_TEMPLATES")}</h1>
             <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {templateData.map((item) => (

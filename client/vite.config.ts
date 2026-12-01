@@ -1,10 +1,11 @@
 /// <reference types="vite/client" />
 import crypto from "node:crypto";
 import fs from "fs";
+import https from "node:https";
 import path from "path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type ProxyOptions } from "vite";
 import { getRuntimeEnv } from "./app/lib/runtime-env";
 
 function resolveDevHttps(): { cert: Buffer; key: Buffer } | undefined {
@@ -22,6 +23,28 @@ function resolveDevHttps(): { cert: Buffer; key: Buffer } | undefined {
     return undefined;
   }
   return { cert: fs.readFileSync(certPath), key: fs.readFileSync(keyPath) };
+}
+
+/**
+ * Optional `BLOCKS_OS_PROXY_IP`: send the dev proxy's API traffic to that address while keeping
+ * the target's hostname for TLS (SNI) and the Host header. Lets the page be served from a hostname
+ * that /etc/hosts points at this machine (e.g. dev-os.blocksdevelopers.com:4000) while its /api
+ * calls still reach the real server instead of looping back to localhost.
+ */
+function pinProxyTargetIp(
+  proxy: Record<string, ProxyOptions>,
+  targetUrl: string,
+  ip: string,
+): Record<string, ProxyOptions> {
+  if (!ip) return proxy;
+  const agent = new https.Agent({
+    lookup: (_host, options, callback) =>
+      options.all ? callback(null, [{ address: ip, family: 4 }]) : callback(null, ip, 4),
+  });
+  for (const entry of Object.values(proxy)) {
+    if (entry.target === targetUrl) Object.assign(entry, { agent });
+  }
+  return proxy;
 }
 
 function sriForBuiltHtml() {
@@ -120,70 +143,74 @@ export default defineConfig(({ mode }) => {
         ".seliseblocks.com",
         ".blocksdevelopers.com",
       ],
-      proxy: {
-        "/dev-iam-proxy": {
-          target: iamProxyTarget,
-          changeOrigin: true,
-          secure: true,
-          rewrite: (path) => path.replace(/^\/dev-iam-proxy/, ""),
+      proxy: pinProxyTargetIp(
+        {
+          "/dev-iam-proxy": {
+            target: iamProxyTarget,
+            changeOrigin: true,
+            secure: true,
+            rewrite: (path) => path.replace(/^\/dev-iam-proxy/, ""),
+          },
+          "/dev-idp-proxy": {
+            target: iamProxyTarget,
+            changeOrigin: true,
+            secure: true,
+            rewrite: (path) => path.replace(/^\/dev-idp-proxy/, ""),
+          },
+          "/api": {
+            target: apiProxyTarget,
+            changeOrigin: true,
+            secure: false,
+          },
+          "/cloudbuild": {
+            target: apiProxyTarget,
+            changeOrigin: true,
+            secure: false,
+          },
+          "/idp": {
+            target: apiProxyTarget,
+            changeOrigin: true,
+            secure: false,
+          },
+          "/identifier": {
+            target: apiProxyTarget,
+            changeOrigin: true,
+            secure: false,
+          },
+          "/communication": {
+            target: apiProxyTarget,
+            changeOrigin: true,
+            secure: false,
+          },
+          "/cloudconfiguration": {
+            target: apiProxyTarget,
+            changeOrigin: true,
+            secure: false,
+          },
+          "/uilm": { target: apiProxyTarget, changeOrigin: true, secure: false },
+          "/utilities": {
+            target: apiProxyTarget,
+            changeOrigin: true,
+            secure: false,
+          },
+          "/lmt": { target: apiProxyTarget, changeOrigin: true, secure: false },
+          "/mfa": { target: apiProxyTarget, changeOrigin: true, secure: false },
+          "/alert": { target: apiProxyTarget, changeOrigin: true, secure: false },
+          "/blocksai-api": {
+            target: apiProxyTarget,
+            changeOrigin: true,
+            secure: false,
+          },
+          "/studio": {
+            target: apiProxyTarget,
+            changeOrigin: true,
+            secure: false,
+          },
+          "/uds": { target: apiProxyTarget, changeOrigin: true, secure: false },
         },
-        "/dev-idp-proxy": {
-          target: iamProxyTarget,
-          changeOrigin: true,
-          secure: true,
-          rewrite: (path) => path.replace(/^\/dev-idp-proxy/, ""),
-        },
-        "/api": {
-          target: apiProxyTarget,
-          changeOrigin: true,
-          secure: false,
-        },
-        "/cloudbuild": {
-          target: apiProxyTarget,
-          changeOrigin: true,
-          secure: false,
-        },
-        "/idp": {
-          target: apiProxyTarget,
-          changeOrigin: true,
-          secure: false,
-        },
-        "/identifier": {
-          target: apiProxyTarget,
-          changeOrigin: true,
-          secure: false,
-        },
-        "/communication": {
-          target: apiProxyTarget,
-          changeOrigin: true,
-          secure: false,
-        },
-        "/cloudconfiguration": {
-          target: apiProxyTarget,
-          changeOrigin: true,
-          secure: false,
-        },
-        "/uilm": { target: apiProxyTarget, changeOrigin: true, secure: false },
-        "/utilities": {
-          target: apiProxyTarget,
-          changeOrigin: true,
-          secure: false,
-        },
-        "/lmt": { target: apiProxyTarget, changeOrigin: true, secure: false },
-        "/mfa": { target: apiProxyTarget, changeOrigin: true, secure: false },
-        "/alert": { target: apiProxyTarget, changeOrigin: true, secure: false },
-        "/blocksai-api": {
-          target: apiProxyTarget,
-          changeOrigin: true,
-          secure: false,
-        },
-        "/studio": {
-          target: apiProxyTarget,
-          changeOrigin: true,
-          secure: false,
-        },
-        "/uds": { target: apiProxyTarget, changeOrigin: true, secure: false },
-      },
+        apiProxyTarget,
+        env.BLOCKS_OS_PROXY_IP ?? "",
+      ),
     },
   };
 });

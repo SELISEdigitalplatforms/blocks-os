@@ -1,18 +1,19 @@
+import { useDashboardTranslations } from "@/pages/dashboard/use-dashboard-translations";
 import {
   Dialog,
   DialogContent,
-  DialogFooter,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui-kits/dialog/dialog";
 import type { IProject } from "@/models/project.model";
 import { showErrorToast, showSuccessToast } from "@seliseblocks/genesis-os/utils";
-import { Rocket } from "lucide-react";
+import { ArrowUpRight, Rocket } from "lucide-react";
 import { useMemo } from "react";
 import { CopyButton } from "./copy-button";
 import { resolveOnboardingGuide } from "./onboard-guide";
 import { OnboardMarkdown } from "./onboard-markdown";
-import { useT, tStatic } from "@seliseblocks/genesis-os";
+import { BOOTSTRAP_GUIDE_URL } from "./onboarding-guide.constant";
 
 type OnboardDialogProps = {
   open: boolean;
@@ -21,7 +22,7 @@ type OnboardDialogProps = {
 };
 
 export const OnboardDialog = ({ open, onOpenChange, project }: OnboardDialogProps) => {
-  const { t } = useT("os.dashboard");
+  const { t } = useDashboardTranslations();
   const tenantId = project?.tenantId ?? "";
 
   const resolved = useMemo(() => resolveOnboardingGuide({ tenantId }), [tenantId]);
@@ -34,36 +35,54 @@ export const OnboardDialog = ({ open, onOpenChange, project }: OnboardDialogProp
       });
       return;
     }
-    showErrorToast({
-      errors: {
-        clipboard: tStatic("os.dashboard", "ONBOARD_DIALOG.COULD_NOT_COPY_THE_INSTRUCTIONS"),
-      },
-    });
+    showErrorToast({ errors: { clipboard: t("ONBOARD_DIALOG.COULD_NOT_COPY_THE_INSTRUCTIONS") } });
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[88vh] w-[95vw] max-w-3xl flex-col gap-0 p-0">
-        <DialogHeader className="space-y-1.5 border-b border-border-default px-6 py-5 text-left">
-          <DialogTitle className="flex items-center gap-2">
-            <Rocket className="h-5 w-5 text-primary" aria-hidden="true" />
-            {t("ONBOARD_DIALOG.BOOTSTRAP_WITH_AN_AI_AGENT")}
-          </DialogTitle>
+      <DialogContent className="flex max-h-[88vh] w-[95vw] max-w-2xl flex-col gap-0 overflow-hidden rounded-lg p-0">
+        <DialogHeader className="space-y-0 border-b border-border/60 px-6 py-5 pr-12 text-left">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm bg-primary/10 text-primary">
+              <Rocket className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <DialogTitle className="text-lg font-semibold leading-6 tracking-tight text-high-emphasis">
+                {t("ONBOARD_DIALOG.BOOTSTRAP_WITH_AN_AI_AGENT")}{" "}
+              </DialogTitle>
+              <DialogDescription className="mt-1 text-sm leading-5">
+                {t("CONSOLE.BOOTSTRAP_DESCRIPTION")}{" "}
+              </DialogDescription>
+            </div>
+          </div>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          <OnboardMarkdown markdown={resolved.markdown} />
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
+          <div className="rounded-md border border-border-default bg-surface-app p-4">
+            <OnboardMarkdown markdown={resolved.markdown} />
+            <div className="mt-3 flex justify-end">
+              <CopyButton
+                text={resolved.markdown}
+                label={t("ONBOARD_DIALOG.COPY_INSTRUCTIONS")}
+                showLabel
+                variant="default"
+                onCopied={handleCopied}
+              />
+            </div>
+          </div>
+          <p className="text-sm leading-6 text-muted-foreground">
+            {t("CONSOLE.BOOTSTRAP_EXPLANATION")}{" "}
+            <a
+              href={BOOTSTRAP_GUIDE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {t("CONSOLE.SEE_WHAT_IT_DOES")}{" "}
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          </p>
         </div>
-
-        <DialogFooter className="items-center border-t border-border-default px-6 py-4 sm:justify-end">
-          <CopyButton
-            text={resolved.markdown}
-            label={t("ONBOARD_DIALOG.COPY_INSTRUCTIONS")}
-            showLabel
-            variant="default"
-            onCopied={handleCopied}
-          />
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
