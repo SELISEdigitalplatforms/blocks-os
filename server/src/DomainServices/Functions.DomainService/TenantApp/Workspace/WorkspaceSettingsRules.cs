@@ -6,7 +6,7 @@ namespace Functions.DomainService.TenantApp.Workspace
     /// <summary>
     /// Strict checks of the settings files at save, the same shape the builder takes (blocks-functions
     /// <c>packages/contracts/src/build.ts</c>: <c>functionSchema</c>, <c>middlewareSchema</c>), plus the OS-only
-    /// <c>actions</c>. An unknown field is refused here, so the build never fails on it later.
+    /// <c>actions</c>. <c>access</c> is checked by <see cref="WorkspaceAccessRules"/>. An unknown field is refused here, so the build never fails on it later.
     /// One list entry per field: a new field is one new line.
     /// </summary>
     public static class WorkspaceSettingsRules
@@ -38,6 +38,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         {
             ["name"] = n => IsText(n, MaxNameChars) ? null : "name is a text of at most 128 characters.",
             ["visibility"] = n => IsOneOf(n, Visibilities) ? null : "visibility is public or private.",
+            [WorkspaceAccessRules.AccessField] = WorkspaceAccessRules.Problem,
             ["triggers"] = n => IsList(n, Triggers.Count, v => IsOneOf(v, Triggers)) ? null : "triggers lists http, action, schedule and/or websocket.",
             ["routes"] = n => IsList(n, 50, IsRoute) ? null : "routes is a list of at most 50 { method, path }: method GET, POST, PUT, PATCH, DELETE or HEAD; path at most 256 characters.",
             ["schedules"] = n => IsList(n, 5, IsSchedule) ? null : "schedules is a list of at most 5 { cron, payload? }; cron has 5 fields (UTC).",
@@ -62,7 +63,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         public static string? FunctionProblem(JsonObject settings)
         {
             ArgumentNullException.ThrowIfNull(settings);
-            return FieldsProblem(settings, FunctionFields, "function");
+            return FieldsProblem(settings, FunctionFields, "function") ?? WorkspaceAccessRules.VisibilityProblem(settings);
         }
 
         /// <summary>Why a middleware settings object cannot be saved, or null. order and phases are required.</summary>
