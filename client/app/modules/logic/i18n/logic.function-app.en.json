@@ -721,5 +721,17 @@
   "WORKBENCH.VIEW_SOURCE_CONTROL": "Source Control",
   "WORKBENCH.SHOW_FILE_HISTORY": "Show file history",
   "WORKBENCH.COMPARE_WITH_LIVE": "Compare with live",
-  "WORKBENCH.FILE_ACTIONS": "Actions for {{name}}"
+  "WORKBENCH.FILE_ACTIONS": "Actions for {{name}}",
+  "SECURITY.ADD_REFUSED": "{{name}} was not added: {{reason}}",
+  "SECURITY.AT": "{{path}}, line {{line}}",
+  "SECURITY.CHECK_WARNING": "{{name}} {{version}}: {{warning}}",
+  "SECURITY.GROUP": "Security check · version {{version}}",
+  "SECURITY.HIGH_RISK": "Known high-risk issue",
+  "SECURITY.HIGH_RISK_USE": "Known high-risk issue — use {{version}}",
+  "SECURITY.ISSUE": "Known issue in this version",
+  "SECURITY.ISSUE_USE": "Known issue in this version — use {{version}}",
+  "SECURITY.LICENSE_NOT_ALLOWED": "License not allowed here",
+  "SECURITY.NOT_ALLOWED": "This package is not allowed here",
+  "SECURITY.RISK_DOT": "Security warning for {{name}}: {{warning}}",
+  "SECURITY.USE_VERSION": "Use {{version}}"
 }

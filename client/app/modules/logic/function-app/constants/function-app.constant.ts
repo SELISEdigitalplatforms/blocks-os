@@ -30,6 +30,8 @@ export const FUNCTION_APP_ENDPOINTS = {
   MONITOR_BUILDS: `${BASE}/monitor/builds`,
   PACKAGES_SEARCH: `${BASE}/packages/search`,
   PACKAGES_VERSIONS: `${BASE}/packages/versions`,
+  SCANS_PACKAGES: `${BASE}/scans/packages`,
+  SCANS_COMMITS: `${BASE}/scans/commits`,
 } as const;
 
 /** Workspace layout (same rules as the server's WorkspacePathRules). */

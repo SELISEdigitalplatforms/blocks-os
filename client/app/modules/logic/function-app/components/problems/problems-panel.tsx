@@ -42,14 +42,14 @@ const ProblemRow = ({ problem }: Readonly<{ problem: IProblem }>) => {
       )}
       {path && (
         <button type="button" className="wbx-link wbx-small" onClick={() => revealInFile(path, problem.line, problem.column)}>
-          {t("RUNS_PANEL.PROBLEMS_AT", { line: problem.line, column: problem.column })}
+          {problem.group ? t("SECURITY.AT", { path, line: problem.line }) : t("RUNS_PANEL.PROBLEMS_AT", { line: problem.line, column: problem.column })}
         </button>
       )}
     </div>
   );
 };
 
-/** PROBLEMS tab: what the editors found, imports of packages that are not installed, and the last build's findings. */
+/** PROBLEMS tab: what the editors found, imports of packages that are not installed, the last build's findings and the security check of the last saved version. */
 export const ProblemsPanel = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const { problems } = useProblems();
@@ -57,9 +57,9 @@ export const ProblemsPanel = () => {
   return (
     <div className="wbx-scroll" style={{ height: "100%", paddingBottom: 6 }}>
       {groupByFile(problems).map((group) => (
-        <div key={group.path ?? "build"}>
+        <div key={group.group ?? group.path ?? "build"}>
           <div className="wbx-group-head">
-            <span>{group.path ?? t("RUNS_PANEL.PROBLEMS_BUILD")}</span>
+            <span>{group.group ?? group.path ?? t("RUNS_PANEL.PROBLEMS_BUILD")}</span>
             <span className="wbx-tag">{group.items.length}</span>
           </div>
           {group.items.map((problem) => (
