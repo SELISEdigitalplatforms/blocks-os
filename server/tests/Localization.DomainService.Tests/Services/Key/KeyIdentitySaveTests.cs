@@ -29,6 +29,8 @@ namespace Localization.DomainService.Tests.Services.Key
         private readonly Mock<IValidator<KeyModel>> _validator = new();
         private readonly Mock<IMessageClient> _messages = new();
         private readonly Mock<ILocalizationUniquenessRepository> _uniqueness = new();
+        private readonly Mock<IModuleManagementService> _modules = new();
+        private readonly List<string> _moduleIds = new() { "m1", "m2" };
         private readonly List<GenerateUilmFilesEvent> _sent = new();
         private readonly List<KeyTimeline> _timelines = new();
         private readonly List<string> _order = new();
@@ -55,6 +57,8 @@ namespace Localization.DomainService.Tests.Services.Key
             _timeline.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .Callback<KeyTimeline>(_timelines.Add)
                 .Returns(Task.CompletedTask);
+            _modules.Setup(m => m.GetModulesAsync(It.IsAny<string?>()))
+                .ReturnsAsync((string? id) => _moduleIds.Where(m => id == null || m == id).Select(m => new BlocksLanguageModule { ItemId = m, ModuleName = m }).ToList());
 
             var provider = new Mock<IServiceProvider>();
             provider.Setup(p => p.GetService(typeof(ILocalizationUniquenessRepository))).Returns(_uniqueness.Object);
@@ -62,7 +66,7 @@ namespace Localization.DomainService.Tests.Services.Key
             var storageDriver = new Mock<IStorageDriverService>();
             _service = new KeyManagementService(_keys.Object, _timeline.Object, new Mock<ILanguageFileGenerationHistoryRepository>().Object,
                 _validator.Object, new Mock<ILogger<KeyManagementService>>().Object, new Mock<ILanguageManagementService>().Object,
-                new Mock<IModuleManagementService>().Object, _messages.Object, new Mock<IAssistantService>().Object, storageDriver.Object,
+                _modules.Object, _messages.Object, new Mock<IAssistantService>().Object, storageDriver.Object,
                 new StorageHelper(new Mock<ILogger<StorageHelper>>().Object, storageDriver.Object), provider.Object,
                 new Mock<INotificationService>().Object, new Mock<IGlossaryRepository>().Object);
         }
@@ -296,8 +300,92 @@ namespace Localization.DomainService.Tests.Services.Key
             var result = await _service.SaveKeyAsync(Request("other-tenants-id", "btn.ok", "m1"));
 
             result.Success.Should().BeTrue();
+            // Found by name, so written by name as before SPEC3: by _id it would undo a concurrent rename.
+            _keys.Verify(r => r.SaveKeyAsync(It.Is<BlocksLanguageKey>(k => k.ItemId == "k1" && k.KeyName == "btn.ok")), Times.Once);
+            _keys.Verify(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), It.IsAny<bool>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Save_of_a_key_found_by_name_without_ItemId_writes_by_name() // review finding 4
+        {
+            StoreByName(Stored("k1", "btn.ok", "m1"));
+
+            var result = await _service.SaveKeyAsync(Request(null, "btn.ok", "m1"));
+
+            result.Success.Should().BeTrue();
+            _keys.Verify(r => r.SaveKeyAsync(It.Is<BlocksLanguageKey>(k => k.ItemId == "k1")), Times.Once);
+            _keys.Verify(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), It.IsAny<bool>()), Times.Never);
+            _timelines.Should().ContainSingle().Which.LogFrom.Should().Be(LogFromConstants.KeySave);
+        }
+
+        [Fact]
+        public async Task Save_tag_only_of_a_key_found_by_ItemId_sets_the_tags_and_falls_back_by_id() // review finding 2
+        {
+            StoreById(Stored("k1", "btn.ok", "m1"));
+            _keys.Setup(r => r.SetGlossaryIdsAsync(It.IsAny<BlocksLanguageKey>(), It.IsAny<bool>())).ReturnsAsync(false);
+            var request = Request("k1", "btn.ok", "m1");
+            request.GlossaryIdsOnly = true;
+
+            (await _service.SaveKeyAsync(request)).Success.Should().BeTrue();
+
+            _keys.Verify(r => r.SetGlossaryIdsAsync(It.Is<BlocksLanguageKey>(k => k.ItemId == "k1"), It.IsAny<bool>()), Times.Once);
             ReplacedById(upsert: true).Should().ContainSingle().Which.ItemId.Should().Be("k1");
             _keys.Verify(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Save_tag_only_of_a_key_found_by_name_falls_back_by_name() // review findings 2, 4
+        {
+            StoreByName(Stored("k1", "btn.ok", "m1"));
+            _keys.Setup(r => r.SetGlossaryIdsAsync(It.IsAny<BlocksLanguageKey>(), It.IsAny<bool>())).ReturnsAsync(false);
+            var request = Request(null, "btn.ok", "m1");
+            request.GlossaryIdsOnly = true;
+
+            (await _service.SaveKeyAsync(request)).Success.Should().BeTrue();
+
+            _keys.Verify(r => r.SetGlossaryIdsAsync(It.Is<BlocksLanguageKey>(k => k.ItemId == "k1"), It.IsAny<bool>()), Times.Once);
+            _keys.Verify(r => r.SaveKeyAsync(It.Is<BlocksLanguageKey>(k => k.ItemId == "k1")), Times.Once);
+            _keys.Verify(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), It.IsAny<bool>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Save_move_to_a_module_that_does_not_exist_is_refused() // review finding 3
+        {
+            StoreById(Stored("k1", "btn.ok", "m1"));
+
+            var result = await _service.SaveKeyAsync(Request("k1", "btn.ok", "gone", publish: true));
+
+            result.Success.Should().BeFalse();
+            var failure = result.ValidationErrors.Should().ContainSingle().Subject;
+            failure.PropertyName.Should().Be("ModuleId");
+            failure.ErrorMessage.Should().Be("Module does not exist.");
+            _keys.Verify(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), It.IsAny<bool>()), Times.Never);
+            _keys.Verify(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>()), Times.Never);
+            _timelines.Should().BeEmpty();
+            _sent.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Save_that_does_not_move_never_reads_modules() // review finding 3: creating and editing unchanged
+        {
+            StoreById(Stored("k1", "btn.ok", "m1"));
+
+            (await _service.SaveKeyAsync(Request("k1", "btn.confirm", "m1"))).Success.Should().BeTrue();
+            (await _service.SaveKeyAsync(Request("", "btn.new", "not-a-module", isNew: true))).Success.Should().BeTrue();
+
+            _modules.Invocations.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Save_without_a_tenant_id_skips_the_ensure() // review finding 5
+        {
+            TestBlocksContext.Set("");
+            StoreById(Stored("k1", "btn.ok", "m1"));
+
+            await _service.SaveKeyAsync(Request("k1", "btn.ok", "m1"));
+            await _service.SaveKeysAsync(new List<KeyModel> { Request("k1", "btn.ok", "m1") });
+
+            _uniqueness.Verify(u => u.EnsureForWriteAsync(It.IsAny<string>(), It.IsAny<TimeSpan>()), Times.Never);
         }
 
         [Fact]
@@ -432,7 +520,39 @@ namespace Localization.DomainService.Tests.Services.Key
             var saved = BulkSaves().Should().ContainSingle().Subject;
             saved.Key.ItemId.Should().Be("k1");
             saved.Key.Resources.Single().Value.Should().Be("Bestätigen");
+            saved.MatchById.Should().BeFalse("a key found by name is written by name, as before SPEC3");
             _timelines.Should().ContainSingle().Which.LogFrom.Should().Be(LogFromConstants.KeyBulkSave);
+        }
+
+        [Fact]
+        public async Task SaveKeys_a_key_with_an_unknown_ItemId_found_by_name_is_written_by_name() // review finding 4 (C9)
+        {
+            StoreByName(Stored("k1", "a", "m1"));
+
+            await _service.SaveKeysAsync(new List<KeyModel> { Request("unknown", "a", "m1") });
+
+            var saved = BulkSaves().Should().ContainSingle().Subject;
+            saved.Key.ItemId.Should().Be("k1");
+            saved.MatchById.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task SaveKeys_moves_to_a_missing_module_are_refused_with_one_module_read() // review finding 3 (bulk)
+        {
+            StoreById(Stored("k1", "a", "m1"), Stored("k2", "b", "m1"), Stored("k3", "c", "m1"));
+
+            var result = await _service.SaveKeysAsync(new List<KeyModel>
+            {
+                Request("k1", "a", "gone"), Request("k2", "b", "m2"), Request("k3", "c", "gone2"), Request("", "d", "gone", isNew: true),
+            });
+
+            result.Success.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("with 2 errors out of 4 keys")
+                .And.Contain("Key 'a' in Module 'gone': ModuleId: Module does not exist.")
+                .And.Contain("Key 'c' in Module 'gone2': ModuleId: Module does not exist.");
+            BulkSaves().Select(s => s.Key.KeyName).Should().Equal("b", "d");
+            _modules.Invocations.Should().ContainSingle();
+            _timelines.Should().HaveCount(2);
         }
 
         // ---- Key/Rollback ----
@@ -475,6 +595,58 @@ namespace Localization.DomainService.Tests.Services.Key
             });
             _keys.Verify(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), It.IsAny<bool>()), Times.Never);
             _timelines.Should().BeEmpty();
+        }
+
+        private void RollbackEntry(BlocksLanguageKey previous, BlocksLanguageKey entryCurrent, BlocksLanguageKey current)
+        {
+            _timeline.Setup(t => t.GetTimelineByItemIdAsync("entry-1"))
+                .ReturnsAsync(new KeyTimeline { EntityId = current.ItemId, LogFrom = LogFromConstants.KeySave, PreviousData = previous, CurrentData = entryCurrent });
+            _keys.Setup(r => r.GetUilmResourceKey(It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), ""))
+                .ReturnsAsync(current);
+        }
+
+        [Fact]
+        public async Task Rollback_of_an_edit_made_before_a_later_move_restores_it_in_the_current_module() // review finding 1
+        {
+            RollbackEntry(Stored("k1", "btn.ok", "m1", "OK"), Stored("k1", "btn.confirm", "m1", "Bestätigen"), Stored("k1", "btn.confirm", "m2", "Bestätigen"));
+
+            var result = await _service.RollbackAsync(new RollbackRequest { ItemId = "entry-1" });
+
+            result.IsSuccess.Should().BeTrue();
+            var written = ReplacedById(upsert: false).Should().ContainSingle().Subject;
+            written.ModuleId.Should().Be("m2");
+            written.KeyName.Should().Be("btn.ok");
+            written.Resources.Single().Value.Should().Be("OK");
+            _keys.Verify(r => r.GetKeyByNameAsync("btn.ok", "m2"), Times.Once);
+        }
+
+        [Fact]
+        public async Task Rollback_of_an_edit_before_a_move_checks_the_name_in_the_current_module() // review finding 1
+        {
+            RollbackEntry(Stored("k1", "btn.ok", "m1"), Stored("k1", "btn.confirm", "m1"), Stored("k1", "btn.confirm", "m2"));
+            StoreByName(Stored("k2", "btn.ok", "m2"));
+
+            var result = await _service.RollbackAsync(new RollbackRequest { ItemId = "entry-1" });
+
+            result.IsSuccess.Should().BeFalse();
+            result.Errors.Should().Equal(new Dictionary<string, string> { { "KeyName", KeyManagementService.DuplicateKeyMessage } });
+            _keys.Verify(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), It.IsAny<bool>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Rollback_of_an_entry_that_moved_the_key_is_refused() // review finding 1
+        {
+            // The key was moved back since; the entry itself is still a move.
+            RollbackEntry(Stored("k1", "btn.ok", "m1"), Stored("k1", "btn.ok", "m2"), Stored("k1", "btn.ok", "m1"));
+
+            var result = await _service.RollbackAsync(new RollbackRequest { ItemId = "entry-1" });
+
+            result.IsSuccess.Should().BeFalse();
+            result.Errors.Should().Equal(new Dictionary<string, string>
+            {
+                { "ItemId", "A move cannot be reverted. Move the key back to its previous module instead." }
+            });
+            _keys.Verify(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), It.IsAny<bool>()), Times.Never);
         }
 
         [Fact]

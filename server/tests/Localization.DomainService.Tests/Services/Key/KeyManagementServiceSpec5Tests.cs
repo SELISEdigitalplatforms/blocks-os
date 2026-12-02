@@ -347,7 +347,7 @@ namespace Localization.DomainService.Tests.Services.Key
             (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(null, count), new TranslationRunResult(false, 0, 0, "en-US")))!.Succeeded.Should().BeFalse();
 
             _keyRepository.Verify(r => r.RecordBulkTranslateBatchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
-            _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>()), Times.Never);
+            _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
         [Fact]
@@ -357,7 +357,7 @@ namespace Localization.DomainService.Tests.Services.Key
 
             (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(1), new TranslationRunResult(true, 0, 0, "en-US"))).Should().BeNull();
 
-            _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>()), Times.Never);
+            _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
         [Theory]
@@ -366,18 +366,18 @@ namespace Localization.DomainService.Tests.Services.Key
         public async Task H7_H8_the_last_batch_claims_completion_and_reports_whether_every_batch_succeeded(int failed, bool expected)
         {
             _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(3, failed, false));
-            _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1")).ReturnsAsync(true);
+            _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>())).ReturnsAsync(true);
 
             (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US")))!.Succeeded.Should().Be(expected);
 
-            _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync("op-1"), Times.Once);
+            _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>()), Times.Once);
         }
 
         [Fact]
         public async Task C8_a_delivery_that_loses_the_completion_claim_returns_null()
         {
             _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(3, 0, false));
-            _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1")).ReturnsAsync(false);
+            _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>())).ReturnsAsync(false);
 
             (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US"))).Should().BeNull();
         }
@@ -389,7 +389,7 @@ namespace Localization.DomainService.Tests.Services.Key
 
             (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(0), new TranslationRunResult(true, 0, 0, "en-US"))).Should().BeNull();
 
-            _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>()), Times.Never);
+            _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
         [Theory]
@@ -408,24 +408,66 @@ namespace Localization.DomainService.Tests.Services.Key
         public async Task A_completion_claim_that_throws_once_is_retried()
         {
             _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(3, 1, false));
-            _keyRepository.SetupSequence(r => r.TryCompleteBulkTranslateAsync("op-1"))
+            _keyRepository.SetupSequence(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>()))
                 .ThrowsAsync(new TimeoutException("blip"))
                 .ReturnsAsync(true);
 
             (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US")))!.Succeeded.Should().BeFalse();
 
-            _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync("op-1"), Times.Exactly(2));
+            _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>()), Times.Exactly(2));
         }
 
         [Fact]
-        public async Task A_completion_claim_that_throws_twice_notifies_with_this_batchs_result()
+        public async Task A_completion_claim_that_throws_twice_still_notifies_and_reports_a_failed_batch()
         {
             _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(3, 1, false));
-            _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1")).ThrowsAsync(new TimeoutException("down"));
+            _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>())).ThrowsAsync(new TimeoutException("down"));
 
-            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US")))!.Succeeded.Should().BeTrue();
+            // Unclaimed, the same success rule as a claimed completion applies: one failed batch fails the request.
+            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US")))!.Succeeded.Should().BeFalse();
 
-            _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync("op-1"), Times.Exactly(2));
+            _keyRepository.Verify(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>()), Times.Exactly(2));
+        }
+
+        [Fact]
+        public async Task A_claim_applied_on_the_server_but_lost_to_a_timeout_is_recognized_by_its_retry()
+        {
+            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(3, 1, false));
+            // Behaves like the progress document: the first call stores its claim id, then the reply is lost.
+            string? completedBy = null;
+            var claimIds = new List<string>();
+            _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>()))
+                .Returns<string, string>((_, claimId) =>
+                {
+                    claimIds.Add(claimId);
+                    if (completedBy == null)
+                    {
+                        completedBy = claimId;
+                        throw new TimeoutException("reply lost");
+                    }
+                    return Task.FromResult(completedBy == claimId);
+                });
+
+            (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US")))!.Succeeded.Should().BeFalse("this delivery won the claim and reports the failed batch");
+
+            claimIds.Should().HaveCount(2);
+            claimIds[1].Should().Be(claimIds[0], "the retry reuses the claim id of the first attempt");
+            claimIds[0].Should().NotBeNullOrEmpty();
+        }
+
+        [Fact]
+        public async Task Each_delivery_claims_with_its_own_claim_id()
+        {
+            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(3, 0, false));
+            var claimIds = new List<string>();
+            _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>()))
+                .Callback<string, string>((_, claimId) => claimIds.Add(claimId))
+                .ReturnsAsync(false);
+
+            await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US"));
+            await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 0, 0, "en-US"));
+
+            claimIds.Should().HaveCount(2).And.OnlyHaveUniqueItems();
         }
     }
 }

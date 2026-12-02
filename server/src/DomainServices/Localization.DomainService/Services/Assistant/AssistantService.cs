@@ -128,7 +128,7 @@ namespace Localization.DomainService.Services
                 try
                 {
                     var result = await SuggestTranslation(query, budget);
-                    if (budget.GateTimedOut && budget.CallCount == 0)
+                    if (budget.NoSlot && budget.CallCount == 0)
                     {
                         // Never sent: report it as such instead of as an empty answer.
                         result.Content = null;
@@ -435,7 +435,7 @@ namespace Localization.DomainService.Services
 
         /// <summary>
         /// The outcome of one call: the text, or the failure class with the Retry-After. <see cref="Final"/> means no
-        /// call was made or none may follow (the cap was reached, no gate slot came in time, or the budget ran out).
+        /// call was made or none may follow (the cap was reached, no gate slot came or the gate failed, or the budget ran out).
         /// </summary>
         private readonly record struct AiCallResult(string? Text, TimeSpan? RetryAfter, AiCallFailure? Failure, bool Final)
         {
@@ -451,7 +451,7 @@ namespace Localization.DomainService.Services
         /// </summary>
         private async Task<AiCallResult> CallAiAsync(AiCompletionRequest template, SuggestionBudget budget)
         {
-            if (budget.GateTimedOut || budget.Expired)
+            if (budget.NoSlot || budget.Expired)
                 return AiCallResult.Ended;
             if (!budget.HasCallsLeft)
             {
@@ -460,9 +460,10 @@ namespace Localization.DomainService.Services
                 return AiCallResult.Ended;
             }
 
+            // No slot (timeout, gate failure or a stopped budget) means no request was sent: nothing to retry.
             var slot = await EnterCallGateAsync(budget);
             if (slot == null)
-                return budget.GateTimedOut || budget.Stopped ? AiCallResult.Ended : AiCallResult.Failed(AiCallFailure.Retryable);
+                return AiCallResult.Ended;
 
             if (budget.Expired)
             {
@@ -526,7 +527,8 @@ namespace Localization.DomainService.Services
         /// <summary>
         /// Waits for a call-gate slot within what is left of the suggestion's gate allowance, with the budget deadline
         /// suspended. Null when no slot came in time (<see cref="SuggestionBudget.GateTimedOut"/>, one warning), the
-        /// budget was stopped, or the gate failed.
+        /// budget was stopped, or the gate failed (<see cref="SuggestionBudget.GateFailed"/>, one error). The deadline
+        /// is resumed only when a slot is held.
         /// </summary>
         private async Task<IDisposable?> EnterCallGateAsync(SuggestionBudget budget)
         {
@@ -536,13 +538,15 @@ namespace Localization.DomainService.Services
 
             budget.SuspendDeadline();
             var waitStarted = _timeProvider.GetTimestamp();
+            IDisposable? slot = null;
             try
             {
                 using var allowance = new CancellationTokenSource(remaining, _timeProvider);
                 using var waitToken = CancellationTokenSource.CreateLinkedTokenSource(allowance.Token, budget.Token);
                 try
                 {
-                    return await _callGate.EnterAsync(waitToken.Token).ConfigureAwait(false);
+                    slot = await _callGate.EnterAsync(waitToken.Token).ConfigureAwait(false);
+                    return slot;
                 }
                 catch (OperationCanceledException) when (allowance.IsCancellationRequested)
                 {
@@ -555,6 +559,8 @@ namespace Localization.DomainService.Services
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    // Like a gate timeout: no request was sent, so the suggestion ends here without a retry.
+                    budget.MarkGateFailed();
                     _logger.LogError(ex, "SuggestTranslation: the Azure OpenAI call gate failed; the call was not sent");
                     return null;
                 }
@@ -562,7 +568,9 @@ namespace Localization.DomainService.Services
             finally
             {
                 budget.AddGateWait(_timeProvider.GetElapsedTime(waitStarted));
-                budget.ResumeDeadline();
+                // The active-time budget runs only while a slot is held; without one no call follows.
+                if (slot != null)
+                    budget.ResumeDeadline();
             }
         }
 
@@ -635,6 +643,9 @@ namespace Localization.DomainService.Services
             public int CallCount { get; private set; }
             public bool Stopped { get; private set; }
             public bool GateTimedOut { get; private set; }
+            public bool GateFailed { get; private set; }
+            /// <summary>A gate wait ended without a slot (timeout or gate failure): no further call is made.</summary>
+            public bool NoSlot => GateTimedOut || GateFailed;
             public CancellationToken Token => _deadline.Token;
             public bool HasCallsLeft => CallCount < MaxAiCallsPerSuggestion;
             public TimeSpan GateWaitRemaining => _gateWaitLimit - _gateWaited;
@@ -680,6 +691,8 @@ namespace Localization.DomainService.Services
             public void AddGateWait(TimeSpan waited) => _gateWaited += waited;
 
             public void MarkGateTimedOut() => GateTimedOut = true;
+
+            public void MarkGateFailed() => GateFailed = true;
 
             public void Stop() => Stopped = true;
 

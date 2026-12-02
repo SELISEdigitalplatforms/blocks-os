@@ -96,6 +96,13 @@ namespace Localization.DomainService.Tests.Repositories
             return new TranslatedKeyWrite(key, read.LastUpdateDate, violationCultures);
         }
 
+        private static async Task WaitForNextMillisecondAsync()
+        {
+            var start = KeyRepository.TruncateToMilliseconds(DateTime.UtcNow);
+            while (KeyRepository.TruncateToMilliseconds(DateTime.UtcNow) == start)
+                await Task.Delay(1);
+        }
+
         private async Task<BlocksLanguageKey> StoredAsync(string id) => await _keys.Find(k => k.ItemId == id).SingleAsync();
 
         private List<(string Command, string Collection)> KeyCommands() =>
@@ -154,6 +161,10 @@ namespace Localization.DomainService.Tests.Repositories
             var read = Key("k1");
             await _keys.InsertOneAsync(read);
             await KeyRepo().MoveKeysAsync(new[] { "k1" }, "m2");
+            // The read-back tells written from skipped by LastUpdateDate == WriteTime (millisecond precision). A move
+            // stamped in the same millisecond as the write is indistinguishable (SPEC4 §6 known limits), so let the
+            // clock pass that millisecond: the test is about the move, not that coincidence.
+            await WaitForNextMillisecondAsync();
 
             var result = await KeyRepo().UpdateTranslatedKeysAsync(new[] { Translated(read) });
 
@@ -407,6 +418,34 @@ namespace Localization.DomainService.Tests.Repositories
             k3.Resources.Single(r => r.Culture == "de-DE").Value.Should().Be("Speichern");
             k3.Resources.Single(r => r.Culture == "en-US").Value.Should().Be("Save k3");
             saved.Should().ContainSingle().Which.Should().Match<KeyTimeline>(t => t.EntityId == "k3" && t.CurrentData!.LastUpdateDate == k3.LastUpdateDate);
+        }
+
+        // ---- C11, C12: an emptied reserved keyword removes the stored violations of the cultures it emptied ----
+
+        [Fact]
+        public async Task C11_C12_Translate_All_emptying_a_reserved_keyword_removes_the_emptied_cultures_violations_only()
+        {
+            var key = Key("k1", "Speichern", new List<KeyGlossaryViolation> { Violation("en-US", "g-en"), Violation("de-DE", "g-de"), Violation("fr-FR", "g-fr") });
+            key.Resources = new[]
+            {
+                new Resource { Culture = "en-US", Value = "KEY_MISSING" },
+                new Resource { Culture = "de-DE", Value = "Speichern" },
+                new Resource { Culture = "fr-FR", Value = "" }
+            };
+            await _keys.InsertOneAsync(key);
+            var assistant = new Mock<IAssistantService>();
+
+            var result = await Service(assistant.Object, new Mock<IKeyTimelineRepository>().Object).ChangeAll(new TranslateAllEvent
+            {
+                MessageCoRelationId = "cor", ProjectKey = _tenantId, DefaultLanguage = "en-US", ModuleId = "m1"
+            });
+
+            result.Should().Be(new TranslationRunResult(true, 0, 0, "en-US"));
+            assistant.Verify(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()), Times.Never);
+            var stored = await StoredAsync("k1");
+            stored.Resources.Should().OnlyContain(r => r.Value == "");
+            stored.LastUpdateDate.Should().BeAfter(_readTime);
+            stored.GlossaryViolations.Should().ContainSingle().Which.Should().Match<KeyGlossaryViolation>(v => v.Culture == "fr-FR" && v.GlossaryId == "g-fr");
         }
 
         // ---- H10, Example 7: skipped total of a split bulk translate with a redelivered batch ----

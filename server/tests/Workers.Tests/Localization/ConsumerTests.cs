@@ -285,7 +285,7 @@ namespace Workers.Tests.LocalizationHost
             var evt = new TranslateBlocksLanguageKeyEvent { MessageCoRelationId = "cor-2", KeyId = "k1", DefaultLanguage = "de-DE" };
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKey(evt)).ReturnsAsync(new TranslationRunResult(true, 1, 1, "en-US"));
 
-            await new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object).Consume(evt);
+            await new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeyEventConsumer>()).Consume(evt);
 
             _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(true, "cor-2", 1, 1), Times.Once);
         }
@@ -298,7 +298,7 @@ namespace Workers.Tests.LocalizationHost
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(own);
             _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, own)).ReturnsAsync(new TranslationRunResult(true, 3, 2, "en-US"));
 
-            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object).Consume(evt);
+            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>()).Consume(evt);
 
             _keyManagementService.Verify(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, own), Times.Once);
             _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(true, "cor-7", 3, 2), Times.Once);
@@ -310,10 +310,84 @@ namespace Workers.Tests.LocalizationHost
             var evt = new TranslateBlocksLanguageKeysEvent { MessageCoRelationId = "cor-8", KeyIds = new List<string> { "k1" }, DefaultLanguage = "en-US", OperationId = "op-8" };
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(new TranslationRunResult(true, 2, 0, "en-US"));
 
-            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object).Consume(evt);
+            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>()).Consume(evt);
 
             _keyManagementService.Verify(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(It.IsAny<TranslateBlocksLanguageKeysEvent>(), It.IsAny<TranslationRunResult>()), Times.Never);
             _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(true, "cor-8", 2, 0), Times.Once);
+        }
+
+        // ---- SPEC4: the Translate Key(s) consumers never throw and always notify ----
+
+        [Fact]
+        public async Task Spec4_the_Translate_Key_consumer_reports_a_null_result_as_failed()
+        {
+            var evt = new TranslateBlocksLanguageKeyEvent { MessageCoRelationId = "cor-9", KeyId = "k1", DefaultLanguage = "en-US" };
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKey(evt)).ReturnsAsync((TranslationRunResult)null!);
+
+            var act = () => new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeyEventConsumer>()).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-9", 0, 0), Times.Once);
+        }
+
+        [Fact]
+        public async Task Spec4_when_Translate_Key_throws_it_notifies_failure_and_logs_only_the_exception_type()
+        {
+            var evt = new TranslateBlocksLanguageKeyEvent { MessageCoRelationId = "cor-10", ProjectKey = "p1", KeyId = "k1", DefaultLanguage = "en-US" };
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKey(evt)).ThrowsAsync(new InvalidOperationException("secret key text Save_Button"));
+            _keyManagementService.Setup(x => x.PublishTranslateBlocksLanguageKeyNotification(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>()))
+                .ThrowsAsync(new Exception("broker down Save_Button"));
+            var logger = new CapturingLogger<TranslateBlocksLanguageKeyEventConsumer>();
+
+            var act = () => new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object, logger).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-10", 0, 0), Times.Once);
+            logger.Entries.Should().HaveCount(2).And.OnlyContain(e => e.Level == LogLevel.Error && e.Exception == null
+                && e.Message.Contains("cor-10") && !e.Message.Contains("Save_Button"));
+            logger.Entries[0].Message.Should().Contain(nameof(InvalidOperationException));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData(3)]
+        public async Task Spec4_the_Translate_Keys_consumer_reports_a_null_result_as_failed(int? batchCount)
+        {
+            var evt = new TranslateBlocksLanguageKeysEvent { MessageCoRelationId = "cor-11", KeyIds = new List<string> { "k1" }, DefaultLanguage = "en-US", OperationId = "op-11", BatchCount = batchCount };
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync((TranslationRunResult)null!);
+            _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, It.IsAny<TranslationRunResult>()))
+                .ReturnsAsync((TranslateBlocksLanguageKeysEvent _, TranslationRunResult r) => r);
+
+            var act = () => new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>()).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            if (batchCount > 1)
+            {
+                // The failed batch is still recorded, so the split request can complete.
+                _keyManagementService.Verify(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, TranslationRunResult.Failed(null)), Times.Once);
+            }
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-11", 0, 0), Times.Once);
+        }
+
+        [Fact]
+        public async Task Spec4_when_Translate_Keys_throws_it_records_and_notifies_failure_and_logs_only_the_exception_type()
+        {
+            var evt = new TranslateBlocksLanguageKeysEvent { MessageCoRelationId = "cor-12", ProjectKey = "p1", KeyIds = new List<string> { "k1" }, DefaultLanguage = "en-US", OperationId = "op-12", BatchCount = 2 };
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ThrowsAsync(new InvalidOperationException("secret key text Save_Button"));
+            _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, It.IsAny<TranslationRunResult>()))
+                .ReturnsAsync(new TranslationRunResult(false, 4, 1, "en-US"));
+            _keyManagementService.Setup(x => x.PublishTranslateBlocksLanguageKeyNotification(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>()))
+                .ThrowsAsync(new Exception("broker down Save_Button"));
+            var logger = new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>();
+
+            var act = () => new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, logger).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _keyManagementService.Verify(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, TranslationRunResult.Failed(null)), Times.Once);
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-12", 4, 1), Times.Once);
+            logger.Entries.Should().HaveCount(2).And.OnlyContain(e => e.Level == LogLevel.Error && e.Exception == null
+                && e.Message.Contains("cor-12") && !e.Message.Contains("Save_Button"));
+            logger.Entries[0].Message.Should().Contain(nameof(InvalidOperationException));
         }
 
         [Fact]
@@ -334,7 +408,7 @@ namespace Workers.Tests.LocalizationHost
             var evt = new TranslateBlocksLanguageKeyEvent { MessageCoRelationId = "cor-2", KeyId = "k1", DefaultLanguage = "en" };
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKey(evt)).ReturnsAsync(Run(true));
 
-            var consumer = new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object);
+            var consumer = new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeyEventConsumer>());
             await consumer.Consume(evt);
 
             _keyManagementService.Verify(x => x.TranslateBlocksLanguageKey(evt), Times.Once);
@@ -347,7 +421,7 @@ namespace Workers.Tests.LocalizationHost
             var evt = new TranslateBlocksLanguageKeysEvent { MessageCoRelationId = "cor-3", KeyIds = new List<string> { "k1" }, DefaultLanguage = "en", OperationId = "op-1" };
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(Run(false));
 
-            var consumer = new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object);
+            var consumer = new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>());
             await consumer.Consume(evt);
 
             _keyManagementService.Verify(x => x.TranslateBlocksLanguageKeys(evt), Times.Once);
@@ -361,7 +435,7 @@ namespace Workers.Tests.LocalizationHost
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(Run(true));
             _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, It.Is<TranslationRunResult>(r => r.Succeeded))).ReturnsAsync((TranslationRunResult?)null);
 
-            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object).Consume(evt);
+            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>()).Consume(evt);
 
             _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
         }
@@ -373,7 +447,7 @@ namespace Workers.Tests.LocalizationHost
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(Run(true));
             _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, It.Is<TranslationRunResult>(r => r.Succeeded))).ReturnsAsync(Run(false));
 
-            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object).Consume(evt);
+            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>()).Consume(evt);
 
             _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-6", 0, 0), Times.Once);
         }

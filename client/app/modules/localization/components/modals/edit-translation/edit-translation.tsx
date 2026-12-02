@@ -36,7 +36,7 @@ import GlossaryTermMenu, {
 } from "@/modules/localization/components/glossary/glossary-term-menu";
 import { useSourceTextSelection } from "@/modules/localization/hooks/use-source-text-selection";
 import { toast } from "@/hooks/use-toast";
-import { formatErrorMessage } from "@/modules/localization/lib/error";
+import { formatErrorMessage, getHttpErrorMessage } from "@/modules/localization/lib/error";
 import { useT, type TFunction } from "@seliseblocks/genesis-os/i18n";
 
 const COMMON_ERROR = "common:ERROR";
@@ -164,7 +164,10 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
     toast({
       variant: "destructive",
       title: t(COMMON_ERROR),
-      description: formatErrorMessage(outcome.status === "empty" ? outcome.errors : outcome.error),
+      // A rejected request (for example a 400 for text over the assistant's limits) is an HttpError whose
+      // message is raw JSON; getHttpErrorMessage shows the server's message instead.
+      description:
+        outcome.status === "empty" ? formatErrorMessage(outcome.errors) : getHttpErrorMessage(outcome.error),
     });
   }
 

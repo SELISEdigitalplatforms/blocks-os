@@ -101,7 +101,13 @@ namespace Localization.DomainService.Services
             {
                 await EnsureUniqueIndexesForWriteAsync();
 
-                var (target, collision) = await ResolveKeyTargetAsync(key);
+                var (target, byId, collision) = await ResolveKeyTargetAsync(key);
+                if (IsMove(target, key) && !await ModuleExistsAsync(key.ModuleId))
+                {
+                    // A move into a module that does not exist; nothing is written.
+                    return new ApiResponse(string.Empty, [ModuleNotFoundFailure()]);
+                }
+
                 if (collision)
                 {
                     // A rename or move onto a pair another key holds; nothing is written.
@@ -120,9 +126,18 @@ namespace Localization.DomainService.Services
                 else if (isNewKey)
                     // Not marked new but not found (for example deleted meanwhile): today's name-filtered upsert.
                     await _keyRepository.SaveKeyAsync(repoKey);
-                else if (key.GlossaryIdsOnly != true || !await _keyRepository.SetGlossaryIdsAsync(repoKey, violationsRecomputed))
-                    // By _id, so a rename or move updates this key; an upsert re-creates it if it was deleted meanwhile.
+                else if (key.GlossaryIdsOnly == true && await _keyRepository.SetGlossaryIdsAsync(repoKey, violationsRecomputed))
+                {
+                    // Tags only, set on the resolved key by its _id, so a concurrent rename is kept.
+                }
+                else if (byId)
+                    // Named by ItemId: by _id, so a rename or move updates this key; an upsert re-creates it if it was
+                    // deleted meanwhile.
                     await _keyRepository.ReplaceKeyByIdAsync(repoKey, upsert: true);
+                else
+                    // Found by name: the name-filtered upsert as before SPEC3. By _id it would write this copy over a
+                    // concurrent rename of the key.
+                    await _keyRepository.SaveKeyAsync(repoKey);
 
                 if (key.ShouldPublish == true)
                 {
@@ -178,11 +193,12 @@ namespace Localization.DomainService.Services
         /// <summary>
         /// The stored key a single save updates: the one with the request's <c>ItemId</c> for an existing key
         /// (<c>IsNewKey</c> false), otherwise the one with the request's KeyName and ModuleId; null for a new key.
-        /// <c>Collision</c> is true when a rename or move would land on a pair another key holds, or when a new key's
-        /// pair was created by a concurrent save after validation.
+        /// <c>ById</c> is true when the key was found by its <c>ItemId</c>. <c>Collision</c> is true when a rename or
+        /// move would land on a pair another key holds, or when a new key's pair was created by a concurrent save after
+        /// validation.
         /// At most one id read and one name read.
         /// </summary>
-        private async Task<(BlocksLanguageKey? Target, bool Collision)> ResolveKeyTargetAsync(Key key)
+        private async Task<(BlocksLanguageKey? Target, bool ById, bool Collision)> ResolveKeyTargetAsync(Key key)
         {
             BlocksLanguageKey? byId = null;
             if (key.IsNewKey != true && !string.IsNullOrWhiteSpace(key.ItemId))
@@ -197,20 +213,47 @@ namespace Localization.DomainService.Services
                 // A new key never updates a stored one. The validator already refused an existing pair; finding one
                 // now means a concurrent save created it in between, which is the same duplicate. (A save that
                 // passes this read and still races is refused by the insert-only write and the unique index.)
-                return key.IsNewKey == true && byName != null ? (null, true) : (byName, false);
+                return key.IsNewKey == true && byName != null ? (null, false, true) : (byName, false, false);
             }
 
             if (key.GlossaryIdsOnly == true || IsSamePair(byId, key))
             {
-                return (byId, false);
+                return (byId, true, false);
             }
 
             var holder = await _keyRepository.GetKeyByNameAsync(key.KeyName, key.ModuleId);
-            return (byId, holder != null && holder.ItemId != byId.ItemId);
+            return (byId, true, holder != null && holder.ItemId != byId.ItemId);
         }
 
         private static bool IsSamePair(BlocksLanguageKey stored, Key key) =>
             stored.KeyName == key.KeyName && stored.ModuleId == key.ModuleId;
+
+        /// <summary>True when the save moves the stored key to another module (a tag-only save never moves it).</summary>
+        private static bool IsMove(BlocksLanguageKey? stored, Key key) =>
+            stored != null && key.GlossaryIdsOnly != true && stored.ModuleId != key.ModuleId;
+
+        private async Task<bool> ModuleExistsAsync(string moduleId) =>
+            (await _moduleManagementService.GetModulesAsync(moduleId))?.Count > 0;
+
+        public const string ModuleNotFoundMessage = "Module does not exist.";
+
+        private static ValidationFailure ModuleNotFoundFailure() => new(nameof(Key.ModuleId), ModuleNotFoundMessage);
+
+        /// <summary>
+        /// The module ids of the tenant, read at most once per bulk save and only when an entry moves a key.
+        /// </summary>
+        private sealed class ModuleLookup(IModuleManagementService modules)
+        {
+            private Task<HashSet<string>>? _moduleIds;
+
+            public async Task<bool> ExistsAsync(string moduleId) =>
+                (await (_moduleIds ??= LoadAsync())).Contains(moduleId);
+
+            private async Task<HashSet<string>> LoadAsync() =>
+                ((await modules.GetModulesAsync(null)) ?? new List<BlocksLanguageModule>())
+                    .Select(module => module.ItemId)
+                    .ToHashSet(StringComparer.Ordinal);
+        }
 
         private static BlocksLanguageKey DeepCopy(BlocksLanguageKey key) =>
             JsonConvert.DeserializeObject<BlocksLanguageKey>(JsonConvert.SerializeObject(key))!;
@@ -222,12 +265,13 @@ namespace Localization.DomainService.Services
         /// </summary>
         private async Task EnsureUniqueIndexesForWriteAsync()
         {
+            var tenantId = BlocksContext.GetContext()?.TenantId;
             var uniqueness = _serviceProvider?.GetService<ILocalizationUniquenessRepository>();
-            if (uniqueness == null) return;
+            if (uniqueness == null || string.IsNullOrEmpty(tenantId)) return;
 
             try
             {
-                await uniqueness.EnsureForWriteAsync(CurrentTenantId, LocalizationUniquenessRepository.EnsureWaitCap);
+                await uniqueness.EnsureForWriteAsync(tenantId, LocalizationUniquenessRepository.EnsureWaitCap);
             }
             catch (Exception ex)
             {
@@ -239,7 +283,8 @@ namespace Localization.DomainService.Services
 
         /// <param name="Identity">The stored key's id for an existing key, or the requested pair for a new one.</param>
         /// <param name="FinalPair">The KeyName and ModuleId the key has after this save.</param>
-        /// <param name="MatchById">Written by <c>_id</c>: an existing key, which may be renamed or moved.</param>
+        /// <param name="MatchById">Written by <c>_id</c>: an existing key named by its ItemId (which may be renamed or
+        /// moved) or a key marked new. A stored key found by name is written by name, as before SPEC3.</param>
         private sealed record PlannedKeySave(int Index, Key Key, BlocksLanguageKey? PreviousKey, BlocksLanguageKey RepoKey, bool GlossaryIdsOnly,
             string Identity, (string KeyName, string ModuleId) FinalPair, bool MatchById);
 
@@ -259,9 +304,10 @@ namespace Localization.DomainService.Services
             // earlier one counts as saved. Two different keys ending at the same pair: the later entry is refused.
             var planned = new Dictionary<string, PlannedKeySave>(StringComparer.Ordinal);
             var claimedPairs = new Dictionary<(string KeyName, string ModuleId), string>();
+            var modules = new ModuleLookup(_moduleManagementService);
             foreach (var chunk in Enumerable.Range(0, keys.Count).Chunk(SaveKeysBatchSize))
             {
-                foreach (var save in await PlanKeySavesAsync(keys, chunk, existingGlossaryIds, errors))
+                foreach (var save in await PlanKeySavesAsync(keys, chunk, existingGlossaryIds, modules, errors))
                 {
                     if (save.Key.GlossaryIdsOnly == true && planned.TryGetValue(save.Identity, out var earlier) && earlier.Key.GlossaryIdsOnly != true)
                     {
@@ -314,7 +360,7 @@ namespace Localization.DomainService.Services
         /// Validates one chunk of a bulk save against one read of its stored keys and maps the valid keys.
         /// Error lines go into <paramref name="errors"/> at the key's index.
         /// </summary>
-        private async Task<List<PlannedKeySave>> PlanKeySavesAsync(List<Key> keys, int[] chunk, HashSet<string>? existingGlossaryIds, string?[] errors)
+        private async Task<List<PlannedKeySave>> PlanKeySavesAsync(List<Key> keys, int[] chunk, HashSet<string>? existingGlossaryIds, ModuleLookup modules, string?[] errors)
         {
             var planned = new List<PlannedKeySave>();
             List<BlocksLanguageKey> stored;
@@ -349,12 +395,19 @@ namespace Localization.DomainService.Services
                     storedByName.TryGetValue((key.KeyName, key.ModuleId), out var holder);
                     BlocksLanguageKey? storedKey = null;
                     if (IdentifiesExistingKey(key)) storedById.TryGetValue(key.ItemId!, out storedKey);
+                    var foundById = storedKey != null;
                     storedKey ??= holder;
 
                     var validationErrors = await ValidateInBulkAsync(key, holder != null);
                     if (validationErrors.Count > 0)
                     {
                         errors[index] = KeyErrorLine(key, string.Join("; ", validationErrors));
+                        continue;
+                    }
+
+                    if (IsMove(storedKey, key) && !await modules.ExistsAsync(key.ModuleId))
+                    {
+                        errors[index] = KeyErrorLine(key, $"{nameof(Key.ModuleId)}: {ModuleNotFoundMessage}");
                         continue;
                     }
 
@@ -373,9 +426,10 @@ namespace Localization.DomainService.Services
                     var identity = storedKey != null ? "id:" + storedKey.ItemId : "new:" + key.ModuleId + "\u0000" + key.KeyName;
                     planned.Add(new PlannedKeySave(index, key, previousKey, repoKey, glossaryIdsOnly,
                         identity, (repoKey.KeyName, repoKey.ModuleId),
-                        // A stored key is replaced by its _id; a key marked new is written by its fresh _id, which
-                        // can only insert, so a concurrent create of the same pair is refused, never overwritten.
-                        MatchById: storedKey != null || key.IsNewKey == true));
+                        // A key named by its ItemId is replaced by its _id; a key marked new is written by its fresh
+                        // _id, which can only insert, so a concurrent create of the same pair is refused, never
+                        // overwritten. A key found by name is written by name, so a concurrent rename is not undone.
+                        MatchById: foundById || (storedKey == null && key.IsNewKey == true)));
                 }
                 catch (Exception ex)
                 {
@@ -1168,7 +1222,13 @@ namespace Localization.DomainService.Services
                 {
                     true => new TranslationRunResult(progress.Failed == 0, progress.Skipped, progress.NotTranslated, result.SourceLanguage),
                     false => null,
-                    null => result with { SkippedCount = progress.Skipped, NotTranslatedCount = progress.NotTranslated }
+                    // Unclaimed: the same totals and success rule as a claimed completion (any failed batch fails it).
+                    null => result with
+                    {
+                        Succeeded = result.Succeeded && progress.Failed == 0,
+                        SkippedCount = progress.Skipped,
+                        NotTranslatedCount = progress.NotTranslated
+                    }
                 };
             }
             catch (Exception ex)
@@ -1181,13 +1241,15 @@ namespace Localization.DomainService.Services
 
         /// <summary>
         /// Claims the completion once, retrying once on a database error. True: this caller claimed it; false:
-        /// already claimed; null: both attempts failed, so the caller notifies with its own batch result.
+        /// already claimed; null: both attempts failed, so the caller notifies with its own batch result. Both attempts
+        /// carry the same claim id, so a first attempt that was applied but whose reply was lost is recognized as ours.
         /// </summary>
         private async Task<bool?> TryClaimBulkTranslateCompletionAsync(string operationId, bool succeeded)
         {
+            var claimId = Guid.NewGuid().ToString("N");
             try
             {
-                return await _keyRepository.TryCompleteBulkTranslateAsync(operationId);
+                return await _keyRepository.TryCompleteBulkTranslateAsync(operationId, claimId);
             }
             catch (Exception ex)
             {
@@ -1196,7 +1258,7 @@ namespace Localization.DomainService.Services
 
             try
             {
-                return await _keyRepository.TryCompleteBulkTranslateAsync(operationId);
+                return await _keyRepository.TryCompleteBulkTranslateAsync(operationId, claimId);
             }
             catch (Exception ex)
             {
@@ -1253,6 +1315,8 @@ namespace Localization.DomainService.Services
             public HashSet<string> ValidatedCultures { get; } = new(StringComparer.Ordinal);
             /// <summary>Cultures whose text an unvalidated answer changed under glossary enforcement.</summary>
             public HashSet<string> UnvalidatedCultures { get; } = new(StringComparer.Ordinal);
+            /// <summary>Cultures whose text the reserved-keyword rule emptied: their violations describe cleared text.</summary>
+            public HashSet<string> EmptiedCultures { get; } = new(StringComparer.Ordinal);
         }
 
         private readonly record struct MissingResourceTranslation(bool Translated, SuggestionResult? Suggestion);
@@ -1302,6 +1366,13 @@ namespace Localization.DomainService.Services
             {
                 // Emptied reserved keywords are written (under the same guard as any key) even without an answer.
                 uilmResourceKeyList.AddRange(plan.ReservedKeywordKeys);
+                if (plan.EmptiedCultures.Count > 0 && !string.IsNullOrEmpty(plan.Key.ItemId))
+                {
+                    // The emptied cultures' stored violations describe cleared text: the write removes them.
+                    plan.Key.GlossaryViolations = plan.Key.GlossaryViolations?
+                        .Where(v => v == null || !plan.EmptiedCultures.Contains(v.Culture)).ToList();
+                    outcome.ViolationCultures[plan.Key.ItemId] = plan.EmptiedCultures.ToList();
+                }
                 if (plan.MissingResources.Count == 0)
                 {
                     continue;
@@ -1312,6 +1383,8 @@ namespace Localization.DomainService.Services
                     var translation = translations[next++];
                     if (!translation.Translated)
                     {
+                        // No AI call was made (e.g. the target language has no configured name): left as read.
+                        plan.NotTranslated = true;
                         continue;
                     }
 
@@ -1357,7 +1430,7 @@ namespace Localization.DomainService.Services
 
             foreach (var plan in writtenPlans)
             {
-                var cultures = plan.ValidatedCultures.Concat(plan.UnvalidatedCultures).Distinct(StringComparer.Ordinal).ToList();
+                var cultures = plan.EmptiedCultures.Concat(plan.ValidatedCultures).Concat(plan.UnvalidatedCultures).Distinct(StringComparer.Ordinal).ToList();
                 if (cultures.Count > 0)
                 {
                     outcome.ViolationCultures[plan.Key.ItemId] = cultures;
@@ -1422,6 +1495,7 @@ namespace Localization.DomainService.Services
             var resources = resourceKey.Resources?.ToList() ?? new List<Resource>();
             var reservedKeywordKeys = new List<BlocksLanguageKey>();
 
+            var culturesWithText = resources.Where(r => r != null && r.Culture != null && !string.IsNullOrEmpty(r.Value)).Select(r => r.Culture).ToList();
             EmptyResourcesThatHasReservedKeywords(reservedKeywordKeys, resourceKey, resources, request.DefaultLanguage);
 
             var defaultResource = resources?.FirstOrDefault(x => x.Culture == request.DefaultLanguage);
@@ -1450,6 +1524,10 @@ namespace Localization.DomainService.Services
                 MissingResources = missingResources
             };
             plan.ReservedKeywordKeys.AddRange(reservedKeywordKeys);
+            if (reservedKeywordKeys.Count > 0)
+            {
+                plan.EmptiedCultures.UnionWith(culturesWithText);
+            }
             return plan;
         }
 
@@ -3969,7 +4047,11 @@ namespace Localization.DomainService.Services
                     };
                 }
 
-                if (!string.IsNullOrEmpty(timeline.PreviousData.ModuleId) && timeline.PreviousData.ModuleId != currentKey.ModuleId)
+                // Only an entry that itself moved the key is refused; an edit made before a later move is restored in
+                // the key's current module. An old entry without CurrentData is compared with the key's module.
+                var entryModuleId = timeline.CurrentData?.ModuleId;
+                if (string.IsNullOrEmpty(entryModuleId)) entryModuleId = currentKey.ModuleId;
+                if (!string.IsNullOrEmpty(timeline.PreviousData.ModuleId) && timeline.PreviousData.ModuleId != entryModuleId)
                 {
                     _logger.LogWarning("Rollback rejected - the entry moved the key to another module. ItemId: {ItemId}", request.ItemId);
                     return new BaseMutationResponse
