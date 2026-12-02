@@ -10,6 +10,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/modules/localization/components/shared/popover/popover";
+import { formatUiDate, type UiDateFormat } from "@/lib/ui-locale";
 import type { ExportOutputType } from "@/modules/localization/models/language";
 
 const MODULE = "localization.tools";
@@ -23,11 +24,17 @@ export const EXPORT_FORMATS: readonly { id: ExportOutputType; label: string }[] 
 
 export type ExportDateRange = { from?: Date; to?: Date } | null;
 
+/** A range day: English keeps the browser-locale `toLocaleDateString()` output; other languages use their own. */
+const RANGE_DAY: UiDateFormat = {
+  englishLocale: undefined,
+  intl: { year: "numeric", month: "numeric", day: "numeric" },
+};
+
 /** The chosen range as "from - to" (or just "from"), or undefined when no start day is set. */
 const formatDateRange = (dateRange: ExportDateRange): string | undefined => {
   if (!dateRange?.from) return undefined;
-  const from = dateRange.from.toLocaleDateString();
-  return dateRange.to ? `${from} - ${dateRange.to.toLocaleDateString()}` : from;
+  const from = formatUiDate(dateRange.from, RANGE_DAY);
+  return dateRange.to ? `${from} - ${formatUiDate(dateRange.to, RANGE_DAY)}` : from;
 };
 
 export interface ExportFileStepProps {
