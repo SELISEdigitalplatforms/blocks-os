@@ -112,10 +112,30 @@ interface IWorkspaceEditorProps {
   ariaLabel?: string;
   /** Marks imports of packages that are not installed, with an "Add package" quick fix. */
   packages?: IPackageQuickFix;
+  /** Monaco theme name; by default the OS light or dark theme. */
+  theme?: string;
+  /** Extra editor options (fonts, minimap, …) over the defaults. */
+  options?: Record<string, unknown>;
+  /** Runs after the shared setup, before the editor is created (e.g. to define themes). */
+  beforeMount?: (monaco: Monaco) => void;
+  onMount?: (editor: EditorInstance, monaco: Monaco) => void;
 }
 
 /** Monaco on one workspace file. The model is keyed by the path, so each file keeps its own undo history. */
-export const WorkspaceEditor = ({ path, language, value, onChange, readOnly, height = "100%", ariaLabel, packages }: IWorkspaceEditorProps) => {
+export const WorkspaceEditor = ({
+  path,
+  language,
+  value,
+  onChange,
+  readOnly,
+  height = "100%",
+  ariaLabel,
+  packages,
+  theme,
+  options,
+  beforeMount,
+  onMount,
+}: IWorkspaceEditorProps) => {
   const { resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState<{ editor: EditorInstance; monaco: Monaco } | null>(null);
   const latest = useRef(packages);
@@ -155,14 +175,18 @@ export const WorkspaceEditor = ({ path, language, value, onChange, readOnly, hei
       language={language}
       value={value}
       height={height}
-      theme={resolvedTheme === "dark" ? "vs-dark" : "vs"}
+      theme={theme ?? (resolvedTheme === "dark" ? "vs-dark" : "vs")}
       beforeMount={(monaco) => {
         configureTypeScript(monaco);
         registerQuickFix(monaco);
+        beforeMount?.(monaco);
       }}
-      onMount={(editor, monaco) => setMounted({ editor, monaco })}
+      onMount={(editor, monaco) => {
+        setMounted({ editor, monaco });
+        onMount?.(editor, monaco);
+      }}
       onChange={(next) => onChange?.(next ?? "")}
-      options={{ ...BASE_OPTIONS, readOnly, ariaLabel }}
+      options={{ ...BASE_OPTIONS, ...options, readOnly, ariaLabel }}
     />
   );
 };

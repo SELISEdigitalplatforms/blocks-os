@@ -9,10 +9,8 @@ namespace Functions.DomainService.Services
     /// the value", and an id is exactly as stable a reference as a value would be unstable.
     /// </para>
     /// <para>
-    /// Values returned here are used exactly once, in-memory, to build an outbound HTTP
-    /// request in <see cref="OutputActionProcessor"/>. They are never logged, never persisted,
-    /// and never reach the sandbox — the sandbox only ever sees the secret's <i>name</i>,
-    /// through the picker in the editor, never its value.
+    /// Values returned here go only to the pods' runtime API answer (ctx.secret of an allowed
+    /// name). They are never logged and never persisted.
     /// </para>
     /// </summary>
     public interface ISecretResolver

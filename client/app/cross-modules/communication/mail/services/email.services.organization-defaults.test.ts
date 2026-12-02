@@ -23,7 +23,7 @@ describe("EmailService.setOrganizationDefaults", () => {
     });
 
     expect(MAIL_CONFIG_ENDPOINTS.SET_ORGANIZATION_DEFAULTS).toMatch(
-      /\/api\/Mail\/SetOrganizationDefaults$/,
+      /\/api\/os\/Mail\/SetOrganizationDefaults$/,
     );
     expect(http.post).toHaveBeenCalledWith(
       MAIL_CONFIG_ENDPOINTS.SET_ORGANIZATION_DEFAULTS,

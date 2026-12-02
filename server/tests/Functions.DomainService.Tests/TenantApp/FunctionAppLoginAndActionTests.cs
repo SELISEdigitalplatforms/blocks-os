@@ -1,13 +1,10 @@
 using Blocks.Genesis;
 using FluentAssertions;
-using Functions.DomainService.Services;
-using Functions.DomainService.Repositories;
 using Functions.DomainService.TenantApp;
 using Functions.DomainService.TenantApp.Actions;
 using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Tenants;
 using Functions.DomainService.TenantApp.Workspace;
-using Functions.DomainService.Events;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Workflow.DomainService.Actions;
@@ -104,11 +101,9 @@ namespace Functions.DomainService.Tests.TenantApp
 
         private static BlocksAction Action() => new() { Id = "evt-1", Action = OrderCreated, Time = DateTime.UtcNow, DataJson = """{"id":1}""" };
 
-        private FunctionAppActionRouter Router(bool pods, out Mock<ITenantInboxWriter> inbox)
+        private FunctionAppActionRouter Router(out Mock<ITenantInboxWriter> inbox, string? deployedCommitId = "c1")
         {
-            var mode = new Mock<IFunctionRuntimeModeService>();
-            mode.Setup(m => m.IsPodsAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(pods);
-            _tenants.Setup(t => t.GetAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(new FunctionAppTenantEntity { TenantId = Tenant, DeployedCommitId = "c1" });
+            _tenants.Setup(t => t.GetAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(new FunctionAppTenantEntity { TenantId = Tenant, DeployedCommitId = deployedCommitId });
             var commits = new Mock<IWorkspaceCommitRepository>();
             commits.Setup(c => c.GetAsync(Tenant, "c1", It.IsAny<CancellationToken>())).ReturnsAsync(new WorkspaceCommitEntity
             {
@@ -128,52 +123,28 @@ namespace Functions.DomainService.Tests.TenantApp
                 ["h2"] = """{ "triggers": ["http"], "actions": ["order.created"] }""",
             });
             inbox = new Mock<ITenantInboxWriter>();
-            return new FunctionAppActionRouter(mode.Object, _tenants.Object, commits.Object, blobs.Object, inbox.Object, NullLogger<FunctionAppActionRouter>.Instance);
+            return new FunctionAppActionRouter(_tenants.Object, commits.Object, blobs.Object, inbox.Object, NullLogger<FunctionAppActionRouter>.Instance);
         }
 
         [Fact]
-        public async Task FlagOff_RouterDeclines_AndWritesNothing()
+        public async Task NothingDeployed_DropsTheAction_AndWritesNothing()
         {
-            var router = Router(pods: false, out var inbox);
+            var router = Router(out var inbox, deployedCommitId: null);
 
-            (await router.TryRouteAsync(Tenant, Action())).Should().BeFalse();
+            await router.RouteAsync(Tenant, Action());
+
             inbox.VerifyNoOtherCalls();
         }
 
         [Fact]
-        public async Task Pods_WritesOneInboxItemPerSubscribedFunctionWithTheActionTrigger()
+        public async Task WritesOneInboxItemPerSubscribedFunctionWithTheActionTrigger()
         {
-            var router = Router(pods: true, out var inbox);
+            var router = Router(out var inbox);
 
-            (await router.TryRouteAsync(Tenant, Action())).Should().BeTrue();
+            await router.RouteAsync(Tenant, Action());
 
             inbox.Verify(i => i.WriteAsync(Tenant, It.Is<InboxItem>(item => item.FunctionId == "notify" && item.IdempotencyKey.EndsWith(".notify", StringComparison.Ordinal) && item.RequestId == "evt-1"), It.IsAny<CancellationToken>()), Times.Once);
             inbox.VerifyNoOtherCalls();
-        }
-
-        [Fact]
-        public async Task ActionTrigger_WithPodsTenant_DoesNotTouchTheOldRunnerPath()
-        {
-            BlocksContext.SetContext(BlocksContext.Create(Tenant, [], string.Empty, false, string.Empty, string.Empty, DateTime.MinValue, string.Empty, [], string.Empty, string.Empty, string.Empty, string.Empty, Tenant), true);
-            try
-            {
-                var actions = new Mock<IActionsRepository>();
-                actions.Setup(a => a.FindAsync(OrderCreated, It.IsAny<CancellationToken>())).ReturnsAsync(new ActionDefinition { Name = OrderCreated, Function = true });
-                var router = new Mock<IFunctionAppActionRouter>();
-                router.Setup(r => r.TryRouteAsync(Tenant, It.IsAny<BlocksAction>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-                var settings = new Mock<IFunctionEventSettingsRepository>();
-                var invocation = new Mock<IFunctionInvocationService>();
-
-                await new FunctionActionTriggerService(settings.Object, Mock.Of<IFunctionRepository>(), invocation.Object, Mock.Of<IFunctionEventDeadLetters>(),
-                    actions.Object, NullLogger<FunctionActionTriggerService>.Instance, router.Object).StartAsync(Action());
-
-                settings.VerifyNoOtherCalls();
-                invocation.VerifyNoOtherCalls();
-            }
-            finally
-            {
-                BlocksContext.SetContext(null, false);
-            }
         }
     }
 }

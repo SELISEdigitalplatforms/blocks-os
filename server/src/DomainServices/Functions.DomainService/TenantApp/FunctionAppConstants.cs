@@ -2,23 +2,17 @@ using Functions.DomainService.Utils;
 
 namespace Functions.DomainService.TenantApp
 {
-    /// <summary>Names shared by the Tenant Function App parts (collections, runtime modes, Redis keys).</summary>
+    /// <summary>Names shared by the Tenant Function App parts (collections, Redis keys).</summary>
     public static class FunctionAppConstants
     {
-        /// <summary>Runtime mode of a tenant: the old runner path (default).</summary>
-        public const string RuntimeOld = "old";
-
-        /// <summary>Runtime mode of a tenant: the Tenant Function App pods.</summary>
-        public const string RuntimePods = "pods";
-
         // ---- root database (one document per tenant / deploy) ----
         public const string TenantsCollection = "FunctionAppTenants";
         public const string DeploysCollection = "FunctionAppDeploys";
         public const string ServiceBatchesCollection = "FunctionAppServiceBatches";
 
         // ---- tenant database ----
-        // Separate from the old runner's FunctionRuns / FunctionRunLogs / FunctionBuilds / FunctionAuditEvents: those
-        // hold typed documents of the old path, and a migrated tenant keeps them readable.
+        // Separate from the old runner's FunctionRuns / FunctionRunLogs / FunctionBuilds / FunctionAuditEvents (typed
+        // documents of the removed path, left in place).
         public const string RunsCollection = "FunctionAppRuns";
         public const string RunLogsCollection = "FunctionAppRunLogs";
         public const string MinuteStatsCollection = "FunctionMinuteStats";

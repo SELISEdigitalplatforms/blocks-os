@@ -21,7 +21,7 @@ describe("EmailService.setProjectFallback", () => {
       isProjectFallback: true,
     });
 
-    expect(MAIL_CONFIG_ENDPOINTS.SET_PROJECT_FALLBACK).toMatch(/\/api\/Mail\/SetProjectFallback$/);
+    expect(MAIL_CONFIG_ENDPOINTS.SET_PROJECT_FALLBACK).toMatch(/\/api\/os\/Mail\/SetProjectFallback$/);
     expect(http.post).toHaveBeenCalledWith(
       MAIL_CONFIG_ENDPOINTS.SET_PROJECT_FALLBACK,
       { configurationId: "g1", isProjectFallback: true },

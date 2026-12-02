@@ -4,31 +4,30 @@ The functions of one tenant run as one Node app in pods (repo `blocks-functions`
 workspace in Mongo), hands the pods tenant-scoped logins, stores monitor data and relays deploy/control calls to the
 `blocks-functions` service. Code: `server/src/DomainServices/Functions.DomainService/TenantApp/`.
 
-## Runtime switch (per tenant)
+## The only runtime
 
-- Root collection `FunctionAppTenants`, field `Runtime`: `old` (default, also when there is no document) or `pods`.
-- `old`: everything works as before (runner path, `/api/fn/*` on OS, Actions to the runner queue).
-- `pods`: Actions go to the tenant inbox `fn:{<tenantId>}:in`; `/api/fn/*` is served by the cluster Gateway;
-  the old OS route answers `404 FUNCTION_INVOKE_NOT_HERE` for this tenant.
-- **Rollback = set the runtime back to `old`** (`PUT /api/logic/functionapp/settings/runtime { "runtime": "old" }`).
-  Pods sessions are refused at once; old functions were never changed by the migration.
-- Every OS instance sees a switch within 10 s (cache).
+- Since 2026-12-02 every tenant runs on the Function App (user decision: hard switch, no sandbox). The old runner
+  (`sandbox/`), its OS run path and the old functions console are removed. There is no per-tenant switch and no
+  rollback to the old path; an old `Runtime` field in `FunctionAppTenants` is ignored.
+- Actions always go to the tenant inbox `fn:{<tenantId>}:in` (nothing deployed = dropped, logged).
+- `/api/fn/*` is served only by the cluster Gateway; OS has no `/api/fn` route any more.
+- The tenant logins (Redis ACL user, DB user) are issued on the first deploy or rollback (or by the move below).
+- The workflow "function" step fails with a clear reason: the Function App has no workflow step yet.
 
-### Switch steps
+### One-time move of old functions
 
 1. `POST /api/logic/functionapp/settings/migrate { "dryRun": true }` — read the report (files, merged packages,
    version conflicts, CommonJS warnings).
-2. `POST .../migrate { "dryRun": false }` — first commit of the workspace (only on an empty workspace).
+2. `POST .../migrate { "dryRun": false }` — first commit of the workspace (only on an empty workspace);
+   `"switchRuntime": true` also issues the tenant logins.
 3. Fix the code (old code builds with `// @ts-nocheck`; change `module.exports` to `export default`), commit.
-4. `PUT .../settings/runtime { "runtime": "pods" }` — issues the Redis ACL user and the DB user (rolls back to `old`
-   when that fails). Actions now wait in the inbox.
-5. `POST /api/logic/functionapp/deploys { "commitId": "..." }` — the service builds and rolls out; its Gateway
+4. `POST /api/logic/functionapp/deploys { "commitId": "..." }` — the service builds and rolls out; its Gateway
    route (`/api/fn` + `x-blocks-key`) takes the tenant's traffic from then on.
 
 ## Ingress
 
-- `/api/fn/*` with `x-blocks-key` of a `pods` tenant: the tenant cluster Gateway (`HTTPRoute` rendered by the service)
-  routes to `fn-app` (or the waker). The OS route stays for `old` tenants only.
+- `/api/fn/*` with `x-blocks-key`: the tenant cluster Gateway (`HTTPRoute` rendered by the service) routes to `fn-app`
+  (or the waker).
 - OS must be reachable by the pods and the service on these paths (outside `/api`, no `x-blocks-key`):
   `/fn/runtime/*` (pods, `FN_OS_URL` = OS host), `/fn/monitor/service-batches` (`FN_OS_MONITOR_URL`),
   `/fn/service/deploys/callback` (`FN_OS_CALLBACK_URL`), `/fn/.well-known/jwks.json` (`FN_OS_JWKS_URL`).
@@ -61,5 +60,6 @@ The deploy callback may carry `log` (build log text, last 1 MiB kept) and `sbom`
 stored on the build in `FunctionAppBuilds` (14 d) and returned by `GET monitor/builds/{id}` (not by the list).
 New workspaces start with the log-only default files `middleware/default.ts`, `lib/index.ts` and `init.ts`
 (`WorkspaceDefaults`); `functions/`, `middleware/` and `lib/` take up to 4 sub-folders and ids are file names. Runs, logs, builds and audit use their own names, not the old runner's
-collections, because those hold typed documents of the old path. Login passwords: tenant secrets
+collections (`FunctionRuns`, `FunctionRunLogs`, `FunctionBuilds`, `FunctionAuditEvents`, left in place, no longer
+written). The move reads only `Functions` and `FunctionEventSettings`. Login passwords: tenant secrets
 `fn-app-redis-password`, `fn-app-mongo-password` (type service).

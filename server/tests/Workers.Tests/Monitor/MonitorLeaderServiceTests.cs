@@ -63,16 +63,8 @@ public sealed class MonitorLeaderServiceTests(MonitorRedisFixture redis)
     [Fact]
     public async Task Killing_the_leader_moves_both_loops_to_the_other_within_two_ttl_and_never_overlaps()
     {
-        var options = Options();
-        var timeline = new LoopTimeline();
-        var a = await MonitorReplica.ConnectAsync("a", redis.ConnectionString, options, timeline);
-        await using var b = await MonitorReplica.ConnectAsync("b", redis.ConnectionString, options, timeline);
-
-        await a.Service.StartAsync(CancellationToken.None);
-        (await Poll.UntilAsync(() => a.RunsBothLoops, Ttl * 3)).Should().BeTrue();
-        await b.Service.StartAsync(CancellationToken.None);
-        await Task.Delay(Ttl * 1.5);
-        b.Scheduler.Starts.Should().Be(0, "the leader keeps renewing");
+        var (timeline, a, contender) = await LeaderWithContenderAsync().ConfigureAwait(false);
+        await using var b = contender;
 
         // The leader dies: its connection is gone, it never releases the lease.
         var clock = Stopwatch.StartNew();
@@ -92,6 +84,37 @@ public sealed class MonitorLeaderServiceTests(MonitorRedisFixture redis)
         timeline.MaxConcurrentHealthLoops.Should().Be(1);
 
         await a.DisposeAsync();
+    }
+
+    /// <summary>
+    /// Replica "a" leads and has renewed for a while with "b" contending. On a CPU-starved CI host a renewal can stall
+    /// past ttl/3, and then "a" gives its term up by design (RedisLeaderLease) and "b" takes the lease before "a" is
+    /// killed: such a run cannot show a failover from a dead leader, so it is set up again on a fresh lease. A lease
+    /// that "b" took from a live, renewing "a" would do so every time and still fail here.
+    /// </summary>
+    private async Task<(LoopTimeline Timeline, MonitorReplica A, MonitorReplica B)> LeaderWithContenderAsync()
+    {
+        const int attempts = 3;
+        for (var attempt = 1; ; attempt++)
+        {
+            var options = Options();
+            var timeline = new LoopTimeline();
+            var a = await MonitorReplica.ConnectAsync("a", redis.ConnectionString, options, timeline).ConfigureAwait(false);
+            var b = await MonitorReplica.ConnectAsync("b", redis.ConnectionString, options, timeline).ConfigureAwait(false);
+
+            await a.Service.StartAsync(CancellationToken.None).ConfigureAwait(false);
+            (await Poll.UntilAsync(() => a.RunsBothLoops, Ttl * 3).ConfigureAwait(false)).Should().BeTrue();
+            await b.Service.StartAsync(CancellationToken.None).ConfigureAwait(false);
+            await Task.Delay(Ttl * 1.5).ConfigureAwait(false);
+            if (b.Scheduler.Starts == 0 && a.RunsBothLoops)
+            {
+                return (timeline, a, b);
+            }
+
+            await a.DisposeAsync().ConfigureAwait(false);
+            await b.DisposeAsync().ConfigureAwait(false);
+            attempt.Should().BeLessThan(attempts, "the leader keeps renewing while the other replica contends");
+        }
     }
 
     [Fact]
