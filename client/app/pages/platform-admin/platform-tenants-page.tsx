@@ -86,15 +86,12 @@ function SortableColumnTitle({
   const active = sort.sortBy === column;
   let Icon = ArrowUpDown;
   if (active) Icon = sort.descending ? ArrowDown : ArrowUp;
-  let ariaSort: "ascending" | "descending" | "none" = "none";
-  if (active) ariaSort = sort.descending ? "descending" : "ascending";
   return (
     <button
       type="button"
       className="flex items-center gap-1 font-bold text-medium-emphasis hover:text-high-emphasis"
       onClick={() => onSort(column)}
       aria-label={sortLabel}
-      aria-sort={ariaSort}
     >
       {label}
       <Icon className="h-3.5 w-3.5" aria-hidden />
@@ -102,13 +99,9 @@ function SortableColumnTitle({
   );
 }
 
-function DaysLeft({
-  days,
-  t,
-}: Readonly<{
-  days?: number | null;
-  t: (key: string, options?: Record<string, unknown>) => string;
-}>) {
+type TranslateFn = (key: string, options?: Record<string, unknown>) => string;
+
+function DaysLeft({ days, t }: Readonly<{ days?: number | null; t: TranslateFn }>) {
   if (days === null || days === undefined) return <span>—</span>;
   if (days < 0) {
     return <Badge variant="error">{t("PLATFORM_ADMIN.EXPIRED_DAYS_AGO", { count: -days })}</Badge>;
@@ -117,6 +110,134 @@ function DaysLeft({
     return <Badge variant="warning">{t("PLATFORM_ADMIN.DAYS_COUNT", { count: days })}</Badge>;
   }
   return <span>{t("PLATFORM_ADMIN.DAYS_COUNT", { count: days })}</span>;
+}
+
+interface ITenantColumnOptions {
+  t: TranslateFn;
+  sort: ISortState;
+  onSort: (column: PlatformTenantSortBy) => void;
+  canRenewCertificates: boolean;
+  onRenew: (tenant: IPlatformTenant) => void;
+}
+
+/** The tenant table's columns. Built outside the page so its renderers are not components nested in it. */
+function buildTenantColumns({
+  t,
+  sort,
+  onSort,
+  canRenewCertificates,
+  onRenew,
+}: ITenantColumnOptions): ColumnDef<IPlatformTenant>[] {
+  return [
+    {
+      id: "name",
+      header: () => <ColumnTitle label={t("PLATFORM_ADMIN.NAME")} />,
+      cell: ({ row }) => (
+        <div className="flex min-w-0 flex-col">
+          <span className="truncate font-medium">{row.original.name || "—"}</span>
+          <span className="truncate text-xs text-medium-emphasis">{row.original.tenantId}</span>
+        </div>
+      ),
+    },
+    {
+      id: "environment",
+      header: () => <ColumnTitle label={t("PLATFORM_ADMIN.ENVIRONMENT")} />,
+      cell: ({ row }) => (
+        <div className="flex items-center gap-2">
+          <span className="truncate">{row.original.environment || "—"}</span>
+          {row.original.isRootTenant && <Badge variant="info">{t("PLATFORM_ADMIN.ROOT")}</Badge>}
+        </div>
+      ),
+    },
+    {
+      id: "domains",
+      header: () => <ColumnTitle label={t("PLATFORM_ADMIN.DOMAINS")} />,
+      cell: ({ row }) => (
+        <div className="truncate" title={row.original.domains.join(", ")}>
+          {row.original.domains.length ? row.original.domains.join(", ") : "—"}
+        </div>
+      ),
+    },
+    {
+      id: "project",
+      header: () => <ColumnTitle label={t("PLATFORM_ADMIN.PROJECT")} />,
+      cell: ({ row }) => <div className="truncate">{row.original.tenantGroupId || "—"}</div>,
+    },
+    {
+      id: "status",
+      header: () => <ColumnTitle label={t("PLATFORM_ADMIN.STATUS")} />,
+      cell: ({ row }) =>
+        row.original.isDisabled ? (
+          <Badge variant="error">{t("PLATFORM_ADMIN.DISABLED")}</Badge>
+        ) : (
+          <Badge variant="success">{t("PLATFORM_ADMIN.ACTIVE")}</Badge>
+        ),
+    },
+    {
+      id: "created",
+      header: () => (
+        <SortableColumnTitle
+          label={t("PLATFORM_ADMIN.CREATED")}
+          sortLabel={t("PLATFORM_ADMIN.SORT_BY", { column: t("PLATFORM_ADMIN.CREATED") })}
+          column="CreatedDate"
+          sort={sort}
+          onSort={onSort}
+        />
+      ),
+      cell: ({ row }) => <div className="truncate">{formatCreated(row.original.createdDate)}</div>,
+    },
+    {
+      id: "certificateExpires",
+      header: () => (
+        <SortableColumnTitle
+          label={t("PLATFORM_ADMIN.CERTIFICATE_EXPIRES")}
+          sortLabel={t("PLATFORM_ADMIN.SORT_BY", {
+            column: t("PLATFORM_ADMIN.CERTIFICATE_EXPIRES"),
+          })}
+          column="CertificateExpiry"
+          sort={sort}
+          onSort={onSort}
+        />
+      ),
+      cell: ({ row }) => (
+        <div className="truncate">{formatCreated(row.original.certificateExpiresAt)}</div>
+      ),
+    },
+    {
+      id: "daysLeft",
+      // Days left orders exactly like the expiry date, so both headers drive the same sort.
+      header: () => (
+        <SortableColumnTitle
+          label={t("PLATFORM_ADMIN.DAYS_LEFT")}
+          sortLabel={t("PLATFORM_ADMIN.SORT_BY", { column: t("PLATFORM_ADMIN.DAYS_LEFT") })}
+          column="CertificateExpiry"
+          sort={sort}
+          onSort={onSort}
+        />
+      ),
+      cell: ({ row }) => <DaysLeft days={row.original.certificateDaysRemaining} t={t} />,
+    },
+    ...(canRenewCertificates
+      ? [
+          {
+            id: "actions",
+            header: () => <ColumnTitle label={t("PLATFORM_ADMIN.ACTIONS")} />,
+            cell: ({ row }: { row: { original: IPlatformTenant } }) => (
+              <Button
+                variant="outline"
+                size="sm"
+                className="flex items-center gap-2"
+                onClick={() => onRenew(row.original)}
+                aria-label={`${t("PLATFORM_ADMIN.RENEW_CERTIFICATE")}: ${row.original.name || row.original.tenantId}`}
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden />
+                {t("PLATFORM_ADMIN.RENEW")}
+              </Button>
+            ),
+          } satisfies ColumnDef<IPlatformTenant>,
+        ]
+      : []),
+  ];
 }
 
 /** Every tenant of the platform, newest first, for the platform admin. */
@@ -187,119 +308,8 @@ export function PlatformTenantsPage() {
   const tenants = useMemo(() => data?.tenants ?? [], [data?.tenants]);
   const totalCount = data?.totalCount ?? 0;
 
-  const columns = useMemo<ColumnDef<IPlatformTenant>[]>(
-    () => [
-      {
-        id: "name",
-        header: () => <ColumnTitle label={t("PLATFORM_ADMIN.NAME")} />,
-        cell: ({ row }) => (
-          <div className="flex min-w-0 flex-col">
-            <span className="truncate font-medium">{row.original.name || "—"}</span>
-            <span className="truncate text-xs text-medium-emphasis">{row.original.tenantId}</span>
-          </div>
-        ),
-      },
-      {
-        id: "environment",
-        header: () => <ColumnTitle label={t("PLATFORM_ADMIN.ENVIRONMENT")} />,
-        cell: ({ row }) => (
-          <div className="flex items-center gap-2">
-            <span className="truncate">{row.original.environment || "—"}</span>
-            {row.original.isRootTenant && <Badge variant="info">{t("PLATFORM_ADMIN.ROOT")}</Badge>}
-          </div>
-        ),
-      },
-      {
-        id: "domains",
-        header: () => <ColumnTitle label={t("PLATFORM_ADMIN.DOMAINS")} />,
-        cell: ({ row }) => (
-          <div className="truncate" title={row.original.domains.join(", ")}>
-            {row.original.domains.length ? row.original.domains.join(", ") : "—"}
-          </div>
-        ),
-      },
-      {
-        id: "project",
-        header: () => <ColumnTitle label={t("PLATFORM_ADMIN.PROJECT")} />,
-        cell: ({ row }) => <div className="truncate">{row.original.tenantGroupId || "—"}</div>,
-      },
-      {
-        id: "status",
-        header: () => <ColumnTitle label={t("PLATFORM_ADMIN.STATUS")} />,
-        cell: ({ row }) =>
-          row.original.isDisabled ? (
-            <Badge variant="error">{t("PLATFORM_ADMIN.DISABLED")}</Badge>
-          ) : (
-            <Badge variant="success">{t("PLATFORM_ADMIN.ACTIVE")}</Badge>
-          ),
-      },
-      {
-        id: "created",
-        header: () => (
-          <SortableColumnTitle
-            label={t("PLATFORM_ADMIN.CREATED")}
-            sortLabel={t("PLATFORM_ADMIN.SORT_BY", { column: t("PLATFORM_ADMIN.CREATED") })}
-            column="CreatedDate"
-            sort={sort}
-            onSort={onSort}
-          />
-        ),
-        cell: ({ row }) => (
-          <div className="truncate">{formatCreated(row.original.createdDate)}</div>
-        ),
-      },
-      {
-        id: "certificateExpires",
-        header: () => (
-          <SortableColumnTitle
-            label={t("PLATFORM_ADMIN.CERTIFICATE_EXPIRES")}
-            sortLabel={t("PLATFORM_ADMIN.SORT_BY", {
-              column: t("PLATFORM_ADMIN.CERTIFICATE_EXPIRES"),
-            })}
-            column="CertificateExpiry"
-            sort={sort}
-            onSort={onSort}
-          />
-        ),
-        cell: ({ row }) => (
-          <div className="truncate">{formatCreated(row.original.certificateExpiresAt)}</div>
-        ),
-      },
-      {
-        id: "daysLeft",
-        // Days left orders exactly like the expiry date, so both headers drive the same sort.
-        header: () => (
-          <SortableColumnTitle
-            label={t("PLATFORM_ADMIN.DAYS_LEFT")}
-            sortLabel={t("PLATFORM_ADMIN.SORT_BY", { column: t("PLATFORM_ADMIN.DAYS_LEFT") })}
-            column="CertificateExpiry"
-            sort={sort}
-            onSort={onSort}
-          />
-        ),
-        cell: ({ row }) => <DaysLeft days={row.original.certificateDaysRemaining} t={t} />,
-      },
-      ...(canRenewCertificates
-        ? [
-            {
-              id: "actions",
-              header: () => <ColumnTitle label={t("PLATFORM_ADMIN.ACTIONS")} />,
-              cell: ({ row }: { row: { original: IPlatformTenant } }) => (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="flex items-center gap-2"
-                  onClick={() => setRenewTarget(row.original)}
-                  aria-label={`${t("PLATFORM_ADMIN.RENEW_CERTIFICATE")}: ${row.original.name || row.original.tenantId}`}
-                >
-                  <RefreshCw className="h-4 w-4" aria-hidden />
-                  {t("PLATFORM_ADMIN.RENEW")}
-                </Button>
-              ),
-            } satisfies ColumnDef<IPlatformTenant>,
-          ]
-        : []),
-    ],
+  const columns = useMemo(
+    () => buildTenantColumns({ t, sort, onSort, canRenewCertificates, onRenew: setRenewTarget }),
     [t, sort, canRenewCertificates],
   );
 
