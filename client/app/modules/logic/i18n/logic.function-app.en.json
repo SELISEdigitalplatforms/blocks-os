@@ -667,6 +667,8 @@
   "WORKBENCH.NEW_FILE": "New file",
   "WORKBENCH.NEW_FOLDER": "New folder",
   "WORKBENCH.NO_EDITOR": "This tab cannot be shown yet.",
+  "WORKBENCH.TAB_FAILED": "This page could not open. Try again.",
+  "WORKBENCH.TAB_TRY_AGAIN": "Try again",
   "WORKBENCH.NO_OPEN_FILE": "Open a file from the list on the left.",
   "WORKBENCH.OPEN_SETTINGS": "Open settings",
   "WORKBENCH.PANEL": "Bottom panel",

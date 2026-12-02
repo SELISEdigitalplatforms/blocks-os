@@ -5,6 +5,7 @@ import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/func
 import { CodeEditorTab } from "@/modules/logic/function-app/components/workbench/editors/code-editor-tab";
 import { editorKindOf, openSettingsTab, useEditorKinds } from "@/modules/logic/function-app/components/workbench/extensions";
 import { FileIcon } from "@/modules/logic/function-app/components/workbench/parts/file-icon";
+import { TabErrorBoundary } from "@/modules/logic/function-app/components/workbench/parts/tab-error-boundary";
 import { settingsFileOf } from "@/modules/logic/function-app/components/workbench/explorer/explorer-moves";
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import { useEditorStatus } from "@/modules/logic/function-app/components/workbench/state/status-store";
@@ -80,14 +81,18 @@ const Breadcrumbs = ({ tab }: Readonly<{ tab: IEditorTab }>) => {
   );
 };
 
-/** What the active tab shows: the code editor for files, the registered editor for other kinds. */
+/** What the active tab shows: the code editor for files, the registered editor for other kinds (a broken one shows a message, not a crash). */
 const TabContent = ({ tab, groupIndex, isActiveGroup }: Readonly<{ tab: IEditorTab; groupIndex: number; isActiveGroup: boolean }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   useEditorKinds();
   if (tab.kind === "file") return <CodeEditorTab key={tab.id} tab={tab} groupIndex={groupIndex} isActiveGroup={isActiveGroup} />;
   const Editor = editorKindOf(tab.kind)?.component;
   if (!Editor) return <div className="wb-editor-empty">{t("WORKBENCH.NO_EDITOR")}</div>;
-  return <Editor key={tab.id} tab={tab} groupIndex={groupIndex} isActiveGroup={isActiveGroup} />;
+  return (
+    <TabErrorBoundary key={tab.id}>
+      <Editor tab={tab} groupIndex={groupIndex} isActiveGroup={isActiveGroup} />
+    </TabErrorBoundary>
+  );
 };
 
 interface IEditorGroupProps {
