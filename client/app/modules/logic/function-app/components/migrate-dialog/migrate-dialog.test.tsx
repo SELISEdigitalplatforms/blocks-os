@@ -28,7 +28,7 @@ const report = (patch: Partial<IMigrationReport> = {}): IMigrationReport => ({
 });
 
 const onOpenChange = vi.fn();
-const CREATE = "Import as first commit";
+const CREATE = "Create first commit";
 
 describe("MigrateDialog", () => {
   beforeEach(() => {

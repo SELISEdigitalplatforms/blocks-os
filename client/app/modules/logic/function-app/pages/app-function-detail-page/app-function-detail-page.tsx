@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useScopedPath, useT } from "@seliseblocks/genesis-os";
+import { useProjectStore, useScopedPath, useT } from "@seliseblocks/genesis-os";
 import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui-kits/tabs/tabs";
@@ -24,6 +24,7 @@ import { useTenantStatus } from "@/modules/logic/function-app/hooks/use-deploys"
 import { useSettingsDraft } from "@/modules/logic/function-app/hooks/use-settings-draft";
 import { useDeployedSnapshot, useWorkspaceSnapshot } from "@/modules/logic/function-app/hooks/use-workspace-snapshot";
 import { DetailHeader } from "@/modules/logic/function-app/pages/app-function-detail-page/detail-header";
+import { chainFor } from "@/modules/logic/function-app/utils/middleware-match";
 import { envUsesIn } from "@/modules/logic/function-app/utils/code-scan";
 import { functionRows, primaryRoute } from "@/modules/logic/function-app/utils/function-list";
 import { parseFunctionSettings, parseMiddlewareSettings, serializeSettings, toFunctionEntry, toMiddlewareEntry } from "@/modules/logic/function-app/utils/settings-files";
@@ -74,6 +75,7 @@ export const AppFunctionDetailPage = () => {
     { clearOnDefault: true },
   );
   const { workspace, snapshot, isLoading } = useWorkspaceSnapshot();
+  const projectEnvironment = useProjectStore().selectedProject?.environment?.toLowerCase();
   const { settings, snapshot: deployed } = useDeployedSnapshot();
   const { data: status } = useTenantStatus();
   const codePath = functionPathIn(workspace, functionId);
@@ -123,7 +125,12 @@ export const AppFunctionDetailPage = () => {
   };
 
   const openRun = (requestId: string) => setView({ tab: "runs", runId: requestId });
-  const tabBadge: Partial<Record<DetailTab, number>> = { runs: runs?.totalCount, history: history?.totalCount };
+  const chain = chainFor(entry, middleware, { environment: projectEnvironment, ignoreSkips: true });
+  const tabBadge: Partial<Record<DetailTab, number>> = {
+    middleware: chain.before.length + chain.after.length,
+    runs: runs?.totalCount,
+    history: history?.totalCount,
+  };
 
   return (
     <div className="flex min-h-screen flex-col">
