@@ -158,6 +158,51 @@ public class StorageSupportTypesTests
         FileResponse.Exists.Should().BeTrue();
     }
 
+    // blocks-os-net-react#229 C5: the internal DirectoryId read member never reaches the JSON contract.
+    // JsonSerializerDefaults.Web is what ASP.NET Core controllers use (camelCase, public properties only).
+    private static readonly System.Text.Json.JsonSerializerOptions WebJson = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    private static List<string> JsonKeys(System.Text.Json.JsonElement element) =>
+        element.EnumerateObject().Select(p => p.Name).ToList();
+
+    [Fact]
+    public void FileResponse_Json_HasParentDirectoryIdOnceAndNoStoredDirectoryMember_C5()
+    {
+        var response = new FileResponse { ItemId = "file-1", ParentDirectoryID = "dir-A", StoredDirectoryId = "dir-A" };
+
+        var keys = JsonKeys(System.Text.Json.JsonSerializer.SerializeToElement(response, WebJson));
+
+        keys.Count(k => k == "parentDirectoryID").Should().Be(1);
+        keys.Should().NotContain(["storedDirectoryId", "directoryId", "StoredDirectoryId", "DirectoryId"]);
+    }
+
+    [Fact]
+    public void FileResponse_Json_KeepsANullParentDirectoryId_C3()
+    {
+        var response = new FileResponse { ItemId = "file-1", ParentDirectoryID = null! };
+
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(response, WebJson);
+
+        json.GetProperty("parentDirectoryID").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+    }
+
+    [Fact]
+    public void GetFilesInfoResponse_Json_ItemsHaveParentDirectoryIdOnceAndNoStoredDirectoryMember_C5()
+    {
+        var response = new GetFilesInfoResponse
+        {
+            Data = new List<GetFile> { new() { ItemId = "file-1", ParentDirectoryID = "dir-A", StoredDirectoryId = "dir-A" } }.AsQueryable(),
+            TotalCount = 1,
+        };
+
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(response, WebJson);
+        var item = json.GetProperty("data").EnumerateArray().Single();
+
+        JsonKeys(item).Count(k => k == "parentDirectoryID").Should().Be(1);
+        JsonKeys(item).Should().NotContain(["storedDirectoryId", "directoryId", "StoredDirectoryId", "DirectoryId"]);
+        item.GetProperty("parentDirectoryID").GetString().Should().Be("dir-A");
+    }
+
     [Fact]
     public void GetFile_DefaultsAdditionalPropertiesToAnEmptyDictionary()
     {

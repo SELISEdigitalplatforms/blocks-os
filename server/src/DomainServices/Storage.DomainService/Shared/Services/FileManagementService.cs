@@ -1393,10 +1393,19 @@ namespace Storage.DomainService.Services
 
             var (data, count) = await _fileRepository.GetFilesInfoAsync<GetFile, GetFilesInfoRequest>(query);
 
+            // DirectoryId is where every write path stores the parent; the legacy element is only a fallback.
+            var files = data?.ToList();
+            if (files is not null)
+            {
+                foreach (var file in files)
+                {
+                    file.ParentDirectoryID = FileParentDirectory.Resolve(file.StoredDirectoryId, file.ParentDirectoryID);
+                }
+            }
 
             return new GetFilesInfoResponse
             {
-                Data = data,
+                Data = files?.AsQueryable(),
                 TotalCount = count
             };
         }
