@@ -11,7 +11,12 @@ import {
 
 // ─── Step-wise key import (SPEC20 §6.2–§6.6) ─────────────────────────────────────
 
-const endsWith = (path: string) => new RegExp(`${path.replaceAll("/", String.raw`\/`)}$`);
+const ESCAPED_SLASH = String.raw`\/`;
+
+const endsWith = (path: string) => {
+  const escapedPath = path.replaceAll("/", ESCAPED_SLASH);
+  return new RegExp(`${escapedPath}$`);
+};
 
 export const UILM_IMPORT_PREVIEW_PATTERN = endsWith(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_PREVIEW);
 export const UILM_IMPORT_REVIEW_KEYS_PATTERN = endsWith(
