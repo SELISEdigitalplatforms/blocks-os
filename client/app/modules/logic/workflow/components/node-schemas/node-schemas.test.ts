@@ -1436,9 +1436,102 @@ describe("transform/merge v2 (SPEC3)", () => {
     ]);
   });
 
-  it("Mode is a dropdown with Append only", () => {
-    const field = schema.schema.parameters.find((f) => f.key === "mode")!;
-    expect(field.options).toEqual([{ value: "append", label: "Append" }]);
+  const field = (key: string) => schema.schema.parameters.find((f) => f.key === key)!;
+  const hidden = (key: string, data: AnyRec) => (field(key).hidden as (data: AnyRec) => boolean)(data);
+  const combine = (options?: AnyRec, numberInputs = 2): AnyRec => ({ mode: "combineByPosition", numberInputs, runWhen: "all", ...(options ? { options } : {}) });
+  const clash = (values: AnyRec) => ({ clashHandling: { values } });
+
+  it("Mode is a dropdown with Append and Combine by Position", () => {
+    expect(field("mode").options).toEqual([
+      { value: "append", label: "Append" },
+      { value: "combineByPosition", label: "Combine by Position" },
+    ]);
+  });
+
+  it("the n8n options are saved in n8n's shape, in n8n's order, before Run When", () => {
+    expect(schema.schema.parameters.map((f) => f.key)).toEqual([
+      "mode",
+      "numberInputs",
+      "options.clashHandling",
+      "options.clashHandling.values.resolveClash",
+      "options.clashHandling.values.mergeMode",
+      "options.clashHandling.values.overrideEmpty",
+      "options.includeUnpaired",
+      "runWhen",
+    ]);
+  });
+
+  it("Append shows none of the Combine by Position options, and switching to Append drops them", () => {
+    const append = { mode: "append", numberInputs: 2, runWhen: "all", options: clash({ resolveClash: "preferInput1" }) };
+    for (const key of ["options.clashHandling", "options.clashHandling.values.resolveClash", "options.clashHandling.values.mergeMode",
+      "options.clashHandling.values.overrideEmpty", "options.includeUnpaired"]) {
+      expect(hidden(key, append)).toBe(true);
+    }
+    expect(field("mode").onChange!("append", append, {} as never)).toEqual({ options: undefined });
+    expect(field("mode").onChange!("combineByPosition", append, {} as never)).toBeUndefined();
+  });
+
+  it("Clash Handling and Include Any Unpaired Items are always shown for Combine by Position, both off by default", () => {
+    expect(hidden("options.clashHandling", combine())).toBe(false);
+    expect(hidden("options.includeUnpaired", combine())).toBe(false);
+    expect(field("options.clashHandling")).toMatchObject({ type: "switch", label: "Clash Handling", defaultValue: false });
+    expect(field("options.includeUnpaired")).toMatchObject({ type: "switch", label: "Include Any Unpaired Items", defaultValue: false });
+    // Editable: a displayValue would make it read-only.
+    expect(field("options.clashHandling").displayValue).toBeUndefined();
+  });
+
+  it("turning Clash Handling on adds n8n's default (add input numbers); off removes it and keeps the other options", () => {
+    const onChange = field("options.clashHandling").onChange!;
+    expect(onChange(true, combine({ includeUnpaired: true, clashHandling: true }), {} as never)).toEqual({
+      options: { includeUnpaired: true, clashHandling: { values: { resolveClash: "addSuffix" } } },
+    });
+    expect(onChange(false, combine({ includeUnpaired: true, clashHandling: false }), {} as never)).toEqual({ options: { includeUnpaired: true } });
+  });
+
+  it("When Field Values Clash shows only with Clash Handling on", () => {
+    expect(hidden("options.clashHandling.values.resolveClash", combine())).toBe(true);
+    expect(hidden("options.clashHandling.values.resolveClash", combine(clash({ resolveClash: "addSuffix" })))).toBe(false);
+    expect(field("options.clashHandling.values.resolveClash")).toMatchObject({ type: "select", defaultValue: "addSuffix", optionsDependencies: ["numberInputs"] });
+  });
+
+  it("When Field Values Clash lists n8n's options for 2 inputs and for 3 or more", async () => {
+    const options = field("options.clashHandling.values.resolveClash").options as (data: AnyRec) => Promise<unknown>;
+    const two = [
+      { value: "addSuffix", label: "Always Add Input Number to Field Names" },
+      { value: "preferInput1", label: "Prefer Input 1 Version" },
+      { value: "preferLast", label: "Prefer Input 2 Version" },
+    ];
+    expect(await options(combine(undefined, 2))).toEqual(two);
+    expect(await options({ mode: "combineByPosition" })).toEqual(two);
+    const many = [
+      { value: "addSuffix", label: "Always Add Input Number to Field Names" },
+      { value: "preferInput1", label: "Use Earliest Version" },
+    ];
+    expect(await options(combine(undefined, 3))).toEqual(many);
+    expect(await options(combine(undefined, 10))).toEqual(many);
+  });
+
+  it("Merging Nested Fields and Minimize Empty Fields show only when the clash is not resolved by input numbers", () => {
+    for (const key of ["options.clashHandling.values.mergeMode", "options.clashHandling.values.overrideEmpty"]) {
+      expect(hidden(key, combine())).toBe(true);
+      expect(hidden(key, combine(clash({ resolveClash: "addSuffix" })))).toBe(true);
+      expect(hidden(key, combine(clash({})))).toBe(true);
+      expect(hidden(key, combine(clash({ resolveClash: "preferInput1" })))).toBe(false);
+      expect(hidden(key, combine(clash({ resolveClash: "preferLast" })))).toBe(false);
+    }
+    expect(field("options.clashHandling.values.mergeMode")).toMatchObject({ type: "select-with-description", label: "Merging Nested Fields", defaultValue: "deepMerge" });
+    expect(field("options.clashHandling.values.mergeMode").options).toEqual([
+      { value: "deepMerge", label: "Deep Merge", description: "Merge at every level of nesting" },
+      { value: "shallowMerge", label: "Shallow Merge", description: "Merge at the top level only (all nested fields will come from the same input)" },
+    ]);
+    expect(field("options.clashHandling.values.overrideEmpty")).toMatchObject({ type: "switch", label: "Minimize Empty Fields", defaultValue: false });
+  });
+
+  it("choosing input numbers drops the hidden nested-field settings, as n8n does", () => {
+    const onChange = field("options.clashHandling.values.resolveClash").onChange!;
+    const data = combine({ includeUnpaired: true, ...clash({ resolveClash: "addSuffix", mergeMode: "shallowMerge", overrideEmpty: true }) });
+    expect(onChange("addSuffix", data, {} as never)).toEqual({ options: { includeUnpaired: true, ...clash({ resolveClash: "addSuffix" }) } });
+    expect(onChange("preferInput1", data, {} as never)).toBeUndefined();
   });
 });
 
