@@ -703,3 +703,52 @@ button.wb-status-item:hover {
 .wb-toggle[aria-checked="true"]::after {
   left: 14px;
 }
+
+/* OS dropdown menus opened inside the workbench (they render outside it, so the theme comes in on `style`). */
+.wb-menu {
+  min-width: 180px;
+  padding: 4px;
+  border: 1px solid var(--vs-widget-b);
+  border-radius: 5px;
+  background: var(--vs-widget);
+  color: var(--vs-ui);
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, Ubuntu, "Droid Sans", sans-serif;
+  box-shadow: 0 2px 8px var(--vs-shadow);
+}
+.wb-menu [role="menuitem"] {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 3px;
+  font-size: 13px;
+  color: var(--vs-ui);
+}
+.wb-menu [role="menuitem"][data-highlighted],
+.wb-menu [role="menuitem"][data-state="open"] {
+  background: var(--vs-btn);
+  color: var(--vs-btn-fg);
+}
+.wb-menu [role="separator"] {
+  margin: 4px 0;
+  background: var(--vs-widget-b);
+}
+.wb-ctx {
+  position: fixed;
+  z-index: 50;
+}
+.wb-menu button[role="menuitem"] {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wb-menu button[role="menuitem"]:hover,
+.wb-menu button[role="menuitem"]:focus-visible {
+  background: var(--vs-btn);
+  color: var(--vs-btn-fg);
+  outline: none;
+}

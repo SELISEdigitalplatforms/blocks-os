@@ -36,7 +36,7 @@ const LinkCard = ({ command, icon: Icon, titleKey, textKey }: Readonly<ILinkCard
 };
 
 /** First visit, no functions yet (OS look, outside the workbench): create one, import, or learn how. */
-export const EmptyWorkspace = ({ onNewFunction }: Readonly<{ onNewFunction: () => void }>) => {
+export const EmptyWorkspace = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   return (
     <Card className="flex min-h-0 flex-1 flex-col items-center overflow-auto px-6 py-14 text-center">
@@ -46,7 +46,7 @@ export const EmptyWorkspace = ({ onNewFunction }: Readonly<{ onNewFunction: () =
       <h2 className="mt-5 text-lg font-medium text-high-emphasis">{t("WORKBENCH.EMPTY_TITLE")}</h2>
       <p className="mt-1 max-w-md text-sm text-medium-emphasis">{t("WORKBENCH.EMPTY_TEXT")}</p>
       <div className="mt-6 flex gap-2">
-        <Button className="gap-1.5" onClick={onNewFunction}>
+        <Button className="gap-1.5" onClick={() => runCommand(WORKBENCH_COMMANDS.NEW_FUNCTION)}>
           <Plus className="h-4 w-4" />
           <span>{t("HEADER.NEW_FUNCTION")}</span>
         </Button>

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { KeyRound, Layers, Package, Trash2, Zap } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
@@ -12,6 +12,7 @@ import { DangerSection } from "@/modules/logic/function-app/components/settings-
 import { MiddlewareSection, shownFor } from "@/modules/logic/function-app/components/settings-editor/sections/middleware-section";
 import { PackagesSection } from "@/modules/logic/function-app/components/settings-editor/sections/packages-section";
 import { TriggerSection } from "@/modules/logic/function-app/components/settings-editor/sections/trigger-section";
+import { useSettingsSection, type FunctionSettingsSection } from "@/modules/logic/function-app/components/settings-editor/settings-section-store";
 import { SettingsLayout, type ISettingsMenuItem } from "@/modules/logic/function-app/components/settings-editor/settings-layout";
 import { useAppModel } from "@/modules/logic/function-app/hooks/use-app-model";
 import { usePackageList } from "@/modules/logic/function-app/hooks/use-package-list";
@@ -19,7 +20,7 @@ import { MIDDLEWARE_PHASES, type IFunctionSettings } from "@/modules/logic/funct
 import { parseFunctionSettings, serializeSettings, toFunctionEntry } from "@/modules/logic/function-app/utils/settings-files";
 import { functionSettingsFile } from "@/modules/logic/function-app/utils/workspace";
 
-type Section = "trigger" | "middleware" | "config" | "packages" | "danger";
+type Section = FunctionSettingsSection;
 
 type Translate = (key: string, options?: Record<string, string | number>) => string;
 
@@ -47,7 +48,8 @@ const triggerStatus = (settings: IFunctionSettings, t: Translate) => {
 /** The settings tab of one function: Trigger, Middleware, Config & secrets, Packages, Danger zone. */
 export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId: string; codePath: string }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
-  const [section, setSection] = useState<Section>("trigger");
+  const section = useSettingsSection((state) => state.sections[functionId] ?? "trigger");
+  const showSection = useSettingsSection((state) => state.show);
   const { workspace, snapshot, functions, activeMiddleware } = useAppModel();
   const settingsPath = functionSettingsFile(functionId);
   const draft = useAutoSavedSettings<IFunctionSettings>(settingsPath, snapshot.get(settingsPath), parse, serializeSettings);
@@ -89,7 +91,7 @@ export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId
   };
 
   return (
-    <SettingsLayout name={functionId} items={items} active={section} onSelect={(id) => setSection(id as Section)}>
+    <SettingsLayout name={functionId} items={items} active={section} onSelect={(id) => showSection(functionId, id as Section)}>
       {body[section]()}
     </SettingsLayout>
   );

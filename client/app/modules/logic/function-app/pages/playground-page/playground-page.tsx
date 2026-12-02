@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useProjectStore, useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { useAuthStore } from "@seliseblocks/genesis-os/store";
 import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_CRUMBS, FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
 import { CallResult } from "@/modules/logic/function-app/components/call-result/call-result";
+import { playgroundCallOf, rememberPlaygroundCall } from "@/modules/logic/function-app/components/runs-panel/playground-replays";
 import { LoadError } from "@/modules/logic/function-app/components/os-pages/load-error";
 import { useCallAddress } from "@/modules/logic/function-app/components/detail/trigger-cards";
 import { useAppModel } from "@/modules/logic/function-app/hooks/use-app-model";
@@ -37,23 +38,52 @@ import {
 /** When a call is sent (the run's log tail is followed from then). */
 const currentTime = () => Date.now();
 
+/** The call a `?runId=` link replays (a run this browser sent from the Playground), as a draft. */
+const replayOf = (runId: string | null) => {
+  const replay = runId ? playgroundCallOf(runId) : null;
+  if (!replay) return null;
+  const { method, path, body = "", headers = {} } = replay.input;
+  const draft = draftOfCall({ id: 0, functionId: replay.functionId, method, path, body, headers, status: 0, durationMs: 0, at: 0 });
+  return { draft, functionId: replay.functionId };
+};
+
 /** Real calls of the live version, as their callers make them. Calls count as normal runs. */
 export const PlaygroundPage = () => {
   const tenantKey = useProjectStore().selectedProject?.tenantId ?? "";
   const userId = useAuthStore((state) => state.user?.sub ?? null);
+  const [params] = useSearchParams();
+  const runId = params.get("runId");
+  const replay = useMemo(() => replayOf(runId), [runId]);
   // Keyed, so the saved calls are read again when the project or the user changes.
-  return <PlaygroundView key={`${tenantKey}:${userId}`} tenantKey={tenantKey} userId={userId} />;
+  return (
+    <PlaygroundView
+      key={`${tenantKey}:${userId}:${runId ?? ""}`}
+      tenantKey={tenantKey}
+      userId={userId}
+      replay={replay}
+      linkedFunction={params.get("functionId")}
+    />
+  );
 };
 
-const PlaygroundView = ({ tenantKey, userId }: Readonly<{ tenantKey: string; userId: string | null }>) => {
+interface IPlaygroundViewProps {
+  tenantKey: string;
+  userId: string | null;
+  /** The call a `?runId=` link replays, if this browser sent it. */
+  replay: ReturnType<typeof replayOf>;
+  /** The function a `?functionId=` link picks. */
+  linkedFunction: string | null;
+}
+
+const PlaygroundView = ({ tenantKey, userId, replay, linkedFunction }: Readonly<IPlaygroundViewProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const { functions, isLoading, isError, refetch } = useAppModel();
   const { data: settings } = useFunctionAppSettings();
   const call = useFunctionCall();
-  const [selected, setSelected] = useState<string | null>(null);
-  const [draft, setDraft] = useState<IPlaygroundDraft>(EMPTY_DRAFT);
+  const [selected, setSelected] = useState<string | null>(replay?.functionId ?? null);
+  const [draft, setDraft] = useState<IPlaygroundDraft>(replay?.draft ?? EMPTY_DRAFT);
   const [bodyKey, setBodyKey] = useState(0);
   const [result, setResult] = useState<{ value: IFunctionCallResult; sentAt: number } | null>(null);
   const [history, setHistory] = useState<IPlaygroundCall[]>(() => loadHistory(tenantKey, userId));
@@ -73,6 +103,14 @@ const PlaygroundView = ({ tenantKey, userId }: Readonly<{ tenantKey: string; use
     show({ ...EMPTY_DRAFT, method: route?.method ?? "POST", path: route?.path ?? `/${fn.id}` }, fn.id);
   };
 
+  // A `?functionId=` link (no replay of its run here) picks that function once the list is loaded.
+  const [linkHandled, setLinkHandled] = useState(!!replay || !linkedFunction);
+  if (!linkHandled && functions.length > 0) {
+    setLinkHandled(true);
+    const linked = functions.find((fn) => fn.id === linkedFunction);
+    if (linked) pick(linked);
+  }
+
   const send = async (input: IPlaygroundDraft, functionId: string | null) => {
     const sentAt = currentTime();
     const headers = callHeaders(input);
@@ -80,6 +118,9 @@ const PlaygroundView = ({ tenantKey, userId }: Readonly<{ tenantKey: string; use
     try {
       const value = await call.mutateAsync({ method: input.method, path: callPath(input), body, headers });
       setResult({ value, sentAt });
+      if (functionId) {
+        rememberPlaygroundCall(value.requestId, { functionId, input: { method: input.method, path: callPath(input), body, headers: withoutAuthorization(headers) } });
+      }
       const saved: IPlaygroundCall = {
         id: sentAt,
         functionId: functionId ?? "",
@@ -115,7 +156,7 @@ const PlaygroundView = ({ tenantKey, userId }: Readonly<{ tenantKey: string; use
     }
   };
 
-  const openRun = (requestId: string) => navigate(`${scoped(FUNCTION_APP_ROUTES.DETAIL(selected ?? ""))}?tab=runs&runId=${encodeURIComponent(requestId)}`);
+  const openRun = (requestId: string) => navigate(`${scoped(FUNCTION_APP_ROUTES.LIST)}?runId=${encodeURIComponent(requestId)}`);
 
   const body = () => {
     if (isError) return <LoadError title={t("OS_PAGES.PLAYGROUND_ERROR_TITLE")} onRetry={() => refetch()} />;

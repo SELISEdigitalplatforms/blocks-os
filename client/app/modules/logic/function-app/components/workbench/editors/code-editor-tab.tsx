@@ -3,6 +3,7 @@ import type { Monaco, OnMount } from "@monaco-editor/react";
 import { useT } from "@seliseblocks/genesis-os";
 import { showErrorToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE, WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
+import { LibUsage } from "@/modules/logic/function-app/components/settings-editor/lib-usage";
 import { SaveConflictBanner } from "@/modules/logic/function-app/components/save-conflict/save-conflict";
 import { WorkspaceEditor } from "@/modules/logic/function-app/components/workspace-editor/workspace-editor";
 import type { IEditorTabProps } from "@/modules/logic/function-app/components/workbench/extensions";
@@ -142,6 +143,7 @@ export const CodeEditorTab = ({ tab, groupIndex, isActiveGroup }: Readonly<IEdit
           />
         </div>
       )}
+      <LibUsage path={path} />
       {readOnly && path !== WORKSPACE_PATHS.PACKAGE_JSON && <div className="wb-editor-note">{t("WORKBENCH.EDIT_IN_OTHER_GROUP")}</div>}
       <div className="min-h-0 flex-1">
         {!draft.isLoading && (

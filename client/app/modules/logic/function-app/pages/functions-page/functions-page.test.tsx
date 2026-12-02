@@ -11,7 +11,11 @@ vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
     return service.current;
   },
 }));
-vi.mock("@monaco-editor/react", () => ({ default: () => <div data-testid="monaco" />, DiffEditor: () => null }));
+vi.mock("@monaco-editor/react", () => ({
+  default: () => <div data-testid="monaco" />,
+  DiffEditor: () => null,
+  loader: { __getMonacoInstance: () => null, init: () => Object.assign(new Promise(() => undefined), { cancel: () => undefined }) },
+}));
 
 import { FunctionsPage } from "@/modules/logic/function-app/pages/functions-page/functions-page";
 

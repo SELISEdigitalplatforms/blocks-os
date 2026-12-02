@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, CopyMinus, FilePlus2, FolderPlus, Pencil, Settings, Trash2 } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { useProjectStore } from "@seliseblocks/genesis-os/store";
@@ -14,6 +14,7 @@ import {
   visibleRows,
   type IExplorerRow,
 } from "@/modules/logic/function-app/components/workbench/explorer/explorer-tree";
+import { FileContextMenu, type IFileMenuAt } from "@/modules/logic/function-app/components/workbench/explorer/file-context-menu";
 import { NameInput } from "@/modules/logic/function-app/components/workbench/explorer/name-input";
 import { useExplorerActions } from "@/modules/logic/function-app/components/workbench/explorer/use-explorer-actions";
 import { FileIcon } from "@/modules/logic/function-app/components/workbench/parts/file-icon";
@@ -90,6 +91,8 @@ export const ExplorerView = () => {
   const [adding, setAdding] = useState<IAdding | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [menuAt, setMenuAt] = useState<IFileMenuAt | null>(null);
+  const closeMenu = useCallback(() => setMenuAt(null), []);
   const tree = useMemo(() => buildExplorerTree(workspace), [workspace]);
   const rows = visibleRows(tree, expanded);
 
@@ -196,6 +199,12 @@ export const ExplorerView = () => {
             disabled={deleted}
             onClick={() => open(row)}
             onKeyDown={(event) => onRowKey(event, row)}
+            onContextMenu={(event) => {
+              if (isFolder || deleted) return;
+              event.preventDefault();
+              setSelected(node.path);
+              setMenuAt({ path: node.path, x: event.clientX, y: event.clientY });
+            }}
           >
             <span className="wb-twistie" aria-hidden="true">
               {isFolder && (row.expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />)}
@@ -237,6 +246,7 @@ export const ExplorerView = () => {
       <nav className="wb-tree" aria-label={t("WORKBENCH.FILES")} aria-busy={isBusy}>
         {rows.map(rowView)}
       </nav>
+      {menuAt && <FileContextMenu at={menuAt} onClose={closeMenu} />}
       <ConfirmDialog
         open={pendingDelete !== null}
         onOpenChange={(next) => !next && setPendingDelete(null)}

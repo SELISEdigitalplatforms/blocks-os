@@ -2,6 +2,8 @@ import { useEffect, useRef, type CSSProperties, type RefObject } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { useAuthStore } from "@seliseblocks/genesis-os/store";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
+import { registerRunsAndGuide } from "@/modules/logic/function-app/components/guide/register-runs-guide";
+import { registerSettingsEditor, useOpenConfigCommand } from "@/modules/logic/function-app/components/settings-editor/register-settings-editor";
 import { registerBuiltins } from "@/modules/logic/function-app/components/workbench/builtins/register-builtins";
 import { openFile, runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { ActivityBar } from "@/modules/logic/function-app/components/workbench/parts/activity-bar";
@@ -69,8 +71,12 @@ export const Workbench = ({ initialFile = null, className }: Readonly<IWorkbench
   const main = useRef<HTMLDivElement>(null);
   const start = useRef({ side: prefs.sideWidth, panel: prefs.panelHeight });
   useShortcuts(root);
+  useOpenConfigCommand();
 
-  useEffect(() => registerBuiltins(), []);
+  useEffect(() => {
+    const removers = [registerBuiltins(), registerSettingsEditor(), registerRunsAndGuide()];
+    return () => removers.forEach((remove) => remove());
+  }, []);
   useEffect(() => load(userId), [load, userId]);
 
   // Each visit starts with no tabs (files of another environment must not stay open), then opens the linked file.

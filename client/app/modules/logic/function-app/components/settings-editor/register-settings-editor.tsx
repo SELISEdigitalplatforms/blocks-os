@@ -1,6 +1,11 @@
+import { useEffect, useRef } from "react";
 import { tStatic, useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { FunctionSettings } from "@/modules/logic/function-app/components/settings-editor/function-settings";
+import { OPEN_CONFIG_COMMAND } from "@/modules/logic/function-app/components/deploy-dialog/deploy-review";
+import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
+import { codeReads } from "@/modules/logic/function-app/components/settings-editor/model/code-reads";
+import { useSettingsSection } from "@/modules/logic/function-app/components/settings-editor/settings-section-store";
 import { MiddlewareFileSettings } from "@/modules/logic/function-app/components/settings-editor/middleware-file-settings";
 import {
   openSettingsTab,
@@ -11,8 +16,10 @@ import {
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import { activeTab } from "@/modules/logic/function-app/components/workbench/state/tab-model";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
+import { useWorkspaceSnapshot } from "@/modules/logic/function-app/hooks/use-workspace-snapshot";
 import {
   functionIdOf,
+  functionIds,
   functionIdOfSettings,
   functionPathIn,
   middlewareNameOf,
@@ -56,4 +63,41 @@ export const registerSettingsEditor = () => {
     registerCommand(OPEN_SETTINGS_COMMAND, openForActiveFile),
   ];
   return () => removers.forEach((remove) => remove());
+};
+
+const missingNames = (value: unknown) =>
+  Array.isArray(value) ? value.map((item: { name?: unknown }) => item?.name).filter((name): name is string => typeof name === "string") : [];
+
+/**
+ * Registers `functions.openConfig` (the deploy review's "Fix"): closes the deploy dialog and opens the settings tab of
+ * the function that reads a missing value (the focused function first) on its Config & secrets section.
+ */
+export const useOpenConfigCommand = () => {
+  const { workspace, snapshot } = useWorkspaceSnapshot();
+  const latest = useRef({ workspace, snapshot });
+  useEffect(() => {
+    latest.current = { workspace, snapshot };
+  });
+
+  useEffect(
+    () =>
+      registerCommand(OPEN_CONFIG_COMMAND, (missing) => {
+        const { workspace: copy, snapshot: files } = latest.current;
+        const names = missingNames(missing);
+        const tab = activeTab(useEditorStore.getState().layout);
+        const focused = tab ? settingsSubject(tab.target) : null;
+        const ids = functionIds(copy);
+        const ordered = focused?.kind === "function" ? [focused.name, ...ids.filter((id) => id !== focused.name)] : ids;
+        const reads = (id: string) => {
+          const found = codeReads(functionPathIn(copy, id), files);
+          return names.some((name) => found.config.includes(name) || found.secrets.includes(name));
+        };
+        const target = ordered.find(reads) ?? ordered[0];
+        if (!target) return;
+        useDeployDialog.getState().close();
+        useSettingsSection.getState().show(target, "config");
+        openSettingsTab(functionPathIn(copy, target));
+      }),
+    [],
+  );
 };

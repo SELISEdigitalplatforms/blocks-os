@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
-import { useScopedPath, useT } from "@seliseblocks/genesis-os";
+import { useT } from "@seliseblocks/genesis-os";
 import { FileText, Package, Rocket, XCircle } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui-kits/dialog/dialog";
 import { cn } from "@/lib/utils";
-import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
+import { FUNCTION_APP_MODULE, shortId, WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
 import { openFile } from "@/modules/logic/function-app/components/workbench/extensions";
 import { DeployStepsList, STEP_KEYS } from "@/modules/logic/function-app/components/deploy-dialog/deploy-steps-list";
 import { useVersionInfo } from "@/modules/logic/function-app/components/deploy-dialog/use-deploy-review";
@@ -61,8 +60,6 @@ const ProgressLine = ({ steps, outcome }: Readonly<{ steps: IDeployStep[]; outco
 /** The first problem of a failed deploy in plain words, with what to do and the button that does it. */
 const FailureCard = ({ record, onClose }: Readonly<{ record: IDeployRecord | null; onClose: () => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
-  const navigate = useNavigate();
-  const scoped = useScopedPath();
   const { titleKey, finding, action } = deployFailure(record);
   const file = fileOfFinding(finding);
   return (
@@ -83,7 +80,7 @@ const FailureCard = ({ record, onClose }: Readonly<{ record: IDeployRecord | nul
               className="gap-1.5"
               onClick={() => {
                 onClose();
-                navigate(scoped(FUNCTION_APP_ROUTES.PACKAGES));
+                openFile(WORKSPACE_PATHS.PACKAGE_JSON);
               }}
             >
               <Package className="h-4 w-4" />

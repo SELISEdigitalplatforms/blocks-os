@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui-kits/dropdown-menu/dropdown-menu";
+import { useWorkbenchMenuStyle } from "@/modules/logic/function-app/components/workbench/parts/use-menu-style";
 import { FUNCTION_APP_MODULE, MIDDLEWARE_NAME_PATTERN } from "@/modules/logic/function-app/constants/function-app.constant";
 
 interface IAddMiddlewareMenuProps {
@@ -23,6 +24,7 @@ interface IAddMiddlewareMenuProps {
 /** "+ Add middleware": one that exists but is not in this list, or a new one by name. */
 export const AddMiddlewareMenu = ({ existing, taken, disabled, onAdd, onCreate }: Readonly<IAddMiddlewareMenuProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
+  const menu = useWorkbenchMenuStyle();
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const clean = name.trim();
@@ -77,7 +79,7 @@ export const AddMiddlewareMenu = ({ existing, taken, disabled, onAdd, onCreate }
           <ChevronDown size={12} aria-hidden />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
+      <DropdownMenuContent align="start" {...menu}>
         {existing.map((item) => (
           <DropdownMenuItem key={item} className="font-mono" onSelect={() => onAdd(item)}>
             {item}

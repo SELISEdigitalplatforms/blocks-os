@@ -2,22 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Editor, { DiffEditor, type Monaco, type OnMount } from "@monaco-editor/react";
 import { useTheme } from "@seliseblocks/genesis-os/hooks";
 import { typescriptApi } from "@/modules/logic/lib/monaco-loader";
-
-/**
- * Types of the handler arguments, so a function file type-checks in the editor without the SDK installed in the
- * browser. The build type-checks against the real SDK.
- */
-const HANDLER_TYPES = `
-declare interface FnInput { method: string; path: string; params: Record<string, string>; query: Record<string, string>; headers: Record<string, string>; body: any; }
-declare interface FnContext {
-  config: Record<string, string>;
-  secret(name: string): Promise<string | undefined>;
-  context: { userId?: string; tenantId: string; roles: string[]; permissions: string[]; organizationId?: string };
-  blocks: any; db: any; cache: any; queue: any;
-  log: { debug(m: string, d?: unknown): void; info(m: string, d?: unknown): void; warn(m: string, d?: unknown): void; error(m: string, d?: unknown): void };
-}
-declare type Next = () => Promise<unknown>;
-`;
+import { installSdkTypes } from "@/modules/logic/function-app/components/problems/monaco-bridge";
 
 let configured = false;
 
@@ -42,7 +27,8 @@ const configureTypeScript = (monaco: Monaco) => {
     // 2307 / 7016 / 2792: imports of `@lib/…` and npm packages resolve in the build, not in the browser.
     diagnosticCodesToIgnore: [2307, 7016, 2792],
   });
-  typescript.typescriptDefaults.addExtraLib(HANDLER_TYPES, "file:///blocks-function-app.d.ts");
+  // The typed SDK, so `import type { FnContext } from "@blocks/functions"` works in the editor; the build checks the real one.
+  installSdkTypes(monaco);
 };
 
 const BASE_OPTIONS = {
