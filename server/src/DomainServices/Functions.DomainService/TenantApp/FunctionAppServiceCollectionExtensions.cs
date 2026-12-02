@@ -29,6 +29,7 @@ namespace Functions.DomainService.TenantApp
             // Tenants.
             services.AddSingleton<IFunctionAppTenantRepository, FunctionAppTenantRepository>();
             services.AddSingleton<IFunctionAppSettingsService, FunctionAppSettingsService>();
+            services.AddSingleton<IFunctionAppConfigService, FunctionAppConfigService>();
 
             // Tenant-scoped logins.
             services.AddSingleton<ITenantRedisLoginIssuer, RedisAclLoginIssuer>();
@@ -65,6 +66,8 @@ namespace Functions.DomainService.TenantApp
             services.TryAddSingleton<IWorkspaceFileChecker, NoWorkspaceFileChecker>();
             services.AddSingleton<IWorkspaceService, WorkspaceService>();
             services.AddSingleton<IWorkspaceCommitService, WorkspaceCommitService>();
+            services.AddSingleton<IWorkspaceBatchService, WorkspaceBatchService>();
+            services.AddSingleton<IWorkspaceSyncService, WorkspaceSyncService>();
 
             // npm search.
             services.AddSingleton<INpmRegistryClient, NpmRegistryClient>();

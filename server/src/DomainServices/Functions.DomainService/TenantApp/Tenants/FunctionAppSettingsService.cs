@@ -23,8 +23,8 @@ namespace Functions.DomainService.TenantApp.Tenants
     /// <inheritdoc cref="IFunctionAppSettingsService"/>
     public sealed partial class FunctionAppSettingsService : IFunctionAppSettingsService
     {
-        private const int MaxConfigEntries = 100;
-        private const int MaxConfigValueChars = 4096;
+        internal const int MaxConfigEntries = 100;
+        internal const int MaxConfigValueChars = 4096;
         private const int MaxNames = 200;
 
         private readonly IFunctionAppTenantRepository _tenants;
@@ -93,7 +93,7 @@ namespace Functions.DomainService.TenantApp.Tenants
             if (names.Count > MaxNames || names.Any(n => !IsName(n))) throw FunctionAppException.BadRequest($"{field} holds at most {MaxNames} valid names.");
         }
 
-        private static bool IsName(string? name)
+        internal static bool IsName(string? name)
         {
             if (string.IsNullOrEmpty(name)) return false;
             try
@@ -106,7 +106,7 @@ namespace Functions.DomainService.TenantApp.Tenants
             }
         }
 
-        private static FunctionAppSettingsView View(FunctionAppTenantEntity t) => new(
+        internal static FunctionAppSettingsView View(FunctionAppTenantEntity t) => new(
             t.TenantId, t.Namespace, t.Version, t.Config, t.SecretNames, t.PausedFunctions, t.DeployedCommitId, t.PreviousCommitId, t.LoginsIssuedAt);
     }
 }

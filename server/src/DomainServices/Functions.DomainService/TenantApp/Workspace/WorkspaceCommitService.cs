@@ -2,10 +2,19 @@ using Microsoft.Extensions.Logging;
 
 namespace Functions.DomainService.TenantApp.Workspace
 {
-    /// <summary>Commits, history and the 3-way merge when the head moved since the working copy's base.</summary>
+    /// <summary>Commits, history, restoring an old version and the 3-way merge when the head moved since the working copy's base.</summary>
     public interface IWorkspaceCommitService
     {
-        Task<WorkspaceCommitResult> CommitAsync(string tenantId, string userId, string? email, string message, long expectedVersion, CancellationToken cancellationToken = default);
+        /// <summary>The message is optional (0 to 500 characters; none is stored as an empty text).</summary>
+        Task<WorkspaceCommitResult> CommitAsync(string tenantId, string userId, string? email, string? message, long expectedVersion, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// A new commit on the head whose files are exactly those of <paramref name="commitId"/>. Other users' working
+        /// copies are not touched; the caller's copy moves to the new commit when it has no changes. 404 unknown
+        /// commit, 400 when it is the head already.
+        /// </summary>
+        Task<WorkspaceCommitResult> RestoreVersionAsync(string tenantId, string userId, string? email, string commitId, string? message, CancellationToken cancellationToken = default);
+
         /// <summary>Newest first; with <paramref name="path"/>, only the commits that added, changed or deleted that file.</summary>
         Task<(IReadOnlyList<WorkspaceCommitView> Items, long Total)> GetHistoryAsync(string tenantId, int page, int size, string? path, CancellationToken cancellationToken = default);
         Task<WorkspaceCommitView> GetAsync(string tenantId, string commitId, CancellationToken cancellationToken = default);
@@ -17,30 +26,32 @@ namespace Functions.DomainService.TenantApp.Workspace
         public const int MaxMessageLength = 500;
         private const int MaxHeadTries = 3;
         private const int MaxPathHistoryScan = 2000;
+        private const string NoSuchCommit = "No such commit.";
 
-        private readonly IWorkspaceBlobRepository _blobs;
         private readonly IWorkspaceCommitRepository _commits;
         private readonly IWorkingCopyRepository _copies;
         private readonly ILogger<WorkspaceCommitService> _logger;
+        private readonly WorkspaceDrafts _drafts;
+        private readonly WorkspaceMergeSteps _merge;
 
         public WorkspaceCommitService(IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, IWorkingCopyRepository copies, ILogger<WorkspaceCommitService> logger)
         {
-            _blobs = blobs;
             _commits = commits;
             _copies = copies;
             _logger = logger;
+            _drafts = new WorkspaceDrafts(blobs, commits, copies);
+            _merge = new WorkspaceMergeSteps(blobs, _drafts);
         }
 
-        public async Task<WorkspaceCommitResult> CommitAsync(string tenantId, string userId, string? email, string message, long expectedVersion, CancellationToken cancellationToken = default)
+        public async Task<WorkspaceCommitResult> CommitAsync(string tenantId, string userId, string? email, string? message, long expectedVersion, CancellationToken cancellationToken = default)
         {
             WorkspaceService.RequireUser(userId);
-            message = (message ?? string.Empty).Trim();
-            if (message.Length == 0 || message.Length > MaxMessageLength) throw FunctionAppException.BadRequest($"A commit message is 1 to {MaxMessageLength} characters.");
+            var text = MessageOf(message);
 
             var copy = await _copies.GetAsync(tenantId, userId, cancellationToken)
                 ?? throw FunctionAppException.BadRequest("There is nothing to commit.");
             if (copy.Version != expectedVersion) throw FunctionAppException.Conflict("The working copy changed since you loaded it; reload and try again.");
-            await RequireResolvedAsync(tenantId, copy, cancellationToken);
+            await _merge.RequireResolvedAsync(tenantId, copy, cancellationToken);
 
             for (var attempt = 1; attempt <= MaxHeadTries; attempt++)
             {
@@ -48,25 +59,38 @@ namespace Functions.DomainService.TenantApp.Workspace
                 IReadOnlyList<WorkspaceFileRef> files = copy.Files;
                 if (copy.BaseCommitId != head?.CommitId)
                 {
-                    var merge = await MergeAsync(tenantId, copy.BaseCommitId, head?.CommitId, copy.Files, cancellationToken);
-                    if (merge.Conflicts.Count > 0) return await KeepConflictsAsync(copy, head?.CommitId, merge, cancellationToken);
-                    files = merge.Files;
+                    var merge = await _merge.MergeAsync(tenantId, copy.BaseCommitId, head?.CommitId, copy.Files, cancellationToken);
+                    if (merge.Result.Conflicts.Count > 0) return await KeepConflictsAsync(copy, head?.CommitId, merge, cancellationToken);
+                    files = merge.Result.Files;
                 }
 
-                var headFiles = await FilesOfAsync(tenantId, head?.CommitId, cancellationToken);
+                var headFiles = await _drafts.FilesOfAsync(tenantId, head?.CommitId, cancellationToken);
                 if (WorkspaceSnapshots.Same(files, headFiles)) throw FunctionAppException.BadRequest("There are no changes to commit.");
                 WorkspacePathRules.RequireSnapshot(files);
 
-                var commit = NewCommit(copy, head?.CommitId, (userId, email, message), files);
-                await _commits.InsertAsync(commit, cancellationToken);
-                if (await _commits.MoveHeadAsync(tenantId, commit.Id, head?.Version ?? 0, cancellationToken))
-                {
-                    return await FinishAsync(copy, commit, cancellationToken);
-                }
+                var mergeBase = copy.BaseCommitId != head?.CommitId ? copy.BaseCommitId : null;
+                var commit = NewCommit(tenantId, head?.CommitId, mergeBase, (userId, email, text), files);
+                if (await TryMoveHeadAsync(commit, head, attempt, cancellationToken)) return await FinishAsync(copy, commit, cancellationToken);
+            }
 
-                // Another commit moved the head first: drop this one and merge on top of the new head.
-                await _commits.DeleteAsync(tenantId, commit.Id, CancellationToken.None);
-                _logger.LogInformation("Workspace commit of tenant {TenantId} lost the head race (try {Attempt}); merging again", tenantId, attempt);
+            throw FunctionAppException.Conflict("Others are committing right now; try again.");
+        }
+
+        public async Task<WorkspaceCommitResult> RestoreVersionAsync(string tenantId, string userId, string? email, string commitId, string? message, CancellationToken cancellationToken = default)
+        {
+            WorkspaceService.RequireUser(userId);
+            if (string.IsNullOrEmpty(commitId)) throw FunctionAppException.BadRequest("A commit id is required.");
+            var text = MessageOf(message);
+            var target = await _commits.GetAsync(tenantId, commitId, cancellationToken) ?? throw FunctionAppException.NotFound(NoSuchCommit);
+            if (text.Length == 0) text = "Restore version " + target.Id[..Math.Min(8, target.Id.Length)];
+
+            for (var attempt = 1; attempt <= MaxHeadTries; attempt++)
+            {
+                var head = await _commits.GetHeadAsync(tenantId, cancellationToken);
+                if (head?.CommitId == target.Id) throw FunctionAppException.BadRequest("This version is already the head.");
+
+                var commit = NewCommit(tenantId, head?.CommitId, null, (userId, email, text), target.Files);
+                if (await TryMoveHeadAsync(commit, head, attempt, cancellationToken)) return await MoveCleanCopyAsync(tenantId, userId, commit, cancellationToken);
             }
 
             throw FunctionAppException.Conflict("Others are committing right now; try again.");
@@ -100,35 +124,32 @@ namespace Functions.DomainService.TenantApp.Workspace
         }
 
         public async Task<WorkspaceCommitView> GetAsync(string tenantId, string commitId, CancellationToken cancellationToken = default)
-            => View(await _commits.GetAsync(tenantId, commitId, cancellationToken) ?? throw FunctionAppException.NotFound("No such commit."));
+            => View(await _commits.GetAsync(tenantId, commitId, cancellationToken) ?? throw FunctionAppException.NotFound(NoSuchCommit));
 
-        private async Task RequireResolvedAsync(string tenantId, WorkingCopyEntity copy, CancellationToken cancellationToken)
+        private static string MessageOf(string? message)
         {
-            if (copy.Conflicts.Count == 0) return;
-            var files = copy.Files.Where(f => copy.Conflicts.Contains(f.Path)).ToList();
-            var contents = await _blobs.GetManyAsync(tenantId, files.Select(f => f.Hash), cancellationToken);
-            var open = files.Where(f => contents.TryGetValue(f.Hash, out var text) && ThreeWayMerge.HasMarkers(text)).Select(f => f.Path).ToList();
-            if (open.Count > 0) throw new FunctionAppException(409, FunctionAppCodes.MergeConflict, "Resolve the conflict markers first: " + string.Join(", ", open));
+            var text = (message ?? string.Empty).Trim();
+            return text.Length <= MaxMessageLength ? text : throw FunctionAppException.BadRequest($"A commit message is at most {MaxMessageLength} characters.");
         }
 
-        private async Task<WorkspaceMergeResult> MergeAsync(string tenantId, string? baseId, string? headId, IReadOnlyList<WorkspaceFileRef> yours, CancellationToken cancellationToken)
+        /// <summary>Stores the commit and moves the head with compare-and-swap; when another commit won, drops this one (false).</summary>
+        private async Task<bool> TryMoveHeadAsync(WorkspaceCommitEntity commit, WorkspaceHeadEntity? head, int attempt, CancellationToken cancellationToken)
         {
-            var baseFiles = await FilesOfAsync(tenantId, baseId, cancellationToken);
-            var theirs = await FilesOfAsync(tenantId, headId, cancellationToken);
-            return await WorkspaceMerger.MergeAsync(baseFiles, theirs, yours,
-                hashes => _blobs.GetManyAsync(tenantId, hashes, cancellationToken),
-                content => _blobs.PutAsync(tenantId, content, cancellationToken));
+            await _commits.InsertAsync(commit, cancellationToken);
+            if (await _commits.MoveHeadAsync(commit.TenantId, commit.Id, head?.Version ?? 0, cancellationToken)) return true;
+
+            await _commits.DeleteAsync(commit.TenantId, commit.Id, CancellationToken.None);
+            _logger.LogInformation("Workspace commit of tenant {TenantId} lost the head race (try {Attempt}); trying again", commit.TenantId, attempt);
+            return false;
         }
 
-        private async Task<WorkspaceCommitResult> KeepConflictsAsync(WorkingCopyEntity copy, string? headId, WorkspaceMergeResult merge, CancellationToken cancellationToken)
+        private async Task<WorkspaceCommitResult> KeepConflictsAsync(WorkingCopyEntity copy, string? headId, WorkspaceMergeOutcome merge, CancellationToken cancellationToken)
         {
             var expected = copy.Version;
-            copy.BaseCommitId = headId;
-            copy.Files = [.. merge.Files];
-            copy.Conflicts = [.. merge.Conflicts];
+            WorkspaceMergeSteps.Apply(copy, headId, merge);
             if (!await _copies.SaveAsync(copy, expected, cancellationToken))
                 throw FunctionAppException.Conflict("The working copy changed during the commit; reload and try again.");
-            return new WorkspaceCommitResult(false, null, merge.Conflicts, copy.Version);
+            return new WorkspaceCommitResult(false, null, merge.Result.Conflicts, copy.Version);
         }
 
         private async Task<WorkspaceCommitResult> FinishAsync(WorkingCopyEntity copy, WorkspaceCommitEntity commit, CancellationToken cancellationToken)
@@ -136,24 +157,28 @@ namespace Functions.DomainService.TenantApp.Workspace
             var expected = copy.Version;
             copy.BaseCommitId = commit.Id;
             copy.Files = [.. commit.Files.Select(WorkspaceSnapshots.Copy)];
-            copy.Conflicts = [];
+            WorkspaceConflictState.Clear(copy);
             // The commit stands even if the working copy was changed meanwhile; that change stays and shows as modified.
             var saved = await _copies.SaveAsync(copy, expected, cancellationToken);
             return new WorkspaceCommitResult(true, View(commit), [], saved ? copy.Version : expected);
         }
 
-        private async Task<IReadOnlyList<WorkspaceFileRef>> FilesOfAsync(string tenantId, string? commitId, CancellationToken cancellationToken)
+        /// <summary>After a restore: the caller's copy follows the new head when it has no changes; a copy with changes stays (it shows as behind).</summary>
+        private async Task<WorkspaceCommitResult> MoveCleanCopyAsync(string tenantId, string userId, WorkspaceCommitEntity commit, CancellationToken cancellationToken)
         {
-            if (string.IsNullOrEmpty(commitId)) return [];
-            return (await _commits.GetAsync(tenantId, commitId, cancellationToken))?.Files ?? throw FunctionAppException.NotFound("No such commit.");
+            var copy = await _copies.GetAsync(tenantId, userId, cancellationToken);
+            if (copy is null) return new WorkspaceCommitResult(true, View(commit), [], 0);
+            var baseFiles = await _drafts.FilesOfAsync(tenantId, copy.BaseCommitId, cancellationToken);
+            if (copy.Conflicts.Count > 0 || !WorkspaceSnapshots.Same(copy.Files, baseFiles)) return new WorkspaceCommitResult(true, View(commit), [], copy.Version);
+            return await FinishAsync(copy, commit, cancellationToken);
         }
 
-        private static WorkspaceCommitEntity NewCommit(WorkingCopyEntity copy, string? headId, (string UserId, string? Email, string Message) author, IReadOnlyList<WorkspaceFileRef> files) => new()
+        private static WorkspaceCommitEntity NewCommit(string tenantId, string? parentId, string? mergeBaseId, (string UserId, string? Email, string Message) author, IReadOnlyList<WorkspaceFileRef> files) => new()
         {
             Id = Guid.NewGuid().ToString("N"),
-            TenantId = copy.TenantId,
-            ParentId = headId,
-            MergeBaseId = copy.BaseCommitId != headId ? copy.BaseCommitId : null,
+            TenantId = tenantId,
+            ParentId = parentId,
+            MergeBaseId = mergeBaseId,
             AuthorId = author.UserId,
             AuthorEmail = author.Email,
             Message = author.Message,

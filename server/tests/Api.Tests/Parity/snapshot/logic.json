@@ -954,6 +954,69 @@
   {
     "area": "logic",
     "method": "POST",
+    "template": "api/functionapp/workspace/changes",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDraftController.cs (FunctionAppChangesController) - Functions editor (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/functionapp/workspace/update",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDraftController.cs (FunctionAppDraftController) - Functions editor (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/workspace/conflicts",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDraftController.cs (FunctionAppDraftController) - Functions editor (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/workspace/diff/summary",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppWorkspaceController.cs (FunctionAppWorkspaceController) - Functions editor (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/functionapp/workspace/versions/{commitId}/restore",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppWorkspaceController.cs (FunctionAppCommitsController) - Functions editor (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "PUT",
+    "template": "api/functionapp/settings/config/{key}",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppConfigController.cs (FunctionAppConfigController) - Functions editor (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "DELETE",
+    "template": "api/functionapp/settings/config/{key}",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppConfigController.cs (FunctionAppConfigController) - Functions editor (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/config-status",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppConfigController.cs (FunctionAppConfigController) - Functions editor (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/monitor/logs",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppMonitorController.cs (FunctionAppMonitorController) - Functions editor (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
     "template": "api/functionapp/deploys",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"

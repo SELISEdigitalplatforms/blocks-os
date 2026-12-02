@@ -25,6 +25,27 @@ namespace Functions.DomainService.TenantApp.Workspace
 
     public sealed record WorkspaceDiffEntry(string Path, string Status, string? OldContent, string? NewContent);
 
+    public sealed record WorkspaceDiffSummaryEntry(string Path, string Status);
+
+    /// <summary>What to compare: <c>From</c>/<c>To</c> are commit ids or <c>draft</c>; both empty = working copy against its base. <c>Path</c> limits it to one file.</summary>
+    public sealed record WorkspaceDiffQuery(string? From = null, string? To = null, string? Path = null);
+
+    /// <summary>One change of a batch: <c>put</c> (path, content), <c>delete</c> (path) or <c>move</c> (path, to).</summary>
+    public sealed record WorkspaceChangeOp(string? Op, string? Path, string? Content = null, string? To = null);
+
+    /// <summary>The answer of a batch: the new working copy version and the on-save findings of every put source file.</summary>
+    public sealed record WorkspaceChangesResult(long Version, IReadOnlyList<WorkspaceCheckFinding> Findings);
+
+    /// <summary>The answer of "update from head": the working copy version and the paths left with conflicts.</summary>
+    public sealed record WorkspaceUpdateResult(long Version, IReadOnlyList<string> Conflicts);
+
+    /// <summary>
+    /// The three sides of one conflict plus the current (merged) file; a null side = the file is absent there.
+    /// <c>BaseCommitId</c> is the common ancestor, <c>TheirsCommitId</c> the head the merge took in.
+    /// </summary>
+    public sealed record WorkspaceConflictView(
+        string Path, string? BaseCommitId, string? TheirsCommitId, string? Base, string? Theirs, string? Yours, string? Merged);
+
     public sealed record WorkspaceCommitView(
         string Id, string? ParentId, string? MergeBaseId, string AuthorId, string? AuthorEmail, string Message, DateTime CreatedAt, int FileCount);
 

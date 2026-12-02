@@ -148,7 +148,7 @@ namespace Functions.DomainService.Tests.TenantApp
             await _workspace.RestoreAsync(_tenant, U1, first, Price, version);
 
             (await _workspace.GetFileAsync(_tenant, U1, Price, null)).Content.Should().Be(PriceV1);
-            (await _workspace.DiffAsync(_tenant, U1, null, null)).Should().ContainSingle(d => d.Path == Price && d.Status == WorkspaceFileStatus.Modified);
+            (await _workspace.DiffAsync(_tenant, U1, new WorkspaceDiffQuery())).Should().ContainSingle(d => d.Path == Price && d.Status == WorkspaceFileStatus.Modified);
         }
     }
 }

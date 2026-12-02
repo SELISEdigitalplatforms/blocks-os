@@ -2,6 +2,7 @@ using Blocks.Genesis;
 using Functions.DomainService.TenantApp;
 using Functions.DomainService.TenantApp.Workspace;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace Api.Controllers.Logic
 {
@@ -33,18 +34,21 @@ namespace Api.Controllers.Logic
         public async Task<object> DeleteFile([FromQuery] string path, [FromQuery] long expectedVersion)
             => new { version = await workspace.DeleteFileAsync(TenantId(), UserId(), path, expectedVersion, HttpContext.RequestAborted) };
 
+        /// <summary>Body optional: <c>{ expectedVersion?, path? }</c>; answers <c>{ version }</c>.</summary>
         [HttpPost("discard")]
         [ProtectedEndPoint(Manage)]
-        public async Task<IActionResult> Discard()
-        {
-            await workspace.DiscardAsync(TenantId(), UserId(), HttpContext.RequestAborted);
-            return NoContent();
-        }
+        public async Task<object> Discard([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] DiscardWorkspaceRequest? request)
+            => new { version = await workspace.DiscardAsync(TenantId(), UserId(), request?.Path, request?.ExpectedVersion, HttpContext.RequestAborted) };
 
         [HttpGet("diff")]
         [ProtectedEndPoint(Read)]
-        public Task<IReadOnlyList<WorkspaceDiffEntry>> Diff([FromQuery] string? from, [FromQuery] string? to)
-            => workspace.DiffAsync(TenantId(), UserId(), from, to, HttpContext.RequestAborted);
+        public Task<IReadOnlyList<WorkspaceDiffEntry>> Diff([FromQuery] string? from, [FromQuery] string? to, [FromQuery] string? path)
+            => workspace.DiffAsync(TenantId(), UserId(), new WorkspaceDiffQuery(from, to, path), HttpContext.RequestAborted);
+
+        [HttpGet("diff/summary")]
+        [ProtectedEndPoint(Read)]
+        public Task<IReadOnlyList<WorkspaceDiffSummaryEntry>> DiffSummary([FromQuery] string? from, [FromQuery] string? to, [FromQuery] string? path)
+            => workspace.DiffSummaryAsync(TenantId(), UserId(), new WorkspaceDiffQuery(from, to, path), HttpContext.RequestAborted);
 
         [HttpPost("restore")]
         [ProtectedEndPoint(Manage)]
@@ -71,6 +75,12 @@ namespace Api.Controllers.Logic
             var result = await commits.CommitAsync(TenantId(), UserId(), BlocksContext.GetContext()?.Email, request.Message, request.ExpectedVersion, HttpContext.RequestAborted);
             return result.Committed ? Ok(result) : Conflict(result);
         }
+
+        /// <summary>A new head commit with exactly the files of <paramref name="commitId"/>.</summary>
+        [HttpPost("versions/{commitId}/restore")]
+        [ProtectedEndPoint(Manage)]
+        public Task<WorkspaceCommitResult> RestoreVersion(string commitId, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RestoreVersionRequest? request)
+            => commits.RestoreVersionAsync(TenantId(), UserId(), BlocksContext.GetContext()?.Email, commitId, request?.Message, HttpContext.RequestAborted);
 
         [HttpGet("history")]
         [ProtectedEndPoint(Read)]

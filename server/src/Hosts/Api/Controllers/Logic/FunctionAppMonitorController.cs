@@ -13,8 +13,17 @@ namespace Api.Controllers.Logic
 
         [HttpGet("runs")]
         [ProtectedEndPoint(Read)]
-        public Task<FunctionAppPage<FunctionAppRunEntity>> Runs([FromQuery] string? functionId, [FromQuery] int page = 0, [FromQuery] int size = 20)
-            => monitor.GetRunsAsync(TenantId(), functionId, page, size, HttpContext.RequestAborted);
+        public Task<FunctionAppPage<FunctionAppRunEntity>> Runs(
+            [FromQuery] string? functionId, [FromQuery] string? outcome, [FromQuery] string? trigger, [FromQuery] DateTime? from, [FromQuery] DateTime? to,
+            [FromQuery] int page = 0, [FromQuery] int size = 20)
+            => monitor.GetRunsAsync(TenantId(), new FunctionAppRunQuery(functionId, outcome, trigger, from, to), page, size, HttpContext.RequestAborted);
+
+        [HttpGet("logs")]
+        [ProtectedEndPoint(Read)]
+        public Task<FunctionAppPage<FunctionAppRunLogEntity>> Logs(
+            [FromQuery] string? functionId, [FromQuery] string? level, [FromQuery] DateTime? from, [FromQuery] DateTime? to,
+            [FromQuery] int page = 0, [FromQuery] int size = 20)
+            => monitor.GetLogsAsync(TenantId(), new FunctionAppLogQuery(functionId, level, from, to), page, size, HttpContext.RequestAborted);
 
         [HttpGet("runs/{requestId}")]
         [ProtectedEndPoint(Read)]
