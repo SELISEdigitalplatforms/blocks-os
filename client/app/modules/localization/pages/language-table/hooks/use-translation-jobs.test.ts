@@ -202,7 +202,7 @@ describe("useTranslationJobs", () => {
       translateEvent("Translate Key");
       await advance(0);
 
-      expect(svc.fetchBlocksLanguageKeyById.mock.calls.length).toBe(before + 2);
+      expect(svc.fetchBlocksLanguageKeyById.mock.calls).toHaveLength(before + 2);
       expect([...result.current.translatingKeys]).toEqual(["b"]);
     });
   });
