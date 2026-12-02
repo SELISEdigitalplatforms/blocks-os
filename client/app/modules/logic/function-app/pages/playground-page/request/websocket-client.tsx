@@ -9,6 +9,7 @@ import { useCallAddress } from "@/modules/logic/function-app/components/detail/t
 import { CodeArea, Segmented } from "@/modules/logic/function-app/pages/playground-page/parts/common";
 import { fillPath, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 import { substitute } from "@/modules/logic/function-app/utils/playground/variables";
+import { addressWithTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
 
 type SocketState = "idle" | "connecting" | "open" | "closed" | "failed";
 
@@ -27,10 +28,7 @@ const RECONNECT_MS = 2_000;
  * `wss://host/api/fn/<path>?x-blocks-key=…` — a browser cannot set headers on a WebSocket, so the key goes in the query;
  * the browser adds its own cookies (sign-in by cookie on the same domain). No token is ever put in the address.
  */
-export const socketAddress = (httpAddress: string, tenantKey: string) => {
-  const url = httpAddress.replace(/^http/, "ws");
-  return `${url}${url.includes("?") ? "&" : "?"}x-blocks-key=${encodeURIComponent(tenantKey)}`;
-};
+export const socketAddress = (httpAddress: string, tenantKey: string) => addressWithTenantKey(httpAddress.replace(/^http/, "ws"), tenantKey);
 
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour12: false });
 

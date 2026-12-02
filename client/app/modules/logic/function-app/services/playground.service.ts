@@ -9,6 +9,7 @@ import type {
   ISavedRequests,
 } from "@/modules/logic/function-app/types/playground.types";
 import type { ICallSpec } from "@/modules/logic/function-app/utils/playground/build-call";
+import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
 
 /** What came back from one Playground call. */
 export interface IPlaygroundAnswer {
@@ -78,6 +79,7 @@ export class PlaygroundService {
    * throws {@link PlaygroundCallFailed}.
    */
   send = async (spec: ICallSpec, tenantKey: string, options: { signal?: AbortSignal; onChunk?: (text: string) => void } = {}): Promise<IPlaygroundAnswer> => {
+    if (!tenantKey) throw new PlaygroundCallFailed("network");
     const timeout = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -90,7 +92,7 @@ export class PlaygroundService {
     try {
       const response = await fetch(`${sameOrigin()}${FUNCTION_CALL_PREFIX}${spec.path}`, {
         method: spec.method,
-        headers: { "x-blocks-key": tenantKey, ...spec.headers },
+        headers: withTenantKey(spec.headers, tenantKey),
         body: spec.body,
         redirect: spec.followRedirects ? "follow" : "manual",
         credentials: spec.withCookies ? "include" : "omit",
