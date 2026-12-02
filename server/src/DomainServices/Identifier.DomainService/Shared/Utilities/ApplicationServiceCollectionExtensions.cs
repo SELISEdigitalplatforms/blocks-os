@@ -11,9 +11,6 @@ using Identifier.DomainService.ManagedService.Validator;
 using Identifier.DomainService.Migration;
 using Identifier.DomainService.Migration.Services;
 using Identifier.DomainService.People;
-using Identifier.DomainService.PlatformAdmin.Access;
-using Identifier.DomainService.PlatformAdmin.Certificates;
-using Identifier.DomainService.PlatformAdmin.Tenants;
 using Identifier.DomainService.Preference;
 using Identifier.DomainService.Preference.Services;
 using Identifier.DomainService.Projects;
@@ -21,7 +18,6 @@ using Identifier.DomainService.Shared.Services;
 using Identifier.DomainService.Shared.Utilities;
 using Identifier.DomainService.Subscription.Services;
 using FluentValidation;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Storage.DomainService.Services;
 using Storage.DomainService.Storage;
@@ -76,16 +72,6 @@ namespace Identifier.DomainService.Shared
             services.AddHttpContextAccessor();
             services.AddScoped<IProjectAccessService, ProjectAccessService>();
             services.AddScoped<ProjectPolicyFilter>();
-
-            // Platform admin (impersonated into the root tenant): the policy every platform admin controller carries,
-            // and its tenant list. Scoped: the access check reads the request's BlocksContext.
-            services.AddScoped<IPlatformAdminAccess, PlatformAdminAccess>();
-            services.AddScoped<IAuthorizationHandler, PlatformAdminAuthorizationHandler>();
-            services.AddAuthorization(options => options.AddPolicy(
-                PlatformAdminPolicy.Name,
-                policy => policy.RequireAuthenticatedUser().AddRequirements(new PlatformAdminRequirement())));
-            services.AddScoped<IPlatformTenantService, PlatformTenantService>();
-            services.AddScoped<ITenantCertificateRenewalService, TenantCertificateRenewalService>();
 
             // Drivers
             services.AddTransient<IValidator<UpdateFileRequest>, UpdateFileRequestValidator>();
