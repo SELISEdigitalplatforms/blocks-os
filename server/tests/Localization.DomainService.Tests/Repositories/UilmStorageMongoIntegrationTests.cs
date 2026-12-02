@@ -624,7 +624,18 @@ namespace Localization.DomainService.Tests.Repositories
 
             (await LedgerRow("switching")).State.Should().Be(UilmStoredFileState.Live, "younger than the orphan age");
             (await LedgerRow("unused")).DeleteAfter.Should().Be(start.AddHours(24));
-            (await LedgerRow("orphan")).DeleteAfter.Should().Be(start);
+            // The orphan is retired due now. If the other run's due-delete loop starts after this reconcile, it deletes
+            // the orphan in the same round; otherwise the next round does. Either way it is deleted exactly once.
+            var orphan = await StoredFiles.Find(f => f.Id == "orphan").SingleOrDefaultAsync();
+            if (orphan == null)
+            {
+                storage.Deleted.Should().Equal("orphan");
+            }
+            else
+            {
+                orphan.DeleteAfter.Should().Be(start);
+                storage.Deleted.Should().BeEmpty();
+            }
 
             _time.Advance(TimeSpan.FromHours(1));
             await Task.WhenAll(maintenance.RunAsync(RunMaintenance), maintenance.RunAsync(RunMaintenance));
