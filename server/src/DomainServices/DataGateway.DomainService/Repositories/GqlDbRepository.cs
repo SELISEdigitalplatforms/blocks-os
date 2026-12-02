@@ -23,6 +23,9 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
     public const string ConnectionTypeDefault = "Default";
     public const string ConnectionTypeCustom = "Custom";
 
+    private const string MatchStage = "$match";
+    private const string GroupStage = "$group";
+
     private readonly IDbContextProvider _dbContextProvider;
     private readonly ICacheClient _cacheClient;
     private readonly IDataSourceClientCache _clientCache;
@@ -105,29 +108,38 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
         gate.Succeeded();
         while (await cursor.MoveNextAsync())
         {
-            var current = cursor.Current.ToList();
-            for (var i = 0; i < current.Count; i++)
-            {
-                var raw = current[i];
-                var size = raw.Slice.Length;
-                // Always at least one doc; never more than maxBytes read into one batch.
-                var full = batch.Documents.Count > 0 && batch.TotalBytes + size > maxBytes;
-                if (!full)
-                {
-                    var bytes = new byte[size];
-                    raw.Slice.GetBytes(0, bytes, 0, size);
-                    batch.Add(BsonSerializer.Deserialize<BsonDocument>(bytes), size);
-                }
-                raw.Dispose();
-                if (full || batch.Documents.Count >= maxDocs || batch.TotalBytes >= maxBytes)
-                {
-                    for (var j = i + 1; j < current.Count; j++)
-                        current[j].Dispose();
-                    return batch;
-                }
-            }
+            if (AddUntilFull(cursor.Current.ToList(), batch, maxDocs, maxBytes))
+                return batch;
         }
         return batch;
+    }
+
+    /// <summary>
+    /// Adds one cursor batch's documents to <paramref name="batch"/> until it is full: always at least one doc; never
+    /// more than <paramref name="maxBytes"/> read into it. True when full (the rest of the cursor batch is disposed).
+    /// </summary>
+    private static bool AddUntilFull(List<RawBsonDocument> current, DocumentBatch batch, int maxDocs, long maxBytes)
+    {
+        for (var i = 0; i < current.Count; i++)
+        {
+            var raw = current[i];
+            var size = raw.Slice.Length;
+            var full = batch.Documents.Count > 0 && batch.TotalBytes + size > maxBytes;
+            if (!full)
+            {
+                var bytes = new byte[size];
+                raw.Slice.GetBytes(0, bytes, 0, size);
+                batch.Add(BsonSerializer.Deserialize<BsonDocument>(bytes), size);
+            }
+            raw.Dispose();
+            if (full || batch.Documents.Count >= maxDocs || batch.TotalBytes >= maxBytes)
+            {
+                for (var j = i + 1; j < current.Count; j++)
+                    current[j].Dispose();
+                return true;
+            }
+        }
+        return false;
     }
 
     public async Task<long> CountAsync(string collectionName, FilterDefinition<BsonDocument> filter)
@@ -166,8 +178,8 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
         var pipeline = new[]
         {
-            new BsonDocument("$match", match),
-            new BsonDocument("$group", new BsonDocument("_id", "$" + dbFieldName)),
+            new BsonDocument(MatchStage, match),
+            new BsonDocument(GroupStage, new BsonDocument("_id", "$" + dbFieldName)),
             new BsonDocument("$limit", limit),
         };
         var collection = database.GetCollection<BsonDocument>(collectionName);
@@ -227,9 +239,9 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
             BsonSerializer.SerializerRegistry));
         var pipeline = new[]
         {
-            new BsonDocument("$match", rendered),
+            new BsonDocument(MatchStage, rendered),
             new BsonDocument("$unwind", new BsonDocument { { "path", "$" + fieldName }, { "preserveNullAndEmptyArrays", false } }),
-            new BsonDocument("$group", new BsonDocument("_id", "$" + fieldName)),
+            new BsonDocument(GroupStage, new BsonDocument("_id", "$" + fieldName)),
         };
         using var gate = await GatewayWriteScope.SessionGateAsync();
         using var cursor = await collection.AggregateAsync<BsonDocument>(session, pipeline);
@@ -509,7 +521,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
 
         if (filterBson != null)
         {
-            pipeline.Add(new BsonDocument("$match", filterBson));
+            pipeline.Add(new BsonDocument(MatchStage, filterBson));
         }
 
         pipeline.Add(new BsonDocument("$count", "count"));
@@ -530,7 +542,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
 
             if (filterBson != null)
             {
-                unionPipeline.Add(new BsonDocument("$match", filterBson));
+                unionPipeline.Add(new BsonDocument(MatchStage, filterBson));
             }
 
             unionPipeline.Add(new BsonDocument("$count", "count"));

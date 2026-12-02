@@ -9,7 +9,7 @@ namespace DataGateway.Rest.Batch;
 /// <paramref name="status"/>, <paramref name="code"/> and <paramref name="message"/>, the one field error, and the
 /// operation concerned, when one is; never with results.
 /// </summary>
-internal sealed class BatchRefusalException(
+public sealed class BatchRefusalException(
     int status,
     string code,
     string message,

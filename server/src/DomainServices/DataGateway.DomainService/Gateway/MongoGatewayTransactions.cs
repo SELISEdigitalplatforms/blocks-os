@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using DataGateway.DomainService.DataSources;
 using DataGateway.DomainService.Repositories;
 using DataGateway.DomainService.Services;
@@ -118,7 +119,7 @@ public sealed class MongoGatewayTransactions : IGatewayTransactions
     private async Task<T> RunAttemptsAsync<T>(GatewayWriteScope scope, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
     {
         var client = scope.Database.Client;
-        for (var attempt = 1; ; attempt++)
+        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             using var session = await _sessions.StartAsync(client, cancellationToken).ConfigureAwait(false);
             StartTransaction(session, client);
@@ -146,6 +147,9 @@ public sealed class MongoGatewayTransactions : IGatewayTransactions
             await EnqueueAsync(scope.EndTransaction()).ConfigureAwait(false);
             return result;
         }
+
+        // The last attempt either returns or throws: RetryAfterAsync never asks for a fifth one.
+        throw new UnreachableException("A batch transaction ran out of attempts without a failure.");
     }
 
     /// <summary>Where an attempt failed: after its commit was sent, and whether no session call had succeeded before.</summary>
@@ -199,7 +203,8 @@ public sealed class MongoGatewayTransactions : IGatewayTransactions
     /// </summary>
     private async Task CommitAsync(IGatewayTransactionSession session)
     {
-        for (var call = 1; ; call++)
+        MongoException? unknown = null;
+        for (var call = 1; call <= MaxCommitCalls; call++)
         {
             try
             {
@@ -209,11 +214,12 @@ public sealed class MongoGatewayTransactions : IGatewayTransactions
             }
             catch (MongoException ex) when (ex.HasErrorLabel(UnknownTransactionCommitResultLabel))
             {
-                if (call >= MaxCommitCalls)
-                    throw Failure(GatewayTransactionFailure.CommitUnknown, ex);
-                _logger.LogWarning("Batch commit call {Call} has an unknown outcome ({ErrorType}); retrying the commit", call, ex.GetType().Name);
+                unknown = ex;
+                _logger.LogWarning(ex, "Batch commit call {Call} of {MaxCalls} has an unknown outcome", call, MaxCommitCalls);
             }
         }
+
+        throw Failure(GatewayTransactionFailure.CommitUnknown, unknown!);
     }
 
     private async Task AbortQuietlyAsync(IGatewayTransactionSession session)
@@ -225,7 +231,7 @@ public sealed class MongoGatewayTransactions : IGatewayTransactions
         catch (Exception ex)
         {
             // The server drops an unfinished transaction anyway; the attempt's own failure is what counts.
-            _logger.LogDebug("Aborting a batch transaction failed: {ErrorType}", ex.GetType().Name);
+            _logger.LogDebug(ex, "Aborting a batch transaction failed");
         }
     }
 

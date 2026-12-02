@@ -32,7 +32,7 @@ const LOOK: Record<AtomicBatchAvailabilityState, { icon: LucideIcon; iconClass?:
 };
 
 /** One line under the custom data-source fields: whether all-or-nothing batches work on the saved source. */
-export function AtomicBatchAvailabilityLine({ state }: { state: AtomicBatchAvailabilityState }) {
+export function AtomicBatchAvailabilityLine({ state }: Readonly<{ state: AtomicBatchAvailabilityState }>) {
   const { t } = useT(I18N_MODULE);
   const { icon: Icon, iconClass, text, tone } = LOOK[state];
   return (
