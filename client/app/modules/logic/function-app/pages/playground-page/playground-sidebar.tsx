@@ -3,6 +3,7 @@ import { RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
+import { formatUiDate } from "@/lib/ui-locale";
 import { cn } from "@/lib/utils";
 import { ProxyMethodBadge } from "@/modules/logic/proxy/components/proxy-method-badge";
 import type { ProxyMethod } from "@/modules/logic/proxy/types";
@@ -12,7 +13,7 @@ import type { IFunctionEntry } from "@/modules/logic/function-app/types/settings
 import { primaryRoute } from "@/modules/logic/function-app/utils/function-list";
 import type { IPlaygroundCall } from "@/modules/logic/function-app/utils/playground";
 
-const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+const clock = (at: number) => formatUiDate(new Date(at), { intl: { hour: "2-digit", minute: "2-digit", hour12: false } });
 
 const FunctionList = ({ functions, selected, onPick }: Readonly<{ functions: IFunctionEntry[]; selected: string | null; onPick: (fn: IFunctionEntry) => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
