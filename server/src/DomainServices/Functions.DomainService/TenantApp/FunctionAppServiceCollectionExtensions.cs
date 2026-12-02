@@ -3,7 +3,9 @@ using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Migration;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Packages;
+using Functions.DomainService.TenantApp.Playground;
 using Functions.DomainService.TenantApp.Runtime;
+using Functions.DomainService.TenantApp.Scans;
 using Functions.DomainService.TenantApp.Service;
 using Functions.DomainService.TenantApp.Tenants;
 using Functions.DomainService.TenantApp.Workspace;
@@ -29,6 +31,7 @@ namespace Functions.DomainService.TenantApp
             // Tenants.
             services.AddSingleton<IFunctionAppTenantRepository, FunctionAppTenantRepository>();
             services.AddSingleton<IFunctionAppSettingsService, FunctionAppSettingsService>();
+            services.AddSingleton<IFunctionAppConfigService, FunctionAppConfigService>();
 
             // Tenant-scoped logins.
             services.AddSingleton<ITenantRedisLoginIssuer, RedisAclLoginIssuer>();
@@ -65,6 +68,8 @@ namespace Functions.DomainService.TenantApp
             services.TryAddSingleton<IWorkspaceFileChecker, NoWorkspaceFileChecker>();
             services.AddSingleton<IWorkspaceService, WorkspaceService>();
             services.AddSingleton<IWorkspaceCommitService, WorkspaceCommitService>();
+            services.AddSingleton<IWorkspaceBatchService, WorkspaceBatchService>();
+            services.AddSingleton<IWorkspaceSyncService, WorkspaceSyncService>();
 
             // npm search.
             services.AddSingleton<INpmRegistryClient, NpmRegistryClient>();
@@ -81,13 +86,34 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<DeployCallbackStores>();
             services.AddSingleton<IDeployCallbackService, DeployCallbackService>();
 
+            // Early security checks of the editor (warn only; the deploy scan is the gate).
+            services.AddSingleton<IFunctionAppScanClient, FunctionAppScanClient>();
+            services.AddSingleton<IFunctionAppPackageScanService, FunctionAppPackageScanService>();
+            services.AddSingleton<IFunctionAppScanResultRepository, FunctionAppScanResultRepository>();
+            services.AddSingleton<ICodeScanRunner, CodeScanRunner>();
+            services.AddSingleton<CodeScanQueue>();
+            services.AddSingleton<ICodeScanQueue>(sp => sp.GetRequiredService<CodeScanQueue>());
+            services.AddSingleton<IFunctionAppCodeScanService, FunctionAppCodeScanService>();
+
             // Actions to the tenant inbox (used by the Worker's Action trigger).
             services.AddSingleton<ITenantInboxWriter, TenantInboxWriter>();
             services.AddSingleton<IFunctionAppActionRouter, FunctionAppActionRouter>();
 
+            // Playground: saved requests of the team, and runs of one function through the inbox.
+            services.AddSingleton<ISavedRequestRepository, SavedRequestRepository>();
+            services.AddSingleton<ISavedRequestService, SavedRequestService>();
+            services.AddSingleton<IPlaygroundRunService, PlaygroundRunService>();
+
             // Migration from the old runner.
             services.AddSingleton<OldFunctionStores>();
             services.AddSingleton<IFunctionAppMigrationService, FunctionAppMigrationService>();
+            return services;
+        }
+
+        /// <summary>Api only: the reader of the code scan queue (commits are made by the Api; the Worker never queues a scan).</summary>
+        public static IServiceCollection AddFunctionAppApiServices(this IServiceCollection services)
+        {
+            services.AddHostedService(sp => sp.GetRequiredService<CodeScanQueue>());
             return services;
         }
     }

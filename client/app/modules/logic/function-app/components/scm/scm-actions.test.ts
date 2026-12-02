@@ -1,0 +1,66 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  app: { getWorkspace: vi.fn(), deploy: vi.fn(), saveFile: vi.fn() },
+  scm: { saveVersion: vi.fn(), discard: vi.fn(), getLatest: vi.fn() },
+}));
+vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({ functionAppService: mocks.app }));
+vi.mock("@/modules/logic/function-app/components/scm/scm.service", () => ({ scmService: mocks.scm }));
+
+import { discardChanges, getLatest, saveVersion, saveVersionAndDeploy } from "@/modules/logic/function-app/components/scm/scm-actions";
+
+const PRICING = "lib/pricing.ts";
+const saved = { committed: true, commit: { id: "c13" }, conflicts: [], version: 9 };
+
+describe("scm actions", () => {
+  beforeEach(() => {
+    Object.values(mocks.app).forEach((fn) => fn.mockReset());
+    Object.values(mocks.scm).forEach((fn) => fn.mockReset());
+    mocks.app.getWorkspace.mockResolvedValue({ version: 8 });
+  });
+
+  it("SaveAndDeploy_DeploysTheSavedVersion", async () => {
+    mocks.scm.saveVersion.mockResolvedValue(saved);
+    mocks.app.deploy.mockResolvedValue({ deployId: "d1" });
+    const result = await saveVersionAndDeploy("Validate input", 7);
+    expect(mocks.scm.saveVersion).toHaveBeenCalledWith("Validate input", 7);
+    expect(mocks.app.deploy).toHaveBeenCalledWith("c13");
+    expect(result.deploy).toEqual({ deployId: "d1" });
+  });
+
+  it("SaveAndDeploy_DeployFailsAfterSave_KeepsTheVersion", async () => {
+    mocks.scm.saveVersion.mockResolvedValue(saved);
+    const refused = { status: 503, errors: { message: "busy" } };
+    mocks.app.deploy.mockRejectedValue(refused);
+    const result = await saveVersionAndDeploy("", 7);
+    expect(result.saved.commit?.id).toBe("c13");
+    expect(result.deploy).toBeNull();
+    expect(result.deployError).toBe(refused);
+  });
+
+  it("SaveAndDeploy_MergeConflicts_DoNotDeploy", async () => {
+    mocks.scm.saveVersion.mockRejectedValue({ status: 409, errors: { committed: false, conflicts: [PRICING], version: 8 } });
+    const result = await saveVersionAndDeploy("", 7);
+    expect(result.saved).toMatchObject({ committed: false, conflicts: [PRICING] });
+    expect(mocks.app.deploy).not.toHaveBeenCalled();
+  });
+
+  it("Save_StaleVersion_RetriesWithFreshVersion", async () => {
+    mocks.scm.saveVersion.mockRejectedValueOnce({ status: 409, errors: { code: "FN_CONFLICT" } }).mockResolvedValueOnce(saved);
+    await expect(saveVersion("x", 7)).resolves.toEqual(saved);
+    expect(mocks.scm.saveVersion).toHaveBeenLastCalledWith("x", 8);
+  });
+
+  it("Discard_OneFileOrAll", async () => {
+    mocks.scm.discard.mockResolvedValue({ version: 8 });
+    await discardChanges(7, "lib/a.ts");
+    await discardChanges(7, null);
+    expect(mocks.scm.discard).toHaveBeenNthCalledWith(1, 7, "lib/a.ts");
+    expect(mocks.scm.discard).toHaveBeenNthCalledWith(2, 7, null);
+  });
+
+  it("GetLatest_ReturnsFilesWithConflicts", async () => {
+    mocks.scm.getLatest.mockResolvedValue({ version: 9, conflicts: [PRICING] });
+    await expect(getLatest(7)).resolves.toEqual({ version: 9, conflicts: [PRICING] });
+  });
+});

@@ -28,7 +28,7 @@ const report = (patch: Partial<IMigrationReport> = {}): IMigrationReport => ({
 });
 
 const onOpenChange = vi.fn();
-const CREATE = "Create first commit";
+const CREATE = "Import";
 
 describe("MigrateDialog", () => {
   beforeEach(() => {
@@ -43,18 +43,21 @@ describe("MigrateDialog", () => {
     expect(await screen.findByText("Converted files (2)")).toBeVisible();
     expect(service.current.migrate).toHaveBeenCalledWith(true, undefined);
     expect(screen.getByText("functions/nightly-report.ts")).toBeVisible();
-    expect(screen.getByText("1 version conflict")).toBeVisible();
-    expect(screen.getByText("1.6.0, 1.7.4 → 1.7.4")).toBeVisible();
+    expect(screen.getByText("2 packages")).toBeVisible();
+    expect(screen.getByText("two versions: 1.6.0 and 1.7.4 — using 1.7.4")).toBeVisible();
     expect(screen.getByText("PAYMENT_API_KEY is read but not set in this environment.")).toBeVisible();
   });
 
-  it("Create first commit runs the real migration once", async () => {
+  it("Import runs the real migration once and shows the result", async () => {
     service.current.migrate.mockResolvedValueOnce(report()).mockResolvedValueOnce(report({ dryRun: false, commitId: "c0ffee1234" }));
     renderWithProviders(<MigrateDialog open onOpenChange={onOpenChange} />);
     fireEvent.click(await screen.findByRole("button", { name: CREATE }));
 
     await waitFor(() => expect(service.current.migrate).toHaveBeenLastCalledWith(false, undefined));
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(await screen.findByText("2 functions imported")).toBeVisible();
+    expect(service.current.migrate).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("a workspace that is not empty is refused and nothing closes", async () => {

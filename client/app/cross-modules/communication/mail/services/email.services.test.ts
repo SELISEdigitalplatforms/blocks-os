@@ -378,7 +378,7 @@ describe("EmailService", () => {
         ABSOLUTE_OPTIONS,
         ABSOLUTE_FLAGS,
       );
-      expect(MAIL_ENDPOINTS.GET_MAILBOX_MAIL_SOURCE).toMatch(/\/api\/Mail\/GetMailBoxMailSource$/);
+      expect(MAIL_ENDPOINTS.GET_MAILBOX_MAIL_SOURCE).toMatch(/\/api\/os\/Mail\/GetMailBoxMailSource$/);
       expect(result).toBe(file);
     });
 
@@ -414,7 +414,7 @@ describe("EmailService", () => {
         ABSOLUTE_FLAGS,
       );
       expect(MAIL_ENDPOINTS.GET_MAILBOX_MAIL_ATTACHMENT_FILE).toMatch(
-        /\/api\/Mail\/GetMailBoxMailAttachmentFile$/,
+        /\/api\/os\/Mail\/GetMailBoxMailAttachmentFile$/,
       );
       expect(result).toBe(file);
     });

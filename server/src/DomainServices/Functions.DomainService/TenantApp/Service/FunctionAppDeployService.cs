@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Functions.DomainService.TenantApp.Logins;
+using Functions.DomainService.TenantApp.Monitor;
 
 namespace Functions.DomainService.TenantApp.Service
 {
@@ -14,7 +15,8 @@ namespace Functions.DomainService.TenantApp.Service
     {
         Task<FunctionAppDeployEntity> DeployAsync(string tenantId, string? userId, string commitId, JsonElement? plan, CancellationToken cancellationToken = default);
         Task<FunctionAppDeployEntity> RollbackAsync(string tenantId, string? userId, CancellationToken cancellationToken = default);
-        Task<(IReadOnlyList<FunctionAppDeployEntity> Items, long Total)> ListAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default);
+        /// <summary>Newest first, each with its build result (status, counts, first errors) when the build reported.</summary>
+        Task<(IReadOnlyList<FunctionAppDeployListItem> Items, long Total)> ListAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default);
         Task<JsonElement?> GetDeployAsync(string tenantId, string? userId, string deployId, CancellationToken cancellationToken = default);
         Task<FunctionsServiceStream> OpenDeployEventsAsync(string tenantId, string? userId, string deployId, CancellationToken cancellationToken = default);
         Task PauseAsync(string tenantId, string? userId, CancellationToken cancellationToken = default);
@@ -33,9 +35,11 @@ namespace Functions.DomainService.TenantApp.Service
         private readonly IBuildRequestComposer _composer;
         private readonly IFunctionAppDeployRepository _deploys;
         private readonly ITenantLoginService _logins;
+        private readonly IFunctionAppMonitorQueryRepository _builds;
 
-        public FunctionAppDeployService(IFunctionsServiceClient service, IBuildRequestComposer composer, IFunctionAppDeployRepository deploys, ITenantLoginService logins)
+        public FunctionAppDeployService(IFunctionsServiceClient service, IBuildRequestComposer composer, IFunctionAppDeployRepository deploys, ITenantLoginService logins, IFunctionAppMonitorQueryRepository builds)
         {
+            _builds = builds;
             _service = service;
             _composer = composer;
             _deploys = deploys;
@@ -64,8 +68,13 @@ namespace Functions.DomainService.TenantApp.Service
             return await RecordAsync(tenantId, userId, "rollback", DeployIdOf(accepted), null, null, cancellationToken);
         }
 
-        public Task<(IReadOnlyList<FunctionAppDeployEntity> Items, long Total)> ListAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default)
-            => _deploys.GetPageAsync(tenantId, Math.Max(0, page), Math.Clamp(size <= 0 ? 20 : size, 1, 100), cancellationToken);
+        public async Task<(IReadOnlyList<FunctionAppDeployListItem> Items, long Total)> ListAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default)
+        {
+            var (deploys, total) = await _deploys.GetPageAsync(tenantId, Math.Max(0, page), Math.Clamp(size <= 0 ? 20 : size, 1, 100), cancellationToken);
+            var builds = await _builds.GetBuildsOfDeploysAsync(tenantId, [.. deploys.Select(d => d.DeployId)], cancellationToken);
+            var byDeploy = builds.GroupBy(b => b.DeployId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            return ([.. deploys.Select(d => FunctionAppDeployListItem.Of(d, byDeploy.GetValueOrDefault(d.DeployId)))], total);
+        }
 
         public async Task<JsonElement?> GetDeployAsync(string tenantId, string? userId, string deployId, CancellationToken cancellationToken = default)
         {

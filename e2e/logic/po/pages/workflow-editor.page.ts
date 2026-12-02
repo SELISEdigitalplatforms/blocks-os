@@ -30,6 +30,9 @@ const isTriggerListener = (response: Response) =>
   response.request().method() === "POST" &&
   /\/Workflow\/TriggerListener(?:\?|$)/.test(response.url());
 
+const isManualRun = (response: Response) =>
+  response.request().method() === "POST" && /\/Workflow\/ManualRun(?:\?|$)/.test(response.url());
+
 /**
  * Workflow editor `/app/:itemId/workflow/:workflowId`.
  *
@@ -237,6 +240,44 @@ export class WorkflowEditorPage {
   /** "Stop Workflow" (Square icon), shown while the trigger listener is on. */
   get stopWorkflowButton(): Locator {
     return this.controls().locator("button:has(svg.lucide-square)");
+  }
+
+  /**
+   * The Execute Workflow control while a manual run started here is starting or running (blocks-os-net-react#165):
+   * a disabled spinner button with aria-busy="true", named "Running workflow", in place of Play.
+   */
+  get runningControl(): Locator {
+    return this.controls().locator('button[aria-busy="true"]');
+  }
+
+  /** Pick a trigger by name in the Execute Workflow menu (shown when the workflow has more than one trigger). */
+  async chooseTrigger(name: string): Promise<void> {
+    await this.page.getByRole("menuitem", { name, exact: true }).click();
+  }
+
+  /**
+   * Execute Workflow on a Manual Trigger: click Play (and pick `triggerName` from the menu when given), wait for the
+   * Workflow/Update and Workflow/ManualRun answers and return the run's execution id (`itemId`).
+   */
+  async startManualRun(triggerName?: string): Promise<string> {
+    await expect(this.executeWorkflowButton).toBeEnabled({ timeout: 30_000 });
+    const update = this.page.waitForResponse(isWorkflowUpdate);
+    const run = this.page.waitForResponse(isManualRun);
+    await this.executeWorkflowButton.click();
+    if (triggerName) await this.chooseTrigger(triggerName);
+    expect((await update).ok(), "Workflow/Update failed").toBeTruthy();
+    const response = await run;
+    expect(response.ok(), `Workflow/ManualRun answered HTTP ${response.status()}`).toBeTruthy();
+    const answer = (await response.json()) as {
+      isSuccess?: boolean;
+      itemId?: string | null;
+      errors?: unknown;
+    };
+    expect(
+      answer.isSuccess === true && Boolean(answer.itemId),
+      `Workflow/ManualRun started a run (errors: ${JSON.stringify(answer.errors ?? null)})`,
+    ).toBe(true);
+    return answer.itemId as string;
   }
 
   /** Click a canvas node; fits the view first when the node is outside the visible canvas. */

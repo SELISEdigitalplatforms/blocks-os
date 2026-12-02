@@ -40,7 +40,7 @@ namespace Functions.DomainService.Tests.TenantApp
             return new FunctionsServiceClient(factory.Object, tokens.Object, options, NullLogger<FunctionsServiceClient>.Instance);
         }
 
-        private FunctionAppDeployService Deploys(FunctionsServiceClient client) => new(client, Mock.Of<IBuildRequestComposer>(), _deploys.Object, _logins.Object);
+        private FunctionAppDeployService Deploys(FunctionsServiceClient client) => new(client, Mock.Of<IBuildRequestComposer>(), _deploys.Object, _logins.Object, Mock.Of<IFunctionAppMonitorQueryRepository>());
 
         [Fact]
         public async Task ServiceDown_Answers503()

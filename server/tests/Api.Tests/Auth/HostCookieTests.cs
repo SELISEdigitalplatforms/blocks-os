@@ -86,12 +86,33 @@ public sealed class HostCookieTests(ApiFactory api)
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
     }
 
-    /// <summary>localization: <c>Config/GetWebHookForCurrentTenant</c> is <c>[Authorize]</c> only, so Genesis's JwtBearer decides.</summary>
+    /// <summary>
+    /// localization: <c>Config/GetWebHookForCurrentTenant</c> is a <c>[ProtectedEndPoint]</c> (SPEC9 A7), so, as the
+    /// monitor rows, the IAM token carries the permission and the tenant holds the matching <c>Permissions</c> row.
+    /// </summary>
     private const string LocalizationAction = "/api/localization/Config/GetWebHookForCurrentTenant";
+    private const string _localizationSaveWebhook = "blocks-localization::config::savewebhook";
 
     [Fact]
     public async Task Localization_same_origin_call_with_only_the_host_cookie_is_authenticated_by_Genesis()
     {
+        await SeedPermissionAsync(_localizationSaveWebhook);
+        using var client = api.CreateTenantClient();
+        var probe = Guid.NewGuid().ToString("N");
+        using var request = HostCookieRequest(LocalizationAction, api.IssueJwt(permissions: [_localizationSaveWebhook]));
+        request.Headers.Add(ApiFactory.ProbeHeader, probe);
+
+        using var response = await client.SendAsync(request);
+
+        // 200 or 204 (no webhook configured): what matters is that the request got through authentication.
+        ((int)response.StatusCode).Should().BeInRange(200, 299, await response.Content.ReadAsStringAsync());
+        ApiFactory.AuthenticatedBy.Should().ContainKey(probe).WhoseValue.Should().Be("Bearer");
+    }
+
+    [Fact]
+    public async Task Localization_same_origin_call_without_the_save_webhook_permission_is_forbidden()
+    {
+        await SeedPermissionAsync(_localizationSaveWebhook);
         using var client = api.CreateTenantClient();
         var probe = Guid.NewGuid().ToString("N");
         using var request = HostCookieRequest(LocalizationAction, api.IssueJwt());
@@ -99,16 +120,16 @@ public sealed class HostCookieTests(ApiFactory api)
 
         using var response = await client.SendAsync(request);
 
-        // 204: the tenant has no webhook configured; what matters is that the request got through authentication.
-        ((int)response.StatusCode).Should().BeInRange(200, 299, await response.Content.ReadAsStringAsync());
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden, "authenticated, but without the save-webhook permission");
         ApiFactory.AuthenticatedBy.Should().ContainKey(probe).WhoseValue.Should().Be("Bearer");
     }
 
     [Fact]
     public async Task Localization_cross_origin_call_with_the_host_cookie_is_not_promoted()
     {
+        await SeedPermissionAsync(_localizationSaveWebhook);
         using var client = api.CreateTenantClient();
-        using var request = HostCookieRequest(LocalizationAction, api.IssueJwt());
+        using var request = HostCookieRequest(LocalizationAction, api.IssueJwt(permissions: [_localizationSaveWebhook]));
         request.Headers.Add("Origin", ApiFactory.OtherOrigin);
 
         using var response = await client.SendAsync(request);
@@ -119,8 +140,9 @@ public sealed class HostCookieTests(ApiFactory api)
     [Fact]
     public async Task Localization_call_the_browser_marks_as_cross_site_is_not_promoted()
     {
+        await SeedPermissionAsync(_localizationSaveWebhook);
         using var client = api.CreateTenantClient();
-        using var request = HostCookieRequest(LocalizationAction, api.IssueJwt());
+        using var request = HostCookieRequest(LocalizationAction, api.IssueJwt(permissions: [_localizationSaveWebhook]));
         request.Headers.Add("Sec-Fetch-Site", "cross-site");
 
         using var response = await client.SendAsync(request);

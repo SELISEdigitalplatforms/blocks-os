@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNotificationListener } from "@/modules/localization/notification";
 import { localizationQueryKeys } from "@/modules/localization/constants/query-keys";
-import { refreshLanguageKeyLists } from "@/modules/localization/hooks/language-key-list-cache";
 import type { ILanguageImportRequest } from "@/modules/localization/models/language";
 import { toast } from "@/hooks/use-toast";
 import { tStatic } from "@seliseblocks/genesis-os/i18n";
@@ -26,6 +25,11 @@ interface LanguageModuleItem {
   itemId?: string;
 }
 
+/** Count probes while processing: the first after 15 s, then every 5 s, at most 60 (A3). */
+export const IMPORT_PROBE_INITIAL_DELAY_MS = 15_000;
+export const IMPORT_PROBE_INTERVAL_MS = 5_000;
+export const IMPORT_PROBE_MAX_ATTEMPTS = 60;
+
 // Backs off 2s, 4s, 8s, then every 15s: about 2.5 minutes before giving up.
 const MODULE_SYNC_MAX_ATTEMPTS = 12;
 const MODULE_SYNC_BASE_DELAY_MS = 2000;
@@ -36,7 +40,10 @@ export const getModuleSyncDelay = (attempt: number) =>
 
 interface UseLanguageImportProgressOptions {
   totalCount: number;
+  /** One request for the active view: the paged list's page, or the All view's first chunk. */
   refetch?: () => Promise<LanguageKeysQueryResult>;
+  /** The active filter's total from a single-row request; never refetches a list. */
+  probeTotalCount?: () => Promise<number>;
 }
 
 const parseObject = (value: unknown): Record<string, unknown> | null => {
@@ -111,6 +118,7 @@ export const getImportFileLabel = (fileNames: string[]) => {
 export const useLanguageImportProgress = ({
   totalCount,
   refetch,
+  probeTotalCount,
 }: Readonly<UseLanguageImportProgressOptions>) => {
   const queryClient = useQueryClient();
   const [progress, setProgress] = useState<LanguageImportProgress | null>(null);
@@ -205,150 +213,155 @@ export const useLanguageImportProgress = ({
     });
   }, []);
 
-  const handleNotification = useCallback(
-    (notificationData: unknown) => {
-      const current = progressRef.current;
-      if (!current || current.pendingCorrelationIds.length === 0) {
-        return;
-      }
+  const probeCount = useEffectEvent(async () => probeTotalCount?.());
 
-      const { correlationId, isSuccess } = extractImportNotification(notificationData);
-
-      const findMatchingCorrelationId = () => {
-        if (correlationId) {
-          return current.pendingCorrelationIds.find((id) => id === correlationId);
-        }
-        if (current.pendingCorrelationIds.length === 1) {
-          return current.pendingCorrelationIds[0];
-        }
-        return undefined;
-      };
-
-      const matchingId = findMatchingCorrelationId();
-      if (!matchingId) {
-        return;
-      }
-
-      const pendingCorrelationIds = current.pendingCorrelationIds.filter((id) => id !== matchingId);
-      const nextStatus: LanguageImportProgress["status"] = (() => {
-        if (isSuccess === false) return "failed";
-        if (pendingCorrelationIds.length === 0) return "finalizing";
-        return "processing";
-      })();
-      const next: LanguageImportProgress =
-        isSuccess === false
-          ? { ...current, status: "failed", pendingCorrelationIds: [] }
-          : { ...current, status: nextStatus, pendingCorrelationIds };
-
+  const moveOn = useEffectEvent((status: "finalizing" | "delayed") => {
+    setProgress((current) => {
+      if (current?.status !== "processing") return current;
+      const next = { ...current, status };
       progressRef.current = next;
-      setProgress(next);
+      return next;
+    });
+  });
 
-      if (isSuccess === false) {
-        toast({
-          variant: "destructive",
-          title: tStatic(
-            LOCALIZATION_LANGUAGE_TABLE_MODULE,
-            "USE_LANGUAGE_IMPORT_PROGRESS.IMPORT_FAILED_TITLE",
-          ),
-          description: tStatic(
-            LOCALIZATION_LANGUAGE_TABLE_MODULE,
-            "USE_LANGUAGE_IMPORT_PROGRESS.IMPORT_FAILED_DESCRIPTION",
-          ),
-        });
-        return;
-      }
+  // The import is done: one list request for the active view, then the toast. No count comparison,
+  // so a re-import of existing keys completes too (H10).
+  const completeImport = useEffectEvent(async () => {
+    if (!progressRef.current) return;
+    // Every key list goes stale without a fetch; only the active view is refetched below.
+    await queryClient.invalidateQueries({
+      queryKey: localizationQueryKeys.languageKeys.all,
+      refetchType: "none",
+    });
+    let result: LanguageKeysQueryResult | undefined;
+    try {
+      result = await refetch?.();
+    } catch {
+      // The toast still reports the import; the list shows its own error state.
+    }
+    await Promise.allSettled([
+      queryClient.invalidateQueries({ queryKey: localizationQueryKeys.modules.all }),
+      queryClient.invalidateQueries({ queryKey: localizationQueryKeys.languages.all }),
+      // An import can add duplicates, or turn on duplicate prevention on the worker side.
+      queryClient.invalidateQueries({
+        queryKey: localizationQueryKeys.languageKeys.duplicateSummaryPrefix,
+      }),
+    ]);
+    // A new import (processing) or a failure took over meanwhile.
+    if (!isMountedRef.current || progressRef.current?.status !== "finalizing") return;
+    progressRef.current = null;
+    setProgress(null);
+    toast({
+      variant: "success",
+      title: tStatic(
+        LOCALIZATION_LANGUAGE_TABLE_MODULE,
+        "USE_LANGUAGE_IMPORT_PROGRESS.IMPORT_COMPLETE_TITLE",
+      ),
+      description: tStatic(
+        LOCALIZATION_LANGUAGE_TABLE_MODULE,
+        "USE_LANGUAGE_IMPORT_PROGRESS.IMPORT_COMPLETE_DESCRIPTION",
+      ),
+    });
+    void syncModulesForKeys(result?.data?.keys);
+  });
 
-      refreshLanguageKeyLists(queryClient, "reset");
-      void queryClient.invalidateQueries({ queryKey: localizationQueryKeys.modules.all });
-      void queryClient.invalidateQueries({ queryKey: localizationQueryKeys.languages.all });
-    },
-    [queryClient],
-  );
-
-  useNotificationListener("language-import-export", handleNotification);
-
-  useEffect(() => {
-    const activeProgress = progress;
-    if (!refetch || !activeProgress) return;
-    if (
-      activeProgress.status !== "finalizing" &&
-      activeProgress.status !== "processing" &&
-      activeProgress.status !== "delayed"
-    ) {
+  const handleNotification = useCallback((notificationData: unknown) => {
+    const current = progressRef.current;
+    if (!current || current.pendingCorrelationIds.length === 0) {
       return;
     }
 
+    const { correlationId, isSuccess } = extractImportNotification(notificationData);
+
+    const findMatchingCorrelationId = () => {
+      if (correlationId) {
+        return current.pendingCorrelationIds.find((id) => id === correlationId);
+      }
+      if (current.pendingCorrelationIds.length === 1) {
+        return current.pendingCorrelationIds[0];
+      }
+      return undefined;
+    };
+
+    const matchingId = findMatchingCorrelationId();
+    if (!matchingId) {
+      return;
+    }
+
+    const pendingCorrelationIds = current.pendingCorrelationIds.filter((id) => id !== matchingId);
+    const nextStatus: LanguageImportProgress["status"] = (() => {
+      if (isSuccess === false) return "failed";
+      if (pendingCorrelationIds.length === 0) return "finalizing";
+      return "processing";
+    })();
+    const next: LanguageImportProgress =
+      isSuccess === false
+        ? { ...current, status: "failed", pendingCorrelationIds: [] }
+        : { ...current, status: nextStatus, pendingCorrelationIds };
+
+    progressRef.current = next;
+    setProgress(next);
+
+    if (isSuccess === false) {
+      toast({
+        variant: "destructive",
+        title: tStatic(
+          LOCALIZATION_LANGUAGE_TABLE_MODULE,
+          "USE_LANGUAGE_IMPORT_PROGRESS.IMPORT_FAILED_TITLE",
+        ),
+        description: tStatic(
+          LOCALIZATION_LANGUAGE_TABLE_MODULE,
+          "USE_LANGUAGE_IMPORT_PROGRESS.IMPORT_FAILED_DESCRIPTION",
+        ),
+      });
+    }
+  }, []);
+
+  useNotificationListener("language-import-export", handleNotification);
+
+  // `finalizing` (set by the last success notification, or by a probe that saw the count grow)
+  // completes the import; `processing` probes the count; `delayed` and `failed` send nothing and
+  // wait for a notification (A3, C14).
+  useEffect(() => {
+    const status = progress?.status;
+    if (status === "finalizing") {
+      void completeImport();
+      return;
+    }
+    if (status !== "processing") return;
+
+    const baselineTotalCount = progress?.baselineTotalCount ?? 0;
     let cancelled = false;
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     let attempts = 0;
-    const baselineTotalCount = activeProgress.baselineTotalCount;
 
-    const poll = async () => {
+    const probe = async () => {
       attempts += 1;
-
-      const current = progressRef.current;
-      if (!current || current.status === "failed") return;
-
       try {
-        const result = await refetch();
+        const total = await probeCount();
         if (cancelled) return;
-
-        const refreshedTotalCount = result.data?.totalCount ?? 0;
-        if (refreshedTotalCount > baselineTotalCount) {
-          await Promise.allSettled([
-            queryClient.invalidateQueries({ queryKey: localizationQueryKeys.modules.all }),
-            queryClient.invalidateQueries({ queryKey: localizationQueryKeys.languages.all }),
-            // An import can add duplicates, or turn on duplicate prevention on the worker side.
-            queryClient.invalidateQueries({
-              queryKey: localizationQueryKeys.languageKeys.duplicateSummaryPrefix,
-            }),
-          ]);
-          if (cancelled) return;
-          progressRef.current = null;
-          setProgress(null);
-          toast({
-            variant: "success",
-            title: tStatic(
-              LOCALIZATION_LANGUAGE_TABLE_MODULE,
-              "USE_LANGUAGE_IMPORT_PROGRESS.IMPORT_COMPLETE_TITLE",
-            ),
-            description: tStatic(
-              LOCALIZATION_LANGUAGE_TABLE_MODULE,
-              "USE_LANGUAGE_IMPORT_PROGRESS.IMPORT_COMPLETE_DESCRIPTION",
-            ),
-          });
-          void syncModulesForKeys(result.data?.keys);
+        if (total !== undefined && total > baselineTotalCount) {
+          moveOn("finalizing");
           return;
         }
       } catch {
-        // Keep polling through transient list-query failures.
+        // A failed probe counts as an attempt.
       }
-
       if (cancelled) return;
 
-      if (attempts >= 60) {
-        setProgress((current) => {
-          if (!current || current.status === "failed" || current.status === "delayed") {
-            return current;
-          }
-          const next = { ...current, status: "delayed" as const };
-          progressRef.current = next;
-          return next;
-        });
+      if (attempts >= IMPORT_PROBE_MAX_ATTEMPTS) {
+        moveOn("delayed");
+        return;
       }
-
-      timeoutId = setTimeout(poll, 5000);
+      timeoutId = setTimeout(probe, IMPORT_PROBE_INTERVAL_MS);
     };
 
-    const initialDelay = activeProgress.status === "processing" ? 15000 : 0;
-    timeoutId = setTimeout(poll, initialDelay);
-
+    timeoutId = setTimeout(probe, IMPORT_PROBE_INITIAL_DELAY_MS);
     return () => {
       cancelled = true;
       if (timeoutId) clearTimeout(timeoutId);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- polling must restart only on status/baseline changes, not on every progress update.
-  }, [progress?.baselineTotalCount, progress?.status, queryClient, refetch, syncModulesForKeys]);
+  }, [progress?.status, progress?.baselineTotalCount]);
 
   return { progress, isSyncingModules, onImportStarted, onImportRequestFailed };
 };

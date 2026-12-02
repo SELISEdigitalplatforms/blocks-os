@@ -41,6 +41,9 @@ namespace Functions.DomainService.TenantApp.Workspace
         Task<bool> SaveAsync(WorkingCopyEntity copy, long expectedVersion, CancellationToken cancellationToken = default);
 
         Task DeleteAsync(string tenantId, string userId, CancellationToken cancellationToken = default);
+
+        /// <summary>Deletes when the stored version is still <paramref name="expectedVersion"/>; false when it changed or is gone.</summary>
+        Task<bool> DeleteIfVersionAsync(string tenantId, string userId, long expectedVersion, CancellationToken cancellationToken = default);
     }
 
     internal static class WorkspaceIds
@@ -184,6 +187,13 @@ namespace Functions.DomainService.TenantApp.Workspace
         {
             var id = WorkspaceIds.WorkingCopy(tenantId, userId);
             return Collection(tenantId).DeleteOneAsync(w => w.Id == id, cancellationToken);
+        }
+
+        public async Task<bool> DeleteIfVersionAsync(string tenantId, string userId, long expectedVersion, CancellationToken cancellationToken = default)
+        {
+            var id = WorkspaceIds.WorkingCopy(tenantId, userId);
+            var result = await Collection(tenantId).DeleteOneAsync(w => w.Id == id && w.Version == expectedVersion, cancellationToken);
+            return result.DeletedCount == 1;
         }
     }
 }

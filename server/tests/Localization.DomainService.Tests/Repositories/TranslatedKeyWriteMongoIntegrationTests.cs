@@ -96,13 +96,6 @@ namespace Localization.DomainService.Tests.Repositories
             return new TranslatedKeyWrite(key, read.LastUpdateDate, violationCultures);
         }
 
-        private static async Task WaitForNextMillisecondAsync()
-        {
-            var start = KeyRepository.TruncateToMilliseconds(DateTime.UtcNow);
-            while (KeyRepository.TruncateToMilliseconds(DateTime.UtcNow) == start)
-                await Task.Delay(1);
-        }
-
         private async Task<BlocksLanguageKey> StoredAsync(string id) => await _keys.Find(k => k.ItemId == id).SingleAsync();
 
         private List<(string Command, string Collection)> KeyCommands() =>
@@ -161,10 +154,14 @@ namespace Localization.DomainService.Tests.Repositories
             var read = Key("k1");
             await _keys.InsertOneAsync(read);
             await KeyRepo().MoveKeysAsync(new[] { "k1" }, "m2");
-            // The read-back tells written from skipped by LastUpdateDate == WriteTime (millisecond precision). A move
-            // stamped in the same millisecond as the write is indistinguishable (SPEC4 §6 known limits), so let the
-            // clock pass that millisecond: the test is about the move, not that coincidence.
-            await WaitForNextMillisecondAsync();
+            // The move stamps LastUpdateDate with the clock at BSON's millisecond precision, and the write-back's
+            // read-back counts a key whose stored date equals its own write time as written. On a fast local mongod
+            // both can fall in the same millisecond (flaky in CI), so let the clock pass the move's millisecond first.
+            var movedAt = (await StoredAsync("k1")).LastUpdateDate;
+            while (KeyRepository.TruncateToMilliseconds(DateTime.UtcNow) <= movedAt)
+            {
+                await Task.Delay(1);
+            }
 
             var result = await KeyRepo().UpdateTranslatedKeysAsync(new[] { Translated(read) });
 

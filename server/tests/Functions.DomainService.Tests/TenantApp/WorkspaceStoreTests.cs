@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Functions.DomainService.TenantApp;
+using Functions.DomainService.TenantApp.Scans;
 using Functions.DomainService.TenantApp.Workspace;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -24,7 +25,7 @@ namespace Functions.DomainService.Tests.TenantApp
             var commits = new WorkspaceCommitRepository(mongo.DbContextProvider);
             var copies = new WorkingCopyRepository(mongo.DbContextProvider);
             _workspace = new WorkspaceService(blobs, commits, copies, new NoWorkspaceFileChecker());
-            _commits = new WorkspaceCommitService(blobs, commits, copies, NullLogger<WorkspaceCommitService>.Instance);
+            _commits = new WorkspaceCommitService(blobs, commits, copies, new NoCodeScans(), NullLogger<WorkspaceCommitService>.Instance);
         }
 
         private async Task<long> SaveAsync(string user, string path, string content)
@@ -148,7 +149,7 @@ namespace Functions.DomainService.Tests.TenantApp
             await _workspace.RestoreAsync(_tenant, U1, first, Price, version);
 
             (await _workspace.GetFileAsync(_tenant, U1, Price, null)).Content.Should().Be(PriceV1);
-            (await _workspace.DiffAsync(_tenant, U1, null, null)).Should().ContainSingle(d => d.Path == Price && d.Status == WorkspaceFileStatus.Modified);
+            (await _workspace.DiffAsync(_tenant, U1, new WorkspaceDiffQuery())).Should().ContainSingle(d => d.Path == Price && d.Status == WorkspaceFileStatus.Modified);
         }
     }
 }

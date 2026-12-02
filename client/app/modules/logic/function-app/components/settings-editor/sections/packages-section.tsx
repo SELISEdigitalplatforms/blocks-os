@@ -1,0 +1,117 @@
+import { useState } from "react";
+import { CircleX, Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { useT } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
+import { missingPackages, useAddLatestPackage } from "@/modules/logic/function-app/components/detail/packages-panel";
+import { VersionPicker } from "@/modules/logic/function-app/components/packages/version-picker";
+import { PackageRiskDot, PackageRiskNote } from "@/modules/logic/function-app/components/packages/package-risk-note";
+import { packageUsage, usePackageSearch } from "@/modules/logic/function-app/hooks/use-packages";
+import { usePackageScan } from "@/modules/logic/function-app/hooks/use-package-scan";
+import { packagesIn } from "@/modules/logic/function-app/utils/code-scan";
+import { isBlocked } from "@/modules/logic/function-app/utils/package-risk";
+
+interface IPackagesSectionProps {
+  /** The function's code (as saved in the working copy). */
+  code: string;
+}
+
+const PackageSearch = ({ installed, onAdd, disabled }: Readonly<{ installed: Record<string, string>; onAdd: (name: string, version: string) => void; disabled: boolean }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const [text, setText] = useState("");
+  const search = usePackageSearch(text);
+  const hits = (search.data ?? []).filter((hit) => !Object.hasOwn(installed, hit.name)).slice(0, 8);
+  const scan = usePackageScan(hits);
+  const add = (name: string, version: string) => {
+    onAdd(name, version);
+    setText("");
+  };
+  return (
+    <div className="se-field">
+      <div className="se-search-box max-w-md">
+        <Search size={14} aria-hidden />
+        <input
+          className="se-input"
+          type="search"
+          value={text}
+          placeholder={t("SETTINGS_TAB.ADD_PACKAGE")}
+          aria-label={t("SETTINGS_TAB.ADD_PACKAGE")}
+          onChange={(event) => setText(event.target.value)}
+        />
+      </div>
+      {search.isFetching && <span className="se-hint">{t("PACKAGES.SEARCHING")}</span>}
+      {hits.length > 0 && (
+        <ul className="se-results max-w-md">
+          {hits.map((hit) => {
+            const warning = scan.warningOf(hit.name, hit.version);
+            return (
+              <li key={hit.name}>
+                <button type="button" disabled={disabled || isBlocked(warning)} onClick={() => add(hit.name, hit.version)}>
+                  <span className="se-mono">{hit.name}</span>
+                  <span className="se-hint se-mono">{hit.version}</span>
+                </button>
+                <PackageRiskNote warning={warning} disabled={disabled} onUse={(version) => add(hit.name, version)} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+};
+
+/** Packages: add one, a red line for each import of this file that is not added yet, and the shared list. */
+export const PackagesSection = ({ code }: Readonly<IPackagesSectionProps>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const list = useAddLatestPackage();
+  const missing = missingPackages(code, list.packages);
+  const usedHere = new Set(packagesIn(code));
+  const usage = packageUsage(list.snapshot);
+  const names = Object.keys(list.packages).sort((a, b) => a.localeCompare(b));
+  const busy = list.isSaving || list.adding !== null;
+  const scan = usePackageScan(names.map((name) => ({ name, version: list.packages[name] })));
+
+  return (
+    <div className="se-section">
+      <h2 className="se-title">{t("SETTINGS_TAB.PACKAGES")}</h2>
+      <p className="se-subtitle">{t("SETTINGS_TAB.PACKAGES_HINT")}</p>
+      <PackageSearch installed={list.packages} onAdd={(name, version) => list.add(name, version)} disabled={busy} />
+      {missing.map((name) => (
+        <div key={name} className="se-row max-w-md">
+          <CircleX size={14} className="se-err" aria-hidden />
+          <span className="flex-1">
+            <strong className="se-mono">{name}</strong> {t("SETTINGS_TAB.NOT_ADDED")}
+          </span>
+          <button type="button" className="se-btn" disabled={busy} onClick={() => list.addLatest(name)}>
+            {list.adding === name ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Plus size={13} aria-hidden />}
+            <span>{t("PACKAGES.ADD")}</span>
+          </button>
+        </div>
+      ))}
+      <div className="flex max-w-md flex-col">
+        {names.length === 0 && <span className="se-hint">{t("PACKAGES.NONE")}</span>}
+        {names.map((name) => {
+          const inUse = (usage.get(name) ?? []).length > 0;
+          return (
+            <div key={name} className="se-pkg-row">
+              <code className="se-mono flex-1 truncate">{name}</code>
+              <PackageRiskDot name={name} warning={scan.warningOf(name, list.packages[name])} />
+              {usedHere.has(name) && <span className="se-link text-xs">{t("SETTINGS_TAB.USED_HERE")}</span>}
+              <VersionPicker name={name} installed={list.packages[name]} onPick={(version) => list.setVersion(name, version)} disabled={busy} />
+              <button
+                type="button"
+                className="se-icon-btn se-pkg-delete"
+                aria-label={t("PACKAGES.REMOVE", { name })}
+                title={inUse ? t("PACKAGES.IN_USE") : undefined}
+                disabled={busy || inUse}
+                onClick={() => list.remove(name)}
+              >
+                <Trash2 size={13} aria-hidden />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <span className="se-hint">{t("SETTINGS_TAB.PACKAGES_SHARED")}</span>
+    </div>
+  );
+};

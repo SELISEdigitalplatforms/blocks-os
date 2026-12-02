@@ -10,23 +10,36 @@ namespace Functions.DomainService.TenantApp.Workspace
         public const string LibPath = "lib/index.ts";
 
         public const string Middleware =
-            "// Default middleware. It only logs. Change it or add your own.\n" +
-            "export default async function middleware(input: FnInput, ctx: FnContext, next: Next) {\n" +
-            "  console.log(\"middleware\", input.method, input.path);\n" +
-            "  return next();\n" +
-            "}\n";
+            "import type { FnMiddleware } from '@blocks/functions';\n" +
+            "\n" +
+            "/** Runs before every function. It only logs. Change it, or add more files in middleware/ (sub folders are fine). */\n" +
+            "export default {\n" +
+            "  async before(_input, ctx, next) {\n" +
+            "    ctx.log.info('middleware', { functionId: ctx.functionId });\n" +
+            "    return next();\n" +
+            "  },\n" +
+            "} satisfies FnMiddleware;\n";
 
         public const string Lib =
-            "// Shared code. Import it in a function with: import { log } from \"@lib/index\";\n" +
-            "export function log(message: string): void {\n" +
-            "  console.log(message);\n" +
+            "import type { FnLog } from '@blocks/functions';\n" +
+            "\n" +
+            "/** Shared code lives in lib/. Import it from any file with `@lib/index`. */\n" +
+            "export function logInfo(log: FnLog, message: string, data?: Record<string, unknown>): void {\n" +
+            "  log.info(message, data);\n" +
             "}\n";
 
         public const string Init =
-            "// Runs once when your functions start, before the first call. It only logs.\n" +
-            "export default async function init(ctx: FnContext) {\n" +
-            "  console.log(\"init\");\n" +
-            "}\n";
+            "import type { InitHooks } from '@blocks/functions';\n" +
+            "\n" +
+            "/** onStart runs once before the app is ready; onStop runs on shutdown after the last request. They only log. */\n" +
+            "export default {\n" +
+            "  async onStart(ctx) {\n" +
+            "    ctx.log.info('init: start');\n" +
+            "  },\n" +
+            "  async onStop(ctx) {\n" +
+            "    ctx.log.info('init: stop');\n" +
+            "  },\n" +
+            "} satisfies InitHooks;\n";
 
         /// <summary>Path → content of the default files.</summary>
         public static IReadOnlyDictionary<string, string> Files { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
