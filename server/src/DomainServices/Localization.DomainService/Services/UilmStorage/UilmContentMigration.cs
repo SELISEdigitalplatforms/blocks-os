@@ -85,7 +85,10 @@ namespace Localization.DomainService.Services.UilmStorage
                     // Already served from a tenant file: only rows an interrupted publish or backfill left behind remain.
                     // A run that stopped before marking its file Live left it Uploading; it is in use, so it is Live.
                     await _storedFiles.MarkLiveAsync([served.FileId], UilmStoredFileState.Uploading);
-                    await _keyRepository.DeleteUilmFileDuplicatesAsync(group.ModuleName, group.Language, served.Id);
+                    if (IsSettled(served))
+                    {
+                        await _keyRepository.DeleteUilmFileDuplicatesAsync(group.ModuleName, group.Language, served.Id);
+                    }
                     return BackfillOutcome.Skipped;
                 }
                 if (served.Content == null)
@@ -314,5 +317,15 @@ namespace Localization.DomainService.Services.UilmStorage
         private static string TenantId() => BlocksContext.GetContext()?.TenantId ?? string.Empty;
 
         private DateTime UtcNow() => _infrastructure.UtcNow();
+
+        /// <summary>
+        /// True when the pointer is old enough that the group's other rows are leftovers of a stopped run. A younger one
+        /// may have been written just now by an overlapping backfill (or a publish) that is still finishing: that run
+        /// deletes those rows itself, and until it has, it checks that the row it converted is still there. Deleting
+        /// them here would make it take its own pointer back and leave the group with no row (C10). A pointer without
+        /// <see cref="UilmFile.PublishedAt"/> predates the field and is settled.
+        /// </summary>
+        private bool IsSettled(UilmFile pointer) =>
+            pointer.PublishedAt is not { } publishedAt || UtcNow() - publishedAt >= _options.OrphanUploadAge;
     }
 }

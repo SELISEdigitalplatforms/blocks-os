@@ -1,4 +1,5 @@
 import { registerTranslations } from "@seliseblocks/genesis-os";
+import functionApp from "@/modules/logic/i18n/logic.function-app.en.json";
 import functions from "@/modules/logic/i18n/logic.functions.en.json";
 import functionsComponents from "@/modules/logic/i18n/logic.functions.components.en.json";
 import proxy from "@/modules/logic/i18n/logic.proxy.en.json";
@@ -10,6 +11,7 @@ import workflowNodesGuides from "@/modules/logic/i18n/logic.workflow.nodes.guide
 import workflowNodesInspector from "@/modules/logic/i18n/logic.workflow.nodes.inspector.en.json";
 import workflowNodesSchemas from "@/modules/logic/i18n/logic.workflow.nodes.schemas.en.json";
 
+registerTranslations("logic.function-app", functionApp);
 registerTranslations("logic.functions", functions);
 registerTranslations("logic.functions.components", functionsComponents);
 registerTranslations("logic.proxy", proxy);

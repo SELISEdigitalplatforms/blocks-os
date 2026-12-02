@@ -562,7 +562,7 @@ public class SchemaImportRedeliveryTests
     }
 
     [Fact]
-    public async Task Job_ContentHashOfTheEventDiffersFromTheFile_FailsWithTheExportAgainMessage_WritesNothing()
+    public async Task Job_ContentHashOfTheEventDiffersFromTheFile_FailsWithTheReviewAgainMessage_WritesNothing()
     {
         var file = File(SchemaExportOption.Schema, Doc("Order"));
         var (importEvent, _) = await ReviewedEventAsync(file);
@@ -571,7 +571,7 @@ public class SchemaImportRedeliveryTests
         var payload = await ConsumeAsync(importEvent, file);
 
         payload.GetProperty("IsSuccess").GetBoolean().Should().BeFalse();
-        Names(payload, "Errors").Should().Equal("The file was changed after it was exported. Export it again.");
+        Names(payload, "Errors").Should().Equal("The file changed after your review. Review it again.");
         (await StoredAsync("Order")).Should().BeNull();
         (await AuditRowsAsync()).Should().BeEmpty();
     }

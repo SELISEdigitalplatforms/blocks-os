@@ -130,6 +130,7 @@ namespace Api.Tests.Logic.Controllers
             Row(typeof(global::Api.Controllers.Logic.WorkflowController), "Restore", L + "workflow::manage"),
             Row(typeof(global::Api.Controllers.Logic.WorkflowController), "StepExecute", L + "workflow::manage"),
             Row(typeof(global::Api.Controllers.Logic.WorkflowController), "TriggerListener", L + "workflow::manage"),
+            Row(typeof(global::Api.Controllers.Logic.WorkflowController), "ManualRun", L + "workflow::manage"),
             Row(typeof(global::Api.Controllers.Logic.WorkflowController), "GetExecutions", L + "workflow::read"),
             Row(typeof(global::Api.Controllers.Logic.WorkflowController), "GetExecution", L + "workflow::read"),
             Row(typeof(global::Api.Controllers.Logic.WorkflowController), "ResumeExecution", L + "workflow::manage"),
@@ -154,7 +155,7 @@ namespace Api.Tests.Logic.Controllers
         [Fact]
         public void NewLogicPermissionListIsComplete()
         {
-            NewLogicPermissions().Should().HaveCount(60, "the Blocks Event Trigger catalog endpoints (5) were replaced by the two Actions reads, 2026-11-04");
+            NewLogicPermissions().Should().HaveCount(61, "the Blocks Event Trigger catalog endpoints (5) were replaced by the two Actions reads, 2026-11-04, and Workflow/ManualRun was added (#164)");
             NewLogicPermissions().Select(r => (string)r[2]).Distinct().Should().HaveCount(16, "Actions/GetForFunction uses the seeded function::read, 2026-11-04");
         }
 
