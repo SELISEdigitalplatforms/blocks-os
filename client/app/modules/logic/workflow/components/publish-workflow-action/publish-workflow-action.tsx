@@ -15,6 +15,9 @@ import {
 } from "@/modules/logic/workflow/components/workflow-confirmation-modals";
 import { PublishWorkflowModal } from "@/modules/logic/workflow/components/publish-workflow-modal/publish-workflow-modal";
 import { useT } from "@seliseblocks/genesis-os";
+import { Banner } from "@/components/ui-kits/banner/banner";
+import { useWorkflowStore } from "@/modules/logic/workflow/store";
+import { manualPublishWarning } from "@/modules/logic/workflow/utils/manual-trigger";
 
 interface PublishWorkflowActionProps {
   isDirty?: boolean;
@@ -46,6 +49,18 @@ export const PublishWorkflowAction = ({
     isPublishingUnversioned,
     isUnpublishing,
   } = useWorkflowActions();
+
+  // Manual Triggers never start a published workflow; the warning comes from the editor's nodes, no request.
+  // A string selector: the header re-renders only when the warning itself changes, not on every node move.
+  const warning = useWorkflowStore((state) => manualPublishWarning(Object.values(state.nodesMap)));
+  const manualTriggerNotice =
+    warning === "none" ? undefined : (
+      <Banner variant="warning">
+        {warning === "all"
+          ? t("PUBLISH_WORKFLOW_ACTION.ONLY_MANUAL_TRIGGERS")
+          : t("PUBLISH_WORKFLOW_ACTION.MANUAL_TRIGGERS_NEVER_START")}
+      </Banner>
+    );
 
   const handleOpenPublishDialog = () => {
     if (!isPublished && !isDirty) {
@@ -153,6 +168,7 @@ export const PublishWorkflowAction = ({
         setPublishDescription={setPublishDescription}
         onPublish={handlePublish}
         isPublishing={isPublishingNew}
+        notice={manualTriggerNotice}
       />
 
       <PublishConfirmationModal
@@ -160,6 +176,7 @@ export const PublishWorkflowAction = ({
         onOpenChange={setIsPublishConfirmOpen}
         onConfirm={handlePublishUnversioned}
         isPending={isPublishingUnversioned}
+        notice={manualTriggerNotice}
       />
 
       <UnpublishConfirmationModal

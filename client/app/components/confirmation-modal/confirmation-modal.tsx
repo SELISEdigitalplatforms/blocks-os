@@ -16,6 +16,8 @@ interface ConfirmationModalProps {
     confirmButton?: string;
     cancelButton?: string;
   };
+  /** Optional block (for example a warning Banner) between the header and the buttons, outside the description. */
+  notice?: ReactNode;
   onCancel: () => void;
   onConfirm: () => void;
   buttonState?: {
@@ -26,6 +28,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   data,
   onConfirm,
   buttonState,
+  notice,
 }) => {
   const { t } = useT("os.shared");
   return (
@@ -38,6 +41,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
           {data.dialogSubtitle}
         </DialogDescription>
       </DialogHeader>
+      {notice}
       <DialogFooter className="mt-4 flex flex-row gap-2">
         <DialogTrigger asChild>
           <Button variant="outline" size="sm">

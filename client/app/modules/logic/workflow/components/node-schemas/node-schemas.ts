@@ -10,6 +10,7 @@ import { NodeSchemaTriggerDataGatewayV1 } from "@/modules/logic/workflow/compone
 import { NodeSchemaTriggerScheduleV1 } from "@/modules/logic/workflow/components/node-schemas/node-schema-trigger-schedule-v1";
 import { NodeSchemaTriggerBlocksEventV2 } from "@/modules/logic/workflow/components/node-schemas/node-schema-trigger-blocksEvent-v2";
 import { NodeSchemaTriggerErrorTriggerV2 } from "@/modules/logic/workflow/components/node-schemas/node-schema-trigger-errorTrigger-v2";
+import { NodeSchemaTriggerManualV2 } from "@/modules/logic/workflow/components/node-schemas/node-schema-trigger-manual-v2";
 import { NodeSchemaActionDataActionV1 } from "@/modules/logic/workflow/components/node-schemas/node-schema-action-dataAction-v1";
 import { NodeSchemaActionFunction } from "@/modules/logic/workflow/components/node-schemas/node-schema-action-function";
 import { NodeSchemaLogicIfV1 } from "@/modules/logic/workflow/components/node-schemas/node-schema-logic-if-v1";
@@ -56,5 +57,6 @@ export const NodeSchemasDefinition: Record<string, NodeSchemaDefinition> = {
   transformlimitv2: NodeSchemaTransformLimitV2,
   triggerblocksEventv2: NodeSchemaTriggerBlocksEventV2,
   triggererrorTriggerv2: NodeSchemaTriggerErrorTriggerV2,
+  triggermanualv2: NodeSchemaTriggerManualV2,
   actioniamUserv2: NodeSchemaActionIamUserV2,
 };
