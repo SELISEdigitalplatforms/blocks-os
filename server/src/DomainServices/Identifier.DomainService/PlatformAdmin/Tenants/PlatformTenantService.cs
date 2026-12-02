@@ -19,13 +19,22 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
 
     public sealed class PlatformTenantService : IPlatformTenantService
     {
+        internal const string TenantIdField = "TenantId";
+        internal const string NameField = "Name";
+        internal const string EnvironmentField = "Environment";
+        internal const string TenantGroupIdField = "TenantGroupId";
+        internal const string IsDisabledField = "IsDisabled";
+        internal const string IsRootTenantField = "IsRootTenant";
+        internal const string CreatedDateField = "CreatedDate";
+        internal const string CreatedByField = "CreatedBy";
+
         /// <summary>
         /// The only fields read from a tenant document. Everything else (DbConnectionString, TenantSalt,
         /// JwtTokenParameters, ThirdPartyJwtTokenParameters, DBName, ...) is never fetched.
         /// </summary>
         internal static readonly string[] ProjectedFields =
         [
-            "TenantId", "Name", "Environment", "TenantGroupId", "IsDisabled", "IsRootTenant", "CreatedDate", "CreatedBy",
+            TenantIdField, NameField, EnvironmentField, TenantGroupIdField, IsDisabledField, IsRootTenantField, CreatedDateField, CreatedByField,
             "Applications.Domain",
         ];
 
@@ -124,10 +133,10 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
                     // Unknown expiry last in both directions.
                     sort.Ascending(_certificateMissingField),
                     request.Descending ? sort.Descending(CertificateExpiresAtField) : sort.Ascending(CertificateExpiresAtField),
-                    sort.Ascending("TenantId")),
+                    sort.Ascending(TenantIdField)),
                 _ => sort.Combine(
-                    request.Descending ? sort.Descending("CreatedDate") : sort.Ascending("CreatedDate"),
-                    sort.Ascending("TenantId")),
+                    request.Descending ? sort.Descending(CreatedDateField) : sort.Ascending(CreatedDateField),
+                    sort.Ascending(TenantIdField)),
             };
         }
 
@@ -178,21 +187,21 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
             {
                 // Escaped: the text is matched literally, never as a pattern.
                 var pattern = new BsonRegularExpression(Regex.Escape(search), "i");
-                filters.Add(builder.Or(builder.Regex("Name", pattern), builder.Regex("TenantId", pattern)));
+                filters.Add(builder.Or(builder.Regex(NameField, pattern), builder.Regex(TenantIdField, pattern)));
             }
 
             var environment = request.Environment?.Trim();
             if (!string.IsNullOrEmpty(environment))
             {
-                filters.Add(builder.Eq("Environment", environment));
+                filters.Add(builder.Eq(EnvironmentField, environment));
             }
 
             if (request.IsDisabled.HasValue)
             {
                 filters.Add(request.IsDisabled.Value
-                    ? builder.Eq("IsDisabled", true)
+                    ? builder.Eq(IsDisabledField, true)
                     // Documents without the field count as enabled.
-                    : builder.Ne("IsDisabled", true));
+                    : builder.Ne(IsDisabledField, true));
             }
 
             return filters.Count == 0 ? builder.Empty : builder.And(filters);
@@ -205,15 +214,15 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
             var expiresAt = DateOrNull(document, CertificateExpiresAtField);
             return new PlatformTenantItem
             {
-                TenantId = StringOrNull(document, "TenantId") ?? string.Empty,
-                Name = StringOrNull(document, "Name"),
-                Environment = StringOrNull(document, "Environment"),
-                TenantGroupId = StringOrNull(document, "TenantGroupId"),
-                IsDisabled = document.TryGetValue("IsDisabled", out var disabled) && disabled.IsBoolean && disabled.AsBoolean,
-                IsRootTenant = document.TryGetValue("IsRootTenant", out var root) && root.IsBoolean && root.AsBoolean,
+                TenantId = StringOrNull(document, TenantIdField) ?? string.Empty,
+                Name = StringOrNull(document, NameField),
+                Environment = StringOrNull(document, EnvironmentField),
+                TenantGroupId = StringOrNull(document, TenantGroupIdField),
+                IsDisabled = document.TryGetValue(IsDisabledField, out var disabled) && disabled.IsBoolean && disabled.AsBoolean,
+                IsRootTenant = document.TryGetValue(IsRootTenantField, out var root) && root.IsBoolean && root.AsBoolean,
                 Domains = Domains(document),
-                CreatedDate = DateOrNull(document, "CreatedDate"),
-                CreatedBy = StringOrNull(document, "CreatedBy"),
+                CreatedDate = DateOrNull(document, CreatedDateField),
+                CreatedBy = StringOrNull(document, CreatedByField),
                 CertificateIssuedAt = DateOrNull(document, CertificateIssuedAtField),
                 CertificateExpiresAt = expiresAt,
                 CertificateDaysRemaining = expiresAt.HasValue ? CertificateExpiry.DaysRemaining(expiresAt.Value, now) : null,
