@@ -3,8 +3,6 @@
  * live answers are relayed from the blocks-functions service unchanged (its `service-api.ts` contract).
  */
 
-export type FunctionAppRuntime = "old" | "pods";
-
 export type WorkspaceFileStatus = "unchanged" | "added" | "modified" | "deleted";
 
 export interface IWorkspaceFile {
@@ -77,7 +75,6 @@ export interface IPage<T> {
 
 export interface IFunctionAppSettings {
   tenantId: string;
-  runtime: FunctionAppRuntime;
   namespace: string;
   version: number;
   config: Record<string, string>;

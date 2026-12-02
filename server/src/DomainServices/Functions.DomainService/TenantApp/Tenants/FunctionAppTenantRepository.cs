@@ -9,9 +9,6 @@ namespace Functions.DomainService.TenantApp.Tenants
         Task<FunctionAppTenantEntity?> GetAsync(string tenantId, CancellationToken cancellationToken = default);
         Task<FunctionAppTenantEntity?> GetByNamespaceAsync(string kubernetesNamespace, CancellationToken cancellationToken = default);
 
-        /// <summary>Sets the runtime (creates the document when missing) and raises the version.</summary>
-        Task<FunctionAppTenantEntity> SetRuntimeAsync(string tenantId, string runtime, string? actor, CancellationToken cancellationToken = default);
-
         /// <summary>Applies the given settings (null = unchanged) and raises the version.</summary>
         Task<FunctionAppTenantEntity> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default);
 
@@ -59,9 +56,6 @@ namespace Functions.DomainService.TenantApp.Tenants
 
         public async Task<FunctionAppTenantEntity?> GetByNamespaceAsync(string kubernetesNamespace, CancellationToken cancellationToken = default)
             => await Collection().Find(t => t.Namespace == kubernetesNamespace).FirstOrDefaultAsync(cancellationToken);
-
-        public Task<FunctionAppTenantEntity> SetRuntimeAsync(string tenantId, string runtime, string? actor, CancellationToken cancellationToken = default)
-            => UpsertAsync(tenantId, Builders<FunctionAppTenantEntity>.Update.Set(t => t.Runtime, runtime).Set(t => t.UpdatedBy, actor), cancellationToken);
 
         public Task<FunctionAppTenantEntity> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default)
         {

@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Reflection;
 using Blocks.Genesis;
-using Functions.DomainService.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -92,10 +91,9 @@ internal sealed class LogicReplica : IAsyncDisposable
     public RecordingLogger<RabbitMessageWorker> WorkerLog { get; } = new();
 
     /// <param name="workflowCheck">When set, held in front of the workflow side's "already started?" read.</param>
-    /// <param name="functionCheck">When set, held in front of the function side's "already started?" read.</param>
     public static LogicReplica Create(
         LogicBrokerFixture broker, IDbContextProvider database, IKeyValueStore keyValues,
-        RaceGate? workflowCheck = null, RaceGate? functionCheck = null)
+        RaceGate? workflowCheck = null)
     {
         var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: broker.RabbitConnection, modules: "logic");
         var secret = built.Secret;
@@ -134,12 +132,6 @@ internal sealed class LogicReplica : IAsyncDisposable
         {
             services.AddSingleton<IWorkflowExecutionRepository>(sp => workflowCheck.Before<IWorkflowExecutionRepository>(
                 ActivatorUtilities.CreateInstance<WorkflowExecutionRepository>(sp), nameof(IWorkflowExecutionRepository.ExistsForActionAsync)));
-        }
-
-        if (functionCheck is not null)
-        {
-            services.AddSingleton<IFunctionRunRepository>(sp => functionCheck.Before<IFunctionRunRepository>(
-                ActivatorUtilities.CreateInstance<FunctionRunRepository>(sp), nameof(IFunctionRunRepository.FindEventRunAsync)));
         }
 
         // As ConfigureWorker: the routing table from the host's consumers, and Genesis's dispatcher.

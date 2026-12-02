@@ -32,8 +32,7 @@ What changed in the move:
 
 - `features.mjs` and `support/features.ts` were stale (they named `tests/workflow/*.spec.ts` files that do not exist); they list the
   specs on disk now, with paths relative to `e2e/logic/`.
-- `tests/04-functions/monaco-loader.spec.ts` became `monaco-editors.spec.ts`: the merged console bundles Monaco, so the steps that
-  held or blocked the AMD loader (`/monaco/vs/loader.js`) are gone; the editor, completion, theme and no-reload checks stay, and the
-  spec now fails on any request to `/monaco/vs` or a CDN.
+- `tests/04-functions/monaco-loader.spec.ts` became `monaco-editors.spec.ts`, which drove the old functions console; it was removed
+  with that console on 2026-12-02 (every tenant runs on the Function App).
 - `tests/05-api/api-paths-without-500.spec.ts` calls the logic area at `/api/logic/...` (the old host served `/api/...`).
 - Not carried: `package.json` and the lock, `.eslintrc.cjs` (the repository's `e2e/` has its own).

@@ -13,12 +13,10 @@ namespace Functions.DomainService.TenantApp
 
     public sealed record DeployCommitRequest(string CommitId, JsonElement? Plan);
 
-    public sealed record SetRuntimeRequest(string Runtime);
-
     public sealed record UpdateFunctionAppSettingsRequest(
         IReadOnlyDictionary<string, string>? Config, IReadOnlyList<string>? SecretNames, IReadOnlyList<string>? PausedFunctions);
 
-    /// <summary>DryRun defaults to true; the runtime switches only when SwitchRuntime is true.</summary>
+    /// <summary>DryRun defaults to true; SwitchRuntime true also issues the tenant logins.</summary>
     public sealed record MigrateFunctionsRequest(bool? DryRun, bool? SwitchRuntime);
 
     /// <summary>Reads a contract body (pods and service calls); a body of the wrong shape is a 400 (the sender drops it).</summary>

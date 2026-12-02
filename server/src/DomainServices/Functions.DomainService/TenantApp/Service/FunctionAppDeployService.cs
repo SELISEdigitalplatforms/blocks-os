@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Functions.DomainService.TenantApp.Logins;
-using Functions.DomainService.TenantApp.Tenants;
 
 namespace Functions.DomainService.TenantApp.Service
 {
@@ -33,14 +32,14 @@ namespace Functions.DomainService.TenantApp.Service
         private readonly IFunctionsServiceClient _service;
         private readonly IBuildRequestComposer _composer;
         private readonly IFunctionAppDeployRepository _deploys;
-        private readonly IFunctionRuntimeModeService _mode;
+        private readonly ITenantLoginService _logins;
 
-        public FunctionAppDeployService(IFunctionsServiceClient service, IBuildRequestComposer composer, IFunctionAppDeployRepository deploys, IFunctionRuntimeModeService mode)
+        public FunctionAppDeployService(IFunctionsServiceClient service, IBuildRequestComposer composer, IFunctionAppDeployRepository deploys, ITenantLoginService logins)
         {
             _service = service;
             _composer = composer;
             _deploys = deploys;
-            _mode = mode;
+            _logins = logins;
         }
 
         [GeneratedRegex("^[\\w.-]{1,128}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
@@ -48,7 +47,7 @@ namespace Functions.DomainService.TenantApp.Service
 
         public async Task<FunctionAppDeployEntity> DeployAsync(string tenantId, string? userId, string commitId, JsonElement? plan, CancellationToken cancellationToken = default)
         {
-            await RequirePodsAsync(tenantId, cancellationToken);
+            await RequireLoginsAsync(tenantId, cancellationToken);
             if (string.IsNullOrEmpty(commitId)) throw FunctionAppException.BadRequest("commitId is required.");
             var buildId = DateTime.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture) + "-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(3)).ToLowerInvariant();
             var body = await _composer.ComposeAsync(tenantId, commitId, buildId, cancellationToken);
@@ -60,7 +59,7 @@ namespace Functions.DomainService.TenantApp.Service
 
         public async Task<FunctionAppDeployEntity> RollbackAsync(string tenantId, string? userId, CancellationToken cancellationToken = default)
         {
-            await RequirePodsAsync(tenantId, cancellationToken);
+            await RequireLoginsAsync(tenantId, cancellationToken);
             var accepted = await _service.SendAsync(HttpMethod.Post, $"{TenantPath(tenantId)}/rollback", null, userId, cancellationToken);
             return await RecordAsync(tenantId, userId, "rollback", DeployIdOf(accepted), null, null, cancellationToken);
         }
@@ -119,10 +118,11 @@ namespace Functions.DomainService.TenantApp.Service
             return record;
         }
 
-        private async Task RequirePodsAsync(string tenantId, CancellationToken cancellationToken)
+        /// <summary>The pods cannot start without the tenant logins, so they are issued (once) before a deploy or rollback.</summary>
+        private async Task RequireLoginsAsync(string tenantId, CancellationToken cancellationToken)
         {
             FunctionAppTenantIds.Require(tenantId);
-            if (!await _mode.IsPodsAsync(tenantId, cancellationToken)) throw FunctionAppException.NotPods();
+            await _logins.GetOrIssueAsync(tenantId, cancellationToken);
         }
 
         private async Task RequireOwnDeployAsync(string tenantId, string deployId, CancellationToken cancellationToken)

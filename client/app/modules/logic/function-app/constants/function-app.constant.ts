@@ -22,7 +22,6 @@ export const FUNCTION_APP_ENDPOINTS = {
   LIVE_STREAM: `${BASE}/live/stream`,
   RUNS: `${BASE}/runs`,
   SETTINGS: `${BASE}/settings`,
-  SETTINGS_RUNTIME: `${BASE}/settings/runtime`,
   SETTINGS_MIGRATE: `${BASE}/settings/migrate`,
   MONITOR_RUNS: `${BASE}/monitor/runs`,
   MONITOR_STATS: `${BASE}/monitor/stats`,
