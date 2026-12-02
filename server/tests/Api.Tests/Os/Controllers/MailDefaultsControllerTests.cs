@@ -20,7 +20,10 @@ using Moq;
 
 namespace Api.Tests.Os.Controllers
 {
-    /// <summary>blocks-os-net-react#225 §6: <c>POST Mail/SetProjectFallback</c>.</summary>
+    /// <summary>
+    /// blocks-os-net-react#225 §6: <c>POST Mail/SetProjectFallback</c>; blocks-os-net-react#226 §6:
+    /// <c>POST Mail/SetOrganizationDefaults</c>.
+    /// </summary>
     public class MailDefaultsControllerTests
     {
         private readonly Mock<IMailConfigurationService> _service = new();
@@ -82,6 +85,48 @@ namespace Api.Tests.Os.Controllers
         {
             typeof(MailDefaultsController).GetMethod(nameof(MailDefaultsController.SetProjectFallback))!
                 .GetCustomAttributes<ProtectedEndPointAttribute>()
+                .Select(a => a.ResourceName)
+                .Should().Equal("blocks-os::mail::save");
+        }
+
+        [Fact]
+        public async Task SetOrganizationDefaults_Success_ReturnsOkWithTheEnvelope()
+        {
+            _service.Setup(s => s.SetOrganizationDefaultsAsync(
+                        It.Is<SetOrganizationDefaultsRequest>(r => r.ConfigurationId == "g2" && r.Add!.SequenceEqual(new[] { "acme" }) && r.Remove == null),
+                        It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(MailConfigurationMutationResult.Success("g2"));
+
+            var result = await Controller().SetOrganizationDefaults(new SetOrganizationDefaultsRequest { ConfigurationId = "g2", Add = ["acme"] });
+
+            var body = result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<BaseMutationResponse>().Subject;
+            body.IsSuccess.Should().BeTrue();
+            body.ItemId.Should().Be("g2");
+            body.Errors.Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData("ConfigurationId", "The project default already applies to every organization")]
+        [InlineData("Organizations", "Select at least one organization")]
+        [InlineData("Add", "Some organizations were not found or are disabled")]
+        public async Task SetOrganizationDefaults_FieldError_IsBadRequestWithTheErrors(string field, string message)
+        {
+            _service.Setup(s => s.SetOrganizationDefaultsAsync(It.IsAny<SetOrganizationDefaultsRequest>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(MailConfigurationMutationResult.Invalid(field, message));
+
+            var result = await Controller().SetOrganizationDefaults(new SetOrganizationDefaultsRequest { ConfigurationId = "g1", Add = ["acme"] });
+
+            var body = result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeOfType<BaseMutationResponse>().Subject;
+            body.IsSuccess.Should().BeFalse();
+            body.Errors.Should().Equal(new Dictionary<string, string> { [field] = message });
+        }
+
+        [Fact]
+        public void SetOrganizationDefaults_IsAPostUnderTheMailRouteProtectedByTheMailSavePermission()
+        {
+            var method = typeof(MailDefaultsController).GetMethod(nameof(MailDefaultsController.SetOrganizationDefaults))!;
+            method.GetCustomAttribute<HttpPostAttribute>().Should().NotBeNull();
+            method.GetCustomAttributes<ProtectedEndPointAttribute>()
                 .Select(a => a.ResourceName)
                 .Should().Equal("blocks-os::mail::save");
         }

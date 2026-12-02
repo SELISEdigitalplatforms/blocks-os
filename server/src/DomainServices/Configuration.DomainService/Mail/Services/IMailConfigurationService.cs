@@ -37,6 +37,14 @@ namespace Configuration.DomainService.Mail.Services
         /// can be made it, and making one clears the mark on every other configuration.
         /// </summary>
         Task<MailConfigurationMutationResult> SetProjectFallbackAsync(SetProjectFallbackRequest request, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Adds organizations to, or removes them from, the organizations that use an outbound Default organization
+        /// configuration as their organization default. Refuses a caller confined to an organization (403). An added
+        /// organization leaves any other configuration's list first, and the configuration's ids of organizations that
+        /// are no longer enabled are dropped.
+        /// </summary>
+        Task<MailConfigurationMutationResult> SetOrganizationDefaultsAsync(SetOrganizationDefaultsRequest request, CancellationToken cancellationToken = default);
     }
 
     /// <summary>

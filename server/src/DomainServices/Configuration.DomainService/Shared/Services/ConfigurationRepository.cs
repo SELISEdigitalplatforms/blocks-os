@@ -287,6 +287,71 @@ namespace Configuration.DomainService.Shared.Services
                 "ConfigurationRepository.ClearOtherProjectFallbacksAsync");
         }
 
+        public async Task PullMailOrganizationDefaultsFromOthersAsync(string keepConfigurationId, IReadOnlyCollection<string> organizationIds)
+        {
+            var builder = Builders<MailServerConfiguration>.Filter;
+            var filter = builder.And(
+                OfOrganization(OrganizationIds.Default),
+                builder.Ne(mc => mc.ItemId, keepConfigurationId),
+                builder.AnyIn(mc => mc.DefaultForOrganizationIds, organizationIds));
+
+            await UpdateOrganizationDefaultsAsync(
+                filter,
+                Builders<MailServerConfiguration>.Update.PullAll(mc => mc.DefaultForOrganizationIds, organizationIds),
+                many: true,
+                "ConfigurationRepository.PullMailOrganizationDefaultsFromOthersAsync");
+        }
+
+        public async Task<bool> AddMailOrganizationDefaultsAsync(string configurationId, IReadOnlyCollection<string> organizationIds, DateTime lastUpdatedDate, string lastUpdatedBy)
+        {
+            // $addToSet with $each: a retry, or an organization already listed, adds nothing twice. An empty $each still
+            // stamps the audit fields (and stores an empty list), so a remove-only request records who changed it.
+            var update = Builders<MailServerConfiguration>.Update
+                .AddToSetEach(mc => mc.DefaultForOrganizationIds, organizationIds)
+                .Set(mc => mc.LastUpdatedDate, lastUpdatedDate)
+                .Set(mc => mc.LastUpdatedBy, lastUpdatedBy);
+
+            var matched = await UpdateOrganizationDefaultsAsync(
+                Builders<MailServerConfiguration>.Filter.Eq(mc => mc.ItemId, configurationId),
+                update,
+                many: false,
+                "ConfigurationRepository.AddMailOrganizationDefaultsAsync");
+            return matched > 0;
+        }
+
+        public async Task PullMailOrganizationDefaultsAsync(string configurationId, IReadOnlyCollection<string> organizationIds)
+        {
+            await UpdateOrganizationDefaultsAsync(
+                Builders<MailServerConfiguration>.Filter.Eq(mc => mc.ItemId, configurationId),
+                Builders<MailServerConfiguration>.Update.PullAll(mc => mc.DefaultForOrganizationIds, organizationIds),
+                many: false,
+                "ConfigurationRepository.PullMailOrganizationDefaultsAsync");
+        }
+
+        /// <summary>
+        /// One targeted update of <see cref="MailServerConfiguration.DefaultForOrganizationIds"/> through the data access
+        /// gates. Denied is an error, as for a whole-document save, so the caller is never told a list changed that
+        /// didn't. Returns how many configurations matched.
+        /// </summary>
+        private async Task<long> UpdateOrganizationDefaultsAsync(
+            FilterDefinition<MailServerConfiguration> filter,
+            UpdateDefinition<MailServerConfiguration> update,
+            bool many,
+            string caller)
+        {
+            var collection = _dbContextProvider.GetCollection<MailServerConfiguration>(_mailConfigurationCollectionName);
+
+            var editFilter = await _dataAccess.EditFilterAsync(OsSchemas.MailServerConfiguration, filter, caller);
+            if (editFilter is null)
+                throw new UnauthorizedAccessException("Access to the mail configuration was denied by the data access policy.");
+
+            await _dataAccess.CheckUpdateAsync(OsSchemas.MailServerConfiguration, update, caller);
+            var result = many
+                ? await collection.UpdateManyAsync(editFilter, update)
+                : await collection.UpdateOneAsync(editFilter, update);
+            return result.MatchedCount;
+        }
+
         /// <summary>
         /// Clears a mark (organization default, project default) on the <paramref name="marked"/> configurations
         /// saved before <paramref name="keepConfigurationId"/>, then settles a race that left several marked.
