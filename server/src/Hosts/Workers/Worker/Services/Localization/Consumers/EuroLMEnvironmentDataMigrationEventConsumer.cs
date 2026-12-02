@@ -185,11 +185,8 @@ namespace Localization.Worker.Consumers
             await _migrationRepository.BulkUpsertModulesByNameAsync(targetModules, existingTargetModules, @event.TargetedProjectKey, @event.ShouldOverWriteExistingData).ConfigureAwait(false);
 
             var operationType = @event.ShouldOverWriteExistingData ? "upserted" : "inserted new";
-            _logger.LogInformation("Bulk {OperationType} {Count} modules into target project {TargetedProjectKey}",
-                operationType, targetModules.Count, @event.TargetedProjectKey);
-
-            _logger.LogInformation("BlocksLanguageModule migration completed from {ProjectKey} to {TargetedProjectKey}",
-                @event.ProjectKey, @event.TargetedProjectKey);
+            _logger.LogInformation("BlocksLanguageModule migration completed from {ProjectKey} to {TargetedProjectKey}: bulk {OperationType} {Count} modules",
+                @event.ProjectKey, @event.TargetedProjectKey, operationType, targetModules.Count);
         }
 
         /// <summary>A source key chosen for migration: its id, trimmed name and source module name.</summary>
@@ -286,11 +283,8 @@ namespace Localization.Worker.Consumers
             }
 
             var operationType = @event.ShouldOverWriteExistingData ? "upserted" : "inserted new";
-            _logger.LogInformation("Bulk {OperationType} {Count} keys into target project {TargetedProjectKey}",
-                operationType, affectedKeysCount, @event.TargetedProjectKey);
-
-            _logger.LogInformation("BlocksLanguageKey migration completed from {ProjectKey} to {TargetedProjectKey}",
-                @event.ProjectKey, @event.TargetedProjectKey);
+            _logger.LogInformation("BlocksLanguageKey migration completed from {ProjectKey} to {TargetedProjectKey}: bulk {OperationType} {Count} keys",
+                @event.ProjectKey, @event.TargetedProjectKey, operationType, affectedKeysCount);
         }
 
         /// <summary>
