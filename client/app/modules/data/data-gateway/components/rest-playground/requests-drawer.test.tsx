@@ -137,12 +137,12 @@ describe("RequestsDrawer", () => {
     expect(screen.getByText("This project has no entities yet.")).toBeInTheDocument();
   });
 
-  it("shows no operations until an entity is expanded, then the ten operations", async () => {
+  it("shows no operations until an entity is expanded, then the eleven operations", async () => {
     renderDrawer();
     expect(screen.queryByRole("button", USE_BUTTON)).not.toBeInTheDocument();
     await userEvent.click(entityToggle("Employee"));
     expect(entityToggle("Employee")).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getAllByRole("button", USE_BUTTON)).toHaveLength(10);
+    expect(screen.getAllByRole("button", USE_BUTTON)).toHaveLength(11);
     for (const verb of ["query", "insertMany", "updateMany", "deleteMany"]) {
       expect(screen.getByText(`/Employee:${verb}`, { selector: "code" })).toBeInTheDocument();
     }
@@ -156,8 +156,8 @@ describe("RequestsDrawer", () => {
     renderDrawer();
     await userEvent.click(entityToggle("Employee"));
     const names = screen.getAllByRole("button", USE_BUTTON).map((b) => b.getAttribute("aria-label"));
-    expect(names).toHaveLength(10);
-    expect(new Set(names).size).toBe(10);
+    expect(names).toHaveLength(11);
+    expect(new Set(names).size).toBe(11);
     expect(names).toContain("Use in builder: GET /Employee");
     expect(screen.getByRole("button", { name: "Use in builder: GET /Employee" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Use in builder: POST /Employee:query" })).toBeInTheDocument();
@@ -203,6 +203,36 @@ describe("RequestsDrawer", () => {
     expect(onUseRequest).toHaveBeenCalledTimes(1);
     expect(onUseRequest).toHaveBeenCalledWith(loadTemplate(insert));
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("lists the batch last, as POST :batch in the same row layout, and loads it into the builder", async () => {
+    const { onUseRequest } = renderDrawer();
+    await userEvent.click(entityToggle("Employee"));
+    const rows = screen.getAllByRole("listitem");
+    const last = rows[rows.length - 1];
+    expect(within(last).getByText(":batch", { selector: "code" })).toBeInTheDocument();
+    expect(within(last).getByText("Batch of operations")).toBeInTheDocument();
+    const method = within(last).getByTestId("request-method");
+    expect(method).toHaveTextContent("POST");
+    expect(method.className).toBe(within(rows[1]).getByTestId("request-method").className);
+
+    await userEvent.click(within(last).getByRole("button", { name: "Use in builder: POST :batch" }));
+    const batch = buildRestRequests(buildEntityShape(ENTITIES[0], [...ENTITIES, ...DTOS])).at(-1)!;
+    expect(onUseRequest).toHaveBeenCalledWith(loadTemplate(batch));
+    const draft = onUseRequest.mock.calls[0][0];
+    expect(draft).toMatchObject({ method: "POST", requestLine: ":batch" });
+    expect(JSON.parse(draft.bodyText)).toEqual({
+      atomic: true,
+      operations: [
+        { id: "first", op: "insert", schema: "Employee", input: { Name: "Sample text", Tags: [] } },
+        {
+          op: "update",
+          schema: "Employee",
+          where: { ItemId: { eq: { $ref: "first.itemId" } } },
+          input: { Name: "Sample text", Tags: [] },
+        },
+      ],
+    });
   });
 
   it("marks entities that are not live or have unpublished changes", () => {

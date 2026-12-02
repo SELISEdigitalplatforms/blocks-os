@@ -44,18 +44,16 @@ namespace DataGateway.Rest;
 /// record (<see cref="RestOperationLog"/>). An access rule that couldn't be checked (<see cref="AccessCheckFailedException"/>)
 /// is answered with the entity's name only; its reason is logged.
 /// </summary>
-public sealed partial class GatewayRestService : IGatewayRestService
+/// <remarks>
+/// Steps 1 to 9 live in <see cref="GatewayOperationSteps"/>, which the batch (<c>Batch.GatewayBatchService</c>) runs too.
+/// </remarks>
+public sealed class GatewayRestService : IGatewayRestService
 {
     private const string ItemIdField = "ItemId";
-    private const string NotAuthenticatedMessage = "User is not authenticated.";
     private const string LocationFormat = GatewayPaths.PublicPrefix + "/{0}/{1}";
-    private const string BodyItemIdMessage = "Field 'ItemId' must be 1-64 characters of letters, digits, '_' or '-'.";
 
     private readonly IGatewayDataEngine _engine;
-    private readonly IEntityModelProvider _models;
-    private readonly IDataAccessPolicyResolutionService _resolver;
-    private readonly IAccessPrincipalAccessor _principals;
-    private readonly IAccessLookupStep _lookups;
+    private readonly GatewayOperationSteps _steps;
     private readonly RestLimits _limits;
     private readonly ILogger<GatewayRestService> _logger;
 
@@ -69,17 +67,11 @@ public sealed partial class GatewayRestService : IGatewayRestService
         IAccessLookupStep? lookups = null)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
-        _models = models ?? throw new ArgumentNullException(nameof(models));
-        _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
-        _principals = principals ?? throw new ArgumentNullException(nameof(principals));
         _limits = limits?.Value ?? new RestLimits();
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        // Without a step (built outside the container) an entity with cross-schema access rules is refused.
-        _lookups = lookups ?? UnavailableAccessLookupStep.Instance;
+        // Without a lookup step (built outside the container) an entity with cross-schema access rules is refused.
+        _steps = new GatewayOperationSteps(models, resolver, principals, _limits, _logger, lookups);
     }
-
-    [GeneratedRegex("^[A-Za-z0-9_-]{1,64}$")]
-    private static partial Regex ItemIdPattern();
 
     // ---- operations ----
 
@@ -111,7 +103,7 @@ public sealed partial class GatewayRestService : IGatewayRestService
         RunAsync(http, RestOperation.Insert, entity, itemId: null, body, async (model, name) =>
         {
             var record = Read(() => JsonRecordReader.Read(body, model, WriteOperation.Insert));
-            CheckBodyItemId(record, index: null);
+            GatewayOperationSteps.CheckBodyItemId(record, index: null);
 
             var response = await _engine.InsertAsync(model, new InsertCommand(name, Lazy(record)));
             if (response is NotFoundActionResponse)
@@ -122,9 +114,7 @@ public sealed partial class GatewayRestService : IGatewayRestService
     public Task<RestResult> InsertManyAsync(HttpContext http, string entity, JsonElement body) =>
         RunAsync(http, RestOperation.InsertMany, entity, itemId: null, body, async (model, name) =>
         {
-            var records = Read(() => JsonRecordReader.ReadMany(body, model, _limits.MaxBulkItems));
-            for (var index = 0; index < records.Count; index++)
-                CheckBodyItemId(records[index], index);
+            var records = _steps.ReadRecords(body, model);
 
             var response = await _engine.InsertManyAsync(model, new InsertManyCommand(name, new Lazy<List<Dictionary<string, object?>>>(() => records)));
             return new RestResult(StatusCodes.Status200OK, new RestBulkResponse(response.Acknowledged, response.TotalImpactedData, response.ItemIds));
@@ -151,7 +141,7 @@ public sealed partial class GatewayRestService : IGatewayRestService
                 return (filter, JsonRecordReader.Read(input, model, WriteOperation.Update));
             });
             GuardColumns(model, where, null);
-            RequireWhere(where, "update");
+            GatewayOperationSteps.RequireWhere(where, "update");
 
             var response = await _engine.UpdateManyAsync(model, new UpdateManyCommand(name, where, Lazy(changes), BoundByReadRules: true));
             return BulkResult(response);
@@ -160,11 +150,7 @@ public sealed partial class GatewayRestService : IGatewayRestService
     public Task<RestResult> UpsertAsync(HttpContext http, string entity, string itemId, JsonElement body) =>
         RunAsync(http, RestOperation.Upsert, entity, itemId, body, async (model, name) =>
         {
-            var record = Read(() => JsonRecordReader.Read(body, model, WriteOperation.Insert));
-            CheckBodyItemId(record, index: null);
-            // The record reader renames ItemId to _id, as GraphQL's input mapping does.
-            if (record.TryGetValue(GraphQlConstant.DbEntityIdFieldName, out var bodyId) && !Equals(bodyId, itemId))
-                throw RestRequestException.ForField(ItemIdField, "The body's 'ItemId' must match the item id in the route.", FieldPaths.InvalidValueType);
+            var record = GatewayOperationSteps.ReadUpsertRecord(body, model, itemId);
 
             var result = await _engine.UpsertAsync(model, new UpsertCommand(name, itemId, Lazy(record)));
             var response = result.Response;
@@ -195,7 +181,7 @@ public sealed partial class GatewayRestService : IGatewayRestService
                 return members.TryGetValue("where", out var whereJson) ? JsonWhereReader.Read(whereJson, model, _limits) : null;
             });
             GuardColumns(model, where, null);
-            RequireWhere(where, "delete");
+            GatewayOperationSteps.RequireWhere(where, "delete");
 
             var response = await _engine.DeleteManyAsync(model, new DeleteManyCommand(name, where, hardDelete, BoundByReadRules: true));
             return BulkResult(response);
@@ -217,16 +203,14 @@ public sealed partial class GatewayRestService : IGatewayRestService
         EntityModel? entity = null;
         try
         {
-            entity = await ResolveEntityAsync(http, entityName, itemId);
+            entity = await _steps.ResolveEntityAsync(http, entityName, itemId);
             log.UseEntity(entity);
-            CheckAccess(http, operation, entity.Schema);
-            // After the access gate, so a caller it refuses costs no lookup; before anything reads the policies.
-            var resolved = await _lookups.ResolveAsync(entity, RestPolicyOperations.For(operation), http.RequestAborted);
+            var resolved = await _steps.AuthorizeAsync(http, operation, entity, http.RequestAborted);
             return await run(resolved, operationName);
         }
         catch (Exception caught)
         {
-            var ex = caught is AccessCheckFailedException failed ? AccessCheckFailed(failed, entity, operationName) : caught;
+            var ex = caught is AccessCheckFailedException failed ? _steps.AccessCheckFailed(failed, entity, operationName) : caught;
             var result = GatewayProblemMapper.Map(ex, http);
             if (result.StatusCode >= StatusCodes.Status500InternalServerError)
                 _logger.LogError(ex, "REST {OperationName} failed unexpectedly", LogMasking.OneLine(operationName));
@@ -239,95 +223,7 @@ public sealed partial class GatewayRestService : IGatewayRestService
         }
     }
 
-    /// <summary>
-    /// The refusal of an access rule that couldn't be checked, naming the entity (the evaluators don't know it), with
-    /// its reason logged here only: the caller's message names the entity and nothing else.
-    /// </summary>
-    private AccessCheckFailedException AccessCheckFailed(AccessCheckFailedException failed, EntityModel? entity, string operationName)
-    {
-        var named = string.IsNullOrEmpty(failed.SchemaName) && entity is not null
-            ? new AccessCheckFailedException(entity.Schema.SchemaName, failed.Reason, failed)
-            : failed;
-        _logger.LogWarning(named, "REST {OperationName} refused: an access rule of {SchemaName} couldn't be checked: {Reason}",
-            LogMasking.OneLine(operationName), named.SchemaName, named.Reason);
-        return named;
-    }
-
-    /// <summary>Steps 1 to 4: blocks key, caller and tenant, item id, entity.</summary>
-    private async Task<EntityModel> ResolveEntityAsync(HttpContext http, string entityName, string? itemId)
-    {
-        if (string.IsNullOrWhiteSpace(http.Request.Headers[GraphQlConstant.BlocksKeyHeaderKey].FirstOrDefault()))
-            throw NotAuthenticated($"The '{GraphQlConstant.BlocksKeyHeaderKey}' header is required.");
-
-        var isAuthenticated = await GatewayCallerResolver.AuthenticateAsync(http);
-        var tenantId = GatewayCallerResolver.ResolveTenantId()
-            ?? throw NotAuthenticated($"Unable to resolve tenant. Provide a valid bearer token or the '{GraphQlConstant.BlocksKeyHeaderKey}' header.");
-        // Pinned for the rest of the request (entity, data access), as the GraphQL entry point does.
-        var requestContext = RequestContextAccessor.Current;
-        requestContext.TenantId = tenantId;
-        RequestContextAccessor.Current = requestContext;
-
-        if (itemId is not null && !ItemIdPattern().IsMatch(itemId))
-            throw RestRequestException.ForField(
-                ItemIdField, "The item id must be 1 to 64 characters of letters, digits, '_' or '-'.", FieldPaths.InvalidValueType);
-
-        // A name no schema can have is answered as an unknown entity, without a lookup.
-        var entity = SchemaNameRules.IsValid(entityName) ? await _models.GetAsync(tenantId, entityName) : null;
-        if (entity is not null)
-            return entity;
-
-        // An anonymous caller is told the same for an entity that does not exist as for one that is not public.
-        throw isAuthenticated
-            ? new GatewayException(GatewayProblemMapper.NotFoundCode, $"Entity '{entityName}' was not found.")
-            : NotAuthenticated(NotAuthenticatedMessage);
-    }
-
-    /// <summary>
-    /// Step 5: the access level(s) of the operation. An upsert needs both write and edit: the engine decides between
-    /// insert and update only after this check, so a caller lacking either must not get through.
-    /// </summary>
-    private static void CheckAccess(HttpContext http, RestOperation operation, SchemaDefinitionExtended schema)
-    {
-        foreach (var level in AccessLevels(operation, schema))
-        {
-            switch (SchemaAccessGate.Check(http, level))
-            {
-                case SchemaAccessDecision.InvalidTenant:
-                    throw NotAuthenticated("Tenant is not valid.");
-                case SchemaAccessDecision.NotAuthenticated:
-                    throw NotAuthenticated(NotAuthenticatedMessage);
-            }
-        }
-    }
-
-    private static IEnumerable<SchemaAccessLevel> AccessLevels(RestOperation operation, SchemaDefinitionExtended schema) => operation switch
-    {
-        RestOperation.Get or RestOperation.GetById => [schema.ReadAccessLevel],
-        RestOperation.Insert or RestOperation.InsertMany => [schema.WriteAccessLevel],
-        RestOperation.Update or RestOperation.UpdateMany => [schema.EditAccessLevel],
-        RestOperation.Upsert => [schema.WriteAccessLevel, schema.EditAccessLevel],
-        RestOperation.Delete or RestOperation.DeleteMany => [schema.DeleteAccessLevel],
-        _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
-    };
-
-    private static GatewayException NotAuthenticated(string message) =>
-        new(GraphQlConstant.UnauthorizedErrorCode, message);
-
-    /// <summary>
-    /// Runs a parse step. A value System.Text.Json cannot read as asked (it throws <see cref="InvalidOperationException"/>)
-    /// or malformed JSON is the caller's 400, not a 500.
-    /// </summary>
-    private static T Read<T>(Func<T> read)
-    {
-        try
-        {
-            return read();
-        }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
-        {
-            throw new RestRequestException("The request body could not be read.");
-        }
-    }
+    private static T Read<T>(Func<T> read) => GatewayOperationSteps.Read(read);
 
     /// <summary>The members of a body object, each allowed name at most once; anything else is refused.</summary>
     private static Dictionary<string, JsonElement> Members(JsonElement body, params string[] allowed)
@@ -348,32 +244,9 @@ public sealed partial class GatewayRestService : IGatewayRestService
     }
 
     private void GuardColumns(EntityModel entity, WhereNode? where, IReadOnlyList<OrderItem>? order) =>
-        ColumnRuleGuard.Check(_resolver, _principals.Current, entity, where, order);
+        _steps.GuardColumns(entity, where, order);
 
-    private static void RequireWhere(WhereNode? where, string action)
-    {
-        if (where is null || where.Root.Count == 0)
-            throw new RestRequestException($"A 'where' with at least one condition is required; a {action} of every record is refused.");
-    }
-
-    /// <summary>
-    /// A record's own <c>ItemId</c> must follow the route's item-id rule (R34), or the record could be reached only
-    /// through the list and bulk routes. <paramref name="index"/> is the record's position in a bulk insert.
-    /// </summary>
-    private static void CheckBodyItemId(Dictionary<string, object?> record, int? index)
-    {
-        // The record reader renames ItemId to _id. Left out (or null), the store assigns one that follows the rule.
-        if (!record.TryGetValue(GraphQlConstant.DbEntityIdFieldName, out var bodyId) || bodyId is null)
-            return;
-        if (bodyId is string id && ItemIdPattern().IsMatch(id))
-            return;
-        if (index is null)
-            throw RestRequestException.ForField(ItemIdField, BodyItemIdMessage, FieldPaths.InvalidValueType);
-        var message = $"Item {index}: {BodyItemIdMessage}";
-        throw new RestRequestException(message, [new GatewayFieldError($"[{index}].{ItemIdField}", message, FieldPaths.InvalidValueType)]);
-    }
-
-    private static Lazy<Dictionary<string, object?>> Lazy(Dictionary<string, object?> record) => new(() => record);
+    private static Lazy<Dictionary<string, object?>> Lazy(Dictionary<string, object?> record) => GatewayOperationSteps.Lazy(record);
 
     private static WhereNode ById(string itemId) =>
         new(new Dictionary<string, object?>
@@ -467,3 +340,248 @@ public sealed partial class GatewayRestService : IGatewayRestService
         _ => value,
     };
 }
+
+
+/// <summary>
+/// The steps every REST write and read goes through, shared by the single routes (<see cref="GatewayRestService"/>)
+/// and the batch (<c>Batch.GatewayBatchService</c>) so both refuse and accept exactly alike: the caller and tenant,
+/// the item-id rule, the entity, the access gate with the cross-schema lookups, the body readers with their limits,
+/// the column-rule guard, the non-empty <c>where</c> and the body's own <c>ItemId</c> rules. The order they run in
+/// is the caller's; <see cref="GatewayRestService"/> documents it.
+/// </summary>
+public sealed partial class GatewayOperationSteps
+{
+    private const string ItemIdField = "ItemId";
+    private const string NotAuthenticatedMessage = "User is not authenticated.";
+    private const string BodyItemIdMessage = "Field 'ItemId' must be 1-64 characters of letters, digits, '_' or '-'.";
+
+    private readonly IEntityModelProvider _models;
+    private readonly IDataAccessPolicyResolutionService _resolver;
+    private readonly IAccessPrincipalAccessor _principals;
+    private readonly IAccessLookupStep _lookups;
+    private readonly ILogger _logger;
+
+    /// <summary>The container's constructor; access-check warnings are logged under this type.</summary>
+    public GatewayOperationSteps(
+        IEntityModelProvider models,
+        IDataAccessPolicyResolutionService resolver,
+        IAccessPrincipalAccessor principals,
+        IOptions<RestLimits> limits,
+        ILogger<GatewayOperationSteps> logger,
+        IAccessLookupStep? lookups = null)
+        : this(models, resolver, principals, limits?.Value ?? new RestLimits(), (ILogger)logger, lookups)
+    {
+    }
+
+    /// <summary>For a service that logs the access-check warnings under its own category (the single routes keep theirs).</summary>
+    internal GatewayOperationSteps(
+        IEntityModelProvider models,
+        IDataAccessPolicyResolutionService resolver,
+        IAccessPrincipalAccessor principals,
+        RestLimits limits,
+        ILogger logger,
+        IAccessLookupStep? lookups)
+    {
+        _models = models ?? throw new ArgumentNullException(nameof(models));
+        _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+        _principals = principals ?? throw new ArgumentNullException(nameof(principals));
+        Limits = limits ?? new RestLimits();
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        // Without a step (built outside the container) an entity with cross-schema access rules is refused.
+        _lookups = lookups ?? UnavailableAccessLookupStep.Instance;
+    }
+
+    /// <summary>The request limits the readers apply.</summary>
+    internal RestLimits Limits { get; }
+
+    [GeneratedRegex("^[A-Za-z0-9_-]{1,64}$")]
+    private static partial Regex ItemIdPattern();
+
+    /// <summary>Whether <paramref name="itemId"/> follows the item-id rule of the routes: 1 to 64 letters, digits, '_' or '-'.</summary>
+    internal static bool IsValidItemId(string? itemId) => itemId is not null && ItemIdPattern().IsMatch(itemId);
+
+    /// <summary>Steps 1 to 4: blocks key, caller and tenant, item id, entity.</summary>
+    internal async Task<EntityModel> ResolveEntityAsync(HttpContext http, string entityName, string? itemId)
+    {
+        var caller = await AuthenticateAsync(http);
+        CheckItemId(itemId);
+        return await LoadEntityAsync(caller, entityName);
+    }
+
+    /// <summary>
+    /// Steps 1 and 2: the <c>x-blocks-key</c> header is required, the caller is authenticated and the tenant resolved
+    /// and pinned on the request context for the rest of the request, as the GraphQL entry point does.
+    /// </summary>
+    internal static async Task<GatewayCaller> AuthenticateAsync(HttpContext http)
+    {
+        if (string.IsNullOrWhiteSpace(http.Request.Headers[GraphQlConstant.BlocksKeyHeaderKey].FirstOrDefault()))
+            throw NotAuthenticated($"The '{GraphQlConstant.BlocksKeyHeaderKey}' header is required.");
+
+        var isAuthenticated = await GatewayCallerResolver.AuthenticateAsync(http);
+        var tenantId = GatewayCallerResolver.ResolveTenantId()
+            ?? throw NotAuthenticated($"Unable to resolve tenant. Provide a valid bearer token or the '{GraphQlConstant.BlocksKeyHeaderKey}' header.");
+        var requestContext = RequestContextAccessor.Current;
+        requestContext.TenantId = tenantId;
+        RequestContextAccessor.Current = requestContext;
+        return new GatewayCaller(tenantId, isAuthenticated);
+    }
+
+    /// <summary>Step 3: a route's item id (null when the route has none) must follow the item-id rule.</summary>
+    internal static void CheckItemId(string? itemId)
+    {
+        if (itemId is not null && !ItemIdPattern().IsMatch(itemId))
+            throw RestRequestException.ForField(
+                ItemIdField, "The item id must be 1 to 64 characters of letters, digits, '_' or '-'.", FieldPaths.InvalidValueType);
+    }
+
+    /// <summary>
+    /// Step 4: the entity. An unknown one is 404 for a signed-in caller and 401 for an anonymous one, so entities
+    /// cannot be enumerated.
+    /// </summary>
+    internal async Task<EntityModel> LoadEntityAsync(GatewayCaller caller, string entityName)
+    {
+        // A name no schema can have is answered as an unknown entity, without a lookup.
+        var entity = SchemaNameRules.IsValid(entityName) ? await _models.GetAsync(caller.TenantId, entityName) : null;
+        if (entity is not null)
+            return entity;
+
+        // An anonymous caller is told the same for an entity that does not exist as for one that is not public.
+        throw caller.IsAuthenticated
+            ? new GatewayException(GatewayProblemMapper.NotFoundCode, $"Entity '{entityName}' was not found.")
+            : NotAuthenticated(NotAuthenticatedMessage);
+    }
+
+    /// <summary>
+    /// Steps 5 and 6: the access gate, then the entity's cross-schema access rules resolved for the operation's policy
+    /// operations. After the gate, so a caller it refuses costs no lookup; before anything reads the policies.
+    /// </summary>
+    internal async Task<EntityModel> AuthorizeAsync(HttpContext http, RestOperation operation, EntityModel entity, CancellationToken cancellationToken)
+    {
+        CheckAccess(http, operation, entity.Schema);
+        return await _lookups.ResolveAsync(entity, RestPolicyOperations.For(operation), cancellationToken);
+    }
+
+    /// <summary>
+    /// Step 5: the access level(s) of the operation. An upsert needs both write and edit: the engine decides between
+    /// insert and update only after this check, so a caller lacking either must not get through.
+    /// </summary>
+    private static void CheckAccess(HttpContext http, RestOperation operation, SchemaDefinitionExtended schema)
+    {
+        foreach (var level in AccessLevels(operation, schema))
+        {
+            switch (SchemaAccessGate.Check(http, level))
+            {
+                case SchemaAccessDecision.InvalidTenant:
+                    throw NotAuthenticated("Tenant is not valid.");
+                case SchemaAccessDecision.NotAuthenticated:
+                    throw NotAuthenticated(NotAuthenticatedMessage);
+            }
+        }
+    }
+
+    private static IEnumerable<SchemaAccessLevel> AccessLevels(RestOperation operation, SchemaDefinitionExtended schema) => operation switch
+    {
+        RestOperation.Get or RestOperation.GetById => [schema.ReadAccessLevel],
+        RestOperation.Insert or RestOperation.InsertMany => [schema.WriteAccessLevel],
+        RestOperation.Update or RestOperation.UpdateMany => [schema.EditAccessLevel],
+        RestOperation.Upsert => [schema.WriteAccessLevel, schema.EditAccessLevel],
+        RestOperation.Delete or RestOperation.DeleteMany => [schema.DeleteAccessLevel],
+        _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
+    };
+
+    private static GatewayException NotAuthenticated(string message) =>
+        new(GraphQlConstant.UnauthorizedErrorCode, message);
+
+    /// <summary>
+    /// The refusal of an access rule that couldn't be checked, naming the entity (the evaluators don't know it), with
+    /// its reason logged here only: the caller's message names the entity and nothing else.
+    /// </summary>
+    internal AccessCheckFailedException AccessCheckFailed(AccessCheckFailedException failed, EntityModel? entity, string operationName)
+    {
+        var named = string.IsNullOrEmpty(failed.SchemaName) && entity is not null
+            ? new AccessCheckFailedException(entity.Schema.SchemaName, failed.Reason, failed)
+            : failed;
+        _logger.LogWarning(named, "REST {OperationName} refused: an access rule of {SchemaName} couldn't be checked: {Reason}",
+            LogMasking.OneLine(operationName), named.SchemaName, named.Reason);
+        return named;
+    }
+
+    // ---- reading ----
+
+    /// <summary>
+    /// Runs a parse step. A value System.Text.Json cannot read as asked (it throws <see cref="InvalidOperationException"/>)
+    /// or malformed JSON is the caller's 400, not a 500.
+    /// </summary>
+    internal static T Read<T>(Func<T> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            throw new RestRequestException("The request body could not be read.");
+        }
+    }
+
+    /// <summary>One record, as the insert, update and upsert routes read their body.</summary>
+    internal static Dictionary<string, object?> ReadRecord(JsonElement body, EntityModel entity, WriteOperation operation) =>
+        Read(() => JsonRecordReader.Read(body, entity, operation));
+
+    /// <summary>A <c>where</c> as <c>:updateMany</c> / <c>:deleteMany</c> read it; null for none.</summary>
+    internal WhereNode? ReadWhere(JsonElement where, EntityModel entity) => Read(() => JsonWhereReader.Read(where, entity, Limits));
+
+    /// <summary>The records of a bulk insert, each with its own <c>ItemId</c> checked.</summary>
+    internal List<Dictionary<string, object?>> ReadRecords(JsonElement body, EntityModel entity)
+    {
+        var records = Read(() => JsonRecordReader.ReadMany(body, entity, Limits.MaxBulkItems));
+        for (var index = 0; index < records.Count; index++)
+            CheckBodyItemId(records[index], index);
+        return records;
+    }
+
+    /// <summary>
+    /// The body of a <c>PUT /{entity}/{itemId}</c>: an insert record whose own <c>ItemId</c>, if any, follows the rule
+    /// and matches <paramref name="itemId"/>.
+    /// </summary>
+    internal static Dictionary<string, object?> ReadUpsertRecord(JsonElement body, EntityModel entity, string itemId)
+    {
+        var record = ReadRecord(body, entity, WriteOperation.Insert);
+        CheckBodyItemId(record, index: null);
+        // The record reader renames ItemId to _id, as GraphQL's input mapping does.
+        if (record.TryGetValue(GraphQlConstant.DbEntityIdFieldName, out var bodyId) && !Equals(bodyId, itemId))
+            throw RestRequestException.ForField(ItemIdField, "The body's 'ItemId' must match the item id in the route.", FieldPaths.InvalidValueType);
+        return record;
+    }
+
+    internal void GuardColumns(EntityModel entity, WhereNode? where, IReadOnlyList<OrderItem>? order) =>
+        ColumnRuleGuard.Check(_resolver, _principals.Current, entity, where, order);
+
+    internal static void RequireWhere(WhereNode? where, string action)
+    {
+        if (where is null || where.Root.Count == 0)
+            throw new RestRequestException($"A 'where' with at least one condition is required; a {action} of every record is refused.");
+    }
+
+    /// <summary>
+    /// A record's own <c>ItemId</c> must follow the route's item-id rule (R34), or the record could be reached only
+    /// through the list and bulk routes. <paramref name="index"/> is the record's position in a bulk insert.
+    /// </summary>
+    internal static void CheckBodyItemId(Dictionary<string, object?> record, int? index)
+    {
+        // The record reader renames ItemId to _id. Left out (or null), the store assigns one that follows the rule.
+        if (!record.TryGetValue(GraphQlConstant.DbEntityIdFieldName, out var bodyId) || bodyId is null)
+            return;
+        if (bodyId is string id && ItemIdPattern().IsMatch(id))
+            return;
+        if (index is null)
+            throw RestRequestException.ForField(ItemIdField, BodyItemIdMessage, FieldPaths.InvalidValueType);
+        var message = $"Item {index}: {BodyItemIdMessage}";
+        throw new RestRequestException(message, [new GatewayFieldError($"[{index}].{ItemIdField}", message, FieldPaths.InvalidValueType)]);
+    }
+
+    internal static Lazy<Dictionary<string, object?>> Lazy(Dictionary<string, object?> record) => new(() => record);
+}
+
+/// <summary>Who called: the tenant the request was pinned to, and whether the caller signed in.</summary>
+internal sealed record GatewayCaller(string TenantId, bool IsAuthenticated);

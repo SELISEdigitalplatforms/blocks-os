@@ -8,12 +8,19 @@ namespace DataGateway.Rest;
 /// same operation, so history stays continuous across the two APIs (spec 2026-11-04 §4). List and <c>:query</c> are
 /// <c>get{Entity}s</c>, get one is <c>get{Entity}ById</c> (GraphQL has no such operation), an unknown custom-method
 /// verb is <c>unknown{Entity}</c>, and the rest are <c>insert</c>, <c>insertMany</c>, <c>update</c>,
-/// <c>updateMany</c>, <c>upsert</c>, <c>delete</c> and <c>deleteMany</c> followed by the entity.
+/// <c>updateMany</c>, <c>upsert</c>, <c>delete</c> and <c>deleteMany</c> followed by the entity. A batch
+/// (<c>POST /api/data/gateway:batch</c>) is <c>batch</c>, whatever its operations.
 /// </summary>
 public static class RestRouteNames
 {
     /// <summary>What a request that matches no route is named after: <c>unknown{Entity}</c>, or this alone when no entity can be told.</summary>
     public const string Unknown = "unknown";
+
+    /// <summary>The request-log name of a batch (<see cref="BatchPath"/>).</summary>
+    public const string Batch = "batch";
+
+    /// <summary>The path of the batch endpoint in the Api: the gateway's path with the <c>:batch</c> custom method.</summary>
+    public const string BatchPath = GatewayPaths.Prefix + ":" + Batch;
 
     private const string RoutePrefix = GatewayPaths.Prefix;
 
@@ -44,6 +51,8 @@ public static class RestRouteNames
     /// </summary>
     public static string OperationFor(string method, string path)
     {
+        if (IsBatchPath(path))
+            return Batch;
         var segments = Segments(path);
         var entity = EntityOf(segments);
         if (entity is null)
@@ -71,6 +80,9 @@ public static class RestRouteNames
 
         return operation is { } known ? OperationName(known, entity) : UnknownOperationName(entity);
     }
+
+    /// <summary>Whether <paramref name="path"/> is exactly <see cref="BatchPath"/>, in any case (the router matches literals so).</summary>
+    public static bool IsBatchPath(string? path) => string.Equals(path, BatchPath, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The entity a REST path addresses (the part of its first segment before a <c>:verb</c>, percent-decoded), or

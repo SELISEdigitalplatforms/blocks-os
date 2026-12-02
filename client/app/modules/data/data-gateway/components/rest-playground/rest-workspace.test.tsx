@@ -535,6 +535,53 @@ describe("RestWorkspace: params, path suggestions and headers", () => {
   });
 });
 
+describe("RestWorkspace: a batch, POST :batch", () => {
+  const BATCH_COPY = "This batch changes or deletes every record its update and delete operations match.";
+  const body = (...operations: unknown[]) => JSON.stringify({ atomic: true, operations });
+
+  it.each([
+    [body({ op: "update", schema: "Employee", where: { Name: { eq: "a" } }, input: {} }), "Update every matching record?", "Update records"],
+    [body({ op: "delete", schema: "Employee", where: { Name: { eq: "a" } } }), "Delete every matching record?", "Delete records"],
+    [
+      body(
+        { op: "update", schema: "Employee", where: { Name: { eq: "a" } }, input: {} },
+        { op: "delete", schema: "Employee", where: { Name: { eq: "a" } }, hardDelete: true },
+      ),
+      "Delete every matching record permanently?",
+      "Delete permanently",
+    ],
+    ['{"operations":{}}', "Delete every matching record?", "Delete records"],
+  ])("asks with the strongest kind and the batch description: %s", async (bodyText, title, action) => {
+    renderWith({ method: "POST", requestLine: ":batch", bodyText });
+    await clickSend();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(`${title}${BATCH_COPY}`);
+    expect(dialog).not.toHaveTextContent("matches the filter");
+    await userEvent.click(within(dialog).getByRole("button", { name: action }));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0]).toMatchObject({ method: "POST", path: ":batch", query: [] });
+  });
+
+  it("sends a batch of inserts without asking, tagged, with the mock-data note", async () => {
+    renderWith({ method: "POST", requestLine: ":batch", bodyText: body({ op: "insert", schema: "Employee", input: {} }) });
+    expect(screen.getByText(/mock-data/)).toBeInTheDocument();
+    await clickSend();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(send.mock.calls[0][0].body!)).toEqual({
+      atomic: true,
+      operations: [{ op: "insert", schema: "Employee", input: { Tags: ["mock-data"] } }],
+    });
+  });
+
+  it("suggests the batch body schema", () => {
+    renderWith({ method: "POST", requestLine: ":batch", bodyText: "{}" });
+    const registered = lastSchema().schemas[0].schema;
+    expect(Object.keys(registered.properties)).toEqual(["atomic", "stopOnError", "operations"]);
+    expect(registered.properties.operations.items?.properties).toHaveProperty("hardDelete");
+  });
+});
+
 describe("RestWorkspace: body JSON Schema", () => {
   it("changing the entity in the path switches body suggestions to that entity's schema", () => {
     renderWith({ method: "POST", requestLine: "/Employee", bodyText: "{}" });

@@ -14,9 +14,10 @@ import {
 } from "@/modules/data/data-gateway/rest/build-rest-request";
 import { buildEntityShape } from "@/modules/data/data-gateway/rest/entity-shape";
 import { isMockTaggedRoute } from "@/modules/data/data-gateway/rest/mock-data-tag";
-import { hasItemIdPlaceholder } from "@/modules/data/data-gateway/rest/path-guard";
+import { BATCH_PATH, hasItemIdPlaceholder } from "@/modules/data/data-gateway/rest/path-guard";
 import { joinRequestLine, splitRequestLine } from "@/modules/data/data-gateway/rest/request-line";
 import {
+  batchBodyJsonSchema,
   buildBodyJsonSchema,
   type RestMethod,
   type RestRequestTemplate,
@@ -24,7 +25,12 @@ import {
 import { gatewayBaseUrl, type RestRequest } from "@/modules/data/data-gateway/rest/rest-client";
 import { routeIdFor } from "@/modules/data/data-gateway/rest/route-id";
 import { BodyEditor } from "@/modules/data/data-gateway/components/rest-playground/body-editor";
-import { ConfirmBulkDialog, needsConfirm, type ConfirmKind } from "@/modules/data/data-gateway/components/rest-playground/confirm-bulk-dialog";
+import {
+  ConfirmBulkDialog,
+  isBatchRequest,
+  needsConfirm,
+  type ConfirmKind,
+} from "@/modules/data/data-gateway/components/rest-playground/confirm-bulk-dialog";
 import { ParamsEditor, suggestedParamKeys } from "@/modules/data/data-gateway/components/rest-playground/params-editor";
 import { RequestBar, selectItemIdPlaceholder } from "@/modules/data/data-gateway/components/rest-playground/request-bar";
 import { ResponsePanel } from "@/modules/data/data-gateway/components/rest-playground/response-panel";
@@ -109,12 +115,14 @@ export function RestWorkspace({ incoming }: RestWorkspaceProps) {
   const route = routeIdFor(draft.method, path);
   const routeEntity = route?.entity;
   const routeId = route?.id;
+  const isBatch = draft.method === "POST" && path === BATCH_PATH;
 
   const bodySchema = useMemo(() => {
+    if (isBatch) return batchBodyJsonSchema();
     if (!routeEntity || !routeId) return null;
     const schema = findSchema(entities, routeEntity);
     return schema ? buildBodyJsonSchema(buildEntityShape(schema, allSchemas), routeId) : null;
-  }, [routeEntity, routeId, entities, allSchemas]);
+  }, [isBatch, routeEntity, routeId, entities, allSchemas]);
 
   const dispatch = (req: RestRequest) =>
     void sendRequest(req, (refusal) => setPathError(t(pathRefusalKey(refusal))));
@@ -229,6 +237,7 @@ export function RestWorkspace({ incoming }: RestWorkspaceProps) {
       </div>
       <ConfirmBulkDialog
         kind={pending?.kind ?? null}
+        batch={pending ? isBatchRequest(pending.req) : false}
         onCancel={() => setPending(null)}
         onConfirm={() => {
           if (pending) dispatch(pending.req);

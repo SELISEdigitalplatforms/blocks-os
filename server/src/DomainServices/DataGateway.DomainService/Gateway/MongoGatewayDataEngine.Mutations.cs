@@ -49,10 +49,16 @@ public sealed partial class MongoGatewayDataEngine
 
     /// <summary>
     /// After a write: the change event and the bulk notification go to the background queue (with a copy
-    /// of the context), so the response does not wait for them. Without a queue they run inline.
+    /// of the context), so the response does not wait for them. Without a queue they run inline. In a batch transaction
+    /// they are held instead and enqueued only after the commit (spec §6.5 After-write).
     /// </summary>
     private Task AfterWriteAsync(Func<Task> work)
     {
+        if (GatewayWriteScope.Current is { InTransaction: true } scope)
+        {
+            scope.Defer(work);
+            return Task.CompletedTask;
+        }
         if (_afterWrite is null) return work();
         return _afterWrite.EnqueueAsync(work);
     }
@@ -247,6 +253,8 @@ public sealed partial class MongoGatewayDataEngine
         gatewayOperation.CollectionName = schema.CollectionName;
         gatewayOperation.MongoQuery = new BsonDocument { { "filter", filter } }.ToString();
         var isHardDelete = command.HardDelete;
+        if (GatewayWriteScope.Current is { InTransaction: true })
+            return await DeleteManyInTransactionAsync(schema, filter, isHardDelete, gatewayOperation);
 
         // Batches of <= 500 docs and <= 16 MB, re-read from the start after each delete (no keyset:
         // works for any _id type). No DB pin and no cancel check (as today's single DeleteMany).
@@ -303,6 +311,33 @@ public sealed partial class MongoGatewayDataEngine
 
         await AfterWriteAsync(() => NotifyWriteAsync(schema.SchemaName, RecordChangeKind.Delete, null, totalDeleted, acknowledged));
         return new ActionResponse { Acknowledged = acknowledged, TotalImpactedData = totalDeleted };
+    }
+
+    /// <summary>
+    /// The bulk delete of a batch transaction (spec §6.5, C17): every match read in one pass, their archive rows (unless
+    /// hard) and one <c>deleteMany</c>, so all of it commits or rolls back together; no 500-document batches. The
+    /// snapshot read keeps the filter's matches fixed for the transaction. No match → today's not-found response.
+    /// </summary>
+    private async Task<ActionResponse> DeleteManyInTransactionAsync(SchemaDefinitionExtended schema, BsonDocument filter, bool isHardDelete, GatewayOperation gatewayOperation)
+    {
+        var sort = new BsonDocument(GraphQlConstant.DbEntityIdFieldName, 1);
+        var matches = await _repository.GetItemsBatchAsync(schema.CollectionName, filter, sort, int.MaxValue, long.MaxValue);
+        if (matches.Documents.Count == 0)
+            return MutationInputHelper.ActionResponseNotFound(OperationLabelDelete);
+
+        if (!isHardDelete)
+            await SaveDeletedRecordAsync(schema, matches.Documents);
+        var response = await _repository.DeleteManyAsync(schema.CollectionName, filter);
+        if (response.Acknowledged)
+            await AfterWriteAsync(() => EventPublisher.PublishInChunksAsync(schema, DataChangeOperation.Deleted, matches.Documents));
+
+        gatewayOperation.ResponseSize = (int)Math.Min(matches.TotalBytes, int.MaxValue);
+        gatewayOperation.DocumentCount = matches.Documents.Count;
+        _logger.LogInformation("Data bulk deleted for schema {SchemaName} ({Count} documents in one transaction)",
+            schema.SchemaName, response.TotalImpactedData);
+
+        await AfterWriteAsync(() => NotifyWriteAsync(schema.SchemaName, RecordChangeKind.Delete, null, response.TotalImpactedData, response.Acknowledged));
+        return new ActionResponse { Acknowledged = response.Acknowledged, TotalImpactedData = response.TotalImpactedData };
     }
 
     /// <summary><c>{$and: [F, {_id: {$in: ids}}]}</c> — F again, so a doc that stopped matching is kept.</summary>

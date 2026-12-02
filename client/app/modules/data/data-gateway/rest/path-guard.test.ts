@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { checkGatewayPath, encodePathSegment, hasItemIdPlaceholder } from "@/modules/data/data-gateway/rest/path-guard";
+import {
+  BATCH_PATH,
+  checkGatewayPath,
+  encodePathSegment,
+  hasItemIdPlaceholder,
+} from "@/modules/data/data-gateway/rest/path-guard";
 
 const BASE = "https://api.example.com/api/gateway";
 
@@ -94,6 +99,49 @@ describe("checkGatewayPath: a path may only reach the gateway it is based on", (
       ok: false,
       refusal: "escapes-base",
     });
+  });
+});
+
+describe("checkGatewayPath: the batch route", () => {
+  it("is :batch", () => {
+    expect(BATCH_PATH).toBe(":batch");
+  });
+
+  // Example 8: ":batch" is the only allowed path that does not start with "/"; "/E:deleteMany" stays allowed.
+  it("accepts exactly :batch", () => {
+    expect(checkGatewayPath(":batch", BASE)).toEqual({ ok: true });
+    expect(checkGatewayPath("/E:deleteMany", BASE)).toEqual({ ok: true });
+  });
+
+  it.each([
+    [":Batch", "not-relative"],
+    [":BATCH", "not-relative"],
+    [":batch/", "not-relative"],
+    [":batch?x", "not-relative"],
+    [":batch#x", "not-relative"],
+    [":batch/x", "not-relative"],
+    [":batchx", "not-relative"],
+    [" :batch", "not-relative"],
+    [":batch ", "not-relative"],
+    [":other", "not-relative"],
+    [":query", "not-relative"],
+    ["%3Abatch", "not-relative"],
+    ["%3abatch", "not-relative"],
+    ["batch", "not-relative"],
+    ["", "not-relative"],
+    ["/:batch", "scheme"],
+    ["/:query", "scheme"],
+  ])("still refuses %j as %s", (path, refusal) => {
+    expect(checkGatewayPath(path, BASE)).toEqual({ ok: false, refusal });
+  });
+
+  it("refuses :batch when the base would not stay as written", () => {
+    expect(checkGatewayPath(":batch", "https://API.example.com/api/gateway")).toEqual({
+      ok: false,
+      refusal: "escapes-base",
+    });
+    // A bare origin makes ":batch" a port, which is not a URL.
+    expect(checkGatewayPath(":batch", "https://api.example.com")).toEqual({ ok: false, refusal: "escapes-base" });
   });
 });
 
