@@ -389,7 +389,7 @@ namespace Api.Tests.Logic.Proxies
             _gatewayService.Setup(g => g.ResolveAsync("tenant-abc", "stripe", It.IsAny<CancellationToken>()))
                 .ReturnsAsync((ProxyResolvedConfig?)null);
             EndpointAccessPolicy? seenPolicy = null;
-            _accessAuthorizer.Setup(a => a.AuthorizeAsync(It.IsAny<HttpRequest>(), "tenant-abc", It.IsAny<EndpointAccessPolicy>(), It.IsAny<CancellationToken>()))
+            _accessAuthorizer.Setup(a => a.AuthorizeWithRolePermissionsAsync(It.IsAny<HttpRequest>(), "tenant-abc", It.IsAny<EndpointAccessPolicy>(), It.IsAny<CancellationToken>()))
                 .Callback<HttpRequest, string, EndpointAccessPolicy, CancellationToken>((_, _, p, _) => seenPolicy = p)
                 .ReturnsAsync(EndpointAccessDecision.Unauthenticated("no token"));
 
@@ -407,7 +407,7 @@ namespace Api.Tests.Logic.Proxies
             GivenGatewayRequest();
             var config = ResolvedWith(EndpointAccessPolicy.AllowPublic());
             _gatewayService.Setup(g => g.ResolveAsync("tenant-abc", "stripe", It.IsAny<CancellationToken>())).ReturnsAsync(config);
-            _accessAuthorizer.Setup(a => a.AuthorizeAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
+            _accessAuthorizer.Setup(a => a.AuthorizeWithRolePermissionsAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(EndpointAccessDecision.Public());
             _gatewayService.Setup(g => g.ForwardAsync(It.IsAny<ProxyForwardRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ProxyForwardResult { StatusCode = 504, Outcome = ProxyExecutionOutcome.Timeout });
@@ -425,7 +425,7 @@ namespace Api.Tests.Logic.Proxies
             GivenGatewayRequest();
             var config = ResolvedWith(EndpointAccessPolicy.AllowPublic());
             _gatewayService.Setup(g => g.ResolveAsync("tenant-abc", "stripe", It.IsAny<CancellationToken>())).ReturnsAsync(config);
-            _accessAuthorizer.Setup(a => a.AuthorizeAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
+            _accessAuthorizer.Setup(a => a.AuthorizeWithRolePermissionsAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(EndpointAccessDecision.Public());
             ProxyForwardRequest? seen = null;
             _gatewayService.Setup(g => g.ForwardAsync(It.IsAny<ProxyForwardRequest>(), It.IsAny<CancellationToken>()))
@@ -451,7 +451,7 @@ namespace Api.Tests.Logic.Proxies
             GivenGatewayRequest();
             var config = ResolvedWith(EndpointAccessPolicy.AllowPublic());
             _gatewayService.Setup(g => g.ResolveAsync("tenant-abc", "stripe", It.IsAny<CancellationToken>())).ReturnsAsync(config);
-            _accessAuthorizer.Setup(a => a.AuthorizeAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
+            _accessAuthorizer.Setup(a => a.AuthorizeWithRolePermissionsAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(EndpointAccessDecision.Public());
             _gatewayService.Setup(g => g.ForwardAsync(It.IsAny<ProxyForwardRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ProxyForwardResult
@@ -488,7 +488,7 @@ namespace Api.Tests.Logic.Proxies
             GivenGatewayRequest();
             var config = ResolvedWith(EndpointAccessPolicy.AllowPublic());
             _gatewayService.Setup(g => g.ResolveAsync("tenant-abc", "stripe", It.IsAny<CancellationToken>())).ReturnsAsync(config);
-            _accessAuthorizer.Setup(a => a.AuthorizeAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
+            _accessAuthorizer.Setup(a => a.AuthorizeWithRolePermissionsAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(EndpointAccessDecision.Public());
             _rateLimiter.Setup(l => l.TryAcquireAsync("tenant-abc", config, It.IsAny<CancellationToken>())).ReturnsAsync(17);
 
@@ -505,7 +505,7 @@ namespace Api.Tests.Logic.Proxies
             GivenGatewayRequest();
             var config = ResolvedWith(EndpointAccessPolicy.RequireToken());
             _gatewayService.Setup(g => g.ResolveAsync("tenant-abc", "stripe", It.IsAny<CancellationToken>())).ReturnsAsync(config);
-            _accessAuthorizer.Setup(a => a.AuthorizeAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
+            _accessAuthorizer.Setup(a => a.AuthorizeWithRolePermissionsAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(EndpointAccessDecision.Unauthenticated("no token"));
 
             var result = await _controller.Gateway("stripe", "charges");
@@ -520,7 +520,7 @@ namespace Api.Tests.Logic.Proxies
             GivenGatewayRequest();
             _gatewayService.Setup(g => g.ResolveAsync("tenant-abc", "stripe", It.IsAny<CancellationToken>()))
                 .ReturnsAsync((ProxyResolvedConfig?)null);
-            _accessAuthorizer.Setup(a => a.AuthorizeAsync(It.IsAny<HttpRequest>(), "tenant-abc", It.IsAny<EndpointAccessPolicy>(), It.IsAny<CancellationToken>()))
+            _accessAuthorizer.Setup(a => a.AuthorizeWithRolePermissionsAsync(It.IsAny<HttpRequest>(), "tenant-abc", It.IsAny<EndpointAccessPolicy>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(EndpointAccessDecision.Public());
             _gatewayService.Setup(g => g.ForwardAsync(It.IsAny<ProxyForwardRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ProxyForwardResult { StatusCode = 404, Outcome = ProxyExecutionOutcome.ProxyNotFound });
@@ -536,7 +536,7 @@ namespace Api.Tests.Logic.Proxies
             GivenGatewayRequest();
             var config = ResolvedWith(EndpointAccessPolicy.RequireToken());
             _gatewayService.Setup(g => g.ResolveAsync("tenant-abc", "stripe", It.IsAny<CancellationToken>())).ReturnsAsync(config);
-            _accessAuthorizer.Setup(a => a.AuthorizeAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
+            _accessAuthorizer.Setup(a => a.AuthorizeWithRolePermissionsAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(EndpointAccessDecision.Forbidden("missing role"));
             ProxyForwardRequest? seen = null;
             _gatewayService.Setup(g => g.ForwardAsync(It.IsAny<ProxyForwardRequest>(), It.IsAny<CancellationToken>()))
@@ -563,7 +563,7 @@ namespace Api.Tests.Logic.Proxies
                 organizationId: "", expireOn: DateTime.UtcNow.AddHours(1), email: "", permissions: [], userName: "jane",
                 phoneNumber: "", displayName: "Jane", oauthToken: "", originalTenantId: "tenant-abc", applicationDomain: "",
                 impersonated: false, impersonationSessionId: "");
-            _accessAuthorizer.Setup(a => a.AuthorizeAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
+            _accessAuthorizer.Setup(a => a.AuthorizeWithRolePermissionsAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(EndpointAccessDecision.Allowed(context, new System.Security.Claims.ClaimsPrincipal(), "tok"));
             ProxyForwardRequest? seen = null;
             _gatewayService.Setup(g => g.ForwardAsync(It.IsAny<ProxyForwardRequest>(), It.IsAny<CancellationToken>()))
@@ -590,7 +590,7 @@ namespace Api.Tests.Logic.Proxies
                 organizationId: "", expireOn: DateTime.UtcNow.AddHours(1), email: "", permissions: [], userName: "root-admin",
                 phoneNumber: "", displayName: "Root Admin", oauthToken: "", originalTenantId: "root-tenant", applicationDomain: "",
                 impersonated: true, impersonationSessionId: "imp-42");
-            _accessAuthorizer.Setup(a => a.AuthorizeAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
+            _accessAuthorizer.Setup(a => a.AuthorizeWithRolePermissionsAsync(It.IsAny<HttpRequest>(), "tenant-abc", config.Access, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(EndpointAccessDecision.Allowed(context, new System.Security.Claims.ClaimsPrincipal(), "tok"));
             ProxyForwardRequest? seen = null;
             _gatewayService.Setup(g => g.ForwardAsync(It.IsAny<ProxyForwardRequest>(), It.IsAny<CancellationToken>()))
