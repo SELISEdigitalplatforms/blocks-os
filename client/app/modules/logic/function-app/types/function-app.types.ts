@@ -1,0 +1,322 @@
+/**
+ * Shapes of the Tenant Function App API (`/api/logic/functionapp/...`, see docs/function-app.md). Deploy, status and
+ * live answers are relayed from the blocks-functions service unchanged (its `service-api.ts` contract).
+ */
+
+export type FunctionAppRuntime = "old" | "pods";
+
+export type WorkspaceFileStatus = "unchanged" | "added" | "modified" | "deleted";
+
+export interface IWorkspaceFile {
+  path: string;
+  hash: string;
+  size: number;
+  status: WorkspaceFileStatus;
+}
+
+/** The user's working copy. `behind`: someone committed after the base; the next commit merges. */
+export interface IWorkingCopy {
+  baseCommitId: string | null;
+  headCommitId: string | null;
+  version: number;
+  behind: boolean;
+  files: IWorkspaceFile[];
+  conflicts: string[];
+}
+
+export interface IWorkspaceFileContent {
+  path: string;
+  hash: string;
+  content: string;
+}
+
+/** A finding of the on-save check (shown, never blocks the save; the build blocks). */
+export interface ICheckFinding {
+  code: string;
+  where: string;
+  message: string;
+  fix: string;
+}
+
+export interface IWorkspaceSaveResult {
+  version: number;
+  hash: string;
+  findings: ICheckFinding[];
+}
+
+export interface IWorkspaceDiffEntry {
+  path: string;
+  status: WorkspaceFileStatus;
+  oldContent: string | null;
+  newContent: string | null;
+}
+
+export interface IWorkspaceCommit {
+  id: string;
+  parentId: string | null;
+  mergeBaseId: string | null;
+  authorId: string;
+  authorEmail: string | null;
+  message: string;
+  createdAt: string;
+  fileCount: number;
+}
+
+/** `committed` false = merge conflicts: the working copy now holds the merge result with markers. */
+export interface ICommitResult {
+  committed: boolean;
+  commit: IWorkspaceCommit | null;
+  conflicts: string[];
+  version: number;
+}
+
+export interface IPage<T> {
+  items: T[];
+  totalCount: number;
+}
+
+export interface IFunctionAppSettings {
+  tenantId: string;
+  runtime: FunctionAppRuntime;
+  namespace: string;
+  version: number;
+  config: Record<string, string>;
+  secretNames: string[];
+  pausedFunctions: string[];
+  deployedCommitId: string | null;
+  previousCommitId: string | null;
+  loginsIssuedAt: string | null;
+}
+
+export interface IUpdateSettingsPayload {
+  config?: Record<string, string>;
+  secretNames?: string[];
+  pausedFunctions?: string[];
+}
+
+export interface IMigratedFunction {
+  oldId: string;
+  name: string;
+  newId: string;
+  file: string;
+  warnings: string[];
+}
+
+export interface IPackageConflict {
+  package: string;
+  versions: string[];
+  chosen: string;
+}
+
+export interface IMigrationReport {
+  functions: IMigratedFunction[];
+  packages: Record<string, string>;
+  conflicts: IPackageConflict[];
+  warnings: string[];
+  dryRun: boolean;
+  commitId: string | null;
+  runtimeSwitched: boolean;
+}
+
+/** A deploy or rollback OS asked the service for (OS record). */
+export interface IDeployEntry {
+  deployId: string;
+  tenantId: string;
+  kind: "deploy" | "rollback";
+  commitId: string | null;
+  buildId: string | null;
+  requestedBy: string | null;
+  requestedAt: string;
+  status: string;
+  stage: string;
+  errorCode: string | null;
+  finishedAt: string | null;
+}
+
+export type BuildStage = "validate" | "hash" | "sast" | "packages" | "typecheck" | "bundle" | "sca" | "start" | "image";
+
+export interface IBuildFinding {
+  code: string;
+  where: string;
+  message: string;
+  fix: string;
+}
+
+export interface IBuildReport {
+  buildId: string;
+  status: "succeeded" | "failed" | "skipped";
+  stage: BuildStage;
+  hash: string;
+  durationsMs: Partial<Record<BuildStage, number>>;
+  errors: IBuildFinding[];
+  warnings: IBuildFinding[];
+}
+
+export type DeployStatusValue = "queued" | "running" | "succeeded" | "failed" | "superseded";
+export type DeployStageValue = "queued" | "building" | "rolling-out" | "pruning" | "done";
+
+export interface IDeployProblem {
+  code: string;
+  message: string;
+  fix: string;
+}
+
+/** The service's deploy record: `GET deploys/{id}` and each `stage` SSE event. */
+export interface IDeployRecord {
+  deployId: string;
+  tenantId: string;
+  kind: "deploy" | "rollback";
+  buildId?: string;
+  commitId?: string;
+  status: DeployStatusValue;
+  stage: DeployStageValue;
+  createdAt: string;
+  updatedAt: string;
+  report?: IBuildReport;
+  rollout?: { result: "succeeded" | "rolled-back" | "failed"; digest: string; previousDigest?: string; reason?: string };
+  error?: IDeployProblem;
+  warnings: IDeployProblem[];
+}
+
+export type TenantState = "running" | "sleeping" | "starting" | "paused" | "failed" | "none";
+
+export interface ITenantPlan {
+  plan: "free" | "subscribed";
+  maxPods: number;
+  size: { cpuRequest: string; cpuLimit: string; memoryRequest: string; memoryLimit: string };
+}
+
+export interface ITenantStatus {
+  tenantId: string;
+  state: TenantState;
+  pods: { desired: number; ready: number };
+  currentBuildId?: string;
+  plan: ITenantPlan;
+  lastDeploy?: { deployId: string; status: DeployStatusValue };
+}
+
+export interface ILivePod {
+  name: string;
+  phase: string;
+  ready: boolean;
+  restarts: number;
+  cpuMillis: number | null;
+  memoryMi: number | null;
+  startedAt?: string;
+}
+
+export interface ILiveTraffic {
+  requestsPerSecond: number;
+  p50Ms: number;
+  p95Ms: number;
+  errorPercent: number;
+  coldStarts: number;
+  windowSeconds: number;
+}
+
+export interface ITenantLive {
+  tenantId: string;
+  at: string;
+  state: TenantState;
+  pods: ILivePod[];
+  traffic: ILiveTraffic | null;
+  backlog: number | null;
+  lastDeploy?: { deployId: string; status: DeployStatusValue };
+  currentBuildId?: string;
+}
+
+export interface IRunRecord {
+  id?: string;
+  requestId: string;
+  functionId: string;
+  trigger: string;
+  outcome: "ok" | "error" | string;
+  httpStatus?: number | null;
+  errorCode?: string | null;
+  durationMs: number;
+  coldStart: boolean;
+  bytesIn: number;
+  bytesOut: number;
+  endedAt: string;
+  podName: string;
+}
+
+export interface IRunLogLine {
+  requestId: string;
+  functionId: string;
+  level: "info" | "warn" | "error" | string;
+  message: string;
+  dataJson?: string | null;
+  data?: unknown;
+  at: string;
+  seq: number;
+  podName: string;
+}
+
+export interface IRunDetail {
+  requestId: string;
+  runs: IRunRecord[];
+  logs: IRunLogLine[];
+}
+
+export interface IRunLogTail {
+  requestId: string;
+  run: IRunRecord | null;
+  lines: IRunLogLine[];
+  next: number;
+}
+
+export interface IMinutePoint {
+  minute: string;
+  count: number;
+  errors: number;
+  coldStarts: number;
+  avgMs: number;
+  maxMs: number;
+  p50Ms: number;
+  p95Ms: number;
+  bytesIn: number;
+  bytesOut: number;
+  logsDropped: number;
+}
+
+export interface IPodEvent {
+  id: string;
+  kind: string;
+  pod: string | null;
+  reason: string;
+  message: string;
+  count: number;
+  at: string;
+}
+
+export interface IAuditEvent {
+  id: string;
+  type: string;
+  at: string;
+  actor: string | null;
+  deployId: string | null;
+  source: string;
+  details: Record<string, string>;
+}
+
+export interface INpmPackageHit {
+  name: string;
+  version: string;
+  description: string | null;
+  license: string | null;
+  weeklyDownloads: number | null;
+  monthlyDownloads: number | null;
+}
+
+export interface INpmPackageVersions {
+  name: string;
+  latest: string | null;
+  versions: string[];
+}
+
+/** The `{ code, message }` body of a refused Function App call. */
+export interface IFunctionAppError {
+  code?: string;
+  message?: string;
+}
