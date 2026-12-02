@@ -1572,6 +1572,30 @@ namespace Identifier.DomainService.Tests.Services
         }
 
         [Fact]
+        public async Task ConfigureProjectAsync_DropsTheCachedPublicCertificate_AfterAnnouncingTheTenant()
+        {
+            // Prod 2026-12-02: a staging environment deleted and created again kept its TenantId,
+            // so validators went on reading the deleted environment's certificate from
+            // tetocertpublic::<TenantId> and failed every token signed with the new key ("ASN1
+            // corrupted data", 500 on /api/auth/me right after login). The key must go, and only
+            // after the broadcast: a reader still holding the old tenant would re-cache the old file.
+            using var _ = new BlocksTestContext();
+            SetupCertificatePipeline();
+            _repo.Setup(r => r.GetByIdAsync("item-1")).ReturnsAsync(StoredTenantForConfigure());
+            var calls = new List<string>();
+            _tenants.Setup(t => t.UpdateTenantVersionAsync(It.IsAny<TenantCacheUpdateMessage>()))
+                    .Callback(() => calls.Add("announce"))
+                    .Returns(Task.CompletedTask);
+            _cache.Setup(c => c.RemoveKeyAsync(It.IsAny<string>()))
+                  .Callback<string>(key => calls.Add($"remove {key}"))
+                  .ReturnsAsync(true);
+
+            await Service().ConfigureProjectAsync(NewTenantForConfigure());
+
+            calls.Should().Equal("announce", "remove tetocertpublic::t1");
+        }
+
+        [Fact]
         public async Task ConfigureProjectAsync_DoesNotAnnounce_WhenResumedRunHasNoCertificatePath()
         {
             using var _ = new BlocksTestContext();
