@@ -222,4 +222,126 @@ describe("components/modals/edit-translation", () => {
       expect(saveBtn.disabled).toBe(false);
     });
   });
+
+  describe("SPEC11 issue 22 — the cached key is never written", () => {
+    const languagesWithFrench: ILanguageConfig[] = [
+      ...languageListData,
+      { itemId: "l3", languageName: "French", languageCode: "fr-FR" },
+    ];
+    const freshKey = (): IBlocksLanguageKey => structuredClone(keyDetails);
+
+    const renderEdit = (key: IBlocksLanguageKey, culture: string) =>
+      render(
+        withDialog(
+          <EditTranslation
+            dialogTitle="Edit"
+            keyDetails={key}
+            destinationLanguageCode={culture}
+            languageListData={languagesWithFrench}
+            onClose={vi.fn()}
+          />,
+        ),
+      );
+
+    const typeAndSave = async (value: string) => {
+      fireEvent.change(screen.getByRole("textbox"), { target: { value } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      });
+    };
+
+    const sentResources = (call = 0) =>
+      (saveKeyAsync.mock.calls[call][0] as { resources: IBlocksLanguageKey["resources"] })
+        .resources;
+
+    it("H1: replaces only the edited culture in a new array, in the original order", async () => {
+      saveKeyAsync.mockResolvedValue({ success: true });
+      const key = freshKey();
+      const before = structuredClone(key);
+      renderEdit(key, "de-DE");
+
+      await typeAndSave("Servus");
+
+      expect(sentResources()).toEqual([
+        { culture: "en-US", value: "Hello" },
+        { culture: "de-DE", value: "Servus" },
+      ]);
+      expect(sentResources()).not.toBe(key.resources);
+      expect(key).toEqual(before);
+    });
+
+    it("H2: appends exactly one entry for a culture the key does not have", async () => {
+      saveKeyAsync.mockResolvedValue({ success: true });
+      const key = freshKey();
+      const before = structuredClone(key);
+      renderEdit(key, "fr-FR");
+
+      await typeAndSave("Bonjour");
+
+      expect(sentResources()).toEqual([
+        { culture: "en-US", value: "Hello" },
+        { culture: "de-DE", value: "Hallo" },
+        { culture: "fr-FR", value: "Bonjour" },
+      ]);
+      expect(key).toEqual(before);
+    });
+
+    it("C1: a refused save leaves the key unchanged and keeps the typed text", async () => {
+      saveKeyAsync.mockResolvedValue({ success: false, errorMessage: "X" });
+      const key = freshKey();
+      const resourcesRef = key.resources;
+      const before = structuredClone(key);
+      renderEdit(key, "de-DE");
+
+      await typeAndSave("Servus");
+
+      expect(key).toEqual(before);
+      expect(key.resources).toBe(resourcesRef);
+      expect(screen.getByRole("textbox")).toHaveValue("Servus");
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ variant: "destructive", description: "X" }),
+      );
+    });
+
+    it("C2: a thrown save leaves the key unchanged", async () => {
+      saveKeyAsync.mockRejectedValue(new Error("Network timeout"));
+      const key = freshKey();
+      const before = structuredClone(key);
+      renderEdit(key, "de-DE");
+
+      await typeAndSave("Servus");
+
+      expect(key).toEqual(before);
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
+    });
+
+    it("C3: a later save of another language sends the stored value, not the failed text", async () => {
+      const key = freshKey();
+      saveKeyAsync.mockResolvedValueOnce({ success: false, errorMessage: "X" });
+      const first = renderEdit(key, "de-DE");
+      await typeAndSave("Servus");
+      first.unmount();
+
+      saveKeyAsync.mockResolvedValueOnce({ success: true });
+      renderEdit(key, "fr-FR");
+      await typeAndSave("Bonjour");
+
+      expect(sentResources(1)).toEqual([
+        { culture: "en-US", value: "Hello" },
+        { culture: "de-DE", value: "Hallo" },
+        { culture: "fr-FR", value: "Bonjour" },
+      ]);
+    });
+
+    it("C4: a key with no resources array sends one entry without assigning to the key", async () => {
+      saveKeyAsync.mockResolvedValue({ success: true });
+      const key = { ...freshKey(), resources: undefined } as unknown as IBlocksLanguageKey;
+      renderEdit(key, "de-DE");
+
+      await typeAndSave("Hallo");
+
+      expect(sentResources()).toEqual([{ culture: "de-DE", value: "Hallo" }]);
+      expect(key.resources).toBeUndefined();
+    });
+  });
 });

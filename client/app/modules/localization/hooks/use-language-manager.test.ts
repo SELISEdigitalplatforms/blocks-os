@@ -516,12 +516,17 @@ describe("localization/hooks/use-language-manager", () => {
     expect(svc.fetchBlocksLanguageKeyById).not.toHaveBeenCalled();
   });
 
-  it("useGetBlocksLanguageKeyById should stop polling once translations exist", async () => {
+  it("useGetBlocksLanguageKeyById has no interval, so an idle page sends no further request (H4)", async () => {
+    vi.useFakeTimers();
     svc.fetchBlocksLanguageKeyById.mockResolvedValue({
-      resources: [{ culture: "de-DE", value: "Hallo" }],
+      itemId: "k1",
+      lastUpdateDate: "2026-11-23T10:00:00Z",
+      resources: [{ culture: "en-US", value: "Hello" }],
     } as never);
     const { result } = renderQ(() => hooks.useGetBlocksLanguageKeyById("k1"));
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    await vi.waitFor(() => expect(result.current.isSuccess).toBe(true));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(svc.fetchBlocksLanguageKeyById).toHaveBeenCalledTimes(1);
     expect(svc.fetchBlocksLanguageKeyById).toHaveBeenCalledWith({ itemId: "k1" });
   });
 
@@ -1346,43 +1351,257 @@ describe("localization/hooks/use-language-manager", () => {
 
   // ─── Polling hook ───────────────────────────────────────────────────────────
   describe("useTranslateKeyWithPolling", () => {
-    it("should not poll when keyId or tenantId is missing", () => {
+    const INTERVAL = hooks.KEY_TRANSLATION_POLL_INTERVAL_MS;
+    const MAX = hooks.KEY_TRANSLATION_POLL_MAX_ATTEMPTS;
+    const BASE = "2026-11-23T10:00:00Z";
+    const LATER = "2026-11-23T10:00:08Z";
+    const keyAt = (itemId: string, lastUpdateDate: string, value = "") =>
+      ({
+        itemId,
+        lastUpdateDate,
+        resources: [
+          { culture: "en-US", value: "Hello" },
+          { culture: "de-DE", value },
+        ],
+      }) as never;
+    const job = (keyId: string, baselineLastUpdateDate = BASE) => ({
+      keyId,
+      baselineLastUpdateDate,
+    });
+    const callsFor = (keyId: string) =>
+      svc.fetchBlocksLanguageKeyById.mock.calls.filter(([arg]) => arg.itemId === keyId).length;
+
+    const renderPoller = (
+      initialJobs: { keyId: string; baselineLastUpdateDate: string }[],
+      onSettled = vi.fn(),
+      tenantId = "tenant-1",
+    ) => {
+      const { wrapper, queryClient } = createQueryWrapper();
+      const view = renderHook(
+        ({ jobs, cb }) => hooks.useTranslateKeyWithPolling(jobs, tenantId, cb),
+        { wrapper, initialProps: { jobs: initialJobs, cb: onSettled } },
+      );
+      return { ...view, queryClient, onSettled };
+    };
+
+    it("does not poll without jobs or without a tenant", async () => {
       vi.useFakeTimers();
-      renderQ(() => hooks.useTranslateKeyWithPolling("", "", undefined));
-      vi.advanceTimersByTime(5000);
+      renderPoller([]);
+      renderPoller([job("k1")], vi.fn(), "");
+      await vi.advanceTimersByTimeAsync(INTERVAL * 5);
       expect(svc.fetchBlocksLanguageKeyById).not.toHaveBeenCalled();
     });
 
-    it("should invoke the completion callback once translations arrive", async () => {
+    it("is done only when lastUpdateDate changes, not when translations already exist (H6, C6, C7)", async () => {
       vi.useFakeTimers();
+      // Already translated, and no en-US anywhere: presence of values must not count.
+      svc.fetchBlocksLanguageKeyById
+        .mockResolvedValueOnce(keyAt("k2", BASE, "Alt"))
+        .mockResolvedValueOnce(keyAt("k2", BASE, "Alt"))
+        .mockResolvedValueOnce(keyAt("k2", LATER, "Neu"));
+      const { onSettled } = renderPoller([job("k2")]);
+
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      expect(onSettled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      expect(onSettled).toHaveBeenCalledWith(
+        "k2",
+        "done",
+        expect.objectContaining({ itemId: "k2" }),
+      );
+
+      await vi.advanceTimersByTimeAsync(INTERVAL * 5);
+      expect(callsFor("k2")).toBe(3);
+    });
+
+    it("replaces the loaded All-view row and invalidates key details on done (H5)", async () => {
+      vi.useFakeTimers();
+      svc.fetchBlocksLanguageKeyById.mockResolvedValue(keyAt("k1", LATER, "Neu"));
+      const { queryClient } = renderPoller([job("k1")]);
+      const infiniteKey = [...localizationQueryKeys.languageKeys.infinitePrefix, "x"];
+      // No observer here; keep the cached view alive across the fake timers.
+      queryClient.setQueryDefaults(infiniteKey, { gcTime: Infinity });
+      queryClient.setQueryData(infiniteKey, {
+        pages: [{ totalCount: 1, keys: [keyAt("k1", BASE, "")] }],
+        pageParams: [null],
+      });
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+
+      const data = queryClient.getQueryData<{ pages: { keys: { resources: unknown[] }[] }[] }>(
+        infiniteKey,
+      );
+      expect(data?.pages[0].keys[0].resources).toContainEqual({ culture: "de-DE", value: "Neu" });
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: localizationQueryKeys.languageKeys.detailPrefix,
+      });
+    });
+
+    it("keeps an independent attempt count per job (H7)", async () => {
+      vi.useFakeTimers();
+      svc.fetchBlocksLanguageKeyById.mockImplementation(async ({ itemId }) => keyAt(itemId, BASE));
+      const { rerender, onSettled } = renderPoller([job("a")]);
+      await vi.advanceTimersByTimeAsync(INTERVAL * 10);
+      expect(callsFor("a")).toBe(10);
+
+      // A second job joins: the first keeps its schedule and count.
+      rerender({ jobs: [job("a"), job("b")], cb: onSettled });
+      await vi.advanceTimersByTimeAsync(INTERVAL * (MAX - 10));
+      expect(callsFor("a")).toBe(MAX);
+      expect(onSettled).toHaveBeenCalledWith("a", "timedOut");
+      expect(onSettled).not.toHaveBeenCalledWith("b", "timedOut");
+      expect(callsFor("b")).toBe(MAX - 10);
+
+      await vi.advanceTimersByTimeAsync(INTERVAL * 10);
+      expect(onSettled).toHaveBeenCalledWith("b", "timedOut");
+      expect(callsFor("b")).toBe(MAX);
+    });
+
+    it("stops polling a key whose job is removed, without settling it", async () => {
+      vi.useFakeTimers();
+      svc.fetchBlocksLanguageKeyById.mockImplementation(async ({ itemId }) => keyAt(itemId, BASE));
+      const { rerender, onSettled } = renderPoller([job("a"), job("b")]);
+      await vi.advanceTimersByTimeAsync(INTERVAL * 2);
+      expect(callsFor("a")).toBe(2);
+
+      rerender({ jobs: [job("b")], cb: onSettled });
+      await vi.advanceTimersByTimeAsync(INTERVAL * 5);
+
+      expect(callsFor("a")).toBe(2);
+      expect(callsFor("b")).toBe(7);
+      expect(onSettled).not.toHaveBeenCalled();
+    });
+
+    it("keeps the schedule when re-rendered with a new callback every 500 ms (C5)", async () => {
+      vi.useFakeTimers();
+      svc.fetchBlocksLanguageKeyById.mockResolvedValue(keyAt("k1", BASE));
+      const jobs = [job("k1")];
+      const { rerender } = renderPoller(jobs);
+      for (let elapsed = 0; elapsed < 30_000; elapsed += 500) {
+        rerender({ jobs: [job("k1")], cb: vi.fn() });
+        await vi.advanceTimersByTimeAsync(500);
+      }
+      expect(callsFor("k1")).toBe(30_000 / INTERVAL);
+    });
+
+    it("stops at the cap and reports timedOut (C8)", async () => {
+      vi.useFakeTimers();
+      svc.fetchBlocksLanguageKeyById.mockResolvedValue(keyAt("k3", BASE));
+      const { onSettled } = renderPoller([job("k3")]);
+      await vi.advanceTimersByTimeAsync(INTERVAL * MAX);
+      expect(onSettled).toHaveBeenCalledWith("k3", "timedOut");
+      await vi.advanceTimersByTimeAsync(INTERVAL * 10);
+      expect(callsFor("k3")).toBe(MAX);
+    });
+
+    it("counts a failed check as an attempt and continues (C10)", async () => {
+      vi.useFakeTimers();
+      svc.fetchBlocksLanguageKeyById
+        .mockRejectedValueOnce(new Error("boom"))
+        .mockResolvedValueOnce(keyAt("k1", LATER));
+      const { onSettled } = renderPoller([job("k1")]);
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      expect(onSettled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      expect(onSettled).toHaveBeenCalledWith("k1", "done", expect.anything());
+      expect(callsFor("k1")).toBe(2);
+    });
+
+    it("checkNow settles only the keys whose lastUpdateDate changed (C9)", async () => {
+      vi.useFakeTimers();
+      svc.fetchBlocksLanguageKeyById.mockImplementation(async ({ itemId }) =>
+        keyAt(itemId, itemId === "changed" ? LATER : BASE),
+      );
+      const { result, onSettled } = renderPoller([job("changed"), job("same")]);
+
+      await vi.advanceTimersByTimeAsync(0);
+      result.current.checkNow();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(onSettled).toHaveBeenCalledTimes(1);
+      expect(onSettled).toHaveBeenCalledWith("changed", "done", expect.anything());
+      expect(callsFor("same")).toBe(1);
+      // The unchanged key keeps polling on its own schedule.
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      expect(callsFor("same")).toBe(2);
+    });
+
+    it("starts a new schedule when the same key comes back with a new baseline", async () => {
+      vi.useFakeTimers();
+      const NEWEST = "2026-11-23T10:00:16Z";
+      svc.fetchBlocksLanguageKeyById.mockImplementation(async ({ itemId }) => keyAt(itemId, BASE));
+      const { rerender, onSettled } = renderPoller([job("k1", BASE)]);
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      expect(onSettled).not.toHaveBeenCalled();
+
+      // The first translation landed and the key is translated again: the new baseline is the
+      // date the first job produced, so the old schedule would settle on that change.
+      svc.fetchBlocksLanguageKeyById.mockImplementation(async ({ itemId }) => keyAt(itemId, LATER));
+      rerender({ jobs: [job("k1", LATER)], cb: onSettled });
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      expect(onSettled).not.toHaveBeenCalled();
+
+      // The second translation lands.
+      svc.fetchBlocksLanguageKeyById.mockImplementation(async ({ itemId }) => keyAt(itemId, NEWEST));
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      expect(onSettled).toHaveBeenCalledWith("k1", "done", expect.anything());
+    });
+
+    it("clears every timer on unmount (C18)", async () => {      vi.useFakeTimers();
+      svc.fetchBlocksLanguageKeyById.mockResolvedValue(keyAt("k1", BASE));
+      const { unmount } = renderPoller([job("k1"), job("k2")]);
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      const before = svc.fetchBlocksLanguageKeyById.mock.calls.length;
+      unmount();
+      await vi.advanceTimersByTimeAsync(INTERVAL * 10);
+      expect(svc.fetchBlocksLanguageKeyById.mock.calls).toHaveLength(before);
+    });
+  });
+
+  describe("fetchKeyTranslationBaseline", () => {
+    const freshClient = () => createQueryWrapper().queryClient;
+
+    it("takes the baseline from a fresh Key/Get, not from a cached row (C19)", async () => {
+      const queryClient = freshClient();
+      // A cached copy carrying a browser timestamp, as the All view stamps after an inline edit.
+      queryClient.setQueryData(localizationQueryKeys.languageKeys.detail("tenant-1", "k1"), {
+        itemId: "k1",
+        lastUpdateDate: "2099-01-01T00:00:00.000Z",
+        resources: [{ culture: "fr-FR", value: "Bonjour" }],
+      });
       svc.fetchBlocksLanguageKeyById.mockResolvedValue({
-        resources: [{ culture: "de-DE", value: "Hallo" }],
+        itemId: "k1",
+        lastUpdateDate: "2026-11-23T10:00:00Z",
+        resources: [{ culture: "fr-FR", value: "Bonjour" }],
       } as never);
-      const onComplete = vi.fn();
-      renderQ(() => hooks.useTranslateKeyWithPolling("k1", "tenant-1", onComplete));
-      await vi.advanceTimersByTimeAsync(2000);
+
+      const baseline = await hooks.fetchKeyTranslationBaseline(
+        queryClient,
+        "tenant-1",
+        "k1",
+        "fr-FR",
+      );
+
       expect(svc.fetchBlocksLanguageKeyById).toHaveBeenCalledWith({ itemId: "k1" });
-      await vi.waitFor(() => expect(onComplete).toHaveBeenCalled());
+      expect(baseline).toEqual({ keyId: "k1", baselineLastUpdateDate: "2026-11-23T10:00:00Z" });
     });
 
-    it("should keep polling while translations are incomplete", async () => {
-      vi.useFakeTimers();
-      svc.fetchBlocksLanguageKeyById.mockResolvedValue({
-        resources: [{ culture: "en-US", value: "Hello" }],
+    it("registers no job for an empty default value or a failed fetch (C20)", async () => {
+      svc.fetchBlocksLanguageKeyById.mockResolvedValueOnce({
+        itemId: "k1",
+        lastUpdateDate: "2026-11-23T10:00:00Z",
+        resources: [{ culture: "fr-FR", value: "  " }],
       } as never);
-      renderQ(() => hooks.useTranslateKeyWithPolling("k1", "tenant-1", undefined));
-      await vi.advanceTimersByTimeAsync(2000);
-      const firstCallCount = svc.fetchBlocksLanguageKeyById.mock.calls.length;
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(svc.fetchBlocksLanguageKeyById.mock.calls.length).toBeGreaterThan(firstCallCount);
-    });
+      expect(
+        await hooks.fetchKeyTranslationBaseline(freshClient(), "tenant-1", "k1", "fr-FR"),
+      ).toBeNull();
 
-    it("should keep polling after a fetch error", async () => {
-      vi.useFakeTimers();
-      svc.fetchBlocksLanguageKeyById.mockRejectedValue(new Error("boom"));
-      renderQ(() => hooks.useTranslateKeyWithPolling("k1", "tenant-1", undefined));
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(svc.fetchBlocksLanguageKeyById).toHaveBeenCalled();
+      svc.fetchBlocksLanguageKeyById.mockRejectedValueOnce(new Error("boom"));
+      expect(
+        await hooks.fetchKeyTranslationBaseline(freshClient(), "tenant-1", "k1", "fr-FR"),
+      ).toBeNull();
     });
   });
 });
