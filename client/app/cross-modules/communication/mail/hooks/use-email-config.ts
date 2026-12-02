@@ -59,6 +59,18 @@ export const useSetProjectFallback = () => {
   });
 };
 
+/** Adds organizations to or removes them from a configuration's shared-default list; the lists refetch. */
+export const useSetOrganizationDefaults = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: ["email-config", "organization-defaults"],
+    mutationFn: emailService.setOrganizationDefaults,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["email-configs"] });
+    },
+  });
+};
+
 export const useDeleteEmailConfig = () => {
   const queryClient = useQueryClient();
   return useMutation({

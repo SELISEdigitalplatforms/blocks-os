@@ -3,6 +3,7 @@ import { Mail } from "lucide-react";
 import DeleteEmailConfig from "@blocks-communication/mail/components/email-service/modals/delete-email-config/delete-email-config";
 import NewConfiguration from "@blocks-communication/mail/components/email-service/modals/new-configuration/new-configuration";
 import { AssignTemplatesDialog } from "@blocks-communication/mail/components/email-service/modals/assign-templates/assign-templates";
+import { DefaultForOrganizationsDialog } from "@blocks-communication/mail/components/email-service/modals/default-for-organizations/default-for-organizations";
 import EditDefaultSenderName from "@blocks-communication/mail/components/email-service/modals/edit-default-sender-name/edit-default-sender-name";
 import {
   EmailConfigCard,
@@ -14,6 +15,7 @@ import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { IEmailConfig } from "@blocks-communication/mail/models/email";
 import {
   useGetEmailSecretConfigs,
+  useSetOrganizationDefaults,
   useSetProjectFallback,
 } from "@blocks-communication/mail/hooks/use-email-config";
 import { showErrorToast, toast } from "@/hooks/use-toast";
@@ -23,6 +25,7 @@ import {
   DEFAULT_ORGANIZATION_ID,
   organizationOf,
 } from "@blocks-communication/mail/constants/organization";
+import { sharedOrganizationDefault } from "@blocks-communication/mail/constants/template-organization";
 import { useGetOrganizationById } from "@blocks-idp/iam/hooks/use-organization";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { EmptyState } from "@/components/ui-kits/empty-state";
@@ -58,6 +61,27 @@ interface ConfigListProps {
    * Default organization, or without organizations. Never on another organization's page.
    */
   canChangeProjectDefault?: boolean;
+  /**
+   * Whether the cards offer "Default for organizations" and show whom they are the default of: the
+   * Email page while it shows the Default organization, with organizations on.
+   */
+  canManageSharedDefaults?: boolean;
+  /**
+   * The organization whose page lists these shared cards, with its own default's name: the cards
+   * say whether they are its default and offer to start or stop that.
+   */
+  sharedFor?: SharedForOrganization;
+  /**
+   * The Default organization configuration the page's organization shares as its default, named in
+   * the edit form of the organization's own configurations.
+   */
+  sharedDefaultName?: string;
+}
+
+interface SharedForOrganization {
+  id: string;
+  name: string;
+  ownDefaultName?: string;
 }
 
 /**
@@ -94,6 +118,46 @@ function useToggleProjectDefault() {
 }
 
 /**
+ * Starts or stops a shared configuration being one organization's default, from that
+ * organization's page, with the toasts the Email page shows. The card changes when the list
+ * refetches, so a failure leaves it as it was.
+ */
+function useToggleSharedDefault() {
+  const { t } = useT("os.communication.mail");
+  const { mutateAsync, isPending, variables } = useSetOrganizationDefaults();
+  const toggle = async (config: IEmailConfig, organization: SharedForOrganization) => {
+    const isListed = !!config.defaultForOrganizationIds?.includes(organization.id);
+    const ids = [organization.id];
+    try {
+      const res = await mutateAsync({
+        configurationId: config.itemId,
+        add: isListed ? [] : ids,
+        remove: isListed ? ids : [],
+      });
+      if (res.isSuccess) {
+        const values = { name: config.name, organization: organization.name };
+        toast({
+          variant: "success",
+          title: t("common:SUCCESS"),
+          description: isListed
+            ? t("EMAIL_CONFIGURE.ORGANIZATION_DEFAULT_REMOVED", values)
+            : t("EMAIL_CONFIGURE.ORGANIZATION_DEFAULT_SET", values),
+        });
+      } else {
+        showErrorToast({ errors: res.errors });
+      }
+    } catch (error) {
+      showErrorToast({ errors: isErrorWithErrors(error) ? error.errors : undefined });
+    }
+  };
+  return {
+    toggle,
+    isPendingFor: (config: IEmailConfig) =>
+      isPending && variables?.configurationId === config.itemId,
+  };
+}
+
+/**
  * Cards with their own edit and delete dialogs. The id of the one row whose dialog is open is kept,
  * because every row renders its own dialog: a shared boolean opened all of them at once, and the
  * last row's dialog, on top, was the one acted on.
@@ -106,12 +170,17 @@ function ConfigList({
   assignConfigs,
   showDefaultChips = false,
   canChangeProjectDefault = false,
+  canManageSharedDefaults = false,
+  sharedFor,
+  sharedDefaultName,
 }: Readonly<ConfigListProps>) {
   const { t } = useT("os.communication.mail");
   const projectDefault = useToggleProjectDefault();
+  const sharedDefault = useToggleSharedDefault();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [assigningId, setAssigningId] = useState<string | null>(null);
+  const [sharingId, setSharingId] = useState<string | null>(null);
 
   return (
     <Accordion
@@ -135,6 +204,16 @@ function ConfigList({
             canChangeProjectDefault ? () => void projectDefault.toggle(config) : undefined
           }
           projectDefaultPending={projectDefault.isPendingFor(config)}
+          onDefaultForOrganizations={
+            canManageSharedDefaults ? () => setSharingId(config.itemId) : undefined
+          }
+          sharedFor={
+            sharedFor && {
+              ...sharedFor,
+              onToggle: () => void sharedDefault.toggle(config, sharedFor),
+              pending: sharedDefault.isPendingFor(config),
+            }
+          }
         >
           <Dialog
             open={editingId === config.itemId}
@@ -155,6 +234,7 @@ function ConfigList({
                     ? { id: organizationOf(config), name: organizationNameOf(config) }
                     : undefined
                 }
+                sharedDefaultName={sharedDefaultName}
                 onClose={() => setEditingId(null)}
               />
             )}
@@ -167,6 +247,11 @@ function ConfigList({
               <DeleteEmailConfig
                 configId={config.itemId}
                 projectDefaultName={config.isProjectFallback ? config.name : undefined}
+                // H14 for every non-empty list the page loaded; an organization's page holds only its own id.
+                sharedDefault={{
+                  name: config.name,
+                  count: config.defaultForOrganizationIds?.length ?? 0,
+                }}
                 onClose={() => setDeletingId(null)}
               />
             )}
@@ -185,6 +270,15 @@ function ConfigList({
                   showOrganization={showOrganization}
                   onClose={() => setAssigningId(null)}
                 />
+              )}
+            </Dialog>
+          )}
+          {canManageSharedDefaults && (
+            // Opened from the menu or the card's Change, never by a trigger inside: it only closes.
+            <Dialog open={sharingId === config.itemId} onOpenChange={() => setSharingId(null)}>
+              {/* Mounted only while open, so each opening starts from the card's current list. */}
+              {sharingId === config.itemId && (
+                <DefaultForOrganizationsDialog config={config} onClose={() => setSharingId(null)} />
               )}
             </Dialog>
           )}
@@ -304,6 +398,21 @@ export function EmailConfiguration({
     secretData?.configurations || [],
     listed,
   );
+  // Shared defaults exist only with organizations: managed on the Default organization's page,
+  // started or stopped per organization on its own page.
+  const canManageSharedDefaults = listed.byOrganization && !listed.isOtherOrganization;
+  const sharedFor = listed.isOtherOrganization
+    ? {
+        id: listed.selectedOrganizationId,
+        name: listed.selectedOrganizationName,
+        ownDefaultName: organizationConfigs.find(
+          (config) => config.isOrganizationDefault && !config.isInbound,
+        )?.name,
+      }
+    : undefined;
+  const sharedDefaultName = listed.isOtherOrganization
+    ? sharedOrganizationDefault(sharedConfigs, listed.selectedOrganizationId)?.name
+    : undefined;
 
   if (isLoading || listed.isLoading) {
     return (
@@ -331,6 +440,7 @@ export function EmailConfiguration({
             organizationHasDefault={organizationConfigs.some(
               (config) => config.isOrganizationDefault,
             )}
+            sharedDefaultName={sharedDefaultName}
           />
         )}
       </Dialog>
@@ -359,6 +469,8 @@ export function EmailConfiguration({
           assignConfigs={assignConfigs}
           showDefaultChips={organizationScoped}
           canChangeProjectDefault={canChangeProjectDefault}
+          canManageSharedDefaults={canManageSharedDefaults}
+          sharedDefaultName={sharedDefaultName}
         />
       ) : (
         <ConfigurationsEmptyState
@@ -382,6 +494,7 @@ export function EmailConfiguration({
             expandFirst={organizationConfigs.length === 0}
             assignConfigs={assignConfigs}
             showDefaultChips={organizationScoped}
+            sharedFor={sharedFor}
           />
         </section>
       )}
