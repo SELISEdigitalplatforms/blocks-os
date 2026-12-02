@@ -151,6 +151,15 @@ namespace Identifier.DomainService.Projects
                 TenantId = stored.TenantId,
                 Tenant = stored
             });
+
+            // Token validators (Genesis, IAM's JWKS, the proxy) cache the public certificate under
+            // the TenantId alone, for the certificate's whole validity (two years). An environment
+            // deleted and created again keeps its TenantId but gets a new certificate and password,
+            // so the old bytes stayed cached and every token for the new environment failed to
+            // validate: a 500 on the first authenticated call after login. This runs after the
+            // broadcast, not before: a reader still holding the deleted tenant would otherwise
+            // download its certificate file, which is kept, and cache it again.
+            await _cacheClient.RemoveKeyAsync($"{_tenantTokenPublicCertificateCachePrefix}{stored.TenantId}");
         }
 
         private async Task InsertIntoProjectPeopleAsync(ProjectStatusTracer statusTracer, Tenant project)

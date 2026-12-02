@@ -1,0 +1,73 @@
+import { FUNCTION_TEMPLATES, LIB_TEMPLATE, middlewareTemplate } from "@/modules/logic/function-app/constants/templates";
+import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
+import { DEFAULT_MIDDLEWARE_ORDER, serializeSettings } from "@/modules/logic/function-app/utils/settings-files";
+import {
+  functionIdOf,
+  functionSettingsFile,
+  MAX_FOLDER_DEPTH,
+  middlewareNameOf,
+  middlewareSettingsFile,
+  presentFiles,
+} from "@/modules/logic/function-app/utils/workspace";
+
+/** The folders where files are added inline. */
+export type AddRoot = "functions/" | "middleware/" | "lib/";
+
+const FOLDER = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/;
+const NAME_BY_ROOT: Record<AddRoot, RegExp> = {
+  "functions/": /^[a-z0-9][a-z0-9-]{0,62}$/,
+  "middleware/": /^[A-Za-z0-9_-]{1,64}$/,
+  "lib/": /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/,
+};
+
+/** Why a new file cannot be made, as an i18n key, or null. */
+export type NewFileProblem = "NEW_FILE.EMPTY" | "NEW_FILE.BAD_NAME" | "NEW_FILE.BAD_FOLDER" | "NEW_FILE.TOO_DEEP" | "NEW_FILE.TAKEN" | "NEW_FILE.NEEDS_FOLDER";
+
+/**
+ * The path of a new file from the folder it is added in and the typed name (`stripe`, `payments/stripe`; `.ts` is
+ * fixed). Returns the path or the problem.
+ */
+export const newFilePath = (
+  folder: string,
+  typed: string,
+  copy: IWorkingCopy | undefined,
+  options: { needsFolder?: boolean } = {},
+): { path: string; problem: null } | { path: null; problem: NewFileProblem } => {
+  const root = (["functions/", "middleware/", "lib/"] as const).find((item) => folder.startsWith(item));
+  const text = typed.trim().replace(/\.ts$/, "");
+  if (!root || !text) return { path: null, problem: "NEW_FILE.EMPTY" };
+  const parts = text.split("/");
+  const name = parts.pop() ?? "";
+  const folders = [...folder.slice(root.length).split("/").filter(Boolean), ...parts];
+  if (options.needsFolder && parts.length === 0) return { path: null, problem: "NEW_FILE.NEEDS_FOLDER" };
+  if (folders.some((item) => !FOLDER.test(item))) return { path: null, problem: "NEW_FILE.BAD_FOLDER" };
+  if (folders.length > MAX_FOLDER_DEPTH) return { path: null, problem: "NEW_FILE.TOO_DEEP" };
+  if (!NAME_BY_ROOT[root].test(name)) return { path: null, problem: "NEW_FILE.BAD_NAME" };
+  const path = [root.slice(0, -1), ...folders, `${name}.ts`].join("/");
+  const existing = presentFiles(copy).map((file) => file.path);
+  const taken =
+    existing.includes(path) ||
+    (root === "functions/" && existing.some((other) => functionIdOf(other) === name)) ||
+    (root === "middleware/" && existing.some((other) => middlewareNameOf(other) === name));
+  return taken ? { path: null, problem: "NEW_FILE.TAKEN" } : { path, problem: null };
+};
+
+/** The files a new path writes: the code, plus the settings file of a function or a middleware. */
+export const newFileContents = (path: string, middlewareOrders: number[]): { path: string; content: string }[] => {
+  const functionId = functionIdOf(path);
+  if (functionId) {
+    return [
+      { path, content: FUNCTION_TEMPLATES[0].code },
+      { path: functionSettingsFile(functionId), content: serializeSettings({ triggers: ["http"], visibility: "private" }) },
+    ];
+  }
+  const middleware = middlewareNameOf(path);
+  if (middleware) {
+    const order = middlewareOrders.length ? Math.max(...middlewareOrders) + 1 : DEFAULT_MIDDLEWARE_ORDER;
+    return [
+      { path, content: middlewareTemplate(middleware, ["before"]) },
+      { path: middlewareSettingsFile(middleware), content: serializeSettings({ order, phases: ["before"] }) },
+    ];
+  }
+  return [{ path, content: LIB_TEMPLATE }];
+};

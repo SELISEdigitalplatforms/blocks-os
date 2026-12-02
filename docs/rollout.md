@@ -100,9 +100,6 @@ on the command line: that puts the credentials in the shell history and in the p
     If the team decides not to deploy it, the old logic pods stay a pre-existing source of false "No ping" incidents until
     step 7.2 stops them (`docs/compatibility.md`, "Known pre-existing behaviour").
 
-- [ ] **Sandbox runner smoke test in dev:** the function runner's Genesis went from 4.5.7 to 4.6.5 (a runtime change for a
-      deployed component). Deploy it to the dev VM (`sandbox/deploy.sh`) and run one function end to end from the dev
-      console (build, run, read its logs) before relying on it.
 - [ ] **Heartbeat ping URLs known:** devops reads the monitor's `AlertServiceUrl` per environment (the host the
       handed-out ping URLs `{AlertServiceUrl}/{id}` use) and today's os ingress for an `/api/Health` rule, and notes
       them for 3c. Every ping path form in the 3b table is moved in 3c and back in rollback step 2 whatever the answer;
