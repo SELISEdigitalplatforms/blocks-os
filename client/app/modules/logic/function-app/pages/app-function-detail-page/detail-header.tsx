@@ -13,6 +13,7 @@ import type { ChangeMark as Mark } from "@/modules/logic/function-app/utils/work
 
 interface IDetailHeaderProps {
   functionId: string;
+  codePath: string;
   name: string;
   status: FunctionStatus;
   mark: Mark | null;
@@ -22,7 +23,6 @@ interface IDetailHeaderProps {
   isDirty: boolean;
   isSaving: boolean;
   onSave: () => void;
-  onTestRun: () => void;
   commitOpen: boolean;
   onCommitOpenChange: (open: boolean) => void;
   onBeforeCommit: () => Promise<boolean>;
@@ -47,7 +47,7 @@ export const DetailHeader = (props: IDetailHeaderProps) => {
             ))}
             <code className="truncate font-mono">{address}</code>
           </span>
-          <code className="font-mono">{`functions/${props.functionId}.ts`}</code>
+          <code className="font-mono">{props.codePath}</code>
           {props.liveCommit ? (
             <span className="flex items-center gap-1.5">
               <span>{t("DETAIL.LIVE_IN")}</span>
@@ -65,9 +65,6 @@ export const DetailHeader = (props: IDetailHeaderProps) => {
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" onClick={props.onTestRun}>
-          {t("DETAIL.TEST_RUN")}
-        </Button>
         <Button variant="outline" size="sm" className="gap-1.5" onClick={props.onSave} disabled={!props.isDirty || props.isSaving}>
           {props.isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
           {t("common:SAVE")}

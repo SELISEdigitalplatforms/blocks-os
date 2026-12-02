@@ -15,13 +15,12 @@ import { ChangeMark } from "@/modules/logic/function-app/components/change-mark/
 import { Segmented } from "@/modules/logic/function-app/components/detail/trigger-cards";
 import { PhaseBadges } from "@/modules/logic/function-app/components/middleware/phase-badges";
 import { ruleSummary } from "@/modules/logic/function-app/components/middleware/rule-summary";
-import { NewFileDialog } from "@/modules/logic/function-app/components/new-file-dialog/new-file-dialog";
 import { useAppModel, type IMiddlewareRow } from "@/modules/logic/function-app/hooks/use-app-model";
 import { useSaveFiles } from "@/modules/logic/function-app/hooks/use-workspace";
 import type { MiddlewarePhase } from "@/modules/logic/function-app/types/settings.types";
 import { appliesTo, sortMiddleware } from "@/modules/logic/function-app/utils/middleware-match";
 import { parseMiddlewareSettings, serializeSettings } from "@/modules/logic/function-app/utils/settings-files";
-import { middlewareNameOf, middlewareSettingsFile } from "@/modules/logic/function-app/utils/workspace";
+import { middlewareSettingsFile } from "@/modules/logic/function-app/utils/workspace";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 
 type PhaseFilter = "all" | MiddlewarePhase;
@@ -52,7 +51,6 @@ export const MiddlewareListPage = () => {
   const saveFiles = useSaveFiles();
   const [search, setSearch] = useState("");
   const [phase, setPhase] = useState<PhaseFilter>("all");
-  const [isNewOpen, setIsNewOpen] = useState(false);
   const [isCommitOpen, setIsCommitOpen] = useState(false);
 
   const active = sortMiddleware(middleware.filter((row) => !row.deleted).map((row) => ({ ...row.entry, row }))).map((item) => item.row);
@@ -91,7 +89,7 @@ export const MiddlewareListPage = () => {
               <Link to={`${scoped(FUNCTION_APP_ROUTES.LIST)}?tab=files`}>{t("MIDDLEWARE.BACK_TO_FILES")}</Link>
             </Button>
             <CommitDeployButtons commitOpen={isCommitOpen} onCommitOpenChange={setIsCommitOpen} showDeploy={false} />
-            <Button size="sm" className="gap-1.5" onClick={() => setIsNewOpen(true)}>
+            <Button size="sm" className="gap-1.5" onClick={() => navigate(`${scoped(FUNCTION_APP_ROUTES.LIST)}?tab=files&add=${encodeURIComponent("middleware/")}`)}>
               <Plus className="h-3.5 w-3.5" />
               {t("MIDDLEWARE.NEW")}
             </Button>
@@ -194,15 +192,6 @@ export const MiddlewareListPage = () => {
           </CardContent>
         </Card>
       </section>
-      <NewFileDialog
-        open={isNewOpen}
-        onOpenChange={setIsNewOpen}
-        middlewareOrders={active.map((row) => row.entry.order)}
-        onCreated={(path) => {
-          const name = middlewareNameOf(path);
-          if (name) navigate(scoped(FUNCTION_APP_ROUTES.MIDDLEWARE(name)));
-        }}
-      />
     </div>
   );
 };

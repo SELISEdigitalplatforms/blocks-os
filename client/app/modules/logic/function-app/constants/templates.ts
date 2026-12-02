@@ -87,3 +87,26 @@ export default async function init(ctx: FnContext) {
   ctx.log.info("tenant app started");
 }
 `;
+
+/**
+ * The files every workspace starts with (server WorkspaceDefaults; blocks-functions DEFAULT_WORKSPACE_FILES). They
+ * only log until someone changes them.
+ */
+export const DEFAULT_FILES: Readonly<Record<string, string>> = {
+  "middleware/default.ts": `// Default middleware. It only logs. Change it or add your own.
+export default async function middleware(input: FnInput, ctx: FnContext, next: Next) {
+  console.log("middleware", input.method, input.path);
+  return next();
+}
+`,
+  "lib/index.ts": `// Shared code. Import it in a function with: import { log } from "@lib/index";
+export function log(message: string): void {
+  console.log(message);
+}
+`,
+  "init.ts": `// Runs once when your functions start, before the first call. It only logs.
+export default async function init(ctx: FnContext) {
+  console.log("init");
+}
+`,
+};

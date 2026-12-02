@@ -6,12 +6,13 @@ import { Button } from "@/components/ui-kits/button/button";
 import { Card } from "@/components/ui-kits/card/card";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
+import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES, WORKSPACE_PATHS, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
+import { DEFAULT_FILES } from "@/modules/logic/function-app/constants/templates";
 import { ChangeMark } from "@/modules/logic/function-app/components/change-mark/change-mark";
 import { ChangeDelta } from "@/modules/logic/function-app/components/change-list/change-list";
 import { SaveConflictBanner } from "@/modules/logic/function-app/components/save-conflict/save-conflict";
 import { WorkspaceDiff, WorkspaceEditor } from "@/modules/logic/function-app/components/workspace-editor/workspace-editor";
-import { PHASE_KEYS } from "@/modules/logic/function-app/components/new-file-dialog/new-file-dialog";
+import { PHASE_KEYS } from "@/modules/logic/function-app/constants/phases";
 import { useFileDraft } from "@/modules/logic/function-app/hooks/use-file-draft";
 import { useDiscardFiles, useWorkspaceDiff, useWorkspaceFile } from "@/modules/logic/function-app/hooks/use-workspace";
 import type { ICheckFinding, IWorkingCopy, IWorkspaceDiffEntry, IWorkspaceFile } from "@/modules/logic/function-app/types/function-app.types";
@@ -72,6 +73,8 @@ interface IPanelHeaderProps {
   baseCommitId: string | null;
   onDiscard?: () => void;
   isDiscarding: boolean;
+  /** A short label after the file name ("default file · only logs", "read-only"). */
+  note?: string | null;
 }
 
 const PanelHeader = (props: IPanelHeaderProps) => {
@@ -85,6 +88,7 @@ const PanelHeader = (props: IPanelHeaderProps) => {
           {path}
           {mark && <ChangeMark mark={mark} />}
         </span>
+        {props.note && <span className="text-xs text-medium-emphasis">{props.note}</span>}
       </div>
       <div className="flex flex-wrap items-center gap-3">
         {middlewareName && (
@@ -214,6 +218,10 @@ export const FilePanel = ({ workspace, path, mode, onModeChange, onCommit, snaps
   };
 
   const lines = draft.draft.split("\n").length;
+  const isPackageJson = path === WORKSPACE_PATHS.PACKAGE_JSON;
+  let note: string | null = null;
+  if (isPackageJson) note = t("FILES.PACKAGE_JSON_NOTE");
+  else if (DEFAULT_FILES[path] !== undefined && draft.savedText === DEFAULT_FILES[path]) note = t("FILES.DEFAULT_NOTE");
   const statusKey = file.status === "added" ? "FILES.NEW_NOT_COMMITTED" : "FILES.CHANGED_NOT_COMMITTED";
 
   return (
@@ -240,6 +248,7 @@ export const FilePanel = ({ workspace, path, mode, onModeChange, onCommit, snaps
           baseCommitId={workspace.baseCommitId}
           onDiscard={canDiff ? discard : undefined}
           isDiscarding={discardFiles.isPending}
+          note={note}
         />
 
         <div className="min-h-0 flex-1">
@@ -251,7 +260,7 @@ export const FilePanel = ({ workspace, path, mode, onModeChange, onCommit, snaps
               language={language}
               value={draft.draft}
               onChange={draft.setDraft}
-              readOnly={file.status === "deleted"}
+              readOnly={file.status === "deleted" || isPackageJson}
               ariaLabel={path}
             />
           )}

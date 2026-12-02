@@ -4,8 +4,11 @@ import type { IWorkingCopy, IWorkspaceFile } from "@/modules/logic/function-app/
 /** The letter a changed file carries: Added, Modified, Deleted, or Conflict (a merge left markers). */
 export type ChangeMark = "A" | "M" | "D" | "C";
 
-const FUNCTION_FILE = /^functions\/([a-z0-9][a-z0-9-]{0,62})\.ts$/;
-const MIDDLEWARE_FILE = /^middleware\/([A-Za-z0-9_-]{1,64})\.ts$/;
+/** Up to 4 sub-folders under functions/, middleware/ and lib/ (server WorkspacePathRules); the id is the file name. */
+export const MAX_FOLDER_DEPTH = 4;
+const FOLDERS = "(?:[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}/){0,4}";
+const FUNCTION_FILE = new RegExp(`^functions/${FOLDERS}([a-z0-9][a-z0-9-]{0,62})\\.ts$`);
+const MIDDLEWARE_FILE = new RegExp(`^middleware/${FOLDERS}([A-Za-z0-9_-]{1,64})\\.ts$`);
 const FUNCTION_SETTINGS_FILE = /^\.blocks\/functions\/([a-z0-9][a-z0-9-]{0,62})\.json$/;
 const MIDDLEWARE_SETTINGS_FILE = /^\.blocks\/middleware\/([A-Za-z0-9_-]{1,64})\.json$/;
 
@@ -18,6 +21,33 @@ export const functionFile = (id: string) => `${P.FUNCTIONS}${id}.ts`;
 export const functionSettingsFile = (id: string) => `${P.FUNCTION_SETTINGS}${id}.json`;
 export const middlewareFile = (name: string) => `${P.MIDDLEWARE}${name}.ts`;
 export const middlewareSettingsFile = (name: string) => `${P.MIDDLEWARE_SETTINGS}${name}.json`;
+
+/** Function id → its file, for the files that exist (a function may sit in a sub-folder). */
+export const functionPaths = (paths: Iterable<string>) => {
+  const map = new Map<string, string>();
+  for (const path of paths) {
+    const id = functionIdOf(path);
+    if (id && !map.has(id)) map.set(id, path);
+  }
+  return map;
+};
+
+/** Middleware name → its file, for the files that exist. */
+export const middlewarePaths = (paths: Iterable<string>) => {
+  const map = new Map<string, string>();
+  for (const path of paths) {
+    const name = middlewareNameOf(path);
+    if (name && !map.has(name)) map.set(name, path);
+  }
+  return map;
+};
+
+/** The file of a function in the working copy (falls back to `functions/<id>.ts`). */
+export const functionPathIn = (copy: IWorkingCopy | undefined, id: string) =>
+  functionPaths(presentFiles(copy).map((file) => file.path)).get(id) ?? functionFile(id);
+
+export const middlewarePathIn = (copy: IWorkingCopy | undefined, name: string) =>
+  middlewarePaths(presentFiles(copy).map((file) => file.path)).get(name) ?? middlewareFile(name);
 
 export const isSettingsFile = (path: string) => path.startsWith(P.SETTINGS);
 

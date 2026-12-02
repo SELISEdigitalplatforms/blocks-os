@@ -6,13 +6,17 @@ import { parseFunctionSettings, toFunctionEntry } from "@/modules/logic/function
 import {
   functionFile,
   functionIds,
+  functionPaths,
   functionSettingsFile,
   markOf,
+  presentFiles,
   type ChangeMark,
 } from "@/modules/logic/function-app/utils/workspace";
 
 export interface IFunctionRow {
   id: string;
+  /** The code file (a function may sit in a sub-folder of functions/). */
+  path: string;
   entry: IFunctionEntry;
   /** Live: in the deployed commit and not paused. Draft: not deployed yet. Paused: turned off in settings. */
   status: FunctionStatus;
@@ -26,24 +30,19 @@ export interface IFunctionRow {
 
 type Snapshot = ReadonlyMap<string, string>;
 
-const statusOf = (id: string, deployed: Snapshot | null, settings: IFunctionAppSettings | undefined): FunctionStatus => {
-  if (settings?.pausedFunctions.includes(id)) return "Paused";
-  return deployed?.has(functionFile(id)) ? "Live" : "Draft";
-};
-
-const markFor = (id: string, copy: IWorkingCopy): ChangeMark | null => {
-  const find = (path: string) => copy.files.find((file) => file.path === path);
-  const code = find(functionFile(id));
+const markFor = (path: string, id: string, copy: IWorkingCopy): ChangeMark | null => {
+  const find = (target: string) => copy.files.find((file) => file.path === target);
+  const code = find(path);
   const own = code ? markOf(code, copy.conflicts) : null;
   if (own) return own;
   const settingsFile = find(functionSettingsFile(id));
   return settingsFile && markOf(settingsFile, copy.conflicts) ? "M" : null;
 };
 
-const differsFromDeployed = (id: string, snapshot: Snapshot, deployed: Snapshot | null) => {
-  if (!deployed) return false;
-  return [functionFile(id), functionSettingsFile(id)].some((path) => (snapshot.get(path) ?? null) !== (deployed.get(path) ?? null));
-};
+/** Code (by id, so a move to another folder is not a change of code) or settings differ from what is live. */
+const differsFromDeployed = (id: string, path: string, snapshot: Snapshot, deployed: Snapshot, deployedPath: string) =>
+  snapshot.get(path) !== deployed.get(deployedPath) ||
+  (snapshot.get(functionSettingsFile(id)) ?? null) !== (deployed.get(functionSettingsFile(id)) ?? null);
 
 /** One row per function file of the working copy, sorted by id. */
 export const functionRows = (
@@ -53,16 +52,22 @@ export const functionRows = (
   settings: IFunctionAppSettings | undefined,
 ): IFunctionRow[] => {
   if (!copy) return [];
+  const paths = functionPaths(presentFiles(copy).map((file) => file.path));
+  const deployedPaths = functionPaths(deployed?.keys() ?? []);
   return functionIds(copy).map((id) => {
+    const path = paths.get(id) ?? functionFile(id);
+    const deployedPath = deployedPaths.get(id);
     const fileSettings = parseFunctionSettings(snapshot.get(functionSettingsFile(id)));
-    const status = statusOf(id, deployed, settings);
+    let status: FunctionStatus = deployedPath ? "Live" : "Draft";
+    if (settings?.pausedFunctions.includes(id)) status = "Paused";
     return {
       id,
+      path,
       entry: toFunctionEntry(id, fileSettings),
       status,
-      mark: markFor(id, copy),
-      hasUndeployedChanges: status !== "Draft" && differsFromDeployed(id, snapshot, deployed),
-      missingSecrets: missingSecretsIn(snapshot.get(functionFile(id)) ?? "", settings?.secretNames ?? []),
+      mark: markFor(path, id, copy),
+      hasUndeployedChanges: !!deployed && !!deployedPath && differsFromDeployed(id, path, snapshot, deployed, deployedPath),
+      missingSecrets: missingSecretsIn(snapshot.get(path) ?? "", settings?.secretNames ?? []),
       actions: Array.isArray(fileSettings.actions) ? fileSettings.actions : [],
     };
   });

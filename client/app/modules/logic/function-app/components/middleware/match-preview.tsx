@@ -8,21 +8,12 @@ import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/func
 import { PhaseBadges } from "@/modules/logic/function-app/components/middleware/phase-badges";
 import { ENVIRONMENTS } from "@/modules/logic/function-app/components/middleware/rule-editor";
 import type { IFunctionEntry, IMiddlewareEntry } from "@/modules/logic/function-app/types/settings.types";
-import { chainFor, hasRequestMatch, noMatchReason, type NoMatchReason } from "@/modules/logic/function-app/utils/middleware-match";
+import { REASON_KEYS } from "@/modules/logic/function-app/components/detail/middleware-tab";
+import { chainFor, hasRequestMatch, noMatchReason } from "@/modules/logic/function-app/utils/middleware-match";
 import { invokedBy, primaryRoute } from "@/modules/logic/function-app/utils/function-list";
 
 const ANY_ENVIRONMENT = "any";
 
-const REASON_KEYS: Record<NoMatchReason, string> = {
-  skipped: "PREVIEW.SKIPPED",
-  excluded: "PREVIEW.EXCLUDED",
-  notIncluded: "PREVIEW.NOT_INCLUDED",
-  tags: "PREVIEW.TAGS",
-  triggers: "PREVIEW.TRIGGERS",
-  access: "PREVIEW.ACCESS",
-  environment: "PREVIEW.ENVIRONMENT",
-  phases: "PREVIEW.PHASES",
-};
 
 const describe = (fn: IFunctionEntry) => {
   const route = primaryRoute(fn);

@@ -6,7 +6,6 @@ import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
-import { showErrorToast } from "@/hooks/use-toast";
 import { LogicPageFallback } from "@/modules/logic/components/page-fallback";
 import {
   FUNCTION_APP_CRUMBS,
@@ -20,13 +19,10 @@ import { InstalledCard, packageOfWhere } from "@/modules/logic/function-app/comp
 import { NpmSearchCard } from "@/modules/logic/function-app/components/packages/npm-search-card";
 import { useDeployRecord, useDeploys } from "@/modules/logic/function-app/hooks/use-deploys";
 import { packageUsage } from "@/modules/logic/function-app/hooks/use-packages";
-import { useSaveFile, useWorkspaceFile } from "@/modules/logic/function-app/hooks/use-workspace";
-import { useWorkspaceSnapshot } from "@/modules/logic/function-app/hooks/use-workspace-snapshot";
+import { usePackageList } from "@/modules/logic/function-app/hooks/use-package-list";
 import type { INpmPackageHit } from "@/modules/logic/function-app/types/function-app.types";
 import { isPackageProblem } from "@/modules/logic/function-app/utils/deploy-steps";
-import { errorInfo } from "@/modules/logic/function-app/utils/errors";
-import { parsePackages, writePackages } from "@/modules/logic/function-app/utils/package-json";
-import { markOf } from "@/modules/logic/function-app/utils/workspace";
+import { writePackages } from "@/modules/logic/function-app/utils/package-json";
 
 /** Package problems of the newest deploy, when it failed (a later good deploy means they are fixed). */
 const usePackageProblems = () => {
@@ -40,40 +36,15 @@ const usePackageProblems = () => {
 export const PackagesPage = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const scoped = useScopedPath();
-  const { workspace, snapshot, isLoading } = useWorkspaceSnapshot();
-  const save = useSaveFile();
+  const { packages, text: packageText, added, mark, isLoading, isSaving, add: addPackage, setVersion, remove, snapshot } = usePackageList();
   const problems = usePackageProblems();
   const [isCommitOpen, setIsCommitOpen] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
-  const packageText = snapshot.get(WORKSPACE_PATHS.PACKAGE_JSON);
-  const packages = useMemo(() => parsePackages(packageText), [packageText]);
   const usage = useMemo(() => packageUsage(snapshot), [snapshot]);
-  const packageFile = workspace?.files.find((file) => file.path === WORKSPACE_PATHS.PACKAGE_JSON);
-  const base = useWorkspaceFile(WORKSPACE_PATHS.PACKAGE_JSON, {
-    commitId: workspace?.baseCommitId,
-    enabled: !!workspace?.baseCommitId && !!packageFile && packageFile.status !== "added",
-  });
-  const basePackages = parsePackages(base.data?.content);
-  const added = new Set(Object.keys(packages).filter((name) => !Object.hasOwn(basePackages, name)));
-  const mark = packageFile ? markOf(packageFile, workspace?.conflicts ?? []) : null;
 
   if (isLoading) return <LogicPageFallback />;
 
-  const write = async (next: Record<string, string>) => {
-    if (!workspace) return;
-    try {
-      await save.mutateAsync({ path: WORKSPACE_PATHS.PACKAGE_JSON, content: writePackages(packageText, next), expectedVersion: workspace.version });
-    } catch (error) {
-      showErrorToast({ errors: errorInfo(error).message ?? t("FILES.SAVE_FAILED") });
-    }
-  };
-
-  const add = (hit: INpmPackageHit) => write({ ...packages, [hit.name]: hit.version });
-  const remove = (name: string) => {
-    const next = { ...packages };
-    delete next[name];
-    return write(next);
-  };
+  const add = (hit: INpmPackageHit) => addPackage(hit.name, hit.version);
 
   return (
     <div className="flex flex-col">
@@ -125,9 +96,9 @@ export const PackagesPage = () => {
               added={added}
               usage={usage}
               problems={problems}
-              onVersion={(name, version) => write({ ...packages, [name]: version })}
+              onVersion={(name, version) => setVersion(name, version)}
               onRemove={remove}
-              isSaving={save.isPending}
+              isSaving={isSaving}
               focus={focus}
             />
             <Card>
@@ -143,7 +114,7 @@ export const PackagesPage = () => {
               </CardContent>
             </Card>
           </div>
-          <NpmSearchCard installed={packages} onAdd={add} isSaving={save.isPending} />
+          <NpmSearchCard installed={packages} onAdd={add} isSaving={isSaving} />
         </div>
       </section>
     </div>

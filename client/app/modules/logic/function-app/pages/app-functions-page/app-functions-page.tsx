@@ -18,9 +18,12 @@ import { DeleteFunctionDialog } from "@/modules/logic/function-app/components/de
 import { DiscardDialog } from "@/modules/logic/function-app/components/discard-dialog/discard-dialog";
 import { FilePanel } from "@/modules/logic/function-app/components/files-tab/file-panel";
 import { FileTree } from "@/modules/logic/function-app/components/files-tab/file-tree";
-import { NewFileDialog } from "@/modules/logic/function-app/components/new-file-dialog/new-file-dialog";
 import { NewFunctionDialog } from "@/modules/logic/function-app/components/new-function-dialog/new-function-dialog";
 import { useDeployedSnapshot, useWorkspaceSnapshot } from "@/modules/logic/function-app/hooks/use-workspace-snapshot";
+import { showErrorToast } from "@/hooks/use-toast";
+import { useSaveFiles } from "@/modules/logic/function-app/hooks/use-workspace";
+import { errorInfo } from "@/modules/logic/function-app/utils/errors";
+import { newFileContents } from "@/modules/logic/function-app/utils/new-file";
 import { filterRows, functionRows } from "@/modules/logic/function-app/utils/function-list";
 import { parseMiddlewareSettings } from "@/modules/logic/function-app/utils/settings-files";
 import { changeCount, middlewareNameOfSettings } from "@/modules/logic/function-app/utils/workspace";
@@ -71,6 +74,7 @@ export const AppFunctionsPage = () => {
       tab: parseAsStringLiteral(TABS).withDefault("functions"),
       file: parseAsString.withDefault(""),
       mode: parseAsStringLiteral(MODES).withDefault("changes"),
+      add: parseAsString.withDefault(""),
     },
     { clearOnDefault: true },
   );
@@ -78,8 +82,8 @@ export const AppFunctionsPage = () => {
   const { workspace, snapshot, isLoading, isError, refetch } = useWorkspaceSnapshot();
   const { settings, snapshot: deployed } = useDeployedSnapshot();
   const [isNewFunctionOpen, setIsNewFunctionOpen] = useState(false);
-  const [isNewFileOpen, setIsNewFileOpen] = useState(false);
   const [isDiscardOpen, setIsDiscardOpen] = useState(false);
+  const saveFiles = useSaveFiles();
   const [isCommitOpen, setIsCommitOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
 
@@ -93,6 +97,18 @@ export const AppFunctionsPage = () => {
   const middlewareOrders = [...snapshot.keys()]
     .filter((path) => middlewareNameOfSettings(path))
     .map((path) => parseMiddlewareSettings(snapshot.get(path)).order);
+
+  const createFile = async (path: string) => {
+    if (!workspace) return false;
+    try {
+      await saveFiles.mutateAsync({ files: newFileContents(path, middlewareOrders), expectedVersion: workspace.version });
+      setView({ tab: "files", file: path, mode: "edit", add: null });
+      return true;
+    } catch (error) {
+      showErrorToast({ errors: errorInfo(error).message ?? t("NEW_FILE.FAILED") });
+      return false;
+    }
+  };
 
   const openFile = (path: string, mode: (typeof MODES)[number] = "changes") => setView({ tab: "files", file: path, mode });
 
@@ -182,7 +198,8 @@ export const AppFunctionsPage = () => {
                 workspace={workspace}
                 selected={selectedFile}
                 onSelect={(path) => openFile(path)}
-                onNewFile={() => setIsNewFileOpen(true)}
+                onCreate={createFile}
+                initialAdd={view.add || null}
                 onDiscardAll={() => setIsDiscardOpen(true)}
               />
               {selectedFile ? (
@@ -208,12 +225,6 @@ export const AppFunctionsPage = () => {
         open={isNewFunctionOpen}
         onOpenChange={setIsNewFunctionOpen}
         onCreated={(id) => navigate(scoped(FUNCTION_APP_ROUTES.DETAIL(id)))}
-      />
-      <NewFileDialog
-        open={isNewFileOpen}
-        onOpenChange={setIsNewFileOpen}
-        middlewareOrders={middlewareOrders}
-        onCreated={(path) => openFile(path, "edit")}
       />
       <DiscardDialog open={isDiscardOpen} onOpenChange={setIsDiscardOpen} />
       <DeleteFunctionDialog functionId={pendingDelete} onOpenChange={(open) => !open && setPendingDelete(null)} />

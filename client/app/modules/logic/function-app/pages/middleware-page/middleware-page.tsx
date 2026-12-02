@@ -16,14 +16,14 @@ import { ChangeMark } from "@/modules/logic/function-app/components/change-mark/
 import { MatchPreview } from "@/modules/logic/function-app/components/middleware/match-preview";
 import { PhaseBadges } from "@/modules/logic/function-app/components/middleware/phase-badges";
 import { RuleEditor } from "@/modules/logic/function-app/components/middleware/rule-editor";
-import { PHASE_KEYS } from "@/modules/logic/function-app/components/new-file-dialog/new-file-dialog";
+import { PHASE_KEYS } from "@/modules/logic/function-app/constants/phases";
 import { useAppModel } from "@/modules/logic/function-app/hooks/use-app-model";
 import { useSettingsDraft } from "@/modules/logic/function-app/hooks/use-settings-draft";
 import { useDeleteFiles } from "@/modules/logic/function-app/hooks/use-workspace";
 import { MIDDLEWARE_PHASES, type IMiddlewareSettings, type MiddlewarePhase } from "@/modules/logic/function-app/types/settings.types";
 import { sortMiddleware } from "@/modules/logic/function-app/utils/middleware-match";
 import { parseMiddlewareSettings, pruneEmpty, serializeSettings } from "@/modules/logic/function-app/utils/settings-files";
-import { middlewareFile, middlewareSettingsFile, presentFiles } from "@/modules/logic/function-app/utils/workspace";
+import { middlewarePathIn, middlewareSettingsFile, presentFiles } from "@/modules/logic/function-app/utils/workspace";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 
 const PHASE_HINT_KEYS: Record<MiddlewarePhase, string> = {
@@ -43,6 +43,7 @@ export const MiddlewarePage = () => {
   const scoped = useScopedPath();
   const { workspace, snapshot, functions, middleware, isLoading } = useAppModel();
   const settingsPath = middlewareSettingsFile(name);
+  const codePath = middlewarePathIn(workspace, name);
   const draft = useSettingsDraft<IMiddlewareSettings>(settingsPath, snapshot.get(settingsPath), parse, serializeSettings);
   const deleteFiles = useDeleteFiles();
   const [isCommitOpen, setIsCommitOpen] = useState(false);
@@ -78,7 +79,7 @@ export const MiddlewarePage = () => {
   const remove = async () => {
     if (!workspace) return;
     const existing = new Set(presentFiles(workspace).map((file) => file.path));
-    const paths = [middlewareFile(name), settingsPath].filter((path) => existing.has(path));
+    const paths = [codePath, settingsPath].filter((path) => existing.has(path));
     try {
       await deleteFiles.mutateAsync({ paths, expectedVersion: workspace.version });
       navigate(scoped(FUNCTION_APP_ROUTES.MIDDLEWARE_LIST));
@@ -138,9 +139,9 @@ export const MiddlewarePage = () => {
                 <div className="space-y-1.5">
                   <Label className="text-xs">{t("MIDDLEWARE.FILE")}</Label>
                   <div className="flex h-9 items-center justify-between gap-2 rounded-md border px-3">
-                    <code className="truncate font-mono text-xs">{middlewareFile(name)}</code>
+                    <code className="truncate font-mono text-xs">{codePath}</code>
                     <Link
-                      to={`${scoped(FUNCTION_APP_ROUTES.LIST)}?tab=files&file=${encodeURIComponent(middlewareFile(name))}&mode=edit`}
+                      to={`${scoped(FUNCTION_APP_ROUTES.LIST)}?tab=files&file=${encodeURIComponent(codePath)}&mode=edit`}
                       className="shrink-0 text-xs font-semibold text-primary hover:underline"
                     >
                       {t("MIDDLEWARE.OPEN_CODE")}

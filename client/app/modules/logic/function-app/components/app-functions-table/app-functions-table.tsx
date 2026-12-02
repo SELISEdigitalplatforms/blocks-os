@@ -21,7 +21,6 @@ import { ChangeMark } from "@/modules/logic/function-app/components/change-mark/
 import { useHistory } from "@/modules/logic/function-app/hooks/use-workspace";
 import { useFunctionRunSummary } from "@/modules/logic/function-app/hooks/use-monitor";
 import { invokedBy, primaryRoute, type IFunctionRow } from "@/modules/logic/function-app/utils/function-list";
-import { functionFile } from "@/modules/logic/function-app/utils/workspace";
 
 const HEAD_CLASS = "px-6 pb-0 pt-2 text-base";
 const CELL_CLASS =
@@ -38,7 +37,7 @@ const HeadCell = ({ label, className }: { label: string; className?: string }) =
 /** The file's newest commit (uncommitted changes show as "not committed"). */
 const LastCommitCell = ({ row }: { row: IFunctionRow }) => {
   const { t } = useT(FUNCTION_APP_MODULE);
-  const { data } = useHistory(0, 1, functionFile(row.id), { enabled: row.mark !== "A" });
+  const { data } = useHistory(0, 1, row.path, { enabled: row.mark !== "A" });
   if (row.mark === "A") return <span className="text-sm text-muted-foreground">{t("TABLE.NOT_COMMITTED")}</span>;
   const commit = data?.items[0];
   return commit ? (

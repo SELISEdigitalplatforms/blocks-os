@@ -8,7 +8,7 @@ import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { ChangeMark } from "@/modules/logic/function-app/components/change-mark/change-mark";
 import { useDeleteFiles, useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
-import { functionFile, functionSettingsFile, presentFiles } from "@/modules/logic/function-app/utils/workspace";
+import { functionPathIn, functionSettingsFile, presentFiles } from "@/modules/logic/function-app/utils/workspace";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { strong, withCode } from "@/modules/logic/function-app/utils/rich";
 import { renderRichText } from "@/modules/logic/lib/rich-text";
@@ -35,7 +35,7 @@ export const DeleteFunctionDialog = ({ functionId, onOpenChange, onDeleted }: ID
   const remove = async () => {
     if (!workspace) return;
     const existing = new Set(presentFiles(workspace).map((file) => file.path));
-    const paths = [functionFile(id), functionSettingsFile(id)].filter((path) => existing.has(path));
+    const paths = [functionPathIn(workspace, id), functionSettingsFile(id)].filter((path) => existing.has(path));
     try {
       await deleteFiles.mutateAsync({ paths, expectedVersion: workspace.version });
       showSuccessToast({ description: t("DELETE.DONE", { name: id }) });
@@ -58,7 +58,7 @@ export const DeleteFunctionDialog = ({ functionId, onOpenChange, onDeleted }: ID
           <Input id="fa-delete-confirm" value={confirmText} onChange={(event) => setConfirmText(event.target.value)} placeholder={id} />
         </div>
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-medium-emphasis">
-          {withCode(t("DELETE.NOTE", { path: functionFile(id) }))}
+          {withCode(t("DELETE.NOTE", { path: functionPathIn(workspace, id) }))}
           <ChangeMark mark="D" />
           <span>{t("DELETE.NOTE_END")}</span>
         </p>

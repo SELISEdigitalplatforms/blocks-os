@@ -9,6 +9,7 @@ import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { LogicPageFallback } from "@/modules/logic/components/page-fallback";
 import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { CodeTab, SIDE_PANELS } from "@/modules/logic/function-app/components/detail/code-tab";
+import { MiddlewareTab } from "@/modules/logic/function-app/components/detail/middleware-tab";
 import { ConfigurationTab } from "@/modules/logic/function-app/components/detail/configuration-tab";
 import { RunDetail, RunsList } from "@/modules/logic/function-app/components/detail/runs-tab";
 import { ScheduleCard } from "@/modules/logic/function-app/components/detail/schedule-card";
@@ -25,18 +26,18 @@ import { useDeployedSnapshot, useWorkspaceSnapshot } from "@/modules/logic/funct
 import { DetailHeader } from "@/modules/logic/function-app/pages/app-function-detail-page/detail-header";
 import { envUsesIn } from "@/modules/logic/function-app/utils/code-scan";
 import { functionRows, primaryRoute } from "@/modules/logic/function-app/utils/function-list";
-import { parsePackages } from "@/modules/logic/function-app/utils/package-json";
 import { parseFunctionSettings, parseMiddlewareSettings, serializeSettings, toFunctionEntry, toMiddlewareEntry } from "@/modules/logic/function-app/utils/settings-files";
-import { functionFile, functionSettingsFile, middlewareNameOfSettings } from "@/modules/logic/function-app/utils/workspace";
+import { functionPathIn, functionSettingsFile, middlewareNameOfSettings } from "@/modules/logic/function-app/utils/workspace";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import type { IFunctionSettings } from "@/modules/logic/function-app/types/settings.types";
 
-const TABS = ["code", "trigger", "configuration", "runs", "history"] as const;
+const TABS = ["code", "trigger", "middleware", "configuration", "runs", "history"] as const;
 type DetailTab = (typeof TABS)[number];
 
 const TAB_KEYS: Record<DetailTab, string> = {
   code: "DETAIL.TAB_CODE",
   trigger: "DETAIL.TAB_TRIGGER",
+  middleware: "DETAIL.TAB_MIDDLEWARE",
   configuration: "DETAIL.TAB_CONFIGURATION",
   runs: "DETAIL.TAB_RUNS",
   history: "DETAIL.TAB_HISTORY",
@@ -67,7 +68,7 @@ export const AppFunctionDetailPage = () => {
   const [view, setView] = useQueryStates(
     {
       tab: parseAsStringLiteral(TABS).withDefault("code"),
-      side: parseAsStringLiteral(SIDE_PANELS).withDefault("test"),
+      side: parseAsStringLiteral(SIDE_PANELS).withDefault("environment"),
       runId: parseAsString.withDefault(""),
     },
     { clearOnDefault: true },
@@ -75,11 +76,12 @@ export const AppFunctionDetailPage = () => {
   const { workspace, snapshot, isLoading } = useWorkspaceSnapshot();
   const { settings, snapshot: deployed } = useDeployedSnapshot();
   const { data: status } = useTenantStatus();
-  const draft = useFileDraft(functionFile(functionId));
+  const codePath = functionPathIn(workspace, functionId);
+  const draft = useFileDraft(codePath);
   const settingsPath = functionSettingsFile(functionId);
   const fnSettings = useSettingsDraft<IFunctionSettings>(settingsPath, snapshot.get(settingsPath), parseFunctionSettings, serializeSettings);
   const { data: runs } = useRuns(functionId, 0, 1);
-  const { data: history } = useHistory(0, 50, functionFile(functionId));
+  const { data: history } = useHistory(0, 50, codePath);
   const [isCommitOpen, setIsCommitOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
 
@@ -95,6 +97,8 @@ export const AppFunctionDetailPage = () => {
         .map(([path, name]) => toMiddlewareEntry(name, parseMiddlewareSettings(snapshot.get(path)))),
     [snapshot],
   );
+
+  const tagsInUse = [...new Set(functionRows(workspace, snapshot, null, settings).flatMap((item) => item.entry.tags))];
 
   if (isLoading) return <LogicPageFallback />;
   if (!row) return <NotFound />;
@@ -129,6 +133,7 @@ export const AppFunctionDetailPage = () => {
       <div className="flex-1 space-y-4 px-6 pb-8">
         <DetailHeader
           functionId={functionId}
+          codePath={codePath}
           name={entry.name}
           status={row.status}
           mark={row.mark}
@@ -138,7 +143,6 @@ export const AppFunctionDetailPage = () => {
           isDirty={isDirty}
           isSaving={draft.isSaving || fnSettings.isSaving}
           onSave={() => save()}
-          onTestRun={() => setView({ tab: "code", side: "test" })}
           commitOpen={isCommitOpen}
           onCommitOpenChange={setIsCommitOpen}
           onBeforeCommit={() => (isDirty ? save() : Promise.resolve(true))}
@@ -146,7 +150,7 @@ export const AppFunctionDetailPage = () => {
 
         {draft.conflict && (
           <SaveConflictBanner
-            path={functionFile(functionId)}
+            path={codePath}
             conflict={draft.conflict}
             mine={draft.draft}
             onReloadTheirs={draft.reloadTheirs}
@@ -168,7 +172,7 @@ export const AppFunctionDetailPage = () => {
 
           <TabsContent value="code" className="mt-0">
             <CodeTab
-              functionId={functionId}
+              path={codePath}
               code={draft.draft}
               onCodeChange={draft.setDraft}
               mark={row.mark}
@@ -176,16 +180,7 @@ export const AppFunctionDetailPage = () => {
               side={view.side}
               onSideChange={(side) => setView({ side })}
               uses={uses}
-              packageCount={Object.keys(parsePackages(snapshot.get("package.json"))).length}
               maxPods={status?.plan?.maxPods ?? null}
-              test={{
-                defaultMethod: methods[0] ?? "POST",
-                defaultPath: route?.path ?? `/${functionId}`,
-                liveCommit,
-                hasUndeployedCode: isDirty || row.hasUndeployedChanges || !!row.mark,
-                isDeployed: row.status !== "Draft",
-                onOpenRun: openRun,
-              }}
             />
           </TabsContent>
 
@@ -196,12 +191,14 @@ export const AppFunctionDetailPage = () => {
             <ScheduleCard key={settingsPath} settings={fnSettings.value} onChange={fnSettings.patch} />
           </TabsContent>
 
+          <TabsContent value="middleware" className="mt-0">
+            <MiddlewareTab entry={entry} settings={fnSettings.value} middleware={middleware} onChange={fnSettings.patch} tagsInUse={tagsInUse} />
+          </TabsContent>
+
           <TabsContent value="configuration" className="mt-0">
             <ConfigurationTab
               uses={uses}
-              entry={entry}
               settings={fnSettings.value}
-              middleware={middleware}
               onChange={fnSettings.patch}
               onDelete={() => setIsDeleteOpen(true)}
             />
@@ -219,7 +216,7 @@ export const AppFunctionDetailPage = () => {
             <Card>
               <CardContent className="flex flex-col gap-3 p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-medium-emphasis">
-                  <span>{t("HISTORY.FILE_ONLY", { path: functionFile(functionId) })}</span>
+                  <span>{t("HISTORY.FILE_ONLY", { path: codePath })}</span>
                   <Link to={scoped(FUNCTION_APP_ROUTES.HISTORY)} className="font-semibold text-primary hover:underline">
                     {t("HISTORY.FULL")}
                   </Link>
