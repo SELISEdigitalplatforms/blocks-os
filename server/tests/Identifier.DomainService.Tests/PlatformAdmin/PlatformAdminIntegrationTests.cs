@@ -210,6 +210,87 @@ namespace Identifier.DomainService.Tests.PlatformAdmin
                 .Tenants.Select(t => t.Name).Should().Equal("Beta");
         }
 
+        /// <summary>Tenants with token certificate settings (null = field missing), in a fresh environment value.</summary>
+        private async Task<string> SeedCertificateTenantsAsync(params (string Name, DateTime? Issued, int? Days)[] tenants)
+        {
+            var environment = "it-" + Guid.NewGuid().ToString("N")[..12];
+            var docs = tenants.Select(t =>
+            {
+                var jwt = new BsonDocument { { "Issuer", "iss" }, { "PrivateCertificatePassword", SecretCertificatePassword }, { "PublicCertificatePassword", SecretCertificatePassword } };
+                if (t.Issued.HasValue) jwt["IssueDate"] = t.Issued.Value;
+                if (t.Days.HasValue) jwt["CertificateValidForNumberOfDays"] = t.Days.Value;
+                return new BsonDocument
+                {
+                    { "_id", Guid.NewGuid().ToString() },
+                    { "TenantId", Guid.NewGuid().ToString("N").ToUpperInvariant() },
+                    { "Name", t.Name },
+                    { "Environment", environment },
+                    { "CreatedDate", DateTime.UtcNow },
+                    { "JwtTokenParameters", jwt },
+                };
+            });
+            await _fixture.Collection<BsonDocument>(IdentifierConstants.TenantCollectionName).InsertManyAsync(docs);
+            return environment;
+        }
+
+        [Fact]
+        public async Task GetTenants_returns_the_certificate_expiry_and_days_remaining_but_no_certificate_secret()
+        {
+            var issued = DateTime.UtcNow.Date.AddDays(-30).AddHours(9);
+            var environment = await SeedCertificateTenantsAsync(("Cert", issued, 730));
+
+            var response = await NewService().GetTenantsAsync(new GetPlatformTenantsRequest { Environment = environment });
+            var tenant = response.Tenants.Single();
+
+            tenant.CertificateIssuedAt.Should().Be(issued);
+            tenant.CertificateExpiresAt.Should().Be(issued.AddDays(730));
+            tenant.CertificateDaysRemaining.Should().Be(700);
+            var json = JsonSerializer.Serialize(response);
+            json.Should().NotContain(SecretCertificatePassword).And.NotContain("JwtTokenParameters").And.NotContain("Issuer");
+        }
+
+        [Fact]
+        public async Task GetTenants_leaves_the_expiry_empty_when_the_tenant_has_no_issue_date_or_validity()
+        {
+            var environment = await SeedCertificateTenantsAsync(("NoDate", null, 730), ("NoDays", DateTime.UtcNow, null));
+
+            var tenants = (await NewService().GetTenantsAsync(new GetPlatformTenantsRequest { Environment = environment })).Tenants;
+
+            tenants.Should().HaveCount(2).And.OnlyContain(t => t.CertificateExpiresAt == null && t.CertificateDaysRemaining == null);
+        }
+
+        [Fact]
+        public async Task GetTenants_sorts_by_certificate_expiry_both_ways_with_unknown_expiry_last()
+        {
+            var now = DateTime.UtcNow;
+            var environment = await SeedCertificateTenantsAsync(
+                ("Later", now.AddDays(-10), 730), ("Unknown", null, null), ("Expired", now.AddDays(-800), 730), ("Soon", now.AddDays(-700), 730));
+            var service = NewService();
+
+            var ascending = await service.GetTenantsAsync(new GetPlatformTenantsRequest
+            { Environment = environment, SortBy = PlatformTenantSort.CertificateExpiry, Descending = false });
+            var descending = await service.GetTenantsAsync(new GetPlatformTenantsRequest
+            { Environment = environment, SortBy = PlatformTenantSort.CertificateExpiry, Descending = true });
+
+            ascending.Tenants.Select(t => t.Name).Should().Equal("Expired", "Soon", "Later", "Unknown");
+            ascending.Tenants[0].CertificateDaysRemaining.Should().BeNegative();
+            descending.Tenants.Select(t => t.Name).Should().Equal("Later", "Soon", "Expired", "Unknown");
+        }
+
+        [Fact]
+        public async Task GetTenants_pages_a_certificate_expiry_sort()
+        {
+            var now = DateTime.UtcNow;
+            var environment = await SeedCertificateTenantsAsync(
+                ("E3", now.AddDays(-3), 10), ("E1", now.AddDays(-5), 10), ("E2", now.AddDays(-4), 10));
+
+            var second = await NewService().GetTenantsAsync(new GetPlatformTenantsRequest
+            { Environment = environment, SortBy = PlatformTenantSort.CertificateExpiry, Descending = false, Page = 1, PageSize = 2 });
+
+            second.TotalCount.Should().Be(3);
+            second.Tenants.Select(t => t.Name).Should().Equal("E3");
+        }
+
         [Fact]
         public async Task GetTenants_filters_by_disabled()
         {

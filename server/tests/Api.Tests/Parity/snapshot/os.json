@@ -590,6 +590,13 @@
   {
     "area": "os",
     "method": "POST",
+    "template": "api/PlatformAdminTenants/RenewCertificate",
+    "anonymous": false,
+    "source": "blocks-os-net-react platform admin (PlatformAdminTenantsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
     "template": "api/PlatformDataAccess/BulkFieldDefault",
     "anonymous": false,
     "source": "blocks-os/server/Api/Controllers/PlatformDataAccessController.cs (PlatformDataAccessController)"

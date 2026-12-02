@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { useDebounce } from "@seliseblocks/genesis-os/hooks";
-import { Building2, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Building2, RefreshCw, Search } from "lucide-react";
 import { ColumnDef, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { PageHeader } from "@/components/page-header/page-header";
+import { ConfirmationModal } from "@/components/confirmation-modal/confirmation-modal";
 import { Badge } from "@/components/ui-kits/badge/badge";
+import { Banner } from "@/components/ui-kits/banner/banner";
+import { Button } from "@/components/ui-kits/button/button";
+import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
 import { EmptyState } from "@/components/ui-kits/empty-state";
 import { Input } from "@/components/ui-kits/input/input";
@@ -25,9 +29,18 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui-kits/table/table";
+import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { formatDate } from "@/lib/utils";
-import { IPlatformTenant } from "@/pages/platform-admin/platform-admin.service";
-import { usePlatformTenants } from "@/pages/platform-admin/use-platform-admin";
+import { useParams } from "react-router";
+import {
+  IPlatformTenant,
+  PlatformTenantSortBy,
+} from "@/pages/platform-admin/platform-admin.service";
+import {
+  usePlatformAdminAccess,
+  usePlatformTenants,
+  useRenewTenantCertificate,
+} from "@/pages/platform-admin/use-platform-admin";
 
 const I18N_MODULE = "os.platform-admin";
 const PAGE_SIZE_OPTIONS = [20, 50, 100];
@@ -45,8 +58,65 @@ const formatCreated = (value?: string | null) => {
   return Number.isNaN(parsed.getTime()) ? "—" : formatDate(parsed, true);
 };
 
+/** Days at or below which a certificate is flagged as expiring soon. */
+const EXPIRING_SOON_DAYS = 30;
+
 function ColumnTitle({ label }: Readonly<{ label: string }>) {
   return <span className="font-bold text-medium-emphasis">{label}</span>;
+}
+
+interface ISortState {
+  sortBy: PlatformTenantSortBy;
+  descending: boolean;
+}
+
+function SortableColumnTitle({
+  label,
+  sortLabel,
+  column,
+  sort,
+  onSort,
+}: Readonly<{
+  label: string;
+  sortLabel: string;
+  column: PlatformTenantSortBy;
+  sort: ISortState;
+  onSort: (column: PlatformTenantSortBy) => void;
+}>) {
+  const active = sort.sortBy === column;
+  let Icon = ArrowUpDown;
+  if (active) Icon = sort.descending ? ArrowDown : ArrowUp;
+  let ariaSort: "ascending" | "descending" | "none" = "none";
+  if (active) ariaSort = sort.descending ? "descending" : "ascending";
+  return (
+    <button
+      type="button"
+      className="flex items-center gap-1 font-bold text-medium-emphasis hover:text-high-emphasis"
+      onClick={() => onSort(column)}
+      aria-label={sortLabel}
+      aria-sort={ariaSort}
+    >
+      {label}
+      <Icon className="h-3.5 w-3.5" aria-hidden />
+    </button>
+  );
+}
+
+function DaysLeft({
+  days,
+  t,
+}: Readonly<{
+  days?: number | null;
+  t: (key: string, options?: Record<string, unknown>) => string;
+}>) {
+  if (days === null || days === undefined) return <span>—</span>;
+  if (days < 0) {
+    return <Badge variant="error">{t("PLATFORM_ADMIN.EXPIRED_DAYS_AGO", { count: -days })}</Badge>;
+  }
+  if (days <= EXPIRING_SOON_DAYS) {
+    return <Badge variant="warning">{t("PLATFORM_ADMIN.DAYS_COUNT", { count: days })}</Badge>;
+  }
+  return <span>{t("PLATFORM_ADMIN.DAYS_COUNT", { count: days })}</span>;
 }
 
 /** Every tenant of the platform, newest first, for the platform admin. */
@@ -57,13 +127,52 @@ export function PlatformTenantsPage() {
   const [searchText, setSearchText] = useState("");
   const [environmentText, setEnvironmentText] = useState("");
   const [status, setStatus] = useState<StatusFilter>(STATUS_ALL);
+  const [sort, setSort] = useState<ISortState>({ sortBy: "CreatedDate", descending: true });
+  const [renewTarget, setRenewTarget] = useState<IPlatformTenant | null>(null);
+  const { itemId } = useParams();
+  const { canRenewCertificates } = usePlatformAdminAccess(itemId);
+  const renewCertificate = useRenewTenantCertificate();
   const search = useDebounce(searchText, 400);
   const environment = useDebounce(environmentText, 400);
 
   // A new filter starts from the first page; the old page number may not exist for it.
   useEffect(() => {
     setPage(0);
-  }, [search, environment, status, pageSize]);
+  }, [search, environment, status, pageSize, sort]);
+
+  // A new column starts with what needs attention first: newest tenants, soonest expiry. The same
+  // column again flips the direction.
+  const onSort = (column: PlatformTenantSortBy) =>
+    setSort((current) =>
+      current.sortBy === column
+        ? { sortBy: column, descending: !current.descending }
+        : { sortBy: column, descending: column === "CreatedDate" },
+    );
+
+  const onConfirmRenew = async () => {
+    if (!renewTarget) return;
+    const name = renewTarget.name || renewTarget.tenantId;
+    try {
+      const result = await renewCertificate.mutateAsync(renewTarget.tenantId);
+      if (!result.isSuccess) {
+        showErrorToast({
+          title: t("PLATFORM_ADMIN.COULD_NOT_RENEW_CERTIFICATE"),
+          errors: result.errors,
+        });
+        return;
+      }
+      showSuccessToast({
+        title: t("PLATFORM_ADMIN.CERTIFICATE_RENEWED"),
+        description: t("PLATFORM_ADMIN.CERTIFICATE_RENEWED_DESCRIPTION", {
+          name,
+          date: formatCreated(result.certificateExpiresAt),
+        }),
+      });
+      setRenewTarget(null);
+    } catch (error) {
+      showErrorToast({ title: t("PLATFORM_ADMIN.COULD_NOT_RENEW_CERTIFICATE"), errors: error });
+    }
+  };
 
   const { data, isLoading, isFetching, isError } = usePlatformTenants({
     page,
@@ -71,6 +180,8 @@ export function PlatformTenantsPage() {
     search,
     environment,
     isDisabled: toIsDisabled(status),
+    sortBy: sort.sortBy,
+    descending: sort.descending,
   });
 
   const tenants = useMemo(() => data?.tenants ?? [], [data?.tenants]);
@@ -124,13 +235,72 @@ export function PlatformTenantsPage() {
       },
       {
         id: "created",
-        header: () => <ColumnTitle label={t("PLATFORM_ADMIN.CREATED")} />,
+        header: () => (
+          <SortableColumnTitle
+            label={t("PLATFORM_ADMIN.CREATED")}
+            sortLabel={t("PLATFORM_ADMIN.SORT_BY", { column: t("PLATFORM_ADMIN.CREATED") })}
+            column="CreatedDate"
+            sort={sort}
+            onSort={onSort}
+          />
+        ),
         cell: ({ row }) => (
           <div className="truncate">{formatCreated(row.original.createdDate)}</div>
         ),
       },
+      {
+        id: "certificateExpires",
+        header: () => (
+          <SortableColumnTitle
+            label={t("PLATFORM_ADMIN.CERTIFICATE_EXPIRES")}
+            sortLabel={t("PLATFORM_ADMIN.SORT_BY", {
+              column: t("PLATFORM_ADMIN.CERTIFICATE_EXPIRES"),
+            })}
+            column="CertificateExpiry"
+            sort={sort}
+            onSort={onSort}
+          />
+        ),
+        cell: ({ row }) => (
+          <div className="truncate">{formatCreated(row.original.certificateExpiresAt)}</div>
+        ),
+      },
+      {
+        id: "daysLeft",
+        // Days left orders exactly like the expiry date, so both headers drive the same sort.
+        header: () => (
+          <SortableColumnTitle
+            label={t("PLATFORM_ADMIN.DAYS_LEFT")}
+            sortLabel={t("PLATFORM_ADMIN.SORT_BY", { column: t("PLATFORM_ADMIN.DAYS_LEFT") })}
+            column="CertificateExpiry"
+            sort={sort}
+            onSort={onSort}
+          />
+        ),
+        cell: ({ row }) => <DaysLeft days={row.original.certificateDaysRemaining} t={t} />,
+      },
+      ...(canRenewCertificates
+        ? [
+            {
+              id: "actions",
+              header: () => <ColumnTitle label={t("PLATFORM_ADMIN.ACTIONS")} />,
+              cell: ({ row }: { row: { original: IPlatformTenant } }) => (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="flex items-center gap-2"
+                  onClick={() => setRenewTarget(row.original)}
+                  aria-label={`${t("PLATFORM_ADMIN.RENEW_CERTIFICATE")}: ${row.original.name || row.original.tenantId}`}
+                >
+                  <RefreshCw className="h-4 w-4" aria-hidden />
+                  {t("PLATFORM_ADMIN.RENEW")}
+                </Button>
+              ),
+            } satisfies ColumnDef<IPlatformTenant>,
+          ]
+        : []),
     ],
-    [t],
+    [t, sort, canRenewCertificates],
   );
 
   const table = useReactTable({ data: tenants, columns, getCoreRowModel: getCoreRowModel() });
@@ -251,6 +421,37 @@ export function PlatformTenantsPage() {
         </CardHeader>
         <CardContent>{renderBody()}</CardContent>
       </Card>
+      <Dialog
+        open={renewTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !renewCertificate.isPending) setRenewTarget(null);
+        }}
+      >
+        {renewTarget && (
+          <ConfirmationModal
+            onCancel={() => setRenewTarget(null)}
+            onConfirm={() => void onConfirmRenew()}
+            data={{
+              dialogTitle: t("PLATFORM_ADMIN.RENEW_CERTIFICATE_OF", {
+                name: renewTarget.name || renewTarget.tenantId,
+              }),
+              dialogSubtitle: t("PLATFORM_ADMIN.RENEW_CERTIFICATE_DESCRIPTION"),
+              confirmButton: t("PLATFORM_ADMIN.RENEW_CERTIFICATE"),
+            }}
+            notice={
+              <Banner variant="warning" compact={false}>
+                <p>{t("PLATFORM_ADMIN.RENEW_CERTIFICATE_WARNING")}</p>
+                {renewTarget.isRootTenant && (
+                  <p className="mt-2 font-semibold">
+                    {t("PLATFORM_ADMIN.RENEW_ROOT_CERTIFICATE_WARNING")}
+                  </p>
+                )}
+              </Banner>
+            }
+            buttonState={{ confirm: { disable: renewCertificate.isPending } }}
+          />
+        )}
+      </Dialog>
     </main>
   );
 }

@@ -9,5 +9,6 @@ namespace Identifier.DomainService.PlatformAdmin
     {
         /// <summary>Lists every tenant of the platform (paginated, safe fields only).</summary>
         public const string ReadTenants = "blocks-os::platform-admin::read-tenants";
+        public const string RenewTenantCertificates = "blocks-os::platform-admin::renew-tenant-certificates";
     }
 }

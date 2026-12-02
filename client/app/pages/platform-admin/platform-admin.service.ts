@@ -8,12 +8,15 @@ export const PLATFORM_ADMIN_ENDPOINTS = {
   ME: `${PLATFORM_ADMIN_SUBPATH}/Me`,
   /** Every tenant of the platform, one page at a time. Platform admin only. */
   TENANTS: `${PLATFORM_ADMIN_TENANTS_SUBPATH}/List`,
+  /** Issues a tenant a new token signing certificate. Platform admin only. */
+  RENEW_CERTIFICATE: `${PLATFORM_ADMIN_TENANTS_SUBPATH}/RenewCertificate`,
 } as const;
 
 export interface IPlatformAdminAccessResponse {
   isSuccess: boolean;
   isPlatformAdmin: boolean;
   canReadTenants: boolean;
+  canRenewCertificates?: boolean;
 }
 
 export interface IPlatformTenant {
@@ -26,7 +29,13 @@ export interface IPlatformTenant {
   domains: string[];
   createdDate?: string | null;
   createdBy?: string | null;
+  certificateIssuedAt?: string | null;
+  certificateExpiresAt?: string | null;
+  /** Whole UTC days until the certificate expires; negative once expired. */
+  certificateDaysRemaining?: number | null;
 }
+
+export type PlatformTenantSortBy = "CreatedDate" | "CertificateExpiry";
 
 export interface IGetPlatformTenantsQuery {
   /** 0-based. */
@@ -35,6 +44,10 @@ export interface IGetPlatformTenantsQuery {
   search?: string;
   environment?: string;
   isDisabled?: boolean;
+  /** Server default: CreatedDate. */
+  sortBy?: PlatformTenantSortBy;
+  /** Server default: true. Tenants without a known expiry are always last. */
+  descending?: boolean;
 }
 
 export interface IGetPlatformTenantsResponse {
@@ -56,8 +69,19 @@ export const toTenantsQueryString = (query: IGetPlatformTenantsQuery): string =>
   const environment = query.environment?.trim();
   if (environment) params.set("environment", environment);
   if (query.isDisabled !== undefined) params.set("isDisabled", String(query.isDisabled));
+  if (query.sortBy) params.set("sortBy", query.sortBy);
+  if (query.descending !== undefined) params.set("descending", String(query.descending));
   return params.toString();
 };
+
+export interface IRenewTenantCertificateResponse {
+  isSuccess: boolean;
+  errors?: Record<string, string> | null;
+  tenantId: string;
+  certificateIssuedAt?: string | null;
+  certificateExpiresAt?: string | null;
+  certificateDaysRemaining?: number | null;
+}
 
 export class PlatformAdminService {
   /**
@@ -70,6 +94,10 @@ export class PlatformAdminService {
 
   getTenants(query: IGetPlatformTenantsQuery): Promise<IGetPlatformTenantsResponse> {
     return http.get(`${PLATFORM_ADMIN_ENDPOINTS.TENANTS}?${toTenantsQueryString(query)}`);
+  }
+
+  renewCertificate(tenantId: string): Promise<IRenewTenantCertificateResponse> {
+    return http.post(PLATFORM_ADMIN_ENDPOINTS.RENEW_CERTIFICATE, { tenantId });
   }
 }
 

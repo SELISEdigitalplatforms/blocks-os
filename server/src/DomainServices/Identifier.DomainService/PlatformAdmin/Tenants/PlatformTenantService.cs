@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Blocks.Genesis;
+using Identifier.DomainService.PlatformAdmin.Certificates;
 using Identifier.DomainService.Shared;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -9,7 +10,8 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
     public interface IPlatformTenantService
     {
         /// <summary>
-        /// One page of the root database's <c>Tenants</c>, newest first. Errors (and no query) for a page or filter out of
+        /// One page of the root database's <c>Tenants</c>, in the requested order (newest first by default), with each tenant's
+        /// token certificate expiry. Errors (and no query) for a page or filter out of
         /// range. Authorization is the caller's job (the controller's policy and permission).
         /// </summary>
         Task<GetPlatformTenantsResponse> GetTenantsAsync(GetPlatformTenantsRequest request, CancellationToken cancellationToken = default);
@@ -52,16 +54,19 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
 
             var filter = BuildFilter(request);
             var projection = Builders<BsonDocument>.Projection.Combine(
-                ProjectedFields.Select(field => Builders<BsonDocument>.Projection.Include(field))
+                ProjectedFields.Concat(ComputedFields).Select(field => Builders<BsonDocument>.Projection.Include(field))
                     .Append(Builders<BsonDocument>.Projection.Exclude("_id")));
-            var sort = Builders<BsonDocument>.Sort.Descending("CreatedDate").Ascending("TenantId");
 
             var totalTask = tenants.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
-            var pageTask = tenants.Find(filter)
-                .Project(projection)
-                .Sort(sort)
+            var pageTask = tenants.Aggregate()
+                .Match(filter)
+                .AppendStage<BsonDocument>(new BsonDocument("$addFields", CertificateFields()))
+                .AppendStage<BsonDocument>(new BsonDocument("$addFields", new BsonDocument(_certificateMissingField,
+                    new BsonDocument("$cond", new BsonArray { new BsonDocument("$eq", new BsonArray { "$" + CertificateExpiresAtField, BsonNull.Value }), 1, 0 }))))
+                .Sort(BuildSort(request))
                 .Skip(request.Page * request.PageSize)
                 .Limit(request.PageSize)
+                .Project(projection)
                 .ToListAsync(cancellationToken);
             var total = await totalTask.ConfigureAwait(false);
             var page = await pageTask.ConfigureAwait(false);
@@ -73,6 +78,56 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
                 TotalCount = total,
                 Page = request.Page,
                 PageSize = request.PageSize,
+            };
+        }
+
+        internal const string CertificateIssuedAtField = "CertificateIssuedAt";
+        internal const string CertificateExpiresAtField = "CertificateExpiresAt";
+        private const string _certificateMissingField = "CertificateMissing";
+        private const long _millisecondsPerDay = 24L * 60 * 60 * 1000;
+
+        /// <summary>Computed in the query from JwtTokenParameters, which itself is never projected.</summary>
+        internal static readonly string[] ComputedFields = [CertificateIssuedAtField, CertificateExpiresAtField];
+
+        /// <summary>
+        /// CertificateIssuedAt = JwtTokenParameters.IssueDate, CertificateExpiresAt = IssueDate + CertificateValidForNumberOfDays
+        /// days; both null unless IssueDate is a date and the days a number.
+        /// </summary>
+        internal static BsonDocument CertificateFields()
+        {
+            const string issueDate = "$JwtTokenParameters.IssueDate";
+            const string validDays = "$JwtTokenParameters.CertificateValidForNumberOfDays";
+            var known = new BsonDocument("$and", new BsonArray
+            {
+                new BsonDocument("$eq", new BsonArray { new BsonDocument("$type", issueDate), "date" }),
+                new BsonDocument("$isNumber", validDays),
+            });
+            var expiry = new BsonDocument("$add", new BsonArray
+            {
+                issueDate,
+                new BsonDocument("$multiply", new BsonArray { validDays, _millisecondsPerDay }),
+            });
+
+            return new BsonDocument
+            {
+                { CertificateIssuedAtField, new BsonDocument("$cond", new BsonArray { known, issueDate, BsonNull.Value }) },
+                { CertificateExpiresAtField, new BsonDocument("$cond", new BsonArray { known, expiry, BsonNull.Value }) },
+            };
+        }
+
+        internal static SortDefinition<BsonDocument> BuildSort(GetPlatformTenantsRequest request)
+        {
+            var sort = Builders<BsonDocument>.Sort;
+            return request.SortBy switch
+            {
+                PlatformTenantSort.CertificateExpiry => sort.Combine(
+                    // Unknown expiry last in both directions.
+                    sort.Ascending(_certificateMissingField),
+                    request.Descending ? sort.Descending(CertificateExpiresAtField) : sort.Ascending(CertificateExpiresAtField),
+                    sort.Ascending("TenantId")),
+                _ => sort.Combine(
+                    request.Descending ? sort.Descending("CreatedDate") : sort.Ascending("CreatedDate"),
+                    sort.Ascending("TenantId")),
             };
         }
 
@@ -97,6 +152,11 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
             if (request.Environment?.Length > GetPlatformTenantsRequest.MaxEnvironmentLength)
             {
                 errors[nameof(request.Environment)] = $"Environment must be at most {GetPlatformTenantsRequest.MaxEnvironmentLength} characters.";
+            }
+
+            if (!Enum.IsDefined(request.SortBy))
+            {
+                errors[nameof(request.SortBy)] = "SortBy must be CreatedDate or CertificateExpiry.";
             }
 
             // Skip is Page * PageSize; keep it far from int overflow.
@@ -138,8 +198,11 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
             return filters.Count == 0 ? builder.Empty : builder.And(filters);
         }
 
-        internal static PlatformTenantItem ToItem(BsonDocument document)
+        internal static PlatformTenantItem ToItem(BsonDocument document) => ToItem(document, DateTime.UtcNow);
+
+        internal static PlatformTenantItem ToItem(BsonDocument document, DateTime now)
         {
+            var expiresAt = DateOrNull(document, CertificateExpiresAtField);
             return new PlatformTenantItem
             {
                 TenantId = StringOrNull(document, "TenantId") ?? string.Empty,
@@ -149,12 +212,16 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
                 IsDisabled = document.TryGetValue("IsDisabled", out var disabled) && disabled.IsBoolean && disabled.AsBoolean,
                 IsRootTenant = document.TryGetValue("IsRootTenant", out var root) && root.IsBoolean && root.AsBoolean,
                 Domains = Domains(document),
-                CreatedDate = document.TryGetValue("CreatedDate", out var created) && created.IsValidDateTime
-                    ? created.ToUniversalTime()
-                    : null,
+                CreatedDate = DateOrNull(document, "CreatedDate"),
                 CreatedBy = StringOrNull(document, "CreatedBy"),
+                CertificateIssuedAt = DateOrNull(document, CertificateIssuedAtField),
+                CertificateExpiresAt = expiresAt,
+                CertificateDaysRemaining = expiresAt.HasValue ? CertificateExpiry.DaysRemaining(expiresAt.Value, now) : null,
             };
         }
+
+        private static DateTime? DateOrNull(BsonDocument document, string field) =>
+            document.TryGetValue(field, out var value) && value.IsValidDateTime ? value.ToUniversalTime() : null;
 
         private static string? StringOrNull(BsonDocument document, string field) =>
             document.TryGetValue(field, out var value) && value.IsString ? value.AsString : null;
