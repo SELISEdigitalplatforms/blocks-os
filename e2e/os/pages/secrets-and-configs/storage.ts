@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type Request } from "@playwright/test";
 import { e2eDebugLog } from "../../../support/env";
 import { openSecretManagement } from "../../../support/os-helpers";
 
@@ -317,4 +317,54 @@ export async function verifyCardClickRegressionGuardFlow(page: Page, s3Compatibl
       "[storage-flow] Provider card IS triggering on click now — rewrite this flow's card-click step to follow it into whatever view it now opens.",
     );
   }
+}
+
+// #217 Maximum File Size ceiling (100 MB). Helpers for 18-storage-max-file-size-217.spec.ts.
+
+export const STORAGE_SAVE_URL = /\/Storage\/Save/i;
+export const MAX_FILE_SIZE_LABEL = "Maximum File Size (MB)";
+export const MAX_FILE_SIZE_CEILING_MESSAGE = "Must be at most 100 MB";
+
+/**
+ * Records every POST to Storage/Save the page sends from now on. A step reads `length` when it
+ * starts and compares afterwards, so it can prove that the form sent no request (or exactly one).
+ */
+export function recordStorageSaveRequests(page: Page): Request[] {
+  const requests: Request[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && STORAGE_SAVE_URL.test(request.url())) {
+      requests.push(request);
+    }
+  });
+  return requests;
+}
+
+/** Fills the AWS fixture of 11-storage-flow (fake credentials) without saving. */
+export async function fillAwsFixtureFlow(page: Page, name: string) {
+  await page.getByPlaceholder("Enter name").fill(name);
+  await page.getByPlaceholder("Enter access key").fill("AKIA_TEST_KEY");
+  await page.getByPlaceholder("Enter secret key").fill("test-secret-value");
+  await page.getByPlaceholder("Enter region endpoint").fill("us-east-1");
+}
+
+export async function setMaxFileSizeFlow(page: Page, value: string) {
+  await page.getByRole("dialog").getByLabel(MAX_FILE_SIZE_LABEL).fill(value);
+}
+
+/** The Save button of the open Add or Edit Storage Configuration dialog. */
+export function storageDialogSaveButton(page: Page, heading: string) {
+  return page
+    .getByRole("dialog")
+    .filter({ hasText: heading })
+    .getByRole("button", { name: /^save$/i })
+    .last();
+}
+
+/** Opens the ⋮ menu of the card with this name and picks Edit. */
+export async function openEditStorageConfigurationFlow(page: Page, name: string) {
+  const card = page.locator('[class*="cursor-pointer"]').filter({ hasText: name }).first();
+  await expect(card).toBeVisible({ timeout: 15000 });
+  await card.locator("button").last().click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await expect(page.getByRole("heading", { name: "Edit Storage Configuration" })).toBeVisible();
 }
