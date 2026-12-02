@@ -178,7 +178,7 @@ public sealed class HostTests(ApiFactory api)
     {
         [Areas.Os] = [typeof(SecretExceptionFilter), typeof(DataValidationExceptionFilter), typeof(OrganizationAccessDeniedExceptionFilter), typeof(ProjectPolicyFilter)],
         [Areas.Data] = [],
-        [Areas.Logic] = [typeof(SecretExceptionFilter), typeof(FunctionExceptionFilter), typeof(DataValidationExceptionFilter)],
+        [Areas.Logic] = [typeof(SecretExceptionFilter), typeof(FunctionAppExceptionFilter), typeof(DataValidationExceptionFilter)],
         [Areas.Localization] = [],
         [Areas.Monitor] = [typeof(DataValidationExceptionFilter)],
     };

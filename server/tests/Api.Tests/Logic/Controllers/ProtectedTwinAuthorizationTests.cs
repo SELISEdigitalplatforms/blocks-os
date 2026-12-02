@@ -170,8 +170,6 @@ namespace Api.Tests.Logic.Controllers
             Row(typeof(global::Api.Controllers.Logic.WorkflowController), "WebhookByHeader", ""),
             Row(typeof(global::Api.Controllers.Logic.WorkflowController), "TestWebhookByHeader", ""),
             Row(typeof(global::Api.Controllers.Logic.SesEventsController), "Receive", ""),
-            Row(typeof(FunctionsController), "Invoke", ""),
-            Row(typeof(FunctionsController), "PollRunResult", ""),
             Row(typeof(global::Api.Controllers.Logic.ProxiesController), "Gateway", ""),
         };
 

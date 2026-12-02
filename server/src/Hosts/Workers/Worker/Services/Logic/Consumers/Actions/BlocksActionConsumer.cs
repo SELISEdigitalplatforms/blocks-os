@@ -1,5 +1,5 @@
 using Blocks.Genesis;
-using Functions.DomainService.Services;
+using Functions.DomainService.TenantApp.Actions;
 using Workflow.DomainService.Actions;
 
 namespace Logic.Worker.Consumers.Actions

@@ -31,7 +31,7 @@ namespace Functions.DomainService.Tests.TenantApp
         private readonly Mock<IRuntimeSessionStore> _sessions = new();
         private readonly Mock<IBootstrapComposer> _composer = new();
         private readonly Mock<ISecretResolver> _secrets = new();
-        private readonly FunctionAppTenantEntity _tenant = new() { TenantId = Tenant, Namespace = Namespace, Runtime = FunctionAppConstants.RuntimePods, SecretNames = [StripeKey] };
+        private readonly FunctionAppTenantEntity _tenant = new() { TenantId = Tenant, Namespace = Namespace, SecretNames = [StripeKey] };
 
         public FunctionRuntimeTests()
         {
@@ -99,16 +99,6 @@ namespace Functions.DomainService.Tests.TenantApp
         public async Task Bootstrap_OfANamespaceWithoutAPodsTenant_IsRefusedAs401()
         {
             var act = () => Runtime().BootstrapAsync(Token(subject: "system:serviceaccount:fn-tenantb:fn-app"));
-
-            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(401);
-        }
-
-        [Fact]
-        public async Task Bootstrap_OfATenantSwitchedBackToOld_IsRefused()
-        {
-            _tenant.Runtime = FunctionAppConstants.RuntimeOld;
-
-            var act = () => Runtime().BootstrapAsync(Token());
 
             (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(401);
         }

@@ -9,9 +9,6 @@ using Blocks.Hosting.Routing;
 using DomainService.Notification;
 using DomainService.Shared;
 using FluentAssertions;
-using Functions.DomainService.Dtos.Requests;
-using Functions.DomainService.Dtos.Responses;
-using Functions.DomainService.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -40,42 +37,6 @@ public sealed class LogicAreaTests(ApiFactory api)
         var client = api.CreateTenantClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.TestToken());
         return client;
-    }
-
-    // ---- function and proxy answers keep their own headers (Review Focus) ----
-
-    [Theory]
-    [InlineData("/api/logic/fn/fn-1/page")]
-    // The old path, rewritten to the logic area first.
-    [InlineData("/api/fn/fn-1/page")]
-    public async Task A_function_answering_HTML_keeps_its_CSP_sandbox_and_Cache_Control(string path)
-    {
-        var invocation = new Mock<IFunctionInvocationService>();
-        invocation.Setup(s => s.InvokeHttpAsync(api.TenantId, "fn-1", It.IsAny<InvokeFunctionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new InvokeResultDto
-            {
-                RunId = "run-1",
-                Status = "SUCCEEDED",
-                RespondSynchronously = true,
-                Result = """{"statusCode":200,"headers":{"content-type":"text/html; charset=utf-8","cache-control":"max-age=60","etag":"\"v1\""},"body":"<html><body>hi</body></html>"}""",
-            });
-        using var _ = TestOverrides.Use(invocation.Object);
-        using var client = api.CreateTenantClient();
-        client.DefaultRequestHeaders.Add("x-blocks-key", api.TenantId);
-
-        using var response = await client.GetAsync(path);
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        response.Content.Headers.ContentType!.MediaType.Should().Be("text/html");
-        response.Headers.GetValues("Content-Security-Policy").Should().Equal("sandbox");
-        response.Headers.CacheControl!.ToString().Should().Be("max-age=60");
-        response.Headers.ETag!.ToString().Should().Be("\"v1\"");
-        response.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
-        // logic's /api headers are nosniff and HSTS only: no console framing or referrer headers on a function's answer.
-        response.Headers.Contains("X-Frame-Options").Should().BeFalse();
-        response.Headers.Contains("Referrer-Policy").Should().BeFalse();
-        response.Headers.Contains("Pragma").Should().BeFalse();
-        (await response.Content.ReadAsStringAsync()).Should().Be("<html><body>hi</body></html>");
     }
 
     /// <summary>
@@ -257,14 +218,14 @@ public sealed class LogicAreaTests(ApiFactory api)
         foreach (var action in actions)
         {
             var area = AreaRouteConvention.AreaFromNamespace(action.ControllerTypeInfo.Namespace);
-            var hasFunctionFilter = FilterTypes(action).Contains(typeof(FunctionExceptionFilter));
+            var hasLogicFilter = FilterTypes(action).Contains(typeof(FunctionAppExceptionFilter));
             if (area == Areas.Logic)
             {
                 FilterTypes(action).Should().Contain(LogicFiltersConvention.FilterTypes, action.DisplayName);
             }
             else
             {
-                hasFunctionFilter.Should().BeFalse($"{action.DisplayName} is not a logic action");
+                hasLogicFilter.Should().BeFalse($"{action.DisplayName} is not a logic action");
             }
         }
 

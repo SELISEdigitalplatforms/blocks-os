@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Functions.DomainService.TenantApp
 {
-    /// <summary>Registers the Tenant Function App (Api and Worker). Nothing here changes the old runner path.</summary>
+    /// <summary>Registers the Tenant Function App (Api and Worker), the only function runtime.</summary>
     public static class FunctionAppServiceCollectionExtensions
     {
         public static IServiceCollection AddFunctionAppServices(this IServiceCollection services, IConfiguration? configuration)
@@ -26,9 +26,8 @@ namespace Functions.DomainService.TenantApp
             // No client timeout: calls set their own, and SSE relays stay open.
             services.AddHttpClient(FunctionsServiceClient.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan);
 
-            // Tenants and the runtime switch.
+            // Tenants.
             services.AddSingleton<IFunctionAppTenantRepository, FunctionAppTenantRepository>();
-            services.AddSingleton<IFunctionRuntimeModeService, FunctionRuntimeModeService>();
             services.AddSingleton<IFunctionAppSettingsService, FunctionAppSettingsService>();
 
             // Tenant-scoped logins.

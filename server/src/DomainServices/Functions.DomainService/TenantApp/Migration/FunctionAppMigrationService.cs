@@ -1,14 +1,13 @@
 using Functions.DomainService.Repositories;
 using Functions.DomainService.TenantApp.Logins;
-using Functions.DomainService.TenantApp.Tenants;
 using Functions.DomainService.TenantApp.Workspace;
 
 namespace Functions.DomainService.TenantApp.Migration
 {
     /// <summary>
-    /// Moves a project's old functions into the Function App workspace. Dry run returns the report only; a real run
-    /// creates the first commit (refused when the workspace already has one) and switches the runtime to pods only
-    /// when asked. The old functions are not changed, so rollback = runtime back to old.
+    /// One-time move of a project's old functions into the Function App workspace. Dry run returns the report only; a
+    /// real run creates the first commit (refused when the workspace already has one) and, when asked
+    /// (<c>switchRuntime</c>), issues the tenant logins the pods need. The old functions are not changed.
     /// </summary>
     public interface IFunctionAppMigrationService
     {
@@ -27,14 +26,14 @@ namespace Functions.DomainService.TenantApp.Migration
         private readonly OldFunctionStores _old;
         private readonly IWorkspaceBlobRepository _blobs;
         private readonly IWorkspaceCommitRepository _commits;
-        private readonly IFunctionAppSettingsService _settings;
+        private readonly ITenantLoginService _logins;
 
-        public FunctionAppMigrationService(OldFunctionStores old, IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, IFunctionAppSettingsService settings)
+        public FunctionAppMigrationService(OldFunctionStores old, IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, ITenantLoginService logins)
         {
             _old = old;
             _blobs = blobs;
             _commits = commits;
-            _settings = settings;
+            _logins = logins;
         }
 
         public async Task<MigrationReport> MigrateAsync(string tenantId, string? userId, string? email, bool dryRun, bool switchRuntime, CancellationToken cancellationToken = default)
@@ -70,7 +69,7 @@ namespace Functions.DomainService.TenantApp.Migration
                 throw FunctionAppException.Conflict("Someone committed to the workspace meanwhile; the migration runs only on an empty workspace.");
             }
 
-            if (switchRuntime) await _settings.SetRuntimeAsync(tenantId, FunctionAppConstants.RuntimePods, userId, cancellationToken);
+            if (switchRuntime) await _logins.GetOrIssueAsync(tenantId, cancellationToken);
             return plan.Report with { DryRun = false, CommitId = commit.Id, RuntimeSwitched = switchRuntime };
         }
 
