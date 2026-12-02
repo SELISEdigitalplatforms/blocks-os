@@ -109,7 +109,7 @@ export const NodeSchemaTransformMergeV2: NodeSchemaDefinition = {
         defaultValue: MERGE_ADD_SUFFIX,
         hidden: (data) => !isCombine(data) || !hasClashHandling(data),
         optionsDependencies: ["numberInputs"],
-        options: async (data) => resolveClashOptions(data.numberInputs),
+        options: (data) => Promise.resolve(resolveClashOptions(data.numberInputs)),
         // Adding input numbers hides the nested-field settings; as in n8n, hidden settings are not kept.
         onChange: (value, data) => {
           if (value !== MERGE_ADD_SUFFIX) return;
