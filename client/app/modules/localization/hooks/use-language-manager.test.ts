@@ -1459,6 +1459,21 @@ describe("localization/hooks/use-language-manager", () => {
       expect(callsFor("b")).toBe(MAX);
     });
 
+    it("stops polling a key whose job is removed, without settling it", async () => {
+      vi.useFakeTimers();
+      svc.fetchBlocksLanguageKeyById.mockImplementation(async ({ itemId }) => keyAt(itemId, BASE));
+      const { rerender, onSettled } = renderPoller([job("a"), job("b")]);
+      await vi.advanceTimersByTimeAsync(INTERVAL * 2);
+      expect(callsFor("a")).toBe(2);
+
+      rerender({ jobs: [job("b")], cb: onSettled });
+      await vi.advanceTimersByTimeAsync(INTERVAL * 5);
+
+      expect(callsFor("a")).toBe(2);
+      expect(callsFor("b")).toBe(7);
+      expect(onSettled).not.toHaveBeenCalled();
+    });
+
     it("keeps the schedule when re-rendered with a new callback every 500 ms (C5)", async () => {
       vi.useFakeTimers();
       svc.fetchBlocksLanguageKeyById.mockResolvedValue(keyAt("k1", BASE));

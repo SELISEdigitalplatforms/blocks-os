@@ -107,6 +107,9 @@ describe("useTranslationJobs", () => {
     ).toBe("all");
     expect(getTranslateEventKind({})).toBe("any");
     expect(getTranslateEventKind({ payload: { responseKey: "Other" } })).toBe("any");
+    expect(getTranslateEventKind("{not json")).toBe("any");
+    expect(getTranslateEventKind({ message: "null" })).toBe("any");
+    expect(getTranslateEventKind(42)).toBe("any");
   });
 
   describe("single-key jobs", () => {
