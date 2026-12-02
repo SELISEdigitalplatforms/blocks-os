@@ -109,6 +109,12 @@ export const OS_FEATURES = [
     spec: "os/tests/02-secrets-and-configs/11-storage-flow.spec.ts",
   },
   {
+    id: "storage-max-file-size",
+    name: "Secrets & Configs — Storage max file size 100 MB (#217)",
+    enabled: true,
+    spec: "os/tests/02-secrets-and-configs/18-storage-max-file-size-217.spec.ts",
+  },
+  {
     id: "webhook-details",
     name: "Secrets & Configs — Webhook detail page (#748)",
     enabled: true,
