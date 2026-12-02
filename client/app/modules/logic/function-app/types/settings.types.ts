@@ -15,6 +15,22 @@ export type MiddlewarePhase = (typeof MIDDLEWARE_PHASES)[number];
 
 export type FunctionAccess = "public" | "private";
 
+export type AccessMatch = "any" | "all";
+export type AccessCombine = "or" | "and";
+
+/**
+ * Extra rules for signed-in callers (visibility private only): the roles (slugs) and permissions (resource keys) the
+ * caller's token must carry. `roleMatch`/`permissionMatch`: any or all of each list; `combine`: how the two lists join
+ * when both are set. Left out when both lists are empty.
+ */
+export interface IFunctionAccessRules {
+  roles?: string[];
+  permissions?: string[];
+  roleMatch?: AccessMatch;
+  permissionMatch?: AccessMatch;
+  combine?: AccessCombine;
+}
+
 export interface IFunctionRoute {
   method: RouteMethod;
   path: string;
@@ -29,6 +45,7 @@ export interface IFunctionSchedule {
 export interface IFunctionSettings {
   name?: string;
   visibility?: FunctionAccess;
+  access?: IFunctionAccessRules;
   routes?: IFunctionRoute[];
   triggers?: FunctionTrigger[];
   bodyLimitBytes?: number;

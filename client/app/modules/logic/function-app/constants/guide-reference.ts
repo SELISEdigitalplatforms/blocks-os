@@ -171,7 +171,7 @@ ctx.log.info("called", { who });`,
     name: "ctx.auth.require",
     group: G.caller,
     tag: "Caller",
-    meaning: "Stops the run unless the caller's token has the permission or role. Answers 403 when it lacks it, and 401 when there is no token.",
+    meaning: "Stops the run unless the caller's token has the permission or role. Answers 403 when it lacks it, and 401 when there is no token. For one rule for the whole function, set roles and permissions in Settings → Trigger → Web address instead.",
     signature: ["ctx.auth.require(permission: string): void"],
     members: ["require"],
     example: `ctx.auth.require("orders::write");

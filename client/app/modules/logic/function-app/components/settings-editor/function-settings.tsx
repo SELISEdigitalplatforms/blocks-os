@@ -62,7 +62,7 @@ export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId
   const used = new Set(MIDDLEWARE_PHASES.flatMap((phase) => shownFor(activeMiddleware, fn, phase)).filter((entry) => !fn.skipMiddleware.includes(entry.name)).map((entry) => entry.name));
 
   const items: ISettingsMenuItem[] = [
-    { id: "trigger", label: t("SETTINGS_TAB.TRIGGER"), icon: Zap, status: { text: triggerStatus(draft.value, t), tone: "plain" }, keywords: ["http", "route", "schedule", "cron", "action"] },
+    { id: "trigger", label: t("SETTINGS_TAB.TRIGGER"), icon: Zap, status: { text: triggerStatus(draft.value, t), tone: "plain" }, keywords: ["http", "route", "schedule", "cron", "action", "role", "permission", "access", "signed-in", "public"] },
     { id: "middleware", label: t("SETTINGS_TAB.MIDDLEWARE"), icon: Layers, status: { text: String(used.size), tone: "plain" }, keywords: ["tags", "order", "skip"] },
     {
       id: "config",

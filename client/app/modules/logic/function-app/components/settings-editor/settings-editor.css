@@ -183,6 +183,10 @@
   border-color: var(--vs-focus);
 }
 
+.se-card[data-disabled="true"] .se-card-head label {
+  opacity: 0.6;
+}
+
 .se-card-head {
   display: flex;
   align-items: flex-start;
@@ -452,6 +456,10 @@
   border-radius: 2px;
   background: var(--vs-ui2);
   font-size: 12px;
+}
+
+.se-tag[data-missing="true"] {
+  outline: 1px solid var(--vs-warn);
 }
 
 .se-tag-input input {
