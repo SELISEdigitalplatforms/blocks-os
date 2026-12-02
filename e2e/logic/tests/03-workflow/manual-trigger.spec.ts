@@ -174,12 +174,35 @@ test.describe("workflow — Manual Trigger (blocks-os-net-react#165)", () => {
         // H5: the busy control ("Running workflow", aria-busy) replaces Play from the click (save + start in
         // flight) until the run's finished notification, so it is watched for from before the click.
         // One locator for all of H5 at once: aria-busy, the name "Running workflow" and disabled.
-        const runningShown = editor.runningControl
-          .and(page.getByRole("button", { name: "Running workflow", exact: true }))
-          .and(page.locator("button:disabled"))
-          .waitFor({ state: "visible", timeout: 60_000 });
+        // A fast run shows the control for only a few hundred ms, shorter than a locator poll interval, so
+        // the page itself records the first busy control (label and disabled) the moment it is rendered.
+        const runningShown = page.evaluate(
+          () =>
+            new Promise<{ label: string | null; disabled: boolean }>((resolve, reject) => {
+              const find = () =>
+                document.querySelector<HTMLButtonElement>(
+                  '[role="tabpanel"] .react-flow__controls button[aria-busy="true"]',
+                );
+              const report = (button: HTMLButtonElement) =>
+                resolve({ label: button.getAttribute("aria-label"), disabled: button.disabled });
+              const observer = new MutationObserver(() => {
+                const button = find();
+                if (!button) return;
+                observer.disconnect();
+                report(button);
+              });
+              observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+              setTimeout(() => {
+                observer.disconnect();
+                reject(new Error("no busy Execute Workflow control within 60 s"));
+              }, 60_000);
+            }),
+        );
         const itemId = await editor.startManualRun(MANUAL_NODE_NAMES.start);
-        await runningShown;
+        expect(await runningShown, "busy control: Running workflow, disabled").toEqual({
+          label: "Running workflow",
+          disabled: true,
+        });
         // The screenshot only when the (fast) run has not finished yet.
         if (await editor.runningControl.isVisible())
           await screenshot("step3-running-control-1440x900.png");
@@ -349,7 +372,12 @@ test.describe("workflow — Manual Trigger (blocks-os-net-react#165)", () => {
         const startId = await editor.nodeId(MANUAL_NODE_NAMES.start);
         const productionUrl = `${tenantPath.prefix}/webhook/${tenantPath.tenant}/${workflowA!.workflowId}/${startId}`;
         const response = await page.request.post(productionUrl, { data: { probe: "manual-161" } });
-        expect(response.status(), "production webhook on a Manual Trigger").toBe(401);
+        // da617ce3 (dev, 2026-12-01): a non-webhook node id gets the unknown-id answer, before auth or the body.
+        expect(response.status(), "production webhook on a Manual Trigger").toBe(200);
+        expect(await response.json()).toMatchObject({
+          executionId: null,
+          status: "Workflow not found",
+        });
         await page.waitForTimeout(5_000);
         expect(await executionsOfA(), "no execution started").toBe(before);
       });
@@ -382,6 +410,26 @@ test.describe("workflow — Manual Trigger (blocks-os-net-react#165)", () => {
         await expect(editor.canvasNode("Webhook")).toBeVisible();
         await inspector.closeIfOpen();
         await editor.fitViewButton().click();
+        // Fit view animates the viewport: drag only once the handles stopped moving, or the drop misses Stamp.
+        const handleBox = async () =>
+          JSON.stringify(
+            await editor
+              .targetHandles(editor.canvasNode(MANUAL_NODE_NAMES.stamp))
+              .first()
+              .boundingBox(),
+          );
+        let lastBox = await handleBox();
+        await expect
+          .poll(
+            async () => {
+              const box = await handleBox();
+              const stable = box === lastBox;
+              lastBox = box;
+              return stable;
+            },
+            { intervals: [250] },
+          )
+          .toBe(true);
         await editor.connectNodes("Webhook", MANUAL_NODE_NAMES.stamp);
         await expect(
           editor.edgeBetween(
