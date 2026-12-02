@@ -33,7 +33,8 @@ const bodyOf = (draft: IRequestDraft, values: ReadonlyMap<string, string>): Pick
     const form = new FormData();
     const rows = fillRows(draft.formFields, values);
     rows.forEach((row) => form.append(row.name, row.file ?? row.value));
-    return { body: form, bodyText: rows.map((row) => `${row.name}=${row.file ? `@${row.file.name}` : row.value}`).join("\n") };
+    const shown = (row: IKeyValue) => (row.file ? "@" + row.file.name : row.value);
+    return { body: form, bodyText: rows.map((row) => `${row.name}=${shown(row)}`).join("\n") };
   }
   if (draft.bodyMode === "urlencoded") {
     const search = new URLSearchParams();
@@ -46,7 +47,8 @@ const bodyOf = (draft: IRequestDraft, values: ReadonlyMap<string, string>): Pick
 
 /** The call of an HTTP draft. A Bearer token (Auth) is added as Authorization; it is never stored. */
 export const buildCall = (draft: IRequestDraft, values: ReadonlyMap<string, string>): ICallSpec => {
-  const rawPath = substitute(fillPath(draft.path, draft.pathValues), values);
+  const pathValues = Object.fromEntries(Object.entries(draft.pathValues).map(([name, value]) => [name, substitute(value, values)]));
+  const rawPath = substitute(fillPath(draft.path, pathValues), values);
   const path = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
   const headers: Record<string, string> = Object.fromEntries(fillRows(draft.headers, values).map((row) => [row.name, row.value]));
   const { body, bodyText } = bodyOf(draft, values);

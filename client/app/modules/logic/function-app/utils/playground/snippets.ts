@@ -22,18 +22,22 @@ export const TOKEN_PLACEHOLDER = "{{token}}";
 export const hideToken = (headers: Readonly<Record<string, string>>): Record<string, string> =>
   Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, name.toLowerCase() === "authorization" ? `Bearer ${TOKEN_PLACEHOLDER}` : value]));
 
-const quoteShell = (text: string) => `'${text.replaceAll("'", String.raw`'\''`)}'`;
+const SHELL_QUOTE = String.raw`'\''`;
+const CS_QUOTE = String.raw`\"`;
+const CS_NEWLINE = String.raw`\n`;
+const CONTENT_TYPE = "content-type";
+const quoteShell = (text: string) => "'" + text.replaceAll("'", SHELL_QUOTE) + "'";
 const quoteJs = (text: string) => JSON.stringify(text);
-const quoteCs = (text: string) => `"${text.replaceAll("\\", "\\\\").replaceAll('"', String.raw`\"`).replaceAll("\n", String.raw`\n`)}"`;
+const quoteCs = (text: string) => '"' + text.replaceAll("\\", "\\\\").replaceAll('"', CS_QUOTE).replaceAll("\n", CS_NEWLINE) + '"';
 const quotePy = (text: string) => JSON.stringify(text);
 
 const withoutContentTypeForForm = (input: ISnippetInput) =>
-  input.form ? Object.entries(input.headers).filter(([name]) => name.toLowerCase() !== "content-type") : Object.entries(input.headers);
+  input.form ? Object.entries(input.headers).filter(([name]) => name.toLowerCase() !== CONTENT_TYPE) : Object.entries(input.headers);
 
 const curl = (input: ISnippetInput) => {
   const lines = [`curl -X ${input.method} ${quoteShell(input.url)}`];
-  withoutContentTypeForForm(input).forEach(([name, value]) => lines.push(`  -H ${quoteShell(`${name}: ${value}`)}`));
-  input.form?.forEach((field) => lines.push(`  -F ${quoteShell(field.file ? `${field.name}=@${field.file}` : `${field.name}=${field.value}`)}`));
+  withoutContentTypeForForm(input).forEach(([name, value]) => lines.push("  -H " + quoteShell(name + ": " + value)));
+  input.form?.forEach((field) => lines.push("  -F " + quoteShell(field.file ? field.name + "=@" + field.file : field.name + "=" + field.value)));
   if (input.body !== undefined) lines.push(`  --data-raw ${quoteShell(input.body)}`);
   return lines.join(" \\\n");
 };
@@ -83,7 +87,7 @@ const axiosCode = (input: ISnippetInput) => {
 };
 
 const contentTypeOf = (headers: Readonly<Record<string, string>>) =>
-  Object.entries(headers).find(([name]) => name.toLowerCase() === "content-type")?.[1] ?? "text/plain";
+  Object.entries(headers).find(([name]) => name.toLowerCase() === CONTENT_TYPE)?.[1] ?? "text/plain";
 
 const csharpBody = (input: ISnippetInput) => {
   if (input.form) {
@@ -107,7 +111,7 @@ const csharpCode = (input: ISnippetInput) =>
     "using var client = new HttpClient();",
     `using var request = new HttpRequestMessage(new HttpMethod(${quoteCs(input.method)}), ${quoteCs(input.url)});`,
     ...Object.entries(input.headers)
-      .filter(([name]) => name.toLowerCase() !== "content-type")
+      .filter(([name]) => name.toLowerCase() !== CONTENT_TYPE)
       .map(([name, value]) => `request.Headers.TryAddWithoutValidation(${quoteCs(name)}, ${quoteCs(value)});`),
     ...csharpBody(input),
     "using var response = await client.SendAsync(request);",
