@@ -3,6 +3,21 @@ import { type Page, type Locator, expect } from "@playwright/test";
 const CHROME_WEB_STORE_LISTING_URL =
   "https://chromewebstore.google.com/detail/selise-blocks-assistant/ehnhmdghlkaeaiinoahgipdeogkikjem";
 
+/** Where the setup-step screenshots are served from (SPEC22 A1). */
+export const EXTENSION_GUIDE_IMAGE_PATH = "/assets/images/localization/extension-guide";
+/**
+ * Matches the pre-SPEC22 folder (directly under images/), whose 404s browsers may have cached as
+ * immutable. Nothing may request it; the new folder (under localization/) does not match.
+ */
+export const OLD_EXTENSION_GUIDE_IMAGE_URL = /\/images\/extension-guide\//;
+
+export interface ExpectedGuideImage {
+  file: string;
+  alt: string;
+  width: number;
+  height: number;
+}
+
 export class ExtensionGuidesPage {
   readonly page: Page;
 
@@ -35,6 +50,40 @@ export class ExtensionGuidesPage {
 
   getAccordionButton(name: string): Locator {
     return this.page.getByRole("button", { name });
+  }
+
+  /** The screenshots inside a setup step's accordion item. */
+  stepImages(name: string): Locator {
+    // The Radix item is the trigger's nearest <div data-state> (the trigger sits in an <h3>).
+    return this.getAccordionButton(name)
+      .locator("xpath=ancestor::div[@data-state][1]")
+      .locator("img");
+  }
+
+  /** Asserts an expanded step shows exactly these screenshots, loaded, in this order (SPEC22 H1-H5, H8). */
+  async expectStepImagesLoaded(name: string, expected: ExpectedGuideImage[]) {
+    const images = this.stepImages(name);
+    await expect(images).toHaveCount(expected.length);
+    for (const [index, image] of expected.entries()) {
+      const img = images.nth(index);
+      await expect(img).toBeVisible();
+      await expect(img).toHaveAttribute("src", `${EXTENSION_GUIDE_IMAGE_PATH}/${image.file}`);
+      await expect(img).toHaveAttribute("alt", image.alt);
+      await expect(img).toHaveAttribute("width", String(image.width));
+      await expect(img).toHaveAttribute("height", String(image.height));
+      await expect
+        .poll(() => img.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : -1)))
+        .toBe(image.width);
+    }
+  }
+
+  /** Asserts a screenshot failed to load and keeps its alt text (SPEC22 C3). */
+  async expectStepImageBroken(name: string, alt: string) {
+    const img = this.stepImages(name).first();
+    await expect(img).toHaveAttribute("alt", alt);
+    await expect
+      .poll(() => img.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : -1)))
+      .toBe(0);
   }
 
   async expectAccordionCollapsed(button: Locator) {
