@@ -1,0 +1,146 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Blocks.Genesis;
+using Functions.DomainService.TenantApp.Tenants;
+using Functions.DomainService.TenantApp.Workspace;
+using Microsoft.Extensions.Logging;
+using StackExchange.Redis;
+using Workflow.DomainService.Actions;
+
+namespace Functions.DomainService.TenantApp.Actions
+{
+    /// <summary>Item types of the inbox contract (inbox.ts).</summary>
+    public static class InboxItemTypes
+    {
+        public const string Action = "action";
+        public const string Schedule = "schedule";
+    }
+
+    /// <summary>One inbox item (contract inbox.ts; every stream field is text). <paramref name="Type"/> defaults to an action.</summary>
+    public sealed record InboxItem(string FunctionId, string Payload, string IdempotencyKey, string RequestId, string Type = InboxItemTypes.Action);
+
+    /// <summary>Writes Actions to the tenant inbox stream <c>fn:{t}:in</c> (the pods read it with group fn-workers).</summary>
+    public interface ITenantInboxWriter
+    {
+        Task WriteAsync(string tenantId, InboxItem item, CancellationToken cancellationToken = default);
+    }
+
+    /// <summary>
+    /// An Action goes to the tenant inbox: one item per subscribed function of the live commit. Nothing deployed =
+    /// dropped (logged).
+    /// </summary>
+    public interface IFunctionAppActionRouter
+    {
+        Task RouteAsync(string tenantId, BlocksAction action, CancellationToken cancellationToken = default);
+    }
+
+    /// <inheritdoc cref="ITenantInboxWriter"/>
+    public sealed class TenantInboxWriter(ICacheClient cache, TimeProvider? clock = null) : ITenantInboxWriter
+    {
+        private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
+        public Task WriteAsync(string tenantId, InboxItem item, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(item);
+            NameValueEntry[] fields =
+            [
+                new("type", item.Type),
+                new("functionId", item.FunctionId),
+                new("payload", item.Payload),
+                new("attempt", "0"),
+                new("enqueuedAt", _clock.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)),
+                new("idempotencyKey", item.IdempotencyKey),
+                new("requestId", item.RequestId),
+            ];
+            return cache.CacheDatabase().StreamAddAsync(FunctionAppConstants.InboxStream(tenantId), fields);
+        }
+    }
+
+    /// <inheritdoc cref="IFunctionAppActionRouter"/>
+    public sealed partial class FunctionAppActionRouter : IFunctionAppActionRouter
+    {
+        private const int MaxCachedCommits = 500;
+        private readonly IFunctionAppTenantRepository _tenants;
+        private readonly IWorkspaceCommitRepository _commits;
+        private readonly IWorkspaceBlobRepository _blobs;
+        private readonly ITenantInboxWriter _inbox;
+        private readonly ILogger<FunctionAppActionRouter> _logger;
+        // A commit never changes, so its subscriptions are cached by commit id.
+        private readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>> _subscriptions = new(StringComparer.Ordinal);
+
+        public FunctionAppActionRouter(IFunctionAppTenantRepository tenants, IWorkspaceCommitRepository commits,
+            IWorkspaceBlobRepository blobs, ITenantInboxWriter inbox, ILogger<FunctionAppActionRouter> logger)
+        {
+            _tenants = tenants;
+            _commits = commits;
+            _blobs = blobs;
+            _inbox = inbox;
+            _logger = logger;
+        }
+
+        [GeneratedRegex("^[\\w.:-]{1,128}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+        private static partial Regex KeyPattern();
+
+        public async Task RouteAsync(string tenantId, BlocksAction action, CancellationToken cancellationToken = default)
+        {
+            var tenant = await _tenants.GetAsync(tenantId, cancellationToken);
+            if (string.IsNullOrEmpty(tenant?.DeployedCommitId))
+            {
+                _logger.LogInformation("Action {EventId} for tenant {TenantId}: nothing deployed on the function app yet; dropped", action.Id, tenantId);
+                return;
+            }
+
+            var subscribers = await SubscribersAsync(tenantId, tenant.DeployedCommitId, cancellationToken);
+            var functions = subscribers.TryGetValue(action.Action, out var list) ? list : [];
+            var payload = ActionTriggerData.ToJson(action);
+            var eventKey = Hash(action.Id);
+            foreach (var functionId in functions)
+            {
+                await _inbox.WriteAsync(tenantId, new InboxItem(functionId, payload, $"action.{eventKey}.{functionId}", RequestIdOf(action.Id, eventKey)), cancellationToken);
+            }
+            _logger.LogInformation("Action {Action} ({EventId}) put in the inbox of tenant {TenantId} for {Count} functions", action.Action, action.Id, tenantId, functions.Count);
+        }
+
+        /// <summary>Action name → function ids with the action trigger that list it (settings files of the commit).</summary>
+        private async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> SubscribersAsync(string tenantId, string commitId, CancellationToken cancellationToken)
+        {
+            var key = tenantId + ":" + commitId;
+            if (_subscriptions.TryGetValue(key, out var cached)) return cached;
+
+            var commit = await _commits.GetAsync(tenantId, commitId, cancellationToken)
+                ?? throw new InvalidOperationException("The deployed commit is missing.");
+            var functionIds = commit.Files.Select(f => WorkspacePathRules.FunctionIdOf(f.Path)).Where(id => id is not null).Select(id => id!).ToHashSet(StringComparer.Ordinal);
+            var settings = commit.Files
+                .Where(f => f.Path.StartsWith(WorkspacePathRules.FunctionSettingsFolder, StringComparison.Ordinal))
+                .Select(f => (Id: Path.GetFileNameWithoutExtension(f.Path), f.Hash))
+                .Where(s => functionIds.Contains(s.Id))
+                .ToList();
+            var contents = await _blobs.GetManyAsync(tenantId, settings.Select(s => s.Hash), cancellationToken);
+
+            var map = settings
+                .SelectMany(s => WorkspaceSettings.ActionsOf(contents.GetValueOrDefault(s.Hash)).Select(action => (Action: action, s.Id)))
+                .GroupBy(p => p.Action, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(p => p.Id).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)], StringComparer.Ordinal);
+            if (_subscriptions.Count >= MaxCachedCommits) _subscriptions.Clear();
+            _subscriptions[key] = map;
+            return map;
+        }
+
+        private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text ?? string.Empty)))[..32].ToLowerInvariant();
+
+        private static string RequestIdOf(string eventId, string eventKey)
+        {
+            try
+            {
+                return !string.IsNullOrEmpty(eventId) && KeyPattern().IsMatch(eventId) ? eventId : "action." + eventKey;
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return "action." + eventKey;
+            }
+        }
+    }
+}

@@ -515,7 +515,8 @@ namespace Api.Controllers.Logic
             // (token required) policy so an anonymous caller cannot probe which slugs exist: 401 before 404.
             var config = await _gatewayService.ResolveAsync(tenantId, slug, aborted);
             var policy = config?.Access ?? EndpointAccessPolicy.RequireToken();
-            var decision = await _accessAuthorizer.AuthorizeAsync(Request, tenantId, policy, aborted);
+            // var decision = await _accessAuthorizer.AuthorizeAsync(Request, tenantId, policy, aborted);
+            var decision = await _accessAuthorizer.AuthorizeWithRolePermissionsAsync(Request, tenantId, policy, aborted); // a permission granted through the caller's roles counts too (#12283)
             if (decision.Status == EndpointAccessStatus.Unauthenticated)
             {
                 _logger.LogWarning("Proxy gateway: rejected unauthenticated {Method} {Path} (tenant {TenantId}).", method, requestPath, tenantId);

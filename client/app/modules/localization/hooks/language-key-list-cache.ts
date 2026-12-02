@@ -9,6 +9,14 @@ import type {
 /** Rewrites the loaded rows of the All view, e.g. to replace an edited key or drop deleted ones. */
 export type LanguageKeyRowsPatch = (keys: IBlocksLanguageKey[]) => IBlocksLanguageKey[];
 
+/** A patch that drops deleted rows; it carries the IDs that were deleted, loaded or not. */
+export type LanguageKeyRowsRemoval = LanguageKeyRowsPatch & {
+  readonly removedItemIds: ReadonlySet<string>;
+};
+
+const isRowRemoval = (patch: LanguageKeyRowsPatch): patch is LanguageKeyRowsRemoval =>
+  "removedItemIds" in patch;
+
 /**
  * How a mutation affects the All view: `patch` applies a change it already knows to the loaded rows,
  * `keep` leaves them (nothing visible changed yet), `reset` reloads from the first chunk.
@@ -18,26 +26,47 @@ export type AllViewRefresh = "reset" | "keep" | LanguageKeyRowsPatch;
 const isAllViewQuery = (queryKey: QueryKey) =>
   queryKey[1] === localizationQueryKeys.languageKeys.infinitePrefix[1];
 
+/** What {@link refreshLanguageKeyLists} did to the All view. */
+export interface LanguageKeyListsRefresh {
+  /** An All-view query on screen was reset, so it reloads from its first chunk. */
+  resetActiveAllView: boolean;
+}
+
 /**
  * Refreshes key lists after a mutation. Paged lists are invalidated exactly as before. The All view is
  * never invalidated, because refetching it would re-request every loaded chunk (up to 50 calls);
  * it is patched, kept or reset to its first chunk instead.
+ *
+ * A delete ({@link removeLanguageKeyRows}) resets a query from its first chunk, instead of patching
+ * it, whenever the rows or the total it would be left with can be wrong:
+ * - the duplicates list, which is chunked by page number: a delete shifts the server's offsets, and
+ *   can drop the deleted key's twin from the list, so it is reset when rows went or it is on screen;
+ * - a query on screen that had not loaded every deleted key (its chunk was evicted), since the
+ *   loaded rows alone can't say how far its total drops;
+ * - a query whose every loaded row went, which has nothing left to scroll to load the rest.
  */
-export const refreshLanguageKeyLists = (queryClient: QueryClient, allView: AllViewRefresh) => {
+export const refreshLanguageKeyLists = (
+  queryClient: QueryClient,
+  allView: AllViewRefresh,
+): LanguageKeyListsRefresh => {
   void queryClient.invalidateQueries({
     queryKey: localizationQueryKeys.languageKeys.all,
     predicate: (query) => !isAllViewQuery(query.queryKey),
   });
 
-  if (allView === "keep") return;
+  if (allView === "keep") return { resetActiveAllView: false };
   if (allView === "reset") {
+    const resetActiveAllView = queryClient
+      .getQueryCache()
+      .findAll({ queryKey: localizationQueryKeys.languageKeys.infinitePrefix })
+      .some((query) => query.isActive());
     void queryClient.resetQueries({ queryKey: localizationQueryKeys.languageKeys.infinitePrefix });
-    return;
+    return { resetActiveAllView };
   }
 
-  // A view whose every loaded row was removed has nothing left to scroll, so it would never ask for
-  // the keys after it and would show as empty; it reloads from its first chunk instead.
-  const emptiedQueryKeys: QueryKey[] = [];
+  const requestedIds = isRowRemoval(allView) ? allView.removedItemIds : null;
+  const resetQueryKeys: QueryKey[] = [];
+  let resetActiveAllView = false;
   const queries = queryClient.getQueriesData<InfiniteData<IBlocksLanguageKeyResponse>>({
     queryKey: localizationQueryKeys.languageKeys.infinitePrefix,
   });
@@ -49,8 +78,18 @@ export const refreshLanguageKeyLists = (queryClient: QueryClient, allView: AllVi
       removed += page.keys.length - keys.length;
       return { ...page, keys };
     });
-    if (removed > 0 && pages.every((page) => page.keys.length === 0)) {
-      emptiedQueryKeys.push(queryKey);
+    const isActive =
+      queryClient.getQueryCache().find({ queryKey, exact: true })?.isActive() ?? false;
+    const emptied = removed > 0 && pages.every((page) => page.keys.length === 0);
+    const isPagedByNumber = localizationQueryKeys.languageKeys.isPageNumberInfinite(queryKey);
+    const mustReset =
+      emptied ||
+      (requestedIds !== null &&
+        ((isPagedByNumber && (removed > 0 || isActive)) ||
+          (isActive && removed < requestedIds.size)));
+    if (mustReset) {
+      resetQueryKeys.push(queryKey);
+      resetActiveAllView ||= isActive;
       continue;
     }
     queryClient.setQueryData<InfiniteData<IBlocksLanguageKeyResponse>>(
@@ -66,9 +105,10 @@ export const refreshLanguageKeyLists = (queryClient: QueryClient, allView: AllVi
           },
     );
   }
-  for (const queryKey of emptiedQueryKeys) {
+  for (const queryKey of resetQueryKeys) {
     void queryClient.resetQueries({ queryKey, exact: true });
   }
+  return { resetActiveAllView };
 };
 
 /**
@@ -111,12 +151,13 @@ export const savedLanguageKeyRow = ({
 }: ISaveBlocksLanguageKeyPayload): Partial<IBlocksLanguageKey> & { itemId: string } =>
   glossaryIdsOnly ? { itemId: key.itemId, glossaryIds: key.glossaryIds } : key;
 
-export const removeLanguageKeyRows =
-  (itemIds: string[]): LanguageKeyRowsPatch =>
-  (keys) => {
-    const removedIds = new Set(itemIds);
-    return keys.filter((key) => !removedIds.has(key.itemId));
-  };
+export const removeLanguageKeyRows = (itemIds: string[]): LanguageKeyRowsRemoval => {
+  const removedItemIds: ReadonlySet<string> = new Set(itemIds);
+  return Object.assign(
+    (keys: IBlocksLanguageKey[]) => keys.filter((key) => !removedItemIds.has(key.itemId)),
+    { removedItemIds },
+  );
+};
 
 export const removeGlossaryFromLanguageKeyRows =
   (glossaryId: string): LanguageKeyRowsPatch =>

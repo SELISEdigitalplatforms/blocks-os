@@ -41,6 +41,18 @@ export const routes: RouteObject[] = [
   { path: "schedule/:scheduleId", ...page(() => import("./pages/schedules/schedule-details-page"), { monaco: true }) },
   { path: "functions", ...page(() => import("./pages/functions/functions-page"), { monaco: true }) },
   { path: "functions/:functionId", ...page(() => import("./pages/functions/function-details-page"), { monaco: true }) },
+  // Function App pages. The `-` segment is never a function id, so `functions/:functionId` cannot shadow them.
+  // Pages the workbench replaced: old links land on the Functions page.
+  { path: "functions/-/middleware", element: <Navigate to="../functions" replace /> },
+  { path: "functions/-/middleware/:name", element: <Navigate to="../functions" replace /> },
+  { path: "functions/-/packages", element: <Navigate to="../functions" replace /> },
+  { path: "functions/-/history", element: <Navigate to="../functions" replace /> },
+  { path: "functions/-/history/:commitId", element: <Navigate to="../functions" replace /> },
+  { path: "functions/-/merge", element: <Navigate to="../functions" replace /> },
+  { path: "functions/-/playground", ...page(() => import("./pages/function-app/playground-route-page")) },
+  { path: "functions/-/dashboard", ...page(() => import("./pages/function-app/dashboard-route-page")) },
+  { path: "functions/-/deploys", element: <Navigate to="../functions" replace /> },
+  { path: "functions/-/deploys/:deployId", element: <Navigate to="../functions" replace /> },
   { path: "proxy", ...page(() => import("./pages/proxy/proxies-page"), { monaco: true }) },
   { path: "proxy/new", ...page(() => import("./pages/proxy/proxy-create-page")) },
   { path: "proxy/:proxyId/edit", ...page(() => import("./pages/proxy/proxy-edit-page")) },

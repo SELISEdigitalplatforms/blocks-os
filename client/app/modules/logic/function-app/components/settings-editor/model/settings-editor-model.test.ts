@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import { codeReads, importersOf } from "@/modules/logic/function-app/components/settings-editor/model/code-reads";
+import {
+  deleteFunctionOps,
+  removeSchedule,
+  setMiddlewareUse,
+  setWebRoute,
+  toggleTrigger,
+} from "@/modules/logic/function-app/components/settings-editor/model/function-settings";
+import {
+  mergeShown,
+  middlewareOps,
+  moveToPhase,
+  reorderPhase,
+} from "@/modules/logic/function-app/components/settings-editor/model/middleware-order";
+import type { IMiddlewareEntry } from "@/modules/logic/function-app/types/settings.types";
+
+const AUTH = ".blocks/middleware/auth.json";
+const LOG = ".blocks/middleware/log.json";
+const CREATE_ORDER = "functions/orders/create-order.ts";
+
+const entries: IMiddlewareEntry[] = [
+  { name: "auth", order: 1, phases: ["before"] },
+  { name: "log", order: 2, phases: ["before", "error"] },
+  { name: "report", order: 3, phases: ["error"] },
+  { name: "plan", order: 4, phases: ["before"] },
+];
+
+const parsed = (content: string | undefined) => JSON.parse(content ?? "{}");
+
+describe("middleware order changes", () => {
+  it("Reorder_WritesEveryChangedFile_InOneBatch_WithTheNewSequence", () => {
+    const ops = middlewareOps(reorderPhase(entries, "before", ["plan", "auth", "log"]), new Map());
+    const orders = Object.fromEntries(ops.map((op) => [op.path, parsed(op.content).order]));
+    expect(ops.every((op) => op.op === "put")).toBe(true);
+    expect(orders[".blocks/middleware/plan.json"]).toBeLessThan(orders[AUTH]);
+    expect(orders[AUTH]).toBeLessThan(orders[LOG]);
+  });
+
+  it("Reorder_KeepsMiddlewareOfOtherPhasesInTheirPlace", () => {
+    const changes = reorderPhase(entries, "before", ["plan", "auth", "log"]);
+    const order = (name: string) => changes.get(name)?.order ?? entries.find((entry) => entry.name === name)?.order ?? 0;
+    // `report` (error only) stays between the before-slots it sat between: after the 2nd and before the 3rd.
+    expect(order("auth")).toBeLessThan(order("report"));
+    expect(order("report")).toBeLessThan(order("log"));
+  });
+
+  it("Reorder_WithANameMissing_ChangesNothing", () => {
+    expect(reorderPhase(entries, "before", ["plan", "auth"]).size).toBe(0);
+  });
+
+  it("FunctionList_Reorder_LeavesHiddenMiddlewareWhereTheyAre", () => {
+    expect(mergeShown(["auth", "log", "plan"], ["plan", "auth"])).toEqual(["plan", "log", "auth"]);
+  });
+
+  it("MoveToPhase_LeavesTheOldPhase_AndKeepsTheOthers", () => {
+    expect(moveToPhase(entries[1], "before", "after").get("log")?.phases).toEqual(["error", "after"]);
+  });
+
+  it("LegacyMatchKeys_AreNeverWrittenBack", () => {
+    const old = JSON.stringify({ order: 1, phases: ["before"], match: { routes: ["/a"], roles: { any: ["x"] }, tags: { any: ["orders"] } }, triggers: ["http"] });
+    const [op] = middlewareOps(reorderPhase(entries, "before", ["log", "auth", "plan"]), new Map([[AUTH, old]])).filter((item) => item.path === AUTH);
+    const written = parsed(op.content);
+    expect(written.match).toEqual({ tags: { any: ["orders"] } });
+    expect(Object.keys(written).sort((a, b) => a.localeCompare(b))).toEqual(["match", "order", "phases"]);
+  });
+});
+
+describe("function settings", () => {
+  it("UseForThisFunction_Off_AddsToSkip_On_RemovesIt", () => {
+    expect(setMiddlewareUse({ skipMiddleware: ["log"] }, "auth", false).skipMiddleware).toEqual(["log", "auth"]);
+    expect(setMiddlewareUse({ skipMiddleware: ["log", "auth"] }, "auth", true).skipMiddleware).toEqual(["log"]);
+  });
+
+  it("WebRoute_OneRoutePerMethod_SamePath_DefaultsToPost", () => {
+    expect(setWebRoute("orders", ["PUT", "GET"]).routes).toEqual([
+      { method: "GET", path: "/orders" },
+      { method: "PUT", path: "/orders" },
+    ]);
+    expect(setWebRoute("/orders", []).routes).toEqual([{ method: "POST", path: "/orders" }]);
+    expect(setWebRoute("  ", ["GET"]).routes).toEqual([]);
+  });
+
+  it("ScheduleOn_AddsAFirstSchedule_RemovingTheLast_TurnsItOff", () => {
+    expect(toggleTrigger({ triggers: ["http"] }, "schedule", true)).toEqual({ triggers: ["http", "schedule"], schedules: [{ cron: "0 2 * * *" }] });
+    expect(removeSchedule({ triggers: ["http", "schedule"], schedules: [{ cron: "0 2 * * *" }] }, 0)).toEqual({ schedules: [], triggers: ["http"] });
+  });
+
+  it("DeleteFunction_DeletesCodeAndSettings_InOneBatch_OnlyWhatExists", () => {
+    const code = CREATE_ORDER;
+    const settings = ".blocks/functions/create-order.json";
+    expect(deleteFunctionOps(code, settings, new Set([code, settings]))).toEqual([
+      { op: "delete", path: code },
+      { op: "delete", path: settings },
+    ]);
+    expect(deleteFunctionOps(code, settings, new Set([code]))).toEqual([{ op: "delete", path: code }]);
+  });
+});
+
+describe("code reads", () => {
+  const files = new Map([
+    [CREATE_ORDER, 'import { priceOf } from "@lib/pricing";\nimport x from "zod";\nconst db = ctx.config.DB_NAME;\nawait ctx.secrets.get("MONGO_URL");'],
+    ["lib/pricing.ts", 'import { rates } from "./payments/stripe";\nconst vat = ctx.config["VAT_RATE"];'],
+    ["lib/payments/stripe.ts", 'import { priceOf } from "../pricing";\nconst key = await ctx.secrets.get("PAYMENT_API_KEY");'],
+    ["functions/other.ts", 'const a = ctx.config.UNRELATED;'],
+  ]);
+
+  it("ConfigNames_FollowLibImports_ThroughCycles", () => {
+    expect(codeReads(CREATE_ORDER, files)).toEqual({
+      config: ["DB_NAME", "VAT_RATE"],
+      secrets: ["MONGO_URL", "PAYMENT_API_KEY"],
+    });
+  });
+
+  it("LibFile_ListsTheFilesThatImportIt_WithTheLine", () => {
+    expect(importersOf("lib/pricing.ts", files)).toEqual([
+      { path: CREATE_ORDER, line: 1 },
+      { path: "lib/payments/stripe.ts", line: 1 },
+    ]);
+  });
+});

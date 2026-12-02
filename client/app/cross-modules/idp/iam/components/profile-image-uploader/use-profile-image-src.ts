@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react";
 import { http } from "@/lib/http/http-client";
-import { getMergedAreaBaseUrl } from "@seliseblocks/genesis-os/lib";
+import { getRuntimeEnv } from "@/lib/runtime-env";
 
+/** The logic area (which serves stored profile images) is on the os host. */
 const getLogicHostname = () => {
-  const base = getMergedAreaBaseUrl("BLOCKS_LOGIC_BASE_URL");
+  const base = getRuntimeEnv("BLOCKS_OS_BASE_URL");
   try {
     return new URL(base).hostname;
   } catch {

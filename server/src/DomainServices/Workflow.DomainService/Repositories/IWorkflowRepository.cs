@@ -25,13 +25,6 @@ namespace Workflow.DomainService.Repositories
 
         Task<long> GetWorkflowsCountAsync(string tenantId, string? search, bool? isPublished, bool? hasErrorTrigger, string? excludeItemId);
 
-        /// <summary>
-        /// Workflows with a function step pointing at <paramref name="functionId"/>, so deleting a
-        /// function can say what it would break. Projected to identity only — the caller wants
-        /// names, not definitions.
-        /// </summary>
-        Task<List<WorkflowEntity>> GetWorkflowsUsingFunctionAsync(string tenantId, string functionId, int limit = 50);
-
         Task<WorkflowEntity> GetWorkflowAsync(string tenantId, string workflowId);
         /// <summary>As the caller may see it: properties a View column rule hides are cleared. Never save it back.</summary>
         Task<WorkflowEntity> GetWorkflowForViewAsync(string tenantId, string workflowId);

@@ -38,6 +38,8 @@ import {
   IStepExecuteResponse,
   ITriggerListenerPayload,
   ITriggerListenerResponse,
+  IManualRunPayload,
+  IManualRunResponse,
   IStepExecutePayload,
   IImportWorkflowPayload,
   IImportWorkflowResponse,
@@ -175,6 +177,10 @@ export class WorkflowService {
 
   triggerListener = (payload: ITriggerListenerPayload): Promise<ITriggerListenerResponse> => {
     return this.LogicHttpClient.post(`${WORKFLOW_ENDPOINTS.TRIGGER_LISTENER}`, payload);
+  }
+
+  manualRun = (payload: IManualRunPayload): Promise<IManualRunResponse> => {
+    return this.LogicHttpClient.post(`${WORKFLOW_ENDPOINTS.MANUAL_RUN}`, payload);
   }
 
   importWorkflow = (payload: IImportWorkflowPayload): Promise<IImportWorkflowResponse> => {

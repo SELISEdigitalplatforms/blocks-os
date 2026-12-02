@@ -79,20 +79,6 @@ public class LogicConsumerTableTests
         "blocks_notification_push_listener",
     ];
 
-    /// <summary>The 9 Functions hosted services (AddFunctionsWorkerServices) the old worker ran.</summary>
-    public static readonly string[] FunctionsHostedServices =
-    [
-        "Functions.DomainService.Consumers.FunctionResultConsumer",
-        "Functions.DomainService.Consumers.FunctionOutputActionConsumer",
-        "Functions.DomainService.Consumers.FunctionBuildResultConsumer",
-        "Functions.DomainService.Consumers.FunctionStaleRunSweeper",
-        "Functions.DomainService.Consumers.FunctionDeletionWorker",
-        "Functions.DomainService.Consumers.FunctionRunStatsMigration",
-        "Functions.DomainService.Consumers.FunctionDeadLetterConsumer",
-        "Functions.DomainService.Consumers.FunctionRetryScheduler",
-        "Functions.DomainService.Consumers.FunctionStreamTrimmer",
-    ];
-
     private const string Rabbit = "amqp://guest:guest@localhost:5672";
     private const string Azure = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=k;SharedAccessKey=v";
 
@@ -154,22 +140,20 @@ public class LogicConsumerTableTests
     }
 
     [Fact]
-    public void Hosted_services_are_exactly_the_old_workers_the_9_Functions_services_included()
+    public void Hosted_services_are_the_ping_the_proxy_stats_flush_and_the_notification_worker()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "logic");
 
-        // As the old host: the periodic ping, ProxyStatsFlushService (AddProxyServices: the proxy node's traffic counters,
-        // flushed with an atomic $inc), NotificationWorker (AddBlocksNotifications, Genesis) and AddFunctionsWorkerServices' 9.
+        // The periodic ping, ProxyStatsFlushService (AddProxyServices: the proxy node's traffic counters, flushed with an
+        // atomic $inc) and NotificationWorker (AddBlocksNotifications, Genesis). The old runner's 9 Functions services
+        // are gone with the runner (2026-12-02).
         built.HostedServiceTypes.Select(t => t!.FullName).Should().BeEquivalentTo(
         [
             typeof(PeriodicPingBackgroundService).FullName,
             "Proxy.DomainService.Services.ProxyStatsFlushService",
             "Blocks.Genesis.Notifications.NotificationWorker",
-            .. FunctionsHostedServices,
         ]);
-        built.HostedServiceTypes.Should().HaveCount(12, "each hosted service once");
-        built.HostedServiceTypes.Select(t => t!.FullName).Where(n => n!.StartsWith("Functions.", StringComparison.Ordinal))
-            .Should().HaveCount(9);
+        built.HostedServiceTypes.Should().HaveCount(3, "each hosted service once");
     }
 
     [Fact]

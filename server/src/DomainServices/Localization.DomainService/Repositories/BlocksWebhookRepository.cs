@@ -15,25 +15,30 @@ namespace Localization.DomainService.Repositories
             _dbContextProvider = dbContextProvider;
         }
 
-        public async Task SaveAsync(BlocksWebhook webhook)
+        private IMongoCollection<BlocksWebhook> Collection() =>
+            _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "")
+                .GetCollection<BlocksWebhook>(_collectionName);
+
+        internal static readonly SortDefinition<BlocksWebhook> EffectiveOrder = Builders<BlocksWebhook>.Sort
+            .Ascending(w => w.CreateDate)
+            .Ascending(w => w.ItemId);
+
+        public async Task<(BlocksWebhook? Effective, bool HasDuplicates)> GetEffectiveAsync()
         {
-            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
-            var collection = dataBase.GetCollection<BlocksWebhook>(_collectionName);
+            var rows = await Collection()
+                .Find(Builders<BlocksWebhook>.Filter.Empty)
+                .Sort(EffectiveOrder)
+                .Limit(2)
+                .ToListAsync();
 
-            var filter = Builders<BlocksWebhook>.Filter.Eq(w => w.ItemId, webhook.ItemId);
-
-            await collection.ReplaceOneAsync(
-                filter,
-                webhook,
-                new ReplaceOptions { IsUpsert = true }
-            );
+            return (rows.FirstOrDefault(), rows.Count > 1);
         }
 
-        public async Task<BlocksWebhook> GetAsync()
-        {
-            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId?? "");
-            var collection = dataBase.GetCollection<BlocksWebhook>(_collectionName);
-            return await collection.Find(_ => true).FirstOrDefaultAsync();
-        }
+        public Task InsertAsync(BlocksWebhook webhook) => Collection().InsertOneAsync(webhook);
+
+        public Task ReplaceAsync(BlocksWebhook webhook) => Collection().ReplaceOneAsync(
+            Builders<BlocksWebhook>.Filter.Eq(w => w.ItemId, webhook.ItemId),
+            webhook,
+            new ReplaceOptions { IsUpsert = false });
     }
 }

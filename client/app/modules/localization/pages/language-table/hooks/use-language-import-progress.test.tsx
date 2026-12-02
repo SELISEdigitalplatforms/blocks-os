@@ -14,7 +14,7 @@ describe("useLanguageImportProgress", () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.useRealTimers());
 
-  it("tracks an import until the matching notification and refreshed keys are available", async () => {
+  it("tracks an import until the matching notification, then completes after one list refresh", async () => {
     const refetch = vi.fn().mockResolvedValue({ data: { totalCount: 250 } });
     const { wrapper } = createQueryWrapper();
     const { result } = renderHook(() => useLanguageImportProgress({ totalCount: 0, refetch }), {
@@ -46,8 +46,8 @@ describe("useLanguageImportProgress", () => {
       );
     });
 
-    await waitFor(() => expect(refetch).toHaveBeenCalled());
     await waitFor(() => expect(result.current.progress).toBeNull());
+    expect(refetch).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Import complete" }));
   });
 
@@ -196,5 +196,220 @@ describe("useLanguageImportProgress", () => {
 
     await waitFor(() => expect(result.current.modules.data).toHaveLength(1));
     await waitFor(() => expect(result.current.importProgress.isSyncingModules).toBe(false));
+  });
+
+  describe("SPEC11: bounded completion polling", () => {
+    const succeed = (correlationId = "correlation-1") =>
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent("language-import-export", {
+            detail: {
+              payload: { responseKey: correlationId },
+              DenormalizedPayload: { IsSuccess: true },
+            },
+          }),
+        );
+      });
+    const fail = (correlationId = "correlation-1") =>
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent("language-import-export", {
+            detail: {
+              payload: { responseKey: correlationId },
+              DenormalizedPayload: { IsSuccess: false },
+            },
+          }),
+        );
+      });
+
+    const setup = (baseline: number, probeTotalCount = vi.fn().mockResolvedValue(baseline)) => {
+      const refetch = vi.fn().mockResolvedValue({ data: { totalCount: baseline, keys: [] } });
+      const { wrapper, queryClient } = createQueryWrapper();
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+      const view = renderHook(
+        () => useLanguageImportProgress({ totalCount: baseline, refetch, probeTotalCount }),
+        { wrapper },
+      );
+      act(() => {
+        view.result.current.onImportStarted({
+          correlationId: "correlation-1",
+          fileName: "keys.csv",
+        });
+      });
+      return { ...view, refetch, probeTotalCount, invalidate };
+    };
+
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+
+    it("completes on the notification when no key was added (H10, H12)", async () => {
+      vi.useFakeTimers();
+      const { result, refetch, probeTotalCount, invalidate } = setup(120);
+
+      succeed();
+      await advance(0);
+
+      expect(result.current.progress).toBeNull();
+      expect(refetch).toHaveBeenCalledTimes(1);
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Import complete" }));
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: localizationQueryKeys.languageKeys.all,
+        refetchType: "none",
+      });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: localizationQueryKeys.modules.all });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: localizationQueryKeys.languages.all });
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: localizationQueryKeys.languageKeys.duplicateSummaryPrefix,
+      });
+
+      // Nothing more over the next 6 minutes (example 4).
+      await advance(6 * 60_000);
+      expect(refetch).toHaveBeenCalledTimes(1);
+      expect(probeTotalCount).not.toHaveBeenCalled();
+    });
+
+    it("probes the count with one request per poll and refetches the list only at completion (H11, C17)", async () => {
+      vi.useFakeTimers();
+      const probe = vi.fn().mockResolvedValue(10);
+      const { result, refetch } = setup(10, probe);
+
+      await advance(14_999);
+      expect(probe).not.toHaveBeenCalled();
+      await advance(1);
+      expect(probe).toHaveBeenCalledTimes(1);
+      await advance(5_000 * 3);
+      expect(probe).toHaveBeenCalledTimes(4);
+      expect(refetch).not.toHaveBeenCalled();
+
+      probe.mockResolvedValue(11);
+      await advance(5_000);
+      expect(probe).toHaveBeenCalledTimes(5);
+      expect(refetch).toHaveBeenCalledTimes(1);
+      expect(result.current.progress).toBeNull();
+
+      await advance(60_000);
+      expect(probe).toHaveBeenCalledTimes(5);
+    });
+
+    it("re-renders do not restart or add probes", async () => {
+      vi.useFakeTimers();
+      const { rerender, probeTotalCount } = setup(10);
+      for (let elapsed = 0; elapsed < 30_000; elapsed += 500) {
+        rerender();
+        await advance(500);
+      }
+      // 15 s, 20 s, 25 s, 30 s.
+      expect(probeTotalCount).toHaveBeenCalledTimes(4);
+    });
+
+    it("stops probing at 60 attempts and stays delayed (C14)", async () => {
+      vi.useFakeTimers();
+      const { result, probeTotalCount, refetch } = setup(10);
+
+      await advance(15_000 + 59 * 5_000);
+      expect(probeTotalCount).toHaveBeenCalledTimes(60);
+      expect(result.current.progress?.status).toBe("delayed");
+
+      await advance(5 * 60_000);
+      expect(probeTotalCount).toHaveBeenCalledTimes(60);
+      expect(refetch).not.toHaveBeenCalled();
+    });
+
+    it("completes a delayed import when its notification arrives (C15)", async () => {
+      vi.useFakeTimers();
+      const { result, refetch } = setup(10);
+      await advance(15_000 + 59 * 5_000);
+      expect(result.current.progress?.status).toBe("delayed");
+
+      succeed();
+      await advance(0);
+
+      expect(result.current.progress).toBeNull();
+      expect(refetch).toHaveBeenCalledTimes(1);
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Import complete" }));
+    });
+
+    it("sets failed, shows the failure toast and sends no probe (C16)", async () => {
+      vi.useFakeTimers();
+      const { result, probeTotalCount, refetch } = setup(10);
+
+      fail();
+      await advance(10 * 60_000);
+
+      expect(result.current.progress?.status).toBe("failed");
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
+      expect(probeTotalCount).not.toHaveBeenCalled();
+      expect(refetch).not.toHaveBeenCalled();
+    });
+
+    const notify = (detail: unknown) =>
+      act(() => {
+        window.dispatchEvent(new CustomEvent("language-import-export", { detail }));
+      });
+
+    it("ignores a notification when no import is pending", async () => {
+      vi.useFakeTimers();
+      const refetch = vi.fn();
+      const { wrapper } = createQueryWrapper();
+      const { result } = renderHook(
+        () => useLanguageImportProgress({ totalCount: 0, refetch, probeTotalCount: vi.fn() }),
+        { wrapper },
+      );
+
+      succeed();
+      await advance(0);
+
+      expect(result.current.progress).toBeNull();
+      expect(refetch).not.toHaveBeenCalled();
+      expect(toast).not.toHaveBeenCalled();
+    });
+
+    it("matches a notification without a correlation id to the only pending import", async () => {
+      vi.useFakeTimers();
+      const { result, refetch } = setup(10);
+
+      notify({ DenormalizedPayload: { IsSuccess: true } });
+      await advance(0);
+
+      expect(result.current.progress).toBeNull();
+      expect(refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps processing until every import of a batch has its notification", async () => {
+      vi.useFakeTimers();
+      const { result, refetch } = setup(10);
+      act(() => {
+        result.current.onImportStarted({ correlationId: "correlation-2", fileName: "more.csv" });
+      });
+
+      // Without a correlation id it cannot tell which of the two finished.
+      notify({ DenormalizedPayload: { IsSuccess: true } });
+      await advance(0);
+      expect(result.current.progress?.pendingCorrelationIds).toEqual([
+        "correlation-1",
+        "correlation-2",
+      ]);
+
+      succeed("correlation-1");
+      await advance(0);
+      expect(result.current.progress?.status).toBe("processing");
+      expect(result.current.progress?.pendingCorrelationIds).toEqual(["correlation-2"]);
+      expect(refetch).not.toHaveBeenCalled();
+
+      succeed("correlation-2");
+      await advance(0);
+      expect(result.current.progress).toBeNull();
+      expect(refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends nothing after unmount (C18)", async () => {
+      vi.useFakeTimers();
+      const { unmount, probeTotalCount } = setup(10);
+      unmount();
+      await advance(10 * 60_000);
+      expect(probeTotalCount).not.toHaveBeenCalled();
+    });
   });
 });

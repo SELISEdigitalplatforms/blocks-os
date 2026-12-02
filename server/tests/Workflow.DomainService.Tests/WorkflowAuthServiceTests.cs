@@ -28,6 +28,7 @@ namespace Workflow.DomainService.Tests
         private readonly Mock<ICacheClient> _cacheClient = new();
         private readonly Mock<IDatabase> _cacheDatabase = new();
         private readonly Mock<IDelegatedTokenProvider> _delegatedTokenProvider = new();
+        private readonly Mock<Proxy.DomainService.Repositories.IPermissionRepository> _permissions = new();
         private readonly WorkflowAuthService _service;
 
         public WorkflowAuthServiceTests()
@@ -39,7 +40,7 @@ namespace Workflow.DomainService.Tests
                 new EndpointAccessAuthorizer(
                     _tenants.Object,
                     _cacheClient.Object,
-                    Mock.Of<Proxy.DomainService.Repositories.IPermissionRepository>(),
+                    _permissions.Object,
                     Mock.Of<ILogger<EndpointAccessAuthorizer>>()),
                 Mock.Of<ILogger<WorkflowAuthService>>(),
                 _delegatedTokenProvider.Object);
@@ -386,6 +387,49 @@ namespace Workflow.DomainService.Tests
             request.HttpContext.User.FindFirst(BlocksContext.IMPERSONATED_CLAIM)!.Value.Should().Be("true");
             VerifyCertCacheKey(originalTenantId, Times.Once());
             VerifyCertCacheKey(TenantId, Times.Never());
+        }
+
+        [Fact]
+        public async Task IsAuthorized_PermissionGrantedOnlyThroughARole_IsAllowed()
+        {
+            var tenant = TenantWithCert(out var cert, out var certBytes);
+            _tenants.Setup(t => t.GetTenantByID(TenantId)).Returns(tenant);
+            _cacheDatabase.Setup(d => d.StringGetAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync((RedisValue)certBytes);
+            _permissions
+                .Setup(p => p.GetRolePermissionsAsync(TenantId, It.Is<IReadOnlyCollection<string>>(r => r.Contains("editor")), "org-a",
+                    It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(["wf::webhook::call"]);
+
+            var request = RequestWithBearerToken(cert, orgId: "org-a", userId: "user-1", roles: ["editor"]);
+            var config = new AuthorizationConfig("org-a", null, new Rule { Mode = "or", Values = ["wf::webhook::call"] }, AuthorizationMode.PermissionsOnly);
+
+            var result = await _service.IsAuthorized(request, TenantId, config);
+
+            result.isAuthorized.Should().BeTrue();
+            result.context.Should().NotBeNull();
+            request.HttpContext.User.FindAll(BlocksContext.PERMISSION_CLAIM).Should().BeEmpty("only the decision counts role grants; the user keeps the token's own permissions");
+        }
+
+        [Fact]
+        public async Task IsAuthorized_PermissionTheRolesDoNotGrant_IsStillForbidden()
+        {
+            var tenant = TenantWithCert(out var cert, out var certBytes);
+            _tenants.Setup(t => t.GetTenantByID(TenantId)).Returns(tenant);
+            _cacheDatabase.Setup(d => d.StringGetAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync((RedisValue)certBytes);
+            _permissions
+                .Setup(p => p.GetRolePermissionsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string?>(),
+                    It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Array.Empty<string>());
+
+            var request = RequestWithBearerToken(cert, orgId: "org-a", userId: "user-1", roles: ["editor"]);
+            var config = new AuthorizationConfig("org-a", null, new Rule { Mode = "or", Values = ["wf::webhook::call"] }, AuthorizationMode.PermissionsOnly);
+
+            var result = await _service.IsAuthorized(request, TenantId, config);
+
+            result.isAuthorized.Should().BeFalse();
+            result.context.Should().BeNull();
         }
 
         [Fact]

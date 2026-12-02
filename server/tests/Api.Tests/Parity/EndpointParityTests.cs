@@ -169,6 +169,14 @@ public sealed class EndpointParityTests(ApiFactory api)
         [(Areas.Monitor, "health/databases")] = "api/monitor/health/databases",
         // MailBoxSyncService's SES receiver: outside /api, under the area name (SNS sends no tenant).
         [(Areas.Logic, "sesevents/receive")] = "logic/SesEvents/Receive",
+        // The Tenant Function App's pod and service calls: outside /api, no tenant key (docs/function-app.md).
+        [(Areas.Logic, "fn/runtime/bootstrap")] = "fn/runtime/bootstrap",
+        [(Areas.Logic, "fn/runtime/session/refresh")] = "fn/runtime/session/refresh",
+        [(Areas.Logic, "fn/runtime/secrets/{name}")] = "fn/runtime/secrets/{name}",
+        [(Areas.Logic, "fn/runtime/monitor/batch")] = "fn/runtime/monitor/batch",
+        [(Areas.Logic, "fn/monitor/service-batches")] = "fn/monitor/service-batches",
+        [(Areas.Logic, "fn/service/deploys/callback")] = "fn/service/deploys/callback",
+        [(Areas.Logic, "fn/.well-known/jwks.json")] = "fn/.well-known/jwks.json",
     };
 
     /// <summary>
