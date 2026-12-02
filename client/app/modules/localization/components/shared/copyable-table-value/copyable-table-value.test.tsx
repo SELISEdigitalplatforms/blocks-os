@@ -145,3 +145,22 @@ describe("CopyableTableValue", () => {
     }
   });
 });
+
+describe("CopyableTableValue text direction (SPEC13 issue 28)", () => {
+  it("sets dir on the value span only, not on the container or copy button", () => {
+    renderWithProviders(<CopyableTableValue value="مرحبا" label="Arabic" dir="rtl" />);
+    const value = screen.getByText("مرحبا");
+    expect(value.tagName).toBe("SPAN");
+    expect(value).toHaveAttribute("dir", "rtl");
+    expect(value.parentElement).not.toHaveAttribute("dir");
+    expect(screen.getByRole("button", { name: "Copy Arabic" })).not.toHaveAttribute("dir");
+    expect(screen.getByRole("button", { name: "Copy Arabic" }).closest("[dir]")).toBeNull();
+  });
+
+  it("renders no dir attribute when the prop is omitted", () => {
+    const { container } = renderWithProviders(
+      <CopyableTableValue value="welcome.title" label="key" />,
+    );
+    expect(container.querySelector("[dir]")).toBeNull();
+  });
+});

@@ -174,6 +174,38 @@ describe("components/import-file-modal", () => {
     expect(screen.getByText("Click to upload")).toBeTruthy();
   });
 
+  it("offers only the formats the dialog accepts in the file picker (H5)", () => {
+    renderModal();
+    const accept = fileInput().getAttribute("accept") ?? "";
+    expect(accept).not.toContain(".xlf");
+    expect(accept).not.toContain("xliff");
+    expect(accept.split(",").sort()).toEqual(
+      ["application/json", ".json", "text/csv", ".csv", XLSX_MIME, ".xlsx"].sort(),
+    );
+  });
+
+  it("rejects a dropped .xlf file with the invalid-type toast and does not list or upload it (C5)", async () => {
+    renderModal();
+    dropFile(
+      makeFile("messages.de.xlf", '<?xml version="1.0"?><xliff />', "application/x-xliff+xml"),
+    );
+    await waitFor(() =>
+      expect(showErrorToast).toHaveBeenCalledWith({ errors: "Invalid file type" }),
+    );
+    expect(screen.queryByText("messages.de.xlf")).toBeNull();
+    expect(presign).not.toHaveBeenCalled();
+  });
+
+  it("accepts a file with an upper-case extension (C6)", async () => {
+    renderModal();
+    const json = JSON.stringify([
+      { KeyName: "greeting", Resources: [{ Value: "Hi", Culture: "en-US" }], Routes: [] },
+    ]);
+    dropFile(makeFile("KEYS.JSON", json, "application/json"));
+    expect(await screen.findByText("KEYS.JSON")).toBeTruthy();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   it("should accept a valid JSON file", async () => {
     renderModal();
     const json = JSON.stringify([
