@@ -515,7 +515,9 @@ OS talks to the blocks-functions service. Setup order and the full key table: `d
 repo (step 10, section `Functions:App`).
 
 - In git (appsettings of Api and Worker, per env): `Service:BaseUrl`, `Service:Issuer`, `Service:Audience`,
-  `Runtime:Audience`, `Runtime:ServiceAccountName`, `Mongo:DatabaseFormat`.
+  `Runtime:Audience`, `Runtime:ServiceAccountName`, `Mongo:DatabaseFormat`, `Gateway:BaseUrl` (the cluster Gateway
+  that serves `/api/fn`, internal service DNS `http://fn-gateway-envoy.envoy-gateway-system.svc`; the workflow
+  "function" step calls it from the Api and the worker, so both must reach it; empty = the step fails with "not set up").
 - From the vault or environment (never in git): `Service:SigningKeyPem`, `Service:CallbackToken`, `Service:MonitorToken`,
   `Runtime:ClusterIssuer`, `Redis:Url`, `Mongo:Url`, `Blocks:BaseUrl`, `Npm:RegistryUrl`.
 - A missing value does not stop startup. The feature that needs it answers 503 (or a clear error) when used.

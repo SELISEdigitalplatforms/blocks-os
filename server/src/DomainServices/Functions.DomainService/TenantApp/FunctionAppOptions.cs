@@ -14,6 +14,7 @@ namespace Functions.DomainService.TenantApp
         public BlocksApiOptions Blocks { get; set; } = new();
         public ServiceOptions Service { get; set; } = new();
         public NpmOptions Npm { get; set; } = new();
+        public GatewayOptions Gateway { get; set; } = new();
 
         /// <summary>How the pods of a tenant reach OS (runtime API).</summary>
         public sealed class RuntimeOptions
@@ -89,6 +90,13 @@ namespace Functions.DomainService.TenantApp
 
             /// <summary>Time limit of one call (not of SSE streams).</summary>
             public int TimeoutSeconds { get; set; } = 15;
+        }
+
+        /// <summary>The cluster Gateway that serves <c>/api/fn</c> (the workflow "function" step calls it). Not a secret.</summary>
+        public sealed class GatewayOptions
+        {
+            /// <summary>Base URL inside the cluster, e.g. <c>http://fn-gateway-envoy.envoy-gateway-system.svc</c>. Empty = the step fails with "not set up".</summary>
+            public string BaseUrl { get; set; } = string.Empty;
         }
 
         /// <summary>npm registry search (package list in the editor).</summary>
