@@ -68,7 +68,7 @@ function renderPage(searchParams = "") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <NuqsTestingAdapter searchParams={searchParams}>
+      <NuqsTestingAdapter hasMemory searchParams={searchParams}>
         <DataAccessPage />
       </NuqsTestingAdapter>
     </QueryClientProvider>,
