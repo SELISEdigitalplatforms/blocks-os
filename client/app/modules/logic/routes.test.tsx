@@ -12,6 +12,8 @@ import { TooltipProvider } from "@/components/ui-kits/tooltip/tooltip";
  * the heavy, link-free children (the workflow canvas, Monaco) are stubbed.
  */
 
+const { WORKFLOW_NAME } = vi.hoisted(() => ({ WORKFLOW_NAME: "Invoice sync" }));
+
 vi.mock("@/modules/logic/workflow/services/workflow.service", () => ({
   workflowService: {
     getWorkflows: vi.fn(),
@@ -19,7 +21,7 @@ vi.mock("@/modules/logic/workflow/services/workflow.service", () => ({
       isSuccess: true,
       data: {
         itemId: "wf-1",
-        name: "Invoice sync",
+        name: WORKFLOW_NAME,
         description: "",
         settings: {},
         nodes: [],
@@ -40,7 +42,7 @@ vi.mock("@/modules/logic/workflow/hooks/use-workflow-api", async (importOriginal
         data: [
           {
             itemId: "wf-1",
-            name: "Invoice sync",
+            name: WORKFLOW_NAME,
             description: "",
             isPublished: false,
             createdDate: "2026-01-01T00:00:00Z",
@@ -84,13 +86,13 @@ vi.mock("@/modules/logic/scheduler/components/schedule-executions-tab/schedule-e
 vi.mock("@/lib/monaco-bundled", () => ({}));
 vi.mock("@monaco-editor/react", () => ({ default: () => null, DiffEditor: () => null, loader: { init: vi.fn(), config: vi.fn() } }));
 
-// The Function App pages read the tenant workspace; the routes only need a row that opens a function's page.
-vi.mock("@/modules/logic/function-app/pages/app-functions-page/app-functions-page", async () => {
+// The Functions page reads the workspace; the routes only need a link that opens a function's page.
+vi.mock("@/modules/logic/function-app/pages/functions-page/functions-page", async () => {
   const { useNavigate } = await import("react-router");
   const { useScopedPath } = await import("@seliseblocks/genesis-os");
   const { FUNCTION_APP_ROUTES } = await import("@/modules/logic/function-app/constants/function-app.constant");
   return {
-    AppFunctionsPage: () => {
+    FunctionsPage: () => {
       const navigate = useNavigate();
       const scoped = useScopedPath();
       return (
@@ -177,7 +179,7 @@ const ENV = "/app/env-1";
 describe("logic routes: each section's internal link resolves through the real router", () => {
   it("workflow list row opens the workflow's page", async () => {
     const router = renderAt(`${ENV}/workflow`);
-    await userEvent.click(await screen.findByText("Invoice sync", {}, LAZY_PAGE));
+    await userEvent.click(await screen.findByText(WORKFLOW_NAME, {}, LAZY_PAGE));
 
     const href = await landedAt(router, `${ENV}/workflow`);
     expect(href).toBe(`${ENV}/workflow/wf-1`);
