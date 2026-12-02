@@ -132,7 +132,6 @@ const BASELINE: Record<string, Counts> = {
   "modules/data/storage/pages/storage-detail/storage-detail.tsx": { p1: 2, p2: 0, p3: 0 },
   "modules/localization/components/glossary/glossary-details.tsx": { p1: 1, p2: 0, p3: 0 },
   "modules/localization/components/glossary/glossary-table.tsx": { p1: 1, p2: 0, p3: 0 },
-  "modules/localization/components/modals/export-key/export-key.tsx": { p1: 2, p2: 0, p3: 0 },
   "modules/localization/components/modals/glossary/glossary-editor-sheet.tsx": { p1: 2, p2: 0, p3: 0 },
   "modules/localization/components/shared/pagination/pagination.tsx": { p1: 2, p2: 0, p3: 0 },
   "modules/localization/pages/export-history/export-history.tsx": { p1: 1, p2: 0, p3: 0 },
