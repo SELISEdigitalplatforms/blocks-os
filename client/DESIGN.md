@@ -229,6 +229,15 @@ cell; don't give it its own border or shadow.
   a framed row (language icon, current language's name, chevron) opening upward into a radio list
   with each language's code. The languages come from genesis-os for the project.
 
+## Command palette
+
+⌘K is one palette per shell (console, project, dashboard), all on the engine copy in
+`pages/console/palette/`. Its rules (naming, grouping, the arrow rule, pick and inline-form
+flows) are in the engine guide, `COMMAND_PALETTE.md` in `@seliseblocks/genesis-os`; what is specific to Blocks OS (the three wrappers,
+`SHARED_COMMANDS` / `PROJECT_COMMANDS`, flows, translated text) is in
+`components/layout/command-palette/AGENTS.md`. Palette rows keep the palette's own styles
+(`flow-shell.tsx`, `palette-styles.tsx`); don't restyle them per command.
+
 ## Scrollbars
 
 One thin scrollbar everywhere, the `ScrollArea` look: a 4px rounded thumb in the border colour,
