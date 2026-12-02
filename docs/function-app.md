@@ -51,6 +51,10 @@ Names only; values come from the environment or the vault.
 | `Redis:Url` | Redis URL the pods use (must be the OS Redis: OS applies the ACL users there) |
 | `Mongo:Url` / `Mongo:DatabaseFormat` | DB URL for the pods (no user) / `fn_{0}` (tenant id lower case). Empty URL = no ctx.db |
 | `Blocks:BaseUrl` | the project's Blocks API for `ctx.blocks` (a ready `@seliseblocks/client`); bootstrap sends only `blocks: { baseUrl }`, no endpoint list. Empty = not offered |
+
+Bootstrap also sends `auth` (cookie sign-in of browser callers, blocks-functions docs/security.md "Cookie sign-in"):
+`thirdPartyCookieKey` = the tenant's `ThirdPartyJwtTokenParameters.CookieKey` (left out and logged when it is not a
+valid cookie name) and `allowedOrigins` = the tenant's `Applications[].Domain` (`*` skipped). No `auth` when both are empty.
 | `Service:BaseUrl`, `Service:Issuer`, `Service:Audience` | blocks-functions service and the JWT OS signs for it |
 | `Service:SigningKeyPem` | RSA private key (secret) |
 | `Service:CallbackToken` / `Service:MonitorToken` | bearer tokens the service sends (secrets; monitor defaults to callback) |

@@ -20,6 +20,15 @@ describe("playgroundService.send", () => {
     expect(answer).toMatchObject({ status: 200, coldStart: true, requestId: "r1", streamed: false });
   });
 
+  it("Signed in as me sends the browser cookie and no Authorization", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await playgroundService.send({ ...spec, withCookies: true }, "T1");
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init).toMatchObject({ credentials: "include", headers: { "x-blocks-key": "T1" } });
+    expect(init.headers.Authorization).toBeUndefined();
+  });
+
   it("no answer within the time limit is a timeout, not an error answer", async () => {
     vi.useFakeTimers();
     vi.stubGlobal(

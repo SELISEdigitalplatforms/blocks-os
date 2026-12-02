@@ -73,8 +73,9 @@ export class PlaygroundService {
   private readonly http = api.logic;
 
   /**
-   * One real call through the Gateway on the console's own host (`/api/fn` + `x-blocks-key`). Every HTTP answer is a
-   * result (errors included); only "no answer" throws {@link PlaygroundCallFailed}.
+   * One real call through the Gateway on the console's own host (`/api/fn` + `x-blocks-key`). Cookies go only in
+   * "Signed in as me" mode (`spec.withCookies`). Every HTTP answer is a result (errors included); only "no answer"
+   * throws {@link PlaygroundCallFailed}.
    */
   send = async (spec: ICallSpec, tenantKey: string, options: { signal?: AbortSignal; onChunk?: (text: string) => void } = {}): Promise<IPlaygroundAnswer> => {
     const timeout = new AbortController();
@@ -92,7 +93,7 @@ export class PlaygroundService {
         headers: { "x-blocks-key": tenantKey, ...spec.headers },
         body: spec.body,
         redirect: spec.followRedirects ? "follow" : "manual",
-        credentials: "omit",
+        credentials: spec.withCookies ? "include" : "omit",
         signal,
       });
       const streamed = isStream(response.headers.get("content-type"));

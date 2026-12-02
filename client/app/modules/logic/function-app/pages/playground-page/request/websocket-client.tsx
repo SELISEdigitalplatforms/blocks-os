@@ -23,7 +23,10 @@ const MAX_MESSAGES = 500;
 const MAX_MESSAGE_BYTES = 64 * 1024;
 const RECONNECT_MS = 2_000;
 
-/** `wss://host/api/fn/<path>?x-blocks-key=…` — a browser cannot set headers on a WebSocket, so the key goes in the query. */
+/**
+ * `wss://host/api/fn/<path>?x-blocks-key=…` — a browser cannot set headers on a WebSocket, so the key goes in the query;
+ * the browser adds its own cookies (sign-in by cookie on the same domain). No token is ever put in the address.
+ */
 export const socketAddress = (httpAddress: string, tenantKey: string) => {
   const url = httpAddress.replace(/^http/, "ws");
   return `${url}${url.includes("?") ? "&" : "?"}x-blocks-key=${encodeURIComponent(tenantKey)}`;

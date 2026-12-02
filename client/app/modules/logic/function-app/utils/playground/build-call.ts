@@ -14,6 +14,8 @@ export interface ICallSpec {
   bodyText?: string;
   timeoutMs: number;
   followRedirects: boolean;
+  /** "Signed in as me": the browser sends its sign-in cookie (`credentials: "include"`), no Authorization. */
+  withCookies?: boolean;
 }
 
 const CONTENT_TYPE: Record<string, string | undefined> = {
@@ -64,6 +66,7 @@ export const buildCall = (draft: IRequestDraft, values: ReadonlyMap<string, stri
     bodyText,
     timeoutMs: draft.settings.timeoutMs,
     followRedirects: draft.settings.followRedirects,
+    withCookies: draft.authMode === "cookie",
   };
 };
 
