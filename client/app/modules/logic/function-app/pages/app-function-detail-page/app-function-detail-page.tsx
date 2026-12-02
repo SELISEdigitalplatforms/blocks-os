@@ -228,6 +228,7 @@ export const AppFunctionDetailPage = () => {
                   commits={history?.items ?? []}
                   isLoading={!history}
                   deployedCommitId={settings?.deployedCommitId ?? null}
+                  previousCommitId={settings?.previousCommitId}
                   pending={row.mark}
                 />
               </CardContent>

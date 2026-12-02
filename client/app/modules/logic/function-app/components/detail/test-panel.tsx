@@ -8,7 +8,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui-kits/textarea/textarea";
 import { showErrorToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
-import { EnvBadge } from "@/modules/logic/function-app/components/app-status-line/app-status-line";
 import { CallResult } from "@/modules/logic/function-app/components/call-result/call-result";
 import { prettyJson, useFunctionCall } from "@/modules/logic/function-app/hooks/use-function-call";
 import type { IFunctionCallResult } from "@/modules/logic/function-app/services/function-app.service";
@@ -66,7 +65,6 @@ export const TestPanel = ({ defaultMethod, defaultPath, liveCommit, hasUndeploye
       )}
       <p className="flex flex-wrap items-center gap-1.5 text-xs text-medium-emphasis">
         <span>{t("TEST.CALLS_LIVE")}</span>
-        <EnvBadge />
         {liveCommit && <code className="font-mono font-semibold text-primary">{shortId(liveCommit)}</code>}
       </p>
       <div className="flex gap-2">

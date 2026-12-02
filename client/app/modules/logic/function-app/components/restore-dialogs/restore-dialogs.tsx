@@ -5,7 +5,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
 import { ChangeMark } from "@/modules/logic/function-app/components/change-mark/change-mark";
-import { EnvBadge, useEnvironmentName } from "@/modules/logic/function-app/components/app-status-line/app-status-line";
 import { useRollback } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useRestore, useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { changeCount } from "@/modules/logic/function-app/utils/workspace";
@@ -74,7 +73,6 @@ export const RestoreDialog = ({ commitId, path, onClose }: IRestoreDialogProps) 
 /** "Roll back": traffic goes back to the commit that was live before; no build. */
 export const RollbackDialog = ({ liveCommit, previousCommit, onClose }: { liveCommit: string; previousCommit: string; onClose: () => void }) => {
   const { t } = useT(FUNCTION_APP_MODULE);
-  const environment = useEnvironmentName();
   const rollback = useRollback();
 
   const confirm = async () => {
@@ -91,14 +89,13 @@ export const RollbackDialog = ({ liveCommit, previousCommit, onClose }: { liveCo
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{t("ROLLBACK.TITLE", { environment, commit: shortId(previousCommit) })}</DialogTitle>
+          <DialogTitle>{t("ROLLBACK.TITLE", { commit: shortId(previousCommit) })}</DialogTitle>
           <DialogDescription>{withCode(t("ROLLBACK.TEXT", { from: shortId(liveCommit), to: shortId(previousCommit) }))}</DialogDescription>
         </DialogHeader>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-md border p-3 text-sm">
           <dt className="text-medium-emphasis">{t("ROLLBACK.NOW_LIVE")}</dt>
           <dd className="flex items-center gap-2">
             <code className="font-mono font-semibold">{shortId(liveCommit)}</code>
-            <EnvBadge />
           </dd>
           <dt className="text-medium-emphasis">{t("ROLLBACK.AFTER")}</dt>
           <dd>

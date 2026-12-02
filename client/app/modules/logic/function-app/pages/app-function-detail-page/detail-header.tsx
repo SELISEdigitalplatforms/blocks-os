@@ -7,7 +7,6 @@ import { ProxyMethodBadge } from "@/modules/logic/proxy/components/proxy-method-
 import type { ProxyMethod } from "@/modules/logic/proxy/types";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
 import { CommitDeployButtons } from "@/modules/logic/function-app/components/app-header-actions/app-header-actions";
-import { EnvBadge } from "@/modules/logic/function-app/components/app-status-line/app-status-line";
 import { ChangeMark } from "@/modules/logic/function-app/components/change-mark/change-mark";
 import { useCallAddress } from "@/modules/logic/function-app/components/detail/trigger-cards";
 import type { ChangeMark as Mark } from "@/modules/logic/function-app/utils/workspace";
@@ -53,8 +52,6 @@ export const DetailHeader = (props: IDetailHeaderProps) => {
             <span className="flex items-center gap-1.5">
               <span>{t("DETAIL.LIVE_IN")}</span>
               <code className="font-mono font-semibold text-primary">{shortId(props.liveCommit)}</code>
-              <span>{t("STATUS.ON")}</span>
-              <EnvBadge />
             </span>
           ) : (
             <span>{t("DETAIL.NOT_DEPLOYED")}</span>

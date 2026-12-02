@@ -15,7 +15,6 @@ import { cn } from "@/lib/utils";
 import { ProxyMethodBadge } from "@/modules/logic/proxy/components/proxy-method-badge";
 import type { ProxyMethod } from "@/modules/logic/proxy/types";
 import { FUNCTION_APP_CRUMBS, FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
-import { EnvBadge } from "@/modules/logic/function-app/components/app-status-line/app-status-line";
 import { CallResult, statusVariant } from "@/modules/logic/function-app/components/call-result/call-result";
 import { useCallAddress } from "@/modules/logic/function-app/components/detail/trigger-cards";
 import { useAppModel } from "@/modules/logic/function-app/hooks/use-app-model";
@@ -170,7 +169,6 @@ export const PlaygroundPage = () => {
             <p className="mt-2 flex items-center gap-1.5 text-xs text-medium-emphasis">
               <span>{t("PLAYGROUND.CALLS_LIVE")}</span>
               {settings?.deployedCommitId ? <code className="font-mono font-semibold text-primary">{shortId(settings.deployedCommitId)}</code> : <span>{t("DETAIL.NOT_DEPLOYED")}</span>}
-              <EnvBadge />
             </p>
           </div>
           <Button size="sm" variant="outline" asChild>

@@ -53,7 +53,7 @@ describe("DeployDialog", () => {
     );
     renderDialog();
 
-    expect(await screen.findByText(/Live on/)).toBeVisible();
+    expect(await screen.findByText(/Live as/)).toBeVisible();
     expect(service.current.deploy).toHaveBeenCalledWith("e93b047aaa");
     expect(service.current.openStream).toHaveBeenCalledWith("/functionapp/deploys/d1/events", expect.anything());
     expect(screen.getByRole("button", { name: "Open dashboard" })).toBeVisible();
@@ -97,7 +97,7 @@ describe("DeployDialog", () => {
     service.current.getDeploy.mockResolvedValue(record({ status: "succeeded", stage: "done" }));
     renderDialog();
 
-    expect(await screen.findByText(/Live on/)).toBeVisible();
+    expect(await screen.findByText(/Live as/)).toBeVisible();
     expect(service.current.getDeploy).toHaveBeenCalledWith("d1");
   });
 
@@ -109,7 +109,7 @@ describe("DeployDialog", () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText(/Live on/)).toBeVisible();
+    expect(await screen.findByText(/Live as/)).toBeVisible();
     expect(service.current.deploy).not.toHaveBeenCalled();
     expect(service.current.openStream).toHaveBeenCalledWith("/functionapp/deploys/d9/events", expect.anything());
   });

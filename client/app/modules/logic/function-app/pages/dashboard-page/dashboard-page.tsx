@@ -8,7 +8,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { showErrorToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_CRUMBS, FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
-import { EnvBadge } from "@/modules/logic/function-app/components/app-status-line/app-status-line";
 import { RunOutcome } from "@/modules/logic/function-app/components/detail/runs-tab";
 import { RequestsChart, StatCard } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
 import { usePauseResume, useTenantStatus } from "@/modules/logic/function-app/hooks/use-deploys";
@@ -98,10 +97,7 @@ export const DashboardPage = () => {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">{t("DASHBOARD.TITLE")}</h1>
-            <p className="mt-1 flex items-center gap-1.5 text-sm text-medium-emphasis">
-              <span>{t("DASHBOARD.SUBTITLE")}</span>
-              <EnvBadge />
-            </p>
+            <p className="mt-1 text-sm text-medium-emphasis">{t("DASHBOARD.SUBTITLE")}</p>
             <p className={cn("mt-2 text-xs", failed ? "text-error" : "text-medium-emphasis")}>{updates()}</p>
           </div>
           <div className="flex gap-2">

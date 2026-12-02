@@ -107,7 +107,7 @@ export const HistoryPage = () => {
             </Select>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
-            <HistoryTable commits={commits} isLoading={isLoading} deployedCommitId={deployed} showFiles />
+            <HistoryTable commits={commits} isLoading={isLoading} deployedCommitId={deployed} previousCommitId={settings?.previousCommitId} showFiles />
             {(data?.totalCount ?? 0) > PAGE_SIZE && (
               <div className="flex justify-end">
                 <Pagination

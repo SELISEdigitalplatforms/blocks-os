@@ -28,6 +28,7 @@ const report = (patch: Partial<IMigrationReport> = {}): IMigrationReport => ({
 });
 
 const onOpenChange = vi.fn();
+const CREATE = "Import as first commit";
 
 describe("MigrateDialog", () => {
   beforeEach(() => {
@@ -50,7 +51,7 @@ describe("MigrateDialog", () => {
   it("Create first commit runs the real migration once", async () => {
     service.current.migrate.mockResolvedValueOnce(report()).mockResolvedValueOnce(report({ dryRun: false, commitId: "c0ffee1234" }));
     renderWithProviders(<MigrateDialog open onOpenChange={onOpenChange} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Create first commit" }));
+    fireEvent.click(await screen.findByRole("button", { name: CREATE }));
 
     await waitFor(() => expect(service.current.migrate).toHaveBeenLastCalledWith(false, undefined));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
@@ -61,7 +62,7 @@ describe("MigrateDialog", () => {
       .mockResolvedValueOnce(report())
       .mockRejectedValueOnce({ status: 409, errors: { code: "FN_CONFLICT", message: "The workspace already has commits." } });
     renderWithProviders(<MigrateDialog open onOpenChange={onOpenChange} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Create first commit" }));
+    fireEvent.click(await screen.findByRole("button", { name: CREATE }));
 
     await waitFor(() => expect(service.current.migrate).toHaveBeenCalledTimes(2));
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
@@ -70,7 +71,7 @@ describe("MigrateDialog", () => {
   it("a tenant without old functions cannot create an empty first commit", async () => {
     service.current.migrate.mockResolvedValue(report({ functions: [], packages: {}, conflicts: [], warnings: [] }));
     renderWithProviders(<MigrateDialog open onOpenChange={onOpenChange} />);
-    expect(await screen.findByText("This tenant has no old functions.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Create first commit" })).toBeDisabled();
+    expect(await screen.findByText("There are no existing functions to import.")).toBeVisible();
+    expect(screen.getByRole("button", { name: CREATE })).toBeDisabled();
   });
 });

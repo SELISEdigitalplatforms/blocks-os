@@ -54,7 +54,7 @@ describe("AppFunctionsPage", () => {
     service.current.getWorkspace.mockResolvedValue(workspaceFixture({ baseCommitId: null, headCommitId: null }));
     renderPage();
     expect(await screen.findByText("No functions yet")).toBeVisible();
-    expect(screen.getByText(/Nothing deployed on/)).toBeVisible();
+    expect(screen.getByText(/Nothing deployed yet/)).toBeVisible();
   });
 
   it("offers a retry when the workspace cannot be loaded", async () => {

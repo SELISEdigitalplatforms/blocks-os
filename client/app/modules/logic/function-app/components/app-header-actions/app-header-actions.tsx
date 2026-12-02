@@ -4,7 +4,6 @@ import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { History, Loader2, Plus, Rocket } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
-import { useEnvironmentName } from "@/modules/logic/function-app/components/app-status-line/app-status-line";
 import { CommitDialog } from "@/modules/logic/function-app/components/commit-dialog/commit-dialog";
 import { DeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-dialog";
 import { MigrateDialog } from "@/modules/logic/function-app/components/migrate-dialog/migrate-dialog";
@@ -25,7 +24,7 @@ interface ICommitDeployButtonsProps {
   primaryCommit?: boolean;
 }
 
-/** "Commit (4)" and "Deploy to dev" with their dialogs; shared by the list and the detail page. */
+/** "Commit (4)" and "Deploy" with their dialogs; shared by the list and the detail page. */
 export const CommitDeployButtons = ({
   commitOpen,
   onCommitOpenChange,
@@ -34,7 +33,6 @@ export const CommitDeployButtons = ({
   primaryCommit = false,
 }: ICommitDeployButtonsProps) => {
   const { t } = useT(FUNCTION_APP_MODULE);
-  const environment = useEnvironmentName();
   const { data: workspace } = useWorkspace();
   const { data: settings } = useFunctionAppSettings();
   const [deploying, setDeploying] = useState<{ commitId: string; previousLive: string | null; runningDeployId?: string } | null>(null);
@@ -75,7 +73,7 @@ export const CommitDeployButtons = ({
           disabled={!canDeploy}
         >
           <Rocket className="h-3.5 w-3.5" />
-          {t("HEADER.DEPLOY_TO", { environment })}
+          {t("HEADER.DEPLOY")}
         </Button>
       )}
       <CommitDialog open={commitOpen} onOpenChange={onCommitOpenChange} />

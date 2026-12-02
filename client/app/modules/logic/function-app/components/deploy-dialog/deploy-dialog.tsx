@@ -5,7 +5,6 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui-kits/dialog/dialog";
 import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
-import { EnvBadge, useEnvironmentName } from "@/modules/logic/function-app/components/app-status-line/app-status-line";
 import { DeployStepsList } from "@/modules/logic/function-app/components/deploy-dialog/deploy-steps-list";
 import { useDeployProgress } from "@/modules/logic/function-app/hooks/use-deploy-progress";
 import { useRefreshAfterDeploy, useStartDeploy } from "@/modules/logic/function-app/hooks/use-deploys";
@@ -71,7 +70,6 @@ export const DeployDialog = ({ commitId, previousLive, runningDeployId = null, o
   const { t } = useT(FUNCTION_APP_MODULE);
   const navigate = useNavigate();
   const scoped = useScopedPath();
-  const environment = useEnvironmentName();
   const start = useStartDeploy();
   const refreshAfterDeploy = useRefreshAfterDeploy();
   const { data: commit } = useCommit(commitId);
@@ -122,24 +120,16 @@ export const DeployDialog = ({ commitId, previousLive, runningDeployId = null, o
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             {outcome === "running" && !startError && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
-            {startError ? t("DEPLOY.TITLE_NOT_STARTED") : t(TITLE_KEY[outcome], { environment })}
+            {startError ? t("DEPLOY.TITLE_NOT_STARTED") : t(TITLE_KEY[outcome], { commit: shortId(commitId) })}
           </DialogTitle>
           <DialogDescription>{description()}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <p className="text-xs font-semibold text-medium-emphasis">{t("DEPLOY.ENVIRONMENT")}</p>
-            <div className="flex h-9 items-center gap-2 rounded-md border px-3 text-sm">
-              <EnvBadge />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <p className="text-xs font-semibold text-medium-emphasis">{t("DEPLOY.COMMIT")}</p>
-            <div className="flex h-9 items-center gap-2 rounded-md border px-3 text-sm">
-              <code className="font-mono font-semibold text-primary">{shortId(commitId)}</code>
-              <span className="truncate text-medium-emphasis">{commit?.message}</span>
-            </div>
+        <div className="space-y-1">
+          <p className="text-xs font-semibold text-medium-emphasis">{t("DEPLOY.COMMIT")}</p>
+          <div className="flex h-9 items-center gap-2 rounded-md border px-3 text-sm">
+            <code className="font-mono font-semibold text-primary">{shortId(commitId)}</code>
+            <span className="truncate text-medium-emphasis">{commit?.message}</span>
           </div>
         </div>
 

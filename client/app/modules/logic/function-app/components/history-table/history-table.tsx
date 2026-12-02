@@ -13,13 +13,15 @@ interface IHistoryTableProps {
   commits: IWorkspaceCommit[];
   isLoading: boolean;
   deployedCommitId: string | null;
+  /** The commit that was live before (what a rollback returns to). */
+  previousCommitId?: string | null;
   /** An uncommitted change shown as the first row ("Not committed"). */
   pending?: Mark | null;
   showFiles?: boolean;
 }
 
 /** Commits, newest first; a row opens what the commit changed. The live commit carries "Live". */
-export const HistoryTable = ({ commits, isLoading, deployedCommitId, pending, showFiles = false }: IHistoryTableProps) => {
+export const HistoryTable = ({ commits, isLoading, deployedCommitId, previousCommitId, pending, showFiles = false }: IHistoryTableProps) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const navigate = useNavigate();
   const scoped = useScopedPath();
@@ -65,6 +67,7 @@ export const HistoryTable = ({ commits, isLoading, deployedCommitId, pending, sh
                   {t("HISTORY.LIVE")}
                 </Badge>
               )}
+              {commit.id === previousCommitId && <span className="text-xs text-medium-emphasis">{t("HISTORY.WAS_LIVE")}</span>}
             </TableCell>
           </TableRow>
         ))}
