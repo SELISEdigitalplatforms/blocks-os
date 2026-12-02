@@ -1039,6 +1039,29 @@ namespace Workflow.DomainService.Tests
         }
 
         [Fact]
+        public async Task NodeExpression_WithEscapedQuotesInsideAString_Resolves_AndOtherEscapesAreKept()
+        {
+            _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true}""");
+            var ancestor = Item(9, new BsonDocument("showit", "user-77"));
+            ancestor.Id = "set-field-item";
+            var item = Item(0);
+            item.AncestorMap["Set Field"] = ancestor.Id;
+            // As the frontend saves it: the expression's quotes are escaped inside the JSON string.
+            var payload = "{\n  \"userId\": \"{{$node[\\\"Set Field\\\"].json.output.showit}}\",\n"
+                + "  \"organizationId\": \"a13d9b24-b560-4b68-bd8b-08abf5997619\",\n  \"reason\": \"said \\\"hi\\\"\"\n}";
+            var context = Context(Params("deactivateUser", payload), new List<WorkflowItemExecutionEntity> { item });
+            context.AncestorNodeOutputs = new Dictionary<string, List<WorkflowItemExecutionEntity>> { ["Set Field"] = new() { ancestor } };
+
+            var result = await Node().RunAsync(context);
+
+            SingleOutput(result).Contains("error").Should().BeFalse();
+            var body = Body(_iam.Requests.Single());
+            body["userId"]!.Value<string>().Should().Be("user-77");
+            body["organizationId"]!.Value<string>().Should().Be("a13d9b24-b560-4b68-bd8b-08abf5997619");
+            body["reason"]!.Value<string>().Should().Be("said \"hi\"");
+        }
+
+        [Fact]
         public async Task TextValues_AreEscaped_SoAValueCannotAddKeys()
         {
             _iam.Enqueue(HttpStatusCode.OK, """{"isSuccess":true,"itemId":"u1"}""");

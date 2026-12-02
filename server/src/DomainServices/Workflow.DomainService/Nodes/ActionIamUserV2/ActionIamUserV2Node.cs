@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Blocks.Genesis.Entities.Logic;
 using Microsoft.Extensions.Configuration;
 using MongoDB.Bson;
@@ -228,7 +229,7 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
             var template = run.Parameters.Payload;
             if (string.IsNullOrWhiteSpace(template)) return new JsonObject();
 
-            var filled = ResolveJsonTemplate(template, item, run.Context);
+            var filled = ResolveJsonTemplate(UnescapeExpressionQuotes(template), item, run.Context);
             try
             {
                 if (JsonNode.Parse(filled) is JsonObject parsed && Clean(parsed) is JsonObject payload) return payload;
@@ -240,6 +241,22 @@ namespace Workflow.DomainService.Nodes.ActionIamUserV2
 
             throw new IamItemException(new IamFailure("invalid_payload", InvalidPayloadMessage));
         }
+
+        /// <summary>
+        /// Temporary fix until expression parsing is reworked: an expression written inside a JSON string must escape
+        /// its quotes (<c>"{{$node[\"Set Field\"].json.output.x}}"</c>), but the resolver expects bare quotes. Unescapes
+        /// <c>\"</c> and <c>\\</c> inside each <c>{{…}}</c> token only, so escapes elsewhere in the payload are kept.
+        /// The filler skips a token as a whole, so bare quotes inside it never end the surrounding string.
+        /// </summary>
+        private static string UnescapeExpressionQuotes(string template)
+            => _expressionToken.Replace(template, match => _escapedQuoteOrBackslash.Replace(match.Value, "$1"));
+
+        /// <summary>Same token shape as the base filler: "{{", one or more non-brace characters, "}}".</summary>
+        private static readonly Regex _expressionToken =
+            new(@"\{\{[^{}]+\}\}", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+        private static readonly Regex _escapedQuoteOrBackslash =
+            new(@"\\([""\\])", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
         /// <summary>A detached copy without blank text or nulls; text trimmed. Null when nothing is left of a value.</summary>
         private static JsonNode? Clean(JsonNode? node)
