@@ -576,7 +576,7 @@ namespace Workers.Tests.LocalizationHost
             fixture.Timelines.Select(t => t.OperationId).Distinct().Should().ContainSingle();
             _keyManagementService.Verify(x => x.CreateBulkKeyTimelineEntriesAsync(
                 It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<IReadOnlyList<BlocksLanguageKey>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-            VerifyLogged(LogLevel.Information, "Bulk inserted new 1300 keys");
+            VerifyLogged(LogLevel.Information, "BlocksLanguageKey migration completed from source to target: bulk inserted new 1300 keys");
         }
 
         [Fact]
