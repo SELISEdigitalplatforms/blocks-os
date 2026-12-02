@@ -338,22 +338,30 @@ public sealed class SchemaImportReviewServiceTests : IDisposable
         _repo.Invocations.Should().BeEmpty();
     }
 
+    /// <summary>An exported v2 file of <c>Order { email }</c> whose field was renamed to <c>mail</c> by hand; its ContentHash is the export's.</summary>
     private static byte[] EditedV2()
     {
         var text = System.Text.Encoding.UTF8.GetString(V2(SchemaExportOption.All, Doc("Order", SchemaType.Entity, Field("email"))));
-        return System.Text.Encoding.UTF8.GetBytes(text.Replace("\"Orders\"", "\"Orderz\"", StringComparison.Ordinal));
+        return System.Text.Encoding.UTF8.GetBytes(text.Replace("\"email\"", "\"mail\"", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task Preview_V2FileEditedAfterExport_Returns400ContentHashMismatch_C4()
+    public async Task Preview_V2FileEditedAfterExport_IsReviewedLikeAnyFile_ShowingTheEdit_WithTheRecomputedHash()
     {
-        GivenFile(EditedV2());
+        Store(Doc("Order", SchemaType.Entity, Field("email")), "o1");
+        var edited = EditedV2();
+        GivenFile(edited);
 
-        var response = await Service().PreviewImportAsync(new SchemaImportPreviewRequest { FileId = FileId });
+        var preview = await PreviewAsync();
 
-        ShouldBeError(response, 400, SchemaImportErrorCode.ContentHashMismatch);
-        response.Errors.Select(e => e.ErrorMessage).Should().Equal(SchemaExchangeCodec.ChangedAfterExport);
-        _repo.Invocations.Should().BeEmpty();
+        var row = preview.Rows.Should().ContainSingle().Subject;
+        row.Status.Should().Be(SchemaImportStatus.Changed);
+        var incoming = System.Text.Json.Nodes.JsonNode.Parse(row.IncomingJson!)!;
+        incoming["schema"]!["fields"]!.AsArray().Select(f => f!["name"]!.GetValue<string>()).Should().Contain("mail").And.NotContain("email");
+        var root = System.Text.Json.Nodes.JsonNode.Parse(edited)!;
+        preview.ContentHash.Should().Be(SchemaExchangeCodec.ContentHash(root["Options"], root["Schemas"]))
+            .And.NotBe(root["ContentHash"]!.GetValue<string>(), "the hash is recomputed, not taken from the file");
+        VerifyNothingQueued();
     }
 
     [Theory]
@@ -411,13 +419,29 @@ public sealed class SchemaImportReviewServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Apply_V2FileEditedAfterExport_Returns400ContentHashMismatch_C4()
+    public async Task Apply_V2FileEditedAfterExport_WithThePreviewsHash_QueuesTheImport()
+    {
+        Store(Doc("Order", SchemaType.Entity, Field("email")), "o1");
+        GivenFile(EditedV2());
+        var preview = await PreviewAsync();
+        _repo.Invocations.Clear();
+
+        var response = await ApplyService().InitiateImportAsync(Apply(preview.ContentHash, Item("Order", Fingerprint(preview, "Order"))));
+
+        response.IsSuccess.Should().BeTrue();
+        response.HttpStatusCode.Should().Be(200);
+        _queued.Should().ContainSingle().Which.ContentHash.Should().Be(preview.ContentHash);
+    }
+
+    [Fact]
+    public async Task Apply_V2FileEditedAfterExport_WithTheHashTheExportWrote_Returns409FileChanged()
     {
         GivenFile(EditedV2());
+        var written = System.Text.Json.Nodes.JsonNode.Parse(EditedV2())!["ContentHash"]!.GetValue<string>();
 
-        var response = await ApplyService().InitiateImportAsync(Apply("anything", Item("Order", null)));
+        var response = await ApplyService().InitiateImportAsync(Apply(written, Item("Order", null)));
 
-        ShouldBeError(response, 400, SchemaImportErrorCode.ContentHashMismatch);
+        ShouldBeError(response, 409, SchemaImportErrorCode.FileChanged);
         VerifyNothingQueued();
     }
 

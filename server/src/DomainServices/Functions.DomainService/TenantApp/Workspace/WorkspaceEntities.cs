@@ -1,0 +1,73 @@
+using MongoDB.Bson.Serialization.Attributes;
+
+namespace Functions.DomainService.TenantApp.Workspace
+{
+    // The tenant workspace, git-like in Mongo (no git server). Files are stored once by content hash (blobs); a
+    // commit and a working copy are lists of (path, hash). Function and middleware settings are OS-managed files
+    // under .blocks/ (merged, diffed and restored like code; left out of the build files).
+
+    /// <summary>One file of a snapshot.</summary>
+    public sealed class WorkspaceFileRef
+    {
+        public string Path { get; set; } = string.Empty;
+        public string Hash { get; set; } = string.Empty;
+        public int Size { get; set; }
+    }
+
+    /// <summary>A file's content, stored once per tenant and hash.</summary>
+    [BsonIgnoreExtraElements]
+    public sealed class WorkspaceBlobEntity
+    {
+        /// <summary><c>&lt;tenantId&gt;:&lt;sha256&gt;</c>.</summary>
+        [BsonId] public string Id { get; set; } = string.Empty;
+        public string TenantId { get; set; } = string.Empty;
+        public string Hash { get; set; } = string.Empty;
+        public string Content { get; set; } = string.Empty;
+        public DateTime CreatedAt { get; set; }
+    }
+
+    /// <summary>A commit: author, message, parent and the full file list.</summary>
+    [BsonIgnoreExtraElements]
+    public sealed class WorkspaceCommitEntity
+    {
+        [BsonId] public string Id { get; set; } = string.Empty;
+        public string TenantId { get; set; } = string.Empty;
+        public string? ParentId { get; set; }
+        /// <summary>The base of the working copy when the commit merged a newer head (null for a plain commit).</summary>
+        public string? MergeBaseId { get; set; }
+        public string AuthorId { get; set; } = string.Empty;
+        public string? AuthorEmail { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public DateTime CreatedAt { get; set; }
+        public List<WorkspaceFileRef> Files { get; set; } = [];
+    }
+
+    /// <summary>The tenant's head (one branch). <see cref="Version"/> makes head moves compare-and-swap.</summary>
+    [BsonIgnoreExtraElements]
+    public sealed class WorkspaceHeadEntity
+    {
+        /// <summary><c>&lt;tenantId&gt;:main</c>.</summary>
+        [BsonId] public string Id { get; set; } = string.Empty;
+        public string TenantId { get; set; } = string.Empty;
+        public string? CommitId { get; set; }
+        public long Version { get; set; }
+        public DateTime UpdatedAt { get; set; }
+    }
+
+    /// <summary>A user's working copy: changes not committed yet, on top of <see cref="BaseCommitId"/>.</summary>
+    [BsonIgnoreExtraElements]
+    public sealed class WorkingCopyEntity
+    {
+        /// <summary><c>&lt;tenantId&gt;:&lt;userId&gt;</c>.</summary>
+        [BsonId] public string Id { get; set; } = string.Empty;
+        public string TenantId { get; set; } = string.Empty;
+        public string UserId { get; set; } = string.Empty;
+        public string? BaseCommitId { get; set; }
+        public List<WorkspaceFileRef> Files { get; set; } = [];
+        /// <summary>Paths left with conflict markers by the last merge; a commit is refused while any still has them.</summary>
+        public List<string> Conflicts { get; set; } = [];
+        /// <summary>Grows with every save; a save names the version it was made on (optimistic concurrency).</summary>
+        public long Version { get; set; }
+        public DateTime UpdatedAt { get; set; }
+    }
+}

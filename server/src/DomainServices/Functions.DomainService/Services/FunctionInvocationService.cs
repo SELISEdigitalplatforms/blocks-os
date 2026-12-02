@@ -337,7 +337,8 @@ namespace Functions.DomainService.Services
                     InvokedByType.Http, invokedById: null, inputJson, wait: false,
                     waitTimeoutSeconds: null, cancellationToken);
                 timedRunId = queued.RunId;
-                queued.SseWaitSeconds = SseWaitSeconds((version.Limits ?? function.Limits).Clamp());
+                // queued.SseWaitSeconds = SseWaitSeconds((version.Limits ?? function.Limits).Clamp());
+                queued.SseWaitSeconds = SseWaitSeconds((version.Limits ?? function.Limits).ClampKeepingConcurrency()); // temporarily waits for the 60 s timeout, not Genesis' 30
                 return queued;
             }
 

@@ -24,6 +24,12 @@ interface OrganizationChecklistProps {
   idPrefix: string;
   /** "delete": rows say whether their own copy is deleted; organizations without one can't be picked. */
   mode?: "copy" | "delete";
+  /**
+   * A host's own per-row text under its own column heading, in place of the copy and delete
+   * statuses (Default for organizations: what each organization sends through today). Which rows
+   * can be picked doesn't change.
+   */
+  statusColumn?: { heading: string; textOf: (organizationId: string) => string };
 }
 
 /** Loads the next page once the list is scrolled to within this many pixels of its end. */
@@ -92,6 +98,7 @@ export function OrganizationChecklist({
   onSelectedChange,
   idPrefix,
   mode = "copy",
+  statusColumn,
 }: Readonly<OrganizationChecklistProps>) {
   const { t, language } = useT("os.communication.mail");
   const [search, setSearch] = useState("");
@@ -154,6 +161,7 @@ export function OrganizationChecklist({
   };
 
   const statusOf = (id: string) => {
+    if (statusColumn) return status(statusColumn.textOf(id));
     const copy = data.copies.get(id);
     const checked = selected.has(id) && !isLocked(id);
     return isDelete
@@ -220,7 +228,12 @@ export function OrganizationChecklist({
             disabled={locked}
             onCheckedChange={() => toggle(organization.itemId, organization.name)}
           />
-          <Label htmlFor={rowId} className="min-w-0 flex-1 truncate font-normal">
+          {/* With a status column the longer "Default today" texts wrap instead of squeezing the name (§4: names are
+              not truncated); the copy and delete lists keep their one-line rows. */}
+          <Label
+            htmlFor={rowId}
+            className={cn("min-w-0 flex-1 font-normal", statusColumn ? "break-words" : "truncate")}
+          >
             {organization.name}
           </Label>
           {data.copies.has(organization.itemId) ? (
@@ -230,7 +243,8 @@ export function OrganizationChecklist({
           ) : null}
           <span
             className={cn(
-              "shrink-0 text-sm",
+              "text-sm",
+              statusColumn ? "min-w-0 break-words text-right" : "shrink-0",
               status.warning && "font-medium text-warning-700",
               status.danger && "font-medium text-destructive",
               !status.warning && !status.danger && "text-muted-foreground",
@@ -279,6 +293,11 @@ export function OrganizationChecklist({
             : t("ORGANIZATION_CHECKLIST.SELECTED", { count: counted.size })}
         </span>
       </div>
+      {statusColumn ? (
+        <div className="border-b px-3 py-1.5 text-right text-xs font-medium text-muted-foreground">
+          {statusColumn.heading}
+        </div>
+      ) : null}
       <div className="max-h-72 overflow-y-auto" onScroll={loadMoreNearEnd}>
         <ul className="flex flex-col py-1">{renderRows()}</ul>
       </div>

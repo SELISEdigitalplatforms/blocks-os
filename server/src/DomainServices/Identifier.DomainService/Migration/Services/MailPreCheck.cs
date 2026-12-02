@@ -107,7 +107,8 @@ namespace Identifier.DomainService.Migration
 
         /// <summary>
         /// Whether logic would find a configuration for the template: the template's own, else the Default
-        /// organization's default configuration (IsOrganizationDefault), else the project default. Inbound configurations never send.
+        /// organization's default configuration (IsOrganizationDefault), else the project default (IsProjectFallback),
+        /// else the platform default (IsDefault). Inbound configurations never send.
         /// </summary>
         private static async Task<bool> HasMailServerConfigurationAsync(IDbContextProvider dbContextProvider, IBlocksDataAccess dataAccess, BsonDocument template)
         {
@@ -116,6 +117,7 @@ namespace Identifier.DomainService.Migration
             var candidates = new List<FilterDefinition<BsonDocument>>
             {
                 builder.Eq("IsOrganizationDefault", true) & OfDefaultOrganization,
+                builder.Eq("IsProjectFallback", true) & OfDefaultOrganization,
                 builder.Eq("IsDefault", true)
             };
             if (!string.IsNullOrEmpty(configId))
@@ -124,7 +126,7 @@ namespace Identifier.DomainService.Migration
             }
 
             var configs = dbContextProvider.GetCollection<BsonDocument>("MailServerConfigurations");
-            // One read for the whole chain. No projection: the system schema may not list IsOrganizationDefault.
+            // One read for the whole chain. No projection: the system schema may not list IsOrganizationDefault or IsProjectFallback.
             var scope = await dataAccess.ReadAsync(OsSchemas.MailServerConfiguration,
                 builder.Ne("IsInbound", true) & builder.Or(candidates), "MailPreCheck.HasMailServerConfigurationAsync", useProjection: false);
             if (!scope.Granted)

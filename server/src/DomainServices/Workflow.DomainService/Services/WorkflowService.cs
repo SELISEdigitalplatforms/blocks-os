@@ -1038,6 +1038,16 @@ namespace Workflow.DomainService.Services
                     ItemId = null
                 };
             }
+            // A Manual Trigger has no test event to wait for; it runs through Workflow/ManualRun instead.
+            if (string.Equals(triggerNode.Type, LogicConstants.ManualTriggerNodeType, StringComparison.Ordinal))
+            {
+                return new BaseMutationResponse
+                {
+                    IsSuccess = false,
+                    Errors = new Dictionary<string, string> { { MessageKey, "A Manual Trigger does not listen for test events. Use Execute Workflow to run it." } },
+                    ItemId = null
+                };
+            }
             if (!String.IsNullOrWhiteSpace(dto.CompletionNodeId))
             {
                 var completionNode = workflow.Nodes.FirstOrDefault(n => n.Id == dto.CompletionNodeId);

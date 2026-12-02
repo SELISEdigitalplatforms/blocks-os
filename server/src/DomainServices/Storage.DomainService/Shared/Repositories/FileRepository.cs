@@ -5,6 +5,7 @@ using MongoDB.Driver;
 using Storage.DomainService.Dtos;
 using Storage.DomainService.Entities;
 using Storage.DomainService.Storage;
+using Storage.DomainService.Utilities;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using Blocks.Genesis.Entities.Data;
@@ -34,6 +35,13 @@ namespace Storage.DomainService.Services
                 .Project<FileResponse>(filesProjection)
                 .Sort(fileSort)
                 .ToEnumerable().ToArray();
+
+            // DirectoryId is where every write path stores the parent; the legacy element is only a fallback.
+            foreach (var file in files)
+            {
+                file.ParentDirectoryID = FileParentDirectory.Resolve(file.StoredDirectoryId, file.ParentDirectoryID)!;
+            }
+
             var fileVersionCollection = database.GetCollection<BsonDocument>("FileVersions");
 
 
@@ -103,6 +111,7 @@ namespace Storage.DomainService.Services
                .Include(file => file.MetaData)
                .Include(file => file.Name)
                .Include(file => file.ParentDirectoryID)
+               .Include(file => file.StoredDirectoryId)
                .Include(file => file.SystemName)
                .Include(file => file.Tags)
                .Include(file => file.TenantId)

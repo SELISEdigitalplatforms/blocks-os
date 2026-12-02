@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { EdgeProps } from "@xyflow/react";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
@@ -117,7 +117,7 @@ describe("WorkflowEditorEdgeDefault", () => {
     const label = screen.getByText("True");
     const count = screen.getByText("2 items");
     expect(label.style.transform).toBe("translate(46px, 20px) translateY(-50%)");
-    expect(count.style.transform).toContain("translate(-50%, -50%)");
+    expect(count.parentElement!.style.transform).toContain("translate(-50%, -50%)");
     expect(label.contains(count) || count.contains(label)).toBe(false);
   });
 
@@ -253,6 +253,59 @@ describe("WorkflowEditorEdgeDefault", () => {
     expect(screen.getByTestId("base-edge").getAttribute("data-edge-class")).toBe(
       "stroke-success",
     );
+  });
+});
+
+describe("WorkflowEditorEdgeDefault delete button", () => {
+  const edgeA = { id: "e1", source: "n1", target: "n2" };
+  const edgeB = { id: "e2", source: "n2", target: "n3" };
+
+  it("is hidden on an edge that is neither hovered nor selected", () => {
+    renderWithProviders(<WorkflowEditorEdgeDefault {...edgeProps()} />);
+    expect(screen.queryByRole("button", { name: "Delete connection" })).toBeNull();
+  });
+
+  it("shows on hover and deletes only its own edge", () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let store: any;
+    renderWithProviders(<WorkflowEditorEdgeDefault {...edgeProps()} />, {
+      seedWorkflow: (s) => {
+        store = s;
+        s.setState({ editorMode: "editor", edgesMap: { e1: edgeA, e2: edgeB }, hasUnsavedChanges: false });
+      },
+    });
+    fireEvent.mouseEnter(screen.getByTestId("base-edge").parentElement!);
+    fireEvent.click(screen.getByRole("button", { name: "Delete connection" }));
+    expect(Object.keys(store.getState().edgesMap)).toEqual(["e2"]);
+    expect(store.getState().hasUnsavedChanges).toBe(true);
+  });
+
+  it("shows on a selected edge that is not hovered", () => {
+    renderWithProviders(<WorkflowEditorEdgeDefault {...edgeProps({ selected: true })} />);
+    expect(screen.getByRole("button", { name: "Delete connection" })).toBeTruthy();
+  });
+
+  it("hides again after the pointer leaves the edge", () => {
+    vi.useFakeTimers();
+    try {
+      renderWithProviders(<WorkflowEditorEdgeDefault {...edgeProps()} />);
+      const edgeGroup = screen.getByTestId("base-edge").parentElement!;
+      fireEvent.mouseEnter(edgeGroup);
+      expect(screen.getByRole("button", { name: "Delete connection" })).toBeTruthy();
+      fireEvent.mouseLeave(edgeGroup);
+      act(() => vi.advanceTimersByTime(200));
+      expect(screen.queryByRole("button", { name: "Delete connection" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["execution", "version"])("is never shown in the %s view", (editorMode) => {
+    renderWithProviders(<WorkflowEditorEdgeDefault {...edgeProps({ selected: true })} />, {
+      seedWorkflow: (s) => s.setState({ editorMode }),
+    });
+    fireEvent.mouseEnter(screen.getByTestId("base-edge").parentElement!);
+    expect(screen.queryByRole("button", { name: "Delete connection" })).toBeNull();
   });
 });
 

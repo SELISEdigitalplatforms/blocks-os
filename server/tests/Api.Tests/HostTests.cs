@@ -72,7 +72,18 @@ public sealed class HostTests(ApiFactory api)
     {
         ["logic/SesEvents/Receive"] = "SNS sends no tenant: SES stays outside /api (design §7.1)",
         ["api/monitor/health/databases"] = "short-circuited before Genesis, as the old monitor branch (design §7.1)",
+        ["fn/runtime/bootstrap"] = FunctionAppOwnToken,
+        ["fn/runtime/session/refresh"] = FunctionAppOwnToken,
+        ["fn/runtime/secrets/{name}"] = FunctionAppOwnToken,
+        ["fn/runtime/workflows/{workflowId}/start"] = FunctionAppOwnToken,
+        ["fn/runtime/monitor/batch"] = FunctionAppOwnToken,
+        ["fn/monitor/service-batches"] = FunctionAppOwnToken,
+        ["fn/service/deploys/callback"] = FunctionAppOwnToken,
+        ["fn/.well-known/jwks.json"] = FunctionAppOwnToken,
     };
+
+    /// <summary>Function App pods and the blocks-functions service send no tenant key: the tenant comes from their own token.</summary>
+    private const string FunctionAppOwnToken = "pods / functions service: tenant from the caller's own token, outside /api (docs/function-app.md)";
 
     /// <summary>
     /// Every routed endpoint of the Api (each controller action, the hub and GraphQL), called on a host no tenant owns
@@ -119,7 +130,8 @@ public sealed class HostTests(ApiFactory api)
             }
         }
 
-        checkedCount.Should().BeGreaterThan(controllers);
+        // Every controller action but the exempt ones, plus the hub and GraphQL.
+        checkedCount.Should().BeGreaterThan(controllers - OutsideTenantValidation.Count);
         notCovered.Should().BeEmpty("tenant validation must refuse a request for no tenant before the endpoint runs");
 
         // And the exempt ones are exempt by design, not by accident: they exist and are anonymous.

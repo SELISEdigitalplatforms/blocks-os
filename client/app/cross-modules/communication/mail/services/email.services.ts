@@ -43,6 +43,20 @@ export interface ISaveMailConfigPayload {
   /** Sent only in multi-org projects; the server keeps an edited configuration's organization. */
   organizationId?: string;
   isOrganizationDefault?: boolean;
+  /** Sent only when the form offers "Use as project default"; omitted keeps the stored value. */
+  isProjectFallback?: boolean;
+}
+
+export interface ISetProjectFallbackPayload {
+  configurationId: string;
+  isProjectFallback: boolean;
+}
+
+/** The organizations to add to and remove from a configuration's shared-default list. */
+export interface ISetOrganizationDefaultsPayload {
+  configurationId: string;
+  add: string[];
+  remove: string[];
 }
 
 // The file endpoints answer `application/octet-stream`, which the HTTP client hands back as a
@@ -53,6 +67,32 @@ const requireBlob = (result: unknown, what: string): Blob => {
   }
   return result;
 };
+
+interface IConfigurationChangeResult {
+  errors: unknown;
+  isSuccess: boolean;
+  itemId: string;
+}
+
+/**
+ * Posts a change to one configuration's default marks. An empty answer counts as a failure, and the
+ * result always names the configuration, as the requested id when the server leaves it out.
+ */
+const postConfigurationChange = (
+  url: string,
+  payload: { configurationId: string },
+): Promise<IConfigurationChangeResult> =>
+  http
+    .post<{
+      errors: unknown;
+      isSuccess: boolean;
+      itemId?: string;
+    }>(url, payload, undefined, { absoluteUrl: true })
+    .then((response) => ({
+      isSuccess: !!response?.isSuccess,
+      errors: response?.errors ?? null,
+      itemId: response?.itemId ?? payload.configurationId,
+    }));
 
 class EmailService {
   fetchEmailConfigs = (pageNumber: number, pageSize: number): Promise<IEmailConfig[]> => {
@@ -208,6 +248,14 @@ class EmailService {
         itemId: response?.itemId ?? payload.configurationId ?? "",
       }));
   };
+
+  /** Marks or unmarks a Default organization configuration as the project default. */
+  setProjectFallback = (payload: ISetProjectFallbackPayload) =>
+    postConfigurationChange(MAIL_CONFIG_ENDPOINTS.SET_PROJECT_FALLBACK, payload);
+
+  /** Makes a Default organization configuration the shared default of organizations, or stops it. */
+  setOrganizationDefaults = (payload: ISetOrganizationDefaultsPayload) =>
+    postConfigurationChange(MAIL_CONFIG_ENDPOINTS.SET_ORGANIZATION_DEFAULTS, payload);
 
   /** How many templates name the configuration, across every organization and language. */
   getConfigurationUsage = (configurationId: string): Promise<number> =>

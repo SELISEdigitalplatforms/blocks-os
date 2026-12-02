@@ -74,6 +74,15 @@ namespace Configuration.DomainService.Mail.RequestModel
         /// (callers that predate organizations don't send it) and means false on create.
         /// </summary>
         public bool? IsOrganizationDefault { get; set; }
+
+        /// <summary>
+        /// Marks the configuration as the project default, which every organization without a default of its
+        /// own sends through before the platform default. Only an outbound Default organization configuration
+        /// that isn't the platform record can be it; saving one clears the mark on every other configuration.
+        /// Null keeps the stored mark on edit (blocks-cli and other callers don't send it) and means false on
+        /// create.
+        /// </summary>
+        public bool? IsProjectFallback { get; set; }
     }
 
 }

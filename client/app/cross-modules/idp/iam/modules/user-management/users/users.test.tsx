@@ -1,7 +1,13 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@blocks-idp/iam/hooks/use-grant-scope", () => import("@/test-utils/__mocks__/grant-scope.mock"));
-vi.mock("@blocks-idp/iam/hooks/use-user-manageability", () => import("@/test-utils/__mocks__/user-manageability.mock"));
+vi.mock(
+  "@blocks-idp/iam/hooks/use-grant-scope",
+  () => import("@/test-utils/__mocks__/grant-scope.mock"),
+);
+vi.mock(
+  "@blocks-idp/iam/hooks/use-user-manageability",
+  () => import("@/test-utils/__mocks__/user-manageability.mock"),
+);
 
 vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@seliseblocks/genesis-os")>()),
@@ -182,6 +188,19 @@ describe("Users", () => {
     render(<Users />);
     expect(h.lastQuery?.filter).not.toHaveProperty("accountStates");
     expect(h.lastQuery?.filter).not.toHaveProperty("status");
+  });
+
+  it("shows an empty table and no message when the list request at a new size fails", () => {
+    // #234 C10: same state as any failed users request; the size stays, the page is 0.
+    h.queryParams = { ...h.queryParams, page: 0, pageSize: 25 };
+    h.data = undefined as unknown as typeof h.data;
+    render(<Users />);
+
+    expect(h.lastQuery).toMatchObject({ page: 0, pageSize: 25 });
+    expect((screen.getByTestId("users-table") as HTMLElement).textContent).toContain("rows:0");
+    expect(screen.queryByText(/Page \d+ of/)).toBeNull();
+    expect(h.errorToast).not.toHaveBeenCalled();
+    expect(h.successToast).not.toHaveBeenCalled();
   });
 
   it("marks the table as loading while fetching", () => {
@@ -511,6 +530,23 @@ describe("Users — selection lifecycle", () => {
 
     expect(screen.queryByTestId("users-selection-bar")).toBeNull();
     expect(h.tableProps?.selectionMode).toBe(false);
+  });
+
+  it("ends selection mode when Rows per page changes, without a bulk request", () => {
+    // #234 C8: a size change moves the list to page 0 at the new size, like any list change.
+    h.queryParams = { ...h.queryParams, page: 2 };
+    const view = render(<Users />);
+    enterSelection();
+    toggleUser("u1", true);
+    expect(screen.getByTestId("users-selection-bar")).toBeTruthy();
+
+    h.queryParams = { ...h.queryParams, page: 0, pageSize: 25 };
+    view.rerender(<Users />);
+
+    expect(screen.queryByTestId("users-selection-bar")).toBeNull();
+    expect(h.tableProps?.selectionMode).toBe(false);
+    expect(h.previewMutate).not.toHaveBeenCalled();
+    expect(h.submitMutate).not.toHaveBeenCalled();
   });
 
   it("leaves selection mode if the gate stops being satisfied", () => {
