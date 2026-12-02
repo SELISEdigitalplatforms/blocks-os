@@ -27,7 +27,6 @@ import type {
   IWorkspaceDiffEntry,
   IWorkspaceFileContent,
   IWorkspaceSaveResult,
-  FunctionAppRuntime,
 } from "@/modules/logic/function-app/types/function-app.types";
 
 const query = (params: Record<string, string | number | null | undefined>) => {
@@ -143,9 +142,6 @@ export class FunctionAppService {
 
   updateSettings = (payload: IUpdateSettingsPayload): Promise<IFunctionAppSettings> =>
     this.http.put(E.SETTINGS, payload);
-
-  setRuntime = (runtime: FunctionAppRuntime): Promise<IFunctionAppSettings> =>
-    this.http.put(E.SETTINGS_RUNTIME, { runtime });
 
   migrate = (dryRun: boolean, switchRuntime = false): Promise<IMigrationReport> =>
     this.http.post(E.SETTINGS_MIGRATE, { dryRun, switchRuntime });

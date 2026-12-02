@@ -4082,13 +4082,19 @@ namespace Localization.DomainService.Services
             }
         }
 
-        public async Task CreateBulkKeyTimelineEntriesAsync(List<BlocksLanguageKey> keys, string logFrom, string targetedProjectKey)
+        public Task CreateBulkKeyTimelineEntriesAsync(List<BlocksLanguageKey> keys, string logFrom, string targetedProjectKey) =>
+            CreateBulkKeyTimelineEntriesAsync(keys, logFrom, targetedProjectKey, Guid.NewGuid().ToString());
+
+        /// <summary>
+        /// Writes the entries under the given operation id, so several calls (for example the batches of one
+        /// migration) appear as one operation in the key timeline.
+        /// </summary>
+        public async Task CreateBulkKeyTimelineEntriesAsync(IReadOnlyList<BlocksLanguageKey> keys, string logFrom, string targetedProjectKey, string operationId)
         {
             try
             {
                 if (!keys.Any()) return;
 
-                var operationId = Guid.NewGuid().ToString();
                 var context = BlocksContext.GetContext();
                 var timelines = keys.Select(key => new KeyTimeline
                 {
@@ -4112,7 +4118,14 @@ namespace Localization.DomainService.Services
             }
         }
 
-        public async Task CreateBulkKeyTimelineEntriesAsync(List<BlocksLanguageKey> keys, List<BlocksLanguageKey> previousKeys, string logFrom, string targetedProjectKey)
+        public Task CreateBulkKeyTimelineEntriesAsync(List<BlocksLanguageKey> keys, List<BlocksLanguageKey> previousKeys, string logFrom, string targetedProjectKey) =>
+            CreateBulkKeyTimelineEntriesAsync(keys, previousKeys, logFrom, targetedProjectKey, Guid.NewGuid().ToString());
+
+        /// <summary>
+        /// Writes the entries, with each key's previous data, under the given operation id, so several calls
+        /// appear as one operation in the key timeline.
+        /// </summary>
+        public async Task CreateBulkKeyTimelineEntriesAsync(IReadOnlyList<BlocksLanguageKey> keys, IReadOnlyList<BlocksLanguageKey> previousKeys, string logFrom, string targetedProjectKey, string operationId)
         {
             try
             {
@@ -4121,7 +4134,6 @@ namespace Localization.DomainService.Services
                 // Create a dictionary for quick lookup of previous keys by ItemId
                 var previousKeyDict = previousKeys?.ToDictionary(k => k.ItemId, k => k) ?? new Dictionary<string, BlocksLanguageKey>();
 
-                var operationId = Guid.NewGuid().ToString();
                 var context = BlocksContext.GetContext();
                 var timelines = keys.Select(key => new KeyTimeline
                 {
