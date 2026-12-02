@@ -225,6 +225,7 @@
   "GUIDE.WEBHOOKS_1": "Set Who can call it to Anyone and check the sender's signature in the handler before you trust the body.",
   "HEADER.COMMIT": "Commit",
   "HEADER.COMMIT_COUNT": "Commit ({{count}})",
+  "HEADER.DEPLOYING": "Deploying…",
   "HEADER.DEPLOY_TO": "Deploy to {{environment}}",
   "HEADER.HISTORY": "History",
   "HEADER.MIGRATE": "Migrate old functions",

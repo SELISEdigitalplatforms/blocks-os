@@ -12,6 +12,9 @@ export const useDeploys = (size = 10) =>
     queryKey: [...DEPLOYS_QUERY_KEY, size],
     queryFn: () => functionAppService.getDeploys(0, size),
     staleTime: 10_000,
+    // While a deploy runs, the list is read again so "Deploying…" ends when it does.
+    refetchInterval: (query) =>
+      query.state.data?.items.some((item) => item.status === "queued" || item.status === "running") ? 5_000 : false,
   });
 
 /** The last deploy that made something live, for "deployed 2 h ago". */

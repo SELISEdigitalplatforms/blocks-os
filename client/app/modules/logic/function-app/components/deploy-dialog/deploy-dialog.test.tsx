@@ -101,6 +101,19 @@ describe("DeployDialog", () => {
     expect(service.current.getDeploy).toHaveBeenCalledWith("d1");
   });
 
+  it("follows a deploy that is already running without starting another", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: record({ deployId: "d9", status: "succeeded", stage: "done" }) }]));
+    renderWithProviders(
+      <MemoryRouter>
+        <DeployDialog commitId="e93b047aaa" previousLive={null} runningDeployId="d9" onClose={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/Live on/)).toBeVisible();
+    expect(service.current.deploy).not.toHaveBeenCalled();
+    expect(service.current.openStream).toHaveBeenCalledWith("/functionapp/deploys/d9/events", expect.anything());
+  });
+
   it("says so when the deploy cannot start", async () => {
     service.current.deploy.mockRejectedValue({ status: 409, errors: { code: "FN_NOT_PODS", message: "This project does not run on the function app." } });
     renderDialog();

@@ -62,10 +62,12 @@ interface IDeployDialogProps {
   commitId: string;
   /** What was live when the deploy started: a failed deploy leaves it running. */
   previousLive: string | null;
+  /** Follow a deploy that is already running (after a reload) instead of starting one. */
+  runningDeployId?: string | null;
   onClose: () => void;
 }
 
-export const DeployDialog = ({ commitId, previousLive, onClose }: IDeployDialogProps) => {
+export const DeployDialog = ({ commitId, previousLive, runningDeployId = null, onClose }: IDeployDialogProps) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const navigate = useNavigate();
   const scoped = useScopedPath();
@@ -73,7 +75,7 @@ export const DeployDialog = ({ commitId, previousLive, onClose }: IDeployDialogP
   const start = useStartDeploy();
   const refreshAfterDeploy = useRefreshAfterDeploy();
   const { data: commit } = useCommit(commitId);
-  const [deployId, setDeployId] = useState<string | null>(null);
+  const [deployId, setDeployId] = useState<string | null>(runningDeployId);
   const [startError, setStartError] = useState<string | null>(null);
   const startedFor = useRef<string | null>(null);
 
@@ -82,13 +84,13 @@ export const DeployDialog = ({ commitId, previousLive, onClose }: IDeployDialogP
   const problems = deployProblems(record);
 
   useEffect(() => {
-    if (startedFor.current === commitId) return;
+    if (runningDeployId || startedFor.current === commitId) return;
     startedFor.current = commitId;
     start
       .mutateAsync(commitId)
       .then((entry) => setDeployId(entry.deployId))
       .catch((error: unknown) => setStartError(errorInfo(error).message ?? t("DEPLOY.START_FAILED")));
-  }, [commitId, start, t]);
+  }, [commitId, runningDeployId, start, t]);
 
   // The live commit, deploy list and status change once the deploy is over: refresh them once.
   const refreshedFor = useRef<DeployOutcome>("running");

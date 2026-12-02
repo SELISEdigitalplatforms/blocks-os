@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Pagination } from "@/modules/logic/components/ui-kits/pagination/pagination";
 import { FUNCTION_APP_CRUMBS, FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
 import { Segmented } from "@/modules/logic/function-app/components/detail/trigger-cards";
+import { RollbackDialog } from "@/modules/logic/function-app/components/restore-dialogs/restore-dialogs";
 import { HistoryTable } from "@/modules/logic/function-app/components/history-table/history-table";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useHistory, useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
@@ -26,6 +27,7 @@ export const HistoryPage = () => {
   const [file, setFile] = useState(ALL_FILES);
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
+  const [isRollbackOpen, setIsRollbackOpen] = useState(false);
   const { data: settings } = useFunctionAppSettings();
   const { data: workspace } = useWorkspace();
   const { data, isLoading } = useHistory(page, PAGE_SIZE, file === ALL_FILES ? null : file);
@@ -61,9 +63,16 @@ export const HistoryPage = () => {
               )}
             </p>
           </div>
-          <Button size="sm" variant="outline" asChild>
-            <Link to={scoped(FUNCTION_APP_ROUTES.LIST)}>{t("DETAIL.BACK")}</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {deployed && settings?.previousCommitId && (
+              <Button size="sm" variant="outline" onClick={() => setIsRollbackOpen(true)}>
+                {t("COMMIT_PAGE.ROLLBACK", { commit: shortId(settings.previousCommitId) })}
+              </Button>
+            )}
+            <Button size="sm" variant="outline" asChild>
+              <Link to={scoped(FUNCTION_APP_ROUTES.LIST)}>{t("DETAIL.BACK")}</Link>
+            </Button>
+          </div>
         </div>
         <Card>
           <CardHeader className="mb-2 flex flex-row flex-wrap items-center gap-3">
@@ -114,6 +123,9 @@ export const HistoryPage = () => {
           </CardContent>
         </Card>
       </section>
+      {isRollbackOpen && deployed && settings?.previousCommitId && (
+        <RollbackDialog liveCommit={deployed} previousCommit={settings.previousCommitId} onClose={() => setIsRollbackOpen(false)} />
+      )}
     </div>
   );
 };

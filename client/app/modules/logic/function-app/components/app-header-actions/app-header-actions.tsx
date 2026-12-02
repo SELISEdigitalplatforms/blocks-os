@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
-import { History, Plus, Rocket } from "lucide-react";
+import { History, Loader2, Plus, Rocket } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useEnvironmentName } from "@/modules/logic/function-app/components/app-status-line/app-status-line";
@@ -10,6 +10,7 @@ import { DeployDialog } from "@/modules/logic/function-app/components/deploy-dia
 import { MigrateDialog } from "@/modules/logic/function-app/components/migrate-dialog/migrate-dialog";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
+import { useDeploys } from "@/modules/logic/function-app/hooks/use-deploys";
 import { changeCount } from "@/modules/logic/function-app/utils/workspace";
 
 interface ICommitDeployButtonsProps {
@@ -36,7 +37,9 @@ export const CommitDeployButtons = ({
   const environment = useEnvironmentName();
   const { data: workspace } = useWorkspace();
   const { data: settings } = useFunctionAppSettings();
-  const [deploying, setDeploying] = useState<{ commitId: string; previousLive: string | null } | null>(null);
+  const [deploying, setDeploying] = useState<{ commitId: string; previousLive: string | null; runningDeployId?: string } | null>(null);
+  const { data: deploys } = useDeploys(1);
+  const running = deploys?.items.find((item) => item.status === "queued" || item.status === "running");
   const changes = changeCount(workspace);
   const head = workspace?.headCommitId ?? null;
   const canDeploy = !!head && head !== settings?.deployedCommitId;
@@ -51,7 +54,20 @@ export const CommitDeployButtons = ({
       <Button size="sm" variant={primaryCommit ? "default" : "outline"} onClick={() => openCommit()} disabled={!workspace}>
         {changes > 0 ? t("HEADER.COMMIT_COUNT", { count: changes }) : t("HEADER.COMMIT")}
       </Button>
-      {showDeploy && (
+      {showDeploy && running && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="gap-1.5"
+          onClick={() =>
+            setDeploying({ commitId: running.commitId ?? "", previousLive: settings?.deployedCommitId ?? null, runningDeployId: running.deployId })
+          }
+        >
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          {t("HEADER.DEPLOYING")}
+        </Button>
+      )}
+      {showDeploy && !running && (
         <Button
           size="sm"
           className="gap-1.5"
@@ -64,7 +80,12 @@ export const CommitDeployButtons = ({
       )}
       <CommitDialog open={commitOpen} onOpenChange={onCommitOpenChange} />
       {deploying && (
-        <DeployDialog commitId={deploying.commitId} previousLive={deploying.previousLive} onClose={() => setDeploying(null)} />
+        <DeployDialog
+          commitId={deploying.commitId}
+          previousLive={deploying.previousLive}
+          runningDeployId={deploying.runningDeployId}
+          onClose={() => setDeploying(null)}
+        />
       )}
     </>
   );
