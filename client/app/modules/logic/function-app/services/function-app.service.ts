@@ -3,6 +3,7 @@ import {
   FUNCTION_APP_ENDPOINTS as E,
   FUNCTION_CALL_PREFIX,
 } from "@/modules/logic/function-app/constants/function-app.constant";
+import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
 import {
   MONITOR_LOGS_PATH,
   type ILogFilters,
@@ -187,7 +188,7 @@ export class FunctionAppService {
    * the tenant). Every answer is a result, errors included: the screen shows the status the caller would get.
    */
   callFunction = async (request: IFunctionCallRequest): Promise<IFunctionCallResult> => {
-    const headers: Record<string, string> = { "x-blocks-key": request.tenantKey, ...request.headers };
+    const headers = withTenantKey(request.headers ?? {}, request.tenantKey);
     const hasBody = request.body !== undefined && request.body !== "" && !["GET", "HEAD"].includes(request.method);
     if (hasBody && !Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
       headers["Content-Type"] = "application/json";

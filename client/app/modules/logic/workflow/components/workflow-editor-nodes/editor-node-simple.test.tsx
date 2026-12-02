@@ -1,4 +1,5 @@
 import { act, screen } from "@testing-library/react";
+import { useAppSettingsStore, useI18nStore } from "@seliseblocks/genesis-os";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 import type { WorkflowStore } from "@/modules/logic/workflow/store";
@@ -262,5 +263,47 @@ describe("EditorNodeSimple on a Merge (SPEC3)", () => {
     const inputs = Array.from(screen.queryAllByTestId("handle-target"));
     expect(inputs).toHaveLength(1);
     expect(inputs[0].className).not.toContain("relative");
+  });
+});
+
+describe("EditorNodeSimple UI language (issue 29)", () => {
+  const setLanguage = (language: string) =>
+    act(() => useAppSettingsStore.getState().setSettings({ language }));
+
+  it("H4: re-renders the node title when the language switches, without reloading the workflow", () => {
+    useI18nStore.getState().setRemote("xx", "logic.workflow.nodes.inspector", {
+      "NODE_DEFINITIONS.IF": "[xx] NODE_DEFINITIONS.IF",
+    });
+    const seedWorkflow = vi.fn(load([storedNode()]));
+    renderWithProviders(<EditorNodeSimple {...({ id: "n1" } as never)} />, { seedWorkflow });
+    expect(screen.getByText("If")).toBeTruthy();
+
+    try {
+      setLanguage("xx");
+      expect(screen.getByText("[xx] NODE_DEFINITIONS.IF")).toBeTruthy();
+      expect(screen.queryByText("If")).toBeNull();
+      expect(seedWorkflow).toHaveBeenCalledTimes(1);
+    } finally {
+      setLanguage("en");
+    }
+    expect(screen.getByText("If")).toBeTruthy();
+  });
+
+  it("H5: re-renders the node title when the published text arrives late", () => {
+    setLanguage("yy");
+    try {
+      renderWithProviders(<EditorNodeSimple {...({ id: "n1" } as never)} />, {
+        seedWorkflow: load([storedNode()]),
+      });
+      expect(screen.getByText("If")).toBeTruthy();
+      act(() => {
+        useI18nStore.getState().setRemote("yy", "logic.workflow.nodes.inspector", {
+          "NODE_DEFINITIONS.IF": "[yy] If",
+        });
+      });
+      expect(screen.getByText("[yy] If")).toBeTruthy();
+    } finally {
+      setLanguage("en");
+    }
   });
 });

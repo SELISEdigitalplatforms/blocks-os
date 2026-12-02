@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { ExternalLink } from "lucide-react";
 import { Label } from "@/components/ui-kits/label/label";
+import { Banner } from "@/components/ui-kits/banner/banner";
 import { FieldProps, ReadonlyDetailField } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field.types";
 import { FormFieldRenderer } from "@/modules/logic/workflow/components/node-inspector/form-builder/form-field-renderer";
 
@@ -16,6 +17,13 @@ const isEmptyValue = (value: unknown) =>
     typeof value === "object" &&
     !Array.isArray(value) &&
     Object.keys(value).length === 0);
+
+/** The loader's message: plain text, or a warning banner when `tone` is "warning". */
+const DetailsMessage = ({ message, tone }: Readonly<{ message?: string; tone?: "warning" }>) => {
+  if (!message) return null;
+  if (tone === "warning") return <Banner variant="warning">{message}</Banner>;
+  return <p className="text-sm text-muted-foreground">{message}</p>;
+};
 
 const LockedField = ({
   entry,
@@ -95,9 +103,7 @@ export const ReadonlyDetailsField = ({ field, data, config }: FieldProps<unknown
   return (
     // No container of its own: the fields sit in the form like the node's other fields.
     <div id={field.id} className="space-y-6">
-      {details.message ? (
-        <p className="text-sm text-muted-foreground">{details.message}</p>
-      ) : null}
+      <DetailsMessage message={details.message} tone={details.tone} />
       {details.fields.map((entry) => (
         <LockedField
           key={`${renderKey}-${entry.field.id}`}

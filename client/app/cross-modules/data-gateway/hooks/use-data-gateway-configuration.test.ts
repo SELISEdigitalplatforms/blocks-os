@@ -1,5 +1,5 @@
 import { createWrapper } from "@/test-utils/test-providers/query-client";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   mockDataGatewayConfig,
@@ -9,6 +9,7 @@ import {
 } from "../test-utils/__mocks__";
 import { dataGatewayService } from "@/cross-modules/data-gateway/services/data-gateway.service";
 import {
+  useAtomicBatchAvailability,
   useGetDataGatewayConfiguration,
   useSaveDataGatewayConfiguration,
 } from "./use-data-gateway-configuration";
@@ -163,6 +164,56 @@ describe("DataGateway Configuration Hooks", () => {
       expect(result.current.error).toEqual(
         expect.objectContaining({ message: "Failed to save config" }),
       );
+    });
+  });
+
+  // ─── useAtomicBatchAvailability ─────────────────────────────────────────────
+
+  describe("useAtomicBatchAvailability", () => {
+    it("starts empty and calls nothing", () => {
+      const { result } = renderHook(() => useAtomicBatchAvailability());
+      expect(result.current.state).toBeNull();
+      expect(dataGatewayService.configuration.getAtomicBatchAvailability).not.toHaveBeenCalled();
+    });
+
+    it("shows checking, then the answer", async () => {
+      vi.mocked(dataGatewayService.configuration.getAtomicBatchAvailability).mockResolvedValue({
+        availability: "available",
+      });
+      const { result } = renderHook(() => useAtomicBatchAvailability());
+
+      act(() => result.current.check());
+      expect(result.current.state).toBe("checking");
+
+      await waitFor(() => expect(result.current.state).toBe("available"));
+    });
+
+    it("turns a failed call into unknown", async () => {
+      vi.mocked(dataGatewayService.configuration.getAtomicBatchAvailability).mockRejectedValue(
+        new Error("403"),
+      );
+      const { result } = renderHook(() => useAtomicBatchAvailability());
+
+      act(() => result.current.check());
+
+      await waitFor(() => expect(result.current.state).toBe("unknown"));
+    });
+
+    it("clears, and drops the answer of a cleared check", async () => {
+      let answer!: (value: { availability: "available" }) => void;
+      vi.mocked(dataGatewayService.configuration.getAtomicBatchAvailability).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      const { result } = renderHook(() => useAtomicBatchAvailability());
+
+      act(() => result.current.check());
+      act(() => result.current.clear());
+      expect(result.current.state).toBeNull();
+
+      await act(async () => answer({ availability: "available" }));
+      expect(result.current.state).toBeNull();
     });
   });
 });

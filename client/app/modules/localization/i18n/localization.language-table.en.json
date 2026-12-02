@@ -128,6 +128,7 @@
   "LANGUAGE_TABLE.TRANSLATE_KEY_TITLE": "Auto-translate this key?",
   "LANGUAGE_TABLE.TRANSLATIONS": "Translations",
   "LANGUAGE_TABLE.TRANSLATION_IN_PROGRESS": "Key translation in progress.",
+  "LANGUAGE_TABLE.TRANSLATION_STILL_RUNNING": "Translation is taking longer than expected. The new values will appear when it finishes.",
   "LANGUAGE_TABLE.UNEXPECTED_ERROR": "An unexpected error occurred.",
   "LANGUAGE_TABLE_TOOLBAR.CREATE_DATE": "Create Date",
   "LANGUAGE_TABLE_TOOLBAR.GLOSSARY_ISSUES": "Glossary issues",

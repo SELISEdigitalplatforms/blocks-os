@@ -231,13 +231,13 @@ export const NodeDefinitions: WorkflowNodeDefinition[] = [
 		},
 	},
 	{
-		id: "action-function-v2",
+		id: "action-function-v3",
 		icon: <FunctionSquare className="h-5 w-5 text-primary" />,
 		get title() { return tStatic(LOGIC_WORKFLOW_NODES_INSPECTOR_MODULE, "NODE_DEFINITIONS.FUNCTION"); },
 		get description() { return tStatic(LOGIC_WORKFLOW_NODES_INSPECTOR_MODULE, "NODE_DEFINITIONS.RUN_A_DEPLOYED_FUNCTION"); },
 		category: "action",
 		type: "function",
-		version: "v2",
+		version: "v3",
 		defaultName: "Function",
 		handle: {
 			sources: [{ key: "source", label: "" }],

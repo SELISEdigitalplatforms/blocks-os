@@ -17,19 +17,17 @@ namespace Functions.DomainService.TenantApp.Runtime
         Task<BootstrapResponse> BootstrapAsync(string? startToken, CancellationToken cancellationToken = default);
         Task<SessionRefreshResponse> RefreshAsync(string? sessionToken, CancellationToken cancellationToken = default);
         Task<SecretResponse> GetSecretAsync(string? sessionToken, string name, CancellationToken cancellationToken = default);
-        Task<WorkflowStartResponse> StartWorkflowAsync(string? sessionToken, string workflowId, WorkflowStartRequest request, CancellationToken cancellationToken = default);
 
         /// <summary>The tenant of a session token (monitor batches); 401 / 429 as for the other calls.</summary>
         Task<string> AuthenticateAsync(string? sessionToken, int perMinute, string purpose, CancellationToken cancellationToken = default);
     }
 
-    /// <summary>The parts <see cref="FunctionRuntimeService"/> uses besides its stores (one parameter instead of five).</summary>
+    /// <summary>The parts <see cref="FunctionRuntimeService"/> uses besides its stores (one parameter instead of four).</summary>
     public sealed record FunctionRuntimeParts(
         IStartTokenValidator StartTokens,
         IRuntimeSessionStore Sessions,
         IRuntimeRateLimiter RateLimiter,
-        IBootstrapComposer Composer,
-        IFunctionAppWorkflowStarter Workflows);
+        IBootstrapComposer Composer);
 
     /// <inheritdoc cref="IFunctionRuntimeService"/>
     public sealed partial class FunctionRuntimeService : IFunctionRuntimeService
@@ -104,15 +102,6 @@ namespace Functions.DomainService.TenantApp.Runtime
             return values.TryGetValue(matches[0], out var value)
                 ? new SecretResponse { Value = value }
                 : throw FunctionAppException.NotFound(NoSuchSecret);
-        }
-
-        public async Task<WorkflowStartResponse> StartWorkflowAsync(string? sessionToken, string workflowId, WorkflowStartRequest request, CancellationToken cancellationToken = default)
-        {
-            var tenantId = await AuthenticateAsync(sessionToken, _options.CallsPerMinute, CallsPurpose, cancellationToken);
-            if (!IsName(workflowId) || request is null || string.IsNullOrEmpty(request.RequestId) || request.RequestId.Length > 128)
-                throw FunctionAppException.BadRequest("workflowId and requestId are required.");
-            var executionId = await _parts.Workflows.StartAsync(tenantId, workflowId, request, cancellationToken);
-            return new WorkflowStartResponse { ExecutionId = executionId };
         }
 
         public async Task<string> AuthenticateAsync(string? sessionToken, int perMinute, string purpose, CancellationToken cancellationToken = default)

@@ -22,7 +22,7 @@ namespace Functions.DomainService.Utils
             services.AddSingleton<IFunctionRepository, FunctionRepository>();
             services.AddSingleton<IFunctionEventSettingsRepository, FunctionEventSettingsRepository>();
 
-            // ctx.secret of the pods (FunctionRuntimeService).
+            // ctx.secrets.get of the pods (FunctionRuntimeService).
             services.AddSingleton<ISecretResolver>(sp => SelectSecretResolver(sp));
             services.AddHttpClient(nameof(BlocksOsHttpSecretResolver));
 

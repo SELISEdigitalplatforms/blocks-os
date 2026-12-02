@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAppSettingsStore } from "@seliseblocks/genesis-os";
 import {
   TRACE_REQUEST_SOURCE_TYPE,
   TRACE_REQUEST_STATUS,
@@ -477,5 +478,41 @@ describe("RestoredLogsPanel", () => {
 
     expect(screen.queryByText(/no cold logs restored/i)).toBeNull();
     expect(screen.getByText(/loading/i)).toBeTruthy();
+  });
+});
+
+describe("RestoredLogsPanel and the UI language (issue 31)", () => {
+  const setLanguage = (language: string) =>
+    act(() => useAppSettingsStore.getState().setSettings({ language }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.getRestoredLogs.mockReturnValue({
+      data: { data: [row("SMTP handshake failed")], totalCount: 1 },
+      isLoading: false,
+      isFetching: false,
+    });
+  });
+  afterEach(() => {
+    setLanguage("en");
+  });
+
+  it("keeps the English row count and expiry (C1)", () => {
+    renderPanel();
+    expect(screen.getByText(/12,480 log rows/)).toBeTruthy();
+    expect(document.body.textContent).toContain("Sep 15");
+  });
+
+  it("formats the row count and expiry in the UI language and follows a switch (H7, H8)", () => {
+    renderPanel();
+    setLanguage("de");
+
+    const rows = new Intl.NumberFormat("de").format(12480);
+    const expiry = new Intl.DateTimeFormat("de", { month: "short", day: "numeric", timeZone: "UTC" }).format(
+      new Date("2026-09-15T00:00:00Z"),
+    );
+    expect(document.body.textContent).toContain(rows);
+    expect(document.body.textContent).not.toContain("12,480");
+    expect(document.body.textContent).toContain(expiry);
   });
 });

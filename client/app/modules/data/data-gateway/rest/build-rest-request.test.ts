@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildRestRequest, type RestDraft } from "@/modules/data/data-gateway/rest/build-rest-request";
+import { gatewayBaseUrl, sendRestRequest } from "@/modules/data/data-gateway/rest/rest-client";
+
+vi.mock("@/modules/data/data-gateway/services/configuration.service", () => ({
+  configurationService: { getMockData: vi.fn() },
+}));
 
 const BASE = "https://api.test/api/gateway";
 const build = (method: RestDraft["method"], requestLine: string, bodyText = "") =>
@@ -72,6 +77,71 @@ describe("buildRestRequest: the request it builds", () => {
       req: { method: "POST", path: "/Employee", query: [], body: "[1, 2.0]" },
       tagged: false,
     });
+  });
+});
+
+describe("buildRestRequest: the batch route", () => {
+  it("sends POST :batch with only its insert inputs tagged", () => {
+    const bodyText = JSON.stringify({
+      atomic: true,
+      operations: [
+        { id: "first", op: "insert", schema: "E", input: { N: 1.0 } },
+        { op: "update", schema: "E", where: { ItemId: { eq: { $ref: "first.itemId" } } }, input: { N: 2 } },
+      ],
+    }).replace('"N":1', '"N":1.0');
+    expect(build("POST", ":batch", bodyText)).toEqual({
+      ok: true,
+      req: {
+        method: "POST",
+        path: ":batch",
+        query: [],
+        body:
+          '{"atomic":true,"operations":[{"id":"first","op":"insert","schema":"E","input":{"N":1.0,"Tags":["mock-data"]}},' +
+          '{"op":"update","schema":"E","where":{"ItemId":{"eq":{"$ref":"first.itemId"}}},"input":{"N":2}}]}',
+      },
+      tagged: true,
+    });
+  });
+
+  it("sends a batch without inserts as typed", () => {
+    const bodyText = '{ "operations": [ { "op": "delete", "schema": "E", "where": { "A": { "eq": 1 } } } ] }';
+    expect(build("POST", ":batch", bodyText)).toEqual({
+      ok: true,
+      req: { method: "POST", path: ":batch", query: [], body: bodyText },
+      tagged: false,
+    });
+  });
+
+  it("refuses a batch body that can't be tagged losslessly, as on the other tagged routes", () => {
+    expect(build("POST", ":batch", '{"operations":[{"op":"insert","op":"insert"}]}')).toEqual({
+      ok: false,
+      target: "body",
+      key: "REST_PLAYGROUND.ERROR_DUPLICATE_KEY",
+      params: { key: "op" },
+    });
+  });
+
+  it("is sent to the gateway base followed by :batch", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const built = buildRestRequest(
+        { method: "POST", requestLine: ":batch", bodyText: '{"operations":[]}' },
+        gatewayBaseUrl(),
+      );
+      expect(built.ok).toBe(true);
+      if (!built.ok) return;
+      await sendRestRequest(built.req);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][0]).toBe(`${window.location.origin}/api/data/gateway:batch`);
+      expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "POST", body: '{"operations":[]}' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([":Batch", ":batch/", "/:batch", "%3Abatch"])("refuses %j on the path", (line) => {
+    expect(build("POST", line, "{}")).toMatchObject({ ok: false, target: "path" });
   });
 });
 

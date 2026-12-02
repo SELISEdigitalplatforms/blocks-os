@@ -13,9 +13,12 @@ import { functionPaths, presentFiles } from "@/modules/logic/function-app/utils/
 /** The file whose settings "Set how it starts" opens: the open function, else the first one. */
 const useSettingsTarget = () => {
   const { data: workspace } = useWorkspace();
-  const open = useEditorStore((state) => state.layout.groups.flatMap((group) => group.tabs).filter((tab) => tab.kind === "file").map((tab) => tab.target));
   const functions = [...functionPaths(presentFiles(workspace).map((file) => file.path)).values()];
-  return open.find((path) => functions.includes(path)) ?? functions[0] ?? null;
+  // The selector returns a string (or null), never a new array: a new value on every read makes React re-render forever.
+  const openFunction = useEditorStore(
+    (state) => state.layout.groups.flatMap((group) => group.tabs).find((tab) => tab.kind === "file" && functions.includes(tab.target))?.target ?? null,
+  );
+  return openFunction ?? functions[0] ?? null;
 };
 
 /** GET STARTED page: five steps, each with a check kept for the person and a button that does it. */

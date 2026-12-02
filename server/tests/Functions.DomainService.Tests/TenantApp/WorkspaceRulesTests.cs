@@ -130,7 +130,7 @@ namespace Functions.DomainService.Tests.TenantApp
         {
             WorkspaceDefaults.Files.Keys.Should().BeEquivalentTo("middleware/default.ts", "lib/index.ts", "init.ts");
             WorkspaceDefaults.Files.Keys.Should().OnlyContain(p => WorkspacePathRules.Problem(p) == null);
-            WorkspaceDefaults.Files.Values.Should().OnlyContain(c => c.Contains("console.log", StringComparison.Ordinal));
+            WorkspaceDefaults.Files.Values.Should().OnlyContain(c => c.Contains("log.info(", StringComparison.Ordinal));
         }
 
         [Fact]
@@ -165,6 +165,61 @@ namespace Functions.DomainService.Tests.TenantApp
 
             act.Should().Throw<FunctionAppException>().Where(e => e.StatusCode == 400 && e.Message.Contains("zod@^3.0.0"));
             BuildRequestComposer.PackagesOf("""{ "dependencies": { "dayjs": "1.11.10" } }""")["dayjs"]!.GetValue<string>().Should().Be("1.11.10");
+        }
+
+        [Fact]
+        public void AccessRules_ForSignedInCallers_AreAccepted_AndPassedToTheBuild()
+        {
+            const string settings = """{ "visibility": "private", "access": { "roles": ["admin"], "permissions": ["orders::write"], "roleMatch": "all", "permissionMatch": "any", "combine": "and" } }""";
+            WorkspaceSettings.Problem(OrdersSettings, settings).Should().BeNull();
+            WorkspaceSettings.Problem(OrdersSettings, """{ "access": { "roles": ["admin"] } }""").Should().BeNull("visibility defaults to private");
+
+            WorkspaceSettings.FunctionEntry("orders", OrdersFile, settings)["access"]!["combine"]!.GetValue<string>().Should().Be("and");
+        }
+
+        [Fact]
+        public void AccessRules_OnAPublicFunction_AreRefusedWithTheFix()
+            => WorkspaceSettings.Problem(OrdersSettings, """{ "visibility": "public", "access": { "roles": ["admin"] } }""")
+                .Should().Be(WorkspaceAccessRules.PublicProblem);
+
+        [Theory]
+        [InlineData("""{ "access": ["admin"] }""", "access is {")]
+        [InlineData("""{ "access": { "groups": ["a"] } }""", "access.groups is not known")]
+        [InlineData("""{ "access": { "roles": [""] } }""", "access.roles is a list")]
+        [InlineData("""{ "access": { "permissions": [1] } }""", "access.permissions is a list")]
+        [InlineData("""{ "access": { "roleMatch": "most" } }""", "access.roleMatch is any or all")]
+        [InlineData("""{ "access": { "combine": "xor" } }""", "access.combine is or or and")]
+        public void BadAccessRules_AreRefused(string settings, string problem)
+            => WorkspaceSettings.Problem(OrdersSettings, settings).Should().StartWith(problem);
+
+        [Fact]
+        public void AccessLists_OverTheLimits_AreRefused()
+        {
+            var tooMany = new JsonArray([.. Enumerable.Range(0, WorkspaceAccessRules.MaxItems + 1).Select(i => (JsonNode)$"role-{i}")]);
+            var tooLong = new JsonArray(new string('r', WorkspaceAccessRules.MaxChars + 1));
+            WorkspaceAccessRules.Problem(new JsonObject { ["roles"] = tooMany }).Should().NotBeNull();
+            WorkspaceAccessRules.Problem(new JsonObject { ["permissions"] = tooLong }).Should().NotBeNull();
+        }
+
+        [Fact]
+        public void Migration_MapsOldRolesAndPermissions_ToAccess_ForSignedInFunctionsOnly()
+        {
+            var old = new OldAccess(["admin", " admin ", "editor"], ["orders::write"], AllRoles: true, AllPermissions: false, And: true);
+            var plan = MigrationPlanner.Plan(
+            [
+                new OldFunction("f1", "Orders", "export default async () => 1;", "", false, true, [], old),
+                new OldFunction("f2", "Open", "export default async () => 2;", "", true, true, [], old),
+                new OldFunction("f3", "Plain", "export default async () => 3;", "", false, true, [], new OldAccess([], [], false, false, false)),
+            ]);
+
+            var access = JsonNode.Parse(plan.Files[".blocks/functions/orders.json"])!["access"]!;
+            access["roles"]!.AsArray().Select(r => r!.GetValue<string>()).Should().Equal("admin", "editor");
+            access["roleMatch"]!.GetValue<string>().Should().Be("all");
+            access["permissionMatch"]!.GetValue<string>().Should().Be("any");
+            access["combine"]!.GetValue<string>().Should().Be("and");
+            JsonNode.Parse(plan.Files[".blocks/functions/open.json"])!.AsObject().ContainsKey("access").Should().BeFalse();
+            JsonNode.Parse(plan.Files[".blocks/functions/plain.json"])!.AsObject().ContainsKey("access").Should().BeFalse();
+            plan.Files.Where(f => f.Key.StartsWith(".blocks/functions/", StringComparison.Ordinal)).Should().OnlyContain(f => WorkspaceSettings.Problem(f.Key, f.Value) == null);
         }
 
         [Fact]

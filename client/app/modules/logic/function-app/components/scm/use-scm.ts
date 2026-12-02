@@ -11,7 +11,8 @@ import {
   saveVersion,
   saveVersionAndDeploy,
 } from "@/modules/logic/function-app/components/scm/scm-actions";
-import { DRAFT, type IDiffQuery } from "@/modules/logic/function-app/components/scm/scm.types";
+import { DRAFT, type IDiffQuery, type ISaveVersionResult } from "@/modules/logic/function-app/components/scm/scm.types";
+import { useSecurityScanStore } from "@/modules/logic/function-app/components/problems/security-scan-store";
 
 const SCM_KEY = [FUNCTION_APP_QUERY_KEY, "scm"];
 const HISTORY_KEY = [FUNCTION_APP_QUERY_KEY, "history"];
@@ -91,16 +92,27 @@ const useRefreshing = <TArgs, TResult>(run: (args: TArgs) => Promise<TResult>, a
   });
 };
 
+/** A new saved version gets its security check shown in PROBLEMS (asked by the server after the save). */
+const trackCheck = (saved: ISaveVersionResult) => {
+  if (saved.committed && saved.commit) useSecurityScanStore.getState().track(saved.commit.id);
+  return saved;
+};
+
 export const useSaveVersion = () =>
-  useRefreshing(({ message, version }: { message: string; version: number }) => saveVersion(message, version));
+  useRefreshing(async ({ message, version }: { message: string; version: number }) => trackCheck(await saveVersion(message, version)));
 
 export const useSaveVersionAndDeploy = () =>
-  useRefreshing(({ message, version }: { message: string; version: number }) => saveVersionAndDeploy(message, version), true);
+  useRefreshing(async ({ message, version }: { message: string; version: number }) => {
+    const result = await saveVersionAndDeploy(message, version);
+    trackCheck(result.saved);
+    return result;
+  }, true);
 
 export const useDiscardChanges = () =>
   useRefreshing(({ version, path }: { version: number; path: string | null }) => discardChanges(version, path));
 
-export const useRestoreVersion = () => useRefreshing(({ commitId }: { commitId: string }) => scmService.restoreVersion(commitId));
+export const useRestoreVersion = () =>
+  useRefreshing(async ({ commitId }: { commitId: string }) => trackCheck(await scmService.restoreVersion(commitId)));
 
 export const useGetLatest = () => useRefreshing(({ version }: { version: number }) => getLatest(version));
 

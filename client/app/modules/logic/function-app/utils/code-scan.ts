@@ -1,11 +1,11 @@
 /**
- * What a TypeScript file reads, found by text: `ctx.config.NAME` / `ctx.config["NAME"]`, `ctx.secret("NAME")`, and
+ * What a TypeScript file reads, found by text: `ctx.config.NAME` / `ctx.config["NAME"]`, `ctx.secrets.get("NAME")`, and
  * the npm packages it imports. A hint for the screens, not a parser: the build is the real check.
  */
 
 const CONFIG_DOT = /ctx\.config\.([A-Za-z_$][\w$]*)/g;
 const CONFIG_INDEX = /ctx\.config\[\s*["'`]([^"'`]+)["'`]\s*\]/g;
-const SECRET_CALL = /ctx\.secret\(\s*["'`]([^"'`]+)["'`]\s*\)/g;
+const SECRET_CALL = /ctx\.secrets\.get\(\s*["'`]([^"'`]+)["'`]\s*\)/g;
 const IMPORT_FROM = /(?:import|export)\s[^'"`;]*?from\s*["']([^"']+)["']/g;
 const IMPORT_BARE = /import\s*["']([^"']+)["']/g;
 const DYNAMIC_IMPORT = /import\(\s*["']([^"']+)["']\s*\)/g;
@@ -57,9 +57,9 @@ export const missingSecretsIn = (code: string, secretNames: readonly string[]) =
 
 /* ------------------------------------------------------------------ imports of packages that are not installed */
 
-/** Modules every function can import without package.json: the SDK and Node's own. */
+/** Modules every function can import without package.json: the SDK (`@seliseblocks/client`, also `/functions`) and Node's own. */
 const BUILT_IN_MODULES = new Set([
-  "@blocks/functions",
+  "@seliseblocks/client",
   "assert",
   "buffer",
   "child_process",

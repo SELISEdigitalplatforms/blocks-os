@@ -159,6 +159,13 @@ public sealed class GatewayOperation
     public double PublishMs { get; set; }
 
     /// <summary>
+    /// What a REST batch (<c>POST /api/data/gateway:batch</c>) did: its mode, outcome, attempts and one line per
+    /// operation. Null for every other request, and then left out of the tag, so their entries keep exactly the fields
+    /// they always had.
+    /// </summary>
+    public GatewayBatchLog? Batch { get; set; }
+
+    /// <summary>
     /// How many database scopes are currently open. Some repository methods delegate to others, so
     /// the time has to be attributed once, by the outermost scope.
     /// </summary>
@@ -196,8 +203,89 @@ public sealed class GatewayOperation
         };
         if (Transport is not null)
             values[nameof(Transport)] = Transport;
+        if (Batch is not null)
+            values[nameof(Batch)] = Batch.ToDictionary();
         return values;
     }
+}
+
+/// <summary>The values of <see cref="GatewayBatchLog.Outcome"/>.</summary>
+public static class GatewayBatchOutcome
+{
+    /// <summary>All-or-nothing: every operation saved, the transaction committed.</summary>
+    public const string Committed = "committed";
+
+    /// <summary>All-or-nothing: an operation or the transaction failed, nothing was saved.</summary>
+    public const string RolledBack = "rolled_back";
+
+    /// <summary>Each on its own: every operation saved.</summary>
+    public const string Completed = "completed";
+
+    /// <summary>Each on its own: at least one operation did not save.</summary>
+    public const string Partial = "partial";
+
+    /// <summary>Refused before any operation ran (a request, reference, schema or topology check).</summary>
+    public const string Refused = "refused";
+
+    /// <summary>All-or-nothing: the commit could not be confirmed either way.</summary>
+    public const string Unknown = "unknown";
+}
+
+/// <summary>
+/// The batch part of a request-log entry (data gateway batch spec §6.7). It holds no data values: an operation's line
+/// says what it was and how it ended, never what it wrote.
+/// </summary>
+public sealed class GatewayBatchLog
+{
+    /// <summary>The mode asked for: true for all-or-nothing.</summary>
+    public bool Atomic { get; set; }
+
+    /// <summary>One of the <see cref="GatewayBatchOutcome"/> values.</summary>
+    public string Outcome { get; set; } = string.Empty;
+
+    /// <summary>How many times the operations ran: 1, more after transaction conflicts, 0 when refused before running.</summary>
+    public int Attempts { get; set; }
+
+    /// <summary>One line per operation, in request order; empty when the batch was refused before its operations were read.</summary>
+    public List<GatewayBatchLogLine> Operations { get; set; } = [];
+
+    internal Dictionary<string, object?> ToDictionary() => new()
+    {
+        [nameof(Atomic)] = Atomic,
+        [nameof(Outcome)] = Outcome,
+        [nameof(Attempts)] = Attempts,
+        [nameof(Operations)] = Operations.Select(line => (object?)line.ToDictionary()).ToList(),
+    };
+}
+
+/// <summary>One operation of a logged batch: where it was, what it was, how it ended and how many rows it saved.</summary>
+public sealed class GatewayBatchLogLine
+{
+    public int Index { get; set; }
+
+    /// <summary>The operation's own <c>id</c>, when it was given one.</summary>
+    public string? Id { get; set; }
+
+    public string Schema { get; set; } = string.Empty;
+
+    /// <summary><c>insert</c>, <c>update</c>, <c>upsert</c> or <c>delete</c>.</summary>
+    public string Op { get; set; } = string.Empty;
+
+    /// <summary>The operation's result status: <c>OK</c>, <c>FAILED</c>, <c>DEPENDENCY_FAILED</c>, <c>NOT_RUN</c> or <c>ROLLED_BACK</c>.</summary>
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>The rows the operation saved: its <c>totalImpactedData</c> when <c>OK</c>, else 0.</summary>
+    public long RowsAffected { get; set; }
+
+    internal Dictionary<string, object?> ToDictionary() => new()
+    {
+        [nameof(Index)] = Index,
+        [nameof(Id)] = Id,
+        [nameof(Schema)] = Schema,
+        [nameof(Op)] = Op,
+        [nameof(Status)] = Status,
+        [nameof(RowsAffected)] = RowsAffected,
+    };
 }
 
 /// <summary>The parts of a request's duration that are measured separately.</summary>

@@ -12,7 +12,7 @@ workspace in Mongo), hands the pods tenant-scoped logins, stores monitor data an
 - Actions always go to the tenant inbox `fn:{<tenantId>}:in` (nothing deployed = dropped, logged).
 - `/api/fn/*` is served only by the cluster Gateway; OS has no `/api/fn` route any more.
 - The tenant logins (Redis ACL user, DB user) are issued on the first deploy or rollback (or by the move below).
-- The workflow "function" step fails with a clear reason: the Function App has no workflow step yet.
+- The workflow "function" step calls the function over HTTP through the Gateway (see "Workflow function step").
 
 ### One-time move of old functions
 
@@ -21,6 +21,13 @@ workspace in Mongo), hands the pods tenant-scoped logins, stores monitor data an
 2. `POST .../migrate { "dryRun": false }` — first commit of the workspace (only on an empty workspace);
    `"switchRuntime": true` also issues the tenant logins.
 3. Fix the code (old code builds with `// @ts-nocheck`; change `module.exports` to `export default`), commit.
+   Use the current ctx names (types: `import type { FnHandler } from "@seliseblocks/client/functions"`):
+   `ctx.request`, `ctx.response.setStatus/setHeader/setCookie`, `ctx.throwError`, `ctx.auth.requirePermission`,
+   `ctx.secrets.get`, `ctx.cache.get/set/delete/increment/setExpiry/getMany`, `ctx.db.collection/transaction/
+   toObjectId/newObjectId`, `ctx.queue.add`, `ctx.schedule.runAt`, `ctx.channels.publish/subscribe`, `ctx.websocket`,
+   `ctx.state`, `ctx.log.debug/info/warn/error`, and `ctx.blocks` (a ready Blocks client, called as the caller).
+   There is no `ctx.call` and no workflow start (`POST /fn/runtime/workflows/{id}/start` is removed); run another
+   function in the background with `ctx.queue.add`.
 4. `POST /api/logic/functionapp/deploys { "commitId": "..." }` — the service builds and rolls out; its Gateway
    route (`/api/fn` + `x-blocks-key`) takes the tenant's traffic from then on.
 
@@ -43,11 +50,40 @@ Names only; values come from the environment or the vault.
 | `Runtime:SessionMinutes`, `BootstrapPerMinute`, `CallsPerMinute`, `MonitorBatchesPerMinute` | session life, rate limits (per OS instance) |
 | `Redis:Url` | Redis URL the pods use (must be the OS Redis: OS applies the ACL users there) |
 | `Mongo:Url` / `Mongo:DatabaseFormat` | DB URL for the pods (no user) / `fn_{0}` (tenant id lower case). Empty URL = no ctx.db |
-| `Blocks:BaseUrl` / `Blocks:Endpoints` | ctx.blocks allow list |
+| `Blocks:BaseUrl` | the project's Blocks API for `ctx.blocks` (a ready `@seliseblocks/client`); bootstrap sends only `blocks: { baseUrl }`, no endpoint list. Empty = not offered |
+
+Bootstrap also sends `auth` (cookie sign-in of browser callers, blocks-functions docs/security.md "Cookie sign-in"):
+`thirdPartyCookieKey` = the tenant's `ThirdPartyJwtTokenParameters.CookieKey` (left out and logged when it is not a
+valid cookie name) and `allowedOrigins` = the tenant's `Applications[].Domain` (`*` skipped). No `auth` when both are empty.
 | `Service:BaseUrl`, `Service:Issuer`, `Service:Audience` | blocks-functions service and the JWT OS signs for it |
 | `Service:SigningKeyPem` | RSA private key (secret) |
 | `Service:CallbackToken` / `Service:MonitorToken` | bearer tokens the service sends (secrets; monitor defaults to callback) |
 | `Npm:RegistryUrl`, `Npm:TimeoutSeconds`, `Npm:CacheMinutes` | package search |
+| `Gateway:BaseUrl` | the cluster Gateway that serves `/api/fn` (internal DNS, not a secret; default `http://fn-gateway-envoy.envoy-gateway-system.svc`). Empty = the workflow function step fails with "not set up" |
+
+## Workflow function step (node type `function`, v3)
+
+- One HTTP call per input item to `<Gateway:BaseUrl>/api/fn/<id>` (call by id, method of the step, default POST) or
+  `/api/fn/<route path>` (a declared route `"METHOD /path"`; `:name` and `*` parts filled from `pathParameters`, each
+  value URL-encoded; `.`/`..` refused). Query, extra headers and the body (`inputMode` `item` | `expression` | `none`;
+  GET/HEAD send none) take `{{…}}` values.
+- `x-blocks-key` is always the workflow's project (set by the engine after the step's headers). The step may not set
+  `x-blocks-key`, `Authorization`, cookies, `x-fn-*`, `proxy-*` or framing headers (the step fails, nothing is sent).
+- Bearer token = the delegated token of the user who started the run (`IWorkflowAuthService`); runs without a signed-in
+  user (schedule, Action, email, anonymous webhook) send none. The token is never logged.
+- "Wait up to" `timeoutSeconds`: default 60, 1 to 120 (the runtime answers 504 `FN_TIMEOUT` after 120 s). No answer in
+  time, or 504 `FN_TIMEOUT`: "The function did not answer within N s. For longer work, start it in the function with
+  ctx.queue.add(...) and answer at once."
+- Output per item: `{ status, headers (content-type, content-length, content-language, cache-control, etag,
+  last-modified, location, retry-after, x-request-id), body (parsed JSON, else text) }`. A non-2xx answer fails the item
+  with the function's `{ code, message, fix }`; 401/403 without a token says the function needs a signed-in caller; 403
+  with a token says a role or permission is missing. A step with a failed item fails. No continue-on-error or retry
+  setting (no workflow node has one today).
+- Steps saved as v1/v2 (`functionId`, `inputMode`, `inputExpression`) run as a POST by id.
+- `GET functionapp/functions` (`function::read`) → `{ commitId, functions: [{ id, name, visibility, triggers, routes,
+  access, needsSignedInCaller, hasAccessRules, canBeCalledOverHttp }] }` from the live commit's settings (cached per
+  commit). The editor warns when a private function (or one with access rules) is used by a workflow that can run
+  without a signed-in user.
 
 ## Functions editor endpoints (`/api/logic/functionapp/...`)
 
@@ -86,6 +122,25 @@ user; every change names the draft version it was made on and a stale version an
   (`ConflictSides`, `ConflictBaseCommitId`) and cleared when the file is saved without markers, deleted,
   discarded or restored, and on commit.
 
+### Early security checks (warn only)
+
+The deploy scan of the blocks-functions service stays the hard gate. These checks only warn; they never block a save,
+a version or an add. Both go to the service with the same OS-signed JWT as deploys, 20 s per call.
+
+- `POST scans/packages` `{ packages: [{ name, version }] }` (1 to 50, npm names; `function::read`) →
+  `{ status, results: [{ name, version, risk, issueCount, fixedVersion?, license, licenseAllowed, blocked, reason }] }`.
+  `risk` is `none`|`low`|`medium`|`high`|`critical`. `status` is `done`, or `unavailable`/`failed` when the service is
+  down, slow, not configured or has no scan API yet (then `results` holds only cached verdicts). Each verdict is
+  cached 6 h per project and `name@version` (in memory, per OS instance). Service call: `POST /v1/tenants/{id}/scans/packages`.
+- Code check of a saved version: after each new commit (`workspace/commit`, `versions/{id}/restore`) OS marks it
+  `pending` and queues it (in-process queue, one background reader; best effort, lost on restart). The job sends the
+  `.ts` files added or changed against the parent commit (not `.d.ts`, settings or `package.json`; at most 50 files
+  and 2 MiB) to `POST /v1/tenants/{id}/scans/code` and stores `{ CommitId, Status, Findings[], CreatedAt, DurationMs }`.
+  Status `pending` | `done` | `unavailable` | `failed`; no changed code = `done` without a call.
+- `GET scans/commits/{commitId}` (`function::read`) → `{ commitId, status, findings: [{ ruleId, severity, path, line,
+  message, fix }], durationMs }`; `none` when no check was asked (or it expired).
+- Commit answers and `history` / `commits/{id}` items carry `scanStatus` (null when none was asked).
+
 ### Settings files (strict at save)
 
 - `.blocks/functions/<id>.json` takes only: `name` (≤128), `visibility` (`public`|`private`), `triggers`
@@ -111,7 +166,7 @@ user; every change names the draft version it was made on and a stale version an
   nothing.
 - `GET config-status?names=a,b&secrets=x,y` → `{ config: { a: { set } }, secrets: { x: { set } } }`, at most 100
   names each. Config: the key exists. Secret: it is in `secretNames` and exactly one vault secret has that name
-  (same rule as `ctx.secret`). Never returns values.
+  (same rule as `ctx.secrets.get`). Never returns values.
 
 ### Monitor and deploys
 
@@ -126,7 +181,7 @@ user; every change names the draft version it was made on and a stale version an
 
 Root DB: `FunctionAppTenants`, `FunctionAppDeploys`, `FunctionAppServiceBatches` (batch ids, TTL 2 days).
 Tenant DB: `FunctionWorkspaceBlobs`, `FunctionWorkspaceCommits`, `FunctionWorkspaceHeads`, `FunctionWorkingCopies`,
-`FunctionAppLockfiles`, and monitor data with TTL on `ReceivedAt`: `FunctionAppRuns` / `FunctionAppRunLogs` (30 d),
+`FunctionAppLockfiles`, `FunctionAppScanResults` (code check per commit, index on `CommitId`, TTL 30 d on `CreatedAt`), and monitor data with TTL on `ReceivedAt`: `FunctionAppRuns` / `FunctionAppRunLogs` (30 d),
 `FunctionMinuteStats` (7 d), `FunctionPodEvents` (30 d), `FunctionAppBuilds` (14 d), `FunctionAppAuditEvents` (365 d),
 `FunctionAppMonitorBatches` (2 d).
 The deploy callback may carry `log` (build log text, last 1 MiB kept) and `sbom` (CycloneDX JSON, max 2 MiB); both are

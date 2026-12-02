@@ -1,4 +1,4 @@
-import { format } from "date-fns";
+import { formatUiDate, type UiDateFormat } from "@/lib/ui-locale";
 import {
   Archive,
   Clock,
@@ -32,10 +32,15 @@ const KEY_NONE = "SECRET_DETAIL.NONE";
  * The API returns them as raw GUIDs, and a 36-character identifier trailing every timestamp is
  * noise, not provenance — the audit log is where "who" belongs, resolved and searchable.
  */
+const MOMENT: UiDateFormat = {
+  englishPattern: "dd MMM yyyy, HH:mm",
+  intl: { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+};
+
 const formatMoment = (value?: string | null): string => {
   if (!value) return "—";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : format(date, "dd MMM yyyy, HH:mm");
+  return Number.isNaN(date.getTime()) ? value : formatUiDate(date, MOMENT);
 };
 
 const Stat = ({

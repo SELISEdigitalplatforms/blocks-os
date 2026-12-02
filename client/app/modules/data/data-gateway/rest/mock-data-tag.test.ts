@@ -111,3 +111,50 @@ describe("tagMockData", () => {
     expect(many[0]).not.toBe(record);
   });
 });
+
+describe("the batch route, POST :batch", () => {
+  it("is tagged on POST only, and only as written", () => {
+    expect(isMockTaggedRoute("POST", ":batch")).toBe(true);
+    expect(isMockTaggedRoute("PUT", ":batch")).toBe(false);
+    expect(isMockTaggedRoute("GET", ":batch")).toBe(false);
+    expect(isMockTaggedRoute("POST", ":Batch")).toBe(false);
+    expect(isMockTaggedRoute("POST", "/:batch")).toBe(false);
+  });
+
+  it("tags every insert operation's input, one record or each record of an array, and nothing else", () => {
+    const body = {
+      atomic: true,
+      operations: [
+        { id: "a", op: "insert", schema: "E", input: { Name: "x" } },
+        { op: "insert", schema: "E", input: [{ Name: "y" }, { Tags: ["t"] }, "skip"] },
+        { op: "upsert", schema: "E", itemId: "e-1", input: { Name: "u" } },
+        { op: "update", schema: "E", where: { Name: { eq: "x" } }, input: { Name: "z" } },
+        { op: "delete", schema: "E", where: { Name: { eq: "x" } } },
+      ],
+    };
+    expect(tagMockData("POST", ":batch", body)).toEqual({
+      atomic: true,
+      operations: [
+        { id: "a", op: "insert", schema: "E", input: { Name: "x", Tags: ["mock-data"] } },
+        { op: "insert", schema: "E", input: [{ Name: "y", Tags: ["mock-data"] }, { Tags: ["t", "mock-data"] }, "skip"] },
+        { op: "upsert", schema: "E", itemId: "e-1", input: { Name: "u" } },
+        { op: "update", schema: "E", where: { Name: { eq: "x" } }, input: { Name: "z" } },
+        { op: "delete", schema: "E", where: { Name: { eq: "x" } } },
+      ],
+    });
+    // Never mutated.
+    expect(body.operations[0].input).toEqual({ Name: "x" });
+  });
+
+  it("returns the same body when there is no insert to tag", () => {
+    const noInsert = { operations: [{ op: "update", schema: "E", where: {}, input: {} }] };
+    expect(tagMockData("POST", ":batch", noInsert)).toBe(noInsert);
+    // The server refuses another casing, and an insert without a record input has nothing to tag.
+    const odd = { operations: [{ op: "Insert", schema: "E", input: {} }, { op: "insert", input: "x" }, null, 1] };
+    expect(tagMockData("POST", ":batch", odd)).toBe(odd);
+    const noOperations = { operations: "x" };
+    expect(tagMockData("POST", ":batch", noOperations)).toBe(noOperations);
+    const list = [{ op: "insert", input: {} }];
+    expect(tagMockData("POST", ":batch", list)).toBe(list);
+  });
+});

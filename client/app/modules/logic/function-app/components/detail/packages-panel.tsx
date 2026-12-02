@@ -4,6 +4,7 @@ import { showErrorToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
 import { usePackageList } from "@/modules/logic/function-app/hooks/use-package-list";
+import { checkBeforeAdd } from "@/modules/logic/function-app/hooks/use-package-scan";
 import { packagesIn } from "@/modules/logic/function-app/utils/code-scan";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 
@@ -22,7 +23,7 @@ export const useAddLatestPackage = () => {
       const versions = await functionAppService.getPackageVersions(name);
       const version = versions.latest ?? versions.versions.at(-1);
       if (!version) throw new Error(t("PACKAGES.NO_VERSION"));
-      await list.add(name, version);
+      if (await checkBeforeAdd(name, version)) await list.add(name, version);
     } catch (error) {
       showErrorToast({ errors: errorInfo(error).message ?? t("PACKAGES.ADD_FAILED") });
     } finally {

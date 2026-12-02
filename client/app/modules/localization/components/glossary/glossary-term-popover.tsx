@@ -15,6 +15,7 @@ import {
   findInTarget,
 } from "@/modules/localization/utils/glossary-validation";
 import { findCultureEntry } from "@/modules/localization/utils/glossary-text";
+import { getTextDirection } from "@/lib/text-direction";
 
 const LOCALIZATION_GLOSSARY_MODULE = "localization.glossary";
 
@@ -89,14 +90,22 @@ const AlsoAvoid = ({ values }: Readonly<{ values: string[] }>) => {
 };
 
 /** The answer the translator came for: what to write in the target language. */
-const TermValue = ({ term, language }: Readonly<{ term: GlossaryTermValue; language: string }>) => {
+const TermValue = ({
+  term,
+  language,
+  languageCode,
+}: Readonly<{ term: GlossaryTermValue; language: string; languageCode: string }>) => {
   const { t } = useT(LOCALIZATION_GLOSSARY_MODULE);
+  // The value is what goes into the target text, so it reads in the target's direction.
+  const dir = getTextDirection(languageCode);
   switch (term.kind) {
     case "translate":
       return (
         <div className="space-y-0.5">
           <ValueCaption>{language}</ValueCaption>
-          <p className="break-words text-base font-semibold text-high-emphasis">{term.value}</p>
+          <p className="break-words text-base font-semibold text-high-emphasis" dir={dir}>
+            {term.value}
+          </p>
         </div>
       );
     case "missing":
@@ -115,7 +124,9 @@ const TermValue = ({ term, language }: Readonly<{ term: GlossaryTermValue; langu
       return (
         <div className="space-y-0.5">
           <ValueCaption>{t("GLOSSARY_TERM_POPOVER.KEEP_AS_WRITTEN")}</ValueCaption>
-          <p className="break-words text-base font-semibold text-high-emphasis">{term.value}</p>
+          <p className="break-words text-base font-semibold text-high-emphasis" dir={dir}>
+            {term.value}
+          </p>
         </div>
       );
     default:
@@ -206,7 +217,7 @@ const GlossaryTermPopover = ({
               {t("GLOSSARY_TERM_POPOVER.DRAFT_NOTICE")}
             </p>
           )}
-          <TermValue term={term} language={languageName} />
+          <TermValue term={term} language={languageName} languageCode={code} />
           {match.definition && (
             <p className="line-clamp-4 border-t border-border pt-3 text-sm text-medium-emphasis">
               {match.definition}

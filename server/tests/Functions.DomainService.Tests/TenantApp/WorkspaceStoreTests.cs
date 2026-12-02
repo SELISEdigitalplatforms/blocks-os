@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Functions.DomainService.TenantApp;
+using Functions.DomainService.TenantApp.Scans;
 using Functions.DomainService.TenantApp.Workspace;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -24,7 +25,7 @@ namespace Functions.DomainService.Tests.TenantApp
             var commits = new WorkspaceCommitRepository(mongo.DbContextProvider);
             var copies = new WorkingCopyRepository(mongo.DbContextProvider);
             _workspace = new WorkspaceService(blobs, commits, copies, new NoWorkspaceFileChecker());
-            _commits = new WorkspaceCommitService(blobs, commits, copies, NullLogger<WorkspaceCommitService>.Instance);
+            _commits = new WorkspaceCommitService(blobs, commits, copies, new NoCodeScans(), NullLogger<WorkspaceCommitService>.Instance);
         }
 
         private async Task<long> SaveAsync(string user, string path, string content)

@@ -1,5 +1,5 @@
 /**
- * The ctx reference: every member of the SDK (`@blocks/functions`) in plain words, with its real limits (from the
+ * The ctx reference: every member of the SDK (`@seliseblocks/client/functions`) in plain words, with its real limits (from the
  * blocks-functions README), an example and the errors it can answer with. Names are the SDK's own. A test checks
  * that every member of the SDK declarations appears here, so a new SDK member cannot be forgotten.
  */
@@ -78,7 +78,7 @@ export const CTX_ITEMS: readonly ICtxItem[] = [
     tag: "Request",
     meaning: "The first argument of your function. For a web request it is the parsed body; for a background job or schedule it is the payload; for a live connection it is the event.",
     signature: ["export default async (input, ctx) => { /* ... */ }", "type FnHandler<I = unknown, O = unknown> = (input: I, ctx: FnContext) => O | Promise<O>;"],
-    example: `import type { FnHandler } from "@blocks/functions";
+    example: `import type { FnHandler } from "@seliseblocks/client/functions";
 
 const hello: FnHandler<{ name?: string }> = async (input, ctx) => {
   return { hello: input.name ?? "world" };
@@ -86,47 +86,47 @@ const hello: FnHandler<{ name?: string }> = async (input, ctx) => {
 export default hello;`,
   },
   {
-    id: "ctx.req",
-    covers: ["req"],
+    id: "ctx.request",
+    covers: ["request"],
     sdkTypes: ["FnRequest"],
-    name: "ctx.req",
+    name: "ctx.request",
     group: G.request,
     tag: "Request",
     meaning: "The web request that started the run: method, path, route params, query, headers and the caller's address. Platform headers (key, authorization, proxy and trace headers) are hidden.",
     signature: [
-      "ctx.req.method: string",
-      "ctx.req.path: string",
-      "ctx.req.params: Record<string, string>",
-      "ctx.req.query: Record<string, string>",
-      "ctx.req.headers: Record<string, string>",
-      "ctx.req.ip: string",
-      "ctx.req.json<T>(): Promise<T>",
-      "ctx.req.text(): Promise<string>",
-      "ctx.req.formData(): Promise<FormData>",
+      "ctx.request.method: string",
+      "ctx.request.path: string",
+      "ctx.request.params: Record<string, string>",
+      "ctx.request.query: Record<string, string>",
+      "ctx.request.headers: Record<string, string>",
+      "ctx.request.ip: string",
+      "ctx.request.json<T>(): Promise<T>",
+      "ctx.request.text(): Promise<string>",
+      "ctx.request.formData(): Promise<FormData>",
     ],
     members: ["method", "path", "params", "query", "headers", "ip", "json", "text", "formData"],
     limits: [{ label: "Request size", value: "set per function (body limit); bigger requests are refused with 413" }],
-    example: `const { orderId } = ctx.req.params;
-const page = Number(ctx.req.query.page ?? "1");
-const body = await ctx.req.json<{ qty: number }>();`,
+    example: `const { orderId } = ctx.request.params;
+const page = Number(ctx.request.query.page ?? "1");
+const body = await ctx.request.json<{ qty: number }>();`,
     errors: ["FN_BODY_TOO_LARGE", "FN_ROUTE_NOT_FOUND"],
   },
   {
-    id: "ctx.res",
-    covers: ["res"],
+    id: "ctx.response",
+    covers: ["response"],
     sdkTypes: ["FnResponse"],
-    name: "ctx.res",
+    name: "ctx.response",
     group: G.request,
     tag: TAG.ANSWER,
     meaning: "Sets the status, headers and cookies of the answer. CORS and security headers belong to the platform and cannot be changed.",
     signature: [
-      "ctx.res.status(code: number): FnResponse",
-      "ctx.res.header(name: string, value: string): FnResponse",
-      "ctx.res.cookie(name: string, value: string, options?: FnCookieOptions): FnResponse",
+      "ctx.response.setStatus(code: number): FnResponse",
+      "ctx.response.setHeader(name: string, value: string): FnResponse",
+      "ctx.response.setCookie(name: string, value: string, options?: FnCookieOptions): FnResponse",
     ],
-    members: ["status", "header", "cookie"],
-    example: `ctx.res.status(201).header("x-order-id", id);
-ctx.res.cookie("seen", "1", { maxAge: 3600, httpOnly: true, sameSite: "Lax" });
+    members: ["setStatus", "setHeader", "setCookie"],
+    example: `ctx.response.setStatus(201).setHeader("x-order-id", id);
+ctx.response.setCookie("seen", "1", { maxAge: 3600, httpOnly: true, sameSite: "Lax" });
 return { created: true };`,
   },
   {
@@ -141,14 +141,14 @@ return { created: true };`,
 return new Response("hello", { headers: { "content-type": "text/plain" } });`,
   },
   {
-    id: "ctx.fail",
-    covers: ["fail"],
-    name: "ctx.fail",
+    id: "ctx.throwError",
+    covers: ["throwError"],
+    name: "ctx.throwError",
     group: G.request,
     tag: TAG.ANSWER,
     meaning: "Stops the run with an error answer. The caller gets { code, message, fix, requestId }. Use your own code names.",
-    signature: ["ctx.fail(status: number, code: string, message: string, fix?: string): never"],
-    example: `if (!input.sku) ctx.fail(400, "ORDER_NO_SKU", "Say which product to order.", "Send a sku.");`,
+    signature: ["ctx.throwError(status: number, code: string, message: string, fix?: string): never"],
+    example: `if (!input.sku) ctx.throwError(400, "ORDER_NO_SKU", "Say which product to order.", "Send a sku.");`,
     errors: ["FN_INVALID_INPUT", "FN_ERROR"],
   },
   {
@@ -165,16 +165,16 @@ ctx.log.info("called", { who });`,
     errors: ["FN_NO_TOKEN", "FN_BAD_TOKEN", "FN_WRONG_TENANT"],
   },
   {
-    id: "ctx.auth.require",
+    id: "ctx.auth.requirePermission",
     covers: ["auth"],
     sdkTypes: ["FnAuth"],
-    name: "ctx.auth.require",
+    name: "ctx.auth.requirePermission",
     group: G.caller,
     tag: "Caller",
-    meaning: "Stops the run unless the caller's token has the permission or role. Answers 403 when it lacks it, and 401 when there is no token.",
-    signature: ["ctx.auth.require(permission: string): void"],
-    members: ["require"],
-    example: `ctx.auth.require("orders::write");
+    meaning: "Stops the run unless the caller's token has the permission or role. Answers 403 when it lacks it, and 401 when there is no token. For one rule for the whole function, set roles and permissions in Settings → Trigger → Web address instead.",
+    signature: ["ctx.auth.requirePermission(permission: string): void"],
+    members: ["requirePermission"],
+    example: `ctx.auth.requirePermission("orders::write");
 // code below runs only for callers who may write orders`,
     errors: ["FN_FORBIDDEN", "FN_NO_TOKEN"],
   },
@@ -234,14 +234,16 @@ ctx.log.info("called", { who });`,
 const limit = Number(ctx.config.PAGE_SIZE ?? "20");`,
   },
   {
-    id: "ctx.secret",
-    covers: ["secret"],
-    name: "ctx.secret",
+    id: "ctx.secrets",
+    covers: ["secrets"],
+    sdkTypes: ["FnSecrets"],
+    name: "ctx.secrets.get",
     group: G.settings,
     tag: "Settings",
     meaning: "Reads one of your project's secrets. The secret must exist and be readable by functions. Never log or return it.",
-    signature: ["ctx.secret(name: string): Promise<string>"],
-    example: `const key = await ctx.secret("STRIPE_KEY");
+    signature: ["ctx.secrets.get(name: string): Promise<string>"],
+    members: ["get"],
+    example: `const key = await ctx.secrets.get("STRIPE_KEY");
 const response = await fetch("https://api.example.com", { headers: { authorization: \`Bearer \${key}\` } });`,
     errors: ["FN_SECRET_NOT_FOUND", "FN_SECRET_INVALID"],
   },
@@ -256,9 +258,10 @@ const response = await fetch("https://api.example.com", { headers: { authorizati
     signature: [
       "ctx.db.collection<T>(name: string): FnCollection<T>",
       "ctx.db.transaction<R>(work: (tx) => Promise<R>): Promise<R>",
-      "ctx.db.objectId(hex?: string): FnObjectId",
+      "ctx.db.toObjectId(hex: string): FnObjectId",
+      "ctx.db.newObjectId(): FnObjectId",
     ],
-    members: ["find", "findOne", "insertOne", "insertMany", "updateOne", "updateMany", "deleteOne", "deleteMany", "countDocuments", "aggregate", "createIndex", "collection", "transaction", "objectId"],
+    members: ["find", "findOne", "insertOne", "insertMany", "updateOne", "updateMany", "deleteOne", "deleteMany", "countDocuments", "aggregate", "createIndex", "collection", "transaction", "toObjectId", "newObjectId"],
     limits: [
       { label: "Collection names", value: "letters, digits, _ . - and up to 120 characters; not system.*, no $" },
       { label: "find", value: "100 documents by default, at most 1000; skip up to 100 000" },
@@ -290,73 +293,73 @@ const id = await ctx.db.transaction(async (tx) => {
     signature: [
       "ctx.cache.get<T>(key: string): Promise<T | null>",
       "ctx.cache.set(key: string, value: unknown, ttlSeconds: number): Promise<void>",
-      "ctx.cache.del(key: string): Promise<boolean>",
-      "ctx.cache.incr(key: string, by: number, ttlSeconds: number): Promise<number>",
-      "ctx.cache.expire(key: string, ttlSeconds: number): Promise<boolean>",
-      "ctx.cache.mget<T>(keys: string[]): Promise<(T | null)[]>",
+      "ctx.cache.delete(key: string): Promise<boolean>",
+      "ctx.cache.increment(key: string, by: number, ttlSeconds: number): Promise<number>",
+      "ctx.cache.setExpiry(key: string, ttlSeconds: number): Promise<boolean>",
+      "ctx.cache.getMany<T>(keys: string[]): Promise<(T | null)[]>",
     ],
-    members: ["get", "set", "del", "incr", "expire", "mget"],
+    members: ["get", "set", "delete", "increment", "setExpiry", "getMany"],
     limits: [
       { label: "Key", value: "up to 256 characters" },
       { label: "Value", value: "JSON, up to 512 KB" },
       { label: "Time to live", value: "1 second to 7 days" },
-      { label: "mget", value: "up to 100 keys" },
+      { label: "getMany", value: "up to 100 keys" },
     ],
-    example: `const hits = await ctx.cache.incr(\`rate:\${ctx.req.ip}\`, 1, 60);
-if (hits > 30) ctx.fail(429, "SLOW_DOWN", "Too many calls.", "Wait a minute.");`,
+    example: `const hits = await ctx.cache.increment(\`rate:\${ctx.request.ip}\`, 1, 60);
+if (hits > 30) ctx.throwError(429, "SLOW_DOWN", "Too many calls.", "Wait a minute.");`,
     errors: ["FN_CACHE_INVALID"],
   },
   {
-    id: "ctx.queue.send",
+    id: "ctx.queue.add",
     covers: ["queue"],
     sdkTypes: ["FnQueue", "FnQueueOptions"],
-    name: "ctx.queue.send",
+    name: "ctx.queue.add",
     group: G.messaging,
     tag: TAG.MESSAGING,
     meaning: "Starts a function in the background, as a job. It runs at least once: a failed run is tried again with growing pauses (5 runs), then goes to the dead-letter stream. Make the job safe to run twice, or send an idempotency key.",
     signature: [
-      "ctx.queue.send(functionId: string, payload?: unknown, options?: FnQueueOptions): Promise<FnQueued>",
+      "ctx.queue.add(functionId: string, payload?: unknown, options?: FnQueueOptions): Promise<FnQueued>",
       "FnQueueOptions = { delaySeconds?: number; idempotencyKey?: string }",
     ],
-    members: ["send", "delaySeconds", "idempotencyKey"],
+    members: ["add", "delaySeconds", "idempotencyKey"],
     limits: [
       { label: "Target", value: "a function with the action trigger" },
       { label: "Payload", value: "up to 256 KB" },
       { label: "Delay", value: "up to 30 days" },
-      { label: "Idempotency key", value: "same key = sent once within 24 hours" },
+      { label: "Idempotency key", value: "same key = added once within 24 hours" },
       { label: "Retries", value: "5 runs with backoff" },
     ],
-    example: `await ctx.queue.send("send-mail", { orderId }, { idempotencyKey: \`mail-\${orderId}\` });`,
+    example: `await ctx.queue.add("send-mail", { orderId }, { idempotencyKey: \`mail-\${orderId}\` });`,
     errors: ["FN_QUEUE_INVALID"],
   },
   {
-    id: "ctx.schedule.at",
+    id: "ctx.schedule.runAt",
     covers: ["schedule"],
     sdkTypes: ["FnSchedule"],
-    name: "ctx.schedule.at",
+    name: "ctx.schedule.runAt",
     group: G.messaging,
     tag: TAG.MESSAGING,
     meaning: "Runs a function once at a time you choose. Repeating schedules (every day, every hour) are set in the function's settings, not here. On the free plan, schedules run when the app is awake.",
-    signature: ["ctx.schedule.at(time: Date | number | string, functionId: string, payload?: unknown, options?: { idempotencyKey?: string }): Promise<FnQueued>"],
-    members: ["at"],
+    signature: ["ctx.schedule.runAt(time: Date | number | string, functionId: string, payload?: unknown, options?: { idempotencyKey?: string }): Promise<FnQueued>"],
+    members: ["runAt"],
     limits: [
       { label: "Time", value: "up to 30 days ahead" },
       { label: "Payload", value: "up to 256 KB" },
     ],
-    example: `await ctx.schedule.at(Date.now() + 60 * 60_000, "reminder", { orderId });`,
+    example: `await ctx.schedule.runAt(Date.now() + 60 * 60_000, "reminder", { orderId });`,
     errors: ["FN_QUEUE_INVALID"],
   },
   {
-    id: "ctx.pubsub",
-    covers: ["pubsub"],
-    sdkTypes: ["FnPubSub"],
-    name: "ctx.pubsub",
+    id: "ctx.channels",
+    covers: ["channels"],
+    sdkTypes: ["FnChannels"],
+    name: "ctx.channels",
     group: G.messaging,
     tag: TAG.MESSAGING,
     meaning: "Send a message to everyone listening on a channel, for example live updates. It is fire and forget: a listener that is away misses the message.",
     signature: [
-      "ctx.pubsub.publish(channel: string, message: unknown): Promise<void>",
-      "ctx.pubsub.subscribe(channel: string, listener: (message: unknown) => void): Promise<() => Promise<void>>",
+      "ctx.channels.publish(channel: string, message: unknown): Promise<void>",
+      "ctx.channels.subscribe(channel: string, listener: (message: unknown) => void): Promise<() => Promise<void>>",
     ],
     members: ["publish", "subscribe"],
     limits: [
@@ -364,23 +367,23 @@ if (hits > 30) ctx.fail(429, "SLOW_DOWN", "Too many calls.", "Wait a minute.");`
       { label: "Message", value: "JSON, up to 64 KB" },
       { label: "Channels", value: "up to 1000 per app instance" },
     ],
-    example: `await ctx.pubsub.publish(\`room.\${room}\`, { text: "hi", from: ctx.user?.sub });`,
-    errors: ["FN_PUBSUB_INVALID"],
+    example: `await ctx.channels.publish(\`room.\${room}\`, { text: "hi", from: ctx.user?.sub });`,
+    errors: ["FN_CHANNELS_INVALID"],
   },
   {
-    id: "ctx.socket",
-    covers: ["socket"],
-    sdkTypes: ["FnSocket"],
-    name: "ctx.socket",
+    id: "ctx.websocket",
+    covers: ["websocket"],
+    sdkTypes: ["FnWebSocket"],
+    name: "ctx.websocket",
     group: G.messaging,
     tag: TAG.MESSAGING,
     meaning: "The live connection of a function with the websocket trigger. It is null in every other run. Subscribe it to channels to push messages to the browser.",
     signature: [
-      "ctx.socket.id: string",
-      "ctx.socket.send(data: string | object): void",
-      "ctx.socket.close(code?: number, reason?: string): void",
-      "ctx.socket.subscribe(channel: string): Promise<void>",
-      "ctx.socket.unsubscribe(channel: string): Promise<void>",
+      "ctx.websocket.id: string",
+      "ctx.websocket.send(data: string | object): void",
+      "ctx.websocket.close(code?: number, reason?: string): void",
+      "ctx.websocket.subscribe(channel: string): Promise<void>",
+      "ctx.websocket.unsubscribe(channel: string): Promise<void>",
     ],
     members: ["id", "send", "close", "subscribe", "unsubscribe"],
     limits: [
@@ -388,41 +391,34 @@ if (hits > 30) ctx.fail(429, "SLOW_DOWN", "Too many calls.", "Wait a minute.");`
       { label: "Rate", value: "20 messages per second" },
       { label: "Channels", value: "up to 20 per socket" },
     ],
-    example: `if (event.type === "open") await ctx.socket!.subscribe(\`room.\${ctx.req.params.room}\`);
-if (event.type === "message") ctx.socket!.send({ echo: event.data });`,
+    example: `if (event.type === "open") await ctx.websocket!.subscribe(\`room.\${ctx.request.params.room}\`);
+if (event.type === "message") ctx.websocket!.send({ echo: event.data });`,
   },
   {
-    id: "ctx.blocks.call",
+    id: "ctx.blocks",
     covers: ["blocks"],
-    sdkTypes: ["FnBlocks"],
-    name: "ctx.blocks.call",
+    name: "ctx.blocks",
     group: G.platform,
     tag: "Platform",
-    meaning: "Calls a Blocks API for the person who called your function, with their token. Only endpoints on your project's Blocks API list can be called.",
-    signature: ["ctx.blocks.call<T>(endpoint: string, options?: { params?: Record<string, string>; query?: Record<string, string>; body?: unknown }): Promise<{ status: number; body: T }>"],
-    members: ["call"],
-    limits: [
-      { label: "Answer", value: "up to 512 KB" },
-      { label: "Time", value: "8 seconds" },
-      { label: "Query", value: "up to 50 parameters" },
-      { label: "Redirects", value: "not followed" },
+    meaning: "A ready Blocks client (@seliseblocks/client) for your project's Blocks APIs: users and roles, data, mail, notifications and more. It calls as the person who called your function, with their token. Runs without a caller (actions, jobs, schedules) call without a token.",
+    signature: [
+      "ctx.blocks: BlocksClient",
+      "ctx.blocks.iam.me(): Promise<BlocksQueryResponse<BlocksUser>>",
+      "ctx.blocks.data.collection<T>(schemaName: string): BlocksDataCollection<T>",
+      "ctx.blocks.mail.send(request): Promise<Record<string, unknown>>",
+      "ctx.blocks.notifier.notify(request): Promise<Record<string, unknown>>",
+      "ctx.blocks.logic.functions.call<T>(target: string, options?): Promise<T>",
     ],
-    example: `const { status, body } = await ctx.blocks.call<{ name: string }>("identity.me");
-if (status !== 200) ctx.fail(502, "ME_FAILED", "Could not read your profile.");`,
-    errors: ["FN_BLOCKS_NOT_ALLOWED", "FN_BLOCKS_INVALID", "FN_NO_TOKEN"],
-  },
-  {
-    id: "ctx.call",
-    covers: ["call"],
-    name: "ctx.call",
-    group: G.platform,
-    tag: "Platform",
-    meaning: "Calls another function of your project right away, in the same process. It can also start a workflow with wf:<workflowId>.",
-    signature: ["ctx.call<T>(target: string, payload?: unknown): Promise<T>"],
-    limits: [{ label: "Depth", value: "functions may call each other up to 5 levels deep" }],
-    example: `const price = await ctx.call<{ total: number }>("price-order", { items });
-const run = await ctx.call<{ executionId: string }>("wf:onboarding", { userId });`,
-    errors: ["FN_CALL_DEPTH", "FN_NOT_FOUND", "FN_WORKFLOW_INVALID"],
+    members: ["auth", "config", "data", "http", "iam", "localization", "logic", "mail", "mfa", "notifier"],
+    limits: [
+      { label: "Address", value: "your project's Blocks API only; the sign-in token is never sent anywhere else" },
+      { label: "Caller", value: "the caller's token, fetched only when a call needs it" },
+      { label: "Errors", value: "a failed call throws; catch it to answer your own way" },
+    ],
+    example: `const me = await ctx.blocks.iam.me();
+const name = me.data?.firstName ?? "there";
+const tasks = await ctx.blocks.data.collection("tasks").list();`,
+    errors: ["FN_BLOCKS_UNAVAILABLE", "FN_BLOCKS_INVALID", "FN_NO_TOKEN"],
   },
   {
     id: "ctx.log",
@@ -431,13 +427,14 @@ const run = await ctx.call<{ executionId: string }>("wf:onboarding", { userId })
     name: "ctx.log",
     group: G.helpers,
     tag: "Helpers",
-    meaning: "Writes a log line you can read in the Logs panel and under Details of a run. Secret-looking values are hidden for you.",
+    meaning: "Writes a log line you can read in the Logs panel and under Details of a run. Secret-looking values are hidden for you. debug lines go to the app instance log only, not to the Logs panel.",
     signature: [
+      "ctx.log.debug(message: string, data?: Record<string, unknown>): void",
       "ctx.log.info(message: string, data?: Record<string, unknown>): void",
       "ctx.log.warn(message: string, data?: Record<string, unknown>): void",
       "ctx.log.error(message: string, data?: Record<string, unknown>): void",
     ],
-    members: ["info", "warn", "error"],
+    members: ["debug", "info", "warn", "error"],
     limits: [
       { label: "Message", value: "up to 2048 characters" },
       { label: "Data", value: "up to 4 KB of JSON (a preview is kept beyond that)" },
@@ -447,16 +444,16 @@ const run = await ctx.call<{ executionId: string }>("wf:onboarding", { userId })
 ctx.log.error("payment failed", { reason: String(error) });`,
   },
   {
-    id: "ctx.locals",
-    covers: ["locals"],
-    name: "ctx.locals",
+    id: "ctx.state",
+    covers: ["state"],
+    name: "ctx.state",
     group: G.helpers,
     tag: "Helpers",
     meaning: "A scratch object for this run, shared by middleware and your function. Set a value in a before hook and read it later, for example a start time.",
-    signature: ["ctx.locals: Record<string, unknown>"],
-    example: `ctx.locals.startedAt = Date.now();
+    signature: ["ctx.state: Record<string, unknown>"],
+    example: `ctx.state.startedAt = Date.now();
 // later, in an after hook:
-const took = Date.now() - Number(ctx.locals.startedAt);`,
+const took = Date.now() - Number(ctx.state.startedAt);`,
   },
   {
     id: "before",
@@ -469,7 +466,7 @@ const took = Date.now() - Number(ctx.locals.startedAt);`,
     limits: [{ label: "Time", value: "5 seconds per hook, then FN_MIDDLEWARE_TIMEOUT (504)" }],
     example: `const gate: FnMiddleware = {
   before: (input, ctx, next) => {
-    if (!ctx.user) return ctx.fail(401, "SIGN_IN", "Sign in first.");
+    if (!ctx.user) return ctx.throwError(401, "SIGN_IN", "Sign in first.");
     next();
   },
 };
@@ -486,7 +483,7 @@ export default gate;`,
     members: ["after"],
     limits: [{ label: "Time", value: "5 seconds per hook" }],
     example: `after: (_result, _input, ctx) => {
-  ctx.res.header("x-ms", String(Date.now() - Number(ctx.locals.startedAt)));
+  ctx.response.setHeader("x-ms", String(Date.now() - Number(ctx.state.startedAt)));
 },`,
     errors: ["FN_MIDDLEWARE_TIMEOUT"],
   },

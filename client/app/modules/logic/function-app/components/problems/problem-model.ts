@@ -2,11 +2,12 @@ import { PREVIEW_FOLDER } from "@/modules/logic/function-app/constants/guide-exa
 import type { IMissingImport } from "@/modules/logic/function-app/utils/code-scan";
 import { parseErrorLocation } from "@/modules/logic/function-app/utils/code-scan";
 import type { IBuildFinding } from "@/modules/logic/function-app/types/function-app.types";
+import type { ICodeScanFinding } from "@/modules/logic/function-app/types/security-scan.types";
 
 /** One line of the PROBLEMS panel, whichever check found it. */
 
 export type ProblemSeverity = "error" | "warning" | "info";
-export type ProblemSource = "code" | "package" | "build";
+export type ProblemSource = "code" | "package" | "build" | "security";
 
 export interface IProblem {
   id: string;
@@ -21,6 +22,8 @@ export interface IProblem {
   code?: string;
   /** For `package`: the name the quick fix adds. */
   packageName?: string;
+  /** Panel group title instead of the file (the security check of a saved version). */
+  group?: string;
 }
 
 /** The part of a Monaco marker the panel reads. */
@@ -101,6 +104,20 @@ export const problemsFromBuild = (findings: readonly IBuildFinding[], severity: 
     };
   });
 
+/** Findings of the security check of a saved version (warn only), under one group. The message is the main text, the rule small. */
+export const problemsFromSecurity = (findings: readonly ICodeScanFinding[], group: string): IProblem[] =>
+  findings.map((finding, index) => ({
+    id: `security|${index}|${finding.ruleId}|${finding.path}|${finding.line}`,
+    severity: finding.severity === "error" ? "error" : "warning",
+    message: finding.fix ? `${finding.message} ${finding.fix}` : finding.message,
+    source: "security",
+    path: finding.path || null,
+    line: Math.max(1, finding.line || 1),
+    column: 1,
+    code: finding.ruleId,
+    group,
+  }));
+
 export interface IProblemCounts {
   errors: number;
   warnings: number;
@@ -119,9 +136,16 @@ export const sortProblems = (problems: readonly IProblem[]): IProblem[] =>
     (a, b) => RANK[a.severity] - RANK[b.severity] || (a.path ?? "").localeCompare(b.path ?? "") || a.line - b.line || a.column - b.column,
   );
 
-/** Problems grouped by file, in the order of the sorted list. */
-export const groupByFile = (problems: readonly IProblem[]): { path: string | null; items: IProblem[] }[] => {
-  const groups = new Map<string | null, IProblem[]>();
-  sortProblems(problems).forEach((problem) => groups.set(problem.path, [...(groups.get(problem.path) ?? []), problem]));
-  return [...groups.entries()].map(([path, items]) => ({ path, items }));
+/** Problems grouped by file (or by their own group), in the order of the sorted list. Grouped ones come last. */
+export const groupByFile = (problems: readonly IProblem[]): { path: string | null; group?: string; items: IProblem[] }[] => {
+  const files = new Map<string | null, IProblem[]>();
+  const groups = new Map<string, IProblem[]>();
+  sortProblems(problems).forEach((problem) => {
+    if (problem.group) groups.set(problem.group, [...(groups.get(problem.group) ?? []), problem]);
+    else files.set(problem.path, [...(files.get(problem.path) ?? []), problem]);
+  });
+  return [
+    ...[...files.entries()].map(([path, items]) => ({ path, items })),
+    ...[...groups.entries()].map(([group, items]) => ({ path: null, group, items })),
+  ];
 };

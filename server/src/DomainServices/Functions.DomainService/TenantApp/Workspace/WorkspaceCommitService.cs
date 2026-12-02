@@ -1,3 +1,4 @@
+using Functions.DomainService.TenantApp.Scans;
 using Microsoft.Extensions.Logging;
 
 namespace Functions.DomainService.TenantApp.Workspace
@@ -33,9 +34,12 @@ namespace Functions.DomainService.TenantApp.Workspace
         private readonly ILogger<WorkspaceCommitService> _logger;
         private readonly WorkspaceDrafts _drafts;
         private readonly WorkspaceMergeSteps _merge;
+        private readonly IFunctionAppCodeScanService _scans;
 
-        public WorkspaceCommitService(IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, IWorkingCopyRepository copies, ILogger<WorkspaceCommitService> logger)
+        public WorkspaceCommitService(
+            IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, IWorkingCopyRepository copies, IFunctionAppCodeScanService scans, ILogger<WorkspaceCommitService> logger)
         {
+            _scans = scans;
             _commits = commits;
             _copies = copies;
             _logger = logger;
@@ -70,7 +74,7 @@ namespace Functions.DomainService.TenantApp.Workspace
 
                 var mergeBase = copy.BaseCommitId != head?.CommitId ? copy.BaseCommitId : null;
                 var commit = NewCommit(tenantId, head?.CommitId, mergeBase, (userId, email, text), files);
-                if (await TryMoveHeadAsync(commit, head, attempt, cancellationToken)) return await FinishAsync(copy, commit, cancellationToken);
+                if (await TryMoveHeadAsync(commit, head, attempt, cancellationToken)) return await FinishAsync(copy, commit, await ScanAsync(commit), cancellationToken);
             }
 
             throw FunctionAppException.Conflict("Others are committing right now; try again.");
@@ -90,7 +94,7 @@ namespace Functions.DomainService.TenantApp.Workspace
                 if (head?.CommitId == target.Id) throw FunctionAppException.BadRequest("This version is already the head.");
 
                 var commit = NewCommit(tenantId, head?.CommitId, null, (userId, email, text), target.Files);
-                if (await TryMoveHeadAsync(commit, head, attempt, cancellationToken)) return await MoveCleanCopyAsync(tenantId, userId, commit, cancellationToken);
+                if (await TryMoveHeadAsync(commit, head, attempt, cancellationToken)) return await MoveCleanCopyAsync(tenantId, userId, commit, await ScanAsync(commit), cancellationToken);
             }
 
             throw FunctionAppException.Conflict("Others are committing right now; try again.");
@@ -103,12 +107,12 @@ namespace Functions.DomainService.TenantApp.Workspace
             if (string.IsNullOrEmpty(path))
             {
                 var (items, total) = await _commits.GetHistoryAsync(tenantId, page, size, cancellationToken);
-                return ([.. items.Select(View)], total);
+                return (await WithScanStatusAsync(tenantId, items, cancellationToken), total);
             }
 
             WorkspacePathRules.Require(path);
             var touching = TouchingPath(await _commits.GetWithPathAsync(tenantId, path, MaxPathHistoryScan, cancellationToken));
-            return ([.. touching.Skip(page * size).Take(size).Select(View)], touching.Count);
+            return (await WithScanStatusAsync(tenantId, [.. touching.Skip(page * size).Take(size)], cancellationToken), touching.Count);
         }
 
         /// <summary>The commits whose entry of the path differs from their parent's (scanned commits only; older ones count as changed).</summary>
@@ -124,7 +128,20 @@ namespace Functions.DomainService.TenantApp.Workspace
         }
 
         public async Task<WorkspaceCommitView> GetAsync(string tenantId, string commitId, CancellationToken cancellationToken = default)
-            => View(await _commits.GetAsync(tenantId, commitId, cancellationToken) ?? throw FunctionAppException.NotFound(NoSuchCommit));
+        {
+            var commit = await _commits.GetAsync(tenantId, commitId, cancellationToken) ?? throw FunctionAppException.NotFound(NoSuchCommit);
+            return (await WithScanStatusAsync(tenantId, [commit], cancellationToken))[0];
+        }
+
+        /// <summary>The page's commits with the status of their code check (one read for the page).</summary>
+        private async Task<IReadOnlyList<WorkspaceCommitView>> WithScanStatusAsync(string tenantId, IReadOnlyList<WorkspaceCommitEntity> items, CancellationToken cancellationToken)
+        {
+            var statuses = await _scans.GetStatusesAsync(tenantId, [.. items.Select(c => c.Id)], cancellationToken);
+            return [.. items.Select(c => View(c, statuses.GetValueOrDefault(c.Id)))];
+        }
+
+        /// <summary>Asks the code check of a new commit; never fails the commit (and is not cut by a closed request).</summary>
+        private Task<string?> ScanAsync(WorkspaceCommitEntity commit) => _scans.RequestAsync(commit.TenantId, commit.AuthorId, commit.Id, CancellationToken.None);
 
         private static string MessageOf(string? message)
         {
@@ -152,7 +169,7 @@ namespace Functions.DomainService.TenantApp.Workspace
             return new WorkspaceCommitResult(false, null, merge.Result.Conflicts, copy.Version);
         }
 
-        private async Task<WorkspaceCommitResult> FinishAsync(WorkingCopyEntity copy, WorkspaceCommitEntity commit, CancellationToken cancellationToken)
+        private async Task<WorkspaceCommitResult> FinishAsync(WorkingCopyEntity copy, WorkspaceCommitEntity commit, string? scanStatus, CancellationToken cancellationToken)
         {
             var expected = copy.Version;
             copy.BaseCommitId = commit.Id;
@@ -160,17 +177,17 @@ namespace Functions.DomainService.TenantApp.Workspace
             WorkspaceConflictState.Clear(copy);
             // The commit stands even if the working copy was changed meanwhile; that change stays and shows as modified.
             var saved = await _copies.SaveAsync(copy, expected, cancellationToken);
-            return new WorkspaceCommitResult(true, View(commit), [], saved ? copy.Version : expected);
+            return new WorkspaceCommitResult(true, View(commit, scanStatus), [], saved ? copy.Version : expected);
         }
 
         /// <summary>After a restore: the caller's copy follows the new head when it has no changes; a copy with changes stays (it shows as behind).</summary>
-        private async Task<WorkspaceCommitResult> MoveCleanCopyAsync(string tenantId, string userId, WorkspaceCommitEntity commit, CancellationToken cancellationToken)
+        private async Task<WorkspaceCommitResult> MoveCleanCopyAsync(string tenantId, string userId, WorkspaceCommitEntity commit, string? scanStatus, CancellationToken cancellationToken)
         {
             var copy = await _copies.GetAsync(tenantId, userId, cancellationToken);
-            if (copy is null) return new WorkspaceCommitResult(true, View(commit), [], 0);
+            if (copy is null) return new WorkspaceCommitResult(true, View(commit, scanStatus), [], 0);
             var baseFiles = await _drafts.FilesOfAsync(tenantId, copy.BaseCommitId, cancellationToken);
-            if (copy.Conflicts.Count > 0 || !WorkspaceSnapshots.Same(copy.Files, baseFiles)) return new WorkspaceCommitResult(true, View(commit), [], copy.Version);
-            return await FinishAsync(copy, commit, cancellationToken);
+            if (copy.Conflicts.Count > 0 || !WorkspaceSnapshots.Same(copy.Files, baseFiles)) return new WorkspaceCommitResult(true, View(commit, scanStatus), [], copy.Version);
+            return await FinishAsync(copy, commit, scanStatus, cancellationToken);
         }
 
         private static WorkspaceCommitEntity NewCommit(string tenantId, string? parentId, string? mergeBaseId, (string UserId, string? Email, string Message) author, IReadOnlyList<WorkspaceFileRef> files) => new()
@@ -186,7 +203,7 @@ namespace Functions.DomainService.TenantApp.Workspace
             Files = [.. files.Select(WorkspaceSnapshots.Copy)],
         };
 
-        private static WorkspaceCommitView View(WorkspaceCommitEntity c)
-            => new(c.Id, c.ParentId, c.MergeBaseId, c.AuthorId, c.AuthorEmail, c.Message, c.CreatedAt, c.Files.Count);
+        private static WorkspaceCommitView View(WorkspaceCommitEntity c, string? scanStatus = null)
+            => new(c.Id, c.ParentId, c.MergeBaseId, c.AuthorId, c.AuthorEmail, c.Message, c.CreatedAt, c.Files.Count, scanStatus);
     }
 }

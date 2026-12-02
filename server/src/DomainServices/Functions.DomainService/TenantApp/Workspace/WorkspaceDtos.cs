@@ -46,8 +46,10 @@ namespace Functions.DomainService.TenantApp.Workspace
     public sealed record WorkspaceConflictView(
         string Path, string? BaseCommitId, string? TheirsCommitId, string? Base, string? Theirs, string? Yours, string? Merged);
 
+    /// <summary>A saved version. <c>ScanStatus</c>: the early code check (<c>pending</c>, <c>done</c>, <c>unavailable</c>, <c>failed</c>) or null when none was asked.</summary>
     public sealed record WorkspaceCommitView(
-        string Id, string? ParentId, string? MergeBaseId, string AuthorId, string? AuthorEmail, string Message, DateTime CreatedAt, int FileCount);
+        string Id, string? ParentId, string? MergeBaseId, string AuthorId, string? AuthorEmail, string Message, DateTime CreatedAt, int FileCount,
+        string? ScanStatus = null);
 
     /// <summary>
     /// The answer of a commit. <c>Committed</c> false = the head moved and both sides changed the same lines: the

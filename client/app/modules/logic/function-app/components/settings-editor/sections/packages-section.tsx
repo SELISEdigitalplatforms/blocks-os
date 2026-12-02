@@ -4,8 +4,11 @@ import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { missingPackages, useAddLatestPackage } from "@/modules/logic/function-app/components/detail/packages-panel";
 import { VersionPicker } from "@/modules/logic/function-app/components/packages/version-picker";
+import { PackageRiskDot, PackageRiskNote } from "@/modules/logic/function-app/components/packages/package-risk-note";
 import { packageUsage, usePackageSearch } from "@/modules/logic/function-app/hooks/use-packages";
+import { usePackageScan } from "@/modules/logic/function-app/hooks/use-package-scan";
 import { packagesIn } from "@/modules/logic/function-app/utils/code-scan";
+import { isBlocked } from "@/modules/logic/function-app/utils/package-risk";
 
 interface IPackagesSectionProps {
   /** The function's code (as saved in the working copy). */
@@ -17,6 +20,11 @@ const PackageSearch = ({ installed, onAdd, disabled }: Readonly<{ installed: Rec
   const [text, setText] = useState("");
   const search = usePackageSearch(text);
   const hits = (search.data ?? []).filter((hit) => !Object.hasOwn(installed, hit.name)).slice(0, 8);
+  const scan = usePackageScan(hits);
+  const add = (name: string, version: string) => {
+    onAdd(name, version);
+    setText("");
+  };
   return (
     <div className="se-field">
       <div className="se-search-box max-w-md">
@@ -33,21 +41,18 @@ const PackageSearch = ({ installed, onAdd, disabled }: Readonly<{ installed: Rec
       {search.isFetching && <span className="se-hint">{t("PACKAGES.SEARCHING")}</span>}
       {hits.length > 0 && (
         <ul className="se-results max-w-md">
-          {hits.map((hit) => (
-            <li key={hit.name}>
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => {
-                  onAdd(hit.name, hit.version);
-                  setText("");
-                }}
-              >
-                <span className="se-mono">{hit.name}</span>
-                <span className="se-hint se-mono">{hit.version}</span>
-              </button>
-            </li>
-          ))}
+          {hits.map((hit) => {
+            const warning = scan.warningOf(hit.name, hit.version);
+            return (
+              <li key={hit.name}>
+                <button type="button" disabled={disabled || isBlocked(warning)} onClick={() => add(hit.name, hit.version)}>
+                  <span className="se-mono">{hit.name}</span>
+                  <span className="se-hint se-mono">{hit.version}</span>
+                </button>
+                <PackageRiskNote warning={warning} disabled={disabled} onUse={(version) => add(hit.name, version)} />
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -63,6 +68,7 @@ export const PackagesSection = ({ code }: Readonly<IPackagesSectionProps>) => {
   const usage = packageUsage(list.snapshot);
   const names = Object.keys(list.packages).sort((a, b) => a.localeCompare(b));
   const busy = list.isSaving || list.adding !== null;
+  const scan = usePackageScan(names.map((name) => ({ name, version: list.packages[name] })));
 
   return (
     <div className="se-section">
@@ -88,6 +94,7 @@ export const PackagesSection = ({ code }: Readonly<IPackagesSectionProps>) => {
           return (
             <div key={name} className="se-pkg-row">
               <code className="se-mono flex-1 truncate">{name}</code>
+              <PackageRiskDot name={name} warning={scan.warningOf(name, list.packages[name])} />
               {usedHere.has(name) && <span className="se-link text-xs">{t("SETTINGS_TAB.USED_HERE")}</span>}
               <VersionPicker name={name} installed={list.packages[name]} onPick={(version) => list.setVersion(name, version)} disabled={busy} />
               <button

@@ -1,4 +1,4 @@
-import { useRef, MouseEvent, useState, useEffect, ReactNode } from "react";
+import { useRef, MouseEvent, useState, useEffect, useMemo, ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { Input } from "@/components/ui-kits/input/input";
@@ -45,34 +45,45 @@ export const DropdownSearchInput: React.FC<DropdownSearchInputProps> = ({
     setState(value);
   }
 
-  const debouncedRef = useRef(
-    debounce((val: ValueType) => {
-      onChange(val);
-    }, 300),
+  // Stable debounce that calls the latest onChange when it fires (the parent's
+  // inline handler closes over that render's filters).
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  });
+
+  const debounced = useMemo(
+    () =>
+      debounce(
+        (latest: { current: (val: ValueType) => void }, val: ValueType) => latest.current(val),
+        300,
+      ),
+    [],
   );
 
   useEffect(() => {
-    const debounced = debouncedRef.current;
     return () => {
       debounced.cancel();
     };
-  }, []);
+  }, [debounced]);
 
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     event.stopPropagation();
     const data = { ...state, value: event.target.value };
     setState(data);
-    debouncedRef.current(data);
+    debounced(onChangeRef, data);
   };
 
   const handleClear = (e: MouseEvent) => {
     e.stopPropagation();
+    debounced.cancel();
     const data = { ...state, value: "" };
     setState(data);
     onChange(data);
   };
 
   const handleSelect = (value: string) => {
+    debounced.cancel();
     setState({ selected: value, value: "" });
     onChange({ selected: value, value: "" });
   };
