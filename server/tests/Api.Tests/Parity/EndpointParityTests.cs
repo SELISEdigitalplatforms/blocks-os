@@ -173,7 +173,6 @@ public sealed class EndpointParityTests(ApiFactory api)
         [(Areas.Logic, "fn/runtime/bootstrap")] = "fn/runtime/bootstrap",
         [(Areas.Logic, "fn/runtime/session/refresh")] = "fn/runtime/session/refresh",
         [(Areas.Logic, "fn/runtime/secrets/{name}")] = "fn/runtime/secrets/{name}",
-        [(Areas.Logic, "fn/runtime/workflows/{workflowid}/start")] = "fn/runtime/workflows/{workflowId}/start",
         [(Areas.Logic, "fn/runtime/monitor/batch")] = "fn/runtime/monitor/batch",
         [(Areas.Logic, "fn/monitor/service-batches")] = "fn/monitor/service-batches",
         [(Areas.Logic, "fn/service/deploys/callback")] = "fn/service/deploys/callback",

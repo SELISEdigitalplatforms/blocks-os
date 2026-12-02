@@ -1,4 +1,5 @@
 using Functions.DomainService.TenantApp.Actions;
+using Functions.DomainService.TenantApp.Catalog;
 using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Migration;
 using Functions.DomainService.TenantApp.Monitor;
@@ -49,7 +50,6 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IRuntimeRateLimiter, RuntimeRateLimiter>();
             services.AddSingleton<ITenantJwtReader, TenantJwtReader>();
             services.AddSingleton<IBootstrapComposer, BootstrapComposer>();
-            services.TryAddSingleton<IFunctionAppWorkflowStarter, UnavailableWorkflowStarter>();
             services.AddSingleton<FunctionRuntimeParts>();
             services.AddSingleton<IFunctionRuntimeService, FunctionRuntimeService>();
 
@@ -94,6 +94,10 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<CodeScanQueue>();
             services.AddSingleton<ICodeScanQueue>(sp => sp.GetRequiredService<CodeScanQueue>());
             services.AddSingleton<IFunctionAppCodeScanService, FunctionAppCodeScanService>();
+
+            // Deployed functions (workflow editor) and the workflow "function" step's calls to the Gateway.
+            services.AddSingleton<IDeployedFunctionCatalog, DeployedFunctionCatalog>();
+            services.AddHttpClient(Nodes.FunctionGatewayCall.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan);
 
             // Actions to the tenant inbox (used by the Worker's Action trigger).
             services.AddSingleton<ITenantInboxWriter, TenantInboxWriter>();

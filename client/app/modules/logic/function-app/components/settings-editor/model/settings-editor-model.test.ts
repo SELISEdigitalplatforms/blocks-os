@@ -99,9 +99,9 @@ describe("function settings", () => {
 
 describe("code reads", () => {
   const files = new Map([
-    [CREATE_ORDER, 'import { priceOf } from "@lib/pricing";\nimport x from "zod";\nconst db = ctx.config.DB_NAME;\nawait ctx.secret("MONGO_URL");'],
+    [CREATE_ORDER, 'import { priceOf } from "@lib/pricing";\nimport x from "zod";\nconst db = ctx.config.DB_NAME;\nawait ctx.secrets.get("MONGO_URL");'],
     ["lib/pricing.ts", 'import { rates } from "./payments/stripe";\nconst vat = ctx.config["VAT_RATE"];'],
-    ["lib/payments/stripe.ts", 'import { priceOf } from "../pricing";\nconst key = await ctx.secret("PAYMENT_API_KEY");'],
+    ["lib/payments/stripe.ts", 'import { priceOf } from "../pricing";\nconst key = await ctx.secrets.get("PAYMENT_API_KEY");'],
     ["functions/other.ts", 'const a = ctx.config.UNRELATED;'],
   ]);
 

@@ -2,6 +2,7 @@ import { useProjectStore } from "@seliseblocks/genesis-os";
 import { cn } from "@/lib/utils";
 import { getProxyPublicHost } from "@/modules/logic/proxy/constants/proxy.constant";
 import { FUNCTION_CALL_PREFIX } from "@/modules/logic/function-app/constants/function-app.constant";
+import { isSameFunctionHost } from "@/modules/logic/function-app/utils/playground/model";
 
 /** Segmented choice (the OS settings pill style). */
 export const Segmented = <T extends string>({
@@ -37,4 +38,10 @@ export const Segmented = <T extends string>({
 export const useCallAddress = (path: string) => {
   const project = useProjectStore().selectedProject;
   return `${getProxyPublicHost(project)}${FUNCTION_CALL_PREFIX}${path}`;
+};
+
+/** True when this page runs on the host that serves `/api/fn`, so sign-in by the browser cookie can work. */
+export const useSameFunctionHost = () => {
+  const project = useProjectStore().selectedProject;
+  return isSameFunctionHost(getProxyPublicHost(project));
 };

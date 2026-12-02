@@ -1,4 +1,5 @@
 import { isScalarType, type EntityShape, type ShapeField } from "@/modules/data/data-gateway/rest/entity-shape";
+import { BATCH_PATH } from "@/modules/data/data-gateway/rest/path-guard";
 import { sampleValue } from "@/modules/data/data-gateway/rest/sample-values";
 
 export type RestMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
@@ -13,13 +14,15 @@ export type RestTemplateId =
   | "upsert"
   | "updateMany"
   | "delete"
-  | "deleteMany";
+  | "deleteMany"
+  | "batch";
 
 export type RestRequestTemplate = {
-  group: "query" | "insert" | "update" | "delete";
+  /** "batch" is listed in the Requests drawer only; the schema preview shows one of the other four groups. */
+  group: "query" | "insert" | "update" | "delete" | "batch";
   id: RestTemplateId;
   method: RestMethod;
-  /** Relative to the gateway base, e.g. "/RT_Blocklist/{itemId}" or "/RT_Blocklist:query". */
+  /** Relative to the gateway base, e.g. "/RT_Blocklist/{itemId}", "/RT_Blocklist:query" or ":batch". */
   path: string;
   query: [string, string][];
   body?: unknown;
@@ -127,7 +130,31 @@ export function buildRestRequests(shape: EntityShape): RestRequestTemplate[] {
       query: [],
       body: { where: whereFilter(shape) },
     },
+    {
+      group: "batch",
+      id: "batch",
+      method: "POST",
+      path: BATCH_PATH,
+      query: [],
+      body: batchBody(shape),
+    },
   ];
+}
+
+/** An insert and an update of the inserted record, linked by `$ref` (spec §6.6). */
+function batchBody(shape: EntityShape): Record<string, unknown> {
+  return {
+    atomic: true,
+    operations: [
+      { id: "first", op: "insert", schema: shape.name, input: sampleRecord(shape) },
+      {
+        op: "update",
+        schema: shape.name,
+        where: { ItemId: { eq: { $ref: "first.itemId" } } },
+        input: sampleRecord(shape),
+      },
+    ],
+  };
 }
 
 type JsonSchema = Record<string, unknown>;
@@ -177,6 +204,55 @@ function recordSchema(shape: EntityShape): JsonSchema {
   }
   properties.Tags = { type: "array", items: { type: "string" } };
   return { type: "object", properties, additionalProperties: false };
+}
+
+const BATCH_ID_PATTERN = "^[A-Za-z0-9_-]{1,64}$";
+const BATCH_REF: JsonSchema = {
+  type: "object",
+  properties: { $ref: { type: "string" } },
+  required: ["$ref"],
+  additionalProperties: false,
+};
+
+/**
+ * The batch body (spec §6.2). An operation may name any schema, so `where` and `input` stay open; the server checks
+ * which fields each `op` allows.
+ */
+export function batchBodyJsonSchema(): JsonSchema {
+  return {
+    $schema: DRAFT_07,
+    type: "object",
+    properties: {
+      atomic: { type: "boolean" },
+      stopOnError: { type: "boolean" },
+      operations: {
+        type: "array",
+        minItems: 1,
+        maxItems: 100,
+        items: {
+          type: "object",
+          properties: {
+            id: { type: "string", pattern: BATCH_ID_PATTERN },
+            op: { type: "string", enum: ["insert", "update", "upsert", "delete"] },
+            schema: { type: "string" },
+            where: { type: "object" },
+            itemId: { anyOf: [{ type: "string", pattern: BATCH_ID_PATTERN }, BATCH_REF] },
+            input: {
+              anyOf: [
+                { type: "object" },
+                { type: "array", minItems: 1, maxItems: 1000, items: { type: "object" } },
+              ],
+            },
+            hardDelete: { type: "boolean" },
+          },
+          required: ["op", "schema"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["operations"],
+    additionalProperties: false,
+  };
 }
 
 /** JSON Schema (draft-07) for the request body of a template; null for routes without a body. */
@@ -229,6 +305,8 @@ export function buildBodyJsonSchema(shape: EntityShape, id: RestTemplateId): obj
         properties: { where: { type: "object" } },
         additionalProperties: false,
       };
+    case "batch":
+      return batchBodyJsonSchema();
     default:
       return null;
   }

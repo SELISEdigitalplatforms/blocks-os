@@ -36,6 +36,7 @@ import GlossaryTermMenu, {
 } from "@/modules/localization/components/glossary/glossary-term-menu";
 import { useSourceTextSelection } from "@/modules/localization/hooks/use-source-text-selection";
 import { toast } from "@/hooks/use-toast";
+import { getTextDirection } from "@/lib/text-direction";
 import { formatErrorMessage, getHttpErrorMessage } from "@/modules/localization/lib/error";
 import { useT, type TFunction } from "@seliseblocks/genesis-os/i18n";
 
@@ -284,7 +285,8 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
           </div>
           <DialogDescription
             ref={sourceRef}
-            className="whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2.5 text-left text-sm leading-7 text-high-emphasis"
+            dir={getTextDirection(defaultLanguage?.languageCode)}
+            className="whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2.5 text-start text-sm leading-7 text-high-emphasis"
           >
             <HighlightedSourceText
               text={defaultLanguageText}
@@ -380,6 +382,7 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
           >
             <Textarea
               id="destinationLanguageText"
+              dir={getTextDirection(destinationLanguageCode)}
               className="border-default min-h-[116px] border shadow-none"
               placeholder={t("EDIT_TRANSLATION.PLACEHOLDER")}
               value={translation}

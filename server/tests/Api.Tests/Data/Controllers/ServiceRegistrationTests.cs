@@ -8,6 +8,7 @@ using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Repositories;
 using DataGateway.DomainService.Services;
 using DataGateway.Rest;
+using DataGateway.Rest.Batch;
 using DataGateway.Rest.Entities;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -68,6 +69,19 @@ public class ServiceRegistrationTests
         // The REST service is scoped (one per request), so it is resolved from a request-like scope.
         await using var scope = provider.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<IGatewayRestService>().Should().NotBeNull();
+    }
+
+    /// <summary>
+    /// The batch service is scoped like the REST service, built from the REST registry and the store's transactions
+    /// (<see cref="IGatewayTransactions"/>, registered by the domain services; a stand-in when they are not there yet).
+    /// </summary>
+    [Fact]
+    public async Task BatchService_Resolves()
+    {
+        await using var provider = BuildApiServices(services => services.TryAddSingleton(Mock.Of<IGatewayTransactions>()));
+
+        await using var scope = provider.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<IGatewayBatchService>().Should().BeOfType<GatewayBatchService>();
     }
 
     /// <summary>

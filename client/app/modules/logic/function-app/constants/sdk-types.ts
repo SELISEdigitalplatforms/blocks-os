@@ -1,23 +1,30 @@
 /**
- * The typed SDK for Monaco: the declarations of `@blocks/functions` (copied from blocks-functions
- * `packages/sdk/src/index.ts`, JSDoc and limits included), so `ctx.` completion and hover docs work in every
- * workspace file. Names are the SDK's own; when the SDK changes, copy it here again (a test checks that every
- * `ctx` member is in the reference).
+ * The typed SDK for Monaco, so `ctx.` completion and hover docs work in every workspace file:
+ * - `@seliseblocks/client/functions`: the function author types, copied from blocks-functions
+ *   `packages/sdk/src/functions.ts` (JSDoc and limits included). When the SDK changes, copy it here again (a test
+ *   checks that every `ctx` member is in the reference).
+ * - `@seliseblocks/client`: minimal types of the Blocks client (`ctx.blocks`), from blocks-cli `blocks-client` (types only).
  */
-export const SDK_MODULE_NAME = "@blocks/functions";
+export const SDK_MODULE_NAME = "@seliseblocks/client/functions";
 
-/** Virtual file name Monaco keeps the declarations under. */
-export const SDK_LIB_URI = "file:///node_modules/@blocks/functions/index.d.ts";
+/** Virtual file name Monaco keeps the function types under. */
+export const SDK_LIB_URI = "file:///node_modules/@seliseblocks/client/functions.d.ts";
 
-export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
+/** Module of the Blocks client types (`ctx.blocks`). */
+export const CLIENT_MODULE_NAME = "@seliseblocks/client";
+
+/** Virtual file name Monaco keeps the Blocks client types under. */
+export const CLIENT_LIB_URI = "file:///node_modules/@seliseblocks/client/index.d.ts";
+
+export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions" {
   /**
-   * Public types for Blocks function authors.
+   * Types for Blocks function authors. Import them from \`@seliseblocks/client/functions\` (types only, no runtime code):
    *
    * Function, middleware, lib and init files are TypeScript (\`.ts\`) and type checked strictly. Migrated code that is not
    * typed yet may start with \`// @ts-nocheck\` on its first line (no type errors, still scanned and bundled).
    *
    * \`\`\`ts
-   * import type { FnHandler } from '@blocks/functions';
+   * import type { FnHandler } from '@seliseblocks/client/functions';
    * const hello: FnHandler = async (input, ctx) => ({ hello: ctx.user?.sub ?? 'guest' });
    * export default hello;
    * \`\`\`
@@ -28,24 +35,25 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
    * const orders = ctx.db.collection('orders');
    * const { insertedId } = await orders.insertOne({ item: 'book', at: new Date() });
    * await ctx.db.transaction(async (tx) => { await tx.collection('stock').updateOne({ item: 'book' }, { $inc: { n: -1 } }); });
-   * await ctx.cache.incr('views', 1, 3600);
-   * await ctx.queue.send('send-mail', { orderId: insertedId }, { idempotencyKey: \`mail-\${String(insertedId)}\` });
-   * await ctx.schedule.at(Date.now() + 60_000, 'reminder', { orderId: insertedId });
-   * await ctx.pubsub.publish('orders', { id: insertedId });
-   * const me = await ctx.blocks.call('identity.me'); // endpoint name from the project's Blocks API list
+   * await ctx.cache.increment('views', 1, 3600);
+   * await ctx.queue.add('send-mail', { orderId: insertedId }, { idempotencyKey: \`mail-\${String(insertedId)}\` });
+   * await ctx.schedule.runAt(Date.now() + 60_000, 'reminder', { orderId: insertedId });
+   * await ctx.channels.publish('orders', { id: insertedId });
+   * const me = await ctx.blocks.iam.me(); // a ready @seliseblocks/client, called as the caller
    * \`\`\`
    *
-   * A \`websocket\` function gets \`{ type: 'open' | 'message' | 'close' }\` events and \`ctx.socket\`:
+   * A \`websocket\` function gets \`{ type: 'open' | 'message' | 'close' }\` events and \`ctx.websocket\`:
    *
    * \`\`\`ts
-   * const chat: FnHandler<FnSocketEvent> = async (event, ctx) => {
-   *   if (event.type === 'open') await ctx.socket!.subscribe(\`room.\${ctx.req.params.room}\`);
-   *   if (event.type === 'message') await ctx.pubsub.publish(\`room.\${ctx.req.params.room}\`, { text: event.data });
+   * const chat: FnHandler<FnWebSocketEvent> = async (event, ctx) => {
+   *   if (event.type === 'open') await ctx.websocket!.subscribe(\`room.\${ctx.request.params.room}\`);
+   *   if (event.type === 'message') await ctx.channels.publish(\`room.\${ctx.request.params.room}\`, { text: event.data });
    * };
    * \`\`\`
    */
+  import type { BlocksClient } from '@seliseblocks/client';
 
-  /** Error codes the platform answers with. Functions may use their own codes with \`ctx.fail\`. */
+  /** Error codes the platform answers with. Functions may use their own codes with \`ctx.throwError\`. */
   export type FnErrorCode =
     | 'FN_NO_KEY'
     | 'FN_NO_TOKEN'
@@ -59,7 +67,6 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
     | 'FN_RATE_LIMIT'
     | 'FN_TENANT_DISABLED'
     | 'FN_FUNCTION_PAUSED'
-    | 'FN_CALL_DEPTH'
     | 'FN_MIDDLEWARE_TIMEOUT'
     | 'FN_RESOURCE_TIMEOUT'
     | 'FN_RESOURCE_BUSY'
@@ -67,7 +74,6 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
     | 'FN_CACHE_INVALID'
     | 'FN_SECRET_NOT_FOUND'
     | 'FN_SECRET_INVALID'
-    | 'FN_WORKFLOW_INVALID'
     | 'FN_IPC_TOO_LARGE'
     | 'FN_IPC_UNKNOWN_OP'
     | 'FN_IPC_BAD_MESSAGE'
@@ -77,10 +83,10 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
     | 'FN_DB_TOO_LARGE'
     | 'FN_DB_TX_EXPIRED'
     | 'FN_DB_DUPLICATE_KEY'
-    | 'FN_PUBSUB_INVALID'
+    | 'FN_CHANNELS_INVALID'
     | 'FN_QUEUE_INVALID'
     | 'FN_BLOCKS_INVALID'
-    | 'FN_BLOCKS_NOT_ALLOWED'
+    | 'FN_BLOCKS_UNAVAILABLE'
     | 'FN_ERROR';
 
   /** Body of every error answer. */
@@ -92,7 +98,27 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
     requestId: string;
   }
 
-  /** Verified claims of the caller's token. */
+  /**
+   * Function setting \`access\` (private functions only): which signed-in callers may run it. Checked by the platform for
+   * \`http\` and \`websocket\` (upgrade) before \`before\` middleware; a caller that fails gets 403 \`FN_FORBIDDEN\`.
+   * Actions, queue and schedule runs have no caller, so the rules do not apply to them. Empty or missing = any
+   * signed-in user. Roles are read from the \`roles\` claim and permissions from the \`permissions\` claim (a JSON array,
+   * or one string split on spaces and commas); values match exactly.
+   */
+  export interface FnAccessRules {
+    /** Max 50, each max 128 characters. */
+    readonly roles?: readonly string[];
+    /** Max 50, each max 128 characters. */
+    readonly permissions?: readonly string[];
+    /** \`any\` (default): one of the roles; \`all\`: every role. */
+    readonly roleMatch?: 'any' | 'all';
+    /** \`any\` (default): one of the permissions; \`all\`: every permission. */
+    readonly permissionMatch?: 'any' | 'all';
+    /** When both lists are set: \`or\` (default) = either rule passes; \`and\` = both must pass. */
+    readonly combine?: 'or' | 'and';
+  }
+
+  /** Verified claims of the caller's token. Access rules (\`FnAccessRules\`) were already checked when the run started. */
   export type FnUser = Readonly<Record<string, unknown>> & { readonly sub?: string };
 
   /** The incoming HTTP request, without platform headers (key, authorization, proxy and trace headers). */
@@ -109,7 +135,7 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
     formData(): Promise<FormData>;
   }
 
-  /** Cookie options for \`ctx.res.cookie\`. */
+  /** Cookie options for \`ctx.response.setCookie\`. */
   export interface FnCookieOptions {
     maxAge?: number;
     expires?: Date;
@@ -122,13 +148,18 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
 
   /** Response settings. CORS and security headers are owned by the platform and cannot be changed. */
   export interface FnResponse {
-    status(code: number): FnResponse;
-    header(name: string, value: string): FnResponse;
-    cookie(name: string, value: string, options?: FnCookieOptions): FnResponse;
+    /** HTTP status from 200 to 599. */
+    setStatus(code: number): FnResponse;
+    setHeader(name: string, value: string): FnResponse;
+    setCookie(name: string, value: string, options?: FnCookieOptions): FnResponse;
   }
 
-  /** Structured log. Lines are JSON with tenant, function and request ids; secret-like values are redacted. */
+  /**
+   * Structured log. Lines are JSON with tenant, function and request ids; secret-like values are redacted.
+   * \`debug\` lines go to the pod log only; \`info\`, \`warn\` and \`error\` also go to the monitor.
+   */
   export interface FnLog {
+    debug(message: string, data?: Record<string, unknown>): void;
     info(message: string, data?: Record<string, unknown>): void;
     warn(message: string, data?: Record<string, unknown>): void;
     error(message: string, data?: Record<string, unknown>): void;
@@ -139,19 +170,25 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
     get<T = unknown>(key: string): Promise<T | null>;
     set(key: string, value: unknown, ttlSeconds: number): Promise<void>;
     /** Returns true when a key was removed. */
-    del(key: string): Promise<boolean>;
+    delete(key: string): Promise<boolean>;
     /** Adds \`by\` (integer) to a number and returns the new value. A new key gets the TTL; an existing TTL is kept. */
-    incr(key: string, by: number, ttlSeconds: number): Promise<number>;
+    increment(key: string, by: number, ttlSeconds: number): Promise<number>;
     /** Sets a new TTL. Returns false when the key does not exist. */
-    expire(key: string, ttlSeconds: number): Promise<boolean>;
+    setExpiry(key: string, ttlSeconds: number): Promise<boolean>;
     /** Reads up to 100 keys at once; missing keys are null. */
-    mget<T = unknown>(keys: string[]): Promise<(T | null)[]>;
+    getMany<T = unknown>(keys: string[]): Promise<(T | null)[]>;
+  }
+
+  /** Tenant secrets. */
+  export interface FnSecrets {
+    /** Reads a tenant secret. Throws FN_SECRET_NOT_FOUND when it does not exist. */
+    get(name: string): Promise<string>;
   }
 
   /** A document of the tenant database. \`_id\` is an ObjectId unless you set your own. */
   export type FnDocument = Record<string, unknown>;
 
-  /** An ObjectId (from \`ctx.db.objectId()\` or read from the database). */
+  /** An ObjectId (from \`ctx.db.newObjectId()\`, \`ctx.db.toObjectId(hex)\` or read from the database). */
   export interface FnObjectId {
     toHexString(): string;
   }
@@ -208,14 +245,16 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
      * 10 s (FN_DB_TX_EXPIRED). Use only \`tx\` inside, not \`ctx.db\`.
      */
     transaction<R>(work: (tx: FnDbScope) => Promise<R>): Promise<R>;
-    /** A new ObjectId, or the one with this 24-char hex text. */
-    objectId(hex?: string): FnObjectId;
+    /** The ObjectId with this 24-char hex text. Throws FN_DB_INVALID for other text. */
+    toObjectId(hex: string): FnObjectId;
+    /** A new ObjectId. */
+    newObjectId(): FnObjectId;
   }
 
-  /** Publish/subscribe on tenant channels (names: letters, digits, \`_ . : -\`, max 128; messages JSON, max 64 KB). */
-  export interface FnPubSub {
+  /** Tenant channels (names: letters, digits, \`_ . : -\`, max 128; messages JSON, max 64 KB). */
+  export interface FnChannels {
     publish(channel: string, message: unknown): Promise<void>;
-    /** Listens on a channel of this app instance until the returned function is called. */
+    /** Listens on a channel of this pod until the returned function is called. */
     subscribe(channel: string, listener: (message: unknown) => void): Promise<() => Promise<void>>;
   }
 
@@ -223,11 +262,11 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
   export interface FnQueueOptions {
     /** Run later (max 30 days). */
     delaySeconds?: number;
-    /** Same key = runs at most once successfully (and is sent only once) within 24 h. */
+    /** Same key = runs at most once successfully (and is added only once) within 24 h. */
     idempotencyKey?: string;
   }
 
-  /** What \`ctx.queue.send\` / \`ctx.schedule.at\` answer. */
+  /** What \`ctx.queue.add\` / \`ctx.schedule.runAt\` answer. */
   export interface FnQueued {
     messageId: string;
     /** True when the idempotency key was already used: nothing new was queued. */
@@ -239,26 +278,17 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
    * (5 runs), then go to the dead-letter stream. Make handlers safe to run twice, or use an idempotency key.
    */
   export interface FnQueue {
-    send(functionId: string, payload?: unknown, options?: FnQueueOptions): Promise<FnQueued>;
+    add(functionId: string, payload?: unknown, options?: FnQueueOptions): Promise<FnQueued>;
   }
 
   /** One-off schedules. Cron schedules are declared in the function config (\`schedules\`). */
   export interface FnSchedule {
     /** Runs \`functionId\` (action trigger) at \`time\` (max 30 days ahead). */
-    at(time: Date | number | string, functionId: string, payload?: unknown, options?: { idempotencyKey?: string }): Promise<FnQueued>;
-  }
-
-  /** Calls to allow-listed Blocks APIs with the caller's token (the broker holds the URL list). */
-  export interface FnBlocks {
-    /** \`endpoint\` is a name from the tenant's Blocks API list; \`params\` fill its \`:param\` path segments. */
-    call<T = unknown>(
-      endpoint: string,
-      options?: { params?: Record<string, string>; query?: Record<string, string>; body?: unknown },
-    ): Promise<{ status: number; body: T }>;
+    runAt(time: Date | number | string, functionId: string, payload?: unknown, options?: { idempotencyKey?: string }): Promise<FnQueued>;
   }
 
   /** The WebSocket of a \`websocket\` trigger run. */
-  export interface FnSocket {
+  export interface FnWebSocket {
     readonly id: string;
     /** Sends text, or JSON for objects (max 64 KB). */
     send(data: string | object): void;
@@ -269,7 +299,7 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
   }
 
   /** Input of a \`websocket\` function. */
-  export type FnSocketEvent = { type: 'open' } | { type: 'message'; data: string } | { type: 'close'; code: number };
+  export type FnWebSocketEvent = { type: 'open' } | { type: 'message'; data: string } | { type: 'close'; code: number };
 
   /** What started the run. */
   export interface FnTrigger {
@@ -283,7 +313,7 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
   /** Permission checks against the caller's token. */
   export interface FnAuth {
     /** Throws 403 FN_FORBIDDEN when the token lacks the permission or role (401 FN_NO_TOKEN without token). */
-    require(permission: string): void;
+    requirePermission(permission: string): void;
   }
 
   /** Resources shared by request handlers and init hooks. */
@@ -293,10 +323,9 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
     readonly config: Readonly<Record<string, string>>;
     readonly log: FnLog;
     readonly cache: FnCache;
-    /** Reads a tenant secret. Throws FN_SECRET_NOT_FOUND when it does not exist. */
-    secret(name: string): Promise<string>;
+    readonly secrets: FnSecrets;
     readonly db: FnDb;
-    readonly pubsub: FnPubSub;
+    readonly channels: FnChannels;
     readonly queue: FnQueue;
     readonly schedule: FnSchedule;
   }
@@ -305,25 +334,24 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
   export interface FnContext extends FnResources {
     readonly requestId: string;
     readonly functionId: string;
-    readonly req: FnRequest;
-    readonly res: FnResponse;
+    readonly request: FnRequest;
+    readonly response: FnResponse;
     /** Verified token claims, or null when the call has no token. */
     readonly user: FnUser | null;
     readonly auth: FnAuth;
     readonly trigger: FnTrigger;
-    /** Blocks API calls on the caller's behalf (needs a caller token: FN_NO_TOKEN otherwise). */
-    readonly blocks: FnBlocks;
-    /** The socket of a \`websocket\` run, else null. */
-    readonly socket: FnSocket | null;
-    /** Values of this run, shared by middleware and the function (e.g. a start time set in \`before\`, read in \`after\`). */
-    readonly locals: Record<string, unknown>;
-    /** Ends the run with an error answer \`{ code, message, fix, requestId }\`. */
-    fail(status: number, code: string, message: string, fix?: string): never;
     /**
-     * Calls another function of this app in-process (by id or name; max depth 5),
-     * or starts a workflow with \`wf:<workflowId>\` (returns \`{ executionId }\`).
+     * A ready \`@seliseblocks/client\` for this project's Blocks APIs, called as the caller: the caller's token is
+     * fetched from the platform only when a call needs it. Runs without a caller (actions, queue, schedule, public
+     * calls without a token) call without a token. Without a project Blocks API its calls throw FN_BLOCKS_UNAVAILABLE.
      */
-    call<T = unknown>(target: string, payload?: unknown): Promise<T>;
+    readonly blocks: BlocksClient;
+    /** The socket of a \`websocket\` run, else null. */
+    readonly websocket: FnWebSocket | null;
+    /** Values of this run, shared by middleware and the function (e.g. a start time set in \`before\`, read in \`after\`). */
+    readonly state: Record<string, unknown>;
+    /** Ends the run with an error answer \`{ code, message, fix, requestId }\`. */
+    throwError(status: number, code: string, message: string, fix?: string): never;
   }
 
   /** A function. The default export of a function file. Return a value (JSON) or a \`Response\`. */
@@ -349,13 +377,13 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
 
   /**
    * A middleware: the default export of a middleware file. The config's \`phases\` says which hooks run;
-   * a listed phase without its hook stops the app at start.
+   * a listed phase without its hook stops the pod at start.
    *
    * \`\`\`ts
-   * import type { FnMiddleware } from '@blocks/functions';
+   * import type { FnMiddleware } from '@seliseblocks/client/functions';
    * const audit: FnMiddleware = {
-   *   before: (_input, ctx, next) => { ctx.locals.started = Date.now(); next(); },
-   *   after: (_result, _input, ctx) => { ctx.res.header('x-ms', String(Date.now() - Number(ctx.locals.started))); },
+   *   before: (_input, ctx, next) => { ctx.state.started = Date.now(); next(); },
+   *   after: (_result, _input, ctx) => { ctx.response.setHeader('x-ms', String(Date.now() - Number(ctx.state.started))); },
    *   error: (error, _input, ctx) => { ctx.log.error('failed', { error: String(error) }); },
    * };
    * export default audit;
@@ -369,10 +397,220 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
 
   /** Init hooks (default export of the app's init file). */
   export interface InitHooks {
-    /** Runs once before the app reports ready. A throw stops the app. */
+    /** Runs once before the pod reports ready. A throw stops the pod. */
     onStart?(ctx: FnResources): void | Promise<void>;
     /** Runs once on shutdown, after in-flight requests finished (with a time limit). */
     onStop?(ctx: FnResources): void | Promise<void>;
   }
+}
+`;
+
+export const CLIENT_DECLARATIONS = `declare module "@seliseblocks/client" {
+  /**
+   * Minimal types of the Blocks client (@seliseblocks/client 0.4.0) for the editor: the clients and their methods.
+   * Request bodies are loose; the full types are in the package.
+   */
+  export type BlocksBody = Record<string, unknown>;
+  export type BlocksQueryValue = boolean | number | string | ReadonlyArray<boolean | number | string>;
+  export type BlocksHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+  export type BlocksBaseResponse = Record<string, unknown> & { errors?: unknown; isSuccess?: boolean; message?: string };
+  export type BlocksQueryResponse<T = unknown> = BlocksBaseResponse & { data?: T };
+  export type BlocksQueryListResponse<T = unknown> = BlocksBaseResponse & { data?: T[]; pageNo?: number; pageSize?: number; totalCount?: number };
+  export type BlocksUser = Record<string, unknown> & {
+    active?: boolean;
+    email?: string;
+    firstName?: string;
+    itemId?: string;
+    language?: string;
+    lastName?: string;
+    permissions?: string[];
+    roles?: string[];
+  };
+  export type BlocksIamListRequest = Record<string, unknown> & { filter?: Record<string, unknown>; pageNo?: number; pageSize?: number; search?: string };
+
+  /** Error of a failed Blocks API call. */
+  export declare class BlocksApiError extends Error {
+    readonly status: number;
+    readonly statusText: string;
+    readonly body: unknown;
+  }
+
+  /** Error answer of a Blocks function: { code, message, fix, requestId }. */
+  export declare class BlocksFunctionError extends BlocksApiError {
+    readonly code: string;
+    readonly fix: string;
+    readonly requestId: string;
+  }
+
+  export type BlocksRequestOptions = {
+    accessToken?: string;
+    auth?: boolean;
+    body?: unknown;
+    headers?: HeadersInit;
+    method?: string;
+    query?: Record<string, BlocksQueryValue | undefined>;
+    signal?: AbortSignal;
+  };
+
+  /** Raw calls to the Blocks API (base URL and x-blocks-key are added). */
+  export interface BlocksHttpClient {
+    request<T>(path: string, options?: BlocksRequestOptions): Promise<T>;
+    send(path: string, options?: BlocksRequestOptions): Promise<Response>;
+    external<T = unknown>(url: string, options?: { body?: BodyInit | null; headers?: HeadersInit; method?: string }): Promise<T>;
+  }
+
+  export interface BlocksAuthenticationClient {
+    accessToken(): Promise<string | undefined>;
+    isAuthenticated(): Promise<boolean>;
+    userInfo(): Promise<Record<string, unknown>>;
+    loginOptions(): Promise<unknown[]>;
+    login(request: BlocksBody): Promise<Record<string, unknown>>;
+    refresh(request?: BlocksBody): Promise<Record<string, unknown>>;
+    logout(request?: BlocksBody): Promise<Record<string, unknown>>;
+    signup(request: BlocksBody): Promise<Record<string, unknown>>;
+    recover(request: BlocksBody): Promise<Record<string, unknown>>;
+    resetPassword(request: BlocksBody): Promise<Record<string, unknown>>;
+    changePassword(request: BlocksBody): Promise<Record<string, unknown>>;
+    activate(request: BlocksBody): Promise<Record<string, unknown>>;
+    json<T>(path: string, options?: BlocksBody): Promise<T>;
+  }
+
+  export type BlocksDataCollection<T = Record<string, unknown>> = {
+    create(payload: Partial<T>): Promise<unknown>;
+    delete(itemId: string, options?: BlocksBody): Promise<unknown>;
+    get(itemId: string, options?: BlocksBody): Promise<unknown>;
+    list(options?: BlocksBody): Promise<unknown>;
+    update(itemId: string, payload: Partial<T>): Promise<unknown>;
+  };
+
+  export interface BlocksDataClient {
+    /** Items of one data schema (create, get, list, update, delete). */
+    collection<T = Record<string, unknown>>(schemaName: string, options?: BlocksBody): BlocksDataCollection<T>;
+    graphql(request: { query: string; variables?: Record<string, unknown> } & BlocksBody): Promise<unknown>;
+    schemas: {
+      list(options?: BlocksBody): Promise<unknown>;
+      get(schemaName: string): Promise<unknown>;
+      getById(id: string): Promise<unknown>;
+    };
+    files: {
+      get(fileId: string, options?: BlocksBody): Promise<unknown>;
+      getMany(request: BlocksBody): Promise<unknown>;
+      presignedUploadUrl(request: BlocksBody): Promise<unknown>;
+      delete(request: BlocksBody): Promise<unknown>;
+      copy(request: BlocksBody): Promise<unknown>;
+      move(request: BlocksBody): Promise<unknown>;
+      rename(request: BlocksBody): Promise<unknown>;
+    };
+    directories: {
+      create(request: BlocksBody): Promise<unknown>;
+      get(directoryId: string): Promise<unknown>;
+      update(request: BlocksBody): Promise<unknown>;
+      delete(request: BlocksBody): Promise<unknown>;
+      move(request: BlocksBody): Promise<unknown>;
+    };
+  }
+
+  export interface BlocksIAMClient {
+    /** The caller's IAM account (roles, permissions, organization). */
+    me(): Promise<BlocksQueryResponse<BlocksUser>>;
+    updateMe(request: BlocksBody): Promise<BlocksBaseResponse>;
+    users: {
+      create(request: BlocksBody): Promise<BlocksBaseResponse>;
+      update(id: string, request: BlocksBody): Promise<BlocksBaseResponse>;
+      deactivate(request: BlocksBody): Promise<BlocksBaseResponse>;
+      activate(request: { userId: string; reason: string }): Promise<BlocksBaseResponse>;
+      list(request?: BlocksIamListRequest): Promise<BlocksQueryListResponse<BlocksUser>>;
+      get(id: string, options?: { organizationId?: string }): Promise<BlocksQueryResponse<BlocksUser>>;
+      updateAccess(request: BlocksBody): Promise<BlocksBaseResponse>;
+      revokeAccess(request: BlocksBody): Promise<BlocksBaseResponse>;
+      exists(email: string): Promise<unknown>;
+    };
+    roles: {
+      create(request: BlocksBody): Promise<BlocksBaseResponse>;
+      update(request: BlocksBody): Promise<BlocksBaseResponse>;
+      list(request?: BlocksIamListRequest): Promise<BlocksQueryListResponse>;
+      get(id: string): Promise<BlocksQueryResponse>;
+      assignPermissions(request: BlocksBody): Promise<BlocksBaseResponse>;
+    };
+    permissions: {
+      create(request: BlocksBody): Promise<BlocksBaseResponse>;
+      update(id: string, request: BlocksBody): Promise<BlocksBaseResponse>;
+      list(request?: BlocksIamListRequest): Promise<BlocksQueryListResponse>;
+      get(id: string): Promise<BlocksQueryResponse>;
+    };
+    organizations: {
+      create(request: BlocksBody): Promise<BlocksBaseResponse>;
+      update(id: string, request: BlocksBody): Promise<BlocksBaseResponse>;
+      list(query?: Record<string, BlocksQueryValue | undefined>): Promise<BlocksQueryListResponse>;
+      get(id: string): Promise<BlocksQueryResponse>;
+      my(): Promise<BlocksBaseResponse>;
+    };
+  }
+
+  export interface BlocksLocalizationClient {
+    languages(): Promise<unknown[]>;
+    modules(): Promise<unknown[]>;
+    translations(moduleName: string, language: string): Promise<Record<string, string>>;
+    load(language: string, modules: string[]): Promise<Record<string, string>>;
+    t(key: string, fallback?: string, options?: { language?: string; moduleName?: string }): string;
+  }
+
+  export type BlocksFunctionInvokeOptions = {
+    body?: unknown;
+    headers?: HeadersInit;
+    method?: BlocksHttpMethod;
+    path?: string;
+    query?: Record<string, BlocksQueryValue | undefined>;
+    auth?: boolean;
+    signal?: AbortSignal;
+  };
+
+  export interface BlocksLogicClient {
+    functions: {
+      url(target: string, path?: string): string;
+      /** Calls a function and answers its body; a function error throws BlocksFunctionError. */
+      call<T = unknown>(target: string, options?: BlocksFunctionInvokeOptions): Promise<T>;
+      invoke<T = unknown>(target: string, options?: BlocksFunctionInvokeOptions): Promise<{ status: number; headers: Headers; body: T; requestId?: string }>;
+      invokeRaw(target: string, options?: BlocksFunctionInvokeOptions): Promise<Response>;
+    };
+    proxy: {
+      url(slug: string, path?: string): string;
+      request<T = unknown>(slug: string, options?: BlocksFunctionInvokeOptions): Promise<T>;
+      requestRaw(slug: string, options?: BlocksFunctionInvokeOptions): Promise<Response>;
+    };
+  }
+
+  export interface BlocksMailClient {
+    send(request: { to?: string[]; cc?: string[]; bcc?: string[]; purpose?: string; language?: string; bodyDataContext?: Record<string, string>; subjectDataContext?: Record<string, string> } & BlocksBody): Promise<Record<string, unknown>>;
+    sendToAny(request: BlocksBody): Promise<Record<string, unknown>>;
+  }
+
+  export interface BlocksMfaClient {
+    config(): Promise<Record<string, unknown>>;
+    generate(request: BlocksBody): Promise<Record<string, unknown>>;
+    verify(request: BlocksBody): Promise<Record<string, unknown>>;
+  }
+
+  export interface BlocksNotifierClient {
+    notify(request: { configurationName: string; denormalizedPayload: string; userIds?: string[]; roles?: string[]; organizationIds?: string[] } & BlocksBody): Promise<Record<string, unknown>>;
+    getNotifications(options?: BlocksBody): Promise<Record<string, unknown>>;
+    markAllNotificationAsRead(): Promise<Record<string, unknown>>;
+    markNotificationAsRead(request: BlocksBody): Promise<Record<string, unknown>>;
+  }
+
+  /** A ready Blocks client: one property per Blocks service. */
+  export type BlocksClient = {
+    auth: BlocksAuthenticationClient;
+    config: Readonly<{ apiUrl: string; xBlocksKey: string; appDomain?: string }>;
+    data: BlocksDataClient;
+    http: BlocksHttpClient;
+    iam: BlocksIAMClient;
+    localization: BlocksLocalizationClient;
+    logic: BlocksLogicClient;
+    mail: BlocksMailClient;
+    mfa: BlocksMfaClient;
+    notifier: BlocksNotifierClient;
+  };
 }
 `;

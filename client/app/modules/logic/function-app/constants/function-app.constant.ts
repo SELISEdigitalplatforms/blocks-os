@@ -22,6 +22,8 @@ export const FUNCTION_APP_ENDPOINTS = {
   LIVE_STREAM: `${BASE}/live/stream`,
   RUNS: `${BASE}/runs`,
   SETTINGS: `${BASE}/settings`,
+  /** Deployed functions with visibility, access rules and routes (workflow function step). */
+  FUNCTIONS: `${BASE}/functions`,
   SETTINGS_MIGRATE: `${BASE}/settings/migrate`,
   MONITOR_RUNS: `${BASE}/monitor/runs`,
   MONITOR_STATS: `${BASE}/monitor/stats`,

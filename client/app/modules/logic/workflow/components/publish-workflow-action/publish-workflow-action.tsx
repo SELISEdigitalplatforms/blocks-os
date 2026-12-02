@@ -18,6 +18,7 @@ import { useT } from "@seliseblocks/genesis-os";
 import { Banner } from "@/components/ui-kits/banner/banner";
 import { useWorkflowStore } from "@/modules/logic/workflow/store";
 import { manualPublishWarning } from "@/modules/logic/workflow/utils/manual-trigger";
+import { useFunctionStepWarningLines } from "@/modules/logic/workflow/hooks/use-function-step-warnings";
 
 interface PublishWorkflowActionProps {
   isDirty?: boolean;
@@ -53,14 +54,31 @@ export const PublishWorkflowAction = ({
   // Manual Triggers never start a published workflow; the warning comes from the editor's nodes, no request.
   // A string selector: the header re-renders only when the warning itself changes, not on every node move.
   const warning = useWorkflowStore((state) => manualPublishWarning(Object.values(state.nodesMap)));
-  const manualTriggerNotice =
-    warning === "none" ? undefined : (
+  const manualTriggerBanner =
+    warning === "none" ? null : (
       <Banner variant="warning">
         {warning === "all"
           ? t("PUBLISH_WORKFLOW_ACTION.ONLY_MANUAL_TRIGGERS")
           : t("PUBLISH_WORKFLOW_ACTION.MANUAL_TRIGGERS_NEVER_START")}
       </Banner>
     );
+  // Function steps that will (or may) be refused: a private function in a workflow that can run without a user, etc.
+  const functionWarnings = useFunctionStepWarningLines();
+  const functionStepBanner =
+    functionWarnings.length === 0 ? null : (
+      <Banner variant="warning" title={t("PUBLISH_WORKFLOW_ACTION.FUNCTION_STEPS_MAY_FAIL")}>
+        {functionWarnings.map((line) => (
+          <span key={line} className="block">{line}</span>
+        ))}
+      </Banner>
+    );
+  const manualTriggerNotice =
+    manualTriggerBanner || functionStepBanner ? (
+      <>
+        {manualTriggerBanner}
+        {functionStepBanner}
+      </>
+    ) : undefined;
 
   const handleOpenPublishDialog = () => {
     if (!isPublished && !isDirty) {

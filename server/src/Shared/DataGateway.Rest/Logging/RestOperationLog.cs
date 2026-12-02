@@ -26,7 +26,7 @@ public sealed class RestOperationLog
     /// <summary>The most characters of method, path, query string and body kept in <see cref="GatewayOperation.OperationQuery"/>.</summary>
     public const int MaxOperationQueryLength = 8192;
 
-    private const string Transport = "rest";
+    internal const string Transport = "rest";
 
     /// <summary>Every query's name starts with it (<see cref="RestRouteNames"/>); every mutation's does not.</summary>
     private const string QueryNamePrefix = "get";
@@ -63,9 +63,7 @@ public sealed class RestOperationLog
     internal void Failed(Exception ex, RestResult result)
     {
         var code = (result.Body as GatewayProblem)?.Code;
-        var kind = result.StatusCode is StatusCodes.Status400BadRequest or StatusCodes.Status409Conflict && ex is GatewayException
-            ? GatewayFailureKind.Validation
-            : KindFor(result.StatusCode);
+        var kind = KindFor(ex, result.StatusCode);
         // The log is internal: it keeps the exception's own message, which the answer never carries.
         GatewayOperationActivity.MarkFailed(Activity.Current, kind, ex.Message, code);
     }
@@ -93,7 +91,13 @@ public sealed class RestOperationLog
         GatewayOperationActivity.Tag(activity, gatewayOperation);
     }
 
-    private static string KindFor(int status) => status switch
+    /// <summary>The failure kind of <paramref name="ex"/> answered with <paramref name="status"/>: the engine's own 400 / 409 is a validation failure.</summary>
+    internal static string KindFor(Exception ex, int status) =>
+        status is StatusCodes.Status400BadRequest or StatusCodes.Status409Conflict && ex is GatewayException
+            ? GatewayFailureKind.Validation
+            : KindFor(status);
+
+    internal static string KindFor(int status) => status switch
     {
         StatusCodes.Status401Unauthorized => GatewayFailureKind.Authentication,
         StatusCodes.Status403Forbidden => GatewayFailureKind.Authorization,
@@ -114,7 +118,7 @@ public sealed class RestOperationLog
     /// other rows unless "Include Playground operations" is on. Without a context (a refusal before the caller is
     /// known) nobody is impersonating, so the request counts as in-app.
     /// </summary>
-    private static bool IsInAppRequest() => !(BlocksContext.GetContext()?.Impersonated ?? false);
+    internal static bool IsInAppRequest() => !(BlocksContext.GetContext()?.Impersonated ?? false);
 
     private string Describe()
     {
@@ -124,14 +128,14 @@ public sealed class RestOperationLog
         return text.ToString();
     }
 
-    private static StringBuilder RequestLine(HttpContext http)
+    internal static StringBuilder RequestLine(HttpContext http)
     {
         var request = http.Request;
         return new StringBuilder()
             .Append(request.Method).Append(' ').Append(request.PathBase).Append(request.Path).Append(request.QueryString);
     }
 
-    private static string Truncate(string text) =>
+    internal static string Truncate(string text) =>
         text.Length <= MaxOperationQueryLength ? text : text[..MaxOperationQueryLength];
 
     /// <summary>
@@ -167,47 +171,44 @@ public sealed class RestOperationLog
     }
 
     /// <summary>Masks, in place, every value under a PII name (every value at all when <paramref name="maskAll"/>).</summary>
-    private static void Mask(JsonNode? node, bool maskAll, HashSet<string> piiNames)
+    internal static void Mask(JsonNode? node, bool maskAll, HashSet<string> piiNames)
     {
         switch (node)
         {
             case JsonObject obj:
                 foreach (var name in obj.Select(property => property.Key).ToList())
                 {
-                    var mask = maskAll || piiNames.Contains(name);
-                    if (obj[name] is JsonValue value)
-                    {
-                        if (mask)
-                            obj[name] = Masked(value);
-                    }
-                    else
-                    {
-                        Mask(obj[name], mask, piiNames);
-                    }
+                    if (MaskChild(obj[name], maskAll || piiNames.Contains(name), piiNames) is { } masked)
+                        obj[name] = masked;
                 }
                 break;
             case JsonArray array:
                 for (var i = 0; i < array.Count; i++)
                 {
-                    if (array[i] is JsonValue value)
-                    {
-                        if (maskAll)
-                            array[i] = Masked(value);
-                    }
-                    else
-                    {
-                        Mask(array[i], maskAll, piiNames);
-                    }
+                    if (MaskChild(array[i], maskAll, piiNames) is { } masked)
+                        array[i] = masked;
                 }
                 break;
         }
     }
 
-    private static JsonValue Masked(JsonValue value) =>
+    /// <summary>
+    /// One child of an object or array: a value to mask comes back as its masked copy (for the caller to put in its
+    /// place); an object or array is masked in place; anything else is left as it is (null).
+    /// </summary>
+    private static JsonValue? MaskChild(JsonNode? child, bool mask, HashSet<string> piiNames)
+    {
+        if (child is JsonValue value)
+            return mask ? Masked(value) : null;
+        Mask(child, mask, piiNames);
+        return null;
+    }
+
+    internal static JsonValue Masked(JsonValue value) =>
         JsonValue.Create(LogMasking.MaskText(value.TryGetValue<string>(out var text) ? text : value.ToJsonString()));
 
     /// <summary>The names of the entity's PII fields, its DTOs' included.</summary>
-    private static HashSet<string> PiiFieldNames(EntityModel entity)
+    internal static HashSet<string> PiiFieldNames(EntityModel entity)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         Collect(entity.Schema.Fields, entity, names, depth: 0);

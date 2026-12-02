@@ -89,7 +89,7 @@ public static class LogicArea
         services.AddSchedulerServices();
         services.AddFunctionsServices(view);
         services.AddFunctionAppApiServices();
-        // The workflow "function" step (fails with a clear reason since the old runner is gone; Functions depends on Workflow).
+        // The workflow "function" step: an HTTP call to the Function App Gateway (Functions depends on Workflow).
         services.AddSingleton<Workflow.DomainService.Nodes.INodeExecutor, Functions.DomainService.Nodes.ActionFunctionNode>();
         // The storage driver's facade over the storage services the data area registered (AddStorageDomainServices).
         services.TryAddSingleton<StorageDriver.IStorageDriverService, StorageDriver.StorageDriverService>();

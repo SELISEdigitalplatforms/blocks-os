@@ -55,6 +55,20 @@ describe("localization/constants/query-keys", () => {
       expect(on).not.toEqual(localizationQueryKeys.languageKeys.infinite("t", filters));
     });
 
+    it("isPageNumberInfinite tells the page-numbered duplicates list from the cursor list", () => {
+      const { infinite, isPageNumberInfinite, list } = localizationQueryKeys.languageKeys;
+      expect(isPageNumberInfinite(infinite("t", { ...filters, onlyDuplicates: true }))).toBe(true);
+      expect(isPageNumberInfinite(infinite("t", { ...filters, onlyDuplicates: false }))).toBe(false);
+      expect(isPageNumberInfinite(infinite("t", filters))).toBe(false);
+      expect(
+        isPageNumberInfinite(infinite("t", { ...filters, hasGlossaryViolations: true })),
+      ).toBe(false);
+      // The paged list also carries onlyDuplicates, but it is not chunked.
+      expect(
+        isPageNumberInfinite(list("t", 0, 10, "", [], false, "KeyName", false, "", "", "", "", [], [], true)),
+      ).toBe(false);
+    });
+
     it("should keep the glossary issues filter in the key", () => {
       const on = localizationQueryKeys.languageKeys.infinite("t", {
         ...filters,

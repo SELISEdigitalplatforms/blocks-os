@@ -35,10 +35,6 @@ namespace Api.Controllers.Logic
         public Task<SecretResponse> GetSecret(string name)
             => runtime.GetSecretAsync(BearerToken.From(Request), name, HttpContext.RequestAborted);
 
-        [HttpPost("~/fn/runtime/workflows/{workflowId}/start")]
-        public Task<WorkflowStartResponse> StartWorkflow(string workflowId, [FromBody] JsonElement body)
-            => runtime.StartWorkflowAsync(BearerToken.From(Request), workflowId, FunctionAppJson.Read<WorkflowStartRequest>(body), HttpContext.RequestAborted);
-
         [HttpPost("~/fn/runtime/monitor/batch")]
         [RequestSizeLimit(MaxBatchBytes)]
         public async Task<IActionResult> MonitorBatch([FromBody] JsonElement body)

@@ -99,6 +99,13 @@ public static class ServiceRegistry
         serviceCollection.AddSingleton<AfterWriteQueue>();
         serviceCollection.AddSingleton<IAfterWriteQueue>(sp => sp.GetRequiredService<AfterWriteQueue>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<AfterWriteQueue>());
+        // REST batches (spec §6.5): the data source pinned per batch, transactions on MongoDB, topology per driver client.
+        serviceCollection.TryAddSingleton<IDataSourceTopologyProbe, DataSourceTopologyProbe>();
+        serviceCollection.AddSingleton<IGatewayTransactions>(sp => new MongoGatewayTransactions(
+            sp.GetRequiredService<IGqlDbRepository>(),
+            sp.GetRequiredService<IDataSourceTopologyProbe>(),
+            sp.GetRequiredService<IAfterWriteQueue>(),
+            sp.GetRequiredService<ILogger<MongoGatewayTransactions>>()));
         serviceCollection.AddSingleton<IGatewayDataEngine>(sp => new MongoGatewayDataEngine(
             sp.GetRequiredService<IGqlDbRepository>(),
             sp.GetRequiredService<IDataAccessPolicyResolutionService>(),

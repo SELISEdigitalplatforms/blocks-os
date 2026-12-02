@@ -84,4 +84,22 @@ describe("DataGatewayConfiguration", () => {
       await expect(service.save(mockSaveCreatePayload)).rejects.toThrow("Failed to save config");
     });
   });
+
+  // ─── getAtomicBatchAvailability ───────────────────────────────────────────
+
+  describe("getAtomicBatchAvailability", () => {
+    it("should GET the availability endpoint with no params and return its answer", async () => {
+      vi.mocked(http.get).mockResolvedValue({ availability: "not_available" });
+
+      const result = await service.getAtomicBatchAvailability();
+
+      expect(DATA_GATEWAY_CONFIG_ENDPOINTS.GET_ATOMIC_BATCH_AVAILABILITY).toBe(
+        "/api/DataGateway/GetAtomicBatchAvailability",
+      );
+      expect(http.get).toHaveBeenCalledWith(
+        DATA_GATEWAY_CONFIG_ENDPOINTS.GET_ATOMIC_BATCH_AVAILABILITY,
+      );
+      expect(result).toEqual({ availability: "not_available" });
+    });
+  });
 });

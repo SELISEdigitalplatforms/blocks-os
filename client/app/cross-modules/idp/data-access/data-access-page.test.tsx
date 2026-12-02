@@ -106,6 +106,7 @@ describe("DataAccessPage", () => {
     expect(list).toBeTruthy();
     expect(screen.getByRole("button", { name: /Build/ })).toBeTruthy();
 
+    // The service filter lives in the URL (the adapter's hasMemory keeps it; see renderPage).
     // Generous waits: CI runs with coverage instrumentation and is much slower than a local run.
     await user.click(screen.getByRole("button", { name: "Release", pressed: false }));
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Role/ })).toBeNull(), { timeout: 10_000 });

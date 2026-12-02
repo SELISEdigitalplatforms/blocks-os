@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAppSettingsStore, useI18nStore } from "@seliseblocks/genesis-os";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { createWrapper } from "@/test-utils/test-providers/query-client";
@@ -467,5 +468,61 @@ describe("SecurityAndPerformance", () => {
     renderPanel();
 
     expect(screen.getByText(/Showing the first 3 of 500 schemas/)).toBeInTheDocument();
+  });
+
+  // ── Issue 29: alert labels follow the UI language ──────────────────────
+
+  describe("UI language", () => {
+    const XX_ALERTS = {
+      "SECURITY_SUMMARY.PUBLIC_WRITE": "[xx] SECURITY_SUMMARY.PUBLIC_WRITE",
+      "SECURITY_SUMMARY.ANYONE_CAN_CREATE_EDIT_OR_DELETE": "[xx] SECURITY_SUMMARY.ANYONE_CAN_CREATE_EDIT_OR_DELETE",
+    };
+    const HINT_EN = "Anyone can create, edit or delete records";
+    const setLanguage = (language: string) =>
+      act(() => useAppSettingsStore.getState().setSettings({ language }));
+
+    afterEach(() => {
+      setLanguage("en");
+    });
+
+    it("re-renders the alert labels and hints when the language switches, without refetching (H1)", () => {
+      useSecurityAndPerformanceSchemaList.mockReturnValue({ data: riskyList, isLoading: false });
+      useI18nStore.getState().setRemote("xx", "data.gateway.schema", XX_ALERTS);
+      renderPanel();
+      expect(screen.getByText(HINT_EN)).toBeInTheDocument();
+      const fetchesBefore = useSecurityAndPerformanceSchemaList.mock.calls.length;
+
+      setLanguage("xx");
+
+      // The alert chip (the table risk badge reads the same key).
+      expect(screen.getAllByText("[xx] SECURITY_SUMMARY.PUBLIC_WRITE").length).toBeGreaterThan(0);
+      expect(
+        screen.getByText("[xx] SECURITY_SUMMARY.ANYONE_CAN_CREATE_EDIT_OR_DELETE"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Public write")).not.toBeInTheDocument();
+      expect(screen.queryByText(HINT_EN)).not.toBeInTheDocument();
+      // The same query hook is read again on re-render, but its arguments (the cache key) are unchanged.
+      const calls = useSecurityAndPerformanceSchemaList.mock.calls;
+      expect(calls.slice(fetchesBefore).every((c) => JSON.stringify(c) === JSON.stringify(calls[0]))).toBe(true);
+
+      setLanguage("en");
+      expect(screen.getByText(HINT_EN)).toBeInTheDocument();
+    });
+
+    it("re-renders the alert labels when the published text arrives late (H5)", () => {
+      useSecurityAndPerformanceSchemaList.mockReturnValue({ data: riskyList, isLoading: false });
+      setLanguage("yy");
+      renderPanel();
+      expect(screen.getByText(HINT_EN)).toBeInTheDocument();
+
+      act(() => {
+        useI18nStore.getState().setRemote("yy", "data.gateway.schema", {
+          "SECURITY_SUMMARY.PUBLIC_WRITE": "[yy] SECURITY_SUMMARY.PUBLIC_WRITE",
+        });
+      });
+
+      expect(screen.getAllByText("[yy] SECURITY_SUMMARY.PUBLIC_WRITE").length).toBeGreaterThan(0);
+      expect(screen.queryByText("Public write")).not.toBeInTheDocument();
+    });
   });
 });

@@ -52,15 +52,16 @@ export const GraphTransferCard = ({
   isLoading,
   isError,
 }: GraphTransferCardProps) => {
-  const { t } = useT("data.gateway.analytics");
+  const { t, language } = useT("data.gateway.analytics");
   const chartData = useMemo(
     () =>
       (throughputOverTime ?? []).map((bucket) => ({
         ...bucket,
-        label: formatBucketLabel(bucket.date, granularity),
+        label: formatBucketLabel(bucket.date, granularity, language),
         totalBytes: bucket.requestBytes + bucket.responseBytes,
       })),
-    [throughputOverTime, granularity],
+    // The labels are dates in the UI language, so they follow it.
+    [throughputOverTime, granularity, language],
   );
 
   // Ranked by average, not total: a rarely-called field returning megabytes each time is the one

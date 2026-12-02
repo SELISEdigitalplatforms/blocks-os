@@ -22,7 +22,7 @@ namespace Functions.DomainService.TenantApp.Tenants
         /// <summary>Non-secret settings given to functions as ctx.config.</summary>
         public Dictionary<string, string> Config { get; set; } = [];
 
-        /// <summary>Names of the tenant secrets functions may read (ctx.secret). Anything else answers 404.</summary>
+        /// <summary>Names of the tenant secrets functions may read (ctx.secrets.get). Anything else answers 404.</summary>
         public List<string> SecretNames { get; set; } = [];
 
         /// <summary>Functions the owner paused (503 FN_FUNCTION_PAUSED in the pods).</summary>

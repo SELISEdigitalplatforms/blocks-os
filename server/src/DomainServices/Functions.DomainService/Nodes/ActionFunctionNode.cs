@@ -1,25 +1,168 @@
+using System.Diagnostics;
+using Functions.DomainService.TenantApp;
+using Microsoft.Extensions.Options;
+using Blocks.Genesis.Entities.Logic;
+using Workflow.DomainService.Nodes.ActionHttpRequestV1;
+using Workflow.DomainService.Logging;
 using Workflow.DomainService.Nodes;
+using Workflow.DomainService.Services;
+using Workflow.DomainService.Utils;
 
 namespace Functions.DomainService.Nodes
 {
     /// <summary>
-    /// The workflow "function" step (<c>NodeType "function"</c>). It ran a function of the old runner, which was removed
-    /// on 2026-12-02 (hard switch to the Tenant Function App). The Function App has no workflow step yet, so a saved
-    /// workflow that still holds this step fails it with a clear reason instead of failing on an unknown node type.
+    /// The workflow "function" step (<c>NodeType "function"</c>): an HTTP call to the Function App Gateway
+    /// (<c>/api/fn/&lt;id&gt;</c> or <c>/api/fn/&lt;route path&gt;</c>), one call per input item.
+    /// <list type="bullet">
+    /// <item><c>x-blocks-key</c> is always the workflow's project (never a step value).</item>
+    /// <item>The run's user token (when a signed-in user started it) goes as Bearer; otherwise no token.</item>
+    /// <item>Output per item: <c>{ status, headers, body }</c>. A non-2xx answer, a timeout or no answer fails the item,
+    /// and a step with a failed item fails (the message names the first failure).</item>
+    /// </list>
+    /// v1/v2 steps (saved before the Function App) run here too, as a POST by id with their body setting.
     /// Registered as <c>INodeExecutor</c> by the Api and Worker composition roots.
     /// </summary>
-    public class ActionFunctionNode : NodeExecutorBase<ActionFunctionParameters>
+    public class ActionFunctionNode : NodeExecutorBase<ActionFunctionParameters>, INodeExecutor
     {
-        /// <summary>The reason the step fails.</summary>
-        public const string NotAvailableMessage =
-            "The function step is not available: functions run in the Function App now. "
-            + "Call the function over HTTP (/api/fn) or start this workflow from the function instead.";
+        private static readonly IReadOnlyCollection<string> SupportedVersions = ["v1", "v2", "v3"];
+
+        private readonly IHttpClientFactory _httpClientFactory;
+        private readonly IWorkflowAuthService _auth;
+        private readonly IOptions<FunctionAppOptions> _options;
+
+        public ActionFunctionNode(IHttpClientFactory httpClientFactory, IWorkflowAuthService auth, IOptions<FunctionAppOptions> options)
+        {
+            _httpClientFactory = httpClientFactory;
+            _auth = auth;
+            _options = options;
+        }
 
         public override string NodeType => "function";
+        /// <summary>The first version (as every type that began at v1); <see cref="Versions"/> lists all it runs.</summary>
         public override string Version => "v1";
+        public IReadOnlyCollection<string> Versions => SupportedVersions;
 
-        protected override Task<NodeExecutionResult> ExecuteAsync(
-            NodeExecutionContext context, ActionFunctionParameters? nodeParameters)
-            => Task.FromResult(NodeExecutionResult.Failed(NotAvailableMessage));
+        protected override async Task<NodeExecutionResult> ExecuteAsync(NodeExecutionContext context, ActionFunctionParameters? nodeParameters)
+        {
+            var parameters = nodeParameters ?? new ActionFunctionParameters();
+            int timeoutSeconds;
+            try
+            {
+                timeoutSeconds = FunctionCallRequestBuilder.TimeoutOf(parameters.TimeoutSeconds);
+                // Checked once: no address means no item can be sent.
+                FunctionCallRequestBuilder.Url(_options.Value.Gateway.BaseUrl, new FunctionCallTarget("GET", "/x"), string.Empty);
+            }
+            catch (FunctionCallSetupException ex)
+            {
+                return NodeExecutionResult.Failed(ex.Message);
+            }
+
+            var token = context.IterationCount > 0 ? await UserTokenAsync(context) : null;
+            var client = _httpClientFactory.CreateClient(FunctionGatewayCall.HttpClientName);
+            var requestLog = PerItemRequestLog.ForHttp(context.Log, context.IterationCount);
+            var outputItems = new List<NodeOutputItem>();
+
+            for (var i = 0; i < context.IterationCount; i++)
+            {
+                var item = context.InputItems[i];
+                FunctionCallRequest call;
+                try
+                {
+                    call = Prepare(parameters, item, context, token, timeoutSeconds);
+                }
+                catch (Exception ex) when (ex is FunctionCallSetupException or InvalidFilledJsonException)
+                {
+                    // A broken setting: nothing is sent for this or later items.
+                    requestLog.Failed(i, "InvalidSetting");
+                    return NodeExecutionResult.Failed($"{ex.Message} (item {i + 1})", outputItems);
+                }
+                await CallAsync(client, call, item, context, i, requestLog, outputItems);
+            }
+            return FailIfAnyItemFailed(NodeExecutionResult.Successful(outputItems));
+        }
+
+        private static async Task CallAsync(HttpClient client, FunctionCallRequest call, WorkflowItemExecutionEntity item, NodeExecutionContext context,
+            int index, PerItemRequestLog requestLog, List<NodeOutputItem> outputItems)
+        {
+            try
+            {
+                requestLog.Sending(index);
+                var stopwatch = Stopwatch.StartNew();
+                var answer = await FunctionGatewayCall.SendAsync(client, call, context.CancellationToken);
+                requestLog.Response(index, answer.Status, stopwatch.ElapsedMilliseconds);
+                if (FunctionCallResponse.IsSuccess(answer.Status))
+                    outputItems.Add(OutputItem(item, context, answer));
+                else
+                    AppendErrorOutputItem(outputItems, item, context.Parameters, FunctionCallResponse.ErrorMessage(answer, call.BearerToken is not null, call.TimeoutSeconds));
+            }
+            catch (FunctionCallTimeoutException ex)
+            {
+                requestLog.Failed(index, "Timeout");
+                AppendErrorOutputItem(outputItems, item, context.Parameters, ex.Message);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or ResponseTooLargeException)
+            {
+                // The type only: the message can carry the address.
+                requestLog.Failed(index, ex.GetType().Name);
+                AppendErrorOutputItem(outputItems, item, context.Parameters, ex is ResponseTooLargeException
+                    ? "The function's answer is larger than 10 MB."
+                    : "The Function App could not be reached. Try again later; if it keeps failing, check that the functions are deployed.");
+            }
+        }
+
+        private FunctionCallRequest Prepare(ActionFunctionParameters parameters, WorkflowItemExecutionEntity item, NodeExecutionContext context,
+            string? token, int timeoutSeconds)
+        {
+            var target = FunctionCallRequestBuilder.Target(
+                Fill(parameters.FunctionId, item, context), parameters.Route, parameters.Method, FillAll(parameters.PathParameters, item, context));
+            var url = FunctionCallRequestBuilder.Url(
+                _options.Value.Gateway.BaseUrl, target, FunctionCallRequestBuilder.Query(FillAll(parameters.QueryParameters, item, context)));
+            var headers = FunctionCallRequestBuilder.Headers(FillAll(parameters.Headers, item, context));
+            var body = FunctionCallRequestBuilder.SendsBody(target.Method, parameters.InputMode) ? BodyOf(parameters, item, context) : null;
+            return new FunctionCallRequest(url, target.Method, headers, body, token, context.TenantId, timeoutSeconds);
+        }
+
+        private string? BodyOf(ActionFunctionParameters parameters, WorkflowItemExecutionEntity item, NodeExecutionContext context)
+        {
+            if (!string.Equals(parameters.InputMode, FunctionCallRequestBuilder.BodyFromExpression, StringComparison.OrdinalIgnoreCase))
+                return BsonJsonConverter.ToJsonElement(item.Data.Output).GetRawText();
+            return string.IsNullOrWhiteSpace(parameters.InputExpression)
+                ? null
+                : FillJsonTemplateOrThrow(parameters.InputExpression, "Input JSON", item, context);
+        }
+
+        private Dictionary<string, string> FillAll(Dictionary<string, string>? values, WorkflowItemExecutionEntity item, NodeExecutionContext context)
+            => (values ?? []).ToDictionary(p => Fill(p.Key, item, context), p => Fill(p.Value, item, context), StringComparer.Ordinal);
+
+        private string Fill(string? text, WorkflowItemExecutionEntity item, NodeExecutionContext context)
+            => parseExpression<string>(text ?? string.Empty, item, context) ?? string.Empty;
+
+        /// <summary>The token of the user who started the run, or null (schedule, Action, anonymous webhook…). Never logged.</summary>
+        private async Task<string?> UserTokenAsync(NodeExecutionContext context)
+        {
+            try
+            {
+                var token = await _auth.CreateBlocksAuthorizationTokenAsync(context.CancellationToken);
+                return string.IsNullOrWhiteSpace(token) ? null : token;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Best effort: without a token a private function answers 401 and the item says why.
+                context.Log.Info(ExecutionLogStages.NodeExecuting, "No user token for this run ({ErrorKind:l}).", ex.GetType().Name);
+                return null;
+            }
+        }
+
+        private static NodeOutputItem OutputItem(WorkflowItemExecutionEntity item, NodeExecutionContext context, FunctionCallAnswer answer) => new()
+        {
+            Data = new NodeOutputItemData
+            {
+                Input = item.Data.Output,
+                Output = FunctionCallResponse.Output(answer),
+                Parameters = context.Parameters,
+            },
+            Branch = "source",
+            ParentItemIds = [item.Id],
+        };
     }
 }

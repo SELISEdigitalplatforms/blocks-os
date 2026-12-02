@@ -969,15 +969,27 @@ export function LanguageTable() {
       showErrorToast(t("LANGUAGE_TABLE.MISSING_IDENTIFIER"));
       return;
     }
+    let allViewReset = false;
     await runKeyAction({
-      request: () => deleteAsync({ itemId: selectedLanguageKeyId }),
+      request: async () => {
+        const response = await deleteAsync({ itemId: selectedLanguageKeyId });
+        allViewReset = response?.allViewReset === true;
+        return response;
+      },
       success: {
         title: t(COMMON_SUCCESS),
         description: t("LANGUAGE_TABLE.DELETED_SUCCESSFULLY"),
       },
       onSuccess: () => {
         setIsDeleteDialogOpen(false);
-        setRowSelectionState((current) => withoutRow(current, selectedLanguageKeyId));
+        if (isAllView && allViewReset) {
+          // The view reloads from its first chunk: start at the top, and end select-all so the
+          // reloaded rows are not ticked.
+          if (tableViewportRef.current) tableViewportRef.current.scrollTop = 0;
+          setRowSelection({});
+        } else {
+          setRowSelectionState((current) => withoutRow(current, selectedLanguageKeyId));
+        }
       },
       describeErrors: getDeleteKeyErrorMessage,
       describeException: (error) =>
@@ -1263,9 +1275,10 @@ export function LanguageTable() {
     if (!tenantId || selectedCount <= 0 || bulkActionLimitReason) return;
 
     const wasAllMatching = isAllMatchingSelected;
+    let allViewReset = false;
     await runKeyAction({
-      request: () =>
-        bulkDeleteAsync(
+      request: async () => {
+        const response = await bulkDeleteAsync(
           wasAllMatching
             ? {
                 filter: allViewFilter,
@@ -1273,7 +1286,10 @@ export function LanguageTable() {
                 expectedCount: allMatchingCount,
               }
             : { itemIds: selectedKeys },
-        ),
+        );
+        allViewReset = response?.allViewReset === true;
+        return response;
+      },
       success: {
         title: t(COMMON_SUCCESS),
         description: t("LANGUAGE_TABLE.KEYS_DELETED_SUCCESSFULLY"),
@@ -1282,6 +1298,11 @@ export function LanguageTable() {
         setIsBulkDeleteDialogOpen(false);
         setRowSelection({});
         if (wasAllMatching) resetAllView();
+        // The delete reloaded the view from its first chunk (duplicates list, evicted keys
+        // selected, or every loaded row deleted), so start at the top.
+        else if (isAllView && allViewReset && tableViewportRef.current) {
+          tableViewportRef.current.scrollTop = 0;
+        }
       },
       describeErrors: getDeleteKeysErrorMessage,
       describeException: wasAllMatching

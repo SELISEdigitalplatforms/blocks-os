@@ -77,7 +77,7 @@ namespace Functions.DomainService.TenantApp.Tenants
             var ids = readable.Count == 0
                 ? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
                 : await _secrets.FindIdsByNameAsync(readable, tenantId, cancellationToken);
-            // Same rule as ctx.secret (FunctionRuntimeService.GetSecretAsync): two vault secrets with one name = not readable.
+            // Same rule as ctx.secrets.get (FunctionRuntimeService.GetSecretAsync): two vault secrets with one name = not readable.
             var secretStatus = secrets.ToDictionary(n => n,
                 n => new ConfigNameStatus(readable.Contains(n) && ids.TryGetValue(n, out var matches) && matches.Count == 1), StringComparer.Ordinal);
             return new FunctionAppConfigStatus(config, secretStatus);

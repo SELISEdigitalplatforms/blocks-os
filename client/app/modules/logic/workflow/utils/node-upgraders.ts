@@ -8,6 +8,7 @@ import { getNodeDefinition } from "@/modules/logic/workflow/components/node-libr
 import { upgradeClientCredentialParameters } from "@/modules/logic/workflow/utils/client-credential-upgrade";
 import { stripDataActionLegacyKeys } from "@/modules/logic/workflow/utils/data-action-upgrade";
 import { normaliseIamUserParameters } from "@/modules/logic/workflow/utils/iam-user-parameters";
+import { fillFunctionStepDefaults } from "@/modules/logic/workflow/utils/function-step-upgrade";
 
 /** Versions a stored node may carry; anything else is read as "v1". */
 const KNOWN_VERSIONS: readonly string[] = ["v1", "v2", "v3"] satisfies NodeVersion[];
@@ -36,6 +37,9 @@ export const NODE_UPGRADERS: Record<
   <T extends WorkflowNode>(node: T, definition: WorkflowNodeDefinition) => T
 > = {
   v1: (node, definition) => ({ ...node, version: "v2", handle: cloneHandle(definition.handle) }),
+  // v2 → v3 exists only for types with a v3 definition (the function step); for any other type the
+  // loop finds no v3 definition and keeps the node at v2.
+  v2: (node) => ({ ...node, version: "v3" }),
 };
 
 const normaliseVersion = (version: unknown): string =>
@@ -83,8 +87,11 @@ const upgradeNodeShape = <T extends WorkflowNode>(node: T): T => {
  * - Client Credential parameters move to the `clientId`-only shape (see upgradeClientCredentialParameters).
  * - An IAM User node's enum indexes are read as their names (see normaliseIamUserParameters).
  * - A Data Action node loses `projectShortKey` and `apiBaseUrl` (see stripDataActionLegacyKeys).
+ * - A function step saved before v3 gets the v3 settings it lacks (see fillFunctionStepDefaults).
  */
 export const upgradeNode = <T extends WorkflowNode>(node: T): T =>
-  stripDataActionLegacyKeys(
-    normaliseIamUserParameters(upgradeClientCredentialParameters(upgradeNodeShape(node))),
+  fillFunctionStepDefaults(
+    stripDataActionLegacyKeys(
+      normaliseIamUserParameters(upgradeClientCredentialParameters(upgradeNodeShape(node))),
+    ),
   );

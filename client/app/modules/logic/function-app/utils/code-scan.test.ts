@@ -16,7 +16,7 @@ describe("missingImportsIn", () => {
   it("InstalledPackages_SdkNodeModulesRelativeAndLibImports_AreNotMissing", () => {
     const code = [
       `import { z } from "zod";`,
-      `import type { FnHandler } from "@blocks/functions";`,
+      `import type { FnHandler } from "@seliseblocks/client/functions";`,
       `import { createHmac } from "node:crypto";`,
       `import path from "path";`,
       `import { db } from "@lib/db";`,
@@ -26,7 +26,7 @@ describe("missingImportsIn", () => {
   });
 
   it("CtxAuthRequire_IsNotACommonJsRequire", () => {
-    expect(missingImportsIn(FILE, `ctx.auth.require("profile::read");\nconst x = require("left-pad");`, {}).map((item) => item.name)).toEqual(["left-pad"]);
+    expect(missingImportsIn(FILE, `ctx.auth.requirePermission("profile::read");\nconst x = require("left-pad");`, {}).map((item) => item.name)).toEqual(["left-pad"]);
   });
 
   it("CommentedImport_IsNotMissing", () => {

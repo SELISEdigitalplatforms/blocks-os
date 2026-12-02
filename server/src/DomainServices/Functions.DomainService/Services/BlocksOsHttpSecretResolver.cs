@@ -14,7 +14,7 @@ namespace Functions.DomainService.Services
     /// <b>Known limitation, not yet resolved</b>: <c>IDelegatedTokenProvider.GetTokenAsync</c>
     /// redeems an existing delegation grant tied to the current HTTP request's authenticated
     /// user (see <c>WorkflowAuthService.CreateBlocksAuthorizationTokenAsync</c>). A call from the
-    /// pods' runtime API (ctx.secret) has no such grant, so <c>GetTokenAsync</c> may return
+    /// pods' runtime API (ctx.secrets.get) has no such grant, so <c>GetTokenAsync</c> may return
     /// <c>null</c> — its own contract says treat that as "omit the Authorization header", so the
     /// call proceeds unauthenticated and blocks-os will most likely answer 401, which surfaces as
     /// that one secret read failing. DECISIONS.md's open question #3 is the place that is tracked.

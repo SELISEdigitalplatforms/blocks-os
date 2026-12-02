@@ -31,7 +31,7 @@ export const GUIDE_STEPS: readonly IGuideStep[] = [
   {
     id: "config",
     title: "Use config & secrets",
-    text: "Keep keys and settings out of the code. Read them with ctx.config and ctx.secret.",
+    text: "Keep keys and settings out of the code. Read them with ctx.config and ctx.secrets.get.",
     action: "openSettings",
     button: "Open settings",
   },
