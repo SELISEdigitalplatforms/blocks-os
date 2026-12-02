@@ -291,15 +291,25 @@ export interface ITagGlossaryRequest {
   projectKey?: string;
 }
 
+/** The formats the console exports (SPEC24 §6.1); XLF stays hidden. */
+export type ExportOutputType = 0 | 3 | 4;
+
+/** POST Key/UilmExport. `appIds` is omitted for all modules; `languages: []` means all languages. */
 export interface IKeyUilmExport {
-  outputType: number;
+  outputType: ExportOutputType;
   messageCoRelationId: string;
-  appIds: string[];
+  appIds?: string[];
   languages: string[];
-  referenceFileId: string;
-  callerTenantId: string;
   startDate?: string;
   endDate?: string;
+}
+
+/** The answer to Key/UilmExport: the queued file's id and name. */
+export interface IUilmExportResponse {
+  isSuccess: boolean;
+  fileId?: string;
+  fileName?: string;
+  errors?: Record<string, string> | null;
 }
 
 export interface IBaseMutationResponse {
@@ -361,11 +371,26 @@ export interface IGetTimelineResponse {
   }>;
 }
 
+export type ExportStatus = "InProgress" | "Ready" | "Failed";
+
+/** One export record (SPEC23 §6.2). Rows from before the status existed have only the first four fields and Ready. */
 export interface IExportFileDetails {
   fileId: string;
   fileName: string;
   createDate: string;
   createdBy: string;
+  status?: ExportStatus;
+  outputType?: "Json" | "Xlsx" | "Csv" | "Xlf" | null;
+  moduleIds?: string[] | null;
+  languages?: string[] | null;
+  ignoredLanguages?: string[] | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  keyCount?: number | null;
+  sizeBytes?: number | null;
+  completedAt?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
 }
 
 export interface IGetExportHistory {
