@@ -41,6 +41,9 @@ export const routes: RouteObject[] = [
   { path: "schedule/:scheduleId", ...page(() => import("./pages/schedules/schedule-details-page"), { monaco: true }) },
   { path: "functions", ...page(() => import("./pages/functions/functions-page"), { monaco: true }) },
   { path: "functions/:functionId", ...page(() => import("./pages/functions/function-details-page"), { monaco: true }) },
+  // Function App pages (runtime `pods`). The `-` segment is never a function id, so `functions/:functionId` cannot shadow them.
+  { path: "functions/-/middleware", ...page(() => import("./pages/function-app/middleware-list-route-page")) },
+  { path: "functions/-/middleware/:name", ...page(() => import("./pages/function-app/middleware-route-page"), { monaco: true }) },
   { path: "proxy", ...page(() => import("./pages/proxy/proxies-page"), { monaco: true }) },
   { path: "proxy/new", ...page(() => import("./pages/proxy/proxy-create-page")) },
   { path: "proxy/:proxyId/edit", ...page(() => import("./pages/proxy/proxy-edit-page")) },

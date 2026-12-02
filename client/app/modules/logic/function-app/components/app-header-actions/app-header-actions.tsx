@@ -18,10 +18,20 @@ interface ICommitDeployButtonsProps {
   onCommitOpenChange: (open: boolean) => void;
   /** Saves pending edits before the commit dialog reads the working copy. */
   onBeforeCommit?: () => Promise<boolean>;
+  /** Pages about settings (middleware, packages) show only Commit. */
+  showDeploy?: boolean;
+  /** The commit button as the page's main action. */
+  primaryCommit?: boolean;
 }
 
 /** "Commit (4)" and "Deploy to dev" with their dialogs; shared by the list and the detail page. */
-export const CommitDeployButtons = ({ commitOpen, onCommitOpenChange, onBeforeCommit }: ICommitDeployButtonsProps) => {
+export const CommitDeployButtons = ({
+  commitOpen,
+  onCommitOpenChange,
+  onBeforeCommit,
+  showDeploy = true,
+  primaryCommit = false,
+}: ICommitDeployButtonsProps) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const environment = useEnvironmentName();
   const { data: workspace } = useWorkspace();
@@ -38,15 +48,20 @@ export const CommitDeployButtons = ({ commitOpen, onCommitOpenChange, onBeforeCo
 
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => openCommit()} disabled={!workspace}>
+      <Button size="sm" variant={primaryCommit ? "default" : "outline"} onClick={() => openCommit()} disabled={!workspace}>
         {changes > 0 ? t("HEADER.COMMIT_COUNT", { count: changes }) : t("HEADER.COMMIT")}
       </Button>
-      <Button size="sm" className="gap-1.5" onClick={() => head && setDeploying({ commitId: head, previousLive: settings?.deployedCommitId ?? null })}
-        disabled={!canDeploy}
-      >
-        <Rocket className="h-3.5 w-3.5" />
-        {t("HEADER.DEPLOY_TO", { environment })}
-      </Button>
+      {showDeploy && (
+        <Button
+          size="sm"
+          className="gap-1.5"
+          onClick={() => head && setDeploying({ commitId: head, previousLive: settings?.deployedCommitId ?? null })}
+          disabled={!canDeploy}
+        >
+          <Rocket className="h-3.5 w-3.5" />
+          {t("HEADER.DEPLOY_TO", { environment })}
+        </Button>
+      )}
       <CommitDialog open={commitOpen} onOpenChange={onCommitOpenChange} />
       {deploying && (
         <DeployDialog commitId={deploying.commitId} previousLive={deploying.previousLive} onClose={() => setDeploying(null)} />
