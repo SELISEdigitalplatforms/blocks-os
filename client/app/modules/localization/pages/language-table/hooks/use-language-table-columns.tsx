@@ -8,6 +8,7 @@ import { CopyableTableValue } from "@/modules/localization/components/shared/cop
 import { FilterControls, type SortValue } from "@/modules/localization/components/shared/filter-toolbar";
 import { GlossaryIssueBadge } from "../components/glossary-issue-badge";
 import { cn } from "@/lib/utils";
+import { getTextDirection } from "@/lib/text-direction";
 import {
   MODULE_BADGE_BASE_CLASS,
   buildModuleBadgeColorMap,
@@ -149,6 +150,7 @@ const buildLanguageColumns = (
 ): ColumnDef<IBlocksLanguageKey>[] =>
   selectedLanguages.map((languageCode) => {
     const language = languageListData?.find((candidate) => candidate.languageCode === languageCode);
+    const direction = getTextDirection(languageCode);
     const header = (
       <div className="w-[300px] md:w-[200px]">
         <div className="font-bold text-medium-emphasis flex items-center gap-1">
@@ -175,6 +177,7 @@ const buildLanguageColumns = (
         <CopyableTableValue
           value={hasValue ? resource?.value : null}
           displayValue={hasValue ? undefined : "_"}
+          dir={hasValue ? direction : undefined}
           label={t("USE_LANGUAGE_TABLE_COLUMNS.LANGUAGE_VALUE", {
             language: language?.languageName ?? languageCode,
           })}

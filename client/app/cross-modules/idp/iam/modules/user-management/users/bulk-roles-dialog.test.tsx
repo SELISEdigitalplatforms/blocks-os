@@ -189,3 +189,34 @@ describe("BulkRolesDialog — remove", () => {
     expect(h.roleCallCount).toBe(1);
   });
 });
+
+describe("BulkRolesDialog — plural forms (issue 32)", () => {
+  it("H9: uses the singular add subtitle for one selected user", () => {
+    renderDialog({ selectedCount: 1 });
+    expect(screen.getByText("1 user selected · roles are added, existing roles are kept")).toBeTruthy();
+  });
+
+  it("H9: uses the plural add subtitle for several selected users", () => {
+    renderDialog({ selectedCount: 8 });
+    expect(screen.getByText("8 users selected · roles are added, existing roles are kept")).toBeTruthy();
+  });
+
+  it("H9: uses the singular remove subtitle for one selected user", () => {
+    renderDialog({ mode: "remove", selectedCount: 1, heldRoleCounts: { member: 1 } });
+    expect(
+      screen.getByText("1 user selected · only the roles they hold in this organization are listed"),
+    ).toBeTruthy();
+  });
+
+  it("H11: pluralizes the held-by line by the selected count, not the held count", () => {
+    h.roles = [role("member", "Member")];
+    renderDialog({ mode: "remove", selectedCount: 1, heldRoleCounts: { member: 1 } });
+    expect(screen.getByText("Held by 1 of the 1 selected user")).toBeTruthy();
+  });
+
+  it("H11: keeps the plural noun when one of several selected users holds the role", () => {
+    h.roles = [role("viewer", "Viewer")];
+    renderDialog({ mode: "remove", selectedCount: 8, heldRoleCounts: { viewer: 1 } });
+    expect(screen.getByText("Held by 1 of the 8 selected users")).toBeTruthy();
+  });
+});

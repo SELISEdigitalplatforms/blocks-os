@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RestMethod } from "@/modules/data/data-gateway/rest/request-templates";
-import { needsConfirm } from "@/modules/data/data-gateway/components/rest-playground/confirm-bulk-dialog";
+import { isBatchRequest, needsConfirm } from "@/modules/data/data-gateway/components/rest-playground/confirm-bulk-dialog";
 
 const req = (method: RestMethod, path: string, query: [string, string][] = []) => ({ method, path, query });
 
@@ -78,5 +78,88 @@ describe("needsConfirm", () => {
     expect(needsConfirm(req("PUT", "/E/1"))).toBeNull();
     expect(needsConfirm(req("GET", "/E"))).toBeNull();
     expect(needsConfirm(req("GET", "/E:deleteMany"))).toBeNull();
+  });
+});
+
+describe("needsConfirm: a batch, POST :batch", () => {
+  const batch = (body: unknown, query: [string, string][] = []) => ({
+    method: "POST" as const,
+    path: ":batch",
+    query,
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+  const ops = (...operations: unknown[]) => batch({ atomic: true, operations });
+
+  it("lets a batch of inserts and upserts through", () => {
+    expect(needsConfirm(ops({ op: "insert", schema: "E", input: {} }, { op: "upsert", schema: "E", itemId: "a", input: {} })))
+      .toBeNull();
+    expect(needsConfirm(ops())).toBeNull();
+  });
+
+  it("asks a bulk update for any update", () => {
+    expect(needsConfirm(ops({ op: "insert", schema: "E", input: {} }, { op: "update", schema: "E", where: {}, input: {} })))
+      .toBe("bulk-update");
+  });
+
+  it("asks a bulk delete for any delete, which wins over an update", () => {
+    expect(needsConfirm(ops({ op: "delete", schema: "E", where: {} }))).toBe("bulk-delete");
+    expect(needsConfirm(ops({ op: "delete", schema: "E", where: {}, hardDelete: false }))).toBe("bulk-delete");
+    expect(needsConfirm(ops({ op: "update", schema: "E", where: {} }, { op: "delete", schema: "E", where: {} }))).toBe(
+      "bulk-delete",
+    );
+    expect(needsConfirm(ops({ op: "delete", schema: "E", where: {} }, { op: "update", schema: "E", where: {} }))).toBe(
+      "bulk-delete",
+    );
+  });
+
+  it("asks a bulk hard delete for any delete with hardDelete, the strongest kind", () => {
+    expect(
+      needsConfirm(
+        ops(
+          { op: "delete", schema: "E", where: {} },
+          { op: "delete", schema: "E", where: {}, hardDelete: true },
+          { op: "update", schema: "E", where: {} },
+        ),
+      ),
+    ).toBe("bulk-hard-delete");
+    // Fails closed: a non-boolean hardDelete counts as hard (the server refuses it anyway).
+    expect(needsConfirm(ops({ op: "delete", schema: "E", where: {}, hardDelete: "true" }))).toBe("bulk-hard-delete");
+  });
+
+  it("fails closed: an op in another casing still asks", () => {
+    expect(needsConfirm(ops({ op: "DELETE", schema: "E", where: {} }))).toBe("bulk-delete");
+    expect(needsConfirm(ops({ op: "Update", schema: "E", where: {} }))).toBe("bulk-update");
+  });
+
+  it.each([
+    ["invalid JSON", "{"],
+    ["an array", "[]"],
+    ["no operations", "{}"],
+    ["operations not an array", '{"operations":{}}'],
+    ["an operation that is not an object", '{"operations":[1]}'],
+    ["an operation without an op", '{"operations":[{"schema":"E"}]}'],
+    ["an op that is not text", '{"operations":[{"op":1}]}'],
+  ])("fails closed: a body it can't read (%s) asks as a bulk delete", (_label, body) => {
+    expect(needsConfirm(batch(body))).toBe("bulk-delete");
+  });
+
+  it("keeps a readable hard delete over an unreadable operation", () => {
+    expect(needsConfirm(ops(1, { op: "delete", schema: "E", where: {}, hardDelete: true }))).toBe("bulk-hard-delete");
+  });
+
+  it("does not ask for a batch without a body, which deletes nothing", () => {
+    expect(needsConfirm({ method: "POST", path: ":batch", query: [] })).toBeNull();
+  });
+
+  it("reads the batch body only on POST :batch", () => {
+    const body = JSON.stringify({ operations: [{ op: "delete", schema: "E", where: {} }] });
+    expect(needsConfirm({ method: "PUT", path: ":batch", query: [], body })).toBeNull();
+    expect(needsConfirm({ method: "POST", path: "/E", query: [], body })).toBeNull();
+  });
+
+  it("recognises a batch request", () => {
+    expect(isBatchRequest({ method: "POST", path: ":batch" })).toBe(true);
+    expect(isBatchRequest({ method: "PUT", path: ":batch" })).toBe(false);
+    expect(isBatchRequest({ method: "POST", path: "/E:deleteMany" })).toBe(false);
   });
 });

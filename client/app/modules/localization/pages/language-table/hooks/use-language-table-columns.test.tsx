@@ -187,3 +187,48 @@ it("module cells give two different modules two different pill colours", () => {
   expect(fill("auth")).toBeTruthy();
   expect(fill("auth")).not.toBe(fill("billing"));
 });
+
+// SPEC13 issue 28: language cells read in their language's direction.
+const arSA: ILanguageConfig = { languageCode: "ar-SA", languageName: "Arabic" };
+
+const renderLanguageCell = (languageCode: string, resources: IBlocksLanguageKey["resources"]) => {
+  const { result } = renderHook(() =>
+    useLanguageTableColumns({
+      expandedRowId: null,
+      onSortChange: vi.fn(),
+      onToggleExpanded: vi.fn(),
+      languageListData: [enUS, deDE, arSA],
+      selectedLanguages: [languageCode],
+      selectedOptionalColumns: [],
+      sortQueryParams: { sortBy: "LastUpdateDate", isDescending: true } as never,
+      translatingKeys: new Set(),
+    }),
+  );
+  const languageColumn = result.current.find(
+    (column) => (column as { accessorKey?: string }).accessorKey === `resources.${languageCode}`,
+  )!;
+  const cell = languageColumn.cell as (context: unknown) => ReactNode;
+  return render(<>{cell({ row: { original: { itemId: "k1", resources } } })}</>);
+};
+
+it("language cell renders an rtl value with dir=rtl and the copy button outside it (H9)", () => {
+  renderLanguageCell("ar-SA", [makeResource("ar-SA", "مرحبا")]);
+  const value = screen.getByText("مرحبا");
+  expect(value).toHaveAttribute("dir", "rtl");
+  const copy = screen.getByRole("button");
+  expect(copy).not.toHaveAttribute("dir");
+  expect(value.contains(copy)).toBe(false);
+  expect(copy.closest("[dir]")).toBeNull();
+});
+
+it("language cell renders an ltr value with dir=ltr (C9)", () => {
+  renderLanguageCell("en-US", [makeResource("en-US", "Save")]);
+  expect(screen.getByText("Save")).toHaveAttribute("dir", "ltr");
+});
+
+it("empty language cell keeps the _ placeholder without a dir (C11)", () => {
+  renderLanguageCell("ar-SA", [makeResource("ar-SA", "")]);
+  const placeholder = screen.getByText("_");
+  expect(placeholder).not.toHaveAttribute("dir");
+  expect(placeholder.closest("[dir]")).toBeNull();
+});

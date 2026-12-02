@@ -1,19 +1,16 @@
 using System.Text;
 using Blocks.Genesis;
 using FluentAssertions;
-using Functions.DomainService.Nodes;
 using Functions.DomainService.TenantApp.Actions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Workflow.DomainService.Actions;
-using Workflow.DomainService.Nodes;
 
 namespace Functions.DomainService.Tests
 {
     /// <summary>
     /// The Action trigger for functions: tenant from the message's context, the action checked, the Function switch
-    /// re-checked, then the tenant inbox; nothing is ever thrown. Also the workflow "function" step, which fails with a
-    /// clear reason since the old runner is gone.
+    /// re-checked, then the tenant inbox; nothing is ever thrown.
     /// </summary>
     public sealed class FunctionActionTriggerTests : IDisposable
     {
@@ -130,26 +127,6 @@ namespace Functions.DomainService.Tests
             var act = () => Trigger().StartAsync(Action());
 
             await act.Should().NotThrowAsync();
-        }
-
-        [Fact]
-        public async Task The_workflow_function_step_fails_with_a_clear_reason()
-        {
-            var node = new ActionFunctionNode();
-
-            var result = await node.RunAsync(new NodeExecutionContext
-            {
-                WorkflowExecutionId = "exec-1",
-                TenantId = Tenant,
-                Parameters = new MongoDB.Bson.BsonDocument("functionId", "fn-1"),
-                InputItems = [],
-                IterationCount = 0,
-                WorkflowContext = new MongoDB.Bson.BsonDocument(),
-            });
-
-            node.NodeType.Should().Be("function");
-            result.IsSuccess.Should().BeFalse();
-            result.ErrorMessage.Should().Be(ActionFunctionNode.NotAvailableMessage);
         }
     }
 }

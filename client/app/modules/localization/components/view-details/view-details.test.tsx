@@ -161,3 +161,48 @@ describe("components/view-details", () => {
     expect(screen.getAllByText("No translation available").length).toBeGreaterThan(0);
   });
 });
+
+describe("components/view-details text direction (SPEC13 issue 28)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setDefaults();
+    h.useGetLanguages.mockReturnValue({
+      isLoading: false,
+      isFetching: false,
+      data: [
+        ...languages,
+        { itemId: "ar", languageName: "Arabic", languageCode: "ar-SA", isDefault: false },
+        { itemId: "he", languageName: "Hebrew", languageCode: "he-IL", isDefault: false },
+      ],
+    } as never);
+  });
+
+  const withArabic = {
+    ...(keyDetails as object),
+    resources: [
+      { culture: "en-US", value: "Hello" },
+      { culture: "de-DE", value: "Hallo" },
+      { culture: "ar-SA", value: "مرحبا" },
+    ],
+  } as never;
+
+  it("wraps only each value in its language's direction (H11, C9)", () => {
+    renderWithProviders(<ViewDetails keyDetails={withArabic} />);
+
+    const arabic = screen.getByText("مرحبا");
+    expect(arabic).toHaveAttribute("dir", "rtl");
+    expect(arabic.textContent).toBe("مرحبا");
+    expect(screen.getByText("Hello")).toHaveAttribute("dir", "ltr");
+    expect(screen.getByText("Hallo")).toHaveAttribute("dir", "ltr");
+    // The language name and Edit button above the value keep the page direction.
+    expect(screen.getByText("Arabic").closest("[dir]")).toBeNull();
+  });
+
+  it("keeps the No translation fallback in the page direction for an rtl language (H11)", () => {
+    renderWithProviders(<ViewDetails keyDetails={withArabic} />);
+
+    // Hebrew has no value.
+    const fallback = screen.getByText("No translation available");
+    expect(fallback.closest("[dir]")).toBeNull();
+  });
+});

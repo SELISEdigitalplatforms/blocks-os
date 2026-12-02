@@ -23,18 +23,22 @@ interface GraphTimingCardProps {
  */
 export const GraphTimingCard = ({ timing, isLoading, isError }: GraphTimingCardProps) => {
   const { t } = useT("data.gateway.analytics");
+  // `t` changes with the language and when published text arrives, so the phase labels follow it.
   const phases = useMemo(
     () =>
-      toPhaseRows({
-        databaseMs: timing?.averageDatabase ?? 0,
-        policyMs: timing?.averagePolicy ?? 0,
-        validationMs: timing?.averageValidation ?? 0,
-        publishMs: timing?.averagePublish ?? 0,
-        totalMs: timing?.averageTotal ?? 0,
-        // The server already worked the remainder out across the range.
-        otherMs: timing?.averageOther ?? 0,
-      }),
-    [timing],
+      toPhaseRows(
+        {
+          databaseMs: timing?.averageDatabase ?? 0,
+          policyMs: timing?.averagePolicy ?? 0,
+          validationMs: timing?.averageValidation ?? 0,
+          publishMs: timing?.averagePublish ?? 0,
+          totalMs: timing?.averageTotal ?? 0,
+          // The server already worked the remainder out across the range.
+          otherMs: timing?.averageOther ?? 0,
+        },
+        t,
+      ),
+    [timing, t],
   );
 
   const total = timing?.averageTotal ?? 0;

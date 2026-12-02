@@ -29,12 +29,38 @@ public static class GatewayProblemMapper
     /// <summary>A custom method (<c>POST /{entity}:{verb}</c>) whose verb is not one of <see cref="RestCustomMethods.All"/>.</summary>
     public const string UnknownMethodCode = "UNKNOWN_METHOD";
 
+    // ---- the batch (POST /api/data/gateway:batch, data gateway batch spec §6.8) ----
+
+    /// <summary>The batch body breaks the request rules (shape, types, counts, fields per operation, limits): 400.</summary>
+    public const string InvalidBatchCode = "INVALID_BATCH";
+
+    /// <summary>A <c>$ref</c> that names no earlier operation's new ItemId: 400.</summary>
+    public const string InvalidRefCode = "INVALID_REF";
+
+    /// <summary>An all-or-nothing batch on a data source that cannot run transactions: 501.</summary>
+    public const string AtomicNotSupportedCode = "ATOMIC_NOT_SUPPORTED";
+
+    /// <summary>An all-or-nothing batch still conflicting with other writes after its retries: 409.</summary>
+    public const string TransactionConflictCode = "TRANSACTION_CONFLICT";
+
+    /// <summary>An all-or-nothing batch aborted at the store's transaction lifetime limit: 408.</summary>
+    public const string TransactionTimeoutCode = "TRANSACTION_TIMEOUT";
+
+    /// <summary>An all-or-nothing batch too large for one transaction: 413.</summary>
+    public const string TransactionTooLargeCode = "TRANSACTION_TOO_LARGE";
+
+    /// <summary>An all-or-nothing batch whose commit could not be confirmed either way: 500, the data must be checked.</summary>
+    public const string TransactionOutcomeUnknownCode = "TRANSACTION_OUTCOME_UNKNOWN";
+
+    /// <summary>A result only (424, never the response's status): the operation's <c>$ref</c> target did not succeed.</summary>
+    public const string DependencyFailedCode = "DEPENDENCY_FAILED";
+
     /// <summary>The <c>validationType</c> of a field error for a value (or a whole body) the request carried wrongly.</summary>
     public const string InvalidValueType = FieldPaths.InvalidValueType;
 
     private const string UniqueValidationType = "Unique";
     private const string ProblemType = "about:blank";
-    private const string InternalErrorDetail = "An unexpected error occurred. Quote the traceId when reporting it.";
+    internal const string InternalErrorDetail = "An unexpected error occurred. Quote the traceId when reporting it.";
     private const string ConverterNamespace = "DataGateway.DomainService.Conversion";
 
     public static RestResult Map(Exception ex, HttpContext http)
@@ -97,7 +123,7 @@ public static class GatewayProblemMapper
         && ex.TargetSite?.DeclaringType?.Namespace == ConverterNamespace;
 
     /// <summary>The W3C trace id of the request's activity, so a caller's report finds the trace; else the request's own id.</summary>
-    private static string? TraceId(HttpContext? http)
+    internal static string? TraceId(HttpContext? http)
     {
         var activity = Activity.Current;
         if (activity is { IdFormat: ActivityIdFormat.W3C })

@@ -38,6 +38,7 @@ import { cn } from "@/lib/utils";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { isErrorWithErrors } from "@/lib/error";
 import {
+  useAtomicBatchAvailability,
   useGetDataGatewayConfiguration,
   useSaveDataGatewayConfiguration,
 } from "@/cross-modules/data-gateway/hooks/use-data-gateway-configuration";
@@ -51,6 +52,7 @@ import {
   toConnectionStringPayload,
   toDataGatewayConfigurationFormValues,
 } from "./utils";
+import { AtomicBatchAvailabilityLine } from "./atomic-batch-availability-line";
 
 const I18N_MODULE = "os.data-gateway";
 
@@ -74,6 +76,7 @@ export function DataGatewayContents() {
 
   const [selectedSource, setSelectedSource] = useState<"blocks" | "others">("blocks");
   const [isConfirmDialogOpen, setIsConfirmDialogOpen] = useState(false);
+  const atomicBatch = useAtomicBatchAvailability();
 
   const form = useForm({
     defaultValues: dataGatewayConfigurationFormDefaultValue,
@@ -91,6 +94,8 @@ export function DataGatewayContents() {
   const handleSave = () => setIsConfirmDialogOpen(true);
 
   const handleConfirmSave = async () => {
+    // A new save hides the last answer; a successful "My data sources" save asks again.
+    atomicBatch.clear();
     try {
       const formData = form.getValues();
       // Empty on a saved Custom config = omit the string (keep the stored secret); never "".
@@ -119,6 +124,8 @@ export function DataGatewayContents() {
             ? t("DATA_GATEWAY_CONTENTS.CONFIGURATION_UPDATED_SUCCESSFULLY")
             : t("DATA_GATEWAY_CONTENTS.CONFIGURATION_CREATED_SUCCESSFULLY"),
         });
+        // Not awaited: the check never delays, blocks or undoes the save.
+        if (selectedSource === "others") atomicBatch.check();
       } else {
         showErrorToast({ errors: res.errors });
       }
@@ -175,7 +182,10 @@ export function DataGatewayContents() {
               <div className="relative px-6 py-5">
                 <RadioGroup
                   value={selectedSource}
-                  onValueChange={(v) => setSelectedSource(v as "blocks" | "others")}
+                  onValueChange={(v) => {
+                    setSelectedSource(v as "blocks" | "others");
+                    atomicBatch.clear();
+                  }}
                   className="flex flex-col gap-3"
                 >
                   <label
@@ -310,6 +320,7 @@ export function DataGatewayContents() {
                         </FormItem>
                       )}
                     />
+                    {atomicBatch.state && <AtomicBatchAvailabilityLine state={atomicBatch.state} />}
                   </div>
                 )}
               </div>

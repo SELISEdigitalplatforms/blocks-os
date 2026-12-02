@@ -345,3 +345,63 @@ describe("components/modals/edit-translation", () => {
     });
   });
 });
+
+describe("components/modals/edit-translation text direction (SPEC13 issue 28)", () => {
+  const rtlLanguages: ILanguageConfig[] = [
+    ...languageListData,
+    { itemId: "l3", languageName: "Arabic", languageCode: "ar-SA" },
+  ];
+  const rtlKey: IBlocksLanguageKey = {
+    ...keyDetails,
+    resources: [...keyDetails.resources, { culture: "ar-SA", value: "مرحبا" }],
+  };
+
+  const renderFor = (destinationLanguageCode: string) =>
+    render(
+      withDialog(
+        <EditTranslation
+          dialogTitle="Edit"
+          keyDetails={rtlKey}
+          destinationLanguageCode={destinationLanguageCode}
+          languageListData={rtlLanguages}
+          onClose={vi.fn()}
+        />,
+      ),
+    );
+
+  const sourceBox = () => screen.getByText("Hello").closest("[dir]") as HTMLElement;
+
+  it("renders an rtl target with an ltr source aligned to the start edge (H7, H14)", () => {
+    renderFor("ar-SA");
+    expect(document.getElementById("destinationLanguageText")).toHaveAttribute("dir", "rtl");
+    expect(sourceBox()).toHaveAttribute("dir", "ltr");
+    expect(sourceBox()).toHaveClass("text-start");
+    expect(sourceBox()).not.toHaveClass("text-left");
+  });
+
+  it("keeps an ltr target ltr (C9)", () => {
+    renderFor("de-DE");
+    expect(document.getElementById("destinationLanguageText")).toHaveAttribute("dir", "ltr");
+    expect(sourceBox()).toHaveAttribute("dir", "ltr");
+  });
+
+  it("uses the default language's direction for the source box", () => {
+    const arabicDefault: ILanguageConfig[] = [
+      { itemId: "l3", languageName: "Arabic", languageCode: "ar-SA", isDefault: true },
+      { itemId: "l1", languageName: "English", languageCode: "en-US" },
+    ];
+    render(
+      withDialog(
+        <EditTranslation
+          dialogTitle="Edit"
+          keyDetails={rtlKey}
+          destinationLanguageCode="en-US"
+          languageListData={arabicDefault}
+          onClose={vi.fn()}
+        />,
+      ),
+    );
+    expect(screen.getByText("مرحبا").closest("[dir]")).toHaveAttribute("dir", "rtl");
+    expect(document.getElementById("destinationLanguageText")).toHaveAttribute("dir", "ltr");
+  });
+});

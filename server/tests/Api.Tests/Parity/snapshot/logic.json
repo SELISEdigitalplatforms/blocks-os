@@ -1199,6 +1199,13 @@
   {
     "area": "logic",
     "method": "GET",
+    "template": "api/functionapp/functions",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppFunctionsController.cs (FunctionAppFunctionsController) - deployed functions for the workflow function step (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
     "template": "api/functionapp/scans/commits/{commitId}",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppScansController.cs (FunctionAppScansController) - early security checks of the editor (docs/function-app.md)"
