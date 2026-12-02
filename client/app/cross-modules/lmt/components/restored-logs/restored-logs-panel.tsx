@@ -18,6 +18,7 @@ import { LogsFilterToolbar } from "../logs-header/logs-filter-toolbar";
 import { LogItem } from "../logs-list/log-item";
 import { LogsViewerContext } from "../logs-viewer/logs-viewer";
 import { useT, tStatic } from "@seliseblocks/genesis-os";
+import { formatUiDate, formatUiNumber, isEnglishUi, type UiDateFormat } from "@/lib/ui-locale";
 
 const KEY_GO_TO_TRACING = "RESTORED_LOGS_PANEL.GO_TO_TRACING";
 
@@ -53,11 +54,16 @@ const TIER_WORDS: Record<string, { noun: string; empty: string }> = {
   },
 };
 
+/** English keeps "Mar 2" (US month name, then the UTC day); other languages use their own month-day order. */
+const EXPIRY_MONTH: UiDateFormat = { englishLocale: "en-US", intl: { month: "short", timeZone: "UTC" } };
+const EXPIRY_DAY: UiDateFormat = { intl: { month: "short", day: "numeric", timeZone: "UTC" } };
+
 const formatExpiry = (value?: string) => {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return `${date.toLocaleString("en-US", { month: "short", timeZone: "UTC" })} ${date.getUTCDate()}`;
+  if (isEnglishUi()) return `${formatUiDate(date, EXPIRY_MONTH)} ${date.getUTCDate()}`;
+  return formatUiDate(date, EXPIRY_DAY);
 };
 
 const serviceNamesOf = (service: {
@@ -421,7 +427,7 @@ export function RestoredLogsPanel({ sourceType, restore }: RestoredLogsPanelProp
         <span aria-hidden="true">•</span>
         <span className="tabular-nums">
           {t("RESTORED_LOGS_PANEL.LOG_ROWS", {
-            value1: (restore.logRowsRestored ?? 0).toLocaleString("en-US"),
+            value1: formatUiNumber(restore.logRowsRestored ?? 0),
           })}
         </span>
         {formatExpiry(restore.expireAt) && (

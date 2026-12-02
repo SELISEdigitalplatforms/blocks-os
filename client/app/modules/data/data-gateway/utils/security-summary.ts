@@ -2,9 +2,11 @@ import type { AccessTier } from "@/modules/data/data-gateway/components/primitiv
 import { tierFromLevel } from "@/modules/data/data-gateway/components/primitives";
 import type { IPermissionAggregation } from "@/modules/data/data-gateway/models/data-service";
 import type { Schema } from "@/modules/data/data-gateway/models/security-and-performance";
-import { tStatic } from "@seliseblocks/genesis-os/i18n";
+import { tStatic, type TFunction } from "@seliseblocks/genesis-os/i18n";
 
 const DATA_GATEWAY_SCHEMA_MODULE = "data.gateway.schema";
+
+const defaultT: TFunction = (key, values) => tStatic(DATA_GATEWAY_SCHEMA_MODULE, key, values);
 
 /** Highest-exposure thing true of a schema, worst first. */
 /**
@@ -194,7 +196,7 @@ export type SecurityAlert = {
  * schema's fields, which only the list response carries. Exact while every
  * schema fits one page — see `isComplete`.
  */
-export function securityAlerts(schemas: Schema[]): SecurityAlert[] {
+export function securityAlerts(schemas: Schema[], t: TFunction = defaultT): SecurityAlert[] {
   const risks = schemas.map((schema) => ({ schema, risk: schemaRisk(schema).key }));
 
   const publicWrite = risks.filter((r) => r.risk === "public-write").length;
@@ -209,22 +211,22 @@ export function securityAlerts(schemas: Schema[]): SecurityAlert[] {
     {
       id: "public-write",
       count: publicWrite,
-      label: tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SECURITY_SUMMARY.PUBLIC_WRITE"),
-      hint: tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SECURITY_SUMMARY.ANYONE_CAN_CREATE_EDIT_OR_DELETE"),
+      label: t("SECURITY_SUMMARY.PUBLIC_WRITE"),
+      hint: t("SECURITY_SUMMARY.ANYONE_CAN_CREATE_EDIT_OR_DELETE"),
       severity: "high",
     },
     {
       id: "public-read",
       count: publicRead,
-      label: tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SECURITY_SUMMARY.PUBLIC_READ"),
-      hint: tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SECURITY_SUMMARY.READABLE_WITHOUT_SIGNING_IN"),
+      label: t("SECURITY_SUMMARY.PUBLIC_READ"),
+      hint: t("SECURITY_SUMMARY.READABLE_WITHOUT_SIGNING_IN"),
       severity: "medium",
     },
     {
       id: "public-pii",
       count: publicPii,
-      label: tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SECURITY_SUMMARY.PII_EXPOSED_PUBLICLY"),
-      hint: tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SECURITY_SUMMARY.FIELDS_MARKED_PII_ON_A_PUBLICLY"),
+      label: t("SECURITY_SUMMARY.PII_EXPOSED_PUBLICLY"),
+      hint: t("SECURITY_SUMMARY.FIELDS_MARKED_PII_ON_A_PUBLICLY"),
       severity: "high",
     },
   ];

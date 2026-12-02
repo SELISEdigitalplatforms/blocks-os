@@ -1,7 +1,10 @@
 import { getTraceStatus, type IAttributes, type TraceTree } from "../models/trace.model";
-import { tStatic } from "@seliseblocks/genesis-os";
+import { tStatic, type TFunction } from "@seliseblocks/genesis-os";
 
 const I18N_MODULE = "os.lmt";
+
+/** Translator used when a caller passes none: reads the store at call time (no subscription). */
+const defaultT: TFunction = (key, values) => tStatic(I18N_MODULE, key, values);
 
 /**
  * Turns a trace tree into a "flow": the components a request touched and one step per span,
@@ -113,18 +116,18 @@ interface Component {
   fromOverride?: { id: string; label: string; kind: FlowNodeKind };
 }
 
-const serviceComponent = (span: TraceTree) => {
-  const name = span.serviceName?.trim() || tStatic(I18N_MODULE, "TRACE_FLOW_UTIL.UNKNOWN_SERVICE");
+const serviceComponent = (span: TraceTree, t: TFunction) => {
+  const name = span.serviceName?.trim() || t("TRACE_FLOW_UTIL.UNKNOWN_SERVICE");
   return { id: `svc:${name}`, label: name, kind: "service" as const };
 };
 
-const clientComponent = (span: TraceTree, op: string): Component => {
+const clientComponent = (span: TraceTree, op: string, t: TFunction): Component => {
   const attrs = span.attributes;
   const url = text(attrs, "url.full", "http.url");
   const host = text(attrs, "server.address") || hostOf(url);
   const method = text(attrs, "http.request.method", "http.method", "method");
   if (host || url || method || /http/i.test(op)) {
-    const label = host || tStatic(I18N_MODULE, "TRACE_FLOW_UTIL.EXTERNAL_HTTP");
+    const label = host || t("TRACE_FLOW_UTIL.EXTERNAL_HTTP");
     const path = pathOf(url);
     const tag = [method || "HTTP", path].filter(Boolean).join(" ");
     return { id: `ext:${label}`, label, kind: "external", traffic: "http", tag };
@@ -132,10 +135,10 @@ const clientComponent = (span: TraceTree, op: string): Component => {
   if (/grpc/i.test(op)) {
     return {
       id: "ext:grpc",
-      label: tStatic(I18N_MODULE, "TRACE_FLOW_UTIL.GRPC_SERVICE"),
+      label: t("TRACE_FLOW_UTIL.GRPC_SERVICE"),
       kind: "external",
       traffic: "http",
-      tag: tStatic(I18N_MODULE, "TRACE_FLOW_UTIL.GRPC_CALL"),
+      tag: t("TRACE_FLOW_UTIL.GRPC_CALL"),
     };
   }
 
@@ -144,7 +147,7 @@ const clientComponent = (span: TraceTree, op: string): Component => {
 };
 
 /** Decides which component a span ran in and what kind of traffic reached it. */
-export const classifySpan = (span: TraceTree): Component => {
+export const classifySpan = (span: TraceTree, t: TFunction = defaultT): Component => {
   const op = span.operationName?.trim() || span.activitySourceName?.trim() || "span";
   const kind = span.kind?.trim().toLowerCase() ?? "";
   const attrs = span.attributes;
@@ -153,7 +156,7 @@ export const classifySpan = (span: TraceTree): Component => {
   if (mongo) {
     return {
       id: "db:mongodb",
-      label: tStatic(I18N_MODULE, "TRACE_FLOW_UTIL.MONGODB"),
+      label: t("TRACE_FLOW_UTIL.MONGODB"),
       kind: "database",
       traffic: "data",
       tag: `MongoDB ${mongo[1]}`,
@@ -164,19 +167,19 @@ export const classifySpan = (span: TraceTree): Component => {
   if (redis) {
     if (kind === "consumer") {
       return {
-        ...serviceComponent(span),
+        ...serviceComponent(span, t),
         traffic: "cache",
         tag: `Redis ${redis[1]}`,
         fromOverride: {
           id: "cache:redis",
-          label: tStatic(I18N_MODULE, "TRACE_FLOW_UTIL.REDIS"),
+          label: t("TRACE_FLOW_UTIL.REDIS"),
           kind: "cache",
         },
       };
     }
     return {
       id: "cache:redis",
-      label: tStatic(I18N_MODULE, "TRACE_FLOW_UTIL.REDIS"),
+      label: t("TRACE_FLOW_UTIL.REDIS"),
       kind: "cache",
       traffic: "cache",
       tag: `Redis ${redis[1]}`,
@@ -190,7 +193,7 @@ export const classifySpan = (span: TraceTree): Component => {
     const queue = {
       id: `queue:${destination || messagingSystem || "broker"}`,
       label:
-        destination || messagingSystem || tStatic(I18N_MODULE, "TRACE_FLOW_UTIL.MESSAGE_BROKER"),
+        destination || messagingSystem || t("TRACE_FLOW_UTIL.MESSAGE_BROKER"),
       kind: "queue" as const,
     };
     if (kind === "producer") {
@@ -202,14 +205,14 @@ export const classifySpan = (span: TraceTree): Component => {
       };
     }
     return {
-      ...serviceComponent(span),
+      ...serviceComponent(span, t),
       traffic: "message",
       tag: `consume ${destination || "message"}`,
       fromOverride: queue,
     };
   }
 
-  if (kind === "client") return clientComponent(span, op);
+  if (kind === "client") return clientComponent(span, op, t);
 
   if (kind === "producer") {
     const label = span.activitySourceName?.trim() || op;
@@ -217,14 +220,14 @@ export const classifySpan = (span: TraceTree): Component => {
   }
 
   return {
-    ...serviceComponent(span),
+    ...serviceComponent(span, t),
     traffic: kind === "server" ? "http" : "call",
     tag: op,
   };
 };
 
 /** Whether a span failed, and the message that explains why. */
-export const getSpanOutcome = (span: TraceTree) => {
+export const getSpanOutcome = (span: TraceTree, t: TFunction = defaultT) => {
   const status = getTraceStatus(span);
   const attrs = span.attributes ?? {};
   const errorAttr = attrs.error;
@@ -251,15 +254,15 @@ export const getSpanOutcome = (span: TraceTree) => {
       text(attrs, "errorMessage", "exception.message", "error.message") ||
       (hasErrorText ? errorText : "") ||
       (/^\d{3}$/.test(status.label)
-        ? tStatic(I18N_MODULE, "TRACE_FLOW_UTIL.HTTP", { label: status.label })
-        : tStatic(I18N_MODULE, "TRACE_FLOW_UTIL.THE_SPAN_REPORTED_AN_ERROR"));
+        ? t("TRACE_FLOW_UTIL.HTTP", { label: status.label })
+        : t("TRACE_FLOW_UTIL.THE_SPAN_REPORTED_AN_ERROR"));
   }
 
   return {
     state,
     statusLabel:
       state === "error" && status.variant !== "error"
-        ? tStatic(I18N_MODULE, "TRACE_FLOW_UTIL.ERROR")
+        ? t("TRACE_FLOW_UTIL.ERROR")
         : status.label,
     errorMessage,
   };
@@ -316,6 +319,7 @@ const findErrorOrigins = (visits: Visit[], outcomes: ReturnType<typeof getSpanOu
 export const buildTraceFlow = (
   root: TraceTree | null | undefined,
   maxSteps = MAX_FLOW_STEPS,
+  t: TFunction = defaultT,
 ): TraceFlow => {
   const empty: TraceFlow = {
     nodes: [],
@@ -328,8 +332,8 @@ export const buildTraceFlow = (
   if (!root) return empty;
 
   const visits = walk(root);
-  const components = visits.map((v) => classifySpan(v.span));
-  const outcomes = visits.map((v) => getSpanOutcome(v.span));
+  const components = visits.map((v) => classifySpan(v.span, t));
+  const outcomes = visits.map((v) => getSpanOutcome(v.span, t));
 
   const originOf = findErrorOrigins(visits, outcomes);
 
@@ -375,7 +379,7 @@ export const buildTraceFlow = (
     } else if (span.kind?.trim().toLowerCase() === "server")
       from = {
         id: CALLER_ID,
-        label: tStatic(I18N_MODULE, "TRACE_FLOW_UTIL.CALLER"),
+        label: t("TRACE_FLOW_UTIL.CALLER"),
         kind: "caller",
       };
     else from = component;

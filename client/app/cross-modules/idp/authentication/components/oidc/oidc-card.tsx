@@ -1,5 +1,4 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { format } from "date-fns";
 import { ChevronRight, Power, PowerOff, RotateCw, Shield, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Button } from "@/components/ui-kits/button/button";
@@ -29,6 +28,7 @@ import {
 import type { IOidcClientLoginPolicy } from "@blocks-idp/authentication/models/login-policy.model";
 import { describeClientLoginPolicy } from "@blocks-idp/authentication/utils/login-policy.util";
 import { tStatic, useProjectStore, useT } from "@seliseblocks/genesis-os";
+import { formatUiDate, type UiDateFormat } from "@/lib/ui-locale";
 import { OidcClientEditLink } from "../oidc-client-page/oidc-client-edit-link";
 import { KVDetailItem } from "../kv-detail-item";
 import { maskId } from "../../utils/mask-id.util";
@@ -38,6 +38,12 @@ const KEY_COMMON_CANCEL = "common:CANCEL";
 const KEY_COMMON_DELETE = "common:DELETE";
 
 const I18N_MODULE = "os.idp.oidc";
+
+/** Created date: "02 Mar 2026" in English, as before; other languages use their own Intl format. */
+const CREATED_DATE: UiDateFormat = {
+  englishPattern: "dd MMM yyyy",
+  intl: { day: "2-digit", month: "short", year: "numeric" },
+};
 
 interface OIDCRowProps {
   item: IOidcConfig;
@@ -491,7 +497,7 @@ const OIDCRow = ({ item, loginPolicy, defaultExpanded = false }: Readonly<OIDCRo
   const { mutateAsync: saveOidc, isPending: isUpdating } = useSaveAuthOidc();
 
   const isActive = item.isActive;
-  const createdAt = item.createdDate ? format(new Date(item.createdDate), "dd MMM yyyy") : "—";
+  const createdAt = item.createdDate ? formatUiDate(new Date(item.createdDate), CREATED_DATE) : "—";
   const kvPairs = buildKvPairs(item);
   const hasDetails = kvPairs.length > 0;
 

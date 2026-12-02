@@ -71,7 +71,7 @@ export const getTextDirection = (languageCode: string | null | undefined): TextD
 
   // Only the subtag right after the language can be a script. A one-character
   // subtag (`u`, `x`, `t`, ...) starts an extension or private use, which is ignored.
-  const candidate = subtags[1];
+  const candidate = subtags.at(1);
   if (candidate !== undefined && SCRIPT_SUBTAG.test(candidate)) {
     return RTL_SCRIPTS.has(candidate) ? "rtl" : "ltr";
   }
