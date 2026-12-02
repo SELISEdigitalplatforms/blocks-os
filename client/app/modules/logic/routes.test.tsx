@@ -84,34 +84,25 @@ vi.mock("@/modules/logic/scheduler/components/schedule-executions-tab/schedule-e
 vi.mock("@/lib/monaco-bundled", () => ({}));
 vi.mock("@monaco-editor/react", () => ({ default: () => null, DiffEditor: () => null, loader: { init: vi.fn(), config: vi.fn() } }));
 
-vi.mock("@/modules/logic/functions/hooks/use-functions", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/modules/logic/functions/hooks/use-functions")>();
+// The Function App pages read the tenant workspace; the routes only need a row that opens a function's page.
+vi.mock("@/modules/logic/function-app/pages/app-functions-page/app-functions-page", async () => {
+  const { useNavigate } = await import("react-router");
+  const { useScopedPath } = await import("@seliseblocks/genesis-os");
+  const { FUNCTION_APP_ROUTES } = await import("@/modules/logic/function-app/constants/function-app.constant");
   return {
-    ...actual,
-    useGetFunctions: () => ({
-      data: {
-        data: [
-          {
-            id: "fn-1",
-            name: "Send invoice",
-            status: 0,
-            isDirty: false,
-            totalRuns: 0,
-            runs24h: 0,
-            httpEnabled: false,
-            workflowEnabled: false,
-            lastUpdatedDate: "2026-01-02T00:00:00Z",
-          },
-        ],
-        totalCount: 1,
-      },
-      isLoading: false,
-      isFetching: false,
-    }),
+    AppFunctionsPage: () => {
+      const navigate = useNavigate();
+      const scoped = useScopedPath();
+      return (
+        <button type="button" onClick={() => navigate(scoped(FUNCTION_APP_ROUTES.DETAIL("fn-1")))}>
+          Send invoice
+        </button>
+      );
+    },
   };
 });
-vi.mock("@/modules/logic/functions/pages/function-detail-page", () => ({
-  FunctionDetailPage: () => <main data-testid="function-detail-page" />,
+vi.mock("@/modules/logic/function-app/pages/app-function-detail-page/app-function-detail-page", () => ({
+  AppFunctionDetailPage: () => <main data-testid="function-detail-page" />,
 }));
 
 vi.mock("@/modules/logic/proxy/services", async () => ({
