@@ -10,6 +10,7 @@ import { GlossaryIssueBadge } from "../components/glossary-issue-badge";
 import { cn } from "@/lib/utils";
 import {
   MODULE_BADGE_BASE_CLASS,
+  buildModuleBadgeColorMap,
   getModuleBadgeColorClass,
 } from "@/modules/localization/utils/module-badge";
 import type {
@@ -118,7 +119,8 @@ const findResourceByCulture = (
 interface UseLanguageTableColumnsOptions {
   expandedRowId: string | null;
   languageListData?: ILanguageConfig[];
-  languageModules?: Pick<IModuleGets, "itemId" | "moduleName">[];
+  languageModules?: (Pick<IModuleGets, "itemId" | "moduleName"> &
+    Partial<Pick<IModuleGets, "createDate">>)[];
   /** True while the module list may not yet include modules created by an import. */
   isLanguageModulesPending?: boolean;
   onSortChange: (sort: SortValue) => void;
@@ -204,6 +206,10 @@ export const useLanguageTableColumns = ({
   clearSelectionOnUntickAll = false,
 }: UseLanguageTableColumnsOptions) => {
   const { t } = useT(LOCALIZATION_LANGUAGE_TABLE_MODULE);
+  const moduleBadgeColors = useMemo(
+    () => buildModuleBadgeColorMap(languageModules),
+    [languageModules],
+  );
   return useMemo<ColumnDef<IBlocksLanguageKey>[]>(
     () => [
       {
@@ -312,7 +318,7 @@ export const useLanguageTableColumns = ({
               className="ml-2 sm:ml-0 sm:w-[150px]"
               valueClassName={cn(
                 MODULE_BADGE_BASE_CLASS,
-                getModuleBadgeColorClass(keyModule.itemId),
+                getModuleBadgeColorClass(keyModule.itemId, moduleBadgeColors),
               )}
             />
           );
@@ -386,6 +392,7 @@ export const useLanguageTableColumns = ({
       expandedRowId,
       languageListData,
       languageModules,
+      moduleBadgeColors,
       isLanguageModulesPending,
       onSortChange,
       onToggleExpanded,

@@ -9,7 +9,10 @@ import {
   useLanguageTableColumns,
 } from "./use-language-table-columns";
 import type { IBlocksLanguageKey, ILanguageConfig } from "@/modules/localization/models/language";
-import { getModuleBadgeColorClass } from "@/modules/localization/utils/module-badge";
+import {
+  buildModuleBadgeColorMap,
+  getModuleBadgeColorClass,
+} from "@/modules/localization/utils/module-badge";
 
 const enUS: ILanguageConfig = { languageCode: "en-US", languageName: "English" };
 const deDE: ILanguageConfig = { languageCode: "de-DE", languageName: "German" };
@@ -163,6 +166,24 @@ it("module cell renders the module name as a palette-coloured pill", () => {
   renderModuleCell("m1", { languageModules: [{ itemId: "m1", moduleName: "auth" }] });
   const pill = screen.getByText("auth");
   expect(pill.className).toContain("rounded-full");
-  expect(pill.className).toContain(getModuleBadgeColorClass("m1").split(" ")[0]);
+  expect(pill.className).toContain(
+    getModuleBadgeColorClass("m1", buildModuleBadgeColorMap([{ itemId: "m1" }])),
+  );
   expect(pill.getAttribute("style")).toBeNull();
+});
+
+it("module cells give two different modules two different pill colours", () => {
+  const languageModules = [
+    { itemId: "m1", moduleName: "auth" },
+    { itemId: "m2", moduleName: "billing" },
+  ];
+  const fill = (name: string) =>
+    screen
+      .getByText(name)
+      .className.split(" ")
+      .find((cls) => cls.startsWith("bg-"));
+  renderModuleCell("m1", { languageModules });
+  renderModuleCell("m2", { languageModules });
+  expect(fill("auth")).toBeTruthy();
+  expect(fill("auth")).not.toBe(fill("billing"));
 });

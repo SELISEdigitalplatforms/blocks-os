@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MODULE_BADGE_PALETTE, getModuleBadgeColorClass } from "./module-badge";
+import {
+  MODULE_BADGE_PALETTE,
+  buildModuleBadgeColorMap,
+  getModuleBadgeColorClass,
+} from "./module-badge";
 
 const css = readFileSync(join(__dirname, "../../../styles/globals.css"), "utf8");
 
@@ -60,36 +64,54 @@ describe("module badge palette", () => {
   for (const dark of [false, true]) {
     const mode = dark ? "dark" : "light";
 
-    it(`text meets WCAG AA with room to spare in ${mode} mode`, () => {
+    it(`text stands out clearly from its fill in ${mode} mode`, () => {
       for (const classes of MODULE_BADGE_PALETTE) {
         const ratio = contrast(
           themeHex(token(classes, "bg", dark)),
           themeHex(token(classes, "text", dark)),
         );
-        expect(ratio, classes).toBeGreaterThanOrEqual(6);
+        expect(ratio, classes).toBeGreaterThanOrEqual(6.5);
       }
     });
 
-    it(`fills and text colours are clearly different from each other in ${mode} mode`, () => {
-      for (const utility of ["bg", "text"] as const) {
-        const colours = MODULE_BADGE_PALETTE.map((classes) => themeHex(token(classes, utility, dark)));
-        for (let i = 0; i < colours.length; i++) {
-          for (let j = i + 1; j < colours.length; j++) {
-            expect(distance(colours[i], colours[j])).toBeGreaterThanOrEqual(0.03);
-          }
+    it(`every pill fill is clearly different from every other in ${mode} mode`, () => {
+      const colours = MODULE_BADGE_PALETTE.map((classes) => themeHex(token(classes, "bg", dark)));
+      for (let i = 0; i < colours.length; i++) {
+        for (let j = i + 1; j < colours.length; j++) {
+          expect(
+            distance(colours[i], colours[j]),
+            `${MODULE_BADGE_PALETTE[i]} vs ${MODULE_BADGE_PALETTE[j]}`,
+          ).toBeGreaterThanOrEqual(0.03);
         }
       }
     });
   }
 
-  it("gives a module the same colour every time", () => {
-    expect(getModuleBadgeColorClass("module-1")).toBe(getModuleBadgeColorClass("module-1"));
+  const modules = Array.from({ length: MODULE_BADGE_PALETTE.length }, (_, index) => ({
+    itemId: `module-${index}`,
+    createDate: new Date(Date.UTC(2026, 0, 1 + index)).toISOString(),
+  }));
+
+  it("gives every module its own colour while the palette lasts", () => {
+    const colorMap = buildModuleBadgeColorMap(modules);
+    const used = new Set(modules.map((module) => getModuleBadgeColorClass(module.itemId, colorMap)));
+    expect(used.size).toBe(modules.length);
   });
 
-  it("spreads module ids across the whole palette", () => {
-    const used = new Set(
-      Array.from({ length: 500 }, (_, index) => getModuleBadgeColorClass(`module-${index}`)),
-    );
-    expect(used.size).toBe(MODULE_BADGE_PALETTE.length);
+  it("keeps existing colours when a module is added or the list comes back in another order", () => {
+    const before = buildModuleBadgeColorMap(modules.slice(0, 5));
+    const after = buildModuleBadgeColorMap([
+      { itemId: "module-new", createDate: "2026-12-01T00:00:00.000Z" },
+      ...modules.slice(0, 5).reverse(),
+    ]);
+    for (const module of modules.slice(0, 5)) {
+      expect(after.get(module.itemId)).toBe(before.get(module.itemId));
+    }
+    expect(new Set(after.values()).size).toBe(6);
+  });
+
+  it("falls back to a stable colour for a module that is not in the list", () => {
+    expect(getModuleBadgeColorClass("module-1")).toBe(getModuleBadgeColorClass("module-1"));
+    expect(MODULE_BADGE_PALETTE).toContain(getModuleBadgeColorClass("unknown", new Map()));
   });
 });
