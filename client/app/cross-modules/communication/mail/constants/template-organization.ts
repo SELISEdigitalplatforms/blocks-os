@@ -35,9 +35,34 @@ export const outboundConfigurationGroups = (configs: IEmailConfig[], organizatio
 };
 
 /**
+ * The Default organization configuration an organization shares as its default, if any: outbound
+ * and listing the organization. Should two list it (a race between saves), the lowest id wins, as
+ * at send time. Never for the Default organization itself, which no list holds.
+ */
+export const sharedOrganizationDefault = (
+  configs: IEmailConfig[],
+  organizationId: string,
+): IEmailConfig | undefined => {
+  if (organizationId === DEFAULT_ORGANIZATION_ID) return undefined;
+  return configs
+    .filter(
+      (config) =>
+        isOutbound(config) &&
+        organizationOf(config) === DEFAULT_ORGANIZATION_ID &&
+        !!config.defaultForOrganizationIds?.includes(organizationId),
+    )
+    .reduce<IEmailConfig | undefined>(
+      // Ordinal, like the server's id order; not a locale-aware compare.
+      (lowest, config) => (!lowest || config.itemId < lowest.itemId ? config : lowest),
+      undefined,
+    );
+};
+
+/**
  * What "Organization default" sends through, as blocks-logic picks it: the organization's own
- * default, then the project default (`isProjectFallback`), then the platform default
- * (`isDefault`). Only from the configurations already loaded.
+ * default, then a Default organization configuration shared as its default, then the project
+ * default (`isProjectFallback`), then the platform default (`isDefault`). Only from the
+ * configurations already loaded.
  */
 export const resolveOrganizationDefault = (
   configs: IEmailConfig[],
@@ -48,6 +73,7 @@ export const resolveOrganizationDefault = (
     outbound.find(
       (config) => config.isOrganizationDefault && organizationOf(config) === organizationId,
     ) ??
+    sharedOrganizationDefault(outbound, organizationId) ??
     outbound.find((config) => config.isProjectFallback) ??
     outbound.find((config) => config.isDefault)
   );

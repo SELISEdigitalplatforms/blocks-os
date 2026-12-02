@@ -24,7 +24,10 @@ namespace Mail.DomainService.Tests
     /// exist before the change, so the same file measures the base commit and the candidate. The third scenario
     /// (blocks-os-net-react#225 §5) sends a Default organization template that names no configuration for an
     /// organization without a default, so the chain ends at the project default (IsProjectFallback); before that
-    /// change the element is ignored and the same send ends at the platform record.
+    /// change the element is ignored and the same send ends at the platform record. The fourth (blocks-os-net-react#226
+    /// §5) sends the same template for an organization that relies on a shared default (cfg-43, a Default organization
+    /// configuration listing it among 50 organizations); before that change the list is ignored and the send ends at
+    /// the project default.
     /// Run with: BLOCKS_PERF_TESTS=1 dotnet test server/tests/Mail.DomainService.Tests -c Release
     /// --filter FullyQualifiedName~MailMappingPerformanceTests --logger "console;verbosity=detailed"
     /// (optional BLOCKS_MAIL_PERF_OUT=&lt;file&gt; appends one line per scenario).
@@ -75,7 +78,7 @@ namespace Mail.DomainService.Tests
 
             // An organization with its own copy (the multi-org case), the Default organization (single-org), and an
             // organization without a default whose template names no configuration (the project default).
-            foreach (var (organization, purpose) in new[] { ("org-1", "Purpose-0042"), ("default", "Purpose-0042"), ("org-none", "Fallback") })
+            foreach (var (organization, purpose) in new[] { ("org-1", "Purpose-0042"), ("default", "Purpose-0042"), ("org-none", "Fallback"), ("org-shared", "Fallback") })
             {
                 BlocksContext.SetContext(BlocksContext.Create("t1", [], "caller", true, "/api/mail", organization, DateTime.UtcNow.AddMinutes(5),
                     "user@app.test", [], "caller", "", "Caller", "token", "t1"));
@@ -107,7 +110,7 @@ namespace Mail.DomainService.Tests
 
         // 1,000 templates: 450 purposes in the Default organization plus a copy of each in org-1 (900), 99 in other
         // organizations and one Default organization template without a configuration; 50 configurations, the
-        // platform record, one default per organization and one project default (cfg-44).
+        // platform record, one default per organization, one project default (cfg-44) and one shared default (cfg-43).
         private static void Seed(IMongoDatabase database)
         {
             var templates = new List<BsonDocument>(Templates);
@@ -126,13 +129,17 @@ namespace Mail.DomainService.Tests
             var configurations = Enumerable.Range(0, Configurations).Select(i => new BsonDocument
             {
                 { "_id", $"cfg-{i:D2}" }, { "Name", $"cfg-{i:D2}" }, { "Host", "smtp.test" }, { "Port", 587 },
-                { "OrganizationId", i is 0 or 44 ? "default" : $"org-{i % 12}" },
+                { "OrganizationId", i is 0 or 43 or 44 ? "default" : $"org-{i % 12}" },
                 { "IsDefault", i == 0 }, { "IsOrganizationDefault", i is > 0 and <= 12 }, { "IsInbound", i >= 45 },
-                { "IsProjectFallback", i == 44 }
+                { "IsProjectFallback", i == 44 },
+                { "DefaultForOrganizationIds", i == 43 ? SharedList() : new BsonArray() }
             });
             database.GetCollection<BsonDocument>("MailServerConfigurations").InsertMany(configurations);
             database.GetCollection<BsonDocument>("Users").InsertOne(new BsonDocument { { "_id", "u1" }, { "Email", "user@app.test" } });
         }
+
+        private static BsonArray SharedList() =>
+            new(Enumerable.Range(0, 49).Select(i => $"org-listed-{i:D2}").Append("org-shared"));
 
         private static BsonDocument Template(string id, string name, string organizationId, string configurationId) => new()
         {

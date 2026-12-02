@@ -1439,15 +1439,26 @@ namespace Localization.DomainService.Repositories
             }
 
             // Some keys changed or were deleted since they were read: one read-back tells which ones were written.
+            // The date alone is not enough: another writer (an edit, a move) can stamp the same millisecond, so a key
+            // also has to hold exactly the values this write set.
+            var serializer = (IBsonDocumentSerializer)BsonSerializer.LookupSerializer<BlocksLanguageKey>();
+            var resourcesField = ElementName(serializer, nameof(BlocksLanguageKey.Resources));
+            var partialField = ElementName(serializer, nameof(BlocksLanguageKey.IsPartiallyTranslated));
             var stored = await collection.Find(Builders<BlocksLanguageKey>.Filter.In(k => k.ItemId, ids))
-                .Project(Builders<BlocksLanguageKey>.Projection.Include(k => k.LastUpdateDate))
-                .ToListAsync();
+                .Project(Builders<BlocksLanguageKey>.Projection
+                    .Include(k => k.LastUpdateDate)
+                    .Include(k => k.Resources)
+                    .Include(k => k.IsPartiallyTranslated))
+                .ToListAsync().ConfigureAwait(false);
             var written = new HashSet<string>(StringComparer.Ordinal);
             foreach (var document in stored)
             {
                 if (document.TryGetValue("_id", out var storedId) && storedId.IsString
+                    && byId.TryGetValue(storedId.AsString, out var write)
                     && document.TryGetValue(nameof(BlocksLanguageKey.LastUpdateDate), out var storedDate) && storedDate.IsValidDateTime
-                    && storedDate.ToUniversalTime() == writeTime)
+                    && storedDate.ToUniversalTime() == writeTime
+                    && document.GetValue(resourcesField, BsonNull.Value).Equals(Serialized(serializer, nameof(BlocksLanguageKey.Resources), write.Key.Resources))
+                    && document.GetValue(partialField, BsonNull.Value).Equals(Serialized(serializer, nameof(BlocksLanguageKey.IsPartiallyTranslated), write.Key.IsPartiallyTranslated)))
                 {
                     written.Add(storedId.AsString);
                 }
@@ -1538,9 +1549,13 @@ namespace Localization.DomainService.Repositories
 
         private static string ElementName(IBsonDocumentSerializer serializer, string memberName) => MemberInfo(serializer, memberName).ElementName;
 
+        /// <summary>The member's value serialized as it is stored.</summary>
+        private static BsonValue Serialized(IBsonDocumentSerializer serializer, string memberName, object? value) =>
+            value == null ? BsonNull.Value : MemberInfo(serializer, memberName).SerializeValue(value);
+
         /// <summary>The member's value serialized as it is stored, wrapped in $literal so the pipeline never reads it as an expression.</summary>
         private static BsonDocument Literal(IBsonDocumentSerializer serializer, string memberName, object? value) =>
-            new("$literal", value == null ? BsonNull.Value : MemberInfo(serializer, memberName).SerializeValue(value));
+            new("$literal", Serialized(serializer, memberName, value));
 
         public async Task<long?> UpdateUilmResourceKeysForChangeAll(List<BlocksLanguageKey> uilmResourceKeys)
         {
