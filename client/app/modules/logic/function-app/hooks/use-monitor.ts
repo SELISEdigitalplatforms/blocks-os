@@ -1,6 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
+import type { ILogFilters, IRunFilters } from "@/modules/logic/function-app/types/functions-editor.types";
 
 const MONITOR_KEY = [FUNCTION_APP_QUERY_KEY, "monitor"];
 
@@ -75,4 +76,24 @@ export const useFunctionStats = (functionIds: string[], minutes: number, options
       refetchInterval: options?.refetchInterval ?? false,
       staleTime: 30_000,
     })),
+  });
+
+/** How often the Runs and Logs panels read again while they are live. */
+export const LIVE_REFRESH_MS = 3_000;
+
+/** Runs with the server-side filters (outcome, trigger, time window). Live = read again every few seconds. */
+export const useRunsFiltered = (filters: IRunFilters, page: number, size: number, options?: { live?: boolean }) =>
+  useQuery({
+    queryKey: [...MONITOR_KEY, "runs-filtered", filters, page, size],
+    queryFn: () => functionAppService.getRunsFiltered(filters, page, size),
+    refetchInterval: options?.live ? LIVE_REFRESH_MS : false,
+  });
+
+/** Log lines of all runs, newest first. The endpoint is new: an older server answers 404, which the panel shows as "not available". */
+export const useLogs = (filters: ILogFilters, page: number, size: number, options?: { live?: boolean }) =>
+  useQuery({
+    queryKey: [...MONITOR_KEY, "logs", filters, page, size],
+    queryFn: () => functionAppService.getLogs(filters, page, size),
+    refetchInterval: options?.live ? LIVE_REFRESH_MS : false,
+    retry: false,
   });
