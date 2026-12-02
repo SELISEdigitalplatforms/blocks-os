@@ -68,7 +68,7 @@ function renderPage(searchParams = "") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <NuqsTestingAdapter searchParams={searchParams}>
+      <NuqsTestingAdapter hasMemory searchParams={searchParams}>
         <DataAccessPage />
       </NuqsTestingAdapter>
     </QueryClientProvider>,
@@ -104,7 +104,8 @@ describe("DataAccessPage", () => {
     expect(list).toBeTruthy();
     expect(screen.getByRole("button", { name: /Build/ })).toBeTruthy();
 
-    // The URL-held service filter updates asynchronously; with CI coverage instrumentation it has taken over 4s.
+    // The service filter lives in the URL. The adapter needs hasMemory, or nuqs re-reads the unchanged URL
+    // once its update queue flushes and puts the filter back to "all".
     await user.click(screen.getByRole("button", { name: "Release", pressed: false }));
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Role/ })).toBeNull(), { timeout: 10_000 });
     expect(screen.getByRole("button", { name: /Build/ })).toBeTruthy();
