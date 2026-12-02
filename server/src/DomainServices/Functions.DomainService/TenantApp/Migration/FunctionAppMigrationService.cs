@@ -49,7 +49,9 @@ namespace Functions.DomainService.TenantApp.Migration
             if (!string.IsNullOrEmpty(head?.CommitId)) throw FunctionAppException.Conflict("The function app workspace already has commits; the migration runs only once.");
 
             var files = new List<WorkspaceFileRef>();
-            foreach (var (path, content) in plan.Files.OrderBy(f => f.Key, StringComparer.Ordinal))
+            // The first commit also holds the default files the migration did not write (a migrated init.ts wins).
+            var all = WorkspaceDefaults.Files.Where(d => !plan.Files.ContainsKey(d.Key)).Concat(plan.Files);
+            foreach (var (path, content) in all.OrderBy(f => f.Key, StringComparer.Ordinal))
             {
                 WorkspacePathRules.Require(path);
                 files.Add(new WorkspaceFileRef { Path = path, Hash = await _blobs.PutAsync(tenantId, content, cancellationToken), Size = WorkspacePathRules.SizeOf(content) });

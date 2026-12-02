@@ -164,8 +164,23 @@ namespace Functions.DomainService.TenantApp.Workspace
         {
             var copy = await _copies.GetAsync(tenantId, userId, cancellationToken);
             if (copy is not null) return copy;
-            var files = await FilesOfAsync(tenantId, head?.CommitId, cancellationToken);
-            return new WorkingCopyEntity { TenantId = tenantId, UserId = userId, BaseCommitId = head?.CommitId, Files = [.. files.Select(WorkspaceSnapshots.Copy)] };
+            if (head?.CommitId is null)
+            {
+                // A workspace nobody committed to yet starts with the default files (uncommitted, marked added).
+                return new WorkingCopyEntity { TenantId = tenantId, UserId = userId, BaseCommitId = null, Files = await DefaultFilesAsync(tenantId, cancellationToken) };
+            }
+            var files = await FilesOfAsync(tenantId, head.CommitId, cancellationToken);
+            return new WorkingCopyEntity { TenantId = tenantId, UserId = userId, BaseCommitId = head.CommitId, Files = [.. files.Select(WorkspaceSnapshots.Copy)] };
+        }
+
+        private async Task<List<WorkspaceFileRef>> DefaultFilesAsync(string tenantId, CancellationToken cancellationToken)
+        {
+            var files = new List<WorkspaceFileRef>();
+            foreach (var (path, content) in WorkspaceDefaults.Files)
+            {
+                files.Add(new WorkspaceFileRef { Path = path, Hash = await _blobs.PutAsync(tenantId, content, cancellationToken), Size = WorkspacePathRules.SizeOf(content) });
+            }
+            return files;
         }
 
         private async Task<IReadOnlyList<WorkspaceFileRef>> FilesOfAsync(string tenantId, string? commitId, CancellationToken cancellationToken, bool required = false)

@@ -19,14 +19,17 @@ namespace Functions.DomainService.TenantApp.Workspace
         public const string SettingsFolder = ".blocks/";
         public const string FunctionSettingsFolder = ".blocks/functions/";
         public const string MiddlewareSettingsFolder = ".blocks/middleware/";
+        /// <summary>Most sub-folders under functions/, middleware/ and lib/ (the regexes below hold the same number).</summary>
+        public const int MaxFolderDepth = 4;
 
-        [GeneratedRegex("^functions/([a-z0-9][a-z0-9-]{0,62})\\.ts$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+        // Up to MaxFolderDepth sub-folders under functions/, middleware/ and lib/ (user 2026-12-02); the id is the file name.
+        [GeneratedRegex("^functions/(?:[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}/){0,4}([a-z0-9][a-z0-9-]{0,62})\\.ts$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
         private static partial Regex FunctionFile();
 
-        [GeneratedRegex("^middleware/([A-Za-z0-9_-]{1,64})\\.ts$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+        [GeneratedRegex("^middleware/(?:[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}/){0,4}([A-Za-z0-9_-]{1,64})\\.ts$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
         private static partial Regex MiddlewareFile();
 
-        [GeneratedRegex("^lib/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\\.ts$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+        [GeneratedRegex("^lib/(?:[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}/){0,4}[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}\\.ts$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
         private static partial Regex LibFile();
 
         [GeneratedRegex("^\\.blocks/functions/([a-z0-9][a-z0-9-]{0,62})\\.json$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
@@ -41,7 +44,7 @@ namespace Functions.DomainService.TenantApp.Workspace
             if (string.IsNullOrEmpty(path) || path.Length > MaxPathLength) return $"A path is 1 to {MaxPathLength} characters.";
             if (path.Contains("..", StringComparison.Ordinal) || path.Contains('\\') || path.StartsWith('/')) return "No '..', '\\' or leading '/' in a path.";
             if (path is PackageJson or InitFile) return null;
-            return Matches(path) ? null : "TypeScript only: keep files in functions/<id>.ts, middleware/<name>.ts, lib/**.ts, init.ts or package.json.";
+            return Matches(path) ? null : "TypeScript only: keep files in functions/[folders/]<id>.ts, middleware/[folders/]<name>.ts, lib/[folders/]<name>.ts (at most 4 folders), init.ts or package.json.";
         }
 
         private static bool Matches(string path)
@@ -83,6 +86,21 @@ namespace Functions.DomainService.TenantApp.Workspace
             ArgumentNullException.ThrowIfNull(files);
             if (files.Count > MaxFiles) throw FunctionAppException.BadRequest($"A workspace holds at most {MaxFiles} files.");
             if (files.Sum(f => (long)f.Size) > MaxTotalBytes) throw FunctionAppException.BadRequest("A workspace holds at most 10 MiB.");
+            var duplicate = DuplicateId(files.Select(f => f.Path));
+            if (duplicate is not null) throw FunctionAppException.BadRequest(duplicate);
+        }
+
+        /// <summary>
+        /// Why two files share an id, or null. Function ids and middleware names are file names (sub-folders only group
+        /// files), so <c>functions/a/x.ts</c> and <c>functions/b/x.ts</c> would be the same function.
+        /// </summary>
+        public static string? DuplicateId(IEnumerable<string> paths)
+        {
+            var list = paths.ToList();
+            var function = list.Select(FunctionIdOf).Where(id => id is not null).GroupBy(id => id, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
+            if (function is not null) return $"Two files define the function '{function.Key}'; file names are ids and must be unique.";
+            var middleware = list.Select(MiddlewareNameOf).Where(id => id is not null).GroupBy(id => id, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
+            return middleware is null ? null : $"Two files define the middleware '{middleware.Key}'; file names are ids and must be unique.";
         }
 
         private static string? GroupOf(Regex regex, string path)

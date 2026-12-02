@@ -45,6 +45,37 @@ namespace Functions.DomainService.Tests.TenantApp
             entry.ContainsKey(WorkspaceSettings.ActionsField).Should().BeFalse();
         }
 
+        [Theory]
+        [InlineData("functions/orders/create-order.ts", "create-order")]
+        [InlineData("functions/a/b/c/d/get-order.ts", "get-order")]
+        public void NestedFunctionFiles_UpToFourFolders_KeepTheFileNameAsId(string path, string id)
+        {
+            WorkspacePathRules.Problem(path).Should().BeNull();
+            WorkspacePathRules.FunctionIdOf(path).Should().Be(id);
+        }
+
+        [Theory]
+        [InlineData("functions/a/b/c/d/e/get-order.ts")]
+        [InlineData("lib/a/b/c/d/e/x.ts")]
+        [InlineData("middleware/a/b/c/d/e/check.ts")]
+        public void FiveFolders_AreRefused(string path) => WorkspacePathRules.Problem(path).Should().NotBeNull();
+
+        [Fact]
+        public void SameIdInTwoFolders_IsADuplicate()
+        {
+            WorkspacePathRules.DuplicateId(["functions/a/x.ts", "functions/b/x.ts"]).Should().NotBeNull();
+            WorkspacePathRules.DuplicateId(["middleware/auth/check.ts", "middleware/check.ts"]).Should().NotBeNull();
+            WorkspacePathRules.DuplicateId(["functions/x.ts", "middleware/x.ts", "lib/x.ts"]).Should().BeNull();
+        }
+
+        [Fact]
+        public void DefaultFiles_AreValidWorkspaceFiles_ThatOnlyLog()
+        {
+            WorkspaceDefaults.Files.Keys.Should().BeEquivalentTo("middleware/default.ts", "lib/index.ts", "init.ts");
+            WorkspaceDefaults.Files.Keys.Should().OnlyContain(p => WorkspacePathRules.Problem(p) == null);
+            WorkspaceDefaults.Files.Values.Should().OnlyContain(c => c.Contains("console.log", StringComparison.Ordinal));
+        }
+
         [Fact]
         public void MiddlewareOrder_IsAWholeNumber_LikeTheBuildContract()
         {

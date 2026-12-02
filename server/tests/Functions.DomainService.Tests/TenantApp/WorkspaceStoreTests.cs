@@ -44,6 +44,26 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
+        public async Task NewWorkspace_StartsWithTheDefaultFiles_AsUncommittedAdds()
+        {
+            var copy = await _workspace.GetWorkingCopyAsync(_tenant, U1);
+
+            copy.Files.Select(f => f.Path).Should().BeEquivalentTo(WorkspaceDefaults.Files.Keys);
+            copy.Files.Should().OnlyContain(f => f.Status == WorkspaceFileStatus.Added);
+            (await _workspace.GetFileAsync(_tenant, U1, WorkspaceDefaults.MiddlewarePath, null)).Content.Should().Be(WorkspaceDefaults.Middleware);
+        }
+
+        [Fact]
+        public async Task SecondFileWithTheSameFunctionId_InAnotherFolder_IsRefused()
+        {
+            var version = await SaveAsync(U1, "functions/orders/create-order.ts", "export default async () => 1;\n");
+
+            var act = () => _workspace.SaveFileAsync(_tenant, U1, "functions/billing/create-order.ts", "x", version);
+
+            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(400);
+        }
+
+        [Fact]
         public async Task SaveOnAStaleVersion_IsRefusedWith409()
         {
             var version = await SaveAsync(U1, Orders, "v1");
