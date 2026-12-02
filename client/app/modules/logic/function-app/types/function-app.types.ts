@@ -315,6 +315,25 @@ export interface INpmPackageVersions {
   versions: string[];
 }
 
+/** A build as OS stores it (FunctionAppBuilds, 14 days). `log` and `sbomJson` come only with one build. */
+export interface IBuildEntry {
+  id: string;
+  deployId: string;
+  commitId: string | null;
+  status: string;
+  stage: string | null;
+  durationsMs: Record<string, number>;
+  errorCount: number;
+  warningCount: number;
+  codes: string[];
+  reportJson: string | null;
+  log?: string | null;
+  sbomJson?: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  receivedAt: string;
+}
+
 /** The `{ code, message }` body of a refused Function App call. */
 export interface IFunctionAppError {
   code?: string;

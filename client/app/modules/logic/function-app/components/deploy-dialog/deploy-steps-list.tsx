@@ -23,7 +23,7 @@ const COLOR: Record<StepState, string> = {
   skipped: MUTED,
 };
 
-const STEP_KEYS: Record<IDeployStep["key"], string> = {
+export const STEP_KEYS: Record<IDeployStep["key"], string> = {
   codeCheck: "DEPLOY.STEP_CODE_CHECK",
   typeCheck: "DEPLOY.STEP_TYPE_CHECK",
   install: "DEPLOY.STEP_INSTALL",

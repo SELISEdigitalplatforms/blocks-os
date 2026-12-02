@@ -33,7 +33,7 @@ const stepOfCode = (code: string): DeployStepKey | null => {
   return null;
 };
 
-const stepOfStage = (stage: BuildStage): DeployStepKey =>
+export const stepOfStage = (stage: BuildStage): DeployStepKey =>
   DEPLOY_STEPS.find((step) => (step.stages as readonly BuildStage[]).includes(stage))?.key ?? "codeCheck";
 
 const sumDurations = (record: IDeployRecord, stages: readonly BuildStage[]) => {

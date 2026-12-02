@@ -5,6 +5,7 @@ import {
 } from "@/modules/logic/function-app/constants/function-app.constant";
 import type {
   IAuditEvent,
+  IBuildEntry,
   ICommitResult,
   IDeployEntry,
   IDeployRecord,
@@ -161,6 +162,11 @@ export class FunctionAppService {
 
   getPodEvents = (page: number, size: number): Promise<IPage<IPodEvent>> =>
     this.http.get(`${E.MONITOR_POD_EVENTS}${query({ page, size })}`);
+
+  getBuilds = (page: number, size: number): Promise<IPage<IBuildEntry>> =>
+    this.http.get(`${E.MONITOR_BUILDS}${query({ page, size })}`);
+
+  getBuild = (buildId: string): Promise<IBuildEntry> => this.http.get(`${E.MONITOR_BUILDS}/${encodeURIComponent(buildId)}`);
 
   getAudit = (page: number, size: number): Promise<IPage<IAuditEvent>> =>
     this.http.get(`${E.MONITOR_AUDIT}${query({ page, size })}`);

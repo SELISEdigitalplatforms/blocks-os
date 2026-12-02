@@ -23,11 +23,38 @@ export const useLastLiveDeploy = () => {
   return data?.items.find((item) => item.status === "succeeded") ?? null;
 };
 
+/** A page of deploys (OS records). */
+export const useDeployPage = (page: number, size: number) =>
+  useQuery({
+    queryKey: [...DEPLOYS_QUERY_KEY, "page", page, size],
+    queryFn: () => functionAppService.getDeploys(page, size),
+    refetchInterval: (query) =>
+      query.state.data?.items.some((item) => item.status === "queued" || item.status === "running") ? 5_000 : false,
+  });
+
+/** Builds (without log and SBOM), to show the failed step of each deploy. */
+export const useBuilds = (size = 50) =>
+  useQuery({
+    queryKey: [...DEPLOYS_QUERY_KEY, "builds", size],
+    queryFn: () => functionAppService.getBuilds(0, size),
+    staleTime: 10_000,
+  });
+
+/** One build with its log and SBOM; a build older than 14 days is gone (404). */
+export const useBuild = (buildId: string | null | undefined) =>
+  useQuery({
+    queryKey: [...DEPLOYS_QUERY_KEY, "build", buildId],
+    queryFn: () => functionAppService.getBuild(buildId as string),
+    enabled: !!buildId,
+    retry: false,
+  });
+
 export const useDeployRecord = (deployId: string | null | undefined) =>
   useQuery({
     queryKey: [...DEPLOYS_QUERY_KEY, "record", deployId],
     queryFn: () => functionAppService.getDeploy(deployId as string),
     enabled: !!deployId,
+    retry: false,
   });
 
 /** The tenant app's state on the cluster (running, sleeping, paused …). */

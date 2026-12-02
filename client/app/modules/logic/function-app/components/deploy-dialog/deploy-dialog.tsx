@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
@@ -142,7 +142,12 @@ export const DeployDialog = ({ commitId, previousLive, runningDeployId = null, o
           <Problem key={`${finding.code}-${finding.where}`} finding={finding} onOpenPackages={openPackages} />
         ))}
 
-        <DialogFooter>
+        <DialogFooter className="items-center">
+          {deployId && outcome !== "running" && (
+            <Link to={scoped(FUNCTION_APP_ROUTES.DEPLOY(deployId))} onClick={onClose} className="mr-auto text-xs font-semibold text-primary hover:underline">
+              {t("BANNER.VIEW_DETAILS")}
+            </Link>
+          )}
           {outcome === "succeeded" ? (
             <>
               <Button variant="outline" onClick={() => navigate(scoped(FUNCTION_APP_ROUTES.DASHBOARD))}>

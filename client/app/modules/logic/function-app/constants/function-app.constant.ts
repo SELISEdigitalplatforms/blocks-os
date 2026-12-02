@@ -28,6 +28,7 @@ export const FUNCTION_APP_ENDPOINTS = {
   MONITOR_STATS: `${BASE}/monitor/stats`,
   MONITOR_POD_EVENTS: `${BASE}/monitor/pod-events`,
   MONITOR_AUDIT: `${BASE}/monitor/audit`,
+  MONITOR_BUILDS: `${BASE}/monitor/builds`,
   PACKAGES_SEARCH: `${BASE}/packages/search`,
   PACKAGES_VERSIONS: `${BASE}/packages/versions`,
 } as const;
@@ -63,6 +64,8 @@ export const FUNCTION_APP_ROUTES = {
   MERGE: "functions/-/merge",
   PLAYGROUND: "functions/-/playground",
   DASHBOARD: "functions/-/dashboard",
+  DEPLOYS: "functions/-/deploys",
+  DEPLOY: (id: string) => `functions/-/deploys/${id}`,
 } as const;
 
 export const FUNCTION_APP_QUERY_KEY = "function-app";

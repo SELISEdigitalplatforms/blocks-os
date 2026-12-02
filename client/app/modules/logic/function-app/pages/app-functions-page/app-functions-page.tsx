@@ -11,6 +11,7 @@ import { PAGE_SIZE_OPTIONS, Pagination } from "@/modules/logic/components/ui-kit
 import { FunctionsFilterToolBar } from "@/modules/logic/functions/components/functions-filter-toolbar";
 import { useFunctionsFilterQueryParams } from "@/modules/logic/functions/hooks/use-functions-filter-query-params";
 import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
+import { LastDeployBanner } from "@/modules/logic/function-app/components/last-deploy-banner/last-deploy-banner";
 import { AppStatusLine } from "@/modules/logic/function-app/components/app-status-line/app-status-line";
 import { AppFunctionsTable } from "@/modules/logic/function-app/components/app-functions-table/app-functions-table";
 import { AppHeaderActions } from "@/modules/logic/function-app/components/app-header-actions/app-header-actions";
@@ -148,6 +149,8 @@ export const AppFunctionsPage = () => {
           onCommitOpenChange={setIsCommitOpen}
         />
       </div>
+
+      <LastDeployBanner />
 
       <Tabs value={view.tab} onValueChange={(tab) => setView({ tab: tab as (typeof TABS)[number] })} className="flex flex-col gap-3">
         <div className="-mx-1 overflow-x-auto px-1 pb-0.5">

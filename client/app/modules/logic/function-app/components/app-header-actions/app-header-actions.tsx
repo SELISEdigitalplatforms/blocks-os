@@ -113,6 +113,9 @@ export const AppHeaderActions = ({ showNewFunction, onNewFunction, commitOpen, o
           {t("HEADER.HISTORY")}
         </Link>
       </Button>
+      <Button size="sm" variant="outline" asChild>
+        <Link to={scoped(FUNCTION_APP_ROUTES.DEPLOYS)}>{t("HEADER.DEPLOYS")}</Link>
+      </Button>
       {showNewFunction && (
         <Button size="sm" variant="outline" className="gap-1.5" onClick={onNewFunction}>
           <Plus className="h-3.5 w-3.5" />
