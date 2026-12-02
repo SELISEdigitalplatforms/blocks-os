@@ -325,6 +325,25 @@ describe("filter-toolbar/dropdown-search-input", () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith({ selected: "name", value: "" });
   });
 
+  it("cancels a pending search when another field is selected", () => {
+    const onChange = vi.fn();
+    render(
+      <DropdownSearchInput
+        value={{ selected: "name", value: "" }}
+        onChange={onChange}
+        options={options}
+        placeholder="Search"
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("Search"), { target: { value: "abc" } });
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    fireEvent.click(screen.getByRole("option", { name: "Email" }));
+    act(() => vi.advanceTimersByTime(300));
+
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ selected: "email", value: "" });
+  });
+
   it("does not call onChange after unmounting with a pending debounce", () => {
     const onChange = vi.fn();
     const { unmount } = render(

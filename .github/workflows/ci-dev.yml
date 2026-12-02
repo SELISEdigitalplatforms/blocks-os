@@ -226,6 +226,9 @@ jobs:
         with:
           name: vitest-blob-${{ matrix.shard }}
           path: client/.vitest-reports/
+          # upload-artifact v4.4+ skips hidden paths by default, and .vitest-reports is one: without this nothing is
+          # uploaded and the client SonarQube job reports 0% coverage.
+          include-hidden-files: true
           retention-days: 1
           if-no-files-found: ignore
 
