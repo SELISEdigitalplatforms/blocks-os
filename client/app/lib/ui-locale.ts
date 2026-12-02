@@ -61,7 +61,7 @@ export interface UiDateFormat {
   /** date-fns pattern used for English (keeps today's output). */
   englishPattern?: string;
   /** Intl locale used for English when there is no pattern; `undefined` = the browser locale. */
-  englishLocale?: string | undefined;
+  englishLocale?: string;
   /** Options used on the English Intl path; defaults to `intl`. */
   englishIntl?: Intl.DateTimeFormatOptions;
 }
@@ -106,6 +106,6 @@ export const formatUiNumber = (
   englishLocale = "en-US",
 ): string => {
   const locale = uiDateLocale(code);
-  if (locale === ENGLISH_DATE_LOCALE) return value.toLocaleString(englishLocale, options);
+  if (locale === ENGLISH_DATE_LOCALE) return value.toLocaleString(englishLocale, options ?? {});
   return new Intl.NumberFormat(locale, options).format(value);
 };
