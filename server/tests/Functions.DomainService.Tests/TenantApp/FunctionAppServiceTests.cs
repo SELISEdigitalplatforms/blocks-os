@@ -140,6 +140,39 @@ namespace Functions.DomainService.Tests.TenantApp
             lockfiles.Verify(l => l.SetAsync(Tenant, "{}", "b1", It.IsAny<CancellationToken>()), Times.Once);
         }
 
+        [Fact]
+        public async Task Callback_KeepsTheBuildLogAndSbom_ForTheDeployDetail()
+        {
+            _deploys.Setup(d => d.GetAsync(DeployId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new FunctionAppDeployEntity { DeployId = DeployId, TenantId = Tenant, CommitId = "c9", BuildId = "b1" });
+            _deploys.Setup(d => d.FinishAsync(DeployId, "failed", "done", null, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            var monitor = new Mock<IFunctionAppMonitorRepository>();
+            FunctionAppBuildEntity? stored = null;
+            monitor.Setup(m => m.UpsertBuildAsync(Tenant, It.IsAny<FunctionAppBuildEntity>(), It.IsAny<CancellationToken>()))
+                .Callback<string, FunctionAppBuildEntity, CancellationToken>((_, build, _) => stored = build);
+            var auth = new ServiceCallerAuthenticator(Options.Create(new FunctionAppOptions { Service = new FunctionAppOptions.ServiceOptions { CallbackToken = CallbackToken } }));
+            var callbacks = new DeployCallbackService(auth, _deploys.Object, _tenants.Object,
+                new DeployCallbackStores(monitor.Object, Mock.Of<IFunctionAppLockfileRepository>(), Mock.Of<IFunctionAppAuditWriter>()), NullLogger<DeployCallbackService>.Instance);
+            var body = JsonDocument.Parse($$$"""{"deployId":"d1","tenantId":"{{{Tenant}}}","status":"failed","stage":"done","log":"#1 started\n#5 package check failed","sbom":{"bomFormat":"CycloneDX","components":[{"name":"axios","version":"1.6.0"}]},"report":{"status":"failed","errors":[],"warnings":[]}}""").RootElement;
+
+            await callbacks.HandleAsync(CallbackToken, body);
+
+            stored!.Log.Should().Contain("#5 package check failed");
+            stored.SbomJson.Should().Contain("CycloneDX");
+        }
+
+        [Fact]
+        public void LongBuildLog_KeepsItsEnd()
+        {
+            var log = new string('a', DeployCallbackService.MaxLogChars) + "END";
+            var body = JsonDocument.Parse(JsonSerializer.Serialize(new { log })).RootElement;
+
+            var kept = DeployCallbackService.LogOf(body)!;
+
+            kept.Length.Should().Be(DeployCallbackService.MaxLogChars);
+            kept.Should().EndWith("END");
+        }
+
         // ---------------------------------------------------------------- npm
 
         private static NpmPackageService Npm(Mock<INpmRegistryClient> client)

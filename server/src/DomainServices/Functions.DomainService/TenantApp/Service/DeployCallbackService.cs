@@ -46,6 +46,8 @@ namespace Functions.DomainService.TenantApp.Service
     {
         public const int MaxLockfileChars = 5 * 1024 * 1024;
         public const int MaxReportChars = 1024 * 1024;
+        public const int MaxLogChars = 1024 * 1024;
+        public const int MaxSbomChars = 2 * 1024 * 1024;
         private const string StatusField = "status";
         private const string ErrorStatus = "error";
 
@@ -118,10 +120,33 @@ namespace Functions.DomainService.TenantApp.Service
                 ErrorCount = hasReport ? Count(report, "errors") : 0,
                 WarningCount = hasReport ? Count(report, "warnings") : 0,
                 ReportJson = reportJson is { Length: <= MaxReportChars } ? reportJson : null,
+                Log = LogOf(body),
+                SbomJson = SbomOf(body),
                 StartedAt = record.RequestedAt,
                 FinishedAt = now,
                 ReceivedAt = now,
             }, cancellationToken);
+        }
+
+        /// <summary>The build log, cut to its last <see cref="MaxLogChars"/> characters (the end says why it failed).</summary>
+        internal static string? LogOf(JsonElement body)
+        {
+            var log = Text(body, "log");
+            if (string.IsNullOrEmpty(log)) return null;
+            return log.Length <= MaxLogChars ? log : log[^MaxLogChars..];
+        }
+
+        /// <summary>The SBOM as JSON text (sent as an object or as text); one over the limit is not kept.</summary>
+        internal static string? SbomOf(JsonElement body)
+        {
+            if (!body.TryGetProperty("sbom", out var sbom)) return null;
+            var text = sbom.ValueKind switch
+            {
+                JsonValueKind.Object => sbom.GetRawText(),
+                JsonValueKind.String => sbom.GetString(),
+                _ => null,
+            };
+            return text is { Length: > 0 and <= MaxSbomChars } ? text : null;
         }
 
         private static string? Text(JsonElement element, string name)

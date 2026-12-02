@@ -56,6 +56,10 @@ Root DB: `FunctionAppTenants`, `FunctionAppDeploys`, `FunctionAppServiceBatches`
 Tenant DB: `FunctionWorkspaceBlobs`, `FunctionWorkspaceCommits`, `FunctionWorkspaceHeads`, `FunctionWorkingCopies`,
 `FunctionAppLockfiles`, and monitor data with TTL on `ReceivedAt`: `FunctionAppRuns` / `FunctionAppRunLogs` (30 d),
 `FunctionMinuteStats` (7 d), `FunctionPodEvents` (30 d), `FunctionAppBuilds` (14 d), `FunctionAppAuditEvents` (365 d),
-`FunctionAppMonitorBatches` (2 d). Runs, logs, builds and audit use their own names, not the old runner's
+`FunctionAppMonitorBatches` (2 d).
+The deploy callback may carry `log` (build log text, last 1 MiB kept) and `sbom` (CycloneDX JSON, max 2 MiB); both are
+stored on the build in `FunctionAppBuilds` (14 d) and returned by `GET monitor/builds/{id}` (not by the list).
+New workspaces start with the log-only default files `middleware/default.ts`, `lib/index.ts` and `init.ts`
+(`WorkspaceDefaults`); `functions/`, `middleware/` and `lib/` take up to 4 sub-folders and ids are file names. Runs, logs, builds and audit use their own names, not the old runner's
 collections, because those hold typed documents of the old path. Login passwords: tenant secrets
 `fn-app-redis-password`, `fn-app-mongo-password` (type service).

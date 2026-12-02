@@ -101,6 +101,10 @@ namespace Functions.DomainService.TenantApp.Monitor
         public List<string> Codes { get; set; } = [];
         /// <summary>The builder report without the lockfile (JSON), from the deploy callback; findings for the UI.</summary>
         public string? ReportJson { get; set; }
+        /// <summary>The build log the service sends with the callback (its last 1 MiB), for the deploy detail and download.</summary>
+        public string? Log { get; set; }
+        /// <summary>The CycloneDX SBOM of the image (JSON, at most 2 MiB), from the callback.</summary>
+        public string? SbomJson { get; set; }
         public DateTime? StartedAt { get; set; }
         public DateTime? FinishedAt { get; set; }
         public DateTime ReceivedAt { get; set; }

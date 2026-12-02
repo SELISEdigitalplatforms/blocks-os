@@ -59,10 +59,17 @@ namespace Functions.DomainService.TenantApp.Monitor
                 Builders<FunctionPodEventEntity>.Filter.Eq(e => e.TenantId, tenantId),
                 Builders<FunctionPodEventEntity>.Sort.Descending(e => e.At), page, size, cancellationToken);
 
-        public Task<(IReadOnlyList<FunctionAppBuildEntity> Items, long Total)> GetBuildsAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default)
-            => PageAsync(Collection<FunctionAppBuildEntity>(tenantId, FunctionAppConstants.BuildsCollection),
-                Builders<FunctionAppBuildEntity>.Filter.Eq(b => b.TenantId, tenantId),
-                Builders<FunctionAppBuildEntity>.Sort.Descending(b => b.ReceivedAt), page, size, cancellationToken);
+        /// <summary>A page of builds without their log and SBOM (those are read with one build).</summary>
+        public async Task<(IReadOnlyList<FunctionAppBuildEntity> Items, long Total)> GetBuildsAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default)
+        {
+            var collection = Collection<FunctionAppBuildEntity>(tenantId, FunctionAppConstants.BuildsCollection);
+            var filter = Builders<FunctionAppBuildEntity>.Filter.Eq(b => b.TenantId, tenantId);
+            var total = await collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
+            var items = await collection.Find(filter)
+                .Project<FunctionAppBuildEntity>(Builders<FunctionAppBuildEntity>.Projection.Exclude(b => b.Log).Exclude(b => b.SbomJson))
+                .Sort(Builders<FunctionAppBuildEntity>.Sort.Descending(b => b.ReceivedAt)).Skip(page * size).Limit(size).ToListAsync(cancellationToken);
+            return (items, total);
+        }
 
         public async Task<FunctionAppBuildEntity?> GetBuildAsync(string tenantId, string buildId, CancellationToken cancellationToken = default)
             => await Collection<FunctionAppBuildEntity>(tenantId, FunctionAppConstants.BuildsCollection)
