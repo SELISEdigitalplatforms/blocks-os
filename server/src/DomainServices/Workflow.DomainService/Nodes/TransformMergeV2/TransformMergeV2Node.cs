@@ -144,30 +144,16 @@ namespace Workflow.DomainService.Nodes.TransformMergeV2
             var resolveClash = clash.ResolveClash ?? string.Empty;
             var includeUnpaired = options?.IncludeUnpaired ?? false;
 
-            var preferredIndex = inputs.Count - 1;
-            if (resolveClash.Contains("preferInput", StringComparison.Ordinal))
+            if (!TryPreferredIndex(resolveClash, inputs.Count, out var preferredIndex))
             {
-                var number = resolveClash.Replace("preferInput", string.Empty, StringComparison.Ordinal);
-                if (!int.TryParse(number, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out var input)
-                    || input < 1 || input > inputs.Count)
-                {
-                    return NodeExecutionResult.Failed(
-                        $"When Field Values Clash prefers an input that does not exist: {resolveClash} (Number of Inputs is {inputs.Count}).");
-                }
-                preferredIndex = input - 1;
+                return NodeExecutionResult.Failed(
+                    $"When Field Values Clash prefers an input that does not exist: {resolveClash} (Number of Inputs is {inputs.Count}).");
             }
 
             var jsons = inputs.Select(items => items.Select(Json).ToList()).ToList();
             var preferred = jsons[preferredIndex];
             var addSuffix = resolveClash == "addSuffix";
-            if (addSuffix)
-            {
-                for (var k = 0; k < jsons.Count; k++)
-                {
-                    var suffix = (k + 1).ToString(CultureInfo.InvariantCulture);
-                    jsons[k] = jsons[k].Select(json => LodashMerge.AddSuffix(json, suffix)).ToList();
-                }
-            }
+            if (addSuffix) AddInputSuffixes(jsons);
 
             var lengths = inputs.Select(items => items.Count).ToList();
             var entries = includeUnpaired ? lengths.Max() : lengths.Min();
@@ -177,45 +163,82 @@ namespace Workflow.DomainService.Nodes.TransformMergeV2
                 return NodeExecutionResult.Successful([]);
             }
 
-            // n8n hides Merging Nested Fields and Minimize Empty Fields with addSuffix and drops hidden values on save;
-            // shown, a missing Merging Nested Fields is its default, deepMerge.
-            var mergeMode = addSuffix ? null : clash.MergeMode ?? "deepMerge";
-            var overrideEmpty = !addSuffix && clash.OverrideEmpty;
-            var shallow = mergeMode == "shallowMerge";
-            // n8n's selectMergeMethod: an unknown merge mode falls back to a plain deep merge, without the customizer.
-            var skipEmpty = overrideEmpty && (shallow || mergeMode == "deepMerge");
-
-            var outputItems = new List<NodeOutputItem>();
-            for (var i = 0; i < entries; i++)
-            {
-                var sources = jsons.Select(items => i < items.Count ? items[i] : new BsonDocument()).ToList();
-                sources.Add(i < preferred.Count ? preferred[i] : new BsonDocument());
-
-                var output = new BsonDocument();
-                foreach (var source in sources)
-                {
-                    if (shallow) LodashMerge.Assign(output, source, skipEmpty);
-                    else LodashMerge.Merge(output, source, skipEmpty);
-                }
-
-                var paired = inputs.Select(items => i < items.Count ? items[i] : null).ToList();
-                outputItems.Add(new NodeOutputItem
-                {
-                    Data = new NodeOutputItemData
-                    {
-                        Input = new BsonArray(paired.Select(item => item?.Data.Output ?? BsonNull.Value)),
-                        Output = output,
-                        // As saved: the enum would otherwise be stored as a number.
-                        Parameters = context.Parameters,
-                    },
-                    Branch = "source",
-                    ParentItemIds = paired.Where(item => item != null).Select(item => item!.Id).Distinct().ToList(),
-                });
-            }
+            var (shallow, skipEmpty) = MergeMethod(clash, addSuffix);
+            var outputItems = Enumerable.Range(0, entries)
+                .Select(i => CombineAt(context, inputs, jsons, preferred, i, shallow, skipEmpty))
+                .ToList();
 
             context.Log.Info(ExecutionLogStages.MergeApplied, "Combined {Count} item(s) by position from {Inputs} input(s).",
                 outputItems.Count, inputs.Count(items => items.Count > 0));
             return NodeExecutionResult.Successful(outputItems);
+        }
+
+        /// <summary>The input whose item wins: "preferInput&lt;N&gt;" (false when input N does not exist), otherwise the last.</summary>
+        private static bool TryPreferredIndex(string resolveClash, int inputCount, out int preferredIndex)
+        {
+            preferredIndex = inputCount - 1;
+            if (!resolveClash.Contains("preferInput", StringComparison.Ordinal)) return true;
+
+            var number = resolveClash.Replace("preferInput", string.Empty, StringComparison.Ordinal);
+            if (!int.TryParse(number, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out var input)
+                || input < 1 || input > inputCount)
+            {
+                return false;
+            }
+            preferredIndex = input - 1;
+            return true;
+        }
+
+        /// <summary>Renames every input's top-level keys to key_&lt;input number&gt;.</summary>
+        private static void AddInputSuffixes(List<List<BsonDocument>> jsons)
+        {
+            for (var k = 0; k < jsons.Count; k++)
+            {
+                var suffix = (k + 1).ToString(CultureInfo.InvariantCulture);
+                jsons[k] = jsons[k].Select(json => LodashMerge.AddSuffix(json, suffix)).ToList();
+            }
+        }
+
+        /// <summary>
+        /// n8n's selectMergeMethod. n8n hides Merging Nested Fields and Minimize Empty Fields with addSuffix and drops
+        /// hidden values on save; shown, a missing Merging Nested Fields is its default, deepMerge. An unknown merge mode
+        /// falls back to a plain deep merge, without the customizer.
+        /// </summary>
+        private static (bool Shallow, bool SkipEmpty) MergeMethod(MergeClashValues clash, bool addSuffix)
+        {
+            if (addSuffix) return (false, false);
+            var mergeMode = clash.MergeMode ?? "deepMerge";
+            var shallow = mergeMode == "shallowMerge";
+            return (shallow, clash.OverrideEmpty && (shallow || mergeMode == "deepMerge"));
+        }
+
+        /// <summary>Output item i: every input's item i in input order, then the preferred input's item i again.</summary>
+        private static NodeOutputItem CombineAt(NodeExecutionContext context, List<List<WorkflowItemExecutionEntity>> inputs,
+            List<List<BsonDocument>> jsons, List<BsonDocument> preferred, int i, bool shallow, bool skipEmpty)
+        {
+            var sources = jsons.Select(items => i < items.Count ? items[i] : new BsonDocument()).ToList();
+            sources.Add(i < preferred.Count ? preferred[i] : new BsonDocument());
+
+            var output = new BsonDocument();
+            foreach (var source in sources)
+            {
+                if (shallow) LodashMerge.Assign(output, source, skipEmpty);
+                else LodashMerge.Merge(output, source, skipEmpty);
+            }
+
+            var paired = inputs.Select(items => i < items.Count ? items[i] : null).ToList();
+            return new NodeOutputItem
+            {
+                Data = new NodeOutputItemData
+                {
+                    Input = new BsonArray(paired.Select(item => item?.Data.Output ?? BsonNull.Value)),
+                    Output = output,
+                    // As saved: the enum would otherwise be stored as a number.
+                    Parameters = context.Parameters,
+                },
+                Branch = "source",
+                ParentItemIds = paired.Where(item => item != null).Select(item => item!.Id).Distinct().ToList(),
+            };
         }
 
         /// <summary>An item's json as n8n sees it: its output when that is a document, otherwise {"data": output}.</summary>
