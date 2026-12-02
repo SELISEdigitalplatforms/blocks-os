@@ -12,12 +12,18 @@ import {
 import { Label } from "@/components/ui-kits/label/label";
 import { TRACE_REQUEST_SOURCE_TYPE } from "@blocks-lmt/constants/trace.constant";
 import { useGetRestoredDataRetentionDays } from "@blocks-lmt/hooks/use-trace";
-import { format } from "date-fns";
+import { formatUiDate, type UiDateFormat } from "@/lib/ui-locale";
 import { Loader2 } from "lucide-react";
 import { parseCalendarDay, toUtcCalendarDay } from "@blocks-lmt/utils/restore-date-range";
 import { DateRange } from "react-day-picker";
 import { DateRangePicker } from "../date-range-picker";
 import { useT } from "@seliseblocks/genesis-os";
+
+/** Range bounds: "Mar 2, 2026" in English, as before; other languages use their own Intl format. */
+const RANGE_DATE: UiDateFormat = {
+  englishPattern: "MMM d, yyyy",
+  intl: { month: "short", day: "numeric", year: "numeric" },
+};
 
 interface RequestTracesModalProps {
   open: boolean;
@@ -71,13 +77,13 @@ export function RequestTracesModal({
   let helperText = t("REQUEST_TRACES_MODAL.LOADING_THE_AVAILABLE_RANGE");
   if (maxDate && minDate) {
     helperText = t("REQUEST_TRACES_MODAL.ALLOWED_RANGE_FROM_TO", {
-      from: format(minDate, "MMM d, yyyy"),
-      to: format(maxDate, "MMM d, yyyy"),
+      from: formatUiDate(minDate, RANGE_DATE),
+      to: formatUiDate(maxDate, RANGE_DATE),
     });
   } else if (maxDate) {
     // "before" would exclude this date, but it is selectable — cold picks up the day after it.
     helperText = t("REQUEST_TRACES_MODAL.ALLOWED_RANGE_ON_OR_BEFORE", {
-      to: format(maxDate, "MMM d, yyyy"),
+      to: formatUiDate(maxDate, RANGE_DATE),
     });
   }
 

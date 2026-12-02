@@ -7,7 +7,7 @@ import { CopyToClipboardButton } from "@/components/copy-to-clipboard-button";
 import { cn, formatDate, parseDateString } from "@/lib/utils";
 import { formatDurationMs } from "@blocks-lmt/utils";
 import { getTraceStatus, type TraceTree } from "@blocks-lmt/models/trace.model";
-import { buildTraceFlow, type TraceFlow } from "@blocks-lmt/utils/trace-flow.util";
+import { buildTraceFlow, MAX_FLOW_STEPS, type TraceFlow } from "@blocks-lmt/utils/trace-flow.util";
 import { TimelineAxis } from "../timeline-axis";
 import { timelineContext } from "../trace-details";
 import { describeTransfer } from "./trace-story-narration";
@@ -559,7 +559,8 @@ export const TraceStoryView = () => {
   const { t } = useT(I18N_MODULE);
   const { traceHistory, isLoading } = useContext(timelineContext);
   const current = traceHistory.at(-1)?.current ?? null;
-  const flow = useMemo(() => buildTraceFlow(current), [current]);
+  // `t` changes with the language and when published text arrives, so the labels baked into the flow are rebuilt.
+  const flow = useMemo(() => buildTraceFlow(current, MAX_FLOW_STEPS, t), [current, t]);
   if (isLoading || !current) return <TraceStorySkeleton />;
   if (!flow.steps.length)
     return <p className="text-sm">{t("TRACE_STORY.THIS_TRACE_HAS_NO_RECORDED")}</p>;

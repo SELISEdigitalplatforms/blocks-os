@@ -427,3 +427,71 @@ describe("buildTraceFlow", () => {
     expect(flow.steps[0].durationMs).toBe(0);
   });
 });
+
+describe("translator threading (issue 29)", () => {
+  const t = (key: string, values?: Readonly<Record<string, string | number>>) =>
+    values ? `[t] ${key} ${JSON.stringify(values)}` : `[t] ${key}`;
+
+  const tree = () =>
+    span({
+      kind: "Server",
+      serviceName: "",
+      attributes: { "response.status.code": 500 },
+      status: "Unset",
+      subEntries: [
+        span({ operationName: "MongoDb::find", kind: "Producer", startTime: at(1) }),
+        span({ operationName: "Redis::Get", kind: "Producer", startTime: at(2) }),
+        span({ operationName: "grpc call", kind: "Client", startTime: at(3) }),
+        span({ operationName: "HTTP GET", kind: "Client", startTime: at(4) }),
+        span({
+          operationName: "publish",
+          kind: "Producer",
+          attributes: { "messaging.system": "" },
+          activitySourceName: "servicebus",
+          startTime: at(5),
+        }),
+      ],
+    });
+
+  it("resolves every label of the flow through the given translator", () => {
+    const flow = buildTraceFlow(tree(), undefined, t);
+    const labels = flow.nodes.map((n) => n.label);
+    expect(labels).toEqual(
+      expect.arrayContaining([
+        "[t] TRACE_FLOW_UTIL.CALLER",
+        "[t] TRACE_FLOW_UTIL.UNKNOWN_SERVICE",
+        "[t] TRACE_FLOW_UTIL.MONGODB",
+        "[t] TRACE_FLOW_UTIL.REDIS",
+        "[t] TRACE_FLOW_UTIL.EXTERNAL_HTTP",
+      ]),
+    );
+    expect(flow.steps[0].errorMessage).toBe('[t] TRACE_FLOW_UTIL.HTTP {"label":"500"}');
+  });
+
+  it("passes the translator to classifySpan and getSpanOutcome", () => {
+    expect(classifySpan(span({ operationName: "grpc call", kind: "Client" }), t)).toMatchObject({
+      label: "[t] TRACE_FLOW_UTIL.GRPC_SERVICE",
+      tag: "[t] TRACE_FLOW_UTIL.GRPC_CALL",
+    });
+    expect(
+      classifySpan(
+        span({ operationName: "send", kind: "Producer", attributes: { "messaging.system": "" } }),
+        t,
+      ).label,
+    ).not.toContain("TRACE_FLOW_UTIL");
+    const outcome = getSpanOutcome(span({ status: "Error", attributes: { "response.status.code": 200 } }), t);
+    expect(outcome.statusLabel).toBe("[t] TRACE_FLOW_UTIL.ERROR");
+    expect(outcome.errorMessage).toBe('[t] TRACE_FLOW_UTIL.HTTP {"label":"200"}');
+    expect(getSpanOutcome(span({ status: "Error" }), t).errorMessage).toBe(
+      "[t] TRACE_FLOW_UTIL.THE_SPAN_REPORTED_AN_ERROR",
+    );
+  });
+
+  it("gives the same flow as before when no translator is passed (C12)", () => {
+    const withDefault = buildTraceFlow(tree());
+    expect(withDefault.nodes.map((n) => n.label)).toEqual(
+      expect.arrayContaining(["Caller", "Unknown service", "MongoDB", "Redis"]),
+    );
+    expect(JSON.stringify(buildTraceFlow(tree()))).not.toContain("[t]");
+  });
+});

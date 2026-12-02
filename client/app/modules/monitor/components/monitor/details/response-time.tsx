@@ -26,6 +26,7 @@ import {
 import { formatDuration } from "@seliseblocks/genesis-os/utils";
 import { formatUptime, observedWindowMs } from "@/modules/monitor/utils/uptime.util";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import { formatUiDate, type UiDateFormat } from "@/lib/ui-locale";
 
 type DowntimeLog = {
   startTime: string;
@@ -68,6 +69,18 @@ type ChartPoint = {
   duration?: number;
 };
 
+/** Tooltip moment: exactly today's browser-locale `toLocaleString()` in English. */
+const TOOLTIP_MOMENT: UiDateFormat = {
+  englishLocale: undefined,
+  englishIntl: {},
+  intl: { dateStyle: "short", timeStyle: "medium" },
+};
+/** Axis tick: US English 24-hour time as before; other languages use their own locale with the same fields. */
+const AXIS_TIME: UiDateFormat = {
+  englishLocale: "en-US",
+  intl: { hour12: false, hour: "2-digit", minute: "2-digit" },
+};
+
 const TIME_RANGES: Record<string, number> = {
   "1h": 60 * 60 * 1000,
   "3h": 3 * 60 * 60 * 1000,
@@ -88,7 +101,7 @@ const CustomTooltip = ({
   const d: ChartPoint = payload[0]?.payload;
   return (
     <div className="rounded-md border bg-white p-3 text-sm shadow-[0_1px_3px_0_rgb(0_0_0/0.1),0_1px_2px_-1px_rgb(0_0_0/0.1)]">
-      <div className="mb-1 font-medium">{new Date(d.ts).toLocaleString()}</div>
+      <div className="mb-1 font-medium">{formatUiDate(new Date(d.ts), TOOLTIP_MOMENT)}</div>
       <div
         className={d.status === 1 ? "font-semibold text-green-600" : "font-semibold text-red-600"}
       >
@@ -304,13 +317,7 @@ const ResponseTime = ({
               dataKey="ts"
               type="number"
               domain={[rangeStart, now]}
-              tickFormatter={(v) =>
-                new Date(v).toLocaleTimeString("en-US", {
-                  hour12: false,
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })
-              }
+              tickFormatter={(v) => formatUiDate(new Date(v), AXIS_TIME)}
               tick={{ fontSize: 12 }}
               axisLine={{ stroke: "#d1d5db" }}
             />

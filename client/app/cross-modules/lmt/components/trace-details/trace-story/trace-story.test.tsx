@@ -1,6 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAppSettingsStore, useI18nStore } from "@seliseblocks/genesis-os";
 import type { TraceTree } from "@blocks-lmt/models/trace.model";
 
 const h = vi.hoisted(() => ({
@@ -13,11 +14,17 @@ vi.mock("@blocks-lmt/hooks/use-trace", () => ({
   useGetTraceById: () => ({}),
   useGetRestoredTraceById: () => ({}),
 }));
+// A pass-through spy, so the language tests can count how often the flow is built.
+vi.mock("@blocks-lmt/utils/trace-flow.util", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@blocks-lmt/utils/trace-flow.util")>();
+  return { ...actual, buildTraceFlow: vi.fn(actual.buildTraceFlow) };
+});
 vi.mock("@blocks-lmt/hooks/use-log", () => ({
   useGetLogs: (...args: unknown[]) => h.normalLogs(...args),
   useGetRestoredLogs: (...args: unknown[]) => h.restoredLogs(...args),
 }));
 
+import { buildTraceFlow } from "@blocks-lmt/utils/trace-flow.util";
 import { timelineContext } from "../trace-details";
 import { TraceStoryView } from "./trace-story";
 import { LOG_PAGE_SIZE } from "./trace-story-logs";
@@ -480,5 +487,80 @@ describe("TraceStoryView logs", () => {
     const sheet = await openLogs();
     expect(sheet.getByText(/cannot be matched/)).toBeTruthy();
     expect(h.normalLogs).toHaveBeenCalledWith(expect.anything(), { enabled: false });
+  });
+});
+
+describe("TraceStoryView UI language (issue 29)", () => {
+  const XX = {
+    "TRACE_FLOW_UTIL.MONGODB": "[xx] MongoDB",
+    "TRACE_FLOW_UTIL.REDIS": "[xx] Redis",
+    "TRACE_STORY_NARRATION.CHECKING_THE_CACHE": "[xx] Checking the cache",
+  };
+  const setLanguage = (language: string) =>
+    act(() => useAppSettingsStore.getState().setSettings({ language }));
+  const builds = () => vi.mocked(buildTraceFlow).mock.calls.length;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.normalLogs.mockReturnValue(logsResult());
+    h.restoredLogs.mockReturnValue(logsResult());
+  });
+  afterEach(() => {
+    setLanguage("en");
+  });
+
+  it("re-labels the story on a language switch and keeps the selected step (H2, C7)", async () => {
+    useI18nStore.getState().setRemote("xx", "os.lmt", XX);
+    renderView(failingTrace());
+    await userEvent.click(row(/^Step 2:/));
+    expect(detail().getByText("Checking the cache")).toBeTruthy();
+
+    setLanguage("xx");
+    expect(isSelected(/^Step 2:/)).toBe(true);
+    expect(detail().getByText("[xx] Checking the cache")).toBeTruthy();
+    expect(screen.getAllByText(/\[xx\] MongoDB/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^MongoDB$/)).toBeNull();
+
+    setLanguage("en");
+    expect(isSelected(/^Step 2:/)).toBe(true);
+    expect(detail().getByText("Checking the cache")).toBeTruthy();
+  });
+
+  it("re-labels the story when the published text arrives after the first render (H5)", () => {
+    setLanguage("yy");
+    renderView(failingTrace());
+    expect(screen.getAllByText(/MongoDB/).length).toBeGreaterThan(0);
+
+    act(() => {
+      useI18nStore.getState().setRemote("yy", "os.lmt", { "TRACE_FLOW_UTIL.MONGODB": "[yy] MongoDB" });
+    });
+    expect(screen.getAllByText(/\[yy\] MongoDB/).length).toBeGreaterThan(0);
+  });
+
+  it("builds the flow at most 1 + R more times per switch, and not on unrelated renders (C13, C14)", async () => {
+    useI18nStore.getState().setRemote("xx", "os.lmt", XX);
+    renderView(failingTrace());
+    const afterMount = builds();
+    expect(afterMount).toBeGreaterThan(0);
+
+    // Unrelated re-render with the same trace and language: no rebuild (C14).
+    await userEvent.click(row(/^Step 2:/));
+    expect(builds()).toBe(afterMount);
+
+    // Count every i18n-store update that follows the switch (R).
+    let storeUpdates = 0;
+    const unsubscribe = useI18nStore.subscribe(() => {
+      storeUpdates += 1;
+    });
+    setLanguage("xx");
+    act(() => {
+      useI18nStore.getState().setRemote("xx", "os.lmt", { ...XX, "TRACE_FLOW_UTIL.CALLER": "[xx] Caller" });
+      useI18nStore.getState().setRemote("xx", "common", {});
+    });
+    unsubscribe();
+
+    expect(builds() - afterMount).toBeGreaterThanOrEqual(1);
+    expect(builds() - afterMount).toBeLessThanOrEqual(1 + storeUpdates);
+
   });
 });

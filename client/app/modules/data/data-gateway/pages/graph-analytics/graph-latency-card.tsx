@@ -71,14 +71,15 @@ export const GraphLatencyCard = ({
   isLoading,
   isError,
 }: GraphLatencyCardProps) => {
-  const { t } = useT("data.gateway.analytics");
+  const { t, language } = useT("data.gateway.analytics");
   const chartData = useMemo(
     () =>
       (latencyOverTime ?? []).map((bucket) => ({
         ...bucket,
-        label: formatBucketLabel(bucket.date, granularity),
+        label: formatBucketLabel(bucket.date, granularity, language),
       })),
-    [latencyOverTime, granularity],
+    // The labels are dates in the UI language, so they follow it.
+    [latencyOverTime, granularity, language],
   );
 
   const hasData = (latencyOverTime ?? []).some((bucket) => bucket.p50 > 0 || bucket.p95 > 0);

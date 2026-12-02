@@ -1,9 +1,11 @@
 "use client";
 
 import { formatDuration } from "@/modules/data/data-gateway/pages/graph-analytics/graph-log-formatters";
-import { tStatic } from "@seliseblocks/genesis-os/i18n";
+import { tStatic, type TFunction } from "@seliseblocks/genesis-os/i18n";
 
 const DATA_GATEWAY_ANALYTICS_MODULE = "data.gateway.analytics";
+
+const defaultT: TFunction = (key, values) => tStatic(DATA_GATEWAY_ANALYTICS_MODULE, key, values);
 
 export interface PhaseRow {
   label: string;
@@ -15,23 +17,26 @@ export interface PhaseRow {
  * then the remainder. "Gateway & transport" is derived rather than measured — whatever the timed
  * phases do not account for (GraphQL parsing and serialization, the HTTP pipeline, the wire).
  */
-export const toPhaseRows = (phases: {
-  databaseMs: number;
-  policyMs: number;
-  validationMs: number;
-  publishMs: number;
-  totalMs: number;
-  otherMs?: number;
-}): PhaseRow[] => {
+export const toPhaseRows = (
+  phases: {
+    databaseMs: number;
+    policyMs: number;
+    validationMs: number;
+    publishMs: number;
+    totalMs: number;
+    otherMs?: number;
+  },
+  t: TFunction = defaultT,
+): PhaseRow[] => {
   const measured = phases.databaseMs + phases.policyMs + phases.validationMs + phases.publishMs;
 
   return [
-    { label: tStatic(DATA_GATEWAY_ANALYTICS_MODULE, "GRAPH_PHASE_BREAKDOWN.DATABASE"), value: phases.databaseMs },
-    { label: tStatic(DATA_GATEWAY_ANALYTICS_MODULE, "GRAPH_PHASE_BREAKDOWN.POLICY_CHECKS"), value: phases.policyMs },
-    { label: tStatic(DATA_GATEWAY_ANALYTICS_MODULE, "GRAPH_PHASE_BREAKDOWN.VALIDATION"), value: phases.validationMs },
-    { label: tStatic(DATA_GATEWAY_ANALYTICS_MODULE, "GRAPH_PHASE_BREAKDOWN.EVENT_PUBLISHING"), value: phases.publishMs },
+    { label: t("GRAPH_PHASE_BREAKDOWN.DATABASE"), value: phases.databaseMs },
+    { label: t("GRAPH_PHASE_BREAKDOWN.POLICY_CHECKS"), value: phases.policyMs },
+    { label: t("GRAPH_PHASE_BREAKDOWN.VALIDATION"), value: phases.validationMs },
+    { label: t("GRAPH_PHASE_BREAKDOWN.EVENT_PUBLISHING"), value: phases.publishMs },
     {
-      label: tStatic(DATA_GATEWAY_ANALYTICS_MODULE, "GRAPH_PHASE_BREAKDOWN.GATEWAY_TRANSPORT"),
+      label: t("GRAPH_PHASE_BREAKDOWN.GATEWAY_TRANSPORT"),
       // Clamped: a trace recorded before a phase was instrumented would otherwise go negative.
       value: phases.otherMs ?? Math.max(0, phases.totalMs - measured),
     },

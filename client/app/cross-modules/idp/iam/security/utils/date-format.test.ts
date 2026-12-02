@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { useAppSettingsStore } from "@seliseblocks/genesis-os";
 import {
   formatRelative,
   formatAbsolute,
@@ -53,5 +54,59 @@ describe("formatAbsoluteUtcWithSeconds", () => {
     const out = formatAbsoluteUtcWithSeconds("2026-03-09T14:03:05Z");
     expect(out).toContain("UTC");
     expect(out).toContain("14:03:05");
+  });
+});
+
+describe("date formats and the UI language (issue 31)", () => {
+  const ISO = "2026-03-09T14:03:05Z";
+  const setLanguage = (language: string) => useAppSettingsStore.getState().setSettings({ language });
+  afterEach(() => setLanguage("en"));
+
+  it("keeps today's English output byte for byte (C1)", () => {
+    const date = new Date(ISO);
+    expect(formatAbsolute(ISO)).toBe(
+      date.toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }),
+    );
+    expect(formatAbsoluteUtcWithSeconds(ISO)).toBe(
+      `${date.toLocaleString("en-GB", {
+        timeZone: "UTC",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      })} UTC`,
+    );
+  });
+
+  it("formats in the UI language's locale and keeps the UTC suffix (H6)", () => {
+    setLanguage("de");
+    const date = new Date(ISO);
+    expect(formatAbsolute(ISO)).toBe(
+      new Intl.DateTimeFormat("de", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(date),
+    );
+    expect(formatAbsoluteWithSeconds(ISO)).toContain("2026");
+    const utc = formatAbsoluteUtcWithSeconds(ISO);
+    expect(utc).toBe(
+      `${new Intl.DateTimeFormat("de", {
+        timeZone: "UTC",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      }).format(date)} UTC`,
+    );
+    expect(utc).toContain("14:03:05");
   });
 });
