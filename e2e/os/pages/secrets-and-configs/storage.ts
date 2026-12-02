@@ -362,8 +362,14 @@ export function storageDialogSaveButton(page: Page, heading: string) {
 
 /** Opens the ⋮ menu of the card with this name and picks Edit. */
 export async function openEditStorageConfigurationFlow(page: Page, name: string) {
-  const card = page.locator('[class*="cursor-pointer"]').filter({ hasText: name }).first();
-  await expect(card).toBeVisible({ timeout: 15000 });
+  // The Data > Storage card shows the provider, not the name: narrow the grid by name first.
+  await page.getByPlaceholder("Search...").first().fill(name);
+  const cards = page
+    .getByRole("main")
+    .locator('[class*="cursor-pointer"]')
+    .filter({ has: page.locator("h3") });
+  await expect(cards).toHaveCount(1, { timeout: 15000 });
+  const card = cards.first();
   await card.locator("button").last().click();
   await page.getByRole("menuitem", { name: "Edit" }).click();
   await expect(page.getByRole("heading", { name: "Edit Storage Configuration" })).toBeVisible();
