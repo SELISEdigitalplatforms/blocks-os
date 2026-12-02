@@ -60,9 +60,10 @@ namespace Workflow.DomainService.Nodes.TransformMergeV2
         private static void MergeDeep(BsonValue target, string key, BsonValue sourceValue, bool skipEmpty)
         {
             TryGet(target, key, out var targetValue);
-            BsonValue merged = sourceValue is BsonArray
-                ? targetValue as BsonArray ?? new BsonArray()
-                : targetValue is BsonDocument || targetValue is BsonArray ? targetValue : new BsonDocument();
+            BsonValue merged;
+            if (sourceValue is BsonArray) merged = targetValue as BsonArray ?? new BsonArray();
+            else if (targetValue is BsonDocument or BsonArray) merged = targetValue;
+            else merged = new BsonDocument();
             BaseMerge(merged, sourceValue, skipEmpty);
             Set(target, key, merged);
         }
