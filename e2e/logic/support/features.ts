@@ -82,4 +82,10 @@ export const LOGIC_FEATURES: LogicFeature[] = [
     enabled: true,
     spec: "tests/05-api/api-paths-without-500.spec.ts",
   },
+  {
+    id: "file-parent-directory",
+    name: "Storage — file responses return the real parent directory",
+    enabled: true,
+    spec: "tests/06-storage/file-parent-directory-227.spec.ts",
+  },
 ];
