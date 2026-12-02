@@ -509,23 +509,23 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task PublishUilmExportNotification_Success_LogsInformation()
         {
-            _notificationServiceMock.Setup(n => n.NotifyExportEvent(true, "file-1", "corr-1", "tenant-1"))
-                .ReturnsAsync(true);
+            var outcome = new UilmExportOutcome { FileId = "file-1", MessageCoRelationId = "corr-1", Status = UilmExportStatus.Ready };
+            _notificationServiceMock.Setup(n => n.NotifyExportEvent(outcome)).ReturnsAsync(true);
 
-            await _service.PublishUilmExportNotification(true, "file-1", "corr-1", "tenant-1");
+            await _service.PublishUilmExportNotification(outcome);
 
-            _notificationServiceMock.Verify(n => n.NotifyExportEvent(true, "file-1", "corr-1", "tenant-1"), Times.Once);
+            _notificationServiceMock.Verify(n => n.NotifyExportEvent(outcome), Times.Once);
         }
 
         [Fact]
         public async Task PublishUilmExportNotification_Failure_LogsError()
         {
-            _notificationServiceMock.Setup(n => n.NotifyExportEvent(false, "file-1", "corr-1", "tenant-1"))
-                .ReturnsAsync(false);
+            var outcome = new UilmExportOutcome { FileId = "file-1", MessageCoRelationId = "corr-1", Status = UilmExportStatus.Failed };
+            _notificationServiceMock.Setup(n => n.NotifyExportEvent(outcome)).ReturnsAsync(false);
 
-            await _service.PublishUilmExportNotification(false, "file-1", "corr-1", "tenant-1");
+            await _service.PublishUilmExportNotification(outcome);
 
-            _notificationServiceMock.Verify(n => n.NotifyExportEvent(false, "file-1", "corr-1", "tenant-1"), Times.Once);
+            _notificationServiceMock.Verify(n => n.NotifyExportEvent(outcome), Times.Once);
         }
 
         [Fact]
@@ -1131,10 +1131,10 @@ namespace Localization.DomainService.Tests
 
         #endregion
 
-        #region ExportUilmFile Tests
+        #region RunUilmExportAsync Tests
 
         [Fact]
-        public async Task ExportUilmFile_DefaultOutputType_ReturnsFalse()
+        public async Task RunUilmExportAsync_XmlOutputType_FailsUnsupported()
         {
             var request = new UilmExportEvent
             {
@@ -1147,16 +1147,15 @@ namespace Localization.DomainService.Tests
                 .ReturnsAsync(new BlocksLanguage { LanguageCode = "en-US" });
             _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
                 .ReturnsAsync(new List<BlocksLanguageModule>());
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>());
+            var result = await _service.RunUilmExportAsync(request);
 
-            var result = await _service.ExportUilmFile(request);
-
-            result.Should().BeFalse();
+            // Xml and Text never produced a file; they now fail with a reason instead of a bare false.
+            result.Status.Should().Be(UilmExportStatus.Failed);
+            result.ErrorCode.Should().Be(UilmExportErrorCodes.UnsupportedOutputType);
         }
 
         [Fact]
-        public async Task ExportUilmFile_TextOutputType_ReturnsFalse()
+        public async Task RunUilmExportAsync_TextOutputType_FailsUnsupported()
         {
             var request = new UilmExportEvent
             {
@@ -1169,12 +1168,11 @@ namespace Localization.DomainService.Tests
                 .ReturnsAsync(new BlocksLanguage { LanguageCode = "en-US" });
             _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
                 .ReturnsAsync(new List<BlocksLanguageModule>());
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>());
+            var result = await _service.RunUilmExportAsync(request);
 
-            var result = await _service.ExportUilmFile(request);
-
-            result.Should().BeFalse();
+            // Xml and Text never produced a file; they now fail with a reason instead of a bare false.
+            result.Status.Should().Be(UilmExportStatus.Failed);
+            result.ErrorCode.Should().Be(UilmExportErrorCodes.UnsupportedOutputType);
         }
 
         #endregion

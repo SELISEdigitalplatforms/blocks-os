@@ -496,14 +496,15 @@ namespace Workers.Tests.LocalizationHost
         public async Task UilmExportEventConsumer_Consume_ExportsAndPublishesNotification()
         {
             var evt = ExportEvent();
-            _keyManagementService.Setup(x => x.ExportUilmFile(evt)).ReturnsAsync(true);
+            var ready = Outcome(UilmExportStatus.Ready);
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ReturnsAsync(ready);
 
             var consumer = new UilmExportEventConsumer(_keyManagementService.Object, new CapturingLogger<UilmExportEventConsumer>());
             await consumer.Consume(evt);
 
-            _keyManagementService.Verify(x => x.ExportUilmFile(evt), Times.Once);
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(true, "file-9", "cor-5", "tenant-x"), Times.Once);
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+            _keyManagementService.Verify(x => x.RunUilmExportAsync(evt), Times.Once);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(ready), Times.Once);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()), Times.Once);
         }
 
         // ---- SPEC7: import and export always report their outcome ----
@@ -513,7 +514,20 @@ namespace Workers.Tests.LocalizationHost
             FileId = "file-9",
             MessageCoRelationId = "cor-5",
             CallerTenantId = "tenant-x",
-            ProjectKey = "p1"
+            ProjectKey = "p1",
+            FileName = "uilm_csv_20261202093015.csv"
+        };
+
+        private static UilmExportOutcome Outcome(string status, string? code = null, bool shouldNotify = true, Exception? unexpected = null) => new()
+        {
+            FileId = "file-9",
+            FileName = "uilm_csv_20261202093015.csv",
+            MessageCoRelationId = "cor-5",
+            Status = status,
+            ErrorCode = code,
+            ErrorMessage = code is null ? null : UilmExportErrorCodes.MessageFor(code),
+            ShouldNotify = shouldNotify,
+            Unexpected = unexpected,
         };
 
         private static UilmImportEvent ImportEvent() => new() { FileId = "f1", MessageCoRelationId = "cor-4", ProjectKey = "p1" };
@@ -527,43 +541,78 @@ namespace Workers.Tests.LocalizationHost
         {
             var evt = ExportEvent();
             var thrown = new InvalidOperationException("no default language");
-            _keyManagementService.Setup(x => x.ExportUilmFile(evt)).ThrowsAsync(thrown);
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ThrowsAsync(thrown);
+            UilmExportOutcome? sent = null;
+            _keyManagementService.Setup(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()))
+                .Callback<UilmExportOutcome>(o => sent = o).Returns(Task.CompletedTask);
             var logger = new CapturingLogger<UilmExportEventConsumer>();
 
             var act = () => new UilmExportEventConsumer(_keyManagementService.Object, logger).Consume(evt);
 
             (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(thrown);
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(false, "file-9", "cor-5", "tenant-x"), Times.Once);
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()), Times.Once);
+            sent!.IsSuccess.Should().BeFalse();
+            sent.FileId.Should().Be("file-9");
+            sent.FileName.Should().Be("uilm_csv_20261202093015.csv");
+            sent.MessageCoRelationId.Should().Be("cor-5");
+            sent.ErrorCode.Should().Be(UilmExportErrorCodes.InternalError);
+            sent.ErrorMessage.Should().NotContain("no default language", "the message never carries exception text");
             var error = logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error).Subject;
             error.Message.Should().Contain("file-9").And.Contain("cor-5");
             error.Exception.Should().BeSameAs(thrown);
         }
 
         [Fact]
-        public async Task Spec7_C1_when_the_export_returns_false_one_failure_notification_is_sent_without_throwing()
+        public async Task Spec7_C1_an_expected_failure_sends_one_failure_notification_without_throwing()
         {
             var evt = ExportEvent();
-            _keyManagementService.Setup(x => x.ExportUilmFile(evt)).ReturnsAsync(false);
+            var failed = Outcome(UilmExportStatus.Failed, UilmExportErrorCodes.UploadFailed);
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ReturnsAsync(failed);
+
+            var act = () => new UilmExportEventConsumer(_keyManagementService.Object, new CapturingLogger<UilmExportEventConsumer>()).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(failed), Times.Once);
+        }
+
+        [Fact]
+        public async Task Spec23_C9_an_unexpected_failure_reported_by_the_run_is_notified_once_then_rethrown()
+        {
+            var evt = ExportEvent();
+            var thrown = new InvalidOperationException("boom");
+            var failed = Outcome(UilmExportStatus.Failed, UilmExportErrorCodes.InternalError, unexpected: thrown);
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ReturnsAsync(failed);
+
+            var act = () => new UilmExportEventConsumer(_keyManagementService.Object, new CapturingLogger<UilmExportEventConsumer>()).Consume(evt);
+
+            (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(thrown);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(failed), Times.Once);
+        }
+
+        [Fact]
+        public async Task Spec23_C10_a_redelivered_finished_export_sends_no_notification()
+        {
+            var evt = ExportEvent();
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ReturnsAsync(Outcome(UilmExportStatus.Ready, shouldNotify: false));
 
             await new UilmExportEventConsumer(_keyManagementService.Object, new CapturingLogger<UilmExportEventConsumer>()).Consume(evt);
 
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(false, "file-9", "cor-5", "tenant-x"), Times.Once);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()), Times.Never);
         }
 
         [Fact]
         public async Task Spec7_C2_when_the_export_notification_throws_it_is_logged_and_not_sent_again()
         {
             var evt = ExportEvent();
-            _keyManagementService.Setup(x => x.ExportUilmFile(evt)).ReturnsAsync(true);
-            _keyManagementService.Setup(x => x.PublishUilmExportNotification(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ReturnsAsync(Outcome(UilmExportStatus.Ready));
+            _keyManagementService.Setup(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()))
                 .ThrowsAsync(new Exception("notification service down"));
             var logger = new CapturingLogger<UilmExportEventConsumer>();
 
             var act = () => new UilmExportEventConsumer(_keyManagementService.Object, logger).Consume(evt);
 
             await act.Should().NotThrowAsync();
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()), Times.Once);
             logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error).Which.Message.Should().Contain("file-9");
         }
 
@@ -571,15 +620,15 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_C2_when_the_export_and_its_notification_both_throw_the_export_error_is_rethrown()
         {
             var evt = ExportEvent();
-            _keyManagementService.Setup(x => x.ExportUilmFile(evt)).ThrowsAsync(new InvalidOperationException("export"));
-            _keyManagementService.Setup(x => x.PublishUilmExportNotification(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ThrowsAsync(new InvalidOperationException("export"));
+            _keyManagementService.Setup(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()))
                 .ThrowsAsync(new Exception("notification"));
             var logger = new CapturingLogger<UilmExportEventConsumer>();
 
             var act = () => new UilmExportEventConsumer(_keyManagementService.Object, logger).Consume(evt);
 
             (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("export");
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(false, "file-9", "cor-5", "tenant-x"), Times.Once);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.Is<UilmExportOutcome>(o => !o.IsSuccess && o.FileId == "file-9")), Times.Once);
             logger.Entries.Where(e => e.Level == LogLevel.Error).Should().HaveCount(2);
         }
 

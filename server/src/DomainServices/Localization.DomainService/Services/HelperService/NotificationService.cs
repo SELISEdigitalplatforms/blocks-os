@@ -1,4 +1,5 @@
 using Blocks.Genesis;
+using Localization.DomainService.Services;
 using Localization.DomainService.Shared.DTOs;
 using Microsoft.Extensions.Configuration;
 using System.Text.Json;
@@ -25,29 +26,53 @@ namespace Localization.DomainService.Services.HelperService
             _httpHelperServices = httpHelperServices;
         }
 
-        public async Task<bool> NotifyExportEvent(bool response, string fileId, string? messageCoRelationId, string tenantId)
+        public const string ExportReadyTitle = "Export ready";
+        public const string ExportFailedTitle = "Export failed";
+
+        /// <summary>
+        /// The <c>DenormalizedPayload</c> of an export result: <c>{"Message": {...}}</c> with the existing
+        /// <c>IsSuccess</c>, <c>FileId</c>, <c>title</c> and <c>description</c>, plus the file name, status, reason and key count.
+        /// </summary>
+        public static string BuildExportPayload(UilmExportOutcome outcome)
         {
+            ArgumentNullException.ThrowIfNull(outcome);
+            var isSuccess = outcome.IsSuccess;
+            return JsonSerializer.Serialize(new
+            {
+                Message = new
+                {
+                    IsSuccess = isSuccess,
+                    FileId = outcome.FileId,
+                    FileName = outcome.FileName,
+                    Status = outcome.Status,
+                    ErrorCode = isSuccess ? null : outcome.ErrorCode,
+                    ErrorMessage = isSuccess ? null : outcome.ErrorMessage,
+                    KeyCount = isSuccess ? outcome.KeyCount : null,
+                    title = isSuccess ? ExportReadyTitle : ExportFailedTitle,
+                    description = isSuccess
+                        ? $"{outcome.FileName} is ready to download."
+                        : string.IsNullOrEmpty(outcome.FileName) ? outcome.ErrorMessage : $"{outcome.FileName}: {outcome.ErrorMessage}"
+                }
+            });
+        }
+
+        public async Task<bool> NotifyExportEvent(UilmExportOutcome outcome)
+        {
+            ArgumentNullException.ThrowIfNull(outcome);
+            var response = outcome.IsSuccess;
             var requestData = new
             {
-                ConnectionId = messageCoRelationId,
+                ConnectionId = outcome.MessageCoRelationId,
                 Roles = new List<string> { },
-                UserIds = new List<string> { BlocksContext.GetContext()?.UserId ?? "" },
-                DenormalizedPayload = JsonSerializer.Serialize(new
-                {
-                    Message = new
-                    {
-                        IsSuccess = response,
-                        title = "Uilm Export Completed",
-                        description = "Completed export",
-						FileId = fileId
-					}
-                }),
+                // Only the user who asked for the export.
+                UserIds = new List<string> { outcome.CreatedBy ?? BlocksContext.GetContext()?.UserId ?? "" },
+                DenormalizedPayload = BuildExportPayload(outcome),
                 SaveDenormalizedPayloadAsAnObject = false,
                 ConfigurationName = _configuration["BlocksAppNotificationReceiver"],
                 ContentAvailable = true,
-                ResponseKey = messageCoRelationId,
+                ResponseKey = outcome.MessageCoRelationId,
                 ResponseValue = response.ToString(),
-			};
+            };
 
             var blocksKey = _configuration[RootTenantIdKey];
             var rootTenantId = _configuration[RootTenantIdKey];

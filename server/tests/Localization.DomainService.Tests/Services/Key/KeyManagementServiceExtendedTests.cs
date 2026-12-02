@@ -510,10 +510,10 @@ namespace Localization.DomainService.Tests
 
         #endregion
 
-        #region SendUilmExportEvent
+        #region QueueUilmExportAsync
 
         [Fact]
-        public async Task SendUilmExportEvent_PublishesToQueueWithNewFileId()
+        public async Task QueueUilmExportAsync_PublishesToQueueWithNewFileId()
         {
             var request = new UilmExportRequest
             {
@@ -528,12 +528,19 @@ namespace Localization.DomainService.Tests
                 ReferenceFileId = "ref-1"
             };
 
-            await _service.SendUilmExportEvent(request);
+            _keyRepositoryMock.Setup(r => r.GetAllLanguagesAsync(It.IsAny<string>()))
+                .ReturnsAsync(new List<BlocksLanguage> { new() { LanguageCode = "en", IsDefault = true } });
+            _keyRepositoryMock.Setup(r => r.GetLanguageSettingAsync(It.IsAny<string>()))
+                .ReturnsAsync(new BlocksLanguage { LanguageCode = "en", IsDefault = true });
 
+            var response = await _service.QueueUilmExportAsync(request);
+
+            response.IsSuccess.Should().BeTrue();
             _messageClientMock.Verify(m => m.SendToConsumerAsync(
                 It.Is<ConsumerMessage<UilmExportEvent>>(msg =>
                     msg.Payload.ProjectKey == "proj" &&
-                    !string.IsNullOrEmpty(msg.Payload.FileId) &&
+                    msg.Payload.FileId == response.FileId &&
+                    msg.Payload.FileName == response.FileName &&
                     msg.Payload.OutputType == OutputType.Json)),
                 Times.Once);
         }
@@ -768,9 +775,10 @@ namespace Localization.DomainService.Tests
                 .ReturnsAsync((ClosedXML.Excel.XLWorkbook?)null);
 
             var request = CreateExportRequest(OutputType.Xlsx);
-            var result = await _service.ExportUilmFile(request);
+            var result = await _service.RunUilmExportAsync(request);
 
-            result.Should().BeFalse(); // workbook is null
+            result.Status.Should().Be(UilmExportStatus.Failed); // workbook is null
+            result.ErrorCode.Should().Be(UilmExportErrorCodes.InternalError);
         }
 
         [Fact]
@@ -788,9 +796,10 @@ namespace Localization.DomainService.Tests
                 .ReturnsAsync((string?)null);
 
             var request = CreateExportRequest(OutputType.Json);
-            var result = await _service.ExportUilmFile(request);
+            var result = await _service.RunUilmExportAsync(request);
 
-            result.Should().BeFalse();
+            result.Status.Should().Be(UilmExportStatus.Failed);
+            result.ErrorCode.Should().Be(UilmExportErrorCodes.InternalError);
         }
 
         [Fact]
@@ -808,9 +817,10 @@ namespace Localization.DomainService.Tests
                 .ReturnsAsync((string?)null);
 
             var request = CreateExportRequest(OutputType.Csv);
-            var result = await _service.ExportUilmFile(request);
+            var result = await _service.RunUilmExportAsync(request);
 
-            result.Should().BeFalse();
+            result.Status.Should().Be(UilmExportStatus.Failed);
+            result.ErrorCode.Should().Be(UilmExportErrorCodes.InternalError);
         }
 
         private void SetupExportMocks()
@@ -820,8 +830,8 @@ namespace Localization.DomainService.Tests
             _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(
                 It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
                 .ReturnsAsync(new List<BlocksLanguageModule>());
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
+            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeysForExportAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>()))
                 .ReturnsAsync(new List<BlocksLanguageKey>());
         }
 
@@ -1024,13 +1034,15 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
-        public void WriteToXlf_InvalidXml_ReturnsEmptyStream()
+        public void WriteToXlf_InvalidXml_FailsAsAnInvalidReferenceFile()
         {
+            // SPEC23 C6: an unreadable template no longer becomes an empty file reported as a success.
             using var badStream = new MemoryStream(Encoding.UTF8.GetBytes("not xml"));
             var method = GetInstanceMethod("WriteToXlf");
-            var result = method.Invoke(_service, new object[] { badStream, new Dictionary<string, string>(), "de" }) as MemoryStream;
-            result.Should().NotBeNull();
-            result!.Length.Should().Be(0);
+            var act = () => method.Invoke(_service, new object[] { badStream, new Dictionary<string, string>(), "de" });
+            act.Should().Throw<TargetInvocationException>()
+                .WithInnerException<UilmExportException>()
+                .Which.Code.Should().Be(UilmExportErrorCodes.ReferenceFileInvalid);
         }
 
         [Fact]
@@ -1057,43 +1069,6 @@ namespace Localization.DomainService.Tests
         #endregion
 
         #region GetLanguageResourceKeys (private)
-
-        [Fact]
-        public async Task GetLanguageResourceKeys_WithAppIds_FiltersKeys()
-        {
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>
-                {
-                    new() { ItemId = "k1", ModuleId = "app1" }
-                });
-
-            var method = GetInstanceMethod("GetLanguageResourceKeys");
-            var task = method.Invoke(_service, new object?[] { new List<string> { "app1" }, null, null })
-                as Task<List<BlocksLanguageKey>>;
-            
-            var result = await task!;
-            result.Should().HaveCount(1);
-        }
-
-        [Fact]
-        public async Task GetLanguageResourceKeys_WithoutAppIds_GetsAll()
-        {
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>
-                {
-                    new() { ItemId = "k1" },
-                    new() { ItemId = "k2" }
-                });
-
-            var method = GetInstanceMethod("GetLanguageResourceKeys");
-            var task = method.Invoke(_service, new object?[] { null, null, null })
-                as Task<List<BlocksLanguageKey>>;
-            
-            var result = await task!;
-            result.Should().HaveCount(2);
-        }
 
         #endregion
 
@@ -1734,39 +1709,6 @@ namespace Localization.DomainService.Tests
 
         #endregion
 
-        #region CreateUilmExportedFileEntryAsync (private)
-
-        [Fact]
-        public async Task CreateUilmExportedFileEntryAsync_SavesEntry()
-        {
-            _keyRepositoryMock.Setup(r => r.SaveUilmExportedFileAsync(It.IsAny<UilmExportedFile>()))
-                .Returns(Task.CompletedTask);
-
-            var method = typeof(KeyManagementService).GetMethod("CreateUilmExportedFileEntryAsync",
-                BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-            var task = method.Invoke(_service, new object[] { "file-1", "export.xlsx" }) as Task;
-            await task!;
-
-            _keyRepositoryMock.Verify(r => r.SaveUilmExportedFileAsync(It.IsAny<UilmExportedFile>()), Times.Once);
-        }
-
-        [Fact]
-        public async Task CreateUilmExportedFileEntryAsync_ExceptionSwallowed()
-        {
-            _keyRepositoryMock.Setup(r => r.SaveUilmExportedFileAsync(It.IsAny<UilmExportedFile>()))
-                .ThrowsAsync(new Exception("db error"));
-
-            var method = typeof(KeyManagementService).GetMethod("CreateUilmExportedFileEntryAsync",
-                BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-            var task = method.Invoke(_service, new object[] { "file-1", "export.xlsx" }) as Task;
-            // Should not throw
-            await task!;
-        }
-
-        #endregion
-
         #region CompareAndAddResources edge case
         
         [Fact]
@@ -2046,21 +1988,20 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task PublishUilmExportNotification_Success_LogsInfo()
         {
-            _notificationServiceMock.Setup(n => n.NotifyExportEvent(true, "f1", "msg1", "t1"))
-                .ReturnsAsync(true);
+            var outcome = new UilmExportOutcome { FileId = "f1", MessageCoRelationId = "msg1", Status = UilmExportStatus.Ready };
+            _notificationServiceMock.Setup(n => n.NotifyExportEvent(outcome)).ReturnsAsync(true);
 
-            await _service.PublishUilmExportNotification(true, "f1", "msg1", "t1");
+            await _service.PublishUilmExportNotification(outcome);
 
-            _notificationServiceMock.Verify(n => n.NotifyExportEvent(true, "f1", "msg1", "t1"), Times.Once);
+            _notificationServiceMock.Verify(n => n.NotifyExportEvent(outcome), Times.Once);
         }
 
         [Fact]
         public async Task PublishUilmExportNotification_Failure_LogsError()
         {
-            _notificationServiceMock.Setup(n => n.NotifyExportEvent(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
-                .ReturnsAsync(false);
+            _notificationServiceMock.Setup(n => n.NotifyExportEvent(It.IsAny<UilmExportOutcome>())).ReturnsAsync(false);
 
-            await _service.PublishUilmExportNotification(false, "f1", "msg1", "t1");
+            await _service.PublishUilmExportNotification(new UilmExportOutcome { FileId = "f1", MessageCoRelationId = "msg1", Status = UilmExportStatus.Failed });
         }
 
         [Fact]
