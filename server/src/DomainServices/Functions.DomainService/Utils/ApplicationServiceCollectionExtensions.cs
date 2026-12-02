@@ -7,6 +7,7 @@ using Functions.DomainService.Events;
 using Functions.DomainService.Dtos.Requests;
 using Functions.DomainService.Repositories;
 using Functions.DomainService.Services;
+using Functions.DomainService.TenantApp;
 using Functions.DomainService.Validation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -108,6 +109,9 @@ namespace Functions.DomainService.Utils
             services.AddHttpClient(nameof(OutputActionProcessor))
                 .ConfigurePrimaryHttpMessageHandler(sp =>
                     FunctionOutboundGuard.CreatePrimaryHandler(sp.GetRequiredService<IFunctionOutboundGuard>()));
+
+            // The Tenant Function App (runtime "pods" per tenant; the old path stays the default).
+            services.AddFunctionAppServices(configuration);
 
             services.AddValidator<CreateFunctionRequestDto, CreateFunctionRequestValidator>();
             services.AddValidator<UpdateFunctionRequestDto, UpdateFunctionRequestValidator>();

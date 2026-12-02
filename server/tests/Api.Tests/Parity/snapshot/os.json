@@ -365,6 +365,20 @@
   },
   {
     "area": "os",
+    "method": "POST",
+    "template": "api/Mail/SetProjectFallback",
+    "anonymous": false,
+    "source": "blocks-os-net-react#225 (MailDefaultsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Mail/SetOrganizationDefaults",
+    "anonymous": false,
+    "source": "blocks-os-net-react#226 (MailDefaultsController)"
+  },
+  {
+    "area": "os",
     "method": "GET",
     "template": "api/Mail/GetMailBoxMail",
     "anonymous": false,

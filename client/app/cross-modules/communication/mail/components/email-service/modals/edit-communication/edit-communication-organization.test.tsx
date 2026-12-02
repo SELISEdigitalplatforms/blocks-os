@@ -92,7 +92,7 @@ describe("EditCommunication per organization (H9, C2, C3, D2)", () => {
     const acmeSmtp = within(listbox).getByRole("option", { name: "Acme SMTP" });
     expect(within(acmeSmtp).getByText("Acme Corp")).toBeTruthy();
     const projectDefault = within(listbox).getByRole("option", { name: "Default" });
-    expect(within(projectDefault).getByText("PROJECT DEFAULT")).toBeTruthy();
+    expect(within(projectDefault).getByText("PLATFORM DEFAULT")).toBeTruthy();
     expect(within(listbox).queryByRole("option", { name: "Inbox" })).toBeNull();
     expect(
       screen.getByText("Outbound configurations only. Inbound ones can't send mail."),

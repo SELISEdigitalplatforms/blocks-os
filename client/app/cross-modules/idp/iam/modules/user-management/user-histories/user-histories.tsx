@@ -37,7 +37,7 @@ export const UserHistories = ({ id }: HistoriesProps) => {
               pageSize={filter.pageSize}
               onChange={(page) => setFilter((f) => ({ ...f, page }))}
               totalCount={data?.totalCount || 0}
-              onPageSizeChange={(pageSize) => setFilter((f) => ({ ...f, pageSize }))}
+              onPageSizeChange={(pageSize) => setFilter((f) => ({ ...f, pageSize, page: 0 }))}
             />
           </div>
         )}

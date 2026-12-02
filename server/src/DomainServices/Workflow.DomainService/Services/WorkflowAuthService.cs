@@ -71,7 +71,8 @@ namespace Workflow.DomainService.Services
         {
             ArgumentNullException.ThrowIfNull(config);
 
-            var decision = await _accessAuthorizer.AuthorizeAsync(request, tenantId, config.ToPolicy());
+            // var decision = await _accessAuthorizer.AuthorizeAsync(request, tenantId, config.ToPolicy());
+            var decision = await _accessAuthorizer.AuthorizeWithRolePermissionsAsync(request, tenantId, config.ToPolicy()); // a permission granted through the caller's roles counts too (#12283)
             switch (decision.Status)
             {
                 case EndpointAccessStatus.Unauthenticated:

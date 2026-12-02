@@ -1,0 +1,78 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { makeHookWrapper } from "@/modules/logic/test-utils/test-providers/render";
+import { createServiceMock, workspaceFixture } from "@/modules/logic/function-app/test-utils/function-app-fixtures";
+
+const service = vi.hoisted(() => ({ current: {} as ReturnType<typeof createServiceMock> }));
+vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
+  get functionAppService() {
+    return service.current;
+  },
+}));
+
+import { useFileDraft } from "@/modules/logic/function-app/hooks/use-file-draft";
+
+const PATH = "functions/create-order.ts";
+const stale = { status: 409, errors: { code: "FN_CONFLICT", message: "The working copy changed since you loaded it" } };
+
+describe("useFileDraft", () => {
+  beforeEach(() => {
+    service.current = createServiceMock();
+    service.current.getWorkspace.mockResolvedValue(
+      workspaceFixture({ version: 5, files: [{ path: PATH, hash: "h1", size: 3, status: "unchanged" }] }),
+    );
+    service.current.getFile.mockResolvedValue({ path: PATH, hash: "h1", content: "old" });
+  });
+
+  it("saves the draft with the working copy version", async () => {
+    service.current.saveFile.mockResolvedValue({ version: 6, hash: "h2", findings: [] });
+    const { result } = renderHook(() => useFileDraft(PATH), { wrapper: makeHookWrapper() });
+    await waitFor(() => expect(result.current.savedText).toBe("old"));
+
+    act(() => result.current.setDraft("mine"));
+    let saved = false;
+    await act(async () => {
+      saved = await result.current.saveDraft();
+    });
+
+    expect(saved).toBe(true);
+    expect(service.current.saveFile).toHaveBeenCalledWith(PATH, "mine", 5);
+  });
+
+  it("a save with a stale version is stopped and keeps both texts as a conflict", async () => {
+    service.current.saveFile.mockRejectedValueOnce(stale).mockResolvedValueOnce({ version: 8, hash: "h3", findings: [] });
+    const { result } = renderHook(() => useFileDraft(PATH), { wrapper: makeHookWrapper() });
+    await waitFor(() => expect(result.current.savedText).toBe("old"));
+    act(() => result.current.setDraft("mine"));
+
+    service.current.getWorkspace.mockResolvedValue(
+      workspaceFixture({ version: 7, files: [{ path: PATH, hash: "h9", size: 6, status: "modified" }] }),
+    );
+    service.current.getFile.mockResolvedValue({ path: PATH, hash: "h9", content: "theirs" });
+    let saved = true;
+    await act(async () => {
+      saved = await result.current.saveDraft();
+    });
+
+    expect(saved).toBe(false);
+    expect(result.current.conflict).toEqual({ theirs: "theirs", version: 7 });
+    expect(result.current.draft).toBe("mine");
+
+    // Keeping mine saves with the newer version, so nothing is overwritten blindly.
+    await act(async () => {
+      await result.current.keepMine();
+    });
+    expect(service.current.saveFile).toHaveBeenLastCalledWith(PATH, "mine", 7);
+    expect(result.current.conflict).toBeNull();
+  });
+
+  it("any other save error is thrown to the screen, not turned into a conflict", async () => {
+    service.current.saveFile.mockRejectedValue({ status: 400, errors: { code: "FN_BAD_REQUEST", message: "A settings file is one JSON object." } });
+    const { result } = renderHook(() => useFileDraft(PATH), { wrapper: makeHookWrapper() });
+    await waitFor(() => expect(result.current.savedText).toBe("old"));
+    act(() => result.current.setDraft("{"));
+
+    await expect(act(() => result.current.saveDraft())).rejects.toMatchObject({ status: 400 });
+    expect(result.current.conflict).toBeNull();
+  });
+});

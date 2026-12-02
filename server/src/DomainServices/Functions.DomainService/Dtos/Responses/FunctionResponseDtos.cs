@@ -334,7 +334,8 @@ namespace Functions.DomainService.Dtos.Responses
     {
         public int CpuMillicores { get; set; } = FunctionLimits.Ceiling.CpuMillicores;
         public int MemoryMb { get; set; } = FunctionLimits.Ceiling.MemoryMb;
-        public int TimeoutSeconds { get; set; } = FunctionLimits.Ceiling.TimeoutSeconds;
+        // public int TimeoutSeconds { get; set; } = FunctionLimits.Ceiling.TimeoutSeconds;
+        public int TimeoutSeconds { get; set; } = FunctionConcurrencySetting.TimeoutSeconds; // temporarily shows the 60 s timeout (Genesis says 30)
         public int Concurrency { get; set; } = FunctionLimits.Ceiling.Concurrency;
         public int Attempts { get; set; } = FunctionLimits.Ceiling.Attempts;
         public int RetryDelaySeconds { get; set; } = RetryPolicy.Fixed.InitialDelaySeconds;

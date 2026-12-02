@@ -271,6 +271,100 @@ describe("SaveStorageConfiguration", () => {
     });
   });
 
+  describe("Maximum File Size ceiling (100 MB)", () => {
+    const awsConfiguration = (maxFileSizeInBytes: number) =>
+      ({
+        itemId: "cfg-7",
+        name: "Existing Store",
+        storageStrategy: "AWS",
+        cloudStorageRegionEndPoint: "us-east-1",
+        host: null,
+        port: null,
+        userName: null,
+        remoteBasePath: null,
+        maxFileSizeInBytes,
+      }) as unknown as IStorageConfiguration;
+
+    const setMaxFileSize = async (user: ReturnType<typeof userEvent.setup>, value: string) => {
+      const input = screen.getByLabelText("Maximum File Size (MB)");
+      await user.clear(input);
+      await user.type(input, value);
+    };
+
+    it.each([
+      ["100", 104_857_600],
+      ["99.5", 104_333_312],
+    ])("saves a new configuration of %s MB as %d bytes", async (value, bytes) => {
+      const user = userEvent.setup();
+      renderModal();
+
+      await fillAws(user);
+      await setMaxFileSize(user, value);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+      expect(h.mutateAsync.mock.calls[0][0]).toMatchObject({
+        updateRequest: false,
+        maxFileSizeInBytes: bytes,
+      });
+    });
+
+    it.each(["101", "100.000001"])(
+      "refuses %s MB in the form and sends no save request",
+      async (value) => {
+        const user = userEvent.setup();
+        renderModal();
+
+        await fillAws(user);
+        await setMaxFileSize(user, value);
+        await user.click(screen.getByRole("button", { name: "Save" }));
+
+        expect(await screen.findByText("Must be at most 100 MB")).toBeTruthy();
+        expect(screen.getByText("Add Storage Configuration")).toBeTruthy();
+        expect(h.showErrorToast).toHaveBeenCalledWith({
+          errors: "Please check the highlighted fields and try again.",
+        });
+        expect(h.mutateAsync).not.toHaveBeenCalled();
+      },
+    );
+
+    it("updates an existing configuration to exactly 100 MB", async () => {
+      const user = userEvent.setup();
+      renderModal({ configuration: awsConfiguration(10_485_760) });
+
+      await setMaxFileSize(user, "100");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+      expect(h.mutateAsync.mock.calls[0][0]).toMatchObject({
+        updateRequest: true,
+        itemId: "cfg-7",
+        maxFileSizeInBytes: 104_857_600,
+      });
+      expect(h.showSuccessToast).toHaveBeenCalledWith({
+        description: "Configuration updated successfully",
+      });
+    });
+
+    it("refuses 101 MB in edit mode and sends no update request", async () => {
+      const user = userEvent.setup();
+      renderModal({ configuration: awsConfiguration(104_857_600) });
+
+      expect((screen.getByLabelText("Maximum File Size (MB)") as HTMLInputElement).value).toBe(
+        "100",
+      );
+      await setMaxFileSize(user, "101");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(await screen.findByText("Must be at most 100 MB")).toBeTruthy();
+      expect(screen.getByText("Edit Storage Configuration")).toBeTruthy();
+      expect(h.showErrorToast).toHaveBeenCalledWith({
+        errors: "Please check the highlighted fields and try again.",
+      });
+      expect(h.mutateAsync).not.toHaveBeenCalled();
+    });
+  });
+
   describe("a single mounted instance switching from Add to Edit (regression)", () => {
     // In the real app, SaveStorageConfiguration is always present as a child of the storage
     // page's <Dialog> - only Radix's internal open state toggles, so this component never
