@@ -20,6 +20,20 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
         public string? Environment { get; set; }
 
         public bool? IsDisabled { get; set; }
+
+        /// <summary>What the list is ordered by; ties are broken by tenant id.</summary>
+        public PlatformTenantSort SortBy { get; set; } = PlatformTenantSort.CreatedDate;
+
+        /// <summary>Newest (or latest expiry) first when true. Tenants without a known expiry are always last.</summary>
+        public bool Descending { get; set; } = true;
+    }
+
+    public enum PlatformTenantSort
+    {
+        CreatedDate = 0,
+
+        /// <summary>The token certificate's expiry date, which orders the same as the days remaining.</summary>
+        CertificateExpiry = 1,
     }
 
     /// <summary>
@@ -38,6 +52,15 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
         public IReadOnlyList<string> Domains { get; init; } = [];
         public DateTime? CreatedDate { get; set; }
         public string? CreatedBy { get; set; }
+
+        /// <summary>When the tenant's token signing certificate was issued (created or last renewed).</summary>
+        public DateTime? CertificateIssuedAt { get; set; }
+
+        /// <summary>IssueDate plus the certificate's validity days; null when the tenant has neither.</summary>
+        public DateTime? CertificateExpiresAt { get; set; }
+
+        /// <summary>Whole UTC days until <see cref="CertificateExpiresAt"/>; negative once expired.</summary>
+        public int? CertificateDaysRemaining { get; set; }
     }
 
     public sealed class GetPlatformTenantsResponse : BaseResponse
@@ -53,5 +76,6 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
     {
         public bool IsPlatformAdmin { get; set; }
         public bool CanReadTenants { get; set; }
+        public bool CanRenewCertificates { get; set; }
     }
 }

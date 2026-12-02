@@ -25,6 +25,15 @@ namespace Identifier.DomainService.Projects
         Task InsertProjectAsync(Tenant project);
         Task UpdateProjectAsync(Tenant project);
         Task SetPublicCertificatePathAsync(string itemId, string publicCertificatePath);
+
+        /// <summary>Saves a renewed token certificate on the tenant: its public certificate path and issue date only.</summary>
+        Task SetRenewedCertificateAsync(string itemId, string publicCertificatePath, DateTime issueDate);
+
+        /// <summary>
+        /// Replaces the private certificate stored under <paramref name="key"/> in TenantCertificates (every row with that
+        /// key, since IAM reads the first one it finds), or adds it when there is none.
+        /// </summary>
+        Task ReplaceTenantCertificateAsync(string key, string value, string? userId);
         Task<List<GroupedProjectsDto>> GetAllByLastModifiedDateAsync(GetProjectsRequest request);
         Task SaveStatusTracerAsync(ProjectStatusTracer statusTrace);
         Task<List<ProjectStatusTracer>> GetAllUnfinishedProjectAsync();

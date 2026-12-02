@@ -42,7 +42,7 @@
  * - `os.invitation` (16 keys): pages/invitation
  * - `os.lmt` (403 keys): cross-modules/lmt, pages/lmt
  * - `os.people` (111 keys): pages/people, components/people
- * - `os.platform-admin` (18 keys): pages/platform-admin
+ * - `os.platform-admin` (32 keys): pages/platform-admin
  * - `os.repositories` (26 keys): pages/repositories
  * - `os.secret-management` (8 keys): pages/secret-management
  * - `os.secrets` (203 keys): cross-modules/secrets

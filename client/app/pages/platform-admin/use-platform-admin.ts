@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   IGetPlatformTenantsQuery,
   platformAdminService,
@@ -26,6 +26,7 @@ export const usePlatformAdminAccess = (itemId?: string) => {
     isLoading: Boolean(itemId) && isLoading,
     isPlatformAdmin: data?.isPlatformAdmin === true,
     canReadTenants: data?.isPlatformAdmin === true && data?.canReadTenants === true,
+    canRenewCertificates: data?.isPlatformAdmin === true && data?.canRenewCertificates === true,
   };
 };
 
@@ -38,3 +39,13 @@ export const usePlatformTenants = (query: IGetPlatformTenantsQuery, enabled = tr
     // Keeps the current page on screen while the next one loads, so paging does not flash empty.
     placeholderData: keepPreviousData,
   });
+
+/** Renews one tenant's certificate, then reloads the tenant list so the new expiry shows. */
+export const useRenewTenantCertificate = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (tenantId: string) => platformAdminService.renewCertificate(tenantId),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: [...PLATFORM_ADMIN_KEY, "tenants"] }),
+  });
+};

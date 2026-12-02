@@ -12,6 +12,7 @@ using Identifier.DomainService.Migration;
 using Identifier.DomainService.Migration.Services;
 using Identifier.DomainService.People;
 using Identifier.DomainService.PlatformAdmin.Access;
+using Identifier.DomainService.PlatformAdmin.Certificates;
 using Identifier.DomainService.PlatformAdmin.Tenants;
 using Identifier.DomainService.Preference;
 using Identifier.DomainService.Preference.Services;
@@ -84,6 +85,7 @@ namespace Identifier.DomainService.Shared
                 PlatformAdminPolicy.Name,
                 policy => policy.RequireAuthenticatedUser().AddRequirements(new PlatformAdminRequirement())));
             services.AddScoped<IPlatformTenantService, PlatformTenantService>();
+            services.AddScoped<ITenantCertificateRenewalService, TenantCertificateRenewalService>();
 
             // Drivers
             services.AddTransient<IValidator<UpdateFileRequest>, UpdateFileRequestValidator>();

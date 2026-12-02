@@ -7,6 +7,7 @@ using Blocks.Genesis;
 using FluentAssertions;
 using Identifier.DomainService.PlatformAdmin;
 using Identifier.DomainService.PlatformAdmin.Access;
+using Identifier.DomainService.PlatformAdmin.Certificates;
 using Identifier.DomainService.PlatformAdmin.Tenants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -70,10 +71,24 @@ public sealed class PlatformAdminControllerTests
             .ReturnsAsync(new GetPlatformTenantsResponse { IsSuccess = false, Errors = new Dictionary<string, string> { ["PageSize"] = "bad" } });
         service.Setup(s => s.GetTenantsAsync(It.Is<GetPlatformTenantsRequest>(r => r.PageSize == 20), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GetPlatformTenantsResponse { IsSuccess = true, TotalCount = 1, Tenants = [new PlatformTenantItem { TenantId = "T1" }] });
-        var controller = new PlatformAdminTenantsController(service.Object);
+        var controller = new PlatformAdminTenantsController(service.Object, Mock.Of<ITenantCertificateRenewalService>());
 
         (await controller.List(new GetPlatformTenantsRequest { PageSize = 0 }, CancellationToken.None)).Result.Should().BeOfType<BadRequestObjectResult>();
         (await controller.List(new GetPlatformTenantsRequest { PageSize = 20 }, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
+    public async Task RenewCertificate_answers_400_for_a_refused_renewal_and_200_otherwise()
+    {
+        var renewal = new Mock<ITenantCertificateRenewalService>();
+        renewal.Setup(s => s.RenewAsync(It.Is<RenewTenantCertificateRequest>(r => r.TenantId == "bad"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RenewTenantCertificateResponse { IsSuccess = false, Errors = new Dictionary<string, string> { ["TenantId"] = "Tenant not found." } });
+        renewal.Setup(s => s.RenewAsync(It.Is<RenewTenantCertificateRequest>(r => r.TenantId == "T1"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RenewTenantCertificateResponse { IsSuccess = true, TenantId = "T1" });
+        var controller = new PlatformAdminTenantsController(Mock.Of<IPlatformTenantService>(), renewal.Object);
+
+        (await controller.RenewCertificate(new RenewTenantCertificateRequest { TenantId = "bad" }, CancellationToken.None)).Result.Should().BeOfType<BadRequestObjectResult>();
+        (await controller.RenewCertificate(new RenewTenantCertificateRequest { TenantId = "T1" }, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
     }
 
     [Fact]
@@ -86,6 +101,7 @@ public sealed class PlatformAdminControllerTests
         var allowed = await new PlatformAdminController(admin.Object).Me(CancellationToken.None);
         allowed.IsPlatformAdmin.Should().BeTrue();
         allowed.CanReadTenants.Should().BeTrue();
+        allowed.CanRenewCertificates.Should().BeFalse("the renew permission was not granted");
 
         var customer = new Mock<IPlatformAdminAccess>();
         customer.Setup(a => a.Evaluate()).Returns(PlatformAdminAccessOutcome.TenantNotRoot);
@@ -93,6 +109,7 @@ public sealed class PlatformAdminControllerTests
         var denied = await new PlatformAdminController(customer.Object).Me(CancellationToken.None);
         denied.IsPlatformAdmin.Should().BeFalse();
         denied.CanReadTenants.Should().BeFalse();
+        denied.CanRenewCertificates.Should().BeFalse();
         customer.Verify(a => a.HasPermissionAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }
@@ -139,5 +156,17 @@ public sealed class PlatformAdminPipelineTests(ApiFactory api)
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         body.RootElement.GetProperty("isPlatformAdmin").GetBoolean().Should().BeFalse();
         body.RootElement.GetProperty("canReadTenants").GetBoolean().Should().BeFalse();
+        body.RootElement.GetProperty("canRenewCertificates").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Certificate_renewal_refuses_a_signed_in_caller_who_holds_the_permission_but_is_not_a_platform_admin()
+    {
+        using var client = api.CreateTenantClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.TestToken());
+        using var content = new StringContent("{\"tenantId\":\"T1\"}", System.Text.Encoding.UTF8, "application/json");
+        using var response = await client.PostAsync("/api/os/PlatformAdminTenants/RenewCertificate", content);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }

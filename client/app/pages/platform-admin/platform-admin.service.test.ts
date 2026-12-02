@@ -47,7 +47,30 @@ describe("PlatformAdminService", () => {
   });
 });
 
+describe("renewCertificate", () => {
+  it("posts the tenant id to the renew endpoint", async () => {
+    vi.mocked(http.post).mockResolvedValue({ isSuccess: true, tenantId: "T-1" });
+
+    await new PlatformAdminService().renewCertificate("T-1");
+
+    expect(http.post).toHaveBeenCalledWith(PLATFORM_ADMIN_ENDPOINTS.RENEW_CERTIFICATE, {
+      tenantId: "T-1",
+    });
+  });
+});
+
 describe("toTenantsQueryString", () => {
+  it("adds the sort when it is set", () => {
+    expect(
+      toTenantsQueryString({
+        page: 0,
+        pageSize: 20,
+        sortBy: "CertificateExpiry",
+        descending: false,
+      }),
+    ).toBe("page=0&pageSize=20&sortBy=CertificateExpiry&descending=false");
+  });
+
   it("leaves out blank filters and an unset status", () => {
     expect(
       toTenantsQueryString({ page: 0, pageSize: 20, search: "  ", environment: undefined }),
