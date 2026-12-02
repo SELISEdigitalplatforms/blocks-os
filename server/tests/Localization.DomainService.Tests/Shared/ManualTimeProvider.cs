@@ -26,6 +26,12 @@ namespace Localization.DomainService.Tests.Shared
             get { lock (_timers) return _timers.Count(t => t.DueAt != null); }
         }
 
+        /// <summary>True while any timer is due at some point (not disposed, not infinite, not fired).</summary>
+        public bool HasArmedTimers
+        {
+            get { lock (_timers) return _timers.Any(t => t.DueAt.HasValue); }
+        }
+
         public void Advance(TimeSpan by)
         {
             _now += by;

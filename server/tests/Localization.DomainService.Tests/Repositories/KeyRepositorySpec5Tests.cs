@@ -127,19 +127,48 @@ namespace Localization.DomainService.Tests.Repositories
 
         // ---- C8: the completion claim ----
 
+        [Fact]
+        public async Task C8_the_completion_claim_sets_CompletedAt_and_CompletedBy_only_while_CompletedAt_is_unset()
+        {
+            FilterDefinition<BsonDocument>? filter = null;
+            UpdateDefinition<BsonDocument>? update = null;
+            _progress.Setup(x => x.UpdateOneAsync(It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<UpdateDefinition<BsonDocument>>(), It.IsAny<UpdateOptions>(), It.IsAny<CancellationToken>()))
+                .Callback<FilterDefinition<BsonDocument>, UpdateDefinition<BsonDocument>, UpdateOptions, CancellationToken>((f, u, _, _) => { filter = f; update = u; })
+                .ReturnsAsync(new UpdateResult.Acknowledged(1, 1, null));
+
+            (await _repo.TryCompleteBulkTranslateAsync("op-1", "claim-a")).Should().BeTrue();
+
+            Render(filter!).Should().Be(BsonDocument.Parse("{ _id: 'op-1', CompletedAt: { $exists: false } }").ToJson());
+            var set = update!.Render(new RenderArgs<BsonDocument>(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry)).AsBsonDocument["$set"].AsBsonDocument;
+            set["CompletedBy"].AsString.Should().Be("claim-a");
+            set["CompletedAt"].BsonType.Should().Be(BsonType.DateTime);
+            _progress.Verify(x => x.CountDocumentsAsync(It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<CountOptions>(), It.IsAny<CancellationToken>()), Times.Never,
+                "the extra read happens only when nothing was modified");
+        }
+
         [Theory]
         [InlineData(1, true)]
         [InlineData(0, false)]
-        public async Task C8_the_completion_claim_sets_CompletedAt_only_while_it_is_unset(long modified, bool expected)
+        public async Task C8_an_unmodified_claim_succeeds_only_when_the_stored_CompletedBy_is_this_claim_id(long ownClaims, bool expected)
         {
-            FilterDefinition<BsonDocument>? filter = null;
+            FilterDefinition<BsonDocument>? read = null;
             _progress.Setup(x => x.UpdateOneAsync(It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<UpdateDefinition<BsonDocument>>(), It.IsAny<UpdateOptions>(), It.IsAny<CancellationToken>()))
-                .Callback<FilterDefinition<BsonDocument>, UpdateDefinition<BsonDocument>, UpdateOptions, CancellationToken>((f, _, _, _) => filter = f)
-                .ReturnsAsync(new UpdateResult.Acknowledged(modified, modified, null));
+                .ReturnsAsync(new UpdateResult.Acknowledged(1, 0, null));
+            _progress.Setup(x => x.CountDocumentsAsync(It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<CountOptions>(), It.IsAny<CancellationToken>()))
+                .Callback<FilterDefinition<BsonDocument>, CountOptions, CancellationToken>((f, _, _) => read = f)
+                .ReturnsAsync(ownClaims);
 
-            (await _repo.TryCompleteBulkTranslateAsync("op-1")).Should().Be(expected);
+            (await _repo.TryCompleteBulkTranslateAsync("op-1", "claim-a")).Should().Be(expected);
 
-            Render(filter!).Should().Be(BsonDocument.Parse("{ _id: 'op-1', CompletedAt: { $exists: false } }").ToJson());
+            Render(read!).Should().Be(BsonDocument.Parse("{ _id: 'op-1', CompletedBy: 'claim-a' }").ToJson());
+        }
+
+        [Fact]
+        public void The_key_indexes_include_ModuleId_then_id_for_module_scoped_Translate_All_paging()
+        {
+            var model = KeyIndexInitializer.Indexes.Should().ContainSingle(m => m.Options.Name == "ix_keys_moduleid_id").Subject;
+            model.Keys.Render(new RenderArgs<Localization.DomainService.Services.Key>(BsonSerializer.SerializerRegistry.GetSerializer<Localization.DomainService.Services.Key>(), BsonSerializer.SerializerRegistry))
+                .ToJson().Should().Be(BsonDocument.Parse("{ ModuleId: 1, _id: 1 }").ToJson());
         }
 
         // ---- H12, C12: the TTL index ----

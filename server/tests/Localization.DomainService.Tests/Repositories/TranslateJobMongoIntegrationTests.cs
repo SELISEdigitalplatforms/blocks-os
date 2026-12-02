@@ -289,9 +289,42 @@ namespace Localization.DomainService.Tests.Repositories
                 var operationId = "op-" + run;
                 await KeyRepo().RecordBulkTranslateBatchAsync(operationId, "b0", true, 0, 0);
 
-                var claims = await Task.WhenAll(KeyRepo().TryCompleteBulkTranslateAsync(operationId), KeyRepo().TryCompleteBulkTranslateAsync(operationId));
+                var claims = await Task.WhenAll(KeyRepo().TryCompleteBulkTranslateAsync(operationId, "claim-a"), KeyRepo().TryCompleteBulkTranslateAsync(operationId, "claim-b"));
 
                 claims.Count(c => c).Should().Be(1);
+            }
+        }
+
+        [Fact]
+        public async Task C8_a_retried_claim_with_the_same_claim_id_succeeds_again_and_others_still_lose()
+        {
+            var repo = KeyRepo();
+            await repo.RecordBulkTranslateBatchAsync("op", "b0", true, 0, 0);
+
+            // The first attempt was applied on the server; its retry (same claim id) must still see the claim as its own.
+            (await repo.TryCompleteBulkTranslateAsync("op", "claim-a")).Should().BeTrue();
+            (await repo.TryCompleteBulkTranslateAsync("op", "claim-a")).Should().BeTrue();
+            (await repo.TryCompleteBulkTranslateAsync("op", "claim-b")).Should().BeFalse();
+            (await repo.TryCompleteBulkTranslateAsync("missing-op", "claim-a")).Should().BeFalse();
+
+            var doc = await _progress.Find(new BsonDocument("_id", "op")).SingleAsync();
+            doc["CompletedBy"].AsString.Should().Be("claim-a");
+            doc["CompletedAt"].BsonType.Should().Be(BsonType.DateTime);
+        }
+
+        [Fact]
+        public async Task C8_concurrent_claimers_each_retrying_with_their_own_id_win_exactly_once()
+        {
+            for (var run = 0; run < 20; run++)
+            {
+                var operationId = "op-retry-" + run;
+                await KeyRepo().RecordBulkTranslateBatchAsync(operationId, "b0", true, 0, 0);
+
+                var first = await Task.WhenAll(KeyRepo().TryCompleteBulkTranslateAsync(operationId, "claim-a"), KeyRepo().TryCompleteBulkTranslateAsync(operationId, "claim-b"));
+                var retry = await Task.WhenAll(KeyRepo().TryCompleteBulkTranslateAsync(operationId, "claim-a"), KeyRepo().TryCompleteBulkTranslateAsync(operationId, "claim-b"));
+
+                first.Count(c => c).Should().Be(1);
+                retry.Should().Equal(first, "each claimant's retry gets the same answer as its first attempt");
             }
         }
 
@@ -335,12 +368,12 @@ namespace Localization.DomainService.Tests.Repositories
         {
             var repo = KeyRepo();
             await repo.RecordBulkTranslateBatchAsync("op", "b0", true, 0, 0);
-            (await repo.TryCompleteBulkTranslateAsync("op")).Should().BeTrue();
+            (await repo.TryCompleteBulkTranslateAsync("op", "claim-a")).Should().BeTrue();
 
             var progress = await repo.RecordBulkTranslateBatchAsync("op", "b0", true, 0, 0);
 
             progress.Should().Be(new BulkTranslateProgress(1, 0, true));
-            (await repo.TryCompleteBulkTranslateAsync("op")).Should().BeFalse();
+            (await repo.TryCompleteBulkTranslateAsync("op", "claim-b")).Should().BeFalse();
             (await _progress.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty)).Should().Be(1);
         }
 
