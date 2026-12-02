@@ -15,7 +15,6 @@ namespace Functions.DomainService.TenantApp
         public static FunctionAppException Conflict(string message) => new(409, FunctionAppCodes.Conflict, message);
         public static FunctionAppException Unavailable(string message) => new(503, FunctionAppCodes.Unavailable, message);
         public static FunctionAppException RateLimited() => new(429, FunctionAppCodes.RateLimited, "Too many calls; try again shortly.");
-        public static FunctionAppException NotPods() => new(409, FunctionAppCodes.NotPods, "This project does not run on the function app (runtime is not pods).");
     }
 
     /// <summary>Error codes of the Tenant Function App answers.</summary>
@@ -28,7 +27,6 @@ namespace Functions.DomainService.TenantApp
         public const string MergeConflict = "FN_MERGE_CONFLICT";
         public const string Unavailable = "FN_UNAVAILABLE";
         public const string RateLimited = "FN_RATE_LIMITED";
-        public const string NotPods = "FN_NOT_PODS";
         public const string TooLarge = "FN_TOO_LARGE";
         public const string ServiceError = "FN_SERVICE_ERROR";
         public const string RegistryError = "FN_REGISTRY_ERROR";

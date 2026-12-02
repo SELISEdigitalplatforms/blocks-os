@@ -13,10 +13,23 @@ export type FunctionTrigger = (typeof FUNCTION_TRIGGERS)[number];
 export const MIDDLEWARE_PHASES = ["before", "after", "error"] as const;
 export type MiddlewarePhase = (typeof MIDDLEWARE_PHASES)[number];
 
-export const MIDDLEWARE_TRIGGERS = ["http", "action", "schedule", "queue", "websocket"] as const;
-export type MiddlewareTrigger = (typeof MIDDLEWARE_TRIGGERS)[number];
-
 export type FunctionAccess = "public" | "private";
+
+export type AccessMatch = "any" | "all";
+export type AccessCombine = "or" | "and";
+
+/**
+ * Extra rules for signed-in callers (visibility private only): the roles (slugs) and permissions (resource keys) the
+ * caller's token must carry. `roleMatch`/`permissionMatch`: any or all of each list; `combine`: how the two lists join
+ * when both are set. Left out when both lists are empty.
+ */
+export interface IFunctionAccessRules {
+  roles?: string[];
+  permissions?: string[];
+  roleMatch?: AccessMatch;
+  permissionMatch?: AccessMatch;
+  combine?: AccessCombine;
+}
 
 export interface IFunctionRoute {
   method: RouteMethod;
@@ -32,6 +45,7 @@ export interface IFunctionSchedule {
 export interface IFunctionSettings {
   name?: string;
   visibility?: FunctionAccess;
+  access?: IFunctionAccessRules;
   routes?: IFunctionRoute[];
   triggers?: FunctionTrigger[];
   bodyLimitBytes?: number;
@@ -54,21 +68,13 @@ export interface ITagRule {
   none?: string[];
 }
 
-export interface IRoleRule {
-  any?: string[];
-  all?: string[];
-}
-
-/** Where a middleware runs. Every given field must match (AND); a missing field matches anything. */
+/**
+ * Where a middleware runs: both given parts must match (AND); a missing part matches any function. Checks on the
+ * caller, path or method are written in the middleware code, not here.
+ */
 export interface IMiddlewareMatch {
   functions?: INameRule;
   tags?: ITagRule;
-  routes?: string[];
-  methods?: RouteMethod[];
-  triggers?: MiddlewareTrigger[];
-  access?: FunctionAccess[];
-  environments?: string[];
-  roles?: IRoleRule;
 }
 
 /** `.blocks/middleware/<name>.json`. `name` and `file` are filled by OS from the path. */

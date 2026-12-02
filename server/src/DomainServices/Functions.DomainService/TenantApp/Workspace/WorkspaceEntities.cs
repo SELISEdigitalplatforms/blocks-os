@@ -14,6 +14,15 @@ namespace Functions.DomainService.TenantApp.Workspace
         public int Size { get; set; }
     }
 
+    /// <summary>The content hashes of one conflicting path: base (common ancestor), theirs (the head), yours (the working copy). Null = absent on that side.</summary>
+    public sealed class WorkspaceConflictSide
+    {
+        public string Path { get; set; } = string.Empty;
+        public string? BaseHash { get; set; }
+        public string? TheirsHash { get; set; }
+        public string? YoursHash { get; set; }
+    }
+
     /// <summary>A file's content, stored once per tenant and hash.</summary>
     [BsonIgnoreExtraElements]
     public sealed class WorkspaceBlobEntity
@@ -66,6 +75,10 @@ namespace Functions.DomainService.TenantApp.Workspace
         public List<WorkspaceFileRef> Files { get; set; } = [];
         /// <summary>Paths left with conflict markers by the last merge; a commit is refused while any still has them.</summary>
         public List<string> Conflicts { get; set; } = [];
+        /// <summary>The three sides of each conflict of the last merge (for the side-by-side view); cleared with the conflict.</summary>
+        public List<WorkspaceConflictSide> ConflictSides { get; set; } = [];
+        /// <summary>The base commit of the last merge that left conflicts (the "base" side), or null.</summary>
+        public string? ConflictBaseCommitId { get; set; }
         /// <summary>Grows with every save; a save names the version it was made on (optimistic concurrency).</summary>
         public long Version { get; set; }
         public DateTime UpdatedAt { get; set; }

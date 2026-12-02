@@ -1,7 +1,7 @@
 using Blocks.Genesis;
 using Blocks.Genesis.Entities.Logic;
 using FluentAssertions;
-using Functions.DomainService.Services;
+using Functions.DomainService.TenantApp.Actions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;

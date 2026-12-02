@@ -90,6 +90,7 @@ vi.mock("@/modules/localization/hooks/use-language-manager", async (importOrigin
   useGenerateUilmFile: vi.fn(),
   useTranslateKey: vi.fn(),
   useTranslateKeyWithPolling: vi.fn(),
+  fetchKeyTranslationBaseline: vi.fn(),
   useTranslateLanguageKeys: vi.fn(),
   useGetGlossaries: vi.fn(),
   useGetModuleGlossaries: vi.fn(),
@@ -144,7 +145,11 @@ const setBaseMocks = () => {
     isPending: false,
     mutateAsync: bulkTranslateAsync,
   } as never);
-  h.useTranslateKeyWithPolling.mockReturnValue(undefined as never);
+  h.useTranslateKeyWithPolling.mockReturnValue({ checkNow: vi.fn() });
+  h.fetchKeyTranslationBaseline.mockImplementation(async (_client, _tenant, keyId) => ({
+    keyId,
+    baselineLastUpdateDate: "2026-11-23T10:00:00Z",
+  }));
   h.useGetGlossaries.mockReturnValue({ data: { items: [] }, isLoading: false } as never);
   h.useGetModuleGlossaries.mockReturnValue({ data: { items: [] }, isLoading: false } as never);
   h.useSearchGlossaries.mockReturnValue({ data: { items: [] } } as never);

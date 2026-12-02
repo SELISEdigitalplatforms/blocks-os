@@ -75,7 +75,6 @@ public sealed class HostTests(ApiFactory api)
         ["fn/runtime/bootstrap"] = FunctionAppOwnToken,
         ["fn/runtime/session/refresh"] = FunctionAppOwnToken,
         ["fn/runtime/secrets/{name}"] = FunctionAppOwnToken,
-        ["fn/runtime/workflows/{workflowId}/start"] = FunctionAppOwnToken,
         ["fn/runtime/monitor/batch"] = FunctionAppOwnToken,
         ["fn/monitor/service-batches"] = FunctionAppOwnToken,
         ["fn/service/deploys/callback"] = FunctionAppOwnToken,
@@ -178,7 +177,7 @@ public sealed class HostTests(ApiFactory api)
     {
         [Areas.Os] = [typeof(SecretExceptionFilter), typeof(DataValidationExceptionFilter), typeof(OrganizationAccessDeniedExceptionFilter), typeof(ProjectPolicyFilter)],
         [Areas.Data] = [],
-        [Areas.Logic] = [typeof(SecretExceptionFilter), typeof(FunctionExceptionFilter), typeof(DataValidationExceptionFilter)],
+        [Areas.Logic] = [typeof(SecretExceptionFilter), typeof(FunctionAppExceptionFilter), typeof(DataValidationExceptionFilter)],
         [Areas.Localization] = [],
         [Areas.Monitor] = [typeof(DataValidationExceptionFilter)],
     };

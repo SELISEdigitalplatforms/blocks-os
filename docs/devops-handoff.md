@@ -147,7 +147,7 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 
 **Hosts per environment.** The console and the Api are on each environment's os host (dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`, prod `os.seliseblocks.com`); the old data hosts (`dev-data.blocksdevelopers.com`, `stg-data.blocksdevelopers.com`, `data.seliseblocks.com`) get the per-path alias above. `FrontendRuntime:BLOCKS_DATA_BASE_URL` is the os host of the environment: the console opens `${BLOCKS_DATA_BASE_URL}/swagger/index.html` from its API-docs buttons, and the Api serves Swagger at `/swagger`, so a `BLOCKS_DATA_BASE_URL` still on the old data host sends users to the old Swagger.
 
-**Carried to Phase 5 (still open after logic folded in).** `DownloadFilesControllerUrl` is read from the root configuration by `SftpStorageService` (not per area, and the secret merge in `db-scripts/seed-root.js` forces one root value). It is at the root of `appsettings.dev.json` and `appsettings.stg.json` (and in the worker's own appsettings), where it points at the old logic host's `https://<env>-logic.../api/Files/DownloadFile`. That is a data route, so the logic-host alias does not carry it. Repoint it to the new public path of that data route on the os host: `https://<env>-os.../api/data/files/DownloadFile` (prod: `https://os.seliseblocks.com/api/data/files/DownloadFile`). `NotificationServiceUrl` (`Areas:Data:*`, and the worker's appsettings) still points at the old logic host's `/api/Notifier/SendSecretNotification`; repoint it to `/api/logic/Notifier/SendSecretNotification`.
+**Repointed in the appsettings (was carried to Phase 5).** `DownloadFilesControllerUrl` is read from the root configuration by `SftpStorageService` (not per area, and the secret merge in `db-scripts/seed-root.js` forces one root value). The Api's `appsettings.dev.json` and `appsettings.stg.json` and the worker's own appsettings now name the os host's data route, `https://<env>-os.../api/data/files/DownloadFile`, instead of the old logic host's `/api/Files/DownloadFile` (which the logic host never served). `NotificationServiceUrl` (`Areas:Data:*`, `Areas:Localization:*`, and the worker's appsettings) now names `https://<env>-os.../api/logic/Notifier/SendSecretNotification` (prod `https://os.seliseblocks.com/...`). **Devops:** a value in the secret document or gitops overrides these files; check that any such value (prod `DownloadFilesControllerUrl` lives there) names the os host too.
 
 **Keys the merged secret document must carry, or the appsettings must default** (all read by data code; a missing one is the code's default):
 
@@ -508,6 +508,20 @@ only when a logic page that uses them opens.
 
 The old function runner (`sandbox/`, its own VM) was removed on 2026-12-02: every tenant runs on the Tenant Function App
 (`docs/function-app.md`). The runner VM and its deploy workflow are no longer used by this repo.
+
+## Function App
+
+OS talks to the blocks-functions service. Setup order and the full key table: `deploy/DEVOPS.md` in the blocks-functions
+repo (step 10, section `Functions:App`).
+
+- In git (appsettings of Api and Worker, per env): `Service:BaseUrl`, `Service:Issuer`, `Service:Audience`,
+  `Runtime:Audience`, `Runtime:ServiceAccountName`, `Mongo:DatabaseFormat`, `Gateway:BaseUrl` (the cluster Gateway
+  that serves `/api/fn`, internal service DNS `http://fn-gateway-envoy.envoy-gateway-system.svc`; the workflow
+  "function" step calls it from the Api and the worker, so both must reach it; empty = the step fails with "not set up").
+- From the vault or environment (never in git): `Service:SigningKeyPem`, `Service:CallbackToken`, `Service:MonitorToken`,
+  `Runtime:ClusterIssuer`, `Redis:Url`, `Mongo:Url`, `Blocks:BaseUrl`, `Npm:RegistryUrl`.
+- A missing value does not stop startup. The feature that needs it answers 503 (or a clear error) when used.
+- Restart the Api and the worker after a change.
 
 ## Helm values files (in `l0-yml-argo-helm`)
 

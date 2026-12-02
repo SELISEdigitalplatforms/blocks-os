@@ -2,6 +2,7 @@ using Blocks.Genesis;
 using Localization.DomainService.Shared.Entities;
 using Microsoft.Extensions.Logging;
 using Polly.CircuitBreaker;
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -106,63 +107,72 @@ namespace Localization.DomainService.Services.HelperService
             }
         }
 
+        /// <summary>
+        /// Posts <paramref name="payload"/> to the tenant's webhook with its secret header. Returns <c>true</c> for a
+        /// 2xx answer and <c>false</c> otherwise; never throws. Logs carry the receiver's host and status only: never
+        /// the path, query, user-info, headers, bodies or a serialized request, response or exception (SPEC9).
+        /// </summary>
         public async Task<bool> MakeHttpRequestForWebhook(object payload, BlocksWebhook webhook)
         {
-            using (var request = new HttpRequestMessage(HttpMethod.Post, webhook.Url))
+            var host = HostOf(webhook.Url);
+            try
             {
-                using (request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, webhook.ContentType))
-                {
-                    if (webhook.BlocksWebhookSecret != null)
-                    {
-                        request.Headers.Add(webhook.BlocksWebhookSecret.HeaderKey, webhook.BlocksWebhookSecret.Secret);
-                    }
+                using var request = new HttpRequestMessage(HttpMethod.Post, webhook.Url);
+                using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, webhook.ContentType);
+                request.Content = content;
 
-                    try
-                    {
-                        var response = await MakeRequestAsync(request);
-                        if (response.IsSuccessStatusCode)
-                        {
-                            var result = response.Content.ReadAsStringAsync().Result;
-                            _logger.LogInformation("Result:  {Result}", JsonSerializer.Serialize(result));
-                            return true;
-                        }
-                        else
-                        {
-                            _logger.LogError("Error: {Response}", JsonSerializer.Serialize(response));
-                            return false;
-                        }
-                    }
-                    catch (Exception e)
-                    {
-                        _logger.LogError("Error: {Error}", JsonSerializer.Serialize(e));
-                        return false;
-                    }
+                // Without validation: Add parses known headers (Authorization, ...) and throws a FormatException
+                // that quotes the value, which would carry the secret into the logs. The value is sent as stored.
+                if (webhook.BlocksWebhookSecret != null
+                    && !request.Headers.TryAddWithoutValidation(webhook.BlocksWebhookSecret.HeaderKey, webhook.BlocksWebhookSecret.Secret))
+                {
+                    _logger.LogError("Webhook delivery failed: the secret header could not be added. Host: {Host}", host);
+                    return false;
                 }
+
+                using var response = await MakeRequestAsync(request);
+                if (response.IsSuccessStatusCode)
+                {
+                    _logger.LogInformation("Webhook delivered. Host: {Host}, StatusCode: {StatusCode}", host, (int)response.StatusCode);
+                    return true;
+                }
+
+                _logger.LogError("Webhook delivery failed. Host: {Host}, StatusCode: {StatusCode}", host, (int)response.StatusCode);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Webhook delivery failed. Host: {Host}", host);
+                return false;
             }
         }
 
+        /// <summary>
+        /// Sends the request with the injected client. Logs the method, the target host, the status code and the
+        /// elapsed time only: the full URL can carry a token and the request headers carry the webhook secret.
+        /// </summary>
         public async Task<HttpResponseMessage> MakeRequestAsync(HttpRequestMessage httpRequestMessage)
         {
-            var requestResponse = new HttpResponseMessage();
+            var host = httpRequestMessage.RequestUri is { IsAbsoluteUri: true } uri ? uri.Host : _httpClient.BaseAddress?.Host;
+            var started = Stopwatch.GetTimestamp();
 
             try
             {
-                _logger.LogInformation("Started processing the API request. MethodType: {MethodType}, BaseUrl: {BaseUrl}, ApiName: {ApiName}",
-                    httpRequestMessage.Method, _httpClient.BaseAddress, httpRequestMessage.RequestUri);
+                var response = await _httpClient.SendAsync(httpRequestMessage);
 
-                requestResponse = await _httpClient.SendAsync(httpRequestMessage);
-
-                _logger.LogInformation("Completed processing the API request. MethodType: {MethodType}, BaseUrl: {BaseUrl}, ApiName: {ApiName}, SerializedResponse: {SerializedResponse}",
-                    httpRequestMessage.Method, _httpClient.BaseAddress, httpRequestMessage.RequestUri, JsonSerializer.Serialize(requestResponse));
+                _logger.LogInformation("Completed the HTTP request. Method: {Method}, Host: {Host}, StatusCode: {StatusCode}, ElapsedMs: {ElapsedMs}",
+                    httpRequestMessage.Method, host, (int)response.StatusCode, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                return response;
             }
             catch (BrokenCircuitException ex)
             {
-                _logger.LogError(ex, "Circuit breaker Exception occurred while processing the API request. MethodType: {MethodType}, BaseUrl: {BaseUrl}, ApiName: {ApiName}, Reason: {Reason}",
-                    httpRequestMessage.Method, _httpClient.BaseAddress, httpRequestMessage.RequestUri, ex.Message);
+                _logger.LogError(ex, "Circuit breaker open for the HTTP request. Method: {Method}, Host: {Host}, ElapsedMs: {ElapsedMs}",
+                    httpRequestMessage.Method, host, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                 throw;
             }
-
-            return requestResponse;
         }
+
+        private static string HostOf(string? url) =>
+            Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : "(invalid url)";
     }
 }

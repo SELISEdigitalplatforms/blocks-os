@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef } from "react";
 
 import { WorkflowExecutionStatus, getStatusConfig } from "@/modules/logic/workflow/utils/workflow-execution-list.util";
 import { cn } from "@/lib/utils";
+import { FunctionStepWarningBadge } from "@/modules/logic/workflow/components/workflow-editor-nodes/function-step-warning-badge";
 
 /** One handle row: 10px dot plus the 16px gap between dots. */
 const HANDLE_ROW_PX = 26;
@@ -125,6 +126,7 @@ export const EditorNodeSimple = ({ id }: Node) => {
           );
         })}
       </div>
+      {node.type === "function" && <FunctionStepWarningBadge nodeId={id} />}
       {StatusIcon && statusConfig && (
         <div className="absolute -bottom-2 -right-2 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-background shadow-xs border">
             <StatusIcon className={cn("h-4 w-4", statusConfig.textClass, executionStatus === WorkflowExecutionStatus.Running && "animate-spin")} />

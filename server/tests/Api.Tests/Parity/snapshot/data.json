@@ -386,6 +386,13 @@
   },
   {
     "area": "data",
+    "method": "POST",
+    "template": "api/gateway:batch",
+    "anonymous": true,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Data/DataGateway/DataGatewayBatchController.cs (DataGatewayBatchController, REST batch #252)"
+  },
+  {
+    "area": "data",
     "method": "GET",
     "template": "api/graph-log/analytics",
     "anonymous": false,

@@ -25,6 +25,7 @@ import GlossaryEditorSheet from "@/modules/localization/components/modals/glossa
 import { useSourceTextSelection } from "@/modules/localization/hooks/use-source-text-selection";
 import { isMatchedGlossaryName } from "@/modules/localization/utils/glossary-name";
 import { useInlineKeyEditor } from "../hooks/use-inline-key-editor";
+import { getTextDirection } from "@/lib/text-direction";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
 interface KeyActionsMenuProps {
@@ -196,6 +197,7 @@ export const InlineKeyDetails = memo(
                     </div>
                     <Textarea
                       id={`translation-${keyDetails.itemId}-${language.languageCode}`}
+                      dir={getTextDirection(language.languageCode)}
                       aria-label={t("INLINE_KEY_DETAILS.LANGUAGE_TRANSLATION", {
                         language: language.languageName,
                       })}

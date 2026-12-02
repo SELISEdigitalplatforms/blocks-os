@@ -66,7 +66,7 @@
   "EXTENSION_GUIDES.API_BASE_URL_LABEL": "API Base URL",
   "EXTENSION_GUIDES.COPY_INSTRUCTIONS": "Copy instructions",
   "EXTENSION_GUIDES.COPY_KEY_MODE_ARIA": "Copy Key Mode instructions",
-  "EXTENSION_GUIDES.CURL_DESCRIPTION": "Run this command in your terminal using your localization domain. In the response, find <code>BLOCKS_PUBLIC_API_BASE_URL</code> and <code>BLOCKS_X_BLOCKS_KEY</code> under the runtime environment configuration. Use those values for either setup method above.",
+  "EXTENSION_GUIDES.CURL_DESCRIPTION": "Run this command in your terminal using your OS domain. In the response, find <code>BLOCKS_PUBLIC_API_BASE_URL</code> and <code>BLOCKS_X_BLOCKS_KEY</code> under the runtime environment configuration. Use those values for either setup method above.",
   "EXTENSION_GUIDES.CURL_TITLE": "Get the runtime configuration with curl",
   "EXTENSION_GUIDES.EDIT_DESCRIPTION": "Use the pencil button to update a saved instance configuration.",
   "EXTENSION_GUIDES.EDIT_TITLE": "Edit details",

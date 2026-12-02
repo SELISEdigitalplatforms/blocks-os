@@ -78,6 +78,13 @@
   },
   {
     "area": "os",
+    "method": "GET",
+    "template": "api/DataGateway/GetAtomicBatchAvailability",
+    "anonymous": false,
+    "source": "blocks-os-net-react#252 (DataGatewayController)"
+  },
+  {
+    "area": "os",
     "method": "POST",
     "template": "api/DataGateway/SaveConfig",
     "anonymous": false,

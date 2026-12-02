@@ -173,6 +173,14 @@ describe("ImportKeysDialog — choose file", () => {
     expect(mocks.getPresignedUrl).not.toHaveBeenCalled();
   });
 
+  it("accepts a file with an upper-case extension (SPEC13 C6)", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await chooseFile(user, new File(["[]"], "KEYS.JSON", { type: "application/json" }));
+    expect(screen.getByText("KEYS.JSON")).toBeInTheDocument();
+    expect(mocks.showErrorToast).not.toHaveBeenCalled();
+  });
+
   it("describes and downloads the template of the chosen format (H10)", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(["x"]) });
     vi.stubGlobal("fetch", fetchMock);

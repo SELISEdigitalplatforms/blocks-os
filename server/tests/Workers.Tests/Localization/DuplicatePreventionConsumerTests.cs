@@ -50,10 +50,14 @@ namespace Workers.Tests.LocalizationHost
             _migrationRepository.Setup(x => x.GetAllModulesAsync("source")).ReturnsAsync(new List<BlocksLanguageModule> { module });
             _migrationRepository.Setup(x => x.GetAllModulesAsync("target")).ReturnsAsync(new List<BlocksLanguageModule> { target });
             _migrationRepository.Setup(x => x.GetExistingModulesByNamesAsync(It.IsAny<List<string>>(), "target")).ReturnsAsync(new List<BlocksLanguageModule>());
-            _migrationRepository.Setup(x => x.BulkUpsertModulesByNameAsync(It.IsAny<List<BlocksLanguageModule>>(), "target", overwrite))
+            _migrationRepository.Setup(x => x.BulkUpsertModulesByNameAsync(
+                    It.IsAny<List<BlocksLanguageModule>>(), It.IsAny<IReadOnlyList<BlocksLanguageModule>>(), "target", overwrite))
                 .Callback(() => _order.Add("modules"))
                 .Returns(Task.CompletedTask);
-            _migrationRepository.Setup(x => x.GetAllKeysAsync("source")).ReturnsAsync(keys);
+            _migrationRepository.Setup(x => x.GetKeyRefsAsync("source"))
+                .ReturnsAsync(keys.Select(k => new SourceKeyRef(k.ItemId, k.ModuleId, k.KeyName, k.LastUpdateDate)).ToList());
+            _migrationRepository.Setup(x => x.GetExistingKeysByItemIdsAsync(It.IsAny<List<string>>(), "source"))
+                .ReturnsAsync((List<string> ids, string _) => keys.Where(k => ids.Contains(k.ItemId)).ToList());
             _migrationRepository.Setup(x => x.GetExistingKeysByModuleNameAndKeyNameAsync(
                     It.IsAny<List<(string, string)>>(), It.IsAny<Dictionary<string, string>>(), "target"))
                 .ReturnsAsync(new List<BlocksLanguageKey>());

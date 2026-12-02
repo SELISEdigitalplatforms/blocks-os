@@ -10,26 +10,24 @@ namespace Functions.DomainService.TenantApp.Runtime
 {
     /// <summary>
     /// The OS runtime API for the tenant pods (os-runtime.yaml). Every answer is about the one tenant the token
-    /// belongs to; a tenant that is not on pods is refused like a bad token (nothing is said about why).
+    /// belongs to; a namespace with no function app tenant is refused like a bad token (nothing is said about why).
     /// </summary>
     public interface IFunctionRuntimeService
     {
         Task<BootstrapResponse> BootstrapAsync(string? startToken, CancellationToken cancellationToken = default);
         Task<SessionRefreshResponse> RefreshAsync(string? sessionToken, CancellationToken cancellationToken = default);
         Task<SecretResponse> GetSecretAsync(string? sessionToken, string name, CancellationToken cancellationToken = default);
-        Task<WorkflowStartResponse> StartWorkflowAsync(string? sessionToken, string workflowId, WorkflowStartRequest request, CancellationToken cancellationToken = default);
 
         /// <summary>The tenant of a session token (monitor batches); 401 / 429 as for the other calls.</summary>
         Task<string> AuthenticateAsync(string? sessionToken, int perMinute, string purpose, CancellationToken cancellationToken = default);
     }
 
-    /// <summary>The parts <see cref="FunctionRuntimeService"/> uses besides its stores (one parameter instead of five).</summary>
+    /// <summary>The parts <see cref="FunctionRuntimeService"/> uses besides its stores (one parameter instead of four).</summary>
     public sealed record FunctionRuntimeParts(
         IStartTokenValidator StartTokens,
         IRuntimeSessionStore Sessions,
         IRuntimeRateLimiter RateLimiter,
-        IBootstrapComposer Composer,
-        IFunctionAppWorkflowStarter Workflows);
+        IBootstrapComposer Composer);
 
     /// <inheritdoc cref="IFunctionRuntimeService"/>
     public sealed partial class FunctionRuntimeService : IFunctionRuntimeService
@@ -66,9 +64,9 @@ namespace Functions.DomainService.TenantApp.Runtime
                 throw FunctionAppException.RateLimited();
 
             var tenant = await _tenants.GetByNamespaceAsync(kubernetesNamespace, cancellationToken);
-            if (tenant is null || tenant.Runtime != FunctionAppConstants.RuntimePods || !FunctionAppTenantIds.IsValid(tenant.TenantId))
+            if (tenant is null || !FunctionAppTenantIds.IsValid(tenant.TenantId))
             {
-                _logger.LogWarning("Function app bootstrap refused for namespace {Namespace}: no tenant on pods", kubernetesNamespace);
+                _logger.LogWarning("Function app bootstrap refused for namespace {Namespace}: no function app tenant", kubernetesNamespace);
                 throw FunctionAppException.Unauthorized();
             }
 
@@ -106,24 +104,11 @@ namespace Functions.DomainService.TenantApp.Runtime
                 : throw FunctionAppException.NotFound(NoSuchSecret);
         }
 
-        public async Task<WorkflowStartResponse> StartWorkflowAsync(string? sessionToken, string workflowId, WorkflowStartRequest request, CancellationToken cancellationToken = default)
-        {
-            var tenantId = await AuthenticateAsync(sessionToken, _options.CallsPerMinute, CallsPurpose, cancellationToken);
-            if (!IsName(workflowId) || request is null || string.IsNullOrEmpty(request.RequestId) || request.RequestId.Length > 128)
-                throw FunctionAppException.BadRequest("workflowId and requestId are required.");
-            var executionId = await _parts.Workflows.StartAsync(tenantId, workflowId, request, cancellationToken);
-            return new WorkflowStartResponse { ExecutionId = executionId };
-        }
-
         public async Task<string> AuthenticateAsync(string? sessionToken, int perMinute, string purpose, CancellationToken cancellationToken = default)
         {
             var tenantId = await _parts.Sessions.ResolveAsync(sessionToken ?? string.Empty, cancellationToken)
                 ?? throw FunctionAppException.Unauthorized();
             if (!_parts.RateLimiter.TryAcquire(purpose + ":" + tenantId, perMinute)) throw FunctionAppException.RateLimited();
-
-            // A tenant switched back to the old path loses its pods' sessions at once.
-            var tenant = await _tenants.GetAsync(tenantId, cancellationToken);
-            if (tenant?.Runtime != FunctionAppConstants.RuntimePods) throw FunctionAppException.Unauthorized();
             return tenantId;
         }
 
