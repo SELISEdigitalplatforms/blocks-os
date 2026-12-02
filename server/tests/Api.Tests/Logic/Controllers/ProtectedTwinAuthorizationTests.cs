@@ -168,6 +168,9 @@ namespace Api.Tests.Logic.Controllers
             Row(typeof(FunctionAppConfigController), "Remove", FunctionManage),
             Row(typeof(FunctionAppConfigController), "Status", FunctionRead),
             Row(typeof(FunctionAppMonitorController), "Logs", FunctionRead),
+            // Early security checks (warn only): reads, so a viewer of the editor sees the warnings too.
+            Row(typeof(FunctionAppScansController), "Packages", FunctionRead),
+            Row(typeof(FunctionAppScansController), "Commit", FunctionRead),
         };
 
         [Theory]

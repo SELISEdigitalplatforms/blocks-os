@@ -1192,6 +1192,20 @@
   {
     "area": "logic",
     "method": "POST",
+    "template": "api/functionapp/scans/packages",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppScansController.cs (FunctionAppScansController) - early security checks of the editor (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/scans/commits/{commitId}",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppScansController.cs (FunctionAppScansController) - early security checks of the editor (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
     "template": "fn/runtime/bootstrap",
     "anonymous": true,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppRuntimeController.cs (FunctionAppRuntimeController) - Tenant Function App, added on branch function (docs/function-app.md)"

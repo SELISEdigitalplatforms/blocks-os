@@ -86,6 +86,25 @@ user; every change names the draft version it was made on and a stale version an
   (`ConflictSides`, `ConflictBaseCommitId`) and cleared when the file is saved without markers, deleted,
   discarded or restored, and on commit.
 
+### Early security checks (warn only)
+
+The deploy scan of the blocks-functions service stays the hard gate. These checks only warn; they never block a save,
+a version or an add. Both go to the service with the same OS-signed JWT as deploys, 20 s per call.
+
+- `POST scans/packages` `{ packages: [{ name, version }] }` (1 to 50, npm names; `function::read`) →
+  `{ status, results: [{ name, version, risk, issueCount, fixedVersion?, license, licenseAllowed, blocked, reason }] }`.
+  `risk` is `none`|`low`|`medium`|`high`|`critical`. `status` is `done`, or `unavailable`/`failed` when the service is
+  down, slow, not configured or has no scan API yet (then `results` holds only cached verdicts). Each verdict is
+  cached 6 h per project and `name@version` (in memory, per OS instance). Service call: `POST /v1/tenants/{id}/scans/packages`.
+- Code check of a saved version: after each new commit (`workspace/commit`, `versions/{id}/restore`) OS marks it
+  `pending` and queues it (in-process queue, one background reader; best effort, lost on restart). The job sends the
+  `.ts` files added or changed against the parent commit (not `.d.ts`, settings or `package.json`; at most 50 files
+  and 2 MiB) to `POST /v1/tenants/{id}/scans/code` and stores `{ CommitId, Status, Findings[], CreatedAt, DurationMs }`.
+  Status `pending` | `done` | `unavailable` | `failed`; no changed code = `done` without a call.
+- `GET scans/commits/{commitId}` (`function::read`) → `{ commitId, status, findings: [{ ruleId, severity, path, line,
+  message, fix }], durationMs }`; `none` when no check was asked (or it expired).
+- Commit answers and `history` / `commits/{id}` items carry `scanStatus` (null when none was asked).
+
 ### Settings files (strict at save)
 
 - `.blocks/functions/<id>.json` takes only: `name` (≤128), `visibility` (`public`|`private`), `triggers`
@@ -126,7 +145,7 @@ user; every change names the draft version it was made on and a stale version an
 
 Root DB: `FunctionAppTenants`, `FunctionAppDeploys`, `FunctionAppServiceBatches` (batch ids, TTL 2 days).
 Tenant DB: `FunctionWorkspaceBlobs`, `FunctionWorkspaceCommits`, `FunctionWorkspaceHeads`, `FunctionWorkingCopies`,
-`FunctionAppLockfiles`, and monitor data with TTL on `ReceivedAt`: `FunctionAppRuns` / `FunctionAppRunLogs` (30 d),
+`FunctionAppLockfiles`, `FunctionAppScanResults` (code check per commit, index on `CommitId`, TTL 30 d on `CreatedAt`), and monitor data with TTL on `ReceivedAt`: `FunctionAppRuns` / `FunctionAppRunLogs` (30 d),
 `FunctionMinuteStats` (7 d), `FunctionPodEvents` (30 d), `FunctionAppBuilds` (14 d), `FunctionAppAuditEvents` (365 d),
 `FunctionAppMonitorBatches` (2 d).
 The deploy callback may carry `log` (build log text, last 1 MiB kept) and `sbom` (CycloneDX JSON, max 2 MiB); both are
