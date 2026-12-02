@@ -86,6 +86,7 @@ import {
 import { NodeDefinitions } from "@/modules/logic/workflow/components/node-library-panel/node-definitions";
 import { createElement, isValidElement } from "react";
 import { render, screen } from "@testing-library/react";
+import { stripTransientKeys } from "@/modules/logic/workflow/components/node-inspector/form-builder/utils/transient-filter";
 
 type AnyRec = Record<string, unknown>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -134,9 +135,10 @@ describe("NodeSchemasDefinition registry", () => {
       expect(NodeSchemasDefinition[v2Key]).toBe(NodeSchemasDefinition[v1Key]);
     }
     // 13 v1 keys, their 13 v2 aliases, logicswitchv2, logicfilterv2, transformsplitOutv2, transformmergev2,
-    // triggerblocksEventv2, transformlimitv2, actionnotificationv2, triggererrorTriggerv2 and actioniamUserv2
-    // (new types start at v2 with no v1).
-    expect(Object.keys(NodeSchemasDefinition)).toHaveLength(35);
+    // triggerblocksEventv2, transformlimitv2, actionnotificationv2, triggererrorTriggerv2, actioniamUserv2 and
+    // triggermanualv2 (new types start at v2 with no v1), and actionfunctionv3 (the function step's HTTP version).
+    expect(Object.keys(NodeSchemasDefinition)).toHaveLength(37);
+    expect(NodeSchemasDefinition.triggermanualv1).toBeUndefined();
     expect(NodeSchemasDefinition.actioniamUserv2).toBe(NodeSchemaActionIamUserV2);
     expect(NodeSchemasDefinition.actioniamUserv1).toBeUndefined();
     expect(NodeSchemasDefinition.logicfilterv2).toBe(NodeSchemaLogicFilterV2);
@@ -1631,5 +1633,41 @@ describe("action/iamUser v2 (logic#424)", () => {
     expect(screen.queryByText(/Replace removes every role you did not select/)).toBeNull();
     expect(screen.queryByText(/A change someone else makes between the two can be lost/)).toBeNull();
     expect(screen.getByText(/can start itself in a loop/)).toBeTruthy();
+  });
+});
+
+describe("Manual Trigger schema (#165)", () => {
+  const NOTICE =
+    "Starts a test run when you click Execute Workflow, or Execute step on a node after it. Publishing does nothing to this trigger: a published workflow never starts from it. Output: one empty item.";
+
+  it("H3: triggermanualv2 is a v2 trigger with no settings and empty defaults", () => {
+    const schema = NodeSchemasDefinition.triggermanualv2;
+    expect(schema.schema).toMatchObject({ type: "manual", category: "trigger", version: "v2", settings: [] });
+    expect(schema.defaults).toEqual({ parameters: {}, settings: {} });
+    expect(schema.guide).toBeDefined();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const node: any = { id: "m1", type: "manual" };
+    expect(schema.transform?.(node)).toBe(node);
+  });
+
+  it("H3: the notice is a transient display field with the verbatim text and is never stored", () => {
+    const fields = NodeSchemasDefinition.triggermanualv2.schema.parameters;
+    expect(fields).toHaveLength(1);
+    const notice = fields[0];
+    expect(notice).toMatchObject({ id: "notice", key: "notice", type: "display", transient: true });
+    expect(notice.label).toBe("How this trigger runs");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((notice.displayValue as any)?.({}, {})).toBe(NOTICE);
+    expect(stripTransientKeys({ notice: "x" }, fields)).toEqual({});
+  });
+
+  it("H3: the guide is titled Manual Trigger with three steps and four notes", () => {
+    const Guide = NodeSchemasDefinition.triggermanualv2.guide!;
+    render(createElement(Guide));
+    expect(screen.getByText("Manual Trigger")).toBeTruthy();
+    expect(screen.getByText(/run the workflow from the editor with one click/)).toBeTruthy();
+    expect(screen.getByText(/Click Execute Workflow. If the workflow has more than one trigger/)).toBeTruthy();
+    expect(screen.getByText(/Set mock data on this trigger/)).toBeTruthy();
+    expect(screen.getByText(/Each one is its own starting point/)).toBeTruthy();
   });
 });

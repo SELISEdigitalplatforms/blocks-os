@@ -29,6 +29,7 @@ import {
   NeedsPublishHint,
 } from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
 import { useInlineKeyEditor } from "../hooks/use-inline-key-editor";
+import { getTextDirection } from "@/lib/text-direction";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
 interface KeyActionsMenuProps {
@@ -202,6 +203,7 @@ export const InlineKeyDetails = memo(
                     </div>
                     <Textarea
                       id={`translation-${keyDetails.itemId}-${language.languageCode}`}
+                      dir={getTextDirection(language.languageCode)}
                       aria-label={t("INLINE_KEY_DETAILS.LANGUAGE_TRANSLATION", {
                         language: language.languageName,
                       })}

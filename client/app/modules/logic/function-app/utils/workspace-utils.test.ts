@@ -64,7 +64,7 @@ import { priceOf } from "@lib/pricing";
 import { Client } from "@aws-sdk/client-sqs/dist";
 import fs from "node:fs";
 const vat = ctx.config.VAT_RATE; const db = ctx.config["DB_NAME"];
-const key = await ctx.secret("PAYMENT_API_KEY");`;
+const key = await ctx.secrets.get("PAYMENT_API_KEY");`;
 
   it("finds npm packages, not @lib, relative or node: imports", () => {
     expect(packagesIn(code)).toEqual(["@aws-sdk/client-sqs", "zod"]);

@@ -283,3 +283,38 @@ describe("InlineKeyDetails — glossary-aware suggestions", () => {
     });
   });
 });
+
+describe("InlineKeyDetails text direction (SPEC13 issue 28)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    matchGlossary.mockImplementation(async (request) => matchResponse([], request.text));
+    h.useSaveBlocksLanguageKey.mockReturnValue({
+      isPending: false,
+      mutateAsync: saveAsync,
+    } as never);
+    h.useGetTranslationSuggestion.mockReturnValue({ mutateAsync: suggestAsync } as never);
+  });
+
+  it("renders each language's textarea in that language's direction (H8, C9)", () => {
+    renderWithProviders(
+      <InlineKeyDetails
+        keyDetails={{
+          ...keyDetails,
+          resources: [...keyDetails.resources, { culture: "ar-SA", value: "مرحبا" }],
+        }}
+        languageListData={[
+          ...languages,
+          { itemId: "ar", languageName: "Arabic", languageCode: "ar-SA" },
+        ]}
+        languageModules={[{ itemId: "M", moduleName: "Module M" }]}
+        onTranslate={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    expect(textbox("Arabic translation")).toHaveAttribute("dir", "rtl");
+    expect(textbox("English translation")).toHaveAttribute("dir", "ltr");
+    expect(textbox("German translation")).toHaveAttribute("dir", "ltr");
+    expect(textbox("French translation")).toHaveAttribute("dir", "ltr");
+  });
+});

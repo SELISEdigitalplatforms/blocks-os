@@ -14,11 +14,21 @@ namespace Functions.DomainService.TenantApp.Workspace
         Task<WorkspaceSaveResult> SaveFileAsync(string tenantId, string userId, string path, string content, long expectedVersion, CancellationToken cancellationToken = default);
         Task<long> DeleteFileAsync(string tenantId, string userId, string path, long expectedVersion, CancellationToken cancellationToken = default);
 
-        /// <summary>Drops every uncommitted change.</summary>
-        Task DiscardAsync(string tenantId, string userId, CancellationToken cancellationToken = default);
+        /// <summary>
+        /// With <paramref name="path"/>: that file goes back to the base version (no base: an added file is removed, a
+        /// default file gets its default content). Without: every uncommitted change is dropped. A given
+        /// <paramref name="expectedVersion"/> must match (409 otherwise). Returns the working copy version.
+        /// </summary>
+        Task<long> DiscardAsync(string tenantId, string userId, string? path, long? expectedVersion, CancellationToken cancellationToken = default);
 
-        /// <summary>Working copy against its base (no commits given), or <paramref name="fromCommitId"/> against <paramref name="toCommitId"/>.</summary>
-        Task<IReadOnlyList<WorkspaceDiffEntry>> DiffAsync(string tenantId, string userId, string? fromCommitId, string? toCommitId, CancellationToken cancellationToken = default);
+        /// <summary>
+        /// Working copy against its base (no ids given), or <paramref name="fromId"/> against <paramref name="toId"/>;
+        /// each id is a commit id or <c>draft</c> (the working copy). Only <paramref name="path"/> when given.
+        /// </summary>
+        Task<IReadOnlyList<WorkspaceDiffEntry>> DiffAsync(string tenantId, string userId, WorkspaceDiffQuery query, CancellationToken cancellationToken = default);
+
+        /// <summary>Same as <see cref="DiffAsync"/> with paths and status only (no contents).</summary>
+        Task<IReadOnlyList<WorkspaceDiffSummaryEntry>> DiffSummaryAsync(string tenantId, string userId, WorkspaceDiffQuery query, CancellationToken cancellationToken = default);
 
         /// <summary>Puts a commit's files (or one file) into the working copy; commit to make it the head.</summary>
         Task<long> RestoreAsync(string tenantId, string userId, string commitId, string? path, long expectedVersion, CancellationToken cancellationToken = default);
@@ -27,10 +37,14 @@ namespace Functions.DomainService.TenantApp.Workspace
     /// <inheritdoc cref="IWorkspaceService"/>
     public sealed class WorkspaceService : IWorkspaceService
     {
+        /// <summary>The diff id of the working copy.</summary>
+        public const string DraftId = "draft";
+
         private readonly IWorkspaceBlobRepository _blobs;
         private readonly IWorkspaceCommitRepository _commits;
         private readonly IWorkingCopyRepository _copies;
         private readonly IWorkspaceFileChecker _checker;
+        private readonly WorkspaceDrafts _drafts;
 
         public WorkspaceService(IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, IWorkingCopyRepository copies, IWorkspaceFileChecker checker)
         {
@@ -38,14 +52,15 @@ namespace Functions.DomainService.TenantApp.Workspace
             _commits = commits;
             _copies = copies;
             _checker = checker;
+            _drafts = new WorkspaceDrafts(blobs, commits, copies);
         }
 
         public async Task<WorkingCopyView> GetWorkingCopyAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
         {
             RequireUser(userId);
             var head = await _commits.GetHeadAsync(tenantId, cancellationToken);
-            var copy = await LoadOrStartAsync(tenantId, userId, head, cancellationToken);
-            var baseFiles = await FilesOfAsync(tenantId, copy.BaseCommitId, cancellationToken);
+            var copy = await _drafts.LoadOrStartAsync(tenantId, userId, head, cancellationToken);
+            var baseFiles = await _drafts.FilesOfAsync(tenantId, copy.BaseCommitId, cancellationToken);
             var files = WorkspaceSnapshots.Compare(baseFiles, copy.Files)
                 .Select(c => new WorkspaceFileView(c.Path, c.New?.Hash ?? c.Old!.Hash, c.New?.Size ?? 0, c.Status))
                 .ToList();
@@ -57,8 +72,8 @@ namespace Functions.DomainService.TenantApp.Workspace
             RequireUser(userId);
             WorkspacePathRules.Require(path);
             IReadOnlyList<WorkspaceFileRef> files = string.IsNullOrEmpty(commitId)
-                ? (await LoadOrStartAsync(tenantId, userId, await _commits.GetHeadAsync(tenantId, cancellationToken), cancellationToken)).Files
-                : await FilesOfAsync(tenantId, commitId, cancellationToken, required: true);
+                ? (await _drafts.LoadAsync(tenantId, userId, cancellationToken)).Files
+                : await _drafts.FilesOfAsync(tenantId, commitId, cancellationToken, required: true);
             var file = files.FirstOrDefault(f => f.Path == path) ?? throw FunctionAppException.NotFound("No such file.");
             var contents = await _blobs.GetManyAsync(tenantId, [file.Hash], cancellationToken);
             return new WorkspaceFileContent(path, file.Hash, contents.GetValueOrDefault(file.Hash) ?? throw FunctionAppException.Unavailable("The file content is missing."));
@@ -74,13 +89,13 @@ namespace Functions.DomainService.TenantApp.Workspace
             var settingsProblem = WorkspaceSettings.Problem(path, content);
             if (settingsProblem is not null) throw FunctionAppException.BadRequest(settingsProblem);
 
-            var copy = await LoadForChangeAsync(tenantId, userId, expectedVersion, cancellationToken);
+            var copy = await _drafts.LoadForChangeAsync(tenantId, userId, expectedVersion, cancellationToken);
             var hash = await _blobs.PutAsync(tenantId, content, cancellationToken);
             copy.Files.RemoveAll(f => f.Path == path);
             copy.Files.Add(new WorkspaceFileRef { Path = path, Hash = hash, Size = size });
             WorkspacePathRules.RequireSnapshot(copy.Files);
-            if (!ThreeWayMerge.HasMarkers(content)) copy.Conflicts.Remove(path);
-            await SaveAsync(copy, expectedVersion, cancellationToken);
+            if (!ThreeWayMerge.HasMarkers(content)) WorkspaceConflictState.Drop(copy, path);
+            await _drafts.SaveAsync(copy, expectedVersion, cancellationToken);
             var findings = WorkspacePathRules.IsSource(path) ? await _checker.CheckAsync(tenantId, path, content, cancellationToken) : [];
             return new WorkspaceSaveResult(copy.Version, hash, findings);
         }
@@ -89,51 +104,97 @@ namespace Functions.DomainService.TenantApp.Workspace
         {
             RequireUser(userId);
             WorkspacePathRules.Require(path);
-            var copy = await LoadForChangeAsync(tenantId, userId, expectedVersion, cancellationToken);
+            var copy = await _drafts.LoadForChangeAsync(tenantId, userId, expectedVersion, cancellationToken);
             if (copy.Files.RemoveAll(f => f.Path == path) == 0) throw FunctionAppException.NotFound("No such file.");
-            copy.Conflicts.Remove(path);
-            await SaveAsync(copy, expectedVersion, cancellationToken);
+            WorkspaceConflictState.Drop(copy, path);
+            await _drafts.SaveAsync(copy, expectedVersion, cancellationToken);
             return copy.Version;
         }
 
-        public Task DiscardAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+        public async Task<long> DiscardAsync(string tenantId, string userId, string? path, long? expectedVersion, CancellationToken cancellationToken = default)
         {
             RequireUser(userId);
-            return _copies.DeleteAsync(tenantId, userId, cancellationToken);
+            if (!string.IsNullOrEmpty(path)) return await DiscardFileAsync(tenantId, userId, path, expectedVersion, cancellationToken);
+            if (expectedVersion is null)
+            {
+                await _copies.DeleteAsync(tenantId, userId, cancellationToken);
+                return 0;
+            }
+
+            var stored = await _copies.GetAsync(tenantId, userId, cancellationToken);
+            var gone = stored is null ? expectedVersion == 0 : await _copies.DeleteIfVersionAsync(tenantId, userId, expectedVersion.Value, cancellationToken);
+            return gone ? 0 : throw WorkspaceDrafts.StaleVersion();
         }
 
-        public async Task<IReadOnlyList<WorkspaceDiffEntry>> DiffAsync(string tenantId, string userId, string? fromCommitId, string? toCommitId, CancellationToken cancellationToken = default)
+        private async Task<long> DiscardFileAsync(string tenantId, string userId, string path, long? expectedVersion, CancellationToken cancellationToken)
         {
-            RequireUser(userId);
-            IReadOnlyList<WorkspaceFileRef> from, to;
-            if (string.IsNullOrEmpty(fromCommitId) && string.IsNullOrEmpty(toCommitId))
-            {
-                var copy = await LoadOrStartAsync(tenantId, userId, await _commits.GetHeadAsync(tenantId, cancellationToken), cancellationToken);
-                from = await FilesOfAsync(tenantId, copy.BaseCommitId, cancellationToken);
-                to = copy.Files;
-            }
-            else
-            {
-                from = await FilesOfAsync(tenantId, fromCommitId, cancellationToken, required: !string.IsNullOrEmpty(fromCommitId));
-                to = await FilesOfAsync(tenantId, toCommitId, cancellationToken, required: true);
-            }
+            WorkspacePathRules.Require(path);
+            var copy = expectedVersion is { } version
+                ? await _drafts.LoadForChangeAsync(tenantId, userId, version, cancellationToken)
+                : await _drafts.LoadAsync(tenantId, userId, cancellationToken);
+            var loaded = copy.Version;
+            var original = copy.BaseCommitId is null
+                ? await _drafts.DefaultFileAsync(tenantId, path, cancellationToken)
+                : (await _drafts.FilesOfAsync(tenantId, copy.BaseCommitId, cancellationToken)).FirstOrDefault(f => f.Path == path);
+            var current = copy.Files.FirstOrDefault(f => f.Path == path);
+            if (current?.Hash == original?.Hash && !copy.Conflicts.Contains(path)) return loaded;
 
-            var changes = WorkspaceSnapshots.Compare(from, to).Where(c => c.Status != WorkspaceFileStatus.Unchanged).ToList();
+            copy.Files.RemoveAll(f => f.Path == path);
+            if (original is not null) copy.Files.Add(WorkspaceSnapshots.Copy(original));
+            WorkspacePathRules.RequireSnapshot(copy.Files);
+            WorkspaceConflictState.Drop(copy, path);
+            await _drafts.SaveAsync(copy, loaded, cancellationToken);
+            return copy.Version;
+        }
+
+        public async Task<IReadOnlyList<WorkspaceDiffEntry>> DiffAsync(string tenantId, string userId, WorkspaceDiffQuery query, CancellationToken cancellationToken = default)
+        {
+            var changes = await ChangesAsync(tenantId, userId, query, cancellationToken);
             var contents = await _blobs.GetManyAsync(tenantId, changes.SelectMany(c => new[] { c.Old?.Hash, c.New?.Hash }).Where(h => h is not null).Select(h => h!), cancellationToken);
             return [.. changes.Select(c => new WorkspaceDiffEntry(c.Path, c.Status,
                 c.Old is null ? null : contents.GetValueOrDefault(c.Old.Hash),
                 c.New is null ? null : contents.GetValueOrDefault(c.New.Hash)))];
         }
 
+        public async Task<IReadOnlyList<WorkspaceDiffSummaryEntry>> DiffSummaryAsync(string tenantId, string userId, WorkspaceDiffQuery query, CancellationToken cancellationToken = default)
+            => [.. (await ChangesAsync(tenantId, userId, query, cancellationToken)).Select(c => new WorkspaceDiffSummaryEntry(c.Path, c.Status))];
+
+        private async Task<List<WorkspaceFileChange>> ChangesAsync(string tenantId, string userId, WorkspaceDiffQuery query, CancellationToken cancellationToken)
+        {
+            RequireUser(userId);
+            ArgumentNullException.ThrowIfNull(query);
+            if (!string.IsNullOrEmpty(query.Path)) WorkspacePathRules.Require(query.Path);
+            IReadOnlyList<WorkspaceFileRef> from, to;
+            if (string.IsNullOrEmpty(query.From) && string.IsNullOrEmpty(query.To))
+            {
+                var copy = await _drafts.LoadAsync(tenantId, userId, cancellationToken);
+                from = await _drafts.FilesOfAsync(tenantId, copy.BaseCommitId, cancellationToken);
+                to = copy.Files;
+            }
+            else
+            {
+                from = await SnapshotAsync(tenantId, userId, query.From, required: false, cancellationToken);
+                to = await SnapshotAsync(tenantId, userId, query.To, required: true, cancellationToken);
+            }
+
+            return [.. WorkspaceSnapshots.Compare(from, to)
+                .Where(c => c.Status != WorkspaceFileStatus.Unchanged && (string.IsNullOrEmpty(query.Path) || c.Path == query.Path))];
+        }
+
+        private async Task<IReadOnlyList<WorkspaceFileRef>> SnapshotAsync(string tenantId, string userId, string? id, bool required, CancellationToken cancellationToken)
+            => id == DraftId
+                ? (await _drafts.LoadAsync(tenantId, userId, cancellationToken)).Files
+                : await _drafts.FilesOfAsync(tenantId, id, cancellationToken, required);
+
         public async Task<long> RestoreAsync(string tenantId, string userId, string commitId, string? path, long expectedVersion, CancellationToken cancellationToken = default)
         {
             RequireUser(userId);
-            var source = await FilesOfAsync(tenantId, commitId, cancellationToken, required: true);
-            var copy = await LoadForChangeAsync(tenantId, userId, expectedVersion, cancellationToken);
+            var source = await _drafts.FilesOfAsync(tenantId, commitId, cancellationToken, required: true);
+            var copy = await _drafts.LoadForChangeAsync(tenantId, userId, expectedVersion, cancellationToken);
             if (string.IsNullOrEmpty(path))
             {
                 copy.Files = [.. source.Select(WorkspaceSnapshots.Copy)];
-                copy.Conflicts.Clear();
+                WorkspaceConflictState.Clear(copy);
             }
             else
             {
@@ -141,60 +202,11 @@ namespace Functions.DomainService.TenantApp.Workspace
                 copy.Files.RemoveAll(f => f.Path == path);
                 var file = source.FirstOrDefault(f => f.Path == path);
                 if (file is not null) copy.Files.Add(WorkspaceSnapshots.Copy(file));
-                copy.Conflicts.Remove(path);
+                WorkspaceConflictState.Drop(copy, path);
             }
-            await SaveAsync(copy, expectedVersion, cancellationToken);
+            await _drafts.SaveAsync(copy, expectedVersion, cancellationToken);
             return copy.Version;
         }
-
-        private async Task<WorkingCopyEntity> LoadForChangeAsync(string tenantId, string userId, long expectedVersion, CancellationToken cancellationToken)
-        {
-            var copy = await LoadOrStartAsync(tenantId, userId, await _commits.GetHeadAsync(tenantId, cancellationToken), cancellationToken);
-            if (copy.Version != expectedVersion) throw StaleVersion();
-            return copy;
-        }
-
-        private async Task SaveAsync(WorkingCopyEntity copy, long expectedVersion, CancellationToken cancellationToken)
-        {
-            if (!await _copies.SaveAsync(copy, expectedVersion, cancellationToken)) throw StaleVersion();
-        }
-
-        /// <summary>The stored working copy, or a new one (version 0, not stored yet) on the head.</summary>
-        private async Task<WorkingCopyEntity> LoadOrStartAsync(string tenantId, string userId, WorkspaceHeadEntity? head, CancellationToken cancellationToken)
-        {
-            var copy = await _copies.GetAsync(tenantId, userId, cancellationToken);
-            if (copy is not null) return copy;
-            if (head?.CommitId is null)
-            {
-                // A workspace nobody committed to yet starts with the default files (uncommitted, marked added).
-                return new WorkingCopyEntity { TenantId = tenantId, UserId = userId, BaseCommitId = null, Files = await DefaultFilesAsync(tenantId, cancellationToken) };
-            }
-            var files = await FilesOfAsync(tenantId, head.CommitId, cancellationToken);
-            return new WorkingCopyEntity { TenantId = tenantId, UserId = userId, BaseCommitId = head.CommitId, Files = [.. files.Select(WorkspaceSnapshots.Copy)] };
-        }
-
-        private async Task<List<WorkspaceFileRef>> DefaultFilesAsync(string tenantId, CancellationToken cancellationToken)
-        {
-            var files = new List<WorkspaceFileRef>();
-            foreach (var (path, content) in WorkspaceDefaults.Files)
-            {
-                files.Add(new WorkspaceFileRef { Path = path, Hash = await _blobs.PutAsync(tenantId, content, cancellationToken), Size = WorkspacePathRules.SizeOf(content) });
-            }
-            return files;
-        }
-
-        private async Task<IReadOnlyList<WorkspaceFileRef>> FilesOfAsync(string tenantId, string? commitId, CancellationToken cancellationToken, bool required = false)
-        {
-            if (string.IsNullOrEmpty(commitId))
-            {
-                return required ? throw FunctionAppException.BadRequest("A commit id is required.") : [];
-            }
-            var commit = await _commits.GetAsync(tenantId, commitId, cancellationToken);
-            return commit?.Files ?? throw FunctionAppException.NotFound("No such commit.");
-        }
-
-        private static FunctionAppException StaleVersion()
-            => FunctionAppException.Conflict("The working copy changed since you loaded it; reload and apply your change again.");
 
         internal static void RequireUser(string? userId)
         {

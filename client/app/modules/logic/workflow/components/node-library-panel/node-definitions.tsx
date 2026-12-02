@@ -22,6 +22,7 @@ import {
 	Zap,
 	TriangleAlert,
 	UserCog,
+	MousePointerClick,
 } from "lucide-react";
 import { deriveMergeHandle } from "@/modules/logic/workflow/utils/merge-handles";
 import { deriveSwitchHandle, switchHandleLabel } from "@/modules/logic/workflow/utils/switch-handles";
@@ -96,6 +97,21 @@ export const NodeDefinitions: WorkflowNodeDefinition[] = [
 		category: "trigger",
 		version: "v2",
 		get defaultName() { return tStatic(LOGIC_WORKFLOW_NODES_INSPECTOR_MODULE, "NODE_DEFINITIONS.ERROR_TRIGGER"); },
+		handle: {
+			sources: [{ key: "source", label: "" }],
+			targets: [],
+		},
+	},
+	{
+		id: "trigger-manual-v2",
+		icon: <MousePointerClick className="h-5 w-5 text-primary" />,
+		get title() { return tStatic(LOGIC_WORKFLOW_NODES_INSPECTOR_MODULE, "NODE_DEFINITIONS.MANUAL_TRIGGER"); },
+		get description() { return tStatic(LOGIC_WORKFLOW_NODES_INSPECTOR_MODULE, "NODE_DEFINITIONS.STARTS_A_TEST_RUN_WHEN"); },
+		// Started only by Execute Workflow in the editor (Workflow/ManualRun); any number per workflow.
+		type: "manual",
+		category: "trigger",
+		version: "v2",
+		get defaultName() { return tStatic(LOGIC_WORKFLOW_NODES_INSPECTOR_MODULE, "NODE_DEFINITIONS.MANUAL_TRIGGER"); },
 		handle: {
 			sources: [{ key: "source", label: "" }],
 			targets: [],
@@ -215,13 +231,13 @@ export const NodeDefinitions: WorkflowNodeDefinition[] = [
 		},
 	},
 	{
-		id: "action-function-v2",
+		id: "action-function-v3",
 		icon: <FunctionSquare className="h-5 w-5 text-primary" />,
 		get title() { return tStatic(LOGIC_WORKFLOW_NODES_INSPECTOR_MODULE, "NODE_DEFINITIONS.FUNCTION"); },
 		get description() { return tStatic(LOGIC_WORKFLOW_NODES_INSPECTOR_MODULE, "NODE_DEFINITIONS.RUN_A_DEPLOYED_FUNCTION"); },
 		category: "action",
 		type: "function",
-		version: "v2",
+		version: "v3",
 		defaultName: "Function",
 		handle: {
 			sources: [{ key: "source", label: "" }],

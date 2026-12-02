@@ -84,6 +84,7 @@ import {
 } from "@/modules/localization/utils/glossary-rule-marker";
 import { getTranslationError } from "@/modules/localization/utils/glossary-validation";
 import { findCultureEntry } from "@/modules/localization/utils/glossary-text";
+import { getTextDirection } from "@/lib/text-direction";
 import DeleteGlossary from "@/modules/localization/components/modals/glossary/delete-glossary";
 import { useScopedPath } from "@seliseblocks/genesis-os";
 import { type TFunction, useT } from "@seliseblocks/genesis-os/i18n";
@@ -268,6 +269,7 @@ const TranslationsTable = ({
           <Input
             aria-label={t("GLOSSARY_DETAILS.TRANSLATION_ARIA", { language: languageName })}
             value={editing.value}
+            dir={getTextDirection(languageCode)}
             onChange={(event) => setEditing({ code: languageCode, value: event.target.value })}
             onKeyDown={(event) => {
               if (event.key === "Enter") void save();
@@ -312,7 +314,9 @@ const TranslationsTable = ({
     return (
       <div className="flex flex-wrap items-center gap-2">
         {value ? (
-          <span className="text-high-emphasis">{value}</span>
+          <span className="text-high-emphasis" dir={getTextDirection(languageCode)}>
+            {value}
+          </span>
         ) : (
           <>
             <Badge variant="warning" className="w-fit gap-1">

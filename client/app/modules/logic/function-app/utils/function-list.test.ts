@@ -8,7 +8,6 @@ const PAUSED = "functions/paused.ts";
 
 const settings = (patch: Partial<IFunctionAppSettings> = {}): IFunctionAppSettings => ({
   tenantId: "t1",
-  runtime: "pods",
   namespace: "fn-t1",
   version: 1,
   config: {},
@@ -35,7 +34,7 @@ const copy: IWorkingCopy = {
 };
 
 const snapshot = new Map([
-  [LIVE, 'const k = await ctx.secret("STRIPE_KEY");'],
+  [LIVE, 'const k = await ctx.secrets.get("STRIPE_KEY");'],
   [DRAFT, "x"],
   [PAUSED, "y"],
   [".blocks/functions/draft.json", JSON.stringify({ triggers: ["action"], actions: ["iam.user.signed_up"] })],

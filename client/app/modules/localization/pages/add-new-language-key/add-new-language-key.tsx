@@ -33,6 +33,7 @@ import {
 import { toast } from "@/hooks/use-toast";
 import { getHttpErrorMessage } from "@/modules/localization/lib/error";
 import { cn } from "@/lib/utils";
+import { getTextDirection } from "@/lib/text-direction";
 import { useScopedPath } from "@seliseblocks/genesis-os";
 import { useT, type TFunction } from "@seliseblocks/genesis-os/i18n";
 import NewModule from "@/modules/localization/components/modals/new-module/new-module";
@@ -584,6 +585,7 @@ function AddNewLanguageKey() {
                           <FormControl>
                             <Textarea
                               id="defaultValue"
+                              dir={getTextDirection(sortedLanguages?.[0]?.languageCode)}
                               placeholder={t("ADD_NEW_LANGUAGE_KEY.DEFAULT_VALUE_PLACEHOLDER")}
                               className="min-h-20 shadow-none"
                               {...field}
@@ -652,6 +654,7 @@ function AddNewLanguageKey() {
                           </div>
                           <FormControl>
                             <Textarea
+                              dir={getTextDirection(sortedLanguages?.[index + 1]?.languageCode)}
                               placeholder={t("ADD_NEW_LANGUAGE_KEY.TRANSLATION_PLACEHOLDER")}
                               className="min-h-20 shadow-none"
                               {...translationField}

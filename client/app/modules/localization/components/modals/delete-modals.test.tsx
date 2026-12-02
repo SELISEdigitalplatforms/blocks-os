@@ -169,7 +169,10 @@ describe("modals/delete-module-modal", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(false));
     expect(deleteModuleMock).toHaveBeenCalledWith({ itemId: "m1" });
     expect(toastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ variant: "success", description: "Module deleted. Publish changes to update the language files." }),
+      expect.objectContaining({
+        variant: "success",
+        description: "Module deleted. Publish changes to update the language files.",
+      }),
     );
   });
 
@@ -247,7 +250,8 @@ describe("modals/delete-module-modal", () => {
     expect(toastMock).toHaveBeenCalledWith(
       expect.objectContaining({
         variant: "success",
-        description: "Module deleted. Its keys were moved to Beta. Publish changes to update the language files.",
+        description:
+          "Module deleted. Its keys were moved to Beta. Publish changes to update the language files.",
       }),
     );
   });
@@ -303,7 +307,10 @@ describe("modals/delete-module-modal", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(false));
     expect(deleteModuleMock).toHaveBeenCalledWith({ itemId: "m1", deleteKeys: true });
     expect(toastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ variant: "success", description: "Module and its keys deleted. Publish changes to update the language files." }),
+      expect.objectContaining({
+        variant: "success",
+        description: "Module and its keys deleted. Publish changes to update the language files.",
+      }),
     );
   });
 

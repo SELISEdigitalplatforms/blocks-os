@@ -1,0 +1,525 @@
+/* Source control parts of the workbench (VS Code look). Colors come from the workbench's `--vs-*` variables. */
+.scm-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.scm-root {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Sits in the side bar's title row (35px above the view's content). */
+.scm-toolbar {
+  position: absolute;
+  top: -29px;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+}
+.scm-box {
+  padding: 4px 12px 8px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.scm-message {
+  width: 100%;
+  min-height: 52px;
+  resize: vertical;
+  padding: 4px 6px;
+  border: 1px solid var(--vs-input-b);
+  border-radius: 2px;
+  background: var(--vs-input);
+  color: var(--vs-fg);
+  font: 13px/1.4 var(--wb-font);
+}
+.scm-message::placeholder {
+  color: var(--vs-ph);
+}
+.scm-message:focus {
+  outline: 1px solid var(--vs-focus);
+  outline-offset: -1px;
+}
+.scm-split {
+  position: relative;
+  display: flex;
+}
+.scm-btn {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--vs-btn);
+  color: var(--vs-btn-fg) !important;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.scm-btn:hover {
+  background: var(--vs-btn-h);
+}
+.scm-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.scm-btn-main {
+  flex: 1;
+  border-radius: 2px 0 0 2px;
+}
+.scm-btn-drop {
+  width: 26px;
+  padding: 0;
+  border-left: 1px solid color-mix(in srgb, var(--vs-btn-fg) 35%, transparent);
+  border-radius: 0 2px 2px 0;
+}
+.scm-btn-secondary {
+  background: var(--vs-badge);
+  color: var(--vs-badge-fg) !important;
+}
+.scm-btn-secondary:hover {
+  background: color-mix(in srgb, var(--vs-badge) 80%, var(--vs-fg));
+}
+.scm-menu {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 0;
+  z-index: 20;
+  min-width: 200px;
+  padding: 4px;
+  border: 1px solid var(--vs-widget-b);
+  border-radius: 5px;
+  background: var(--vs-widget);
+  box-shadow: 0 2px 8px var(--vs-shadow);
+}
+.scm-menu-item {
+  width: 100%;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.scm-menu-item:hover,
+.scm-menu-item:focus-visible {
+  background: var(--vs-btn);
+  color: var(--vs-btn-fg) !important;
+}
+.scm-hint {
+  font-size: 12px;
+  color: var(--vs-ui2);
+  line-height: 1.4;
+}
+.scm-banner {
+  margin: 4px 12px 4px 20px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--vs-info) 45%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--vs-info) 12%, var(--vs-side));
+  font-size: 12px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.scm-banner[data-tone="error"] {
+  border-color: color-mix(in srgb, var(--vs-err) 45%, transparent);
+  background: color-mix(in srgb, var(--vs-err) 10%, var(--vs-side));
+}
+.scm-banner strong {
+  font-weight: 700;
+}
+.scm-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+.scm-count {
+  margin-left: 6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--vs-badge);
+  color: var(--vs-badge-fg);
+  font-size: 11px;
+  font-weight: 600;
+}
+.scm-sub {
+  margin-left: 8px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--vs-ui2);
+}
+.scm-dim {
+  margin-left: 6px;
+  color: var(--vs-ui2);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scm-empty {
+  padding: 4px 20px 8px;
+  font-size: 12px;
+  color: var(--vs-ui2);
+}
+.scm-error {
+  padding: 4px 20px 8px;
+  font-size: 12px;
+  color: var(--vs-err);
+}
+
+/* ---- versions graph */
+.scm-versions {
+  position: relative;
+  padding-bottom: 8px;
+}
+.scm-version {
+  position: relative;
+  padding: 4px 10px 4px 42px;
+  cursor: pointer;
+}
+.scm-version:hover {
+  background: var(--vs-hover);
+}
+.scm-version[data-selected="true"] {
+  background: color-mix(in srgb, var(--vs-accent) 14%, var(--vs-sel));
+}
+.scm-version::before {
+  content: "";
+  position: absolute;
+  left: 26px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: color-mix(in srgb, var(--vs-accent) 55%, transparent);
+}
+.scm-version:first-child::before {
+  top: 12px;
+}
+.scm-version:last-child::before {
+  bottom: calc(100% - 12px);
+}
+.scm-dot {
+  position: absolute;
+  left: 21px;
+  top: 8px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--vs-accent);
+  border-radius: 50%;
+  background: var(--vs-side);
+}
+.scm-dot[data-live="true"] {
+  border-color: var(--vs-ok);
+  background: var(--vs-ok);
+}
+.scm-dot[data-draft="true"] {
+  border-style: dashed;
+  border-color: var(--vs-ui2);
+}
+.scm-version-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.scm-version-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scm-version-title[data-draft="true"] {
+  font-style: italic;
+  color: var(--vs-ui2);
+}
+.scm-version-meta {
+  font-size: 12px;
+  color: var(--vs-ui2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scm-badge {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+}
+.scm-badge[data-kind="live"] {
+  background: color-mix(in srgb, var(--vs-ok) 20%, transparent);
+  color: var(--vs-ok);
+}
+.scm-badge[data-kind="previous"] {
+  background: var(--vs-badge);
+  color: var(--vs-badge-fg);
+}
+.scm-version-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0 4px;
+  cursor: default;
+}
+.scm-version-files .wb-row {
+  margin-left: -10px;
+}
+.scm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.scm-actions .scm-btn {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.scm-mode {
+  display: flex;
+  gap: 2px;
+  font-size: 12px;
+}
+.scm-mode button {
+  border: 0;
+  border-radius: 3px;
+  padding: 1px 6px;
+  background: none;
+  color: var(--vs-ui2);
+  cursor: pointer;
+}
+.scm-mode button[aria-pressed="true"] {
+  background: var(--vs-sel);
+  color: var(--vs-ui);
+}
+.scm-more {
+  margin: 2px 0 0 42px;
+  border: 0;
+  background: none;
+  color: var(--vs-link) !important;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* ---- timeline panel tab */
+.scm-timeline {
+  height: 100%;
+  overflow: auto;
+  font-size: 13px;
+}
+.scm-timeline-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  color: var(--vs-ui2);
+  font-size: 12px;
+}
+.scm-timeline-head strong {
+  color: var(--vs-ui);
+  font-weight: 600;
+}
+.scm-timeline-item {
+  display: flex;
+  align-items: center;
+  padding-right: 16px;
+}
+.scm-timeline-item:hover {
+  background: var(--vs-hover);
+}
+.scm-timeline-row {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 20px 52px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px 0 16px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.scm-timeline-row:focus-visible {
+  background: var(--vs-hover);
+}
+.scm-timeline-row .scm-dot {
+  position: static;
+  width: 10px;
+  height: 10px;
+}
+.scm-link {
+  border: 0;
+  background: none;
+  color: var(--vs-link) !important;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+/* ---- diff and merge editors */
+.scm-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.scm-editor-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--vs-border);
+  font-size: 12px;
+  color: var(--vs-ui2);
+}
+.scm-editor-bar .wb-acts {
+  gap: 4px;
+}
+.scm-editor-sides {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  font-size: 12px;
+  color: var(--vs-ui2);
+  border-bottom: 1px solid var(--vs-border);
+}
+.scm-editor-sides span {
+  padding: 3px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scm-editor-sides span + span {
+  border-left: 1px solid var(--vs-border);
+}
+.scm-toggle-btn {
+  border: 0;
+  border-radius: 3px;
+  padding: 1px 6px;
+  background: none;
+  color: var(--vs-ui2);
+  cursor: pointer;
+}
+.scm-toggle-btn[aria-pressed="true"] {
+  background: var(--vs-sel);
+  color: var(--vs-ui);
+}
+.scm-merge-alert {
+  flex: none;
+  padding: 5px 12px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--vs-err) 10%, var(--vs-bg));
+  border-bottom: 1px solid var(--vs-border);
+}
+.scm-merge-panes {
+  flex: 1 1 45%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--vs-border);
+}
+.scm-merge-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.scm-merge-pane + .scm-merge-pane {
+  border-left: 1px solid var(--vs-border);
+}
+.scm-pane-title {
+  flex: none;
+  padding: 3px 12px;
+  font-size: 12px;
+  color: var(--vs-ui2);
+  border-bottom: 1px solid var(--vs-border);
+}
+.scm-pane-title strong {
+  color: var(--vs-ui);
+  margin-right: 6px;
+}
+.scm-code {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  font: 13px/20px var(--wb-mono);
+  color: var(--vs-fg);
+}
+.scm-code-line {
+  display: flex;
+  white-space: pre;
+}
+.scm-code-line[data-conflict="true"] {
+  background: color-mix(in srgb, var(--vs-add) 16%, transparent);
+}
+.scm-code-no {
+  flex: none;
+  width: 44px;
+  padding-right: 12px;
+  text-align: right;
+  color: var(--vs-lineno);
+  user-select: none;
+}
+.scm-code-accept {
+  display: block;
+  padding-left: 56px;
+  font: 12px/18px var(--wb-font);
+}
+.scm-merge-result {
+  flex: 1 1 55%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.scm-merge-blocks {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 4px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--vs-border);
+}
+.scm-merge-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--vs-border);
+  font-size: 12px;
+}
+.scm-ok {
+  color: var(--vs-ok);
+}

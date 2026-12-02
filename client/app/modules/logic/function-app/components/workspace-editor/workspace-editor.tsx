@@ -2,22 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Editor, { DiffEditor, type Monaco, type OnMount } from "@monaco-editor/react";
 import { useTheme } from "@seliseblocks/genesis-os/hooks";
 import { typescriptApi } from "@/modules/logic/lib/monaco-loader";
-
-/**
- * Types of the handler arguments, so a function file type-checks in the editor without the SDK installed in the
- * browser. The build type-checks against the real SDK.
- */
-const HANDLER_TYPES = `
-declare interface FnInput { method: string; path: string; params: Record<string, string>; query: Record<string, string>; headers: Record<string, string>; body: any; }
-declare interface FnContext {
-  config: Record<string, string>;
-  secret(name: string): Promise<string | undefined>;
-  context: { userId?: string; tenantId: string; roles: string[]; permissions: string[]; organizationId?: string };
-  blocks: any; db: any; cache: any; queue: any;
-  log: { debug(m: string, d?: unknown): void; info(m: string, d?: unknown): void; warn(m: string, d?: unknown): void; error(m: string, d?: unknown): void };
-}
-declare type Next = () => Promise<unknown>;
-`;
+import { installSdkTypes } from "@/modules/logic/function-app/components/problems/monaco-bridge";
 
 let configured = false;
 
@@ -42,7 +27,8 @@ const configureTypeScript = (monaco: Monaco) => {
     // 2307 / 7016 / 2792: imports of `@lib/…` and npm packages resolve in the build, not in the browser.
     diagnosticCodesToIgnore: [2307, 7016, 2792],
   });
-  typescript.typescriptDefaults.addExtraLib(HANDLER_TYPES, "file:///blocks-function-app.d.ts");
+  // The typed SDK, so `import type { FnContext } from "@seliseblocks/client/functions"` works in the editor; the build checks the real one.
+  installSdkTypes(monaco);
 };
 
 const BASE_OPTIONS = {
@@ -112,10 +98,30 @@ interface IWorkspaceEditorProps {
   ariaLabel?: string;
   /** Marks imports of packages that are not installed, with an "Add package" quick fix. */
   packages?: IPackageQuickFix;
+  /** Monaco theme name; by default the OS light or dark theme. */
+  theme?: string;
+  /** Extra editor options (fonts, minimap, …) over the defaults. */
+  options?: Record<string, unknown>;
+  /** Runs after the shared setup, before the editor is created (e.g. to define themes). */
+  beforeMount?: (monaco: Monaco) => void;
+  onMount?: (editor: EditorInstance, monaco: Monaco) => void;
 }
 
 /** Monaco on one workspace file. The model is keyed by the path, so each file keeps its own undo history. */
-export const WorkspaceEditor = ({ path, language, value, onChange, readOnly, height = "100%", ariaLabel, packages }: IWorkspaceEditorProps) => {
+export const WorkspaceEditor = ({
+  path,
+  language,
+  value,
+  onChange,
+  readOnly,
+  height = "100%",
+  ariaLabel,
+  packages,
+  theme,
+  options,
+  beforeMount,
+  onMount,
+}: IWorkspaceEditorProps) => {
   const { resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState<{ editor: EditorInstance; monaco: Monaco } | null>(null);
   const latest = useRef(packages);
@@ -155,14 +161,18 @@ export const WorkspaceEditor = ({ path, language, value, onChange, readOnly, hei
       language={language}
       value={value}
       height={height}
-      theme={resolvedTheme === "dark" ? "vs-dark" : "vs"}
+      theme={theme ?? (resolvedTheme === "dark" ? "vs-dark" : "vs")}
       beforeMount={(monaco) => {
         configureTypeScript(monaco);
         registerQuickFix(monaco);
+        beforeMount?.(monaco);
       }}
-      onMount={(editor, monaco) => setMounted({ editor, monaco })}
+      onMount={(editor, monaco) => {
+        setMounted({ editor, monaco });
+        onMount?.(editor, monaco);
+      }}
       onChange={(next) => onChange?.(next ?? "")}
-      options={{ ...BASE_OPTIONS, readOnly, ariaLabel }}
+      options={{ ...BASE_OPTIONS, ...options, readOnly, ariaLabel }}
     />
   );
 };

@@ -12,8 +12,15 @@ using Workflow.DomainService.Actions;
 
 namespace Functions.DomainService.TenantApp.Actions
 {
-    /// <summary>One inbox item (contract inbox.ts; every stream field is text).</summary>
-    public sealed record InboxItem(string FunctionId, string Payload, string IdempotencyKey, string RequestId);
+    /// <summary>Item types of the inbox contract (inbox.ts).</summary>
+    public static class InboxItemTypes
+    {
+        public const string Action = "action";
+        public const string Schedule = "schedule";
+    }
+
+    /// <summary>One inbox item (contract inbox.ts; every stream field is text). <paramref name="Type"/> defaults to an action.</summary>
+    public sealed record InboxItem(string FunctionId, string Payload, string IdempotencyKey, string RequestId, string Type = InboxItemTypes.Action);
 
     /// <summary>Writes Actions to the tenant inbox stream <c>fn:{t}:in</c> (the pods read it with group fn-workers).</summary>
     public interface ITenantInboxWriter
@@ -22,12 +29,12 @@ namespace Functions.DomainService.TenantApp.Actions
     }
 
     /// <summary>
-    /// For a tenant on pods, an Action goes to the inbox (one item per subscribed function of the live commit)
-    /// instead of the old runner path. Returns false for tenants on the old path: the caller goes on as before.
+    /// An Action goes to the tenant inbox: one item per subscribed function of the live commit. Nothing deployed =
+    /// dropped (logged).
     /// </summary>
     public interface IFunctionAppActionRouter
     {
-        Task<bool> TryRouteAsync(string tenantId, BlocksAction action, CancellationToken cancellationToken = default);
+        Task RouteAsync(string tenantId, BlocksAction action, CancellationToken cancellationToken = default);
     }
 
     /// <inheritdoc cref="ITenantInboxWriter"/>
@@ -40,7 +47,7 @@ namespace Functions.DomainService.TenantApp.Actions
             ArgumentNullException.ThrowIfNull(item);
             NameValueEntry[] fields =
             [
-                new("type", "action"),
+                new("type", item.Type),
                 new("functionId", item.FunctionId),
                 new("payload", item.Payload),
                 new("attempt", "0"),
@@ -56,7 +63,6 @@ namespace Functions.DomainService.TenantApp.Actions
     public sealed partial class FunctionAppActionRouter : IFunctionAppActionRouter
     {
         private const int MaxCachedCommits = 500;
-        private readonly IFunctionRuntimeModeService _mode;
         private readonly IFunctionAppTenantRepository _tenants;
         private readonly IWorkspaceCommitRepository _commits;
         private readonly IWorkspaceBlobRepository _blobs;
@@ -65,10 +71,9 @@ namespace Functions.DomainService.TenantApp.Actions
         // A commit never changes, so its subscriptions are cached by commit id.
         private readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>> _subscriptions = new(StringComparer.Ordinal);
 
-        public FunctionAppActionRouter(IFunctionRuntimeModeService mode, IFunctionAppTenantRepository tenants, IWorkspaceCommitRepository commits,
+        public FunctionAppActionRouter(IFunctionAppTenantRepository tenants, IWorkspaceCommitRepository commits,
             IWorkspaceBlobRepository blobs, ITenantInboxWriter inbox, ILogger<FunctionAppActionRouter> logger)
         {
-            _mode = mode;
             _tenants = tenants;
             _commits = commits;
             _blobs = blobs;
@@ -79,15 +84,13 @@ namespace Functions.DomainService.TenantApp.Actions
         [GeneratedRegex("^[\\w.:-]{1,128}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
         private static partial Regex KeyPattern();
 
-        public async Task<bool> TryRouteAsync(string tenantId, BlocksAction action, CancellationToken cancellationToken = default)
+        public async Task RouteAsync(string tenantId, BlocksAction action, CancellationToken cancellationToken = default)
         {
-            if (!await _mode.IsPodsAsync(tenantId, cancellationToken)) return false;
-
             var tenant = await _tenants.GetAsync(tenantId, cancellationToken);
             if (string.IsNullOrEmpty(tenant?.DeployedCommitId))
             {
                 _logger.LogInformation("Action {EventId} for tenant {TenantId}: nothing deployed on the function app yet; dropped", action.Id, tenantId);
-                return true;
+                return;
             }
 
             var subscribers = await SubscribersAsync(tenantId, tenant.DeployedCommitId, cancellationToken);
@@ -99,7 +102,6 @@ namespace Functions.DomainService.TenantApp.Actions
                 await _inbox.WriteAsync(tenantId, new InboxItem(functionId, payload, $"action.{eventKey}.{functionId}", RequestIdOf(action.Id, eventKey)), cancellationToken);
             }
             _logger.LogInformation("Action {Action} ({EventId}) put in the inbox of tenant {TenantId} for {Count} functions", action.Action, action.Id, tenantId, functions.Count);
-            return true;
         }
 
         /// <summary>Action name → function ids with the action trigger that list it (settings files of the commit).</summary>

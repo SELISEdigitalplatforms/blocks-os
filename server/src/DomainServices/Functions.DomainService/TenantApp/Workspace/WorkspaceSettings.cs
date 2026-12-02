@@ -5,9 +5,9 @@ namespace Functions.DomainService.TenantApp.Workspace
 {
     /// <summary>
     /// Function and middleware settings files (<c>.blocks/functions/&lt;id&gt;.json</c>, <c>.blocks/middleware/&lt;name&gt;.json</c>).
-    /// OS checks only what it needs and passes the rest through to the build request unchanged, so new contract
-    /// fields (tags, skipMiddleware, middleware phases and match) need no OS change; the builder validates them.
-    /// OS fills <c>id</c>/<c>name</c>/<c>file</c> from the path and removes its own field <c>actions</c>.
+    /// Checked strictly at save (<see cref="WorkspaceSettingsRules"/>, same shape as the build contract) and passed to
+    /// the build request as they are. OS fills <c>id</c>/<c>name</c>/<c>file</c> from the path and removes its own
+    /// field <c>actions</c>.
     /// </summary>
     public static class WorkspaceSettings
     {
@@ -19,9 +19,6 @@ namespace Functions.DomainService.TenantApp.Workspace
         private const string OrderField = "order";
         private const string TriggersField = "triggers";
         private const string VisibilityField = "visibility";
-
-        private static readonly HashSet<string> Visibilities = new(StringComparer.Ordinal) { "public", "private" };
-        private static readonly HashSet<string> Phases = new(StringComparer.Ordinal) { "before", "after", "error" };
 
         /// <summary>Why a settings file cannot be saved, or null.</summary>
         public static string? Problem(string path, string content)
@@ -38,31 +35,8 @@ namespace Functions.DomainService.TenantApp.Workspace
                 return "A settings file is one JSON object.";
             }
             return path.StartsWith(WorkspacePathRules.FunctionSettingsFolder, StringComparison.Ordinal)
-                ? FunctionProblem(settings)
-                : MiddlewareProblem(settings);
-        }
-
-        private static string? FunctionProblem(JsonObject settings)
-        {
-            if (settings[VisibilityField] is { } visibility && !Visibilities.Contains(visibility.GetValueKind() == JsonValueKind.String ? visibility.GetValue<string>() : string.Empty))
-                return "visibility is public or private.";
-            foreach (var list in new[] { TriggersField, "tags", "skipMiddleware", ActionsField })
-            {
-                if (settings[list] is { } node && !IsStringArray(node)) return $"{list} is a list of texts.";
-            }
-            return null;
-        }
-
-        private static string? MiddlewareProblem(JsonObject settings)
-        {
-            // The build contract takes a whole number (z.number().int()); 1.5 would pass here and fail the build.
-            if (settings[OrderField] is not JsonValue order || order.GetValueKind() != JsonValueKind.Number || !order.TryGetValue<int>(out _))
-                return "order is a whole number.";
-            if (settings[PhasesField] is not JsonArray phases || phases.Count == 0
-                || phases.Any(p => p is null || p.GetValueKind() != JsonValueKind.String || !Phases.Contains(p.GetValue<string>())))
-                return "phases lists before, after and/or error.";
-            if (settings["match"] is { } match && match is not JsonObject) return "match is an object.";
-            return null;
+                ? WorkspaceSettingsRules.FunctionProblem(settings)
+                : WorkspaceSettingsRules.MiddlewareProblem(settings);
         }
 
         /// <summary>The build entry of a function: the settings plus id, name and file; defaults private / http.</summary>
@@ -111,8 +85,5 @@ namespace Functions.DomainService.TenantApp.Workspace
                 return [];
             }
         }
-
-        private static bool IsStringArray(JsonNode node)
-            => node is JsonArray array && array.All(item => item?.GetValueKind() == JsonValueKind.String);
     }
 }

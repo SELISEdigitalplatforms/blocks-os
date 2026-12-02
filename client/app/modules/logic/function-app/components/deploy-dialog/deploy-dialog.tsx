@@ -1,168 +1,125 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { useScopedPath, useT } from "@seliseblocks/genesis-os";
-import { Loader2 } from "lucide-react";
-import { Button } from "@/components/ui-kits/button/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui-kits/dialog/dialog";
-import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
-import { DeployStepsList } from "@/modules/logic/function-app/components/deploy-dialog/deploy-steps-list";
+import { useT } from "@seliseblocks/genesis-os";
+import { Dialog, DialogContent } from "@/components/ui-kits/dialog/dialog";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
+import { DeployReview } from "@/modules/logic/function-app/components/deploy-dialog/deploy-review";
+import { DeployProgress } from "@/modules/logic/function-app/components/deploy-dialog/deploy-progress";
+import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
 import { useDeployProgress } from "@/modules/logic/function-app/hooks/use-deploy-progress";
 import { useRefreshAfterDeploy, useStartDeploy } from "@/modules/logic/function-app/hooks/use-deploys";
-import { useCommit } from "@/modules/logic/function-app/hooks/use-workspace";
-import { deployProblems, deploySteps, isPackageProblem, type DeployOutcome } from "@/modules/logic/function-app/utils/deploy-steps";
-import { errorInfo } from "@/modules/logic/function-app/utils/errors";
-import { withCode } from "@/modules/logic/function-app/utils/rich";
-import { formatDuration } from "@/modules/logic/functions/utils/format";
-import type { IBuildFinding } from "@/modules/logic/function-app/types/function-app.types";
+import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
+import { scmErrorMessage } from "@/modules/logic/function-app/components/scm/scm-errors";
+import { useVersions, VERSIONS_PAGE } from "@/modules/logic/function-app/components/scm/use-scm";
+import type { DeployOutcome } from "@/modules/logic/function-app/utils/deploy-steps";
 
-const TITLE_KEY: Record<DeployOutcome, string> = {
-  running: "DEPLOY.TITLE_RUNNING",
-  succeeded: "DEPLOY.TITLE_SUCCEEDED",
-  failed: "DEPLOY.TITLE_FAILED",
-};
-
-/** Seconds since the deploy started, ticking while it runs. */
-const useElapsed = (startedAt: string | undefined, running: boolean) => {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return undefined;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [running]);
-  return startedAt ? Math.max(0, now - Date.parse(startedAt)) : 0;
-};
-
-const Problem = ({ finding, onOpenPackages }: { finding: IBuildFinding; onOpenPackages: () => void }) => {
-  const { t } = useT(FUNCTION_APP_MODULE);
-  return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm">
-      <code className="font-mono text-xs font-semibold text-red-800">
-        {finding.code}
-        {finding.where ? ` · ${finding.where}` : ""}
-      </code>
-      <p className="text-high-emphasis">{finding.message}</p>
-      {finding.fix && <p className="text-medium-emphasis">{t("DEPLOY.FIX", { fix: finding.fix })}</p>}
-      {isPackageProblem(finding.code) && (
-        <div>
-          <Button size="sm" variant="outline" className="h-8" onClick={onOpenPackages}>
-            {t("DEPLOY.OPEN_PACKAGES")}
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-};
-
-/**
- * Deploys one commit and follows it: steps, time, and on failure the problems with their fix. Closing the dialog
- * does not stop the deploy.
- */
 interface IDeployDialogProps {
-  commitId: string;
-  /** What was live when the deploy started: a failed deploy leaves it running. */
-  previousLive: string | null;
-  /** Follow a deploy that is already running (after a reload) instead of starting one. */
+  /** The version picked first; none = the newest saved version. */
+  commitId?: string | null;
+  /** What was live before (older callers pass it); the settings are used when it is not given. */
+  previousLive?: string | null;
+  /** Follow a deploy that already runs instead of reviewing one. */
   runningDeployId?: string | null;
+  /** Start the deploy of `commitId` at once ("Deploy again"). */
+  start?: boolean;
   onClose: () => void;
 }
 
-export const DeployDialog = ({ commitId, previousLive, runningDeployId = null, onClose }: IDeployDialogProps) => {
-  const { t } = useT(FUNCTION_APP_MODULE);
-  const navigate = useNavigate();
-  const scoped = useScopedPath();
-  const start = useStartDeploy();
+/** Refreshes the live version, deploy list and status once, when the deploy is over. */
+const useRefreshWhenOver = (outcome: DeployOutcome, deployId: string | null) => {
   const refreshAfterDeploy = useRefreshAfterDeploy();
-  const { data: commit } = useCommit(commitId);
+  const refreshedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (outcome === "running" || !deployId || refreshedFor.current === deployId) return;
+    refreshedFor.current = deployId;
+    refreshAfterDeploy().catch(() => undefined);
+  }, [outcome, deployId, refreshAfterDeploy]);
+};
+
+/**
+ * The deploy dialog (OS style): review a saved version, then follow its steps to "live" or to the failure and its fix.
+ * Closing it never stops a running deploy; "Deploy again" starts the same version once more.
+ */
+export const DeployDialog = ({ commitId = null, previousLive, runningDeployId = null, start = false, onClose }: Readonly<IDeployDialogProps>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const startDeploy = useStartDeploy();
+  const { data: settings } = useFunctionAppSettings();
+  const { data: versions } = useVersions(VERSIONS_PAGE);
+  const [picked, setPicked] = useState<string | null>(commitId);
   const [deployId, setDeployId] = useState<string | null>(runningDeployId);
   const [startError, setStartError] = useState<string | null>(null);
-  const startedFor = useRef<string | null>(null);
-
+  const [liveBefore, setLiveBefore] = useState<string | null>(previousLive ?? null);
+  const autoStarted = useRef(false);
   const { record, outcome } = useDeployProgress(deployId);
-  const elapsed = useElapsed(record?.createdAt, outcome === "running");
-  const problems = deployProblems(record);
+  useRefreshWhenOver(outcome, deployId);
 
-  useEffect(() => {
-    if (runningDeployId || startedFor.current === commitId) return;
-    startedFor.current = commitId;
-    start
-      .mutateAsync(commitId)
-      .then((entry) => setDeployId(entry.deployId))
-      .catch((error: unknown) => setStartError(errorInfo(error).message ?? t("DEPLOY.START_FAILED")));
-  }, [commitId, runningDeployId, start, t]);
+  const selected = picked ?? versions?.items[0]?.id ?? null;
 
-  // The live commit, deploy list and status change once the deploy is over: refresh them once.
-  const refreshedFor = useRef<DeployOutcome>("running");
-  useEffect(() => {
-    if (outcome === "running" || refreshedFor.current === outcome) return;
-    refreshedFor.current = outcome;
-    refreshAfterDeploy().catch(() => undefined);
-  }, [outcome, refreshAfterDeploy]);
-
-  const openPackages = () => {
-    onClose();
-    navigate(scoped(FUNCTION_APP_ROUTES.PACKAGES));
-  };
-
-  const description = () => {
-    if (startError) return startError;
-    if (outcome === "failed") {
-      return previousLive
-        ? withCode(t("DEPLOY.FAILED_TEXT", { commit: shortId(previousLive) }))
-        : t("DEPLOY.FAILED_TEXT_FIRST");
+  const run = async (id: string | null) => {
+    if (!id) return;
+    setStartError(null);
+    setLiveBefore(previousLive ?? settings?.deployedCommitId ?? null);
+    try {
+      const entry = await startDeploy.mutateAsync(id);
+      setPicked(id);
+      setDeployId(entry.deployId);
+    } catch (error) {
+      setDeployId(null);
+      setStartError(scmErrorMessage(error, t("DEPLOY.START_FAILED")));
     }
-    if (outcome === "succeeded") return withCode(t("DEPLOY.SUCCEEDED_TEXT", { commit: shortId(commitId), time: formatDuration(elapsed) }));
-    return withCode(t("DEPLOY.RUNNING_TEXT", { commit: shortId(commitId), time: formatDuration(elapsed) }));
   };
+
+  // The latest `run` for the one automatic start ("Deploy again" from outside the dialog).
+  const latestRun = useRef(run);
+  useEffect(() => {
+    latestRun.current = run;
+  });
+  useEffect(() => {
+    if (!start || autoStarted.current || !commitId || runningDeployId) return;
+    autoStarted.current = true;
+    latestRun.current(commitId).catch(() => undefined);
+  }, [start, commitId, runningDeployId]);
+
+  const showProgress = deployId !== null;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            {outcome === "running" && !startError && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
-            {startError ? t("DEPLOY.TITLE_NOT_STARTED") : t(TITLE_KEY[outcome], { commit: shortId(commitId) })}
-          </DialogTitle>
-          <DialogDescription>{description()}</DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-1">
-          <p className="text-xs font-semibold text-medium-emphasis">{t("DEPLOY.COMMIT")}</p>
-          <div className="flex h-9 items-center gap-2 rounded-md border px-3 text-sm">
-            <code className="font-mono font-semibold text-primary">{shortId(commitId)}</code>
-            <span className="truncate text-medium-emphasis">{commit?.message}</span>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <p className="text-xs font-semibold text-medium-emphasis">{t("DEPLOY.STEPS")}</p>
-          <DeployStepsList steps={deploySteps(record)} />
-        </div>
-
-        {outcome === "failed" && problems.map((finding) => (
-          <Problem key={`${finding.code}-${finding.where}`} finding={finding} onOpenPackages={openPackages} />
-        ))}
-
-        <DialogFooter className="items-center">
-          {deployId && outcome !== "running" && (
-            <Link to={scoped(FUNCTION_APP_ROUTES.DEPLOY(deployId))} onClick={onClose} className="mr-auto text-xs font-semibold text-primary hover:underline">
-              {t("BANNER.VIEW_DETAILS")}
-            </Link>
-          )}
-          {outcome === "succeeded" ? (
-            <>
-              <Button variant="outline" onClick={() => navigate(scoped(FUNCTION_APP_ROUTES.DASHBOARD))}>
-                {t("DEPLOY.OPEN_DASHBOARD")}
-              </Button>
-              <Button onClick={onClose}>{t("DEPLOY.DONE")}</Button>
-            </>
-          ) : (
-            <Button variant="outline" onClick={onClose}>
-              {t("DEPLOY.CLOSE")}
-            </Button>
-          )}
-        </DialogFooter>
-        {outcome === "running" && !startError && <p className="text-xs text-medium-emphasis">{t("DEPLOY.KEEPS_RUNNING")}</p>}
+      <DialogContent className="max-w-xl">
+        {showProgress ? (
+          <DeployProgress
+            commitId={picked}
+            record={record}
+            outcome={outcome}
+            previousLive={liveBefore}
+            onDeployAgain={() => run(picked ?? record?.commitId ?? null)}
+            onClose={onClose}
+          />
+        ) : (
+          <DeployReview
+            commitId={selected}
+            onCommitChange={setPicked}
+            onDeploy={() => run(selected)}
+            onClose={onClose}
+            isStarting={startDeploy.isPending}
+            startError={startError}
+          />
+        )}
       </DialogContent>
     </Dialog>
+  );
+};
+
+/** Renders the dialog the deploy store asks for (one at a time). */
+export const DeployDialogHost = () => {
+  const { request, close } = useDeployDialog();
+  if (!request) return null;
+  const key = `${request.deployId ?? ""}-${request.commitId ?? ""}-${request.start ? "start" : "review"}`;
+  return (
+    <DeployDialog
+      key={key}
+      commitId={request.commitId}
+      runningDeployId={request.deployId}
+      start={request.start}
+      onClose={close}
+    />
   );
 };

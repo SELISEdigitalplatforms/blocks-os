@@ -139,7 +139,8 @@ describe("components/modals/new-language", () => {
           expect.objectContaining({
             variant: "success",
             title: "Success",
-            description: "Language added successfully. Publish changes to update the language files.",
+            description:
+              "Language added successfully. Publish changes to update the language files.",
           }),
         ),
       );

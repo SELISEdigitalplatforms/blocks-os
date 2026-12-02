@@ -64,6 +64,36 @@ export interface IGetGraphLogHistoryPayload {
   sortDescending: boolean;
 }
 
+/** How a REST batch ended, as the request log records it. */
+export type GraphLogBatchOutcome = "committed" | "rolled_back" | "completed" | "partial" | "refused" | "unknown";
+
+/** One operation's result in a batch. */
+export type GraphLogBatchStatus = "OK" | "FAILED" | "DEPENDENCY_FAILED" | "NOT_RUN" | "ROLLED_BACK";
+
+/** One line of a batch entry: which operation ran and what it did. Holds no data values. */
+export interface IGraphLogBatchOperation {
+  index: number;
+  id?: string | null;
+  schema: string;
+  op: string;
+  status: GraphLogBatchStatus;
+  rowsAffected: number;
+}
+
+/** What a REST batch (`POST :batch`) did; only batch entries carry it. */
+export interface IGraphLogBatch {
+  atomic: boolean;
+  outcome: GraphLogBatchOutcome;
+  /** Transaction attempts; retries after a conflict add one each. */
+  attempts: number;
+  operations: IGraphLogBatchOperation[];
+}
+
+const FAILED_BATCH_STATUSES = new Set<string>(["FAILED", "DEPENDENCY_FAILED"]);
+
+/** Whether a batch line's status is a failure, shown as an error badge. */
+export const isFailedBatchStatus = (status: string): boolean => FAILED_BATCH_STATUSES.has(status);
+
 /** One gateway request (REST or GraphQL), as recorded in the trace store. */
 export interface IGraphLogHistoryItem {
   traceId: string;
@@ -114,6 +144,8 @@ export interface IGraphLogHistoryItem {
   databaseMs: number;
   /** Milliseconds spent publishing data-change events. */
   publishMs: number;
+  /** Batch entries only: the mode, outcome and a line per operation. */
+  batch?: IGraphLogBatch | null;
 }
 
 export interface IGraphLogHistoryData {

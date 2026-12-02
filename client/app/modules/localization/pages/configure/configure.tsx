@@ -333,9 +333,7 @@ function Configure() {
 
   const deleteLanguageModalData = {
     dialogTitle: t("CONFIGURE.DELETE_TITLE"),
-    dialogSubtitle: (
-      <WithNeedsPublishHint>{t("CONFIGURE.DELETE_SUBTITLE")}</WithNeedsPublishHint>
-    ),
+    dialogSubtitle: <WithNeedsPublishHint>{t("CONFIGURE.DELETE_SUBTITLE")}</WithNeedsPublishHint>,
     confirmButton: t("common:DELETE"),
     cancelButton: t("common:CANCEL"),
   };

@@ -39,6 +39,12 @@ public sealed partial class MongoGatewayDataEngine
         {
             return new UpsertResult(await InsertNewAsync(entity, command), Created: true);
         }
+        catch (GatewayException ex) when (IsDuplicateId(ex) && GatewayWriteScope.Current is { InTransaction: true })
+        {
+            // In a batch transaction the snapshot said "missing": updating now could not see the row either, so the
+            // whole batch is retried instead (spec §6.5, C16).
+            throw new GatewayTransactionException(GatewayTransactionFailure.Conflict, "An upsert lost an insert race in a batch transaction.", ex);
+        }
         catch (GatewayException ex) when (IsDuplicateId(ex))
         {
             // Another request created the row between the existence check and the insert: it exists now.

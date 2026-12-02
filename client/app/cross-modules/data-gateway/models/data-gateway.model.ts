@@ -66,3 +66,21 @@ export interface IDataGatewayConfigurationSaveResponse {
   errors?: Record<string, string>;
   itemId?: string;
 }
+
+/** Whether the tenant's data source can run all-or-nothing (atomic) REST batches. */
+export type AtomicBatchAvailability = "available" | "not_available" | "unknown";
+
+/** Mirrors the `GetAtomicBatchAvailability` answer. */
+export interface IAtomicBatchAvailabilityResponse {
+  availability: AtomicBatchAvailability;
+}
+
+const ATOMIC_BATCH_AVAILABILITIES: ReadonlySet<string> = new Set(["available", "not_available", "unknown"]);
+
+/** The availability an answer names; anything else, a missing or malformed answer included, is `unknown`. */
+export const toAtomicBatchAvailability = (response: unknown): AtomicBatchAvailability => {
+  const value = (response as { availability?: unknown } | null | undefined)?.availability;
+  return typeof value === "string" && ATOMIC_BATCH_AVAILABILITIES.has(value)
+    ? (value as AtomicBatchAvailability)
+    : "unknown";
+};

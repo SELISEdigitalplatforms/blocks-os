@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -42,6 +42,8 @@ vi.mock("@/modules/localization/hooks/use-language-manager", () => ({
   useGetLanguageKeysTimeline: vi.fn(),
   useGetLanguages: vi.fn(),
   useTranslateKey: vi.fn(),
+  useTranslateKeyWithPolling: vi.fn(() => ({ checkNow: vi.fn() })),
+  fetchKeyTranslationBaseline: vi.fn(),
 }));
 
 const h = vi.mocked(hooks);
@@ -74,6 +76,11 @@ describe("key-details (extra coverage)", () => {
       isPending: false,
       mutateAsync: translateKeyAsync,
     } as never);
+    h.useTranslateKeyWithPolling.mockReturnValue({ checkNow: vi.fn() });
+    h.fetchKeyTranslationBaseline.mockResolvedValue({
+      keyId: "k1",
+      baselineLastUpdateDate: "2026-11-23T10:00:00Z",
+    });
   });
 
   it("maps every timeline log type to a description", async () => {
@@ -196,7 +203,10 @@ describe("key-details (extra coverage)", () => {
       ),
     );
     expect(toast).toHaveBeenCalledWith(
-      expect.objectContaining({ description: "Key translation is in progress. Publish changes to update the language files." }),
+      expect.objectContaining({
+        description:
+          "Key translation is in progress. Publish changes to update the language files.",
+      }),
     );
   });
 
@@ -235,5 +245,104 @@ describe("key-details (extra coverage)", () => {
     renderWithProviders(<KeyDetails />, { route });
     await user.click(screen.getByRole("button", { name: /Delete/ }));
     expect(await screen.findByText("DeleteKeyStub")).toBeTruthy();
+  });
+
+  describe("SPEC11: polls only after its own Auto-translate", () => {
+    const confirmAutoTranslate = async (user: ReturnType<typeof userEvent.setup>) => {
+      const trigger = screen
+        .getAllByRole("button")
+        .find((b) => b.querySelector(".lucide-ellipsis-vertical"))!;
+      await user.click(trigger);
+      await user.click(await screen.findByText("Auto-translate"));
+      await user.click(await screen.findByRole("button", { name: "Yes" }));
+    };
+    const lastJobs = () => h.useTranslateKeyWithPolling.mock.lastCall?.[0];
+
+    it("registers no job while idle (H4)", () => {
+      renderWithProviders(<KeyDetails />, { route });
+      expect(lastJobs()).toEqual([]);
+      expect(h.fetchKeyTranslationBaseline).not.toHaveBeenCalled();
+    });
+
+    it("fetches the baseline before the request and polls once it is accepted (H5)", async () => {
+      const user = userEvent.setup();
+      const order: string[] = [];
+      h.fetchKeyTranslationBaseline.mockImplementation(async () => {
+        order.push("baseline");
+        return { keyId: "k1", baselineLastUpdateDate: "2026-11-23T10:00:00Z" };
+      });
+      translateKeyAsync.mockImplementation(async () => {
+        order.push("translate");
+        return { isSuccess: true };
+      });
+      renderWithProviders(<KeyDetails />, { route });
+
+      await confirmAutoTranslate(user);
+
+      await waitFor(() =>
+        expect(lastJobs()).toEqual([
+          { keyId: "k1", baselineLastUpdateDate: "2026-11-23T10:00:00Z" },
+        ]),
+      );
+      expect(order).toEqual(["baseline", "translate"]);
+      expect(h.fetchKeyTranslationBaseline).toHaveBeenCalledWith(
+        expect.anything(),
+        "t1",
+        "k1",
+        "de-DE",
+      );
+    });
+
+    it("sends the request but registers no job without a baseline (C20)", async () => {
+      const user = userEvent.setup();
+      h.fetchKeyTranslationBaseline.mockResolvedValue(null);
+      translateKeyAsync.mockResolvedValue({ isSuccess: true });
+      renderWithProviders(<KeyDetails />, { route });
+
+      await confirmAutoTranslate(user);
+
+      await waitFor(() => expect(translateKeyAsync).toHaveBeenCalled());
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description:
+            "Key translation is in progress. Publish changes to update the language files.",
+        }),
+      );
+      expect(lastJobs()).toEqual([]);
+    });
+
+    it("registers no job when the request is refused (C11)", async () => {
+      const user = userEvent.setup();
+      translateKeyAsync.mockResolvedValue({ isSuccess: false, errors: ["x"] });
+      renderWithProviders(<KeyDetails />, { route });
+
+      await confirmAutoTranslate(user);
+
+      await waitFor(() =>
+        expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" })),
+      );
+      expect(lastJobs()).toEqual([]);
+    });
+
+    it("clears the job and shows the info toast at the cap (C8)", async () => {
+      const user = userEvent.setup();
+      translateKeyAsync.mockResolvedValue({ isSuccess: true });
+      renderWithProviders(<KeyDetails />, { route });
+      await confirmAutoTranslate(user);
+      await waitFor(() => expect(lastJobs()).toHaveLength(1));
+
+      const onSettled = h.useTranslateKeyWithPolling.mock.lastCall![2];
+      act(() => onSettled("k1", "timedOut"));
+
+      await waitFor(() => expect(lastJobs()).toEqual([]));
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variant: "info",
+          title: "Processing Translation",
+          description:
+            "Translation is taking longer than expected. The new values will appear when it finishes.",
+        }),
+      );
+    });
   });
 });

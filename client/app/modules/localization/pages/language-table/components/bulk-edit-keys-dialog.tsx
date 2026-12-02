@@ -335,6 +335,8 @@ export function BulkEditKeysDialog({
             <Textarea
               aria-label={t("BULK_EDIT_KEYS_DIALOG.TRANSLATION_VALUE_ARIA")}
               autoFocus
+              // One value goes to every language, so let the browser pick the direction.
+              dir="auto"
               className="min-h-28 resize-y shadow-none"
               disabled={isPending}
               maxLength={5000}
