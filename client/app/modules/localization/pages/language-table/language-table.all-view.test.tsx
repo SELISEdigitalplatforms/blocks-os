@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { localizationQueryKeys } from "@/modules/localization/constants/query-keys";
 import { makeTestQueryClient, renderWithProviders } from "@/modules/localization/test-utils/render";
 import * as hooks from "@/modules/localization/hooks/use-language-manager";
+import { useNotificationListener } from "@/modules/localization/notification";
 import { languageManagerService } from "@/modules/localization/services/language-manager.service";
 import { useLanguageImportProgress } from "./hooks/use-language-import-progress";
 import { LanguageTable } from "./language-table";
@@ -29,6 +30,17 @@ vi.mock("@/modules/localization/notification", () => ({ useNotificationListener:
 vi.mock("@/hooks/use-toast", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/use-toast")>()),
   toast,
+}));
+// The publish status has its own tests; here it stays unknown and makes no requests.
+vi.mock("@/modules/localization/hooks/use-publish-status", () => ({
+  usePublishStatus: () => ({
+    status: { kind: "unknown" },
+    isSlow: false,
+    onPublishStarted: () => {},
+    refresh: () => {},
+  }),
+  refreshPublishStatus: () => Promise.resolve(),
+  recordStructureChange: () => {},
 }));
 vi.mock("./hooks/use-language-import-progress", () => ({
   getImportFileLabel: (fileNames: string[]) => fileNames[0] ?? "Your file",
@@ -55,9 +67,19 @@ vi.mock("@/modules/localization/components/language-table-toolbar/language-table
     reset: vi.fn(),
   }),
 }));
-vi.mock("@/modules/localization/components/modals/auto-translate/auto-translate", () => ({
-  default: () => null,
-}));
+vi.mock("@/modules/localization/components/modals/auto-translate/auto-translate", async () => {
+  const { DialogContent, DialogTitle } = await import("@/components/ui-kits/dialog/dialog");
+  return {
+    default: ({ onStarted }: { onStarted?: () => void }) => (
+      <DialogContent>
+        <DialogTitle>Auto-translate stub</DialogTitle>
+        <button type="button" onClick={() => onStarted?.()}>
+          Translate all accepted
+        </button>
+      </DialogContent>
+    ),
+  };
+});
 vi.mock("@/modules/localization/components/modals/export-key/export-key", () => ({
   default: () => null,
 }));
@@ -1140,6 +1162,22 @@ describe("language-table All view", () => {
     expect(resetQueries).toHaveBeenCalledTimes(1);
     expect(resetQueries).toHaveBeenCalledWith({ queryKey: ["get-blocksLanguageKeys", "infinite"] });
     resetQueries.mockRestore();
+  });
+
+  it("scrolls back to the top when an accepted Translate All finishes", async () => {
+    setAllView(15);
+    await renderAllView();
+    const viewport = screen.getByTestId("language-table-viewport");
+    viewport.scrollTop = 600;
+
+    fireEvent.click(screen.getByRole("button", { name: "Auto-translate all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Translate all accepted" }));
+    const onTranslateEvent = vi
+      .mocked(useNotificationListener)
+      .mock.calls.findLast(([channel]) => channel === "translate-all")?.[1];
+    act(() => onTranslateEvent?.({ payload: { responseKey: "Translate All" } }));
+
+    expect(viewport.scrollTop).toBe(0);
   });
 
   it("offers Back to top once the oldest chunk has been evicted", async () => {
