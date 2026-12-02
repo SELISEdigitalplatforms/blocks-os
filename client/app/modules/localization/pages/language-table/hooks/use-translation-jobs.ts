@@ -81,6 +81,12 @@ const withoutKeys = (keys: Set<string>, keyIds: Iterable<string>) => {
   return changed ? next : keys;
 };
 
+/** The jobs with `job` replacing any earlier job of the same key. */
+const withKeyJob = (jobs: KeyTranslationJob[], job: KeyTranslationJob) => [
+  ...jobs.filter((current) => current.keyId !== job.keyId),
+  job,
+];
+
 interface UseTranslationJobsOptions {
   tenantId: string;
   defaultLanguageCode: string;
@@ -144,7 +150,7 @@ export const useTranslationJobs = ({
       );
       if (!job) return () => {};
       return () => {
-        setKeyJobs((jobs) => [...jobs.filter((current) => current.keyId !== keyId), job]);
+        setKeyJobs((jobs) => withKeyJob(jobs, job));
         setTranslatingKeys((keys) => new Set(keys).add(keyId));
       };
     },
@@ -153,8 +159,9 @@ export const useTranslationJobs = ({
 
   /** Registers an accepted bulk (`keys`) or Translate All (`all`) job. */
   const startBulkJob = useCallback((kind: BulkTranslationJobKind, keyIds: string[]) => {
+    nextBulkJobId += 1;
     const job: BulkTranslationJob = {
-      id: `${kind}-${(nextBulkJobId += 1)}`,
+      id: `${kind}-${nextBulkJobId}`,
       kind,
       keyIds: [...keyIds],
       startedAt: Date.now(),
@@ -196,7 +203,7 @@ export const useTranslationJobs = ({
         // Someone else's job (another tab, a single key): paged lists and details only.
         refreshLanguageKeyLists(queryClient, "keep");
       }
-      void queryClient.invalidateQueries({
+      queryClient.invalidateQueries({
         queryKey: localizationQueryKeys.languageKeys.detailPrefix,
       });
 
