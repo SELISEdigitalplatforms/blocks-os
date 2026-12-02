@@ -150,7 +150,7 @@ test.describe("Platform Admin", () => {
     for (const row of rows) {
       const label = row.name || row.tenantId;
       const renewed = page.waitForResponse(
-        (r) => r.url().includes("/api/os/PlatformAdminTenants/RenewCertificate"),
+        (r) => r.url().includes("/api/os/PlatformAdminCertificates/Renew"),
         {
           timeout: 120_000,
         },

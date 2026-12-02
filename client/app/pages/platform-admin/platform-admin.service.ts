@@ -2,6 +2,7 @@ import { http } from "@/lib/http/http-client";
 
 const PLATFORM_ADMIN_SUBPATH = "/api/os/PlatformAdmin";
 const PLATFORM_ADMIN_TENANTS_SUBPATH = "/api/os/PlatformAdminTenants";
+const PLATFORM_ADMIN_CERTIFICATES_SUBPATH = "/api/os/PlatformAdminCertificates";
 
 export const PLATFORM_ADMIN_ENDPOINTS = {
   /** Whether the caller is a platform admin. Any signed-in caller may ask; it only shapes the UI. */
@@ -9,7 +10,7 @@ export const PLATFORM_ADMIN_ENDPOINTS = {
   /** Every tenant of the platform, one page at a time. Platform admin only. */
   TENANTS: `${PLATFORM_ADMIN_TENANTS_SUBPATH}/List`,
   /** Issues a tenant a new token signing certificate. Platform admin only. */
-  RENEW_CERTIFICATE: `${PLATFORM_ADMIN_TENANTS_SUBPATH}/RenewCertificate`,
+  RENEW_CERTIFICATE: `${PLATFORM_ADMIN_CERTIFICATES_SUBPATH}/Renew`,
 } as const;
 
 export interface IPlatformAdminAccessResponse {

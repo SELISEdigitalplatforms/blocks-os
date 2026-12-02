@@ -582,18 +582,19 @@
   },
   {
     "area": "os",
+    "method": "POST",
+    "template": "api/PlatformAdminCertificates/Renew",
+    "anonymous": false,
+    "source": "blocks-os-net-react platform admin (PlatformAdminCertificatesController)"
+  },
+  {
+    "area": "os",
     "method": "GET",
     "template": "api/PlatformAdminTenants/List",
     "anonymous": false,
     "source": "blocks-os-net-react platform admin (PlatformAdminTenantsController)"
   },
-  {
-    "area": "os",
-    "method": "POST",
-    "template": "api/PlatformAdminTenants/RenewCertificate",
-    "anonymous": false,
-    "source": "blocks-os-net-react platform admin (PlatformAdminTenantsController)"
-  },
+
   {
     "area": "os",
     "method": "POST",

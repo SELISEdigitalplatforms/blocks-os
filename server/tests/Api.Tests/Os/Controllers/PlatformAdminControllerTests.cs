@@ -71,24 +71,24 @@ public sealed class PlatformAdminControllerTests
             .ReturnsAsync(new GetPlatformTenantsResponse { IsSuccess = false, Errors = new Dictionary<string, string> { ["PageSize"] = "bad" } });
         service.Setup(s => s.GetTenantsAsync(It.Is<GetPlatformTenantsRequest>(r => r.PageSize == 20), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GetPlatformTenantsResponse { IsSuccess = true, TotalCount = 1, Tenants = [new PlatformTenantItem { TenantId = "T1" }] });
-        var controller = new PlatformAdminTenantsController(service.Object, Mock.Of<ITenantCertificateRenewalService>());
+        var controller = new PlatformAdminTenantsController(service.Object);
 
         (await controller.List(new GetPlatformTenantsRequest { PageSize = 0 }, CancellationToken.None)).Result.Should().BeOfType<BadRequestObjectResult>();
         (await controller.List(new GetPlatformTenantsRequest { PageSize = 20 }, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
     }
 
     [Fact]
-    public async Task RenewCertificate_answers_400_for_a_refused_renewal_and_200_otherwise()
+    public async Task Renew_answers_400_for_a_refused_renewal_and_200_otherwise()
     {
         var renewal = new Mock<ITenantCertificateRenewalService>();
         renewal.Setup(s => s.RenewAsync(It.Is<RenewTenantCertificateRequest>(r => r.TenantId == "bad"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RenewTenantCertificateResponse { IsSuccess = false, Errors = new Dictionary<string, string> { ["TenantId"] = "Tenant not found." } });
         renewal.Setup(s => s.RenewAsync(It.Is<RenewTenantCertificateRequest>(r => r.TenantId == "T1"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RenewTenantCertificateResponse { IsSuccess = true, TenantId = "T1" });
-        var controller = new PlatformAdminTenantsController(Mock.Of<IPlatformTenantService>(), renewal.Object);
+        var controller = new PlatformAdminCertificatesController(renewal.Object);
 
-        (await controller.RenewCertificate(new RenewTenantCertificateRequest { TenantId = "bad" }, CancellationToken.None)).Result.Should().BeOfType<BadRequestObjectResult>();
-        (await controller.RenewCertificate(new RenewTenantCertificateRequest { TenantId = "T1" }, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+        (await controller.Renew(new RenewTenantCertificateRequest { TenantId = "bad" }, CancellationToken.None)).Result.Should().BeOfType<BadRequestObjectResult>();
+        (await controller.Renew(new RenewTenantCertificateRequest { TenantId = "T1" }, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
     }
 
     [Fact]
@@ -165,7 +165,7 @@ public sealed class PlatformAdminPipelineTests(ApiFactory api)
         using var client = api.CreateTenantClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.TestToken());
         using var content = new StringContent("{\"tenantId\":\"T1\"}", System.Text.Encoding.UTF8, "application/json");
-        using var response = await client.PostAsync("/api/os/PlatformAdminTenants/RenewCertificate", content);
+        using var response = await client.PostAsync("/api/os/PlatformAdminCertificates/Renew", content);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
