@@ -509,6 +509,18 @@ only when a logic page that uses them opens.
 The old function runner (`sandbox/`, its own VM) was removed on 2026-12-02: every tenant runs on the Tenant Function App
 (`docs/function-app.md`). The runner VM and its deploy workflow are no longer used by this repo.
 
+## Function App
+
+OS talks to the blocks-functions service. Setup order and the full key table: `deploy/DEVOPS.md` in the blocks-functions
+repo (step 10, section `Functions:App`).
+
+- In git (appsettings of Api and Worker, per env): `Service:BaseUrl`, `Service:Issuer`, `Service:Audience`,
+  `Runtime:Audience`, `Runtime:ServiceAccountName`, `Mongo:DatabaseFormat`.
+- From the vault or environment (never in git): `Service:SigningKeyPem`, `Service:CallbackToken`, `Service:MonitorToken`,
+  `Runtime:ClusterIssuer`, `Redis:Url`, `Mongo:Url`, `Blocks:BaseUrl`, `Npm:RegistryUrl`.
+- A missing value does not stop startup. The feature that needs it answers 503 (or a clear error) when used.
+- Restart the Api and the worker after a change.
+
 ## Helm values files (in `l0-yml-argo-helm`)
 
 The values files live only in `SELISEdigitalplatforms/l0-yml-argo-helm`, one per image and cluster:

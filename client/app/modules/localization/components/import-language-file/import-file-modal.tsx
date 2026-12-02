@@ -852,7 +852,6 @@ export default function ImportCommunicationsModal({
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
       "text/csv": [".csv"],
       "application/json": [".json"],
-      "application/x-xliff+xml": [".xlf"],
     },
   };
 

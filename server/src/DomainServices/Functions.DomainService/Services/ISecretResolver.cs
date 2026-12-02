@@ -9,7 +9,7 @@ namespace Functions.DomainService.Services
     /// the value", and an id is exactly as stable a reference as a value would be unstable.
     /// </para>
     /// <para>
-    /// Values returned here go only to the pods' runtime API answer (ctx.secret of an allowed
+    /// Values returned here go only to the pods' runtime API answer (ctx.secrets.get of an allowed
     /// name). They are never logged and never persisted.
     /// </para>
     /// </summary>

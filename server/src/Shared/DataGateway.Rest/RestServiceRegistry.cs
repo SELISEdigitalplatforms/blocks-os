@@ -1,3 +1,4 @@
+using DataGateway.Rest.Batch;
 using DataGateway.Rest.Entities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,7 +9,8 @@ namespace DataGateway.Rest;
 /// <summary>
 /// Registers the REST API: the service, the entity model provider (a singleton, it owns the model cache) and their
 /// settings. Settings are checked when the host starts, so a bad value stops the start instead of failing requests.
-/// Needs the domain services (engine, stores, policy resolver) registered as well.
+/// Needs the domain services (engine, stores, policy resolver, and for the batch the store's transactions,
+/// <c>IGatewayTransactions</c>) registered as well.
 /// </summary>
 public static class RestServiceRegistry
 {
@@ -37,6 +39,8 @@ public static class RestServiceRegistry
 
         services.AddSingleton<IEntityModelProvider, EntityModelProvider>();
         services.AddScoped<IGatewayRestService, GatewayRestService>();
+        services.AddScoped<GatewayOperationSteps>();
+        services.AddScoped<IGatewayBatchService, GatewayBatchService>();
         return services;
     }
 }

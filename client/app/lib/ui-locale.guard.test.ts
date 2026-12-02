@@ -144,6 +144,8 @@ const BASELINE: Record<string, Counts> = {
   "modules/localization/pages/localization-timeline/localization-timeline.tsx": { p1: 2, p2: 0, p3: 0 },
   "modules/localization/pages/modules/module-details/module-details.tsx": { p1: 3, p2: 0, p3: 0 },
   "modules/localization/pages/modules/module-table/module-table.tsx": { p1: 1, p2: 0, p3: 0 },
+  "modules/logic/function-app/pages/playground-page/request/websocket-client.tsx": { p1: 1, p2: 0, p3: 0 },
+  "modules/logic/function-app/pages/playground-page/use-playground-page.ts": { p1: 1, p2: 0, p3: 0 },
   "modules/logic/functions/utils/format.ts": { p1: 3, p2: 0, p3: 0 },
   "modules/logic/proxy/components/proxy-history-tab.tsx": { p1: 1, p2: 0, p3: 0 },
   "modules/logic/proxy/components/proxy-list.tsx": { p1: 1, p2: 0, p3: 0 },

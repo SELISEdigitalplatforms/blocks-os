@@ -2,11 +2,11 @@ import type { Monaco } from "@monaco-editor/react";
 import { typescriptApi } from "@/modules/logic/lib/monaco-loader";
 import { PACKAGE_MARKER_OWNER, type IMarkerLike } from "@/modules/logic/function-app/components/problems/problem-model";
 import { useProblemsStore } from "@/modules/logic/function-app/components/problems/problems-store";
-import { SDK_DECLARATIONS, SDK_LIB_URI } from "@/modules/logic/function-app/constants/sdk-types";
+import { CLIENT_DECLARATIONS, CLIENT_LIB_URI, SDK_DECLARATIONS, SDK_LIB_URI } from "@/modules/logic/function-app/constants/sdk-types";
 import type { IMissingImport } from "@/modules/logic/function-app/utils/code-scan";
 
 /**
- * The parts of Monaco that the Problems and IntelliSense features use: the typed SDK (`@blocks/functions`), the
+ * The parts of Monaco that the Problems and IntelliSense features use: the typed SDK (`@seliseblocks/client/functions` and `@seliseblocks/client`), the
  * "Add package" code action, the markers of imports that are not installed, and the list of markers for the panel.
  */
 
@@ -16,13 +16,14 @@ const PACKAGE_MARKER_SOURCE = "blocks-functions-packages";
 let sdkInstalled = false;
 let actionRegistered = false;
 
-/** Makes `import type { FnHandler } from "@blocks/functions"` and `ctx.` completion and hover docs work in every file. */
+/** Makes `import type { FnHandler } from "@seliseblocks/client/functions"` and `ctx.` (also `ctx.blocks.`) completion and hover docs work in every file. */
 export const installSdkTypes = (monaco: Monaco) => {
   if (sdkInstalled) return;
   const typescript = typescriptApi(monaco);
   if (!typescript) return;
   sdkInstalled = true;
   typescript.typescriptDefaults.addExtraLib(SDK_DECLARATIONS, SDK_LIB_URI);
+  typescript.typescriptDefaults.addExtraLib(CLIENT_DECLARATIONS, CLIENT_LIB_URI);
 };
 
 /** "Add package" on a package marker: the quick fix (light bulb, Ctrl+.) calls the store's `addPackage`. */

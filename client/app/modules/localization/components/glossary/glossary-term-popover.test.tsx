@@ -236,3 +236,36 @@ describe("GlossaryTermPopover", () => {
     expect(document.activeElement).toBe(trigger);
   });
 });
+
+describe("GlossaryTermPopover text direction (SPEC13 issue 28)", () => {
+  const AR = { languageCode: "ar-SA", languageName: "Arabic" };
+  const arabicTerm = term("g4", "Workspace", {
+    rule: "translate",
+    translations: { "de-DE": "Arbeitsbereich", "ar-SA": "مساحة العمل" },
+  });
+
+  const open = async (match: GlossaryMatch, targetLanguage: typeof DE) => {
+    render(
+      <GlossaryTermPopover match={match} targetLanguage={targetLanguage} targetText="">
+        <button type="button">{match.surface}</button>
+      </GlossaryTermPopover>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: match.surface }));
+  };
+
+  it("shows the target-language value in the target's direction (H13)", async () => {
+    await open(matchOf(arabicTerm), AR);
+    expect(await screen.findByText("مساحة العمل")).toHaveAttribute("dir", "rtl");
+  });
+
+  it("keeps an ltr target's value ltr (C9)", async () => {
+    await open(matchOf(arabicTerm), DE);
+    expect(await screen.findByText("Arbeitsbereich")).toHaveAttribute("dir", "ltr");
+  });
+
+  it("shows a Keep term's value in the target's direction", async () => {
+    await open(matchOf(G2), AR);
+    const values = await screen.findAllByText("SELISE");
+    expect(values.some((value) => value.getAttribute("dir") === "rtl")).toBe(true);
+  });
+});

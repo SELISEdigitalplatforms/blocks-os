@@ -21,6 +21,13 @@ workspace in Mongo), hands the pods tenant-scoped logins, stores monitor data an
 2. `POST .../migrate { "dryRun": false }` — first commit of the workspace (only on an empty workspace);
    `"switchRuntime": true` also issues the tenant logins.
 3. Fix the code (old code builds with `// @ts-nocheck`; change `module.exports` to `export default`), commit.
+   Use the current ctx names (types: `import type { FnHandler } from "@seliseblocks/client/functions"`):
+   `ctx.request`, `ctx.response.setStatus/setHeader/setCookie`, `ctx.throwError`, `ctx.auth.requirePermission`,
+   `ctx.secrets.get`, `ctx.cache.get/set/delete/increment/setExpiry/getMany`, `ctx.db.collection/transaction/
+   toObjectId/newObjectId`, `ctx.queue.add`, `ctx.schedule.runAt`, `ctx.channels.publish/subscribe`, `ctx.websocket`,
+   `ctx.state`, `ctx.log.debug/info/warn/error`, and `ctx.blocks` (a ready Blocks client, called as the caller).
+   There is no `ctx.call` and no workflow start (`POST /fn/runtime/workflows/{id}/start` is removed); run another
+   function in the background with `ctx.queue.add`.
 4. `POST /api/logic/functionapp/deploys { "commitId": "..." }` — the service builds and rolls out; its Gateway
    route (`/api/fn` + `x-blocks-key`) takes the tenant's traffic from then on.
 
@@ -43,7 +50,11 @@ Names only; values come from the environment or the vault.
 | `Runtime:SessionMinutes`, `BootstrapPerMinute`, `CallsPerMinute`, `MonitorBatchesPerMinute` | session life, rate limits (per OS instance) |
 | `Redis:Url` | Redis URL the pods use (must be the OS Redis: OS applies the ACL users there) |
 | `Mongo:Url` / `Mongo:DatabaseFormat` | DB URL for the pods (no user) / `fn_{0}` (tenant id lower case). Empty URL = no ctx.db |
-| `Blocks:BaseUrl` / `Blocks:Endpoints` | ctx.blocks allow list |
+| `Blocks:BaseUrl` | the project's Blocks API for `ctx.blocks` (a ready `@seliseblocks/client`); bootstrap sends only `blocks: { baseUrl }`, no endpoint list. Empty = not offered |
+
+Bootstrap also sends `auth` (cookie sign-in of browser callers, blocks-functions docs/security.md "Cookie sign-in"):
+`thirdPartyCookieKey` = the tenant's `ThirdPartyJwtTokenParameters.CookieKey` (left out and logged when it is not a
+valid cookie name) and `allowedOrigins` = the tenant's `Applications[].Domain` (`*` skipped). No `auth` when both are empty.
 | `Service:BaseUrl`, `Service:Issuer`, `Service:Audience` | blocks-functions service and the JWT OS signs for it |
 | `Service:SigningKeyPem` | RSA private key (secret) |
 | `Service:CallbackToken` / `Service:MonitorToken` | bearer tokens the service sends (secrets; monitor defaults to callback) |
@@ -130,7 +141,7 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
   nothing.
 - `GET config-status?names=a,b&secrets=x,y` → `{ config: { a: { set } }, secrets: { x: { set } } }`, at most 100
   names each. Config: the key exists. Secret: it is in `secretNames` and exactly one vault secret has that name
-  (same rule as `ctx.secret`). Never returns values.
+  (same rule as `ctx.secrets.get`). Never returns values.
 
 ### Monitor and deploys
 

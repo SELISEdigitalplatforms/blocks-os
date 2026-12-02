@@ -1205,6 +1205,76 @@
   },
   {
     "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/playground/saved",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppPlaygroundController.cs (FunctionAppPlaygroundController) - Playground: saved requests / run one function (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/functionapp/playground/saved/folders",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppPlaygroundController.cs (FunctionAppPlaygroundController) - Playground: saved requests / run one function (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "PUT",
+    "template": "api/functionapp/playground/saved/folders/{folderId}",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppPlaygroundController.cs (FunctionAppPlaygroundController) - Playground: saved requests / run one function (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "DELETE",
+    "template": "api/functionapp/playground/saved/folders/{folderId}",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppPlaygroundController.cs (FunctionAppPlaygroundController) - Playground: saved requests / run one function (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/functionapp/playground/saved/requests",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppPlaygroundController.cs (FunctionAppPlaygroundController) - Playground: saved requests / run one function (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "PUT",
+    "template": "api/functionapp/playground/saved/requests/{requestId}",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppPlaygroundController.cs (FunctionAppPlaygroundController) - Playground: saved requests / run one function (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "DELETE",
+    "template": "api/functionapp/playground/saved/requests/{requestId}",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppPlaygroundController.cs (FunctionAppPlaygroundController) - Playground: saved requests / run one function (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/functionapp/playground/saved/requests/{requestId}/examples",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppPlaygroundController.cs (FunctionAppPlaygroundController) - Playground: saved requests / run one function (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/functionapp/playground/action",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppPlaygroundController.cs (FunctionAppPlaygroundController) - Playground: saved requests / run one function (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/functionapp/playground/schedule",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppPlaygroundController.cs (FunctionAppPlaygroundController) - Playground: saved requests / run one function (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
     "method": "POST",
     "template": "fn/runtime/bootstrap",
     "anonymous": true,
@@ -1221,13 +1291,6 @@
     "area": "logic",
     "method": "GET",
     "template": "fn/runtime/secrets/{name}",
-    "anonymous": true,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppRuntimeController.cs (FunctionAppRuntimeController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "POST",
-    "template": "fn/runtime/workflows/{workflowId}/start",
     "anonymous": true,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppRuntimeController.cs (FunctionAppRuntimeController) - Tenant Function App, added on branch function (docs/function-app.md)"
   },

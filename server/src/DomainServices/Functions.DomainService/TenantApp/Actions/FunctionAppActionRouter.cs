@@ -12,8 +12,15 @@ using Workflow.DomainService.Actions;
 
 namespace Functions.DomainService.TenantApp.Actions
 {
-    /// <summary>One inbox item (contract inbox.ts; every stream field is text).</summary>
-    public sealed record InboxItem(string FunctionId, string Payload, string IdempotencyKey, string RequestId);
+    /// <summary>Item types of the inbox contract (inbox.ts).</summary>
+    public static class InboxItemTypes
+    {
+        public const string Action = "action";
+        public const string Schedule = "schedule";
+    }
+
+    /// <summary>One inbox item (contract inbox.ts; every stream field is text). <paramref name="Type"/> defaults to an action.</summary>
+    public sealed record InboxItem(string FunctionId, string Payload, string IdempotencyKey, string RequestId, string Type = InboxItemTypes.Action);
 
     /// <summary>Writes Actions to the tenant inbox stream <c>fn:{t}:in</c> (the pods read it with group fn-workers).</summary>
     public interface ITenantInboxWriter
@@ -40,7 +47,7 @@ namespace Functions.DomainService.TenantApp.Actions
             ArgumentNullException.ThrowIfNull(item);
             NameValueEntry[] fields =
             [
-                new("type", "action"),
+                new("type", item.Type),
                 new("functionId", item.FunctionId),
                 new("payload", item.Payload),
                 new("attempt", "0"),

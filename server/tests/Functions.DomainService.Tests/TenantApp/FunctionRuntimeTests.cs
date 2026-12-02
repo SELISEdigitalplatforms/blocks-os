@@ -67,7 +67,7 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         private FunctionRuntimeService Runtime() => new(
-            new FunctionRuntimeParts(Validator(), _sessions.Object, new RuntimeRateLimiter(), _composer.Object, new UnavailableWorkflowStarter()),
+            new FunctionRuntimeParts(Validator(), _sessions.Object, new RuntimeRateLimiter(), _composer.Object),
             _tenants.Object, _secrets.Object, Mock.Of<IFunctionAppAuditWriter>(), _options, NullLogger<FunctionRuntimeService>.Instance);
 
         [Fact]

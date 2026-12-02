@@ -26,6 +26,7 @@ namespace Functions.DomainService.TenantApp
         public const string WorkingCopiesCollection = "FunctionWorkingCopies";
         public const string LockfilesCollection = "FunctionAppLockfiles";
         public const string ScanResultsCollection = "FunctionAppScanResults";
+        public const string SavedRequestsCollection = "FunctionAppSavedRequests";
 
         // ---- retention (os-monitor.yaml; the old path's values are reused where they exist) ----
         public static readonly TimeSpan RunRetention = FunctionsConstants.RunRetention;

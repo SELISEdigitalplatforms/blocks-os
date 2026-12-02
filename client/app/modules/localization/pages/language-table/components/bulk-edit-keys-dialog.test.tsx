@@ -233,3 +233,29 @@ describe("BulkEditKeysDialog", () => {
     );
   });
 });
+
+describe("BulkEditKeysDialog text direction (SPEC13 issue 28)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(hooks.useGetGlossaries).mockReturnValue({
+      data: { items: [] },
+      isLoading: false,
+    } as never);
+    vi.mocked(hooks.useSearchGlossaries).mockReturnValue({ data: { items: [] } } as never);
+    vi.mocked(hooks.useGetModuleGlossaries).mockReturnValue({
+      data: { items: [] },
+      isLoading: false,
+    } as never);
+    vi.mocked(hooks.useSaveBlocksLanguageKeys).mockReturnValue({
+      isPending: false,
+      mutateAsync: saveKeysAsync,
+    } as never);
+  });
+
+  it("lets the browser pick the direction of the shared value, which goes to every language (H12)", () => {
+    renderDialog();
+    expect(
+      screen.getByRole("textbox", { name: "Translation value for all selected keys" }),
+    ).toHaveAttribute("dir", "auto");
+  });
+});

@@ -773,3 +773,51 @@ describe("components/glossary/glossary-details", () => {
     });
   });
 });
+
+describe("components/glossary/glossary-details text direction (SPEC13 issue 28)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setDefaults();
+    h.useGetLanguages.mockReturnValue({
+      data: [
+        { languageCode: "en-US", languageName: "English", isDefault: true },
+        { languageCode: "de-DE", languageName: "German" },
+        { languageCode: "ar-SA", languageName: "Arabic" },
+      ],
+    } as never);
+    h.useGetGlossaryById.mockReturnValue({
+      data: {
+        itemId: "g1",
+        name: "Workspace",
+        createDate: "2026-01-01",
+        rule: "translate",
+        translations: [
+          { language: "de-DE", value: "Arbeitsbereich", forbiddenValues: [] },
+          { language: "ar-SA", value: "مساحة العمل", forbiddenValues: [] },
+        ],
+      },
+      isLoading: false,
+    } as never);
+  });
+
+  const renderDetails = () =>
+    renderWithProviders(<GlossaryDetails itemId="g1" />, {
+      route: "/app/abc/services/glossary/g1",
+    });
+
+  it("shows each translation value in its language's direction (H13, C9)", () => {
+    renderDetails();
+    expect(screen.getByText("مساحة العمل")).toHaveAttribute("dir", "rtl");
+    expect(screen.getByText("Arbeitsbereich")).toHaveAttribute("dir", "ltr");
+  });
+
+  it("edits a translation in its language's direction (H13)", async () => {
+    const user = userEvent.setup();
+    renderDetails();
+    await user.click(screen.getByRole("button", { name: "Edit Arabic translation" }));
+    expect(screen.getByRole("textbox", { name: "Arabic translation" })).toHaveAttribute(
+      "dir",
+      "rtl",
+    );
+  });
+});

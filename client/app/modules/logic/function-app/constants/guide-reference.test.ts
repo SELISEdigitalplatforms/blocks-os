@@ -7,14 +7,17 @@ import {
   itemById,
   type ICtxItem,
 } from "@/modules/logic/function-app/constants/guide-reference";
-import { SDK_DECLARATIONS } from "@/modules/logic/function-app/constants/sdk-types";
+import { EXAMPLES } from "@/modules/logic/function-app/constants/guide-examples";
+import { CLIENT_DECLARATIONS, SDK_DECLARATIONS } from "@/modules/logic/function-app/constants/sdk-types";
+import { DEFAULT_FILES, FUNCTION_TEMPLATES, middlewareTemplate } from "@/modules/logic/function-app/constants/templates";
 
-/** Member names of one interface of the SDK declarations (the lines at the member indent). */
-const membersOf = (name: string): string[] => {
-  const lines = SDK_DECLARATIONS.split("\n");
-  const start = lines.findIndex((text) => text.startsWith(`  export interface ${name}`));
+/** Member names of one interface (or object type) of the declarations (the lines at the member indent). */
+const membersOf = (name: string, declarations = SDK_DECLARATIONS): string[] => {
+  const lines = declarations.split("\n");
+  const head = new RegExp(String.raw`^  export (?:interface ${name}[ <]|type ${name} = \{)`);
+  const start = lines.findIndex((text) => head.test(text));
   if (start < 0) return [];
-  const end = lines.findIndex((text, index) => index > start && text === "  }");
+  const end = lines.findIndex((text, index) => index > start && (text === "  }" || text === "  };"));
   return lines
     .slice(start + 1, end)
     .map((text) => /^ {4}(?:readonly )?(\w+)/.exec(text)?.[1])
@@ -38,6 +41,27 @@ describe("ctx reference", () => {
         .map((member) => `${iface}.${member}`);
     });
     expect(missing).toEqual([]);
+  });
+
+  it("EveryClientOfBlocksClient_IsNamedInTheCtxBlocksItem", () => {
+    const clients = membersOf("BlocksClient", CLIENT_DECLARATIONS);
+    expect(clients).toContain("iam");
+    const item = itemById(ITEM_OF_CONTEXT_MEMBER.blocks ?? "");
+    expect(item).toBeDefined();
+    expect(clients.filter((client) => !item?.members?.includes(client))).toEqual([]);
+  });
+
+  it("ExamplesTemplatesAndReference_UseOnlyTheCurrentSdkNames", () => {
+    const code = [
+      ...EXAMPLES.flatMap((example) => [example.code, ...example.notes]),
+      ...FUNCTION_TEMPLATES.map((template) => template.code),
+      middlewareTemplate("audit", ["before", "after", "error"]),
+      ...Object.values(DEFAULT_FILES),
+      ...CTX_ITEMS.flatMap((item) => [item.name, item.example, item.meaning, ...item.signature]),
+    ].join("\n");
+    const removed = /ctx\.(?:req|res|fail|secret|call|locals|socket|pubsub)\b|ctx\.blocks\.call\b|@blocks\/functions|wf:/g;
+    expect(code.match(removed) ?? []).toEqual([]);
+    expect(code).toContain("@seliseblocks/client/functions");
   });
 
   it("MiddlewareHooksAndNext_AreCovered", () => {

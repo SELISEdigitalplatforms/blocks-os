@@ -3,6 +3,7 @@ using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Migration;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Packages;
+using Functions.DomainService.TenantApp.Playground;
 using Functions.DomainService.TenantApp.Runtime;
 using Functions.DomainService.TenantApp.Scans;
 using Functions.DomainService.TenantApp.Service;
@@ -48,7 +49,6 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IRuntimeRateLimiter, RuntimeRateLimiter>();
             services.AddSingleton<ITenantJwtReader, TenantJwtReader>();
             services.AddSingleton<IBootstrapComposer, BootstrapComposer>();
-            services.TryAddSingleton<IFunctionAppWorkflowStarter, UnavailableWorkflowStarter>();
             services.AddSingleton<FunctionRuntimeParts>();
             services.AddSingleton<IFunctionRuntimeService, FunctionRuntimeService>();
 
@@ -97,6 +97,11 @@ namespace Functions.DomainService.TenantApp
             // Actions to the tenant inbox (used by the Worker's Action trigger).
             services.AddSingleton<ITenantInboxWriter, TenantInboxWriter>();
             services.AddSingleton<IFunctionAppActionRouter, FunctionAppActionRouter>();
+
+            // Playground: saved requests of the team, and runs of one function through the inbox.
+            services.AddSingleton<ISavedRequestRepository, SavedRequestRepository>();
+            services.AddSingleton<ISavedRequestService, SavedRequestService>();
+            services.AddSingleton<IPlaygroundRunService, PlaygroundRunService>();
 
             // Migration from the old runner.
             services.AddSingleton<OldFunctionStores>();

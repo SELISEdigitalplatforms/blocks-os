@@ -1,10 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient } from "@tanstack/react-query";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { renderWithProviders } from "@/modules/localization/test-utils/render";
+import { localizationQueryKeys } from "@/modules/localization/constants/query-keys";
+import { makeTestQueryClient, renderWithProviders } from "@/modules/localization/test-utils/render";
 import * as hooks from "@/modules/localization/hooks/use-language-manager";
 import { useNotificationListener } from "@/modules/localization/notification";
+import { languageManagerService } from "@/modules/localization/services/language-manager.service";
 import { useLanguageImportProgress } from "./hooks/use-language-import-progress";
 import { LanguageTable } from "./language-table";
 
@@ -73,6 +76,20 @@ vi.mock("../../components/import-language-file/import-file-modal", () => ({
   default: () => null,
 }));
 vi.mock("../localization-timeline/localization-timeline", () => ({ default: () => null }));
+// The expanded row's editor is covered elsewhere; here only its Delete action matters.
+vi.mock("./components/inline-key-details", () => ({
+  InlineKeyDetails: ({
+    keyDetails,
+    onDelete,
+  }: {
+    keyDetails: { keyName: string };
+    onDelete: () => void;
+  }) => (
+    <button type="button" onClick={onDelete}>
+      {`Delete ${keyDetails.keyName}`}
+    </button>
+  ),
+}));
 vi.mock("@/modules/localization/hooks/use-language-manager", async (importOriginal) => ({
   // Pure: the bulk "all matching" payload must carry the same filter the query sends.
   buildKeyListFilter: (await importOriginal<typeof import("@/modules/localization/hooks/use-language-manager")>())
@@ -795,6 +812,288 @@ describe("language-table All view", () => {
       for (const name of ["Bulk edit", "Translate", "Delete"]) {
         expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
       }
+    });
+  });
+
+  describe("deletes that reload the All view (SPEC12)", { timeout: 30_000 }, () => {
+    const bulkDeleteAsync = vi.fn();
+    const deleteAsync = vi.fn();
+
+    beforeEach(() => {
+      h.useDeleteLanguageKeys.mockReturnValue({
+        isPending: false,
+        mutateAsync: bulkDeleteAsync,
+      } as never);
+      h.useDeleteLanguageKey.mockReturnValue({ isPending: false, mutateAsync: deleteAsync } as never);
+    });
+
+    afterEach(() => {
+      duplicatesFilter = false;
+      vi.restoreAllMocks();
+    });
+
+    const viewport = () => screen.getByTestId("language-table-viewport");
+    const scrolledDown = () => {
+      viewport().scrollTop = 800;
+    };
+    const confirmBulkDelete = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    };
+    const deleteRow = async (keyName: string) => {
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: `Expand ${keyName}` }));
+      await user.click(screen.getByRole("button", { name: `Delete ${keyName}` }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText("Delete language key?")).toBeTruthy();
+      await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    };
+    const rowStates = () =>
+      screen.getAllByLabelText("Select row").map((box) => box.getAttribute("data-state"));
+
+    describe("driven by the delete's allViewReset", () => {
+      it("scrolls to the top after a bulk delete that reset the view (H8)", async () => {
+        bulkDeleteAsync.mockResolvedValue({ isSuccess: true, allViewReset: true });
+        setAllView(100);
+        await renderAllView();
+        fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+        scrolledDown();
+
+        confirmBulkDelete();
+
+        await waitFor(() => expect(screen.queryByText(/keys? selected/)).toBeNull());
+        expect(viewport().scrollTop).toBe(0);
+      });
+
+      it("keeps the scroll position after a bulk delete patched in place (H9)", async () => {
+        bulkDeleteAsync.mockResolvedValue({ isSuccess: true, allViewReset: false });
+        setAllView(100);
+        await renderAllView();
+        fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+        scrolledDown();
+
+        confirmBulkDelete();
+
+        await waitFor(() => expect(screen.queryByText(/keys? selected/)).toBeNull());
+        expect(viewport().scrollTop).toBe(800);
+      });
+
+      it("neither scrolls nor clears the selection when the delete is refused (C1)", async () => {
+        bulkDeleteAsync.mockResolvedValue({ isSuccess: false, errors: { k0: "x" } });
+        setAllView(100);
+        await renderAllView();
+        fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+        scrolledDown();
+
+        confirmBulkDelete();
+
+        await waitFor(() => expect(bulkDeleteAsync).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(toast).toHaveBeenCalled());
+        expect(screen.getByText(selectedLabel(1))).toBeTruthy();
+        expect(viewport().scrollTop).toBe(800);
+      });
+
+      it("a single-row delete that reset the view clears select-all, so no reloaded row is ticked (C8, H11)", async () => {
+        duplicatesFilter = true;
+        deleteAsync.mockResolvedValue({ isSuccess: true, allViewReset: true });
+        setAllView(100);
+        const { rerender } = await renderAllView();
+        fireEvent.click(screen.getByLabelText("Select all loaded (100)"));
+        scrolledDown();
+
+        await deleteRow("key_0");
+
+        await waitFor(() => expect(screen.queryByText(/keys? selected/)).toBeNull());
+        expect(viewport().scrollTop).toBe(0);
+        // The first chunk arrives again, without the deleted key.
+        setAllView(100, {
+          data: {
+            pages: [{ totalCount: 248, keys: keys(100, 1), hasMore: true, nextCursor: null }],
+            pageParams: [null],
+          },
+        });
+        rerender(<LanguageTable />);
+        await screen.findByText("key_1");
+        expect(rowStates().every((state) => state === "unchecked")).toBe(true);
+        expect(screen.queryByText(/keys? selected/)).toBeNull();
+      });
+
+      it("a single-row delete patched in place unticks only that row (H11)", async () => {
+        deleteAsync.mockResolvedValue({ isSuccess: true, allViewReset: false });
+        setAllView(100);
+        await renderAllView();
+        fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+        fireEvent.click(screen.getAllByLabelText("Select row")[1]);
+        scrolledDown();
+
+        await deleteRow("key_0");
+
+        await waitFor(() => expect(screen.getByText(selectedLabel(1))).toBeTruthy());
+        expect(viewport().scrollTop).toBe(800);
+      });
+    });
+
+    describe("with the real All-view cache", () => {
+      let actual: typeof hooks;
+      let fetchKeys: ReturnType<typeof vi.spyOn>;
+      /** First chunks the server returns, in order; later chunks never arrive. */
+      let firstChunks: Array<() => Promise<unknown>>;
+
+      beforeAll(async () => {
+        actual = await vi.importActual<typeof hooks>(
+          "@/modules/localization/hooks/use-language-manager",
+        );
+      });
+
+      beforeEach(() => {
+        firstChunks = [];
+        fetchKeys = vi
+          .spyOn(languageManagerService, "fetchBlocksLanguageKey")
+          .mockImplementation(((params: { includeTotalCount?: boolean }) =>
+            params.includeTotalCount
+              ? (firstChunks.shift() ?? (() => new Promise(() => {})))()
+              : new Promise(() => {})) as never);
+        vi.spyOn(languageManagerService, "deleteLanguageKeys").mockResolvedValue({
+          isSuccess: true,
+          errors: null,
+        });
+        vi.spyOn(languageManagerService, "deleteLanguageKey").mockResolvedValue({
+          isSuccess: true,
+          errors: null,
+        });
+        h.useGetBlocksLanguageKeysInfinite.mockImplementation(
+          actual.useGetBlocksLanguageKeysInfinite,
+        );
+        h.useDeleteLanguageKeys.mockImplementation(actual.useDeleteLanguageKeys);
+        h.useDeleteLanguageKey.mockImplementation(actual.useDeleteLanguageKey);
+      });
+
+      const chunk = (totalCount: number, rows: ReturnType<typeof keys>, nextCursor = "c1") => () =>
+        Promise.resolve({ totalCount, keys: rows, hasMore: true, nextCursor });
+      const firstChunkRequests = () =>
+        fetchKeys.mock.calls.filter(([params]) => (params as { includeTotalCount?: boolean }).includeTotalCount);
+      const showing = (loaded: number, total: number) =>
+        `Showing ${loaded.toLocaleString()} of ${total.toLocaleString()} keys`;
+
+      it("reloads once from the first chunk when evicted keys were deleted, with the server's total (H5, H6, H8, C12)", async () => {
+        firstChunks.push(chunk(600, keys(100)), chunk(401, keys(100, 300), "c9"));
+        const queryClient = makeTestQueryClient();
+        renderWithProviders(<LanguageTable />, { queryClient });
+        await screen.findByText("key_0");
+        fireEvent.click(screen.getByLabelText("Select all loaded (100)"));
+
+        // Scrolling on evicted k0–k99: the window is now k100–k299, still selected by select-all.
+        const [query] = queryClient
+          .getQueryCache()
+          .findAll({ queryKey: localizationQueryKeys.languageKeys.infinitePrefix });
+        act(() => {
+          queryClient.setQueryData(query.queryKey, {
+            pages: [{ totalCount: 600, keys: keys(200, 100), hasMore: true, nextCursor: "c3" }],
+            pageParams: ["c1"],
+          });
+        });
+        await screen.findByText("key_100");
+        await screen.findByText(`300 of ${(600).toLocaleString()} keys selected`);
+        // k100 stays, so the delete doesn't empty the loaded rows.
+        fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+        expect(screen.getByText(`299 of ${(600).toLocaleString()} keys selected`)).toBeTruthy();
+        scrolledDown();
+        expect(firstChunkRequests()).toHaveLength(1);
+
+        confirmBulkDelete();
+
+        await screen.findByText("key_300");
+        expect(firstChunkRequests()).toHaveLength(2);
+        expect(fetchKeys.mock.lastCall?.[0]).toMatchObject({
+          pageNumber: 0,
+          includeTotalCount: true,
+          cursor: undefined,
+        });
+        expect(screen.getByText(showing(100, 401))).toBeTruthy();
+        expect(viewport().scrollTop).toBe(0);
+        expect(screen.queryByText(/keys? selected/)).toBeNull();
+        expect(rowStates().every((state) => state === "unchecked")).toBe(true);
+
+        fireEvent.click(screen.getByLabelText("Select all loaded (100)"));
+        expect(
+          screen.getByRole("button", { name: "Select all 401 keys matching these filters" }),
+        ).toBeTruthy();
+        expect(firstChunkRequests()).toHaveLength(2);
+      });
+
+      it("patches a cursor list in place with no request when every deleted key was loaded (H9, C12)", async () => {
+        firstChunks.push(chunk(600, keys(100)));
+        renderWithProviders(<LanguageTable />);
+        await screen.findByText("key_0");
+        for (const index of [0, 1, 2]) fireEvent.click(screen.getAllByLabelText("Select row")[index]);
+        scrolledDown();
+
+        confirmBulkDelete();
+
+        await waitFor(() => expect(screen.getByText(showing(97, 597))).toBeTruthy());
+        expect(screen.queryByText("key_0")).toBeNull();
+        expect(firstChunkRequests()).toHaveLength(1);
+        expect(viewport().scrollTop).toBe(800);
+      });
+
+      it("reloads the duplicates list from page 0 after a bulk delete (H1, H4, H8, C12)", async () => {
+        duplicatesFilter = true;
+        firstChunks.push(chunk(250, keys(100), ""), chunk(248, keys(100, 2), ""));
+        renderWithProviders(<LanguageTable />);
+        await screen.findByText("key_0");
+        fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+        fireEvent.click(screen.getAllByLabelText("Select row")[1]);
+        scrolledDown();
+
+        confirmBulkDelete();
+
+        await screen.findByText(showing(100, 248));
+        expect(firstChunkRequests()).toHaveLength(2);
+        expect(fetchKeys.mock.lastCall?.[0]).toMatchObject({
+          pageNumber: 0,
+          onlyDuplicates: true,
+          includeTotalCount: true,
+        });
+        expect(viewport().scrollTop).toBe(0);
+        expect(screen.queryByText("key_0")).toBeNull();
+      });
+
+      it("reloads the duplicates list after a single-row delete and ticks no reloaded row (H2, C8)", async () => {
+        duplicatesFilter = true;
+        firstChunks.push(chunk(250, keys(100), ""), chunk(248, keys(100, 1), ""));
+        renderWithProviders(<LanguageTable />);
+        await screen.findByText("key_0");
+        fireEvent.click(screen.getByLabelText("Select all loaded (100)"));
+        scrolledDown();
+
+        await deleteRow("key_0");
+
+        await screen.findByText(showing(100, 248));
+        expect(firstChunkRequests()).toHaveLength(2);
+        expect(viewport().scrollTop).toBe(0);
+        expect(rowStates().every((state) => state === "unchecked")).toBe(true);
+        expect(screen.queryByText(/keys? selected/)).toBeNull();
+      });
+
+      it("shows the load error when the reload fails, and Retry loads the first chunk (C7)", async () => {
+        duplicatesFilter = true;
+        firstChunks.push(
+          chunk(250, keys(100), ""),
+          () => Promise.reject(new Error("down")),
+          chunk(249, keys(100, 1), ""),
+        );
+        renderWithProviders(<LanguageTable />);
+        await screen.findByText("key_0");
+        fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+
+        confirmBulkDelete();
+
+        expect(await screen.findByText("Couldn't load more keys.")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+        await screen.findByText("key_1");
+        expect(screen.getByText(showing(100, 249))).toBeTruthy();
+        expect(firstChunkRequests()).toHaveLength(3);
+      });
     });
   });
 
