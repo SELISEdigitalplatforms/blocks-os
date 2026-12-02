@@ -72,6 +72,38 @@ namespace Api.Tests.Logic.Controllers
             _storageDriverService.Verify(s => s.CompleteUploadAsync(request), Times.Once);
         }
 
+        // blocks-os-net-react#229 H8: Logic GetFile/GetFiles return the driver's (FileManagementService's)
+        // resolved parent directory exactly as the Data endpoints do.
+        [Fact]
+        public async Task GetFile_ReturnsTheDriversParentDirectoryIdUnchanged_H8()
+        {
+            var request = new GetFileRequest { FileId = "file-1" };
+            var driverResponse = new FileResponse { ItemId = "file-1", ParentDirectoryID = "dir-A", IsSuccess = true };
+            _storageDriverService.Setup(s => s.GetUrlForDownloadFileAsync(request)).ReturnsAsync(driverResponse);
+
+            var result = await _controller.GetFile(request);
+
+            result.Should().BeSameAs(driverResponse);
+            result!.ParentDirectoryID.Should().Be("dir-A");
+        }
+
+        [Fact]
+        public async Task GetFiles_ReturnsEachDriverParentDirectoryIdUnchanged_H8()
+        {
+            var request = new GetFilesRequest { FileIds = ["file-1", "file-2"] };
+            var driverResponse = new List<FileResponse>
+            {
+                new() { ItemId = "file-1", ParentDirectoryID = "dir-A", IsSuccess = true },
+                new() { ItemId = "file-2", ParentDirectoryID = "dir-B", IsSuccess = true },
+            };
+            _storageDriverService.Setup(s => s.GetMultipleUrlsForDownloadFileAsync(request)).ReturnsAsync(driverResponse);
+
+            var result = await _controller.GetFiles(request);
+
+            result.Should().BeSameAs(driverResponse);
+            result!.Select(f => f.ParentDirectoryID).Should().Equal("dir-A", "dir-B");
+        }
+
         [Fact]
         public async Task CompleteUpload_RejectionFromTheDriver_IsForwardedUnchanged()
         {
