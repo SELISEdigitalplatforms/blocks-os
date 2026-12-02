@@ -178,33 +178,30 @@ public sealed class RestOperationLog
             case JsonObject obj:
                 foreach (var name in obj.Select(property => property.Key).ToList())
                 {
-                    var mask = maskAll || piiNames.Contains(name);
-                    if (obj[name] is JsonValue value)
-                    {
-                        if (mask)
-                            obj[name] = Masked(value);
-                    }
-                    else
-                    {
-                        Mask(obj[name], mask, piiNames);
-                    }
+                    if (MaskChild(obj[name], maskAll || piiNames.Contains(name), piiNames) is { } masked)
+                        obj[name] = masked;
                 }
                 break;
             case JsonArray array:
                 for (var i = 0; i < array.Count; i++)
                 {
-                    if (array[i] is JsonValue value)
-                    {
-                        if (maskAll)
-                            array[i] = Masked(value);
-                    }
-                    else
-                    {
-                        Mask(array[i], maskAll, piiNames);
-                    }
+                    if (MaskChild(array[i], maskAll, piiNames) is { } masked)
+                        array[i] = masked;
                 }
                 break;
         }
+    }
+
+    /// <summary>
+    /// One child of an object or array: a value to mask comes back as its masked copy (for the caller to put in its
+    /// place); an object or array is masked in place; anything else is left as it is (null).
+    /// </summary>
+    private static JsonValue? MaskChild(JsonNode? child, bool mask, HashSet<string> piiNames)
+    {
+        if (child is JsonValue value)
+            return mask ? Masked(value) : null;
+        Mask(child, mask, piiNames);
+        return null;
     }
 
     internal static JsonValue Masked(JsonValue value) =>

@@ -531,13 +531,44 @@ public sealed partial class MongoGatewayDataEngine
 
         var batchRows = SuppliedRows(inputs);
         var result = new DataValidationResult();
-        void Unchecked(ReferenceValue value)
+        var isBatch = inputs.Count > 1;
+        var lookups = PlanReferenceLookups(values, value => AddUnchecked(result, value, isBatch, maxErrors));
+
+        foreach (var group in lookups.GroupBy(l => (l.Value.Target.CollectionName, l.Value.Target.DbFieldName, l.Value.Target.IsSystemEntity, l.Key)))
         {
-            if (result.Errors.Count < maxErrors)
-                result.AddError(value.Path, ItemPrefix(value, inputs.Count > 1) + (string.IsNullOrWhiteSpace(value.Rule.ErrorMessage) ? DataValidationHelper.ConditionNotChecked : value.Rule.ErrorMessage), value.Rule.Type.ToString());
+            var condition = group.First().Condition;
+            var groupValues = group.Select(l => l.Value).ToList();
+            var present = await PresentReferenceKeysOrNullAsync(group.Key.CollectionName, group.Key.DbFieldName, group.Key.IsSystemEntity, groupValues, condition);
+            if (present is null)
+            {
+                groupValues.ForEach(value => AddUnchecked(result, value, isBatch, maxErrors));
+                continue;
+            }
+            bool Exists(ReferenceValue v) => present.Contains(WriteRules.ReferenceKey(BsonValue.Create(v.Value)));
+
+            var mustExist = groupValues.Where(v => v.Rule.Type == ValidationType.Reference);
+            AddReferenceErrors(result, schema, mustExist.Where(v => !Exists(v) && !IsSuppliedByBatch(schema, v, batchRows, condition)), isBatch, maxErrors);
+
+            var mustNotExist = groupValues.Where(v => v.Rule.Type == ValidationType.NotExistsIn);
+            foreach (var value in mustNotExist.Where(Exists).TakeWhile(_ => result.Errors.Count < maxErrors))
+                result.AddError(value.Path, ItemPrefix(value, isBatch) + WriteRules.ReferenceFoundMessage(schema.SchemaName, value), nameof(ValidationType.NotExistsIn));
         }
 
-        // Each rule's lookup condition is worked out once, however many values it checks.
+        if (!result.IsValid)
+        {
+            _logger.LogWarning("Reference validation failed for {Op} on schema {SchemaName}: {Errors}",
+                operationLabel, schema.SchemaName, result.ErrorMessage);
+            GatewayValidationError.Throw(result);
+        }
+    }
+
+    /// <summary>
+    /// Each value with its rule's lookup condition, worked out once per rule however many values it checks. A value whose
+    /// condition cannot be built goes to <paramref name="notCheckable"/> instead.
+    /// </summary>
+    private static List<(ReferenceValue Value, BsonDocument? Condition, string Key)> PlanReferenceLookups(
+        IEnumerable<ReferenceValue> values, Action<ReferenceValue> notCheckable)
+    {
         var conditions = new Dictionary<ValidationRule, (bool Built, BsonDocument? Condition, string Key)>(ReferenceEqualityComparer.Instance);
         var lookups = new List<(ReferenceValue Value, BsonDocument? Condition, string Key)>();
         foreach (var value in values)
@@ -550,41 +581,35 @@ public sealed partial class MongoGatewayDataEngine
             if (built.Built)
                 lookups.Add((value, built.Condition, built.Key));
             else
-                Unchecked(value);
+                notCheckable(value);
         }
+        return lookups;
+    }
 
-        foreach (var group in lookups.GroupBy(l => (l.Value.Target.CollectionName, l.Value.Target.DbFieldName, l.Value.Target.IsSystemEntity, l.Key)))
+    /// <summary>
+    /// <see cref="PresentReferenceKeysAsync"/>, or null when MongoDB refuses the rule's filter (a pattern .NET reads but
+    /// PCRE doesn't): its values then fail instead of the write. Not in a batch transaction: the server has already
+    /// aborted it, so the error must end the attempt as it is.
+    /// </summary>
+    private async Task<HashSet<string>?> PresentReferenceKeysOrNullAsync(string collectionName, string dbFieldName, bool systemEntity, IEnumerable<ReferenceValue> values, BsonDocument? condition)
+    {
+        try
         {
-            var condition = group.First().Condition;
-            HashSet<string> present;
-            try
-            {
-                present = await PresentReferenceKeysAsync(group.Key.CollectionName, group.Key.DbFieldName, group.Key.IsSystemEntity, group.Select(l => l.Value), condition);
-            }
-            // A filter Mongo refuses (a pattern .NET reads but PCRE doesn't) fails its values instead of the write. Not in a
-            // batch transaction: the server has already aborted it, so the error must end the attempt as it is.
-            catch (MongoCommandException) when (condition is not null && GatewayWriteScope.Current is not { InTransaction: true })
-            {
-                foreach (var (value, _, _) in group)
-                    Unchecked(value);
-                continue;
-            }
-            bool Exists(ReferenceValue v) => present.Contains(WriteRules.ReferenceKey(BsonValue.Create(v.Value)));
-
-            var mustExist = group.Select(l => l.Value).Where(v => v.Rule.Type == ValidationType.Reference);
-            AddReferenceErrors(result, schema, mustExist.Where(v => !Exists(v) && !IsSuppliedByBatch(schema, v, batchRows, condition)), inputs.Count > 1, maxErrors);
-
-            var mustNotExist = group.Select(l => l.Value).Where(v => v.Rule.Type == ValidationType.NotExistsIn);
-            foreach (var value in mustNotExist.Where(Exists).TakeWhile(_ => result.Errors.Count < maxErrors))
-                result.AddError(value.Path, ItemPrefix(value, inputs.Count > 1) + WriteRules.ReferenceFoundMessage(schema.SchemaName, value), nameof(ValidationType.NotExistsIn));
+            return await PresentReferenceKeysAsync(collectionName, dbFieldName, systemEntity, values, condition);
         }
-
-        if (!result.IsValid)
+        catch (MongoCommandException) when (condition is not null && GatewayWriteScope.Current is not { InTransaction: true })
         {
-            _logger.LogWarning("Reference validation failed for {Op} on schema {SchemaName}: {Errors}",
-                operationLabel, schema.SchemaName, result.ErrorMessage);
-            GatewayValidationError.Throw(result);
+            return null;
         }
+    }
+
+    /// <summary>A value whose rule could not be checked, up to <paramref name="maxErrors"/> errors in all.</summary>
+    private static void AddUnchecked(DataValidationResult result, ReferenceValue value, bool isBatch, int maxErrors)
+    {
+        if (result.Errors.Count >= maxErrors)
+            return;
+        var message = string.IsNullOrWhiteSpace(value.Rule.ErrorMessage) ? DataValidationHelper.ConditionNotChecked : value.Rule.ErrorMessage;
+        result.AddError(value.Path, ItemPrefix(value, isBatch) + message, value.Rule.Type.ToString());
     }
 
     /// <summary>One error per missing value, up to <paramref name="maxErrors"/> in all; batches name the item.</summary>

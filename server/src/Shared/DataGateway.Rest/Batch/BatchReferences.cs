@@ -40,11 +40,8 @@ internal static partial class BatchReferences
     public static IReadOnlyList<IReadOnlyList<BatchReference>> Validate(BatchRequest request)
     {
         var targets = new Dictionary<string, BatchOperation>(StringComparer.Ordinal);
-        foreach (var operation in request.Operations)
-        {
-            if (operation.Id is not null)
-                targets[operation.Id] = operation;
-        }
+        foreach (var operation in request.Operations.Where(operation => operation.Id is not null))
+            targets[operation.Id!] = operation;
 
         var all = new List<IReadOnlyList<BatchReference>>(request.Operations.Count);
         foreach (var operation in request.Operations)

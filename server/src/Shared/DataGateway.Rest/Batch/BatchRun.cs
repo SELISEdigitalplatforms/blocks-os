@@ -16,7 +16,7 @@ internal sealed record BatchOperationFailure(
     string LogMessage);
 
 /// <summary>Thrown out of an all-or-nothing attempt when operation <see cref="Index"/> failed, so the transaction aborts without a retry.</summary>
-internal sealed class BatchOperationFailedException(int index)
+public sealed class BatchOperationFailedException(int index)
     : Exception($"Batch operation {index} failed; the transaction is aborted.")
 {
     public int Index { get; } = index;

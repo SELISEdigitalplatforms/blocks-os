@@ -138,7 +138,7 @@ type ConfirmBulkDialogProps = {
   onConfirm: () => void;
 };
 
-export function ConfirmBulkDialog({ kind, batch = false, onCancel, onConfirm }: ConfirmBulkDialogProps) {
+export function ConfirmBulkDialog({ kind, batch = false, onCancel, onConfirm }: Readonly<ConfirmBulkDialogProps>) {
   const { t } = useT("data.gateway.schema");
   const copy = kind ? { ...COPY[kind], ...(batch && { description: BATCH_DESCRIPTION }) } : null;
 

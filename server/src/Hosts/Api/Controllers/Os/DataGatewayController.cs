@@ -63,8 +63,8 @@ namespace Api.Controllers.Os
             }
             catch (Exception ex)
             {
-                // Only the type: the driver's text can hold the connection string.
-                logger.LogWarning("Atomic batch availability could not be checked: {ErrorType}", ex.GetType().Name);
+                // Server log only: the answer below never carries the exception's text.
+                logger.LogWarning(ex, "Atomic batch availability could not be checked");
                 availability = AtomicBatchAvailabilityResponse.Unknown;
             }
 

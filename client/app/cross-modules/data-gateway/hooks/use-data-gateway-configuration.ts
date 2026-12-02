@@ -54,7 +54,8 @@ export const useAtomicBatchAvailability = () => {
     latest.current += 1;
     const run = latest.current;
     setState("checking");
-    dataGatewayService.configuration
+    // Not awaited on purpose: the save never waits for the check, and the chain cannot reject.
+    void dataGatewayService.configuration
       .getAtomicBatchAvailability()
       .then(toAtomicBatchAvailability, (): AtomicBatchAvailability => "unknown")
       .then((availability) => {
