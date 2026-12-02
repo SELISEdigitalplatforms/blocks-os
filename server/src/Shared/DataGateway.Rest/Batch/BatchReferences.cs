@@ -25,7 +25,8 @@ internal static partial class BatchReferences
     private const string MalformedMessage =
         "A $ref must be an object with exactly one property, \"$ref\": \"<id>.itemId\" or \"<id>.itemIds[n]\".";
 
-    [GeneratedRegex(@"^(?<id>[A-Za-z0-9_-]{1,64})\.(?:itemId|itemIds\[(?<n>0|[1-9][0-9]{0,8})\])$")]
+    // \z, not $: $ would also accept a trailing line feed.
+    [GeneratedRegex(@"^(?<id>[A-Za-z0-9_-]{1,64})\.(?:itemId|itemIds\[(?<n>0|[1-9][0-9]{0,8})\])\z")]
     private static partial Regex RefPattern();
 
     /// <summary>Whether <paramref name="value"/> is meant as a <c>$ref</c>: an object with a <c>$ref</c> property.</summary>

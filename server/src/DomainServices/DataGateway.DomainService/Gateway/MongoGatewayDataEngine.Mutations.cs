@@ -561,8 +561,9 @@ public sealed partial class MongoGatewayDataEngine
             {
                 present = await PresentReferenceKeysAsync(group.Key.CollectionName, group.Key.DbFieldName, group.Key.IsSystemEntity, group.Select(l => l.Value), condition);
             }
-            // A filter Mongo refuses (a pattern .NET reads but PCRE doesn't) fails its values instead of the write.
-            catch (MongoCommandException) when (condition is not null)
+            // A filter Mongo refuses (a pattern .NET reads but PCRE doesn't) fails its values instead of the write. Not in a
+            // batch transaction: the server has already aborted it, so the error must end the attempt as it is.
+            catch (MongoCommandException) when (condition is not null && GatewayWriteScope.Current is not { InTransaction: true })
             {
                 foreach (var (value, _, _) in group)
                     Unchecked(value);

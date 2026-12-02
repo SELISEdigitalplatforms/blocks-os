@@ -286,4 +286,10 @@ public class BatchRequestReaderTests
         BatchRequestReader.RequestedAtomic(Json("""[]""")).Should().BeTrue();
         BatchRequestReader.RequestedAtomic(default).Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData("""{ "operations": [{ "id": "a\n", "op": "insert", "schema": "E", "input": {} }] }""", "operations[0].id")]
+    [InlineData("""{ "operations": [{ "op": "upsert", "schema": "E", "itemId": "e-1\n", "input": {} }] }""", "operations[0].itemId")]
+    public void ATrailingLineFeed_OnAnIdOrALiteralUpsertItemId_IsInvalidBatch(string json, string field) =>
+        Refused(json).FieldError!.Field.Should().Be(field);
 }

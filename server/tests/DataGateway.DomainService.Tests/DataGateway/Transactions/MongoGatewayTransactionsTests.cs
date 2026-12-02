@@ -229,6 +229,69 @@ public class MongoGatewayTransactionsTests
     }
 
     [Fact]
+    public async Task IllegalOperation_AfterACommandSucceeded_IsAnOperationError_RolledBack_CacheUntouched()
+    {
+        var hellos = 0;
+        var bed = new TransactionTestBed(_fixture.CreateDatabase(), TopologyProbeTests.Counting(() => hellos++));
+        (await bed.Transactions.CheckAtomicSupportAsync(CancellationToken.None)).Should().Be(AtomicBatchSupport.Available);
+        var refusal = CommandError(20, "IllegalOperation");
+        var calls = 0;
+
+        var act = () => bed.Transactions.RunAtomicAsync<int>(async _ =>
+        {
+            calls++;
+            await bed.Engine().InsertAsync(Person(), Insert("first"));
+            throw refusal;
+        }, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<MongoCommandException>()).Which.Should().BeSameAs(refusal);
+        calls.Should().Be(1);
+        bed.Count().Should().Be(0);
+        (await bed.Transactions.CheckAtomicSupportAsync(CancellationToken.None)).Should().Be(AtomicBatchSupport.Available);
+        hellos.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task UnknownCommit_ThenATimeoutOnTheCommitRetry_IsCommitUnknown_NotRethrown()
+    {
+        _bed.Sessions.CommitFault = call => call == 1
+            ? CommandError(50, "MaxTimeMSExpired", MongoGatewayTransactions.UnknownTransactionCommitResultLabel)
+            : new TimeoutException("server selection timed out");
+        var calls = 0;
+
+        var act = () => _bed.Transactions.RunAtomicAsync(async _ =>
+        {
+            calls++;
+            await _bed.Engine().InsertAsync(Person(), Insert("a"));
+            return 0;
+        }, CancellationToken.None);
+
+        var thrown = await act.Should().ThrowAsync<GatewayTransactionException>();
+        thrown.Which.Kind.Should().Be(GatewayTransactionFailure.CommitUnknown);
+        thrown.Which.InnerException.Should().BeOfType<TimeoutException>();
+        _bed.Sessions.CommitCalls.Should().Be(2);
+        calls.Should().Be(1);
+        _bed.Queue.Items.Should().BeEmpty();
+        _bed.Sessions.AbortCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task UnclassifiedServerErrorOnTheCommit_IsCommitUnknown()
+    {
+        _bed.Sessions.CommitFault = _ => CommandError(11600, "InterruptedAtShutdown");
+
+        var act = () => _bed.Transactions.RunAtomicAsync(async _ =>
+        {
+            await _bed.Engine().InsertAsync(Person(), Insert("a"));
+            return 0;
+        }, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<GatewayTransactionException>()).Which.Kind.Should().Be(GatewayTransactionFailure.CommitUnknown);
+        _bed.Sessions.CommitCalls.Should().Be(1);
+        _bed.Queue.Items.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ReadsInTheTransaction_SeeItsOwnWrites_AndDistinctRunsAsAnAggregation()
     {
         await _bed.Coll("Tags").InsertOneAsync(new BsonDocument { { "_id", "t0" }, { "Values", new BsonArray { "x", "y" } } });

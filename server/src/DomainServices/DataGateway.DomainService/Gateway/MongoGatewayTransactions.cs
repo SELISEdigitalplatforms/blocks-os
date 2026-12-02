@@ -97,8 +97,7 @@ public sealed class MongoGatewayTransactions : IGatewayTransactions
             return await work().ConfigureAwait(false);
 
         var database = await Resolver.ResolveDatabaseAsync().ConfigureAwait(false);
-        using var scope = new GatewayWriteScope(database);
-        using (GatewayWriteScope.Enter(scope))
+        using (GatewayWriteScope.Enter(new GatewayWriteScope(database)))
         {
             return await work().ConfigureAwait(false);
         }
@@ -135,10 +134,11 @@ public sealed class MongoGatewayTransactions : IGatewayTransactions
             catch (Exception ex)
             {
                 // Nothing of this attempt is kept: its deferred after-write work is dropped.
+                var firstCommand = scope.SucceededSessionCalls == 0;
                 scope.EndTransaction();
                 if (!commitSent)
                     await AbortQuietlyAsync(session).ConfigureAwait(false);
-                if (!await RetryAfterAsync(ex, attempt, client).ConfigureAwait(false))
+                if (!await RetryAfterAsync(ex, attempt, client, new AttemptFailure(commitSent, firstCommand)).ConfigureAwait(false))
                     throw;
                 continue;
             }
@@ -148,16 +148,24 @@ public sealed class MongoGatewayTransactions : IGatewayTransactions
         }
     }
 
+    /// <summary>Where an attempt failed: after its commit was sent, and whether no session call had succeeded before.</summary>
+    private readonly record struct AttemptFailure(bool CommitSent, bool FirstCommand);
+
     /// <summary>
     /// After a failed attempt: true to run the batch again (a conflict before the last attempt, after the back-off);
     /// false to rethrow the attempt's exception unchanged (not a transaction failure, or already a batch-level one);
-    /// otherwise throws the batch-level failure.
+    /// otherwise throws the batch-level failure. An unclassified failure once the commit was sent (a timeout on a commit
+    /// retry, a server error without a listed code or label) leaves the outcome unknown: never "nothing written".
     /// </summary>
-    private async Task<bool> RetryAfterAsync(Exception exception, int attempt, IMongoClient client)
+    private async Task<bool> RetryAfterAsync(Exception exception, int attempt, IMongoClient client, AttemptFailure failed)
     {
-        var failure = Classify(exception);
+        var failure = Classify(exception, failed.FirstCommand);
         if (failure is null)
+        {
+            if (failed.CommitSent)
+                throw Failure(GatewayTransactionFailure.CommitUnknown, exception);
             return false;
+        }
         if (failure == GatewayTransactionFailure.Conflict && attempt < MaxAttempts)
         {
             _logger.LogWarning("Batch transaction attempt {Attempt} conflicted ({ErrorType}); retrying", attempt, exception.GetType().Name);
@@ -236,7 +244,7 @@ public sealed class MongoGatewayTransactions : IGatewayTransactions
     /// The failure class of an attempt's exception, or null when it is not a transaction failure (rethrown unchanged).
     /// Codes win over the transient label: MongoDB labels <c>NoSuchTransaction</c> transient too.
     /// </summary>
-    internal static GatewayTransactionFailure? Classify(Exception exception)
+    internal static GatewayTransactionFailure? Classify(Exception exception, bool firstTransactionCommand = true)
     {
         if (exception is GatewayTransactionException known)
             return known.Kind;
@@ -248,7 +256,8 @@ public sealed class MongoGatewayTransactions : IGatewayTransactions
             return GatewayTransactionFailure.Timeout;
         if (code is TransactionTooLargeCode || codeName == TransactionTooLargeForCacheCodeName)
             return GatewayTransactionFailure.TooLarge;
-        if (code is IllegalOperationCode)
+        // A refusal of the first transaction command is the source refusing transactions; later, it is an operation's error.
+        if (code is IllegalOperationCode && firstTransactionCommand)
             return GatewayTransactionFailure.NotSupported;
         if (code is WriteConflictCode || mongo.HasErrorLabel(TransientTransactionErrorLabel))
             return GatewayTransactionFailure.Conflict;

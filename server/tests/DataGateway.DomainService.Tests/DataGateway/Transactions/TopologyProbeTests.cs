@@ -70,6 +70,33 @@ public class TopologyProbeTests
     }
 
     [Fact]
+    public async Task ACallerThatStopsWaiting_DoesNotCancelTheSharedHello()
+    {
+        var hellos = 0;
+        var tokens = new List<CancellationToken>();
+        var reply = new TaskCompletionSource<BsonDocument>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var probe = new DataSourceTopologyProbe((_, ct) =>
+        {
+            hellos++;
+            tokens.Add(ct);
+            return reply.Task;
+        });
+        var client = new MongoClient("mongodb://localhost:1");
+        using var first = new CancellationTokenSource();
+
+        var firstCall = probe.GetAsync(client, first.Token);
+        var secondCall = probe.GetAsync(client, CancellationToken.None);
+        await first.CancelAsync();
+
+        await FluentActions.Awaiting(() => firstCall).Should().ThrowAsync<OperationCanceledException>();
+        reply.SetResult(BsonDocument.Parse("{ setName: 'rs0' }"));
+        (await secondCall).Should().Be(AtomicBatchSupport.Available);
+        (await probe.GetAsync(client, CancellationToken.None)).Should().Be(AtomicBatchSupport.Available);
+        hellos.Should().Be(1);
+        tokens.Should().ContainSingle().Which.CanBeCanceled.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task MarkNotAvailable_OverridesTheCachedAnswer()
     {
         var probe = new DataSourceTopologyProbe((_, _) => Task.FromResult(BsonDocument.Parse("{ setName: 'rs0' }")));
@@ -168,11 +195,11 @@ public class StandaloneTopologyTests(MongoFixture fixture)
     }
 
     [Fact]
-    public async Task Standalone_FreshClient_IsRefusedBeforeAnyWrite_NotSupported_AndCached()
+    public async Task Standalone_FreshClient_IsRefused_NotSupported_AndCached_NothingWritten()
     {
-        // A client whose cluster has not connected yet. Starting the session already selects a server, so the driver
-        // itself refuses the transaction (NotSupportedException) before any command; a server refusing the first
-        // transaction command with IllegalOperation (20) is covered with a constructed error in MongoGatewayTransactionsTests.
+        // A client whose cluster has not connected yet. Depending on whether the driver already knows the server when
+        // the transaction starts, either the driver refuses it (NotSupportedException, before any command) or the
+        // server refuses the first transaction command with IllegalOperation (20); both are NotSupported.
         var settings = fixture.Client.Settings.Clone();
         settings.ApplicationName = "tx-fresh-" + Guid.NewGuid().ToString("N");
         using var freshClient = new MongoClient(settings);
@@ -190,7 +217,8 @@ public class StandaloneTopologyTests(MongoFixture fixture)
 
         var thrown = await act.Should().ThrowAsync<GatewayTransactionException>();
         thrown.Which.Kind.Should().Be(GatewayTransactionFailure.NotSupported);
-        calls.Should().Be(0);
+        thrown.Which.InnerException.Should().Match(e => e is NotSupportedException || (e is MongoCommandException && ((MongoCommandException)e).Code == 20));
+        calls.Should().BeLessThanOrEqualTo(1, "never retried");
         (await bed.Transactions.CheckAtomicSupportAsync(CancellationToken.None)).Should().Be(AtomicBatchSupport.NotAvailable);
         hellos.Should().Be(0, "the refusal itself set the answer");
         bed.Count().Should().Be(0);

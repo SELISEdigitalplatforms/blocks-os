@@ -56,7 +56,9 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
         if (session is null)
             return await collection.Find(filter).FirstOrDefaultAsync();
         using var gate = await GatewayWriteScope.SessionGateAsync();
-        return await collection.Find(session, filter).FirstOrDefaultAsync();
+        var item = await collection.Find(session, filter).FirstOrDefaultAsync();
+        gate.Succeeded();
+        return item;
     }
 
 
@@ -73,7 +75,9 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
         if (session is null)
             return await MongoCollectionOperations.GetItemsAsync(collection, filter, sort, projection, skip, limit);
         using var gate = await GatewayWriteScope.SessionGateAsync();
-        return await Shape(collection.Find(session, filter), sort, projection).Skip(skip).Limit(limit).ToListAsync();
+        var items = await Shape(collection.Find(session, filter), sort, projection).Skip(skip).Limit(limit).ToListAsync();
+        gate.Succeeded();
+        return items;
     }
 
 
@@ -98,6 +102,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
         using var cursor = session is null
             ? await collection.FindAsync(rawFilter, options)
             : await collection.FindAsync(session, rawFilter, options);
+        gate.Succeeded();
         while (await cursor.MoveNextAsync())
         {
             var current = cursor.Current.ToList();
@@ -133,7 +138,9 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
         if (session is null)
             return await collection.CountDocumentsAsync(filter);
         using var gate = await GatewayWriteScope.SessionGateAsync();
-        return await collection.CountDocumentsAsync(session, filter);
+        var count = await collection.CountDocumentsAsync(session, filter);
+        gate.Succeeded();
+        return count;
     }
 
     public async Task<List<BsonValue>> GetDistinctValuesAsync(string collectionName, string fieldName, IReadOnlyCollection<BsonValue> values) =>
@@ -169,6 +176,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
             ? await collection.AggregateAsync<BsonDocument>(pipeline, cancellationToken: cancellationToken)
             : await collection.AggregateAsync<BsonDocument>(session, pipeline, cancellationToken: cancellationToken);
         var groups = await cursor.ToListAsync(cancellationToken);
+        gate.Succeeded();
         return groups.Select(g => g["_id"]).ToList();
     }
 
@@ -226,6 +234,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
         using var gate = await GatewayWriteScope.SessionGateAsync();
         using var cursor = await collection.AggregateAsync<BsonDocument>(session, pipeline);
         var groups = await cursor.ToListAsync();
+        gate.Succeeded();
         return groups.Select(g => g["_id"]).ToList();
     }
 
@@ -255,6 +264,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
         var query = Shape(collection.Find(session, filter), sort, projection);
         var count = await query.CountDocumentsAsync();
         var items = await query.Skip(skip).Limit(limit).ToListAsync();
+        gate.Succeeded();
         return (items, count);
     }
 
@@ -272,6 +282,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
             return await MongoCollectionOperations.InsertAsync(collection, data);
         using var gate = await GatewayWriteScope.SessionGateAsync();
         await collection.InsertOneAsync(session, data);
+        gate.Succeeded();
         return data;
     }
 
@@ -291,6 +302,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
         {
             using var gate = await GatewayWriteScope.SessionGateAsync();
             await collection.InsertManyAsync(session, data);
+            gate.Succeeded();
         }
         var itemIds = data
             .Where(d => d.Contains(GraphQlConstant.DbEntityIdFieldName))
@@ -321,6 +333,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
             return await MongoCollectionOperations.UpdateOneAsync(collection, filter, data);
         using var gate = await GatewayWriteScope.SessionGateAsync();
         var result = await collection.UpdateOneAsync(session, filter, new BsonDocument("$set", data));
+        gate.Succeeded();
         return new ActionResponse { Acknowledged = result.IsAcknowledged, TotalImpactedData = result.ModifiedCount };
     }
     public async Task<ActionResponse> UpdateManyAsync(string collectionName,
@@ -334,6 +347,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
             return await MongoCollectionOperations.UpdateManyAsync(collection, filter, data);
         using var gate = await GatewayWriteScope.SessionGateAsync();
         var result = await collection.UpdateManyAsync(session, filter, new BsonDocument("$set", data));
+        gate.Succeeded();
         return new ActionResponse { Acknowledged = result.IsAcknowledged, TotalImpactedData = result.ModifiedCount };
     }
     #endregion
@@ -350,6 +364,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
             return await MongoCollectionOperations.DeleteOneAsync(collection, filter);
         using var gate = await GatewayWriteScope.SessionGateAsync();
         var result = await collection.DeleteOneAsync(session, filter);
+        gate.Succeeded();
         return new ActionResponse { Acknowledged = result.IsAcknowledged, TotalImpactedData = result.DeletedCount };
     }
     public async Task<ActionResponse> DeleteManyAsync(string collectionName, BsonDocument filter)
@@ -361,6 +376,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
             return await MongoCollectionOperations.DeleteManyAsync(collection, filter);
         using var gate = await GatewayWriteScope.SessionGateAsync();
         var result = await collection.DeleteManyAsync(session, filter);
+        gate.Succeeded();
         return new ActionResponse { Acknowledged = result.IsAcknowledged, TotalImpactedData = result.DeletedCount };
     }
 
@@ -395,6 +411,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
             ? await firstCollection.AggregateAsync<BsonDocument>(pipeline)
             : await firstCollection.AggregateAsync<BsonDocument>(session, pipeline);
         var aggregateResults = await cursor.ToListAsync();
+        gate.Succeeded();
 
         // Convert results to list of CollectionCount using SchemaName
         result = BuildCollectionDataCounts(aggregateResults, collectionToSchemaNameMap);

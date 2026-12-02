@@ -51,16 +51,18 @@ public sealed class DataSourceTopologyProbe : IDataSourceTopologyProbe
         {
             if (!_answers.TryGetValue(client, out answer!))
             {
-                answer = AskAsync(client, cancellationToken);
+                // Shared by every caller: never cancelled by one of them; bounded by the client's server selection.
+                answer = AskAsync(client);
                 _answers.AddOrUpdate(client, answer);
             }
         }
 
         try
         {
-            return await answer.ConfigureAwait(false);
+            return await answer.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch
+        // A caller that only stopped waiting (its own token) leaves the shared hello running for the others.
+        catch when (answer.IsFaulted || answer.IsCanceled)
         {
             // Not a definite answer: forget it, so the next batch asks again.
             lock (_gate)
@@ -90,11 +92,11 @@ public sealed class DataSourceTopologyProbe : IDataSourceTopologyProbe
         return replicaSet || mongos ? AtomicBatchSupport.Available : AtomicBatchSupport.NotAvailable;
     }
 
-    private async Task<AtomicBatchSupport> AskAsync(IMongoClient client, CancellationToken cancellationToken)
+    private async Task<AtomicBatchSupport> AskAsync(IMongoClient client)
     {
         // Yield first so the lock above is never held while the command runs.
         await Task.Yield();
-        var hello = await _hello(client, cancellationToken).ConfigureAwait(false);
+        var hello = await _hello(client, CancellationToken.None).ConfigureAwait(false);
         return Classify(hello);
     }
 

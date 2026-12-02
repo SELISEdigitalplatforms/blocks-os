@@ -16,7 +16,7 @@ namespace DataGateway.DomainService.Gateway;
 /// </list>
 /// No scope means exactly today's behaviour: the repository resolves the route per call and passes no session.
 /// </summary>
-internal sealed class GatewayWriteScope : IDisposable
+internal sealed class GatewayWriteScope
 {
     private static readonly AsyncLocal<GatewayWriteScope?> Ambient = new();
 
@@ -24,9 +24,12 @@ internal sealed class GatewayWriteScope : IDisposable
 
     /// <summary>
     /// One session call at a time: a driver session is not safe for concurrent use, and a lookup could fan out.
-    /// Only taken while <see cref="Session"/> is set.
+    /// Only taken while <see cref="Session"/> is set. Never disposed: it holds no wait handle (nothing to release), and
+    /// work still running after the batch must not meet a disposed gate.
     /// </summary>
     private readonly SemaphoreSlim _sessionGate = new(1, 1);
+
+    private int _succeededSessionCalls;
 
     internal GatewayWriteScope(IMongoDatabase database)
     {
@@ -39,6 +42,12 @@ internal sealed class GatewayWriteScope : IDisposable
     internal IMongoDatabase Database { get; }
 
     internal IClientSessionHandle? Session { get; private set; }
+
+    /// <summary>
+    /// The session calls of the current attempt that succeeded (each repository call on the session reports it through
+    /// its <see cref="SessionCall"/>), so a refusal can be told to come from the attempt's first transaction command.
+    /// </summary>
+    internal int SucceededSessionCalls => Volatile.Read(ref _succeededSessionCalls);
 
     /// <summary>True while a transaction attempt runs on this scope.</summary>
     internal bool InTransaction => Session is not null;
@@ -58,6 +67,7 @@ internal sealed class GatewayWriteScope : IDisposable
             throw new InvalidOperationException("A transaction is already running in this batch.");
         Session = session;
         _deferred.Clear();
+        Volatile.Write(ref _succeededSessionCalls, 0);
     }
 
     /// <summary>Ends the attempt and returns its deferred work, in the order it was added.</summary>
@@ -82,46 +92,51 @@ internal sealed class GatewayWriteScope : IDisposable
     /// Serialises the calls that use the current scope's session; a no-op handle outside a transaction, so a call made
     /// without a scope behaves as before.
     /// </summary>
-    internal static Task<IDisposable> SessionGateAsync(CancellationToken cancellationToken = default) =>
-        Current is { Session: not null } scope ? scope.TakeGateAsync(cancellationToken) : Task.FromResult<IDisposable>(NoGate.Instance);
+    internal static Task<SessionCall> SessionGateAsync(CancellationToken cancellationToken = default) =>
+        Current is { Session: not null } scope ? scope.TakeGateAsync(cancellationToken) : Task.FromResult(SessionCall.None);
 
     /// <summary>As <see cref="SessionGateAsync(CancellationToken)"/> for a call that may run without the session.</summary>
-    internal static Task<IDisposable> SessionGateAsync(IClientSessionHandle? session, CancellationToken cancellationToken) =>
-        session is null ? Task.FromResult<IDisposable>(NoGate.Instance) : SessionGateAsync(cancellationToken);
+    internal static Task<SessionCall> SessionGateAsync(IClientSessionHandle? session, CancellationToken cancellationToken) =>
+        session is null ? Task.FromResult(SessionCall.None) : SessionGateAsync(cancellationToken);
 
-    private async Task<IDisposable> TakeGateAsync(CancellationToken cancellationToken)
+    private async Task<SessionCall> TakeGateAsync(CancellationToken cancellationToken)
     {
         await _sessionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return new Gate(_sessionGate);
+        return new SessionCall(this);
     }
 
-    public void Dispose() => _sessionGate.Dispose();
+    /// <summary>
+    /// One repository call holding the session gate: <see cref="Succeeded"/> after its command returned, then disposed
+    /// (which releases the gate). <see cref="None"/> outside a transaction does nothing.
+    /// </summary>
+    internal sealed class SessionCall : IDisposable
+    {
+        internal static readonly SessionCall None = new(null);
+
+        private readonly GatewayWriteScope? _scope;
+        private int _released;
+
+        internal SessionCall(GatewayWriteScope? scope) => _scope = scope;
+
+        public void Succeeded()
+        {
+            if (_scope is not null)
+                Interlocked.Increment(ref _scope._succeededSessionCalls);
+        }
+
+        public void Dispose()
+        {
+            if (_scope is not null && Interlocked.Exchange(ref _released, 1) == 0)
+                _scope._sessionGate.Release();
+        }
+    }
 
     private sealed class Restore(GatewayWriteScope? previous) : IDisposable
     {
         public void Dispose() => Ambient.Value = previous;
     }
 
-    private sealed class Gate(SemaphoreSlim semaphore) : IDisposable
-    {
-        private int _released;
 
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _released, 1) == 0)
-                semaphore.Release();
-        }
-    }
-
-    private sealed class NoGate : IDisposable
-    {
-        internal static readonly NoGate Instance = new();
-
-        public void Dispose()
-        {
-            // Nothing was taken.
-        }
-    }
 }
 
 /// <summary>

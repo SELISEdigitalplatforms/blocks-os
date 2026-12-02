@@ -298,6 +298,26 @@ public sealed class GatewayBatchReplicaSetTests : IDisposable
     }
 
     [Fact]
+    public async Task CommitUnknown_ThenATimeoutOnTheCommitRetry_Is500OutcomeUnknown_NotInternalError()
+    {
+        _bed.Tx.Sessions.CommitFault = call => call == 1
+            ? TransactionTestBed.CommandError(50, "MaxTimeMSExpired", MongoGatewayTransactions.UnknownTransactionCommitResultLabel)
+            : new TimeoutException("server selection timed out");
+
+        var result = await _bed.RunAsync("""
+            { "operations": [ { "op": "insert", "schema": "Order", "input": { "Name": "a" } } ] }
+            """);
+
+        result.StatusCode.Should().Be(500);
+        var body = Body(result);
+        body.GetProperty("errorCode").GetString().Should().Be("TRANSACTION_OUTCOME_UNKNOWN");
+        body.TryGetProperty("results", out _).Should().BeFalse();
+        _bed.Tx.Sessions.CommitCalls.Should().Be(2);
+        _bed.Tx.Queue.Items.Should().BeEmpty();
+        BatchLog()["Outcome"].Should().Be("unknown");
+    }
+
+    [Fact]
     public async Task Example11_CommitOutcomeUnknown_500_NoResults_NothingEnqueued_OneLogError()
     {
         _bed.Tx.Sessions.CommitFault = _ => TransactionTestBed.CommandError(50, "MaxTimeMSExpired",
