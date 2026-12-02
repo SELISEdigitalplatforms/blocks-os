@@ -2,6 +2,7 @@ import { type Page, type Locator, type Request, type Route, expect } from "@play
 import { e2eBaseUrl } from "../env";
 import { lastRequestWhile, openTranslations } from "../localization-helpers";
 import { KeyDetailsPage } from "./key-details.page";
+import { withPublishReminder, type PublishStatusKind } from "../publish-status";
 
 export { KeyDetailsPage };
 
@@ -663,9 +664,10 @@ export class TranslationsPage {
 
   async expectUploadSuccessVisible() {
     await expect(
-      this.page.getByText("Upload complete. Your translation keys are being processed.", {
-        exact: true,
-      }),
+      this.page.getByText(
+        withPublishReminder("Upload complete. Your translation keys are being processed."),
+        { exact: true },
+      ),
     ).toBeVisible({ timeout: 60_000 });
   }
 
@@ -785,6 +787,39 @@ export class TranslationsPage {
     await expect(this.publishChangesButton).toBeVisible({ timeout: 15_000 });
   }
 
+  /** SPEC19: the Publish Changes button, found by its unchanged accessible name. */
+  get publishButton() {
+    return this.publishChangesButton;
+  }
+
+  get publishStatusDot() {
+    return this.page.getByTestId("publish-status-dot");
+  }
+
+  /** The polite live region next to Publish Changes that announces status changes. */
+  get publishStatusLiveRegion() {
+    return this.publishChangesButton.locator("xpath=..").getByRole("status");
+  }
+
+  async expectPublishStatus(kind: PublishStatusKind, timeout = 20_000) {
+    await expect(this.publishChangesButton).toHaveAttribute("data-publish-status", kind, {
+      timeout,
+    });
+  }
+
+  /** The status text, also shown in the button's tooltip. */
+  async expectPublishStatusDescription(text: string | RegExp) {
+    await expect(this.publishChangesButton).toHaveAccessibleDescription(text);
+  }
+
+  /** Publish Changes → "Publish" in the confirmation dialog. */
+  async publishChanges() {
+    await this.publishChangesButton.click();
+    const dialog = this.page.getByRole("dialog", { name: "Publish changes?" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Publish", exact: true }).click();
+  }
+
   async openNewKeyDialog() {
     await this.newKeyButton.click();
     await expect(this.page.getByRole("heading", { name: "Create new key" })).toBeVisible({
@@ -854,7 +889,7 @@ export class TranslationsPage {
       .poll(
         () =>
           this.page
-            .getByText("Language key added", { exact: true })
+            .getByText(withPublishReminder("Language key added"), { exact: true })
             .isVisible()
             .catch(() => false),
         { timeout: 20_000 },
@@ -877,7 +912,7 @@ export class TranslationsPage {
   }
 
   async expectAutoTranslateProgressVisible() {
-    await expect(this.page.getByText("Keys translation in progress.", { exact: true })).toBeVisible(
+    await expect(this.page.getByText(withPublishReminder("Keys translation in progress."), { exact: true })).toBeVisible(
       { timeout: 15_000 },
     );
   }
@@ -1059,7 +1094,9 @@ export class TranslationsPage {
 
   async expectInlineTranslationSaved() {
     await expect(
-      this.page.getByText("Language key updated successfully", { exact: true }),
+      this.page.getByText(withPublishReminder("Language key updated successfully"), {
+        exact: true,
+      }),
     ).toBeVisible({ timeout: 15_000 });
   }
 

@@ -74,6 +74,31 @@ describe("components/modals/edit-translation", () => {
     } as never);
   });
 
+  it("shows the 'Needs publish' hint in the footer and the reminder in the success toast (SPEC19 H1, H3)", async () => {
+    saveKeyAsync.mockResolvedValue({ success: true });
+    render(
+      withDialog(
+        <EditTranslation
+          dialogTitle="Edit"
+          keyDetails={keyDetails}
+          destinationLanguageCode="de-DE"
+          languageListData={languageListData}
+          onClose={vi.fn()}
+        />,
+      ),
+    );
+    expect(screen.getByText("Needs publish")).toHaveAttribute("tabindex", "0");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        variant: "success",
+        description: expect.stringMatching(/Publish changes to update the language files\.$/),
+      }),
+    );
+  });
+
   describe("H1 — Success closes dialog", () => {
     it("shows a success toast and closes the dialog", async () => {
       saveKeyAsync.mockResolvedValue({ success: true });

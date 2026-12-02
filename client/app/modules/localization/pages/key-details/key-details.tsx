@@ -52,6 +52,8 @@ import { useT } from "@seliseblocks/genesis-os/i18n";
 import { toast } from "@/hooks/use-toast";
 import { shortGuidGenerator } from "@/components/create-project/utils";
 import { useParams } from "react-router";
+import { NeedsPublishHint } from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
+import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 const KeyDetails = () => {
   const { t } = useT("localization.keys");
@@ -183,7 +185,7 @@ const KeyDetails = () => {
         toast({
           variant: "success",
           title: t("KEY_DETAILS.PROCESSING_TITLE"),
-          description: t("KEY_DETAILS.PROCESSING_DESCRIPTION"),
+          description: withPublishReminder(t("KEY_DETAILS.PROCESSING_DESCRIPTION")),
         });
         setAutoTranslateModalOpen(false);
       } else {
@@ -286,6 +288,7 @@ const KeyDetails = () => {
                       <p className="hover gap-2 border-none pl-0">
                         {t("KEY_DETAILS.AUTO_TRANSLATE")}
                       </p>
+                      <NeedsPublishHint variant="menu" />
                     </DropdownMenuRadioItem>
                     {/* <DropdownMenuRadioItem
                         value="autoTranslate"
@@ -315,6 +318,9 @@ const KeyDetails = () => {
                     <Label className="mt-[12px]! font-normal text-medium-emphasis">
                       {t("KEY_DETAILS.AUTO_TRANSLATE_CONFIRM")}
                     </Label>
+                    <span className="mt-2 flex">
+                      <NeedsPublishHint />
+                    </span>
                   </DialogHeader>
                   <DialogFooter className="mt-6">
                     <DialogTrigger asChild>

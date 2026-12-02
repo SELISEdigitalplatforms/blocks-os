@@ -24,6 +24,10 @@ import { GlossaryTargetChecklist } from "@/modules/localization/components/gloss
 import GlossaryEditorSheet from "@/modules/localization/components/modals/glossary/glossary-editor-sheet";
 import { useSourceTextSelection } from "@/modules/localization/hooks/use-source-text-selection";
 import { isMatchedGlossaryName } from "@/modules/localization/utils/glossary-name";
+import {
+  NEEDS_PUBLISH_FOOTER_CLASS,
+  NeedsPublishHint,
+} from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
 import { useInlineKeyEditor } from "../hooks/use-inline-key-editor";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
@@ -59,6 +63,7 @@ const KeyActionsMenu = memo(({ actionLabel, onDelete, onTranslate }: KeyActionsM
         >
           <Languages className="mr-2 h-4 w-4" />
           <span>{t("INLINE_KEY_DETAILS.TRANSLATE")}</span>
+          <NeedsPublishHint variant="menu" />
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -70,6 +75,7 @@ const KeyActionsMenu = memo(({ actionLabel, onDelete, onTranslate }: KeyActionsM
         >
           <Trash className="mr-2 h-4 w-4" />
           <span>{t("common:DELETE")}</span>
+          <NeedsPublishHint variant="menu" />
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -263,6 +269,7 @@ export const InlineKeyDetails = memo(
               {t("INLINE_KEY_DETAILS.CHANGED_EMPTY")}
             </p>
           )}
+          {!hasEmptyChange && <NeedsPublishHint className={NEEDS_PUBLISH_FOOTER_CLASS} />}
           <Button
             type="button"
             variant="outline"

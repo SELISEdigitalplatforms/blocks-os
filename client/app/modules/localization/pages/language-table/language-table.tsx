@@ -25,7 +25,6 @@ import {
   History,
   PencilLine,
   Plus,
-  Rocket,
   Settings2,
   Trash,
   Wand,
@@ -102,6 +101,10 @@ import { FilterControls, type SortValue } from "@/modules/localization/component
 import { InlineKeyDetails } from "./components/inline-key-details";
 import { DuplicateKeysChips } from "./components/duplicate-keys-chips";
 import { BulkEditKeysDialog } from "./components/bulk-edit-keys-dialog";
+import { PublishChangesButton } from "./components/publish-changes-button";
+import { usePublishStatus } from "@/modules/localization/hooks/use-publish-status";
+import { WithNeedsPublishHint } from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
+import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 import { useLanguageTableColumns } from "./hooks/use-language-table-columns";
 import { useLanguageKeysQueries } from "./hooks/use-language-keys-queries";
 import { useLanguageViewPreferenceSync } from "@/modules/localization/hooks/use-language-view-preference-sync";
@@ -818,6 +821,7 @@ export function LanguageTable() {
     defaultValue: "keys",
   });
   const { isPending, mutateAsync } = useGenerateUilmFile();
+  const publishStatus = usePublishStatus();
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isPublishChangesDialogOpen, setIsPublishChangesDialogOpen] = useState(false);
   const [selectedLanguageKeyId, setSelectedLanguageKeyId] = useState<string | null>(null);
@@ -885,12 +889,23 @@ export function LanguageTable() {
       });
     }
     setPollingKeyId(null);
+    publishStatus.refresh();
   });
 
   // Listen for translate-all completion notification to clear translatingKeys
   useNotificationListener("translate-all", () => {
     setTranslatingKeys(new Set());
+    publishStatus.refresh();
   });
+
+  // An import's keys reach the timeline when its worker ends; refresh the publish status then.
+  const hadImportProgressRef = useRef(false);
+  const { refresh: refreshPublishStatus } = publishStatus;
+  useEffect(() => {
+    const hasImportProgress = !!importProgress;
+    if (hadImportProgressRef.current && !hasImportProgress) refreshPublishStatus();
+    hadImportProgressRef.current = hasImportProgress;
+  }, [importProgress, refreshPublishStatus]);
 
   // Track the previous tenantId to detect actual project changes
   const prevTenantIdRef = useRef<string | null>(null);
@@ -925,7 +940,9 @@ export function LanguageTable() {
 
   const deleteLanguageKeyModalData = {
     dialogTitle: t("LANGUAGE_TABLE.DELETE_KEY_TITLE"),
-    dialogSubtitle: t("LANGUAGE_TABLE.DELETE_KEY_SUBTITLE"),
+    dialogSubtitle: (
+      <WithNeedsPublishHint>{t("LANGUAGE_TABLE.DELETE_KEY_SUBTITLE")}</WithNeedsPublishHint>
+    ),
     confirmButton: t(COMMON_DELETE),
     cancelButton: t(COMMON_CANCEL),
   };
@@ -939,7 +956,9 @@ export function LanguageTable() {
 
   const translateKeyModalData = {
     dialogTitle: t("LANGUAGE_TABLE.TRANSLATE_KEY_TITLE"),
-    dialogSubtitle: t("LANGUAGE_TABLE.TRANSLATE_KEY_SUBTITLE"),
+    dialogSubtitle: (
+      <WithNeedsPublishHint>{t("LANGUAGE_TABLE.TRANSLATE_KEY_SUBTITLE")}</WithNeedsPublishHint>
+    ),
     confirmButton: t(LANGUAGE_TABLE_TRANSLATE),
     cancelButton: t(COMMON_CANCEL),
   };
@@ -971,7 +990,7 @@ export function LanguageTable() {
       request: () => translateKeyAsync(payload),
       success: {
         title: t("LANGUAGE_TABLE.PROCESSING_TRANSLATION"),
-        description: t("LANGUAGE_TABLE.TRANSLATION_IN_PROGRESS"),
+        description: withPublishReminder(t("LANGUAGE_TABLE.TRANSLATION_IN_PROGRESS")),
       },
       onSuccess: () => {
         setPollingKeyId(selectedLanguageKeyId);
@@ -992,7 +1011,7 @@ export function LanguageTable() {
       request: () => deleteAsync({ itemId: selectedLanguageKeyId }),
       success: {
         title: t(COMMON_SUCCESS),
-        description: t("LANGUAGE_TABLE.DELETED_SUCCESSFULLY"),
+        description: withPublishReminder(t("LANGUAGE_TABLE.DELETED_SUCCESSFULLY")),
       },
       onSuccess: () => {
         setIsDeleteDialogOpen(false);
@@ -1257,24 +1276,32 @@ export function LanguageTable() {
 
   const bulkDeleteModalData = {
     dialogTitle: t("LANGUAGE_TABLE.BULK_DELETE_TITLE"),
-    dialogSubtitle: isAllMatchingSelected
-      ? t("LANGUAGE_TABLE.BULK_DELETE_MATCHING_SUBTITLE", {
-          count: selectedCount,
-          formatted: selectedCount.toLocaleString(),
-        })
-      : t("LANGUAGE_TABLE.BULK_DELETE_SUBTITLE", { count: selectedCount }),
+    dialogSubtitle: (
+      <WithNeedsPublishHint>
+        {isAllMatchingSelected
+          ? t("LANGUAGE_TABLE.BULK_DELETE_MATCHING_SUBTITLE", {
+              count: selectedCount,
+              formatted: selectedCount.toLocaleString(),
+            })
+          : t("LANGUAGE_TABLE.BULK_DELETE_SUBTITLE", { count: selectedCount })}
+      </WithNeedsPublishHint>
+    ),
     confirmButton: t(COMMON_DELETE),
     cancelButton: t(COMMON_CANCEL),
   };
 
   const bulkTranslateModalData = {
     dialogTitle: t("LANGUAGE_TABLE.BULK_TRANSLATE_TITLE"),
-    dialogSubtitle: isAllMatchingSelected
-      ? t("LANGUAGE_TABLE.BULK_TRANSLATE_MATCHING_SUBTITLE", {
-          count: selectedCount,
-          formatted: selectedCount.toLocaleString(),
-        })
-      : t("LANGUAGE_TABLE.BULK_TRANSLATE_SUBTITLE", { count: selectedCount }),
+    dialogSubtitle: (
+      <WithNeedsPublishHint>
+        {isAllMatchingSelected
+          ? t("LANGUAGE_TABLE.BULK_TRANSLATE_MATCHING_SUBTITLE", {
+              count: selectedCount,
+              formatted: selectedCount.toLocaleString(),
+            })
+          : t("LANGUAGE_TABLE.BULK_TRANSLATE_SUBTITLE", { count: selectedCount })}
+      </WithNeedsPublishHint>
+    ),
     confirmButton: t(LANGUAGE_TABLE_TRANSLATE),
     cancelButton: t(COMMON_CANCEL),
   };
@@ -1296,7 +1323,7 @@ export function LanguageTable() {
         ),
       success: {
         title: t(COMMON_SUCCESS),
-        description: t("LANGUAGE_TABLE.KEYS_DELETED_SUCCESSFULLY"),
+        description: withPublishReminder(t("LANGUAGE_TABLE.KEYS_DELETED_SUCCESSFULLY")),
       },
       onSuccess: () => {
         setIsBulkDeleteDialogOpen(false);
@@ -1341,7 +1368,7 @@ export function LanguageTable() {
       request: () => bulkTranslateAsync(payload),
       success: {
         title: t("LANGUAGE_TABLE.PROCESSING_TRANSLATION"),
-        description: t("LANGUAGE_TABLE.BULK_TRANSLATION_IN_PROGRESS"),
+        description: withPublishReminder(t("LANGUAGE_TABLE.BULK_TRANSLATION_IN_PROGRESS")),
       },
       onSuccess: () => {
         const keysToTranslate = new Set(selectedKeys);
@@ -1400,7 +1427,10 @@ export function LanguageTable() {
         title: t(COMMON_SUCCESS),
         description: t("LANGUAGE_TABLE.FILE_GENERATION_IN_PROGRESS"),
       },
-      onSuccess: () => setIsPublishChangesDialogOpen(false),
+      onSuccess: () => {
+        setIsPublishChangesDialogOpen(false);
+        publishStatus.onPublishStarted();
+      },
       describeErrors: stringifyError,
       describeException: stringifyError,
     });
@@ -1556,18 +1586,12 @@ export function LanguageTable() {
                     onClose={() => setIsExportDialogOpen(false)}
                   />
                 </Dialog>
-                <Button
-                  onClick={onPublishChangesClick}
-                  size="default"
-                  variant="outline"
-                  className="w-full shadow-none sm:w-auto"
+                <PublishChangesButton
+                  status={publishStatus.status}
+                  isSlow={publishStatus.isSlow}
                   disabled={areLanguageKeyActionsDisabled}
-                >
-                  <Rocket className="h-5 w-5 lg:mr-2" />
-                  <span className="sr-only lg:not-sr-only">
-                    {t("LANGUAGE_TABLE.PUBLISH_CHANGES")}
-                  </span>
-                </Button>
+                  onClick={onPublishChangesClick}
+                />
                 <Button
                   size="default"
                   variant="default"

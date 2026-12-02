@@ -14,6 +14,11 @@ import { getDefaultLanguage } from "@/modules/localization/utils/glossary-rule-m
 import { toast } from "@/hooks/use-toast";
 import { getHttpErrorMessage } from "@/modules/localization/lib/error";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import {
+  NEEDS_PUBLISH_FOOTER_CLASS,
+  NeedsPublishHint,
+} from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
+import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 const AUTO_TRANSLATE_UNKNOWN_ERROR = "AUTO_TRANSLATE.UNKNOWN_ERROR";
 
@@ -57,7 +62,7 @@ const AutoTranslate: React.FC<AutoTranslateProps> = ({ onClose }) => {
         toast({
           variant: "success",
           title: t("AUTO_TRANSLATE.PROCESSING_TITLE"),
-          description: t("AUTO_TRANSLATE.PROCESSING_DESCRIPTION"),
+          description: withPublishReminder(t("AUTO_TRANSLATE.PROCESSING_DESCRIPTION")),
         });
         onClose?.(false);
       } else {
@@ -90,6 +95,7 @@ const AutoTranslate: React.FC<AutoTranslateProps> = ({ onClose }) => {
         </Label>
       </DialogHeader>
       <DialogFooter className="mt-6">
+        <NeedsPublishHint className={NEEDS_PUBLISH_FOOTER_CLASS} />
         <DialogTrigger asChild>
           <Button disabled={isPending} variant="secondary" className="min-w-[80px]">
             {t("common:CANCEL")}
