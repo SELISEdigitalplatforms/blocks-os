@@ -19,7 +19,7 @@ namespace Workflow.DomainService.Tests
 
         /// <summary>Types added after SPEC6: they start at v2 and have no v1.</summary>
         private static bool IsV2Only(INodeExecutor e) =>
-            e.NodeType is "switch" or "splitOut" or "merge" or "filter" or "blocksEvent" or "limit" or "notification" or "errorTrigger" or "iamUser";
+            e.NodeType is "switch" or "splitOut" or "merge" or "filter" or "blocksEvent" or "limit" or "notification" or "errorTrigger" or "iamUser" or "manual";
 
         /// <summary>The 13 node types that existed before SPEC6; they must keep resolving exactly as before.</summary>
         private static List<INodeExecutor> ProductionExecutors() =>
@@ -112,6 +112,20 @@ namespace Workflow.DomainService.Tests
 
             registry.Resolve("iamUser", "v2").Should().Be(new NodeExecutorResolution(iamUser, false));
             var act = () => registry.Resolve("iamUser", "v1");
+            act.Should().Throw<InvalidOperationException>();
+        }
+
+        /// <summary>Manual Trigger (#164 H3): resolves only as v2, like the Error Trigger; a v1 node of the type has no executor.</summary>
+        [Fact]
+        public void Manual_ResolvesOnlyAsV2_AndNeverFallsBack()
+        {
+            var all = AllProductionExecutors();
+            var registry = new NodeExecutorRegistry(all);
+            var manual = all.Single(e => e.NodeType == "manual");
+
+            manual.Should().BeOfType<Workflow.DomainService.Nodes.TriggerManualV2.TriggerManualV2Node>();
+            registry.Resolve("manual", "v2").Should().Be(new NodeExecutorResolution(manual, false));
+            var act = () => registry.Resolve("manual", "v1");
             act.Should().Throw<InvalidOperationException>();
         }
 

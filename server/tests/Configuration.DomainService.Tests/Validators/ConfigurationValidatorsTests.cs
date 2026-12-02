@@ -250,6 +250,18 @@ namespace Configuration.DomainService.Tests.Validators
             result.Errors.Should().Contain(e => e.PropertyName == nameof(SaveStorageConfigurationRequest.StorageStrategy));
         }
 
+        /// <summary>The configured maximum file size ceiling: 100 x 1024 x 1024 bytes.</summary>
+        private const long HundredMbInBytes = 104_857_600;
+
+        private const string HundredMbCeilingMessage = "MaxFileSizeInBytes must be at most 104857600 bytes (100 MB).";
+
+        private static SaveStorageConfigurationRequest UpdateRequestWithMaxFileSize(long maxFileSizeInBytes) => new()
+        {
+            UpdateRequest = true,
+            ItemId = "x",
+            MaxFileSizeInBytes = maxFileSizeInBytes
+        };
+
         private static SaveStorageConfigurationRequest ValidAzureRequest() => new()
         {
             Name = "az",
@@ -327,26 +339,75 @@ namespace Configuration.DomainService.Tests.Validators
         }
 
         [Fact]
-        public async Task Validate_MaxFileSizeInBytes_ExceedsFiftyMb_Fails()
+        public async Task Validate_MaxFileSizeInBytes_Omitted_IsValid()
         {
+            // No MaxFileSizeInBytes at all: the configuration keeps the 5 MiB effective default (H8).
             var request = ValidAzureRequest();
-            request.MaxFileSizeInBytes = 50 * 1024 * 1024 + 1;
-
-            var result = await Validator().ValidateAsync(request);
-
-            result.IsValid.Should().BeFalse();
-            result.Errors.Should().Contain(e => e.PropertyName == nameof(SaveStorageConfigurationRequest.MaxFileSizeInBytes));
-        }
-
-        [Fact]
-        public async Task Validate_MaxFileSizeInBytes_ExactlyFiftyMb_IsValid()
-        {
-            var request = ValidAzureRequest();
-            request.MaxFileSizeInBytes = 50 * 1024 * 1024;
+            request.MaxFileSizeInBytes.Should().BeNull();
 
             var result = await Validator().ValidateAsync(request);
 
             result.Errors.Should().NotContain(e => e.PropertyName == nameof(SaveStorageConfigurationRequest.MaxFileSizeInBytes));
+        }
+
+        [Fact]
+        public async Task Validate_MaxFileSizeInBytes_ExceedsHundredMb_Fails()
+        {
+            // One byte over the 100 MB ceiling (104,857,600 bytes) is refused on the same key, and the
+            // message names the new ceiling (C3, C5).
+            var request = ValidAzureRequest();
+            request.MaxFileSizeInBytes = HundredMbInBytes + 1;
+
+            var result = await Validator().ValidateAsync(request);
+
+            result.IsValid.Should().BeFalse();
+            result.Errors.Should().ContainSingle(e => e.PropertyName == nameof(SaveStorageConfigurationRequest.MaxFileSizeInBytes))
+                .Which.ErrorMessage.Should().Be(HundredMbCeilingMessage);
+        }
+
+        [Fact]
+        public async Task Validate_MaxFileSizeInBytes_ExactlyHundredMb_IsValid()
+        {
+            var request = ValidAzureRequest();
+            request.MaxFileSizeInBytes = HundredMbInBytes;
+
+            var result = await Validator().ValidateAsync(request);
+
+            result.Errors.Should().NotContain(e => e.PropertyName == nameof(SaveStorageConfigurationRequest.MaxFileSizeInBytes));
+        }
+
+        [Fact]
+        public async Task Validate_MaxFileSizeInBytes_BetweenOldAndNewCeiling_IsValid()
+        {
+            // 52,428,801 bytes was refused before the ceiling moved to 100 MB (H6).
+            var request = ValidAzureRequest();
+            request.MaxFileSizeInBytes = 52_428_801;
+
+            var result = await Validator().ValidateAsync(request);
+
+            result.Errors.Should().NotContain(e => e.PropertyName == nameof(SaveStorageConfigurationRequest.MaxFileSizeInBytes));
+        }
+
+        [Fact]
+        public async Task Validate_UpdateRequest_MaxFileSizeInBytes_ExactlyHundredMb_IsValid()
+        {
+            var request = UpdateRequestWithMaxFileSize(HundredMbInBytes);
+
+            var result = await Validator().ValidateAsync(request);
+
+            result.IsValid.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task Validate_UpdateRequest_MaxFileSizeInBytes_ExceedsHundredMb_Fails()
+        {
+            var request = UpdateRequestWithMaxFileSize(HundredMbInBytes + 1);
+
+            var result = await Validator().ValidateAsync(request);
+
+            result.IsValid.Should().BeFalse();
+            result.Errors.Should().ContainSingle(e => e.PropertyName == nameof(SaveStorageConfigurationRequest.MaxFileSizeInBytes))
+                .Which.ErrorMessage.Should().Be(HundredMbCeilingMessage);
         }
 
         [Theory]

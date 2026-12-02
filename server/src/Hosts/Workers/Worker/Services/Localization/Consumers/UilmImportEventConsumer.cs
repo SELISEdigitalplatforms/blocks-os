@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Blocks.Genesis;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Services;
@@ -17,6 +18,18 @@ namespace Localization.Worker.Consumers
         private readonly ILogger<UilmImportEventConsumer> _logger;
         private readonly IActionPublisher _actionPublisher;
 
+        private static readonly Action<ILogger, string?, Exception?> _logWebhookNotDelivered = LoggerMessage.Define<string?>(
+            LogLevel.Warning, default, "The import webhook was not delivered. FileId: {FileId}");
+
+        private static readonly Action<ILogger, string?, string?, Exception?> _logImportFailed = LoggerMessage.Define<string?, string?>(
+            LogLevel.Error, default, "Import failed. FileId: {FileId}, ProjectKey: {ProjectKey}");
+
+        private static readonly Action<ILogger, string?, bool, Exception?> _logActionNotPublished = LoggerMessage.Define<string?, bool>(
+            LogLevel.Error, default, "Could not publish localization.import.completed. FileId: {FileId}, IsSuccess: {IsSuccess}");
+
+        private static readonly Action<ILogger, string?, Exception?> _logWebhookCallFailed = LoggerMessage.Define<string?>(
+            LogLevel.Error, default, "The import webhook call failed. FileId: {FileId}");
+
         public UilmImportEventConsumer(
             IKeyManagementService keyManagementService,
             IWebHookService webHookService,
@@ -30,22 +43,64 @@ namespace Localization.Worker.Consumers
             _uniquenessRepository = uniquenessRepository;
             _logger = logger;
         }
+        /// <summary>
+        /// Every import publishes its outcome once. The action goes before the webhook, which can block for its
+        /// retries; the webhook stays success-only. A throw is reported as a failed import and then rethrown.
+        /// </summary>
         public async Task Consume(UilmImportEvent @event)
         {
             await EnsureUniqueIndexesAsync(@event);
 
-            var isSuccess = await _keyManagementService.ImportUilmFile(@event);
-            if (isSuccess)
+            bool isSuccess;
+            ExceptionDispatchInfo? failure = null;
+            try
             {
-                _webHookService.CallWebhook(new { UilmImportEvent = @event, IsSuccess = isSuccess});
+                isSuccess = await _keyManagementService.ImportUilmFile(@event).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // any failure is published as a failed import, then rethrown.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                _logImportFailed(_logger, @event.FileId, @event.ProjectKey, ex);
+                isSuccess = false;
+                failure = ExceptionDispatchInfo.Capture(ex);
             }
 
-            await _actionPublisher.PublishAsync("localization.import.completed", new
+            try
             {
-                fileId = @event.FileId,
-                projectKey = @event.ProjectKey,
-                isSuccess
-            });
+                await _actionPublisher.PublishAsync("localization.import.completed", new
+                {
+                    fileId = @event.FileId,
+                    projectKey = @event.ProjectKey,
+                    isSuccess
+                }).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // a failed action is logged; the webhook is still called.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                _logActionNotPublished(_logger, @event.FileId, isSuccess, ex);
+            }
+
+            if (isSuccess)
+            {
+                try
+                {
+                    var delivered = await _webHookService.CallWebhook(new { UilmImportEvent = @event, IsSuccess = isSuccess }).ConfigureAwait(false);
+                    if (!delivered)
+                    {
+                        _logWebhookNotDelivered(_logger, @event.FileId, null);
+                    }
+                }
+#pragma warning disable CA1031 // webhook failure never changes the import outcome.
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    _logWebhookCallFailed(_logger, @event.FileId, ex);
+                }
+            }
+
+            failure?.Throw();
         }
 
         /// <summary>

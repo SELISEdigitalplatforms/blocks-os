@@ -1,0 +1,103 @@
+using Blocks.Genesis;
+using MongoDB.Bson.Serialization.Attributes;
+using MongoDB.Driver;
+
+namespace Functions.DomainService.TenantApp.Service
+{
+    /// <summary>A deploy or rollback OS asked the service for (root database: the callback finds the tenant by deploy id).</summary>
+    [BsonIgnoreExtraElements]
+    public sealed class FunctionAppDeployEntity
+    {
+        [BsonId] public string DeployId { get; set; } = string.Empty;
+        public string TenantId { get; set; } = string.Empty;
+        /// <summary><c>deploy</c> or <c>rollback</c>.</summary>
+        public string Kind { get; set; } = "deploy";
+        public string? CommitId { get; set; }
+        public string? BuildId { get; set; }
+        public string? RequestedBy { get; set; }
+        public DateTime RequestedAt { get; set; }
+        public string Status { get; set; } = "queued";
+        public string Stage { get; set; } = "queued";
+        public string? ErrorCode { get; set; }
+        public DateTime? FinishedAt { get; set; }
+    }
+
+    /// <summary>The package-lock.json of the tenant's last build (sent with the next build).</summary>
+    [BsonIgnoreExtraElements]
+    public sealed class FunctionAppLockfileEntity
+    {
+        [BsonId] public string TenantId { get; set; } = string.Empty;
+        public string Lockfile { get; set; } = string.Empty;
+        public string? BuildId { get; set; }
+        public DateTime UpdatedAt { get; set; }
+    }
+
+    public interface IFunctionAppDeployRepository
+    {
+        Task InsertAsync(FunctionAppDeployEntity deploy, CancellationToken cancellationToken = default);
+        Task<FunctionAppDeployEntity?> GetAsync(string deployId, CancellationToken cancellationToken = default);
+        Task<(IReadOnlyList<FunctionAppDeployEntity> Items, long Total)> GetPageAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default);
+
+        /// <summary>Records the end of a deploy; false when it was already recorded (a repeated callback).</summary>
+        Task<bool> FinishAsync(string deployId, string status, string stage, string? errorCode, CancellationToken cancellationToken = default);
+    }
+
+    public interface IFunctionAppLockfileRepository
+    {
+        Task<string?> GetAsync(string tenantId, CancellationToken cancellationToken = default);
+        Task SetAsync(string tenantId, string lockfile, string? buildId, CancellationToken cancellationToken = default);
+    }
+
+    /// <inheritdoc cref="IFunctionAppDeployRepository"/>
+    public sealed class FunctionAppDeployRepository(IDbContextProvider db) : IFunctionAppDeployRepository
+    {
+        private int _indexed;
+
+        private IMongoCollection<FunctionAppDeployEntity> Collection() => db.GetCollection<FunctionAppDeployEntity>(FunctionAppConstants.DeploysCollection);
+
+        public async Task InsertAsync(FunctionAppDeployEntity deploy, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref _indexed, 1) == 0)
+            {
+                await Collection().Indexes.CreateOneAsync(new CreateIndexModel<FunctionAppDeployEntity>(
+                    Builders<FunctionAppDeployEntity>.IndexKeys.Ascending(d => d.TenantId).Descending(d => d.RequestedAt)), cancellationToken: cancellationToken);
+            }
+            await Collection().InsertOneAsync(deploy, cancellationToken: cancellationToken);
+        }
+
+        public async Task<FunctionAppDeployEntity?> GetAsync(string deployId, CancellationToken cancellationToken = default)
+            => await Collection().Find(d => d.DeployId == deployId).FirstOrDefaultAsync(cancellationToken);
+
+        public async Task<(IReadOnlyList<FunctionAppDeployEntity> Items, long Total)> GetPageAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default)
+        {
+            var filter = Builders<FunctionAppDeployEntity>.Filter.Eq(d => d.TenantId, tenantId);
+            var total = await Collection().CountDocumentsAsync(filter, cancellationToken: cancellationToken);
+            var items = await Collection().Find(filter).SortByDescending(d => d.RequestedAt).Skip(page * size).Limit(size).ToListAsync(cancellationToken);
+            return (items, total);
+        }
+
+        public async Task<bool> FinishAsync(string deployId, string status, string stage, string? errorCode, CancellationToken cancellationToken = default)
+        {
+            var result = await Collection().UpdateOneAsync(
+                d => d.DeployId == deployId && d.FinishedAt == null,
+                Builders<FunctionAppDeployEntity>.Update
+                    .Set(d => d.Status, status).Set(d => d.Stage, stage).Set(d => d.ErrorCode, errorCode).Set(d => d.FinishedAt, DateTime.UtcNow),
+                cancellationToken: cancellationToken);
+            return result.ModifiedCount == 1;
+        }
+    }
+
+    /// <inheritdoc cref="IFunctionAppLockfileRepository"/>
+    public sealed class FunctionAppLockfileRepository(IDbContextProvider db) : IFunctionAppLockfileRepository
+    {
+        private IMongoCollection<FunctionAppLockfileEntity> Collection(string tenantId) => db.GetCollection<FunctionAppLockfileEntity>(tenantId, FunctionAppConstants.LockfilesCollection);
+
+        public async Task<string?> GetAsync(string tenantId, CancellationToken cancellationToken = default)
+            => (await Collection(tenantId).Find(l => l.TenantId == tenantId).FirstOrDefaultAsync(cancellationToken))?.Lockfile;
+
+        public Task SetAsync(string tenantId, string lockfile, string? buildId, CancellationToken cancellationToken = default)
+            => Collection(tenantId).ReplaceOneAsync(l => l.TenantId == tenantId,
+                new FunctionAppLockfileEntity { TenantId = tenantId, Lockfile = lockfile, BuildId = buildId, UpdatedAt = DateTime.UtcNow },
+                new ReplaceOptions { IsUpsert = true }, cancellationToken);
+    }
+}

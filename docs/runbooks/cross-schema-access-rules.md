@@ -9,7 +9,7 @@ There is no switch: every tenant can use these rules as soon as this build runs,
 | Policy on | May look into | Evaluated by |
 |---|---|---|
 | a **tenant schema** (Data Gateway) | a tenant schema or a verified system entity (`User`, `Role`) | this repo's gateway |
-| a **system schema** (Identity and Access > Data Access) | system entities only | the platform services (blocks-iam, blocks-release, and this repo's services and sandbox) through Genesis `DataAccessResolver` |
+| a **system schema** (Identity and Access > Data Access) | system entities only | the platform services (blocks-iam, blocks-release, and this repo's services) through Genesis `DataAccessResolver` |
 
 Earlier builds read a setting `DataGateway:CrossSchemaAccessRules` (`Off` / `TenantSchemas` / `AllSchemas`). It was
 removed on 2026-11-25; if an environment still sets it, it is ignored and can be deleted.
@@ -59,7 +59,7 @@ cluster is reported as failed: run the script against that cluster too.
 
 Genesis 4.6.6 is on NuGet (released 2026-11-25 from blocks-genesis-net #217 and #219). The Genesis release workflow
 picks the next version itself, so the feature shipped as 4.6.6, not the 4.7.0 named during development. This repo
-(`server` and `sandbox/src`), blocks-iam and blocks-release pin 4.6.6. This repo has since moved to 4.6.7 (2026-11-26:
+(`server`), blocks-iam and blocks-release pin 4.6.6. This repo has since moved to 4.6.7 (2026-11-26:
 "Not empty" from evaluation version 3, blocks-genesis-net #221); 4.6.6 stays the minimum for cross-schema rules.
 
 ## 4. Every platform service on Genesis 4.6.6 first
@@ -72,7 +72,6 @@ must run Genesis 4.6.6 in that environment:
 - `blocks-iam` and `blocks-release`: both carry their own Genesis pin (branch `feat/genesis-4.6.6`, PRs
   SELISEdigitalplatforms/blocks-iam#696 and SELISEdigitalplatforms/blocks-release#277). Their bump also brings the
   Genesis 4.6.x changes (iam was on 4.6.4, release on 4.6.3): review that delta before deploying.
-- this repo's `sandbox/src`, which pins Genesis separately (`sandbox/src/Directory.Packages.props`), ships with step 5.
 
 blocks-iam on an older Genesis is affected by tenant-schema rules too: `AccessGrantRepository.GetPolicyRoleSlugsAsync`
 reads every policy of the tenant (`DataAccessPolicys`, tenant schemas included) on each role grant. Once one `EXISTS_IN` /

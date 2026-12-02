@@ -2,6 +2,7 @@ using System.Text;
 using Blocks.Genesis;
 using Functions.DomainService.Events;
 using Functions.DomainService.Repositories;
+using Functions.DomainService.TenantApp.Actions;
 using Functions.DomainService.Utils;
 using Microsoft.Extensions.Logging;
 using Workflow.DomainService.Actions;
@@ -52,6 +53,7 @@ namespace Functions.DomainService.Services
         private readonly IFunctionEventDeadLetters _deadLetters;
         private readonly IActionsRepository _actions;
         private readonly ILogger<FunctionActionTriggerService> _logger;
+        private readonly IFunctionAppActionRouter? _functionApp;
 
         /// <summary>The pause between tries; a test seam.</summary>
         internal Func<TimeSpan, Task> Pause { get; set; } = delay => Task.Delay(delay);
@@ -62,8 +64,11 @@ namespace Functions.DomainService.Services
             IFunctionInvocationService invocation,
             IFunctionEventDeadLetters deadLetters,
             IActionsRepository actions,
-            ILogger<FunctionActionTriggerService> logger)
+            ILogger<FunctionActionTriggerService> logger,
+            IFunctionAppActionRouter? functionApp = null)
         {
+            // Optional: a tenant whose runtime is "pods" gets its Actions in the Function App inbox instead.
+            _functionApp = functionApp;
             _settings = settings;
             _functions = functions;
             _invocation = invocation;
@@ -123,6 +128,9 @@ namespace Functions.DomainService.Services
                     action.Action, action.Id, tenantId);
                 return;
             }
+
+            // Runtime "pods": the Action goes to the tenant inbox (fn:{t}:in); the old runner path is not touched.
+            if (_functionApp is not null && await _functionApp.TryRouteAsync(tenantId, action)) return;
 
             var invocation = new FunctionEventInvocation(action.Id, action.Action, ActionTriggerData.ToJson(action));
             var started = 0;

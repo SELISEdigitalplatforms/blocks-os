@@ -189,8 +189,6 @@ public class SchemaExchangeCodecTests
         { """{"Format":"blocks.data.schema-export","SchemaVersion":2,"Options":["Schema","indexes"],"Schemas":[]}""", "The file's Options are not valid." },
         { """{"Format":"blocks.data.schema-export","SchemaVersion":2,"Options":"Schema","Schemas":[]}""", "The file's Options are not valid." },
         { """{"Format":"blocks.data.schema-export","SchemaVersion":2,"Options":["Schema",1],"Schemas":[]}""", "The file's Options are not valid." },
-        { """{"Format":"blocks.data.schema-export","SchemaVersion":2,"Options":["Schema"],"Schemas":[]}""", "The file was changed after it was exported. Export it again." },
-        { """{"Format":"blocks.data.schema-export","SchemaVersion":2,"Options":["Schema"],"ContentHash":"00","Schemas":[]}""", "The file was changed after it was exported. Export it again." },
     };
 
     [Theory]
@@ -214,13 +212,37 @@ public class SchemaExchangeCodecTests
     }
 
     [Fact]
-    public void Read_OfAFileEditedAfterExport_ReportsTheChange()
+    public void Read_OfAFileEditedAfterExport_ReadsTheEditedContent_WithItsRecomputedHash()
     {
         var text = Encoding.UTF8.GetString(SchemaExchangeCodec.Write(Documents(), SchemaExportOption.All, ExportedAt));
+        var edited = Encoding.UTF8.GetBytes(text.Replace("\"Customers\"", "\"Customerz\"", StringComparison.Ordinal));
 
-        var act = () => SchemaExchangeCodec.Read(Encoding.UTF8.GetBytes(text.Replace("\"Customers\"", "\"Customerz\"", StringComparison.Ordinal)));
+        var read = SchemaExchangeCodec.Read(edited);
 
-        act.Should().Throw<SchemaImportValidationException>().Which.Errors.Should().Equal("The file was changed after it was exported. Export it again.");
+        var root = Root(edited);
+        read.Schemas.Should().ContainSingle().Which.CollectionName.Should().Be("Customerz");
+        read.ContentHash.Should().Be(SchemaExchangeCodec.ContentHash(root["Options"], root["Schemas"]))
+            .And.NotBe(root["ContentHash"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Read_OfAnUneditedFile_GivesTheHashTheExportWrote()
+    {
+        var bytes = SchemaExchangeCodec.Write(Documents(), SchemaExportOption.All, ExportedAt);
+
+        SchemaExchangeCodec.Read(bytes).ContentHash.Should().Be(Root(bytes)["ContentHash"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("""{"Format":"blocks.data.schema-export","SchemaVersion":2,"Options":["Schema"],"Schemas":[]}""")]
+    [InlineData("""{"Format":"blocks.data.schema-export","SchemaVersion":2,"Options":["Schema"],"ContentHash":"00","Schemas":[]}""")]
+    [InlineData("""{"Format":"blocks.data.schema-export","SchemaVersion":2,"Options":["Schema"],"ContentHash":7,"Schemas":[]}""")]
+    public void Read_IgnoresAMissingOrWrongContentHash_AndRecomputesIt(string json)
+    {
+        var read = SchemaExchangeCodec.Read(Encoding.UTF8.GetBytes(json));
+
+        read.Schemas.Should().BeEmpty();
+        read.ContentHash.Should().Be(SchemaExchangeCodec.ContentHash(JsonNode.Parse("""["Schema"]"""), JsonNode.Parse("[]")));
     }
 
     [Fact]

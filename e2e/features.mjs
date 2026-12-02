@@ -91,6 +91,12 @@ export const OS_FEATURES = [
     spec: "os/tests/02-secrets-and-configs/15-assign-templates-734.spec.ts",
   },
   {
+    id: "email-project-default",
+    name: "Secrets & Configs — Email, project default",
+    enabled: true,
+    spec: "os/tests/02-secrets-and-configs/18-project-default.spec.ts",
+  },
+  {
     id: "notification",
     name: "Secrets & Configs — Notification",
     enabled: true,
@@ -101,6 +107,12 @@ export const OS_FEATURES = [
     name: "Secrets & Configs — Storage",
     enabled: true,
     spec: "os/tests/02-secrets-and-configs/11-storage-flow.spec.ts",
+  },
+  {
+    id: "storage-max-file-size",
+    name: "Secrets & Configs — Storage max file size 100 MB (#217)",
+    enabled: true,
+    spec: "os/tests/02-secrets-and-configs/18-storage-max-file-size-217.spec.ts",
   },
   {
     id: "webhook-details",
@@ -158,6 +170,12 @@ export const OS_FEATURES = [
     name: "Identity & Access — Users & Organizations",
     enabled: true,
     spec: "os/tests/04-identity-and-access/02-users-flow.spec.ts",
+  },
+  {
+    id: "users-rows-per-page-233",
+    name: "Identity & Access — Users: Rows per page returns to page 1 (#233)",
+    enabled: true,
+    spec: "os/tests/04-identity-and-access/11-users-rows-per-page-233.spec.ts",
   },
   {
     id: "user-status",

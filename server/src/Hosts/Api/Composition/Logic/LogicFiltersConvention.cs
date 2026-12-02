@@ -20,6 +20,8 @@ public sealed class LogicFiltersConvention : IApplicationModelConvention
         typeof(SecretExceptionFilter),
         // The function domain's exceptions on the management surface (the public /api/fn route maps its own).
         typeof(FunctionExceptionFilter),
+        // The Tenant Function App's refusals: their status with { code, message }.
+        typeof(FunctionAppExceptionFilter),
         // A system schema's validation rules refusing a save (workflows, functions, proxies, schedules): 400.
         typeof(DataValidationExceptionFilter),
     ];
