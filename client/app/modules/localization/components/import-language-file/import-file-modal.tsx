@@ -291,6 +291,10 @@ export default function ImportKeysDialog({
 
   const importCount = review ? review.summary.newKeys + review.summary.changedKeys : 0;
 
+  let importButtonLabel = t("IMPORT_KEYS_DIALOG.IMPORT_N_KEYS", { count: importCount });
+  if (isApplying) importButtonLabel = t("IMPORT_KEYS_DIALOG.IMPORTING");
+  else if (importCount === 0) importButtonLabel = t("IMPORT_KEYS_DIALOG.NOTHING_TO_IMPORT");
+
   const applyFailed = async (failure: ImportKeysError | null, error: unknown) => {
     const placement = failure ? placementOf(failure.code, "apply") : null;
     if (!failure || !placement) {
@@ -506,11 +510,7 @@ export default function ImportKeysDialog({
                 {(isApplying || isRefreshing) && (
                   <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />
                 )}
-                {isApplying
-                  ? t("IMPORT_KEYS_DIALOG.IMPORTING")
-                  : importCount === 0
-                    ? t("IMPORT_KEYS_DIALOG.NOTHING_TO_IMPORT")
-                    : t("IMPORT_KEYS_DIALOG.IMPORT_N_KEYS", { count: importCount })}
+                {importButtonLabel}
               </Button>
             </div>
           </>

@@ -32,13 +32,13 @@ export const ImportKeysDoneStep = ({ outcome }: { outcome: ImportKeysOutcome | n
 
   if (!outcome) {
     return (
-      <div className="flex items-center gap-2 text-sm" role="status" data-testid="import-started">
+      <output className="flex items-center gap-2 text-sm" data-testid="import-started">
         <Loader2
           className="h-4 w-4 shrink-0 animate-spin text-medium-emphasis"
           aria-hidden="true"
         />
         {t("IMPORT_KEYS_DIALOG.IMPORT_STARTED")}
-      </div>
+      </output>
     );
   }
 
@@ -58,7 +58,7 @@ export const ImportKeysDoneStep = ({ outcome }: { outcome: ImportKeysOutcome | n
 
   const result = outcome.result;
   return (
-    <div className="flex flex-col gap-3" role="status" data-testid="import-result">
+    <output className="flex flex-col gap-3" data-testid="import-result">
       <div className="flex items-center gap-2 text-sm">
         <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
         <span className="font-semibold">{t("IMPORT_KEYS_DIALOG.IMPORT_FINISHED")}</span>
@@ -99,6 +99,6 @@ export const ImportKeysDoneStep = ({ outcome }: { outcome: ImportKeysOutcome | n
           )}
         </div>
       )}
-    </div>
+    </output>
   );
 };

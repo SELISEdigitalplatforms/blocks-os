@@ -31,9 +31,9 @@ export const useImportKeysReview = (
   onExpired: () => void,
 ) => {
   const reviewId = review?.reviewId ?? null;
-  const [statusFilter, setStatusFilterState] = useState<ReviewStatusFilter>("all");
-  const [moduleFilter, setModuleFilterState] = useState<string | null>(null);
-  const [searchText, setSearchTextState] = useState("");
+  const [statusFilter, setStatusFilter] = useState<ReviewStatusFilter>("all");
+  const [moduleFilter, setModuleFilter] = useState<string | null>(null);
+  const [searchText, setSearchText] = useState("");
   const [search, setSearch] = useState("");
   // 0-based, as the Localization Pagination counts.
   const [page, setPage] = useState(0);
@@ -42,9 +42,9 @@ export const useImportKeysReview = (
   // A new review (first load, or a re-review after a 409) starts on its default filter and page 1.
   if (review && filtersFor !== review.reviewId) {
     setFiltersFor(review.reviewId);
-    setStatusFilterState(defaultStatusFilter(review));
-    setModuleFilterState(null);
-    setSearchTextState("");
+    setStatusFilter(defaultStatusFilter(review));
+    setModuleFilter(null);
+    setSearchText("");
     setSearch("");
     setPage(0);
   }
@@ -80,22 +80,22 @@ export const useImportKeysReview = (
     if (expired) notifyExpired();
   }, [expired, reviewId]);
 
-  const setStatusFilter = (value: ReviewStatusFilter) => {
-    setStatusFilterState(value);
+  const changeStatusFilter = (value: ReviewStatusFilter) => {
+    setStatusFilter(value);
     setPage(0);
   };
-  const setModuleFilter = (value: string | null) => {
-    setModuleFilterState(value);
+  const changeModuleFilter = (value: string | null) => {
+    setModuleFilter(value);
     setPage(0);
   };
 
   return {
     statusFilter,
-    setStatusFilter,
+    setStatusFilter: changeStatusFilter,
     moduleFilter,
-    setModuleFilter,
+    setModuleFilter: changeModuleFilter,
     searchText,
-    setSearchText: setSearchTextState,
+    setSearchText,
     searchTooLong,
     page,
     setPage,
