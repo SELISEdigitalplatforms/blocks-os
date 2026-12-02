@@ -80,11 +80,7 @@ namespace Functions.DomainService.TenantApp.Runtime
         private BlocksApiConfig? BlocksOf()
         {
             if (string.IsNullOrWhiteSpace(_options.Blocks.BaseUrl)) return null;
-            return new BlocksApiConfig
-            {
-                BaseUrl = _options.Blocks.BaseUrl,
-                Endpoints = [.. _options.Blocks.Endpoints.Take(200).Select(e => new BlocksApiEndpoint { Name = e.Name, Method = e.Method, Path = e.Path })],
-            };
+            return new BlocksApiConfig { BaseUrl = _options.Blocks.BaseUrl };
         }
     }
 }

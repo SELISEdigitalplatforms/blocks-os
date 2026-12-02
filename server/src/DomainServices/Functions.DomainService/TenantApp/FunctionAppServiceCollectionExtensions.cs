@@ -49,7 +49,6 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IRuntimeRateLimiter, RuntimeRateLimiter>();
             services.AddSingleton<ITenantJwtReader, TenantJwtReader>();
             services.AddSingleton<IBootstrapComposer, BootstrapComposer>();
-            services.TryAddSingleton<IFunctionAppWorkflowStarter, UnavailableWorkflowStarter>();
             services.AddSingleton<FunctionRuntimeParts>();
             services.AddSingleton<IFunctionRuntimeService, FunctionRuntimeService>();
 

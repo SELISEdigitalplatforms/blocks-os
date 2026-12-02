@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Functions.DomainService.TenantApp.Runtime
@@ -54,17 +53,10 @@ namespace Functions.DomainService.TenantApp.Runtime
         [JsonPropertyName("database")] public string Database { get; init; } = string.Empty;
     }
 
+    /// <summary>The project's Blocks API for <c>ctx.blocks</c> (a ready @seliseblocks/client with this base URL).</summary>
     public sealed class BlocksApiConfig
     {
         [JsonPropertyName("baseUrl")] public string BaseUrl { get; init; } = string.Empty;
-        [JsonPropertyName("endpoints")] public IReadOnlyList<BlocksApiEndpoint> Endpoints { get; init; } = [];
-    }
-
-    public sealed class BlocksApiEndpoint
-    {
-        [JsonPropertyName("name")] public string Name { get; init; } = string.Empty;
-        [JsonPropertyName("method")] public string Method { get; init; } = "GET";
-        [JsonPropertyName("path")] public string Path { get; init; } = string.Empty;
     }
 
     public sealed class SessionRefreshResponse
@@ -76,17 +68,6 @@ namespace Functions.DomainService.TenantApp.Runtime
     public sealed class SecretResponse
     {
         [JsonPropertyName("value")] public string Value { get; init; } = string.Empty;
-    }
-
-    public sealed class WorkflowStartRequest
-    {
-        [JsonPropertyName("payload")] public JsonElement Payload { get; init; }
-        [JsonPropertyName("requestId")] public string RequestId { get; init; } = string.Empty;
-    }
-
-    public sealed class WorkflowStartResponse
-    {
-        [JsonPropertyName("executionId")] public string ExecutionId { get; init; } = string.Empty;
     }
 
     /// <summary>Error body of every non-2xx runtime answer.</summary>

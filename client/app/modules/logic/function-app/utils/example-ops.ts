@@ -1,4 +1,4 @@
-import { SDK_MODULE_NAME } from "@/modules/logic/function-app/constants/sdk-types";
+import { CLIENT_MODULE_NAME } from "@/modules/logic/function-app/constants/sdk-types";
 import type { IExample } from "@/modules/logic/function-app/constants/guide-examples";
 import type { IWorkspaceChangeOp } from "@/modules/logic/function-app/types/functions-editor.types";
 import { configNamesIn, packagesIn, secretNamesIn } from "@/modules/logic/function-app/utils/code-scan";
@@ -76,7 +76,7 @@ export const exampleFacts = (example: IExample): IExampleFacts => {
     triggers,
     visibility: settings?.visibility === "public" ? "public" : "private",
     collections: [...new Set([...example.code.matchAll(COLLECTION_NAME)].map((match) => match[1]))],
-    packages: packagesIn(example.code).filter((name) => name !== SDK_MODULE_NAME),
+    packages: packagesIn(example.code).filter((name) => name !== CLIENT_MODULE_NAME),
     secrets: secretNamesIn(example.code),
     config: configNamesIn(example.code),
   };
