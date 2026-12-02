@@ -6,6 +6,9 @@ import { describe, expect, it, vi } from "vitest";
 import * as pages from "./localization-page-layout";
 
 // Stub the heavy page components so we only exercise the layout wrappers.
+vi.mock("@/modules/localization/components/export-tracker/export-tracker", () => ({
+  ExportTracker: () => <div data-testid="export-tracker" />,
+}));
 vi.mock("@/modules/localization/components/glossary/glossary-table", () => ({
   default: () => <div>GlossaryTable</div>,
 }));
@@ -52,6 +55,8 @@ describe("layout/localization-page-layout", () => {
     const Page = (pages as Record<string, React.FC>)[pageName];
     render(<Page />);
     expect(screen.getByText(expected)).toBeTruthy();
+    // SPEC24 H7: every Localization page carries the export tracker.
+    expect(screen.getAllByTestId("export-tracker")).toHaveLength(1);
   });
 
   it("LocalizationGlossaryDetailPage should pass the glossaryId from the route", () => {
@@ -63,5 +68,6 @@ describe("layout/localization-page-layout", () => {
       </MemoryRouter>,
     );
     expect(screen.getByText("GlossaryDetails:g1")).toBeTruthy();
+    expect(screen.getByTestId("export-tracker")).toBeTruthy();
   });
 });

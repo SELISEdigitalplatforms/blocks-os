@@ -756,86 +756,10 @@ export class TranslationsPage {
     await expect(this.exportKeysDialog).toBeVisible({ timeout: 15_000 });
   }
 
-  async expectExportKeysDateRangeVisible() {
-    await expect(this.page.getByText("Date Range", { exact: true })).toBeVisible();
-  }
-
-  async expectSelectFileTypeButtonDisabled() {
-    await expect(this.page.getByRole("button", { name: "Select file type" })).toBeDisabled();
-  }
-
-  async expectSelectFileTypeButtonEnabled() {
-    await expect(this.page.getByRole("button", { name: "Select file type" })).toBeEnabled({
-      timeout: 10_000,
+  async expectExportStartedToastVisible() {
+    await expect(this.page.getByText("Export started", { exact: true })).toBeVisible({
+      timeout: 15_000,
     });
-  }
-
-  async toggleSelectAllCheckbox() {
-    const selectAllCheckbox = this.page.locator("#select-all");
-    await selectAllCheckbox.click();
-  }
-
-  async getExportDialogModuleNames(): Promise<string[]> {
-    const moduleLabels = this.exportKeysDialog.locator(".grid label");
-    await expect(moduleLabels.first()).toBeVisible({ timeout: 15_000 });
-    const names = await moduleLabels.allTextContents();
-    return names.map((name) => name.trim()).filter(Boolean);
-  }
-
-  async toggleModuleCheckbox(moduleName: string) {
-    await this.page.getByRole("checkbox", { name: moduleName }).click();
-  }
-
-  async expectSelectAllChecked() {
-    await expect(this.page.locator("#select-all")).toBeChecked();
-  }
-
-  async expectSelectAllUnchecked() {
-    await expect(this.page.locator("#select-all")).not.toBeChecked();
-  }
-
-  async expectModuleCheckboxChecked(moduleName: string) {
-    await expect(this.page.getByRole("checkbox", { name: moduleName })).toBeChecked();
-  }
-
-  async openFileTypeSelection() {
-    await this.page.getByRole("button", { name: "Select file type" }).click();
-    await expect(this.exportKeysDialog).toBeVisible();
-  }
-
-  async expectJsonRadioVisible() {
-    await expect(this.page.getByRole("radio", { name: "JSON" })).toBeVisible();
-  }
-
-  async selectExportFileType(type: "JSON" | "XLSX" | "CSV") {
-    await this.page.getByRole("radio", { name: type }).check();
-  }
-
-  async expectExportFileTypeSelected(type: "JSON" | "XLSX" | "CSV") {
-    await expect(this.page.getByRole("radio", { name: type })).toBeChecked();
-  }
-
-  async clickBackButton() {
-    const backButton = this.page.getByRole("button", { name: "Back" });
-    await expect(backButton).toBeVisible();
-    await backButton.click();
-  }
-
-  async clickExportButton() {
-    await this.page.locator("#download").setChecked(true);
-    await expect(this.page.getByRole("button", { name: "Export" })).toBeEnabled();
-    await this.page.getByRole("button", { name: "Export" }).click();
-  }
-
-  async expectExportPreparingMessageVisible() {
-    await expect(
-      this.page.getByText(
-        "Your export is being prepared. The download will start when the file is ready.",
-        {
-          exact: true,
-        },
-      ),
-    ).toBeVisible();
   }
 
   async openExportHistory() {
@@ -847,7 +771,8 @@ export class TranslationsPage {
 
   async expectExportHistoryColumnsVisible() {
     await expect(this.page.getByRole("columnheader", { name: "File Name" })).toBeVisible();
-    await expect(this.page.getByRole("columnheader", { name: "Date" })).toBeVisible();
+    await expect(this.page.getByRole("columnheader", { name: "Status" })).toBeVisible();
+    await expect(this.page.getByRole("columnheader", { name: "Created" })).toBeVisible();
     await expect(this.page.getByRole("columnheader", { name: "Download" })).toBeVisible();
   }
 

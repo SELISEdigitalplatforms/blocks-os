@@ -1,4 +1,5 @@
 import { test, expect } from "../../support/test-base";
+import { ExportKeysDialog } from "../../support/components/export-keys-dialog";
 import {
   TranslationsPage,
   KeyDetailsPage,
@@ -300,42 +301,43 @@ test.describe("Translations", () => {
       await translations.expectUploadSuccessVisible();
     });
 
-    await test.step("Export Keys: open dialog and select modules", async () => {
+    await test.step("Export Keys: the stepped dialog selects modules", async () => {
       await translations.openImportExportMenu();
       await translations.openExportKeysDialog();
-      await translations.expectExportKeysDateRangeVisible();
-      await translations.expectSelectFileTypeButtonDisabled();
+      const dialog = new ExportKeysDialog(page);
+      await dialog.expectStep(1, "Modules");
+      await expect(dialog.next).toBeEnabled();
 
-      await translations.toggleSelectAllCheckbox();
-      await translations.expectSelectAllChecked();
-      await translations.toggleSelectAllCheckbox();
-      await translations.expectSelectAllUnchecked();
-
+      await dialog.chooseScope("Selected modules");
+      await expect(dialog.next).toBeDisabled();
       // Module names differ per project — pick one that actually exists.
-      const moduleNames = await translations.getExportDialogModuleNames();
+      const moduleNames = await dialog.moduleNames();
       expect(moduleNames.length).toBeGreaterThan(0);
-      await translations.toggleModuleCheckbox(moduleNames[0]);
-      await translations.expectModuleCheckboxChecked(moduleNames[0]);
-
-      await translations.expectSelectFileTypeButtonEnabled();
+      await dialog.selectAll.click();
+      await expect(dialog.selectAll).toBeChecked();
+      await dialog.selectAll.click();
+      await expect(dialog.selectAll).not.toBeChecked();
+      await dialog.tick(moduleNames[0]);
+      await expect(dialog.item(moduleNames[0])).toBeChecked();
+      await expect(dialog.next).toBeEnabled();
     });
 
     await test.step("Select file type: cycle through XLSX, CSV, back to JSON", async () => {
-      await translations.openFileTypeSelection();
-      await translations.expectJsonRadioVisible();
-      await translations.selectExportFileType("XLSX");
-      await translations.expectExportFileTypeSelected("XLSX");
-      await translations.selectExportFileType("CSV");
-      await translations.expectExportFileTypeSelected("CSV");
-      await translations.selectExportFileType("JSON");
-      await translations.expectExportFileTypeSelected("JSON");
-      await translations.clickBackButton();
+      const dialog = new ExportKeysDialog(page);
+      await dialog.next.click();
+      await dialog.expectStep(2, "Languages");
+      await expect(dialog.next).toBeEnabled({ timeout: 15_000 });
+      await dialog.next.click();
+      await dialog.expectStep(3, "File");
+      await expect(page.getByRole("radio", { name: "JSON" })).toBeChecked();
+      await dialog.chooseFormat("XLSX");
+      await dialog.chooseFormat("CSV");
+      await dialog.chooseFormat("JSON");
     });
 
-    await test.step("Export with JSON + Download", async () => {
-      await translations.openFileTypeSelection();
-      await translations.clickExportButton();
-      await translations.expectExportPreparingMessageVisible();
+    await test.step("Export with JSON", async () => {
+      await new ExportKeysDialog(page).export();
+      await translations.expectExportStartedToastVisible();
     });
 
     await test.step("Export History", async () => {
