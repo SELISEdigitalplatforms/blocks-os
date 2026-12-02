@@ -80,7 +80,7 @@ internal static class BatchRequestReader
         var context = new OperationContext(prefix, index, id, members);
 
         id = context.OptionalString(IdField);
-        if (id is not null && !GatewayOperationSteps.IsValidItemId(id))
+        if (id is not null && !BatchItemIds.IsValid(id))
             throw context.Invalid(IdField, $"'{context.Path(IdField)}' must be 1-64 characters of letters, digits, '_' or '-'.");
         var kind = context.Kind();
         var schema = context.OptionalString(SchemaField) ?? throw context.Invalid(SchemaField, $"'{context.Path(SchemaField)}' is required.");
@@ -104,7 +104,7 @@ internal static class BatchRequestReader
     {
         try
         {
-            return operation.TryGetProperty(IdField, out var id) && id.ValueKind == JsonValueKind.String && GatewayOperationSteps.IsValidItemId(id.GetString())
+            return operation.TryGetProperty(IdField, out var id) && id.ValueKind == JsonValueKind.String && BatchItemIds.IsValid(id.GetString())
                 ? id.GetString()
                 : null;
         }
@@ -236,7 +236,7 @@ internal static class BatchRequestReader
                 return null;
             var valid = itemId.ValueKind switch
             {
-                JsonValueKind.String => GatewayOperationSteps.IsValidItemId(ReadString(itemId)),
+                JsonValueKind.String => BatchItemIds.IsValid(ReadString(itemId)),
                 // A $ref is checked with the others, once every operation is read.
                 JsonValueKind.Object => BatchReferences.IsReference(itemId),
                 _ => false,

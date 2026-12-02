@@ -77,6 +77,9 @@ public class BatchReferencesTests
         { [InsertLines, InsertRef("""{ "$ref": "lines.itemIds[+1]" }""")], "operations[1].input.Ref" },
         { [InsertLines, InsertRef("""{ "$ref": "lines.itemIds[ 1]" }""")], "operations[1].input.Ref" },
         { [InsertA, InsertRef("""{ "$ref": "a.itemId " }""")], "operations[1].input.Ref" },
+        // a trailing line feed ($ in a .NET pattern would accept it)
+        { [InsertA, InsertRef("""{ "$ref": "a.itemId\n" }""")], "operations[1].input.Ref" },
+        { [InsertLines, InsertRef("""{ "$ref": "lines.itemIds[1]\n" }""")], "operations[1].input.Ref" },
         { [InsertA, InsertRef("""{ "$ref": "a" }""")], "operations[1].input.Ref" },
         { [InsertA, InsertRef("""{ "$ref": 1 }""")], "operations[1].input.Ref" },
         { [InsertA, InsertRef("""{ "$ref": { "id": "a" } }""")], "operations[1].input.Ref" },

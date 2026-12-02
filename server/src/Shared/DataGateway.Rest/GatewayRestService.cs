@@ -397,9 +397,6 @@ public sealed partial class GatewayOperationSteps
     [GeneratedRegex("^[A-Za-z0-9_-]{1,64}$")]
     private static partial Regex ItemIdPattern();
 
-    /// <summary>Whether <paramref name="itemId"/> follows the item-id rule of the routes: 1 to 64 letters, digits, '_' or '-'.</summary>
-    internal static bool IsValidItemId(string? itemId) => itemId is not null && ItemIdPattern().IsMatch(itemId);
-
     /// <summary>Steps 1 to 4: blocks key, caller and tenant, item id, entity.</summary>
     internal async Task<EntityModel> ResolveEntityAsync(HttpContext http, string entityName, string? itemId)
     {
