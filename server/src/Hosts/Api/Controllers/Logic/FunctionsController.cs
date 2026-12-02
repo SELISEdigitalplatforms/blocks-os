@@ -456,6 +456,8 @@ namespace Api.Controllers.Logic
         [AllowAnonymous]
         [RequestSizeLimit(InvokeHardBodyLimitBytes)]
         [AcceptVerbs("GET", "POST", "PUT", "PATCH", "DELETE", Route = "~/api/fn/{functionId}/{**path}")]
+        // Tenants on the function app (runtime "pods") are served by the cluster Gateway, not this route.
+        [TypeFilter(typeof(OldRuntimeOnlyFilter))]
         public async Task<IActionResult> Invoke(string functionId, string? path)
         {
             var instance = Request.Path.Value ?? $"/api/fn/{functionId}/{path}";
