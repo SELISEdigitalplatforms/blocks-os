@@ -67,6 +67,10 @@ export const FUNCTION_APP_ROUTES = {
 
 export const FUNCTION_APP_QUERY_KEY = "function-app";
 
+/** OS pages the screens link to (relative to the environment route). */
+export const OS_SECRETS_PATH = "secret-management/secret";
+export const OS_ACTIONS_PATH = "secret-management/actions";
+
 /** Short commit id as the screens show it. */
 export const shortId = (id: string | null | undefined) => (id ? id.slice(0, 7) : "");
 
