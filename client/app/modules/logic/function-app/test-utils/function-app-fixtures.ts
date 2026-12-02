@@ -27,7 +27,6 @@ export const createServiceMock = () => ({
   liveStreamPath: () => "/functionapp/live/stream",
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
-  setRuntime: vi.fn(),
   migrate: vi.fn(),
   getRuns: vi.fn().mockResolvedValue({ items: [], totalCount: 0 }),
   getRun: vi.fn(),
@@ -43,7 +42,6 @@ export const createServiceMock = () => ({
 
 export const settingsFixture = (patch: Partial<IFunctionAppSettings> = {}): IFunctionAppSettings => ({
   tenantId: "t1",
-  runtime: "pods",
   namespace: "fn-t1",
   version: 1,
   config: {},
