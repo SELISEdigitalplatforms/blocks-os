@@ -1,0 +1,19 @@
+{
+  "PLATFORM_ADMIN.ACTIVE": "Active",
+  "PLATFORM_ADMIN.ALL_STATUSES": "All statuses",
+  "PLATFORM_ADMIN.ALL_TENANTS": "All tenants",
+  "PLATFORM_ADMIN.COULD_NOT_LOAD_TENANTS": "Could not load tenants",
+  "PLATFORM_ADMIN.CREATED": "Created",
+  "PLATFORM_ADMIN.DISABLED": "Disabled",
+  "PLATFORM_ADMIN.DOMAINS": "Domains",
+  "PLATFORM_ADMIN.ENVIRONMENT": "Environment",
+  "PLATFORM_ADMIN.NAME": "Name",
+  "PLATFORM_ADMIN.NO_TENANT_MATCHES_THESE_FILTERS": "No tenant matches these filters.",
+  "PLATFORM_ADMIN.NO_TENANTS_FOUND": "No tenants found",
+  "PLATFORM_ADMIN.PROJECT": "Project",
+  "PLATFORM_ADMIN.ROOT": "Root",
+  "PLATFORM_ADMIN.SEARCH_BY_NAME_OR_ID": "Search by name or tenant ID",
+  "PLATFORM_ADMIN.STATUS": "Status",
+  "PLATFORM_ADMIN.TENANT_COUNT": "{{count}} tenants across the platform",
+  "PLATFORM_ADMIN.TRY_AGAIN_LATER": "Please try again later."
+}
