@@ -25,6 +25,11 @@ namespace Configuration.DomainService.Mail.Services
         private const string InboundProjectFallback = "An inbound configuration can't be the project default";
         private const string NotDefaultOrganizationProjectFallback = "Only a Default organization configuration can be the project default";
         private const string PlatformProjectFallback = "The platform default can't be the project default";
+        private const string OrganizationsField = "Organizations";
+        private const string AddField = "Add";
+
+        /// <summary>The most organizations one <c>Mail/SetOrganizationDefaults</c> request may add, and may remove (D5).</summary>
+        internal const int MaxOrganizationDefaultsPerRequest = 1000;
 
         private readonly IConfigurationRepository _configurationRepository;
         private readonly IMailConfigurationProviderRegistry _providers;
@@ -190,7 +195,13 @@ namespace Configuration.DomainService.Mail.Services
                 .GetMailConfigurationByNameForViewAsync(request.ConfigurationName)
                 .ConfigureAwait(false);
 
-            return configuration is null ? null : await ProjectAsync(configuration, cancellationToken).ConfigureAwait(false);
+            if (configuration is null)
+            {
+                return null;
+            }
+
+            var enabled = await EnabledListedOrganizationsAsync([configuration], scopedTo: null, cancellationToken).ConfigureAwait(false);
+            return await ProjectAsync(configuration, enabled, scopedTo: null, cancellationToken).ConfigureAwait(false);
         }
 
         public async Task<MailConfigurationUsageResponse> GetUsageAsync(
@@ -226,12 +237,21 @@ namespace Configuration.DomainService.Mail.Services
             var organizationId = string.IsNullOrWhiteSpace(request.OrganizationId) ? null : request.OrganizationId;
             var configurations = await _configurationRepository.GetAllMailConfigurationsAsync(organizationId).ConfigureAwait(false);
 
+            // An organization's own list shows only whether that organization is on each configuration's list (D3):
+            // the other organizations' assignments are not its business (C10). A caller confined to an organization
+            // gets that organization's view whatever it asks for.
+            var scopedTo = CallerOrganization.Confined()
+                ?? (organizationId is null || OrganizationIds.Normalize(organizationId) == OrganizationIds.Default
+                    ? null
+                    : organizationId);
+            var enabled = await EnabledListedOrganizationsAsync(configurations, scopedTo, cancellationToken).ConfigureAwait(false);
+
             // Sequential on purpose: the provider resolves status through the scoped
             // ISecretService, which is not documented as safe for concurrent use.
             var responses = new List<MailConfigurationResponse>(configurations.Count);
             foreach (var configuration in configurations)
             {
-                responses.Add(await ProjectAsync(configuration, cancellationToken).ConfigureAwait(false));
+                responses.Add(await ProjectAsync(configuration, enabled, scopedTo, cancellationToken).ConfigureAwait(false));
             }
 
             return responses;
@@ -467,6 +487,165 @@ namespace Configuration.DomainService.Mail.Services
                 LogSafe.Value(existing.ItemId));
             return MailConfigurationMutationResult.Success(existing.ItemId);
         }
+
+        public async Task<MailConfigurationMutationResult> SetOrganizationDefaultsAsync(
+            SetOrganizationDefaultsRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+
+            // The lists span organizations: a confined caller never changes them (403, C1).
+            CallerOrganization.EnsureUnconfined();
+
+            if (string.IsNullOrWhiteSpace(request.ConfigurationId))
+            {
+                return MailConfigurationMutationResult.Invalid(ConfigurationIdField, "Invalid or missing ConfigurationId");
+            }
+
+            var existing = await _configurationRepository
+                .GetMailConfigurationByIdAsync(request.ConfigurationId)
+                .ConfigureAwait(false);
+            if (existing is null)
+            {
+                return MailConfigurationMutationResult.Invalid(ConfigurationIdField, ConfigurationNotFound);
+            }
+
+            var add = NormalizeOrganizationIds(request.Add);
+            var remove = NormalizeOrganizationIds(request.Remove);
+
+            if (OrganizationDefaultsRefusal(existing, add.Count > 0) is { } refusal)
+            {
+                return MailConfigurationMutationResult.Invalid(ConfigurationIdField, refusal);
+            }
+            if (OrganizationDefaultsRequestError(add, remove) is { } requestError)
+            {
+                return MailConfigurationMutationResult.Invalid(OrganizationsField, requestError);
+            }
+
+            // One organization read covers both the added ids (C8) and the stored ones no longer enabled (C9, D4).
+            var stored = existing.DefaultForOrganizationIds ?? [];
+            var enabled = await _organizations
+                .GetEnabledAmongAsync(add.Union(stored, StringComparer.Ordinal).ToList(), cancellationToken)
+                .ConfigureAwait(false);
+            if (!add.All(enabled.Contains))
+            {
+                return MailConfigurationMutationResult.Invalid(AddField, "Some organizations were not found or are disabled");
+            }
+
+            var stale = stored.Where(id => !enabled.Contains(id));
+            var pulled = remove.Union(stale, StringComparer.Ordinal).ToList();
+
+            // Pull from the others first (D13): a failure after it leaves an organization on no list, never on two,
+            // and a retry of the same request reaches the intended state (C12).
+            if (add.Count > 0)
+            {
+                await _configurationRepository
+                    .PullMailOrganizationDefaultsFromOthersAsync(existing.ItemId, add)
+                    .ConfigureAwait(false);
+            }
+
+            var written = await _configurationRepository
+                .AddMailOrganizationDefaultsAsync(existing.ItemId, add, DateTime.UtcNow, BlocksContext.GetContext()?.UserId ?? "")
+                .ConfigureAwait(false);
+
+            // Deleted since the lookup, or outside the policy's edit filter. The pull from the others may already have
+            // run: those organizations are then on no list, as after any partial failure (C12), and use their own
+            // default, the project default or the platform default.
+            if (!written)
+            {
+                return MailConfigurationMutationResult.Invalid(ConfigurationIdField, ConfigurationNotFound);
+            }
+
+            if (pulled.Count > 0)
+            {
+                await _configurationRepository
+                    .PullMailOrganizationDefaultsAsync(existing.ItemId, pulled)
+                    .ConfigureAwait(false);
+            }
+
+            _logger.LogInformation(
+                "Organization defaults changed for configuration {ConfigurationId}: {Added} added, {Removed} removed",
+                LogSafe.Value(existing.ItemId),
+                add.Count,
+                pulled.Count);
+            return MailConfigurationMutationResult.Success(existing.ItemId);
+        }
+
+        /// <summary>Trimmed, distinct (ordinal), without blanks and without the Default organization, which is never listed.</summary>
+        private static List<string> NormalizeOrganizationIds(List<string>? organizationIds) =>
+            (organizationIds ?? [])
+                .Select(id => id?.Trim())
+                .Where(id => !string.IsNullOrEmpty(id) && id != OrganizationIds.Default)
+                .Select(id => id!)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+        /// <summary>
+        /// Why the configuration can't carry the list (§6 order: inbound, organization, platform record, project default
+        /// when adding), or null when it can. A remove-only request on the project default is allowed (C4).
+        /// </summary>
+        private static string? OrganizationDefaultsRefusal(MailServerConfiguration configuration, bool adds)
+        {
+            if (configuration.IsInbound)
+            {
+                return "An inbound configuration can't be an organization default";
+            }
+            if (OrganizationIds.Normalize(configuration.OrganizationId) != OrganizationIds.Default)
+            {
+                return "Only a Default organization configuration can be shared as an organization default";
+            }
+            if (configuration.IsDefault)
+            {
+                return "The platform default can't be assigned to organizations";
+            }
+            return adds && configuration.IsProjectFallback ? "The project default already applies to every organization" : null;
+        }
+
+        /// <summary>The request's own errors after normalization (C5, C6, C7), or null.</summary>
+        private static string? OrganizationDefaultsRequestError(List<string> add, List<string> remove)
+        {
+            if (add.Count == 0 && remove.Count == 0)
+            {
+                return "Select at least one organization";
+            }
+            if (add.Count > MaxOrganizationDefaultsPerRequest || remove.Count > MaxOrganizationDefaultsPerRequest)
+            {
+                return $"No more than {MaxOrganizationDefaultsPerRequest} organizations per request";
+            }
+            return add.Intersect(remove, StringComparer.Ordinal).Any()
+                ? "An organization can't be added and removed at once"
+                : null;
+        }
+
+        /// <summary>
+        /// Which listed organizations are enabled, in one read over the union of the lists, and no read when every list
+        /// is empty (§5). An organization-scoped read asks only about that organization.
+        /// </summary>
+        private async Task<IReadOnlySet<string>> EnabledListedOrganizationsAsync(
+            IReadOnlyCollection<MailServerConfiguration> configurations,
+            string? scopedTo,
+            CancellationToken cancellationToken)
+        {
+            var listed = configurations
+                .SelectMany(configuration => configuration.DefaultForOrganizationIds ?? [])
+                .Where(id => scopedTo is null || id == scopedTo)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            return listed.Count == 0
+                ? new HashSet<string>(StringComparer.Ordinal)
+                : await _organizations.GetEnabledAmongAsync(listed, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The configuration's list as a browser sees it: enabled organizations only (C9), and for an organization-scoped
+        /// read only that organization, or nothing (C10).
+        /// </summary>
+        private static List<string> ListedOrganizations(MailServerConfiguration entity, IReadOnlySet<string> enabledOrganizations, string? scopedTo) =>
+            (entity.DefaultForOrganizationIds ?? [])
+                .Where(id => enabledOrganizations.Contains(id) && (scopedTo is null || id == scopedTo))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
 
         /// <summary>The project default spans organizations, so only an unconfined caller may change it (403).</summary>
         private static void EnsureMayChangeProjectFallback(MailConfiguration configuration, MailServerConfiguration? existing)
@@ -779,8 +958,10 @@ namespace Configuration.DomainService.Mail.Services
                 OrganizationId = OrganizationIds.Normalize(source.OrganizationId),
                 IsOrganizationDefault = false,
 
-                // Likewise never the project default: a project has one.
-                IsProjectFallback = false
+                // Likewise never the project default: a project has one. Nor any organization's default: an
+                // organization is on one list at most (H16).
+                IsProjectFallback = false,
+                DefaultForOrganizationIds = null
             };
 
         /// <summary>
@@ -792,7 +973,11 @@ namespace Configuration.DomainService.Mail.Services
         /// response shows it (Office 365 OAuth). Password records show a fixed mask and make no
         /// secret-store call at all.
         /// </remarks>
-        private async Task<MailConfigurationResponse> ProjectAsync(MailServerConfiguration entity, CancellationToken cancellationToken)
+        private async Task<MailConfigurationResponse> ProjectAsync(
+            MailServerConfiguration entity,
+            IReadOnlySet<string> enabledOrganizations,
+            string? scopedTo,
+            CancellationToken cancellationToken)
         {
             var response = new MailConfigurationResponse
             {
@@ -817,6 +1002,7 @@ namespace Configuration.DomainService.Mail.Services
                 OrganizationId = OrganizationIds.Normalize(entity.OrganizationId),
                 IsOrganizationDefault = entity.IsOrganizationDefault,
                 IsProjectFallback = entity.IsProjectFallback,
+                DefaultForOrganizationIds = ListedOrganizations(entity, enabledOrganizations, scopedTo),
                 IsEnableSnsConfiguration = entity.IsEnableSnsConfiguration,
                 AuthenticationType = entity.AuthenticationType,
                 SecurityMode = entity.SecurityMode,

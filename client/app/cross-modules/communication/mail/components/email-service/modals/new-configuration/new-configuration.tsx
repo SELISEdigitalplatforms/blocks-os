@@ -65,6 +65,11 @@ interface NewConfigurationProps {
   organization?: { id: string; name: string };
   /** Whether the page's organization already has a default; on create the option starts ticked when it hasn't. */
   organizationHasDefault?: boolean;
+  /**
+   * The Default organization configuration the page's organization shares as its default: the
+   * organization-default option says this one, while it is the default, comes first.
+   */
+  sharedDefaultName?: string;
 }
 
 /** Server field errors this form shows under its own fields, as English keys. */
@@ -401,6 +406,8 @@ interface OrganizationDefaultFieldProps {
   hintName?: string;
   /** A create for an organization without a default: the hint says this one becomes it. */
   isFirstDefault: boolean;
+  /** The shared configuration the organization also has as its default (only with {@link hintName}). */
+  sharedDefaultName?: string;
 }
 
 /** "Use as organization default", for outbound configurations in multi-org projects. */
@@ -408,6 +415,7 @@ function OrganizationDefaultField({
   control,
   hintName,
   isFirstDefault,
+  sharedDefaultName,
 }: Readonly<OrganizationDefaultFieldProps>) {
   const { t } = useT("os.communication.mail");
   const hintKey = isFirstDefault
@@ -433,6 +441,14 @@ function OrganizationDefaultField({
             {hintName && (
               <p className="text-sm text-muted-foreground">
                 {t(hintKey, { organization: hintName })}
+              </p>
+            )}
+            {hintName && sharedDefaultName && (
+              <p className="text-sm text-muted-foreground">
+                {t("NEW_CONFIGURATION.SHARED_DEFAULT_HINT", {
+                  organization: hintName,
+                  shared: sharedDefaultName,
+                })}
               </p>
             )}
             <FormMessage />
@@ -501,6 +517,7 @@ const NewConfiguration: React.FC<NewConfigurationProps> = ({
   isEdit,
   organization,
   organizationHasDefault = false,
+  sharedDefaultName,
 }) => {
   const { t } = useT("os.communication.mail");
   const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
@@ -1150,6 +1167,7 @@ const NewConfiguration: React.FC<NewConfigurationProps> = ({
                     control={form.control}
                     hintName={organizationHintName}
                     isFirstDefault={!isEdit && !organizationHasDefault}
+                    sharedDefaultName={sharedDefaultName}
                   />
                 )}
                 {showProjectDefault && <ProjectDefaultField control={form.control} />}

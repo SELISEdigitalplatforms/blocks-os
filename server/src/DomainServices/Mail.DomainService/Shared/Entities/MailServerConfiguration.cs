@@ -31,6 +31,12 @@ namespace Mail.DomainService.Entities
         /// true; a document without the element reads as <c>false</c>.
         /// </summary>
         public bool IsProjectFallback { get; set; }
+
+        /// <summary>
+        /// The organizations that use this Default organization configuration as their organization default while they
+        /// have none of their own. Written by blocks-os; a document without the element reads as <c>null</c> (none).
+        /// </summary>
+        public List<string>? DefaultForOrganizationIds { get; set; }
         public MailServiceProvider Provider { get; set; }
 
         /// <summary>
