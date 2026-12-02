@@ -125,22 +125,22 @@ export const ImportKeysReviewStep = ({ review, list, error, refreshing }: Props)
   const nothingToImport = summary.newKeys + summary.changedKeys === 0;
   const filterableModules = review.modules.filter((module) => module.moduleName);
 
+  let liveText = "";
+  if (refreshing) liveText = t("IMPORT_KEYS_DIALOG.CHECKING_AGAIN");
+  else if (list.isFetching) liveText = t("IMPORT_KEYS_DIALOG.LOADING_KEYS");
+
   return (
     <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
       {/* Page loads and re-reviews are announced here (SPEC21 §4 accessibility). */}
       <p className="sr-only" aria-live="polite" data-testid="import-review-live">
-        {refreshing
-          ? t("IMPORT_KEYS_DIALOG.CHECKING_AGAIN")
-          : list.isFetching
-            ? t("IMPORT_KEYS_DIALOG.LOADING_KEYS")
-            : ""}
+        {liveText}
       </p>
 
       {refreshing ? (
-        <div className="flex items-center gap-2 text-xs text-medium-emphasis" role="status">
+        <output className="flex items-center gap-2 text-xs text-medium-emphasis">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
           {t("IMPORT_KEYS_DIALOG.CHECKING_AGAIN")}
-        </div>
+        </output>
       ) : (
         <p className="text-xs text-medium-emphasis" data-testid="import-review-summary">
           {t("IMPORT_KEYS_DIALOG.SUMMARY", {
