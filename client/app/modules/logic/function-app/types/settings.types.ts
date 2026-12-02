@@ -13,9 +13,6 @@ export type FunctionTrigger = (typeof FUNCTION_TRIGGERS)[number];
 export const MIDDLEWARE_PHASES = ["before", "after", "error"] as const;
 export type MiddlewarePhase = (typeof MIDDLEWARE_PHASES)[number];
 
-export const MIDDLEWARE_TRIGGERS = ["http", "action", "schedule", "queue", "websocket"] as const;
-export type MiddlewareTrigger = (typeof MIDDLEWARE_TRIGGERS)[number];
-
 export type FunctionAccess = "public" | "private";
 
 export interface IFunctionRoute {
@@ -54,21 +51,13 @@ export interface ITagRule {
   none?: string[];
 }
 
-export interface IRoleRule {
-  any?: string[];
-  all?: string[];
-}
-
-/** Where a middleware runs. Every given field must match (AND); a missing field matches anything. */
+/**
+ * Where a middleware runs: both given parts must match (AND); a missing part matches any function. Checks on the
+ * caller, path or method are written in the middleware code, not here.
+ */
 export interface IMiddlewareMatch {
   functions?: INameRule;
   tags?: ITagRule;
-  routes?: string[];
-  methods?: RouteMethod[];
-  triggers?: MiddlewareTrigger[];
-  access?: FunctionAccess[];
-  environments?: string[];
-  roles?: IRoleRule;
 }
 
 /** `.blocks/middleware/<name>.json`. `name` and `file` are filled by OS from the path. */
