@@ -32,6 +32,9 @@ export const FUNCTION_APP_ENDPOINTS = {
   PACKAGES_VERSIONS: `${BASE}/packages/versions`,
   SCANS_PACKAGES: `${BASE}/scans/packages`,
   SCANS_COMMITS: `${BASE}/scans/commits`,
+  PLAYGROUND_SAVED: `${BASE}/playground/saved`,
+  PLAYGROUND_ACTION: `${BASE}/playground/action`,
+  PLAYGROUND_SCHEDULE: `${BASE}/playground/schedule`,
 } as const;
 
 /** Workspace layout (same rules as the server's WorkspacePathRules). */

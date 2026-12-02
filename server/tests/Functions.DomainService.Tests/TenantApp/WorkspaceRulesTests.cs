@@ -130,7 +130,7 @@ namespace Functions.DomainService.Tests.TenantApp
         {
             WorkspaceDefaults.Files.Keys.Should().BeEquivalentTo("middleware/default.ts", "lib/index.ts", "init.ts");
             WorkspaceDefaults.Files.Keys.Should().OnlyContain(p => WorkspacePathRules.Problem(p) == null);
-            WorkspaceDefaults.Files.Values.Should().OnlyContain(c => c.Contains("console.log", StringComparison.Ordinal));
+            WorkspaceDefaults.Files.Values.Should().OnlyContain(c => c.Contains("log.info(", StringComparison.Ordinal));
         }
 
         [Fact]

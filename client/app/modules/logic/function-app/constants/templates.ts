@@ -106,20 +106,33 @@ export function example(value: string): string {
  * only log until someone changes them.
  */
 export const DEFAULT_FILES: Readonly<Record<string, string>> = {
-  "middleware/default.ts": `// Default middleware. It only logs. Change it or add your own.
-export default async function middleware(input: FnInput, ctx: FnContext, next: Next) {
-  console.log("middleware", input.method, input.path);
-  return next();
+  "middleware/default.ts": `import type { FnMiddleware } from '@blocks/functions';
+
+/** Runs before every function. It only logs. Change it, or add more files in middleware/ (sub folders are fine). */
+export default {
+  async before(_input, ctx, next) {
+    ctx.log.info('middleware', { functionId: ctx.functionId });
+    return next();
+  },
+} satisfies FnMiddleware;
+`,
+  "lib/index.ts": `import type { FnLog } from '@blocks/functions';
+
+/** Shared code lives in lib/. Import it from any file with \`@lib/index\`. */
+export function logInfo(log: FnLog, message: string, data?: Record<string, unknown>): void {
+  log.info(message, data);
 }
 `,
-  "lib/index.ts": `// Shared code. Import it in a function with: import { log } from "@lib/index";
-export function log(message: string): void {
-  console.log(message);
-}
-`,
-  "init.ts": `// Runs once when your functions start, before the first call. It only logs.
-export default async function init(ctx: FnContext) {
-  console.log("init");
-}
+  "init.ts": `import type { InitHooks } from '@blocks/functions';
+
+/** onStart runs once before the app is ready; onStop runs on shutdown after the last request. They only log. */
+export default {
+  async onStart(ctx) {
+    ctx.log.info('init: start');
+  },
+  async onStop(ctx) {
+    ctx.log.info('init: stop');
+  },
+} satisfies InitHooks;
 `,
 };
