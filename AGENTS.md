@@ -7,3 +7,4 @@
 - Warnings are not errors yet (as in the old repos); do not add new warnings.
 - Never commit secrets (`.env`, keys, certificates, local settings). Git identity and remotes are set up already; do not change them.
 - Work on a task branch and open a PR into `dev`.
+- Client UI: read `client/DESIGN.md` before building or restyling a screen (frames, page headers, tables, fields, tabs, skeletons, the frosted look).
