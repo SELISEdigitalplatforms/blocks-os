@@ -235,13 +235,16 @@ public sealed class FileParentDirectoryReadTests : IDisposable
     }
 
     [Fact]
-    public async Task GetRequiredFiles_does_not_read_a_file_from_another_tenant_database_C9()
+    public async Task GetRequiredFiles_reads_the_callers_tenant_database_only_C9()
     {
+        await _db.GetCollection<File>("Files").InsertOneAsync(NewFile("file-1", "dir-own"));
         await _otherDb.GetCollection<File>("Files").InsertOneAsync(NewFile("file-1", "dir-other"));
+        await _otherDb.GetCollection<File>("Files").InsertOneAsync(NewFile("file-2", "dir-other"));
 
-        var (_, files) = _repository.GetRequiredFiles(["file-1"], null);
+        var (_, files) = _repository.GetRequiredFiles(["file-1", "file-2"], null);
 
-        files.Should().BeEmpty();
+        // file-1 comes from the caller's own database; file-2 exists only in the other tenant's and is not returned.
+        files.Should().ContainSingle().Which.ParentDirectoryID.Should().Be("dir-own");
     }
 
     [Fact]
@@ -252,7 +255,8 @@ public sealed class FileParentDirectoryReadTests : IDisposable
         GetFileParent("file-1").Should().Be("dir-L");
         (await FilesInfo()).Single().ParentDirectoryID.Should().Be("dir-L");
 
-        (await ReadRaw("file-1")).Should().BeEquivalentTo(stored);
+        // Same elements, values and order: nothing was written back or migrated.
+        (await ReadRaw("file-1")).ToBson().Should().Equal(stored.ToBson());
     }
 
     // get-files-info (FileManagementService.GetFilesInfoAsync over FileRepository.GetFilesInfoAsync)
