@@ -38,4 +38,6 @@ export const MAIL_CONFIG_ENDPOINTS = {
   SAVE_CONFIG: `${MAIL_BASE}/${MAIL_SUBPATH}/Save`,
   DELETE_CONFIG: `${MAIL_BASE}/${MAIL_SUBPATH}/Delete`,
   GET_CONFIG_USAGE: `${MAIL_BASE}/${MAIL_SUBPATH}/GetConfigurationUsage`,
+  SET_PROJECT_FALLBACK: `${MAIL_BASE}/${MAIL_SUBPATH}/SetProjectFallback`,
+  SET_ORGANIZATION_DEFAULTS: `${MAIL_BASE}/${MAIL_SUBPATH}/SetOrganizationDefaults`,
 } as const;

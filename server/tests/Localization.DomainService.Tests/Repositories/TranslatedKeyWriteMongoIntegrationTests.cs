@@ -35,6 +35,7 @@ namespace Localization.DomainService.Tests.Repositories
         private readonly IMongoCollection<BsonDocument> _rawKeys;
         private readonly Mock<IDbContextProvider> _provider = new();
         private readonly ConcurrentQueue<(string Command, string Collection)> _commands = new();
+        private Action<CommandStartedEvent>? _beforeCommand;
 
         private static readonly DateTime _readTime = new(2026, 11, 20, 10, 0, 0, 250, DateTimeKind.Utc);
 
@@ -47,6 +48,7 @@ namespace Localization.DomainService.Tests.Repositories
                 if (e.DatabaseNamespace?.DatabaseName != _databaseName) return;
                 var collection = e.Command.TryGetValue(e.CommandName, out var target) && target.IsString ? target.AsString : "";
                 _commands.Enqueue((e.CommandName, collection));
+                _beforeCommand?.Invoke(e);
             });
             _client = new MongoClient(settings);
             _database = _client.GetDatabase(_databaseName);
@@ -159,6 +161,33 @@ namespace Localization.DomainService.Tests.Repositories
             var stored = await StoredAsync("k1");
             stored.ModuleId.Should().Be("m2");
             stored.KeyName.Should().Be("key_k1");
+            stored.Resources.Single(r => r.Culture == "de-DE").Value.Should().Be("");
+        }
+
+        [Fact]
+        public async Task C1_a_key_moved_in_the_same_millisecond_as_the_write_is_skipped()
+        {
+            var read = Key("k1");
+            await _keys.InsertOneAsync(read);
+            using var otherClient = new MongoClient(Blocks.TestSupport.MongoIntegrationFixture.ConnectionString);
+            var other = otherClient.GetDatabase(_databaseName).GetCollection<BsonDocument>("BlocksLanguageKeys");
+            _beforeCommand = e =>
+            {
+                if (e.CommandName != "update" || !e.Command.Contains("updates")) return;
+                _beforeCommand = null;
+                // A move lands just before the bulk write and stamps the very millisecond the write will store.
+                var writeTime = e.Command["updates"][0]["u"]["$set"][nameof(BlocksLanguageKey.LastUpdateDate)];
+                other.UpdateOne(new BsonDocument("_id", "k1"),
+                    new BsonDocument("$set", new BsonDocument { { nameof(BlocksLanguageKey.ModuleId), "m2" }, { nameof(BlocksLanguageKey.LastUpdateDate), writeTime } }));
+            };
+
+            var result = await KeyRepo().UpdateTranslatedKeysAsync(new[] { Translated(read) });
+
+            result.WrittenIds.Should().BeEmpty("the stored date matches the write time, but the stored values are not this write's");
+            result.SkippedIds.Should().Equal("k1");
+            var stored = await StoredAsync("k1");
+            stored.LastUpdateDate.Should().Be(result.WriteTime, "the collision really happened");
+            stored.ModuleId.Should().Be("m2");
             stored.Resources.Single(r => r.Culture == "de-DE").Value.Should().Be("");
         }
 

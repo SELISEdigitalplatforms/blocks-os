@@ -21,8 +21,14 @@ namespace Mail.DomainService.Tests
     /// templates and 50 configurations in a local MongoDB, then 20 warm-up and 200 measured
     /// <c>ProcessMailAsync</c> calls for one existing template. A validator that stops right after mapping keeps
     /// sending out of the timing, so each call is MapAsync plus the recipient lookup. It uses only APIs that also
-    /// exist before the change, so the same file measures the base commit and the candidate.
-    /// Run with: BLOCKS_PERF_TESTS=1 dotnet test server/XUnitTest/XUnitTest.csproj -c Release
+    /// exist before the change, so the same file measures the base commit and the candidate. The third scenario
+    /// (blocks-os-net-react#225 §5) sends a Default organization template that names no configuration for an
+    /// organization without a default, so the chain ends at the project default (IsProjectFallback); before that
+    /// change the element is ignored and the same send ends at the platform record. The fourth (blocks-os-net-react#226
+    /// §5) sends the same template for an organization that relies on a shared default (cfg-43, a Default organization
+    /// configuration listing it among 50 organizations); before that change the list is ignored and the send ends at
+    /// the project default.
+    /// Run with: BLOCKS_PERF_TESTS=1 dotnet test server/tests/Mail.DomainService.Tests -c Release
     /// --filter FullyQualifiedName~MailMappingPerformanceTests --logger "console;verbosity=detailed"
     /// (optional BLOCKS_MAIL_PERF_OUT=&lt;file&gt; appends one line per scenario).
     /// </summary>
@@ -70,12 +76,13 @@ namespace Mail.DomainService.Tests
             var service = new MailService(validator.Object, Mock.Of<IMessageClient>(), repository, Mock.Of<ISendMailService>(),
                 NullLogger<MailService>.Instance);
 
-            // An organization with its own copy (the multi-org case) and the Default organization (single-org).
-            foreach (var organization in new[] { "org-1", "default" })
+            // An organization with its own copy (the multi-org case), the Default organization (single-org), and an
+            // organization without a default whose template names no configuration (the project default).
+            foreach (var (organization, purpose) in new[] { ("org-1", "Purpose-0042"), ("default", "Purpose-0042"), ("org-none", "Fallback"), ("org-shared", "Fallback") })
             {
                 BlocksContext.SetContext(BlocksContext.Create("t1", [], "caller", true, "/api/mail", organization, DateTime.UtcNow.AddMinutes(5),
                     "user@app.test", [], "caller", "", "Caller", "token", "t1"));
-                var request = new SendMail { Purpose = "Purpose-0042", Language = "en-US", To = ["user@app.test"] };
+                var request = new SendMail { Purpose = purpose, Language = "en-US", To = ["user@app.test"] };
 
                 for (var i = 0; i < WarmUp; i++) await service.ProcessMailAsync(request);
 
@@ -101,8 +108,9 @@ namespace Mail.DomainService.Tests
             BlocksContext.ClearContext();
         }
 
-        // 1,000 templates: 450 purposes in the Default organization plus a copy of each in org-1 (900), and
-        // 100 in other organizations; 50 configurations, one project default and one default per organization.
+        // 1,000 templates: 450 purposes in the Default organization plus a copy of each in org-1 (900), 99 in other
+        // organizations and one Default organization template without a configuration; 50 configurations, the
+        // platform record, one default per organization, one project default (cfg-44) and one shared default (cfg-43).
         private static void Seed(IMongoDatabase database)
         {
             var templates = new List<BsonDocument>(Templates);
@@ -111,21 +119,27 @@ namespace Mail.DomainService.Tests
                 templates.Add(Template($"tpl-def-{i:D4}", $"Purpose-{i:D4}", "default", "cfg-00"));
                 templates.Add(Template($"tpl-org1-{i:D4}", $"Purpose-{i:D4}", "org-1", ""));
             }
-            for (var i = 0; i < Templates - 900; i++)
+            for (var i = 0; i < Templates - 901; i++)
             {
                 templates.Add(Template($"tpl-other-{i:D4}", $"Other-{i:D4}", $"org-{2 + i % 10}", "cfg-01"));
             }
+            templates.Add(Template("tpl-fallback", "Fallback", "default", ""));
             database.GetCollection<BsonDocument>("EmailTemplates").InsertMany(templates);
 
             var configurations = Enumerable.Range(0, Configurations).Select(i => new BsonDocument
             {
                 { "_id", $"cfg-{i:D2}" }, { "Name", $"cfg-{i:D2}" }, { "Host", "smtp.test" }, { "Port", 587 },
-                { "OrganizationId", i == 0 ? "default" : $"org-{i % 12}" },
-                { "IsDefault", i == 0 }, { "IsOrganizationDefault", i is > 0 and <= 12 }, { "IsInbound", i >= 45 }
+                { "OrganizationId", i is 0 or 43 or 44 ? "default" : $"org-{i % 12}" },
+                { "IsDefault", i == 0 }, { "IsOrganizationDefault", i is > 0 and <= 12 }, { "IsInbound", i >= 45 },
+                { "IsProjectFallback", i == 44 },
+                { "DefaultForOrganizationIds", i == 43 ? SharedList() : new BsonArray() }
             });
             database.GetCollection<BsonDocument>("MailServerConfigurations").InsertMany(configurations);
             database.GetCollection<BsonDocument>("Users").InsertOne(new BsonDocument { { "_id", "u1" }, { "Email", "user@app.test" } });
         }
+
+        private static BsonArray SharedList() =>
+            new(Enumerable.Range(0, 49).Select(i => $"org-listed-{i:D2}").Append("org-shared"));
 
         private static BsonDocument Template(string id, string name, string organizationId, string configurationId) => new()
         {

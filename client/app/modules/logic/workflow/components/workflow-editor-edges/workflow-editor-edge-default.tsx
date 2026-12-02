@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from "react";
 import { BaseEdge, EdgeLabelRenderer, EdgeProps, getBezierPath } from "@xyflow/react";
+import { Trash } from "lucide-react";
 import { useWorkflow } from "@/modules/logic/workflow/hooks";
 import { useWorkflowStore } from "@/modules/logic/workflow/store";
 import { handleDisplayLabel } from "@/modules/logic/workflow/utils/handle-labels";
@@ -7,6 +9,8 @@ import { useT } from "@seliseblocks/genesis-os";
 
 /** Space between a source handle and its output's name on the edge, matching the input side's `mr-1.5`. */
 const SOURCE_LABEL_GAP = 6;
+/** Grace period before hiding the delete button, so the pointer can move from the edge onto it. */
+const HOVER_HIDE_DELAY_MS = 150;
 
 export const WorkflowEditorEdgeDefault = ({
   id,
@@ -33,7 +37,28 @@ export const WorkflowEditorEdgeDefault = ({
     targetPosition,
   });
 
-  const { stepExecutionTraversedEdgeIds, executedNodes } = useWorkflow();
+  const { stepExecutionTraversedEdgeIds, executedNodes, editorMode, deleteEdge } = useWorkflow();
+  const canDelete = editorMode === "editor";
+
+  const [isHovered, setIsHovered] = useState(false);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearHideTimer = () => {
+    if (hideTimer.current) {
+      clearTimeout(hideTimer.current);
+      hideTimer.current = null;
+    }
+  };
+  const showDelete = () => {
+    clearHideTimer();
+    setIsHovered(true);
+  };
+  const hideDelete = () => {
+    clearHideTimer();
+    hideTimer.current = setTimeout(() => setIsHovered(false), HOVER_HIDE_DELAY_MS);
+  };
+  useEffect(() => clearHideTimer, []);
+  // Selected too: touch screens have no hover, and a clicked edge is the one the user means.
+  const isDeleteVisible = canDelete && (isHovered || !!selected);
   // Editor: traversed by the last step run. Execution editor: traversed in the viewed execution.
   const isTraversed = stepExecutionTraversedEdgeIds?.has(id) || data?.isExecutionTraversed === true;
   const executedNode = isTraversed ? executedNodes.find(n => n.nodeId === source) : undefined;
@@ -73,19 +98,24 @@ export const WorkflowEditorEdgeDefault = ({
 
   return (
     <>
-      <BaseEdge 
-        id={id} 
-        path={edgePath} 
-        markerEnd={markerEnd} 
-        className={executionStyles?.edgeClass}
-        style={{
-          ...style,
-          strokeWidth: style?.strokeWidth || 1,
-          stroke: executionStyles?.edgeColor || (selected ? "hsl(var(--primary))" : style?.stroke),
-        }} 
-      />
+      <g
+        onMouseEnter={canDelete ? showDelete : undefined}
+        onMouseLeave={canDelete ? hideDelete : undefined}
+      >
+        <BaseEdge
+          id={id}
+          path={edgePath}
+          markerEnd={markerEnd}
+          className={executionStyles?.edgeClass}
+          style={{
+            ...style,
+            strokeWidth: style?.strokeWidth || 1,
+            stroke: executionStyles?.edgeColor || (selected ? "hsl(var(--primary))" : style?.stroke),
+          }}
+        />
+      </g>
 
-      {(label || itemCountLabel) && (
+      {(label || itemCountLabel || canDelete) && (
         <EdgeLabelRenderer>
           {/* The output's name sits right after its handle, as a Merge input's name sits right before its own,
               so each end of the edge reads at the node it belongs to. */}
@@ -101,16 +131,37 @@ export const WorkflowEditorEdgeDefault = ({
               {label}
             </div>
           )}
-          {itemCountLabel && (
+          {(itemCountLabel || isDeleteVisible) && (
             <div
               style={{
                 position: "absolute",
                 transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
                 pointerEvents: "all",
               }}
-              className="rounded-full bg-secondary px-2 py-0.5 text-[9px] font-semibold text-secondary-foreground shadow-xs"
+              className="nodrag nopan flex items-center gap-1"
+              onMouseEnter={canDelete ? showDelete : undefined}
+              onMouseLeave={canDelete ? hideDelete : undefined}
             >
-              {itemCountLabel}
+              {itemCountLabel && (
+                <div className="rounded-full bg-secondary px-2 py-0.5 text-[9px] font-semibold text-secondary-foreground shadow-xs">
+                  {itemCountLabel}
+                </div>
+              )}
+              {isDeleteVisible && (
+                <button
+                  type="button"
+                  aria-label={t("WORKFLOW_EDITOR_EDGE_DEFAULT.DELETE_CONNECTION")}
+                  title={t("WORKFLOW_EDITOR_EDGE_DEFAULT.DELETE_CONNECTION")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    clearHideTimer();
+                    deleteEdge(id);
+                  }}
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-medium-emphasis shadow-xs transition-shadow hover:shadow-[0_0_8px_hsl(var(--ring)/0.45)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Trash className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           )}
         </EdgeLabelRenderer>
