@@ -52,6 +52,22 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("button", { name: "Pause" })).toBeVisible();
   });
 
+  it("shows Uptime where the instances card was", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    renderPage();
+    expect(await screen.findByText("Uptime")).toBeVisible();
+    expect(screen.getByText("1 restart")).toBeVisible();
+  });
+
+  it("a status that cannot be read shows the load error with Try again", async () => {
+    service.current.getStatus.mockRejectedValue(new Error("status 500"));
+    service.current.openStream.mockRejectedValue(new Error("stream 502"));
+    service.current.getLive.mockRejectedValue(new Error("live 500"));
+    renderPage();
+    expect(await screen.findByText("The dashboard could not be loaded")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
   it("a paused tenant says what pause does and resumes on request", async () => {
     service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({ state: "paused", pods: [], traffic: null, backlog: 41 }) }]));
     service.current.resume.mockResolvedValue(undefined);

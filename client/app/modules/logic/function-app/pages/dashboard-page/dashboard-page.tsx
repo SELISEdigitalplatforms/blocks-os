@@ -1,15 +1,17 @@
 import { Link } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { Loader2, Pause, Play } from "lucide-react";
+import { PageHeader } from "@/components/page-header/page-header";
 import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui-kits/table/table";
 import { showErrorToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { FUNCTION_APP_CRUMBS, FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
+import { FUNCTION_APP_CRUMBS, FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
+import { LoadError } from "@/modules/logic/function-app/components/os-pages/load-error";
 import { RunOutcome } from "@/modules/logic/function-app/components/detail/runs-tab";
-import { RequestsChart, StatCard } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
+import { DASH, RequestsChart, StatGrid } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
 import { usePauseResume, useTenantStatus } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useLive } from "@/modules/logic/function-app/hooks/use-live";
@@ -19,35 +21,33 @@ import type { TenantState } from "@/modules/logic/function-app/types/function-ap
 import { functionLoad, podUsage, timeline } from "@/modules/logic/function-app/utils/dashboard";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { functionIds } from "@/modules/logic/function-app/utils/workspace";
-import { formatRelativeTime, formatTimeOfDay } from "@/modules/logic/functions/utils/format";
+import { formatTimeOfDay } from "@/modules/logic/functions/utils/format";
 
 const WINDOW_MINUTES = 30;
 const REFRESH_MS = 30_000;
-const DASH = "—";
 
-const STATE_KEYS: Record<TenantState, string> = {
-  running: "DASHBOARD.STATE_RUNNING",
-  sleeping: "DASHBOARD.STATE_SLEEPING",
-  starting: "DASHBOARD.STATE_STARTING",
-  paused: "DASHBOARD.STATE_PAUSED",
-  failed: "DASHBOARD.STATE_FAILED",
-  none: "DASHBOARD.STATE_NONE",
-};
-
-const StateBanner = ({ state, onResume, isPending }: { state: TenantState | undefined; onResume: () => void; isPending: boolean }) => {
+const StateBanner = ({ state }: Readonly<{ state: TenantState | undefined }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   if (state === "sleeping") {
     return <p className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">{t("DASHBOARD.SLEEPING_BANNER")}</p>;
   }
   if (state !== "paused") return null;
+  return <p className="rounded-md border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800">{t("DASHBOARD.PAUSED_BANNER")}</p>;
+};
+
+/** Pause while the functions run, Resume while paused; nothing in the other states. */
+const PauseResumeButton = ({ state, isPending, onToggle }: Readonly<{ state: TenantState | undefined; isPending: boolean; onToggle: (pause: boolean) => void }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  if (state !== "running" && state !== "paused") return null;
+  const pause = state === "running";
+  let icon = <Play className="h-3.5 w-3.5" />;
+  if (isPending) icon = <Loader2 className="h-3.5 w-3.5 animate-spin" />;
+  else if (pause) icon = <Pause className="h-3.5 w-3.5" />;
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800">
-      <p className="min-w-0 flex-1">{t("DASHBOARD.PAUSED_BANNER")}</p>
-      <Button size="sm" className="gap-1.5" onClick={onResume} disabled={isPending}>
-        <Play className="h-3.5 w-3.5" />
-        {t("DASHBOARD.RESUME")}
-      </Button>
-    </div>
+    <Button variant="outline" className="gap-1.5" onClick={() => onToggle(pause)} disabled={isPending}>
+      {icon}
+      <span>{pause ? t("DASHBOARD.PAUSE") : t("DASHBOARD.RESUME")}</span>
+    </Button>
   );
 };
 
@@ -56,7 +56,8 @@ export const DashboardPage = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const scoped = useScopedPath();
   const { live, mode, failed } = useLive();
-  const { data: status } = useTenantStatus({ refetchInterval: REFRESH_MS });
+  const statusQuery = useTenantStatus({ refetchInterval: REFRESH_MS });
+  const status = statusQuery.data;
   const { data: settings } = useFunctionAppSettings();
   const { data: workspace } = useWorkspace();
   const stats = useStats(WINDOW_MINUTES, null, { refetchInterval: REFRESH_MS });
@@ -68,7 +69,6 @@ export const DashboardPage = () => {
   const pauseResume = usePauseResume();
   const state = live?.state ?? status?.state;
   const usage = podUsage(live, status?.plan);
-  const traffic = live?.traffic ?? null;
   const stopped = state === "paused" || state === "sleeping";
   const planKey = status?.plan?.plan === "free" ? "DASHBOARD.PLAN_FREE" : "DASHBOARD.PLAN_SUBSCRIBED";
   const planLabel = status?.plan ? t(planKey) : "";
@@ -88,55 +88,42 @@ export const DashboardPage = () => {
     return failed ? t("DASHBOARD.UPDATES_FAILED") : t("DASHBOARD.UPDATES_POLLING");
   };
 
+  if (statusQuery.isError && !status && !live) {
+    return (
+      <div className="flex flex-col px-6 py-4">
+        <LoadError title={t("OS_PAGES.DASHBOARD_ERROR_TITLE")} onRetry={() => statusQuery.refetch()} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col">
       <div className="px-6 pb-2 pt-4">
         <PageBreadcrumb breadcrumbIndex={3} customTitles={FUNCTION_APP_CRUMBS} />
       </div>
       <section className="flex flex-col gap-5 px-6 pb-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">{t("DASHBOARD.TITLE")}</h1>
-            <p className="mt-1 text-sm text-medium-emphasis">{t("DASHBOARD.SUBTITLE")}</p>
-            <p className={cn("mt-2 text-xs", failed ? "text-error" : "text-medium-emphasis")}>{updates()}</p>
-          </div>
-          <div className="flex gap-2">
-            {state === "running" && (
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => toggle(true)} disabled={pauseResume.isPending}>
-                {pauseResume.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Pause className="h-3.5 w-3.5" />}
-                {t("DASHBOARD.PAUSE")}
+        <PageHeader
+          className="mb-0 sm:mb-0"
+          title={t("DASHBOARD.TITLE")}
+          description={
+            <>
+              <span className="block">{t("DASHBOARD.SUBTITLE")}</span>
+              <span className={cn("mt-1 block text-xs", failed ? "text-error" : "text-medium-emphasis")}>{updates()}</span>
+            </>
+          }
+          actions={
+            <>
+              <PauseResumeButton state={state} isPending={pauseResume.isPending} onToggle={toggle} />
+              <Button variant="outline" asChild>
+                <Link to={scoped(FUNCTION_APP_ROUTES.LIST)}>{t("DETAIL.BACK")}</Link>
               </Button>
-            )}
-            <Button size="sm" variant="outline" asChild>
-              <Link to={scoped(FUNCTION_APP_ROUTES.LIST)}>{t("DETAIL.BACK")}</Link>
-            </Button>
-          </div>
-        </div>
+            </>
+          }
+        />
 
-        <StateBanner state={state} onResume={() => toggle(false)} isPending={pauseResume.isPending} />
+        <StateBanner state={state} />
 
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <StatCard
-            label={t("DASHBOARD.STATE")}
-            value={state ? t(STATE_KEYS[state]) : DASH}
-            hint={[shortId(settings?.deployedCommitId), planLabel].filter(Boolean).join(" · ")}
-          />
-          <StatCard
-            label={t("DASHBOARD.PODS")}
-            value={stopped ? t("DASHBOARD.STOPPED") : t("DASHBOARD.PODS_READY", { ready: usage.ready, total: usage.total })}
-            hint={usage.oldestStart ? t("DASHBOARD.UP", { ago: formatRelativeTime(usage.oldestStart), restarts: usage.restarts }) : undefined}
-          />
-          <StatCard label={t("DASHBOARD.CPU")} value={usage.cpuPercent === null ? DASH : `${usage.cpuPercent}%`} hint={t("DASHBOARD.OF_POD")} />
-          <StatCard
-            label={t("DASHBOARD.MEMORY")}
-            value={usage.memoryUsedMi === null ? DASH : `${Math.round(usage.memoryUsedMi)} MB`}
-            hint={usage.memoryLimitMi ? t("DASHBOARD.OF_MB", { limit: usage.memoryLimitMi }) : undefined}
-          />
-          <StatCard label={t("DASHBOARD.REQUESTS")} value={traffic ? `${traffic.requestsPerSecond}/s` : DASH} hint={t("DASHBOARD.LAST_MINUTE")} />
-          <StatCard label={t("DASHBOARD.P95")} value={traffic ? `${traffic.p95Ms} ms` : DASH} hint={traffic ? t("DASHBOARD.P50", { ms: traffic.p50Ms }) : undefined} />
-          <StatCard label={t("DASHBOARD.ERRORS")} value={traffic ? `${traffic.errorPercent}%` : DASH} hint={t("DASHBOARD.LAST_MINUTE")} />
-          <StatCard label={t("DASHBOARD.WAITING")} value={live?.backlog ?? DASH} hint={t("DASHBOARD.WAITING_HINT")} />
-        </div>
+        <StatGrid state={state} live={live} usage={usage} deployedCommit={settings?.deployedCommitId} planLabel={planLabel} />
 
         <RequestsChart points={stats.data ?? []} />
 

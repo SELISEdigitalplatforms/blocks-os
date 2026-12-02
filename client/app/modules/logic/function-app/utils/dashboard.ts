@@ -87,3 +87,15 @@ export const timeline = (podEvents: readonly IPodEvent[], audit: readonly IAudit
   ]
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, limit);
+
+export type UptimeUnit = "minutes" | "hours" | "days";
+
+/** How long the oldest running instance is up, in the biggest fitting unit ("6 h"); null when nothing runs. */
+export const uptimeOf = (since: string | null, now: number): { unit: UptimeUnit; count: number } | null => {
+  if (!since) return null;
+  const minutes = Math.max(0, Math.floor((now - new Date(since).getTime()) / 60_000));
+  if (Number.isNaN(minutes)) return null;
+  if (minutes < 60) return { unit: "minutes", count: minutes };
+  if (minutes < 60 * 24) return { unit: "hours", count: Math.floor(minutes / 60) };
+  return { unit: "days", count: Math.floor(minutes / (60 * 24)) };
+};

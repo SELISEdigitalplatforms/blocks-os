@@ -1,11 +1,11 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { tStatic, useT } from "@seliseblocks/genesis-os";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/modules/data/components/ui-kits/chart/chart";
-import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
-import type { IMinutePoint } from "@/modules/logic/function-app/types/function-app.types";
-import { peakMinute } from "@/modules/logic/function-app/utils/dashboard";
+import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
+import type { IMinutePoint, ITenantLive, TenantState } from "@/modules/logic/function-app/types/function-app.types";
+import { peakMinute, uptimeOf, type IPodUsage, type UptimeUnit } from "@/modules/logic/function-app/utils/dashboard";
 
 /** One number of the dashboard: label, value and a short line under it. */
 export const StatCard = ({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) => (
@@ -18,10 +18,12 @@ export const StatCard = ({ label, value, hint }: { label: string; value: ReactNo
   </Card>
 );
 
+const REQUESTS_KEY = "DASHBOARD.REQUESTS";
+
 const CHART_CONFIG = {
   count: {
     get label() {
-      return tStatic(FUNCTION_APP_MODULE, "DASHBOARD.REQUESTS");
+      return tStatic(FUNCTION_APP_MODULE, REQUESTS_KEY);
     },
     color: "hsl(var(--primary))",
   },
@@ -55,11 +57,75 @@ export const RequestsChart = ({ points }: { points: IMinutePoint[] }) => {
               <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} />
               <YAxis tickLine={false} axisLine={false} width={48} allowDecimals={false} />
               <ChartTooltip content={<ChartTooltipContent />} />
-              <Bar dataKey="count" name={t("DASHBOARD.REQUESTS")} fill="var(--color-count)" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="count" name={t(REQUESTS_KEY)} fill="var(--color-count)" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ChartContainer>
         )}
       </CardContent>
     </Card>
+  );
+};
+
+export const DASH = "—";
+
+const STATE_KEYS: Record<TenantState, string> = {
+  running: "DASHBOARD.STATE_RUNNING",
+  sleeping: "DASHBOARD.STATE_SLEEPING",
+  starting: "DASHBOARD.STATE_STARTING",
+  paused: "DASHBOARD.STATE_PAUSED",
+  failed: "DASHBOARD.STATE_FAILED",
+  none: "DASHBOARD.STATE_NONE",
+};
+
+const UPTIME_KEYS: Record<UptimeUnit, string> = {
+  minutes: "OS_PAGES.UPTIME_MINUTES",
+  hours: "OS_PAGES.UPTIME_HOURS",
+  days: "OS_PAGES.UPTIME_DAYS",
+};
+
+/** The current time, refreshed every minute (for "up 6 h"). */
+const useMinuteClock = () => {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+};
+
+interface IStatGridProps {
+  state: TenantState | undefined;
+  live: ITenantLive | null;
+  usage: IPodUsage;
+  deployedCommit: string | null | undefined;
+  planLabel: string;
+}
+
+/** The eight numbers on top of the dashboard: state, uptime, CPU, memory, requests, p95, errors, waiting events. */
+export const StatGrid = ({ state, live, usage, deployedCommit, planLabel }: Readonly<IStatGridProps>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const now = useMinuteClock();
+  const traffic = live?.traffic ?? null;
+  const stopped = state === "paused" || state === "sleeping";
+  const uptime = stopped ? null : uptimeOf(usage.oldestStart, now);
+  return (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <StatCard label={t("DASHBOARD.STATE")} value={state ? t(STATE_KEYS[state]) : DASH} hint={[shortId(deployedCommit), planLabel].filter(Boolean).join(" · ")} />
+      <StatCard
+        label={t("OS_PAGES.UPTIME")}
+        value={uptime ? t(UPTIME_KEYS[uptime.unit], { count: uptime.count }) : DASH}
+        hint={stopped ? undefined : t("OS_PAGES.RESTARTS", { count: usage.restarts })}
+      />
+      <StatCard label={t("DASHBOARD.CPU")} value={usage.cpuPercent === null ? DASH : `${usage.cpuPercent}%`} hint={t("OS_PAGES.LAST_5_MIN")} />
+      <StatCard
+        label={t("DASHBOARD.MEMORY")}
+        value={usage.memoryUsedMi === null ? DASH : `${Math.round(usage.memoryUsedMi)} MB`}
+        hint={usage.memoryLimitMi ? t("DASHBOARD.OF_MB", { limit: usage.memoryLimitMi }) : undefined}
+      />
+      <StatCard label={t(REQUESTS_KEY)} value={traffic ? `${traffic.requestsPerSecond}/s` : DASH} hint={t("DASHBOARD.LAST_MINUTE")} />
+      <StatCard label={t("DASHBOARD.P95")} value={traffic ? `${traffic.p95Ms} ms` : DASH} hint={traffic ? t("DASHBOARD.P50", { ms: traffic.p50Ms }) : undefined} />
+      <StatCard label={t("DASHBOARD.ERRORS")} value={traffic ? `${traffic.errorPercent}%` : DASH} hint={t("DASHBOARD.LAST_MINUTE")} />
+      <StatCard label={t("DASHBOARD.WAITING")} value={live?.backlog ?? DASH} hint={t("DASHBOARD.WAITING_HINT")} />
+    </div>
   );
 };

@@ -16,7 +16,8 @@ vi.mock("@seliseblocks/genesis-os", async (importOriginal) => {
   return { ...actual, useProjectStore: () => ({ selectedProject: { tenantId: "TENANT1", environment: "dev" } }) };
 });
 
-import { PlaygroundPage, parseHeaderLines } from "@/modules/logic/function-app/pages/playground-page/playground-page";
+import { PlaygroundPage } from "@/modules/logic/function-app/pages/playground-page/playground-page";
+import { parseHeaderLines } from "@/modules/logic/function-app/utils/playground";
 
 const files = [
   { path: "functions/create-order.ts", content: "x" },
@@ -60,8 +61,28 @@ describe("PlaygroundPage", () => {
       expect(service.current.callFunction).toHaveBeenCalledWith(expect.objectContaining({ method: "POST", path: "/orders", tenantKey: "TENANT1" })),
     );
     expect(await screen.findByText("201 Created")).toBeVisible();
-    // The call is kept in My history.
+    // The call is kept in My recent calls.
     expect(screen.getAllByRole("button", { name: /create-order/ })).toHaveLength(2);
+  });
+
+  it("Run again sends the saved call once more, and no token is kept in the browser", async () => {
+    globalThis.localStorage.clear();
+    service.current.callFunction.mockResolvedValue({ status: 200, statusText: "OK", durationMs: 5, bytes: 2, body: "{}", headers: {}, requestId: "r1" });
+    renderWithProviders(
+      <MemoryRouter>
+        <PlaygroundPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /create-order/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Call as" }));
+    fireEvent.change(screen.getByLabelText(/Authorization header/), { target: { value: "Bearer secret-token" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(service.current.callFunction).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Run again" }));
+    await waitFor(() => expect(service.current.callFunction).toHaveBeenCalledTimes(2));
+    expect(service.current.callFunction).toHaveBeenLastCalledWith(expect.objectContaining({ method: "POST", path: "/orders", headers: {} }));
+    expect(JSON.stringify(globalThis.localStorage)).not.toContain("secret-token");
   });
 
   it("a schedule-only function cannot be called over HTTP", async () => {
