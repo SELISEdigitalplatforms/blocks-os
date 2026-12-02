@@ -9,6 +9,7 @@ import type {
   ISavedRequests,
 } from "@/modules/logic/function-app/types/playground.types";
 import type { ICallSpec } from "@/modules/logic/function-app/utils/playground/build-call";
+import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
 
 /** What came back from one Playground call. */
 export interface IPlaygroundAnswer {
@@ -73,10 +74,12 @@ export class PlaygroundService {
   private readonly http = api.logic;
 
   /**
-   * One real call through the Gateway on the console's own host (`/api/fn` + `x-blocks-key`). Every HTTP answer is a
-   * result (errors included); only "no answer" throws {@link PlaygroundCallFailed}.
+   * One real call through the Gateway on the console's own host (`/api/fn` + `x-blocks-key`). Cookies go only in
+   * "Signed in as me" mode (`spec.withCookies`). Every HTTP answer is a result (errors included); only "no answer"
+   * throws {@link PlaygroundCallFailed}.
    */
   send = async (spec: ICallSpec, tenantKey: string, options: { signal?: AbortSignal; onChunk?: (text: string) => void } = {}): Promise<IPlaygroundAnswer> => {
+    if (!tenantKey) throw new PlaygroundCallFailed("network");
     const timeout = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -89,10 +92,10 @@ export class PlaygroundService {
     try {
       const response = await fetch(`${sameOrigin()}${FUNCTION_CALL_PREFIX}${spec.path}`, {
         method: spec.method,
-        headers: { "x-blocks-key": tenantKey, ...spec.headers },
+        headers: withTenantKey(spec.headers, tenantKey),
         body: spec.body,
         redirect: spec.followRedirects ? "follow" : "manual",
-        credentials: "omit",
+        credentials: spec.withCookies ? "include" : "omit",
         signal,
       });
       const streamed = isStream(response.headers.get("content-type"));

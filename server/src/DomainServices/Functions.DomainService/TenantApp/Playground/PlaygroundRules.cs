@@ -42,7 +42,7 @@ namespace Functions.DomainService.TenantApp.Playground
             { PlaygroundKinds.Http, PlaygroundKinds.Action, PlaygroundKinds.Schedule, PlaygroundKinds.WebSocket };
         private static readonly HashSet<string> Methods = new(StringComparer.Ordinal) { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD" };
         private static readonly HashSet<string> BodyModes = new(StringComparer.Ordinal) { "none", "json", "form", "urlencoded", "text" };
-        private static readonly HashSet<string> AuthModes = new(StringComparer.Ordinal) { "none", "bearer" };
+        private static readonly HashSet<string> AuthModes = new(StringComparer.Ordinal) { "cookie", "none", "bearer" };
         private static readonly HashSet<string> TestKinds = new(StringComparer.Ordinal) { "status", "exists", "equals", "time" };
 
         private static readonly HashSet<string> SecretRequestHeaders = new(StringComparer.OrdinalIgnoreCase)

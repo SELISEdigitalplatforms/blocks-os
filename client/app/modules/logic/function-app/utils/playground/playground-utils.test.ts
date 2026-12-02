@@ -3,7 +3,7 @@ import { runTests } from "@/modules/logic/function-app/utils/playground/assertio
 import { buildCall } from "@/modules/logic/function-app/utils/playground/build-call";
 import { deployedFunctions, schemaLines } from "@/modules/logic/function-app/utils/playground/collections";
 import { addHistory, loadHistory, saveHistory, type IHistoryEntry } from "@/modules/logic/function-app/utils/playground/history";
-import { addressOf, changesData, newDraft, routeParams, splitAddress, textToRows, type IKeyValue } from "@/modules/logic/function-app/utils/playground/model";
+import { addressOf, changesData, defaultAuthMode, isSameFunctionHost, newDraft, routeParams, splitAddress, textToRows, type IKeyValue } from "@/modules/logic/function-app/utils/playground/model";
 import { toSavedInput } from "@/modules/logic/function-app/utils/playground/saved";
 import { hideToken, snippetFor, SNIPPET_LANGUAGES } from "@/modules/logic/function-app/utils/playground/snippets";
 import { missingVariables, substitute, variableValues } from "@/modules/logic/function-app/utils/playground/variables";
@@ -69,6 +69,24 @@ describe("buildCall", () => {
     expect(withToken.headers.Authorization).toBe(`Bearer ${SECRET}`);
     expect(withToken.body).toBeUndefined();
     expect(buildCall(newDraft({ authMode: "none", token: SECRET }), values).headers.Authorization).toBeUndefined();
+  });
+
+  it("Signed in as me sends cookies and no Authorization; the other modes send no cookies", () => {
+    const cookie = buildCall(newDraft({ authMode: "cookie", token: SECRET }), values);
+    expect(cookie.withCookies).toBe(true);
+    expect(cookie.headers.Authorization).toBeUndefined();
+    expect(buildCall(newDraft({ authMode: "none" }), values).withCookies).toBe(false);
+    expect(buildCall(newDraft({ authMode: "bearer", token: SECRET }), values).withCookies).toBe(false);
+  });
+
+  it("cookie sign-in is the default only on the host that serves /api/fn", () => {
+    const consoleHost = "https://console.example.com";
+    expect(isSameFunctionHost("", consoleHost)).toBe(true);
+    expect(isSameFunctionHost("https://app.example.com", "https://app.example.com")).toBe(true);
+    expect(isSameFunctionHost("https://blocksapi.example.com", consoleHost)).toBe(false);
+    expect(isSameFunctionHost("not a url", consoleHost)).toBe(false);
+    expect(defaultAuthMode(true)).toBe("cookie");
+    expect(defaultAuthMode(false)).toBe("none");
   });
 
   it("sends form fields as url-encoded text", () => {

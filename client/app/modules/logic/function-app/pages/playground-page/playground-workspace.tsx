@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router";
-import { useProjectStore, useScopedPath } from "@seliseblocks/genesis-os";
-import { FUNCTION_APP_ROUTES, FUNCTION_CALL_PREFIX } from "@/modules/logic/function-app/constants/function-app.constant";
+import { useProjectStore, useScopedPath, useT } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES, FUNCTION_CALL_PREFIX } from "@/modules/logic/function-app/constants/function-app.constant";
 import { getProxyPublicHost } from "@/modules/logic/proxy/constants/proxy.constant";
 import { CodeDialog, ConfirmLiveCallDialog, SaveRequestDialog } from "@/modules/logic/function-app/pages/playground-page/dialogs/playground-dialogs";
 import { RequestTabs } from "@/modules/logic/function-app/pages/playground-page/parts/request-tabs";
@@ -14,22 +14,36 @@ import type { PlaygroundPageModel } from "@/modules/logic/function-app/pages/pla
 import { buildCall } from "@/modules/logic/function-app/utils/playground/build-call";
 import { localId, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 import { hideToken, snippetFor, type SnippetLanguage } from "@/modules/logic/function-app/utils/playground/snippets";
+import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
+
+/** Shown instead of a call when no project is selected: the project key would be empty. */
+const PickProjectNote = () => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  return (
+    <p role="note" className="rounded-md border border-warning-300 p-2 text-xs text-warning-800">
+      {t("PG.PICK_PROJECT_FIRST")}
+    </p>
+  );
+};
 
 /** Request builder of the active tab: HTTP, Action / schedule, or WebSocket. */
 const RequestArea = ({ model }: Readonly<{ model: PlaygroundPageModel }>) => {
   const { active, tabs, runner } = model;
   const change = (patch: Partial<IRequestDraft>) => tabs.update(active.id, patch);
   const sending = runner.runs[active.id]?.phase === "sending";
-  const canSend = !!model.deployedCommitId;
+  const hasProject = !!model.tenantKey;
+  const canSend = !!model.deployedCommitId && hasProject;
   if (active.kind === "action" || active.kind === "schedule") {
     return (
-      <div className="p-4">
+      <div className="flex flex-col gap-3 p-4">
+        {!hasProject && <PickProjectNote />}
         <InboxBuilder draft={active} fn={model.fnOf(active)} sending={sending} canSend={canSend} onChange={change} onSend={() => model.send(active)} onSave={() => model.setDialog("save")} />
       </div>
     );
   }
   return (
     <div className="flex flex-col gap-3 p-4">
+      {!hasProject && <PickProjectNote />}
       <RequestBar
         draft={active}
         sending={sending}
@@ -65,7 +79,7 @@ export const PlaygroundWorkspace = ({ model, tenantKey, userId }: Readonly<{ mod
 
   const codeFor = (language: SnippetLanguage, withToken: boolean) => {
     const spec = buildCall(active, model.values);
-    const headers = { "x-blocks-key": tenantKey, ...spec.headers };
+    const headers = withTenantKey(spec.headers, tenantKey);
     const form = active.bodyMode === "form" && spec.body instanceof FormData
       ? active.formFields.filter((row) => row.enabled && row.name.trim()).map((row) => ({ name: row.name.trim(), value: row.value, file: row.file?.name }))
       : undefined;

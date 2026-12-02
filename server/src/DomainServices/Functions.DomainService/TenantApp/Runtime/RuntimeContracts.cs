@@ -17,6 +17,21 @@ namespace Functions.DomainService.TenantApp.Runtime
 
         [JsonPropertyName("blocks"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public BlocksApiConfig? Blocks { get; init; }
+
+        [JsonPropertyName("auth"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BootstrapAuth? Auth { get; init; }
+    }
+
+    /// <summary>Cookie sign-in of browser callers (os-runtime.yaml BootstrapAuth).</summary>
+    public sealed class BootstrapAuth
+    {
+        /// <summary>Cookie that holds the tenant's third-party JWT (Genesis ThirdPartyJwtTokenParameters.CookieKey).</summary>
+        [JsonPropertyName("thirdPartyCookieKey"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ThirdPartyCookieKey { get; init; }
+
+        /// <summary>The tenant's application domains (hosts or URLs); "*" is never sent.</summary>
+        [JsonPropertyName("allowedOrigins"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<string>? AllowedOrigins { get; init; }
     }
 
     public sealed class TenantInfo

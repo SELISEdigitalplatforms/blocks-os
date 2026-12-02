@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { newDraft, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
+import { useSameFunctionHost } from "@/modules/logic/function-app/components/detail/trigger-cards";
+import { defaultAuthMode, newDraft, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 
 const MAX_TABS = 12;
 
@@ -19,7 +20,9 @@ const sameRequest = (a: IRequestDraft, b: IRequestDraft) => {
 
 /** The open request tabs: which one is active, and which have changes that are not saved. */
 export const usePlaygroundTabs = (initial: IRequestDraft | null) => {
-  const [tabs, setTabs] = useState<IRequestDraft[]>(() => [initial ?? newDraft()]);
+  const authMode = defaultAuthMode(useSameFunctionHost());
+  const blank = () => newDraft({ authMode });
+  const [tabs, setTabs] = useState<IRequestDraft[]>(() => [initial ?? blank()]);
   const [activeId, setActiveId] = useState<string>(() => tabs[0].id);
   const [dirty, setDirty] = useState<ReadonlySet<string>>(new Set());
 
@@ -64,13 +67,13 @@ export const usePlaygroundTabs = (initial: IRequestDraft | null) => {
   const close = (id: string) => {
     const index = tabs.findIndex((tab) => tab.id === id);
     const rest = tabs.filter((tab) => tab.id !== id);
-    const next = rest.length > 0 ? rest : [newDraft()];
+    const next = rest.length > 0 ? rest : [blank()];
     setTabs(next);
     setDirtyFlag(id, false);
     if (id === activeId) setActiveId(next[Math.max(0, Math.min(index, next.length - 1))].id);
   };
 
-  const add = () => open(newDraft());
+  const add = () => open(blank());
 
   return { tabs, active, activeId: active.id, dirty, open, update, markSaved, close, add, select: setActiveId };
 };

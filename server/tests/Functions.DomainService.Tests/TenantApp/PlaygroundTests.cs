@@ -93,6 +93,27 @@ namespace Functions.DomainService.Tests.TenantApp
             _repository.Requests.Should().BeEmpty();
         }
 
+        [Theory]
+        [InlineData("cookie")]
+        [InlineData("none")]
+        [InlineData("bearer")]
+        public void AuthMode_KnownModes_AreKept(string mode)
+        {
+            var input = Input();
+            input.AuthMode = mode;
+            PlaygroundRules.Clean(input);
+            input.AuthMode.Should().Be(mode);
+        }
+
+        [Fact]
+        public void AuthMode_Unknown_Answers400()
+        {
+            var input = Input();
+            input.AuthMode = "session";
+            var thrown = FluentActions.Invoking(() => PlaygroundRules.Clean(input)).Should().Throw<FunctionAppException>();
+            thrown.Which.StatusCode.Should().Be(400);
+        }
+
         [Fact]
         public async Task RequestLimit_Answers409_AfterTheLimit()
         {

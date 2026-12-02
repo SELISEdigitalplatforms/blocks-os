@@ -89,7 +89,7 @@ export const ResponsePanel = ({ run, onStop, onRetry, onOpenRun, onSaveExample, 
           )}
         </div>
       </div>
-      {answer && <AccessExplain status={answer.status} body={answer.body} signedIn={run.request.authMode === "bearer"} onAddToken={onAddToken} />}
+      {answer && <AccessExplain status={answer.status} body={answer.body} signedIn={run.request.authMode !== "none"} onAddToken={onAddToken} />}
       <Tabs value={tab} onValueChange={(value) => setTab(value as ResponseTab)} className="flex flex-col gap-3">
         <TabsList className={underlineTabsListClass}>
           <TabsTrigger value="body" className={underlineTabTriggerClass}>{t("PG.BODY")}</TabsTrigger>

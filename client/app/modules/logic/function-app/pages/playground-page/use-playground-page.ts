@@ -83,6 +83,7 @@ export const usePlaygroundPage = ({ tenantKey, userId, initial }: { tenantKey: s
 
   /** Sends now, or asks first when the call can change data (unless the viewer said not to ask this session). */
   const send = (draft: IRequestDraft) => {
+    if (!tenantKey) return; // no project selected: the project key would be empty
     if (changesData(draft) && !isLiveCallConfirmed(tenantKey)) {
       setPendingSend(draft);
       return;
@@ -142,6 +143,7 @@ export const usePlaygroundPage = ({ tenantKey, userId, initial }: { tenantKey: s
 
   return {
     t,
+    tenantKey,
     settings,
     deployedCommitId,
     deployed,

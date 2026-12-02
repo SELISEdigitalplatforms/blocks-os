@@ -12,7 +12,7 @@ workspace in Mongo), hands the pods tenant-scoped logins, stores monitor data an
 - Actions always go to the tenant inbox `fn:{<tenantId>}:in` (nothing deployed = dropped, logged).
 - `/api/fn/*` is served only by the cluster Gateway; OS has no `/api/fn` route any more.
 - The tenant logins (Redis ACL user, DB user) are issued on the first deploy or rollback (or by the move below).
-- The workflow "function" step fails with a clear reason: the Function App has no workflow step yet.
+- The workflow "function" step calls the function over HTTP through the Gateway (see "Workflow function step").
 
 ### One-time move of old functions
 
@@ -51,10 +51,39 @@ Names only; values come from the environment or the vault.
 | `Redis:Url` | Redis URL the pods use (must be the OS Redis: OS applies the ACL users there) |
 | `Mongo:Url` / `Mongo:DatabaseFormat` | DB URL for the pods (no user) / `fn_{0}` (tenant id lower case). Empty URL = no ctx.db |
 | `Blocks:BaseUrl` | the project's Blocks API for `ctx.blocks` (a ready `@seliseblocks/client`); bootstrap sends only `blocks: { baseUrl }`, no endpoint list. Empty = not offered |
+
+Bootstrap also sends `auth` (cookie sign-in of browser callers, blocks-functions docs/security.md "Cookie sign-in"):
+`thirdPartyCookieKey` = the tenant's `ThirdPartyJwtTokenParameters.CookieKey` (left out and logged when it is not a
+valid cookie name) and `allowedOrigins` = the tenant's `Applications[].Domain` (`*` skipped). No `auth` when both are empty.
 | `Service:BaseUrl`, `Service:Issuer`, `Service:Audience` | blocks-functions service and the JWT OS signs for it |
 | `Service:SigningKeyPem` | RSA private key (secret) |
 | `Service:CallbackToken` / `Service:MonitorToken` | bearer tokens the service sends (secrets; monitor defaults to callback) |
 | `Npm:RegistryUrl`, `Npm:TimeoutSeconds`, `Npm:CacheMinutes` | package search |
+| `Gateway:BaseUrl` | the cluster Gateway that serves `/api/fn` (internal DNS, not a secret; default `http://fn-gateway-envoy.envoy-gateway-system.svc`). Empty = the workflow function step fails with "not set up" |
+
+## Workflow function step (node type `function`, v3)
+
+- One HTTP call per input item to `<Gateway:BaseUrl>/api/fn/<id>` (call by id, method of the step, default POST) or
+  `/api/fn/<route path>` (a declared route `"METHOD /path"`; `:name` and `*` parts filled from `pathParameters`, each
+  value URL-encoded; `.`/`..` refused). Query, extra headers and the body (`inputMode` `item` | `expression` | `none`;
+  GET/HEAD send none) take `{{…}}` values.
+- `x-blocks-key` is always the workflow's project (set by the engine after the step's headers). The step may not set
+  `x-blocks-key`, `Authorization`, cookies, `x-fn-*`, `proxy-*` or framing headers (the step fails, nothing is sent).
+- Bearer token = the delegated token of the user who started the run (`IWorkflowAuthService`); runs without a signed-in
+  user (schedule, Action, email, anonymous webhook) send none. The token is never logged.
+- "Wait up to" `timeoutSeconds`: default 60, 1 to 120 (the runtime answers 504 `FN_TIMEOUT` after 120 s). No answer in
+  time, or 504 `FN_TIMEOUT`: "The function did not answer within N s. For longer work, start it in the function with
+  ctx.queue.add(...) and answer at once."
+- Output per item: `{ status, headers (content-type, content-length, content-language, cache-control, etag,
+  last-modified, location, retry-after, x-request-id), body (parsed JSON, else text) }`. A non-2xx answer fails the item
+  with the function's `{ code, message, fix }`; 401/403 without a token says the function needs a signed-in caller; 403
+  with a token says a role or permission is missing. A step with a failed item fails. No continue-on-error or retry
+  setting (no workflow node has one today).
+- Steps saved as v1/v2 (`functionId`, `inputMode`, `inputExpression`) run as a POST by id.
+- `GET functionapp/functions` (`function::read`) → `{ commitId, functions: [{ id, name, visibility, triggers, routes,
+  access, needsSignedInCaller, hasAccessRules, canBeCalledOverHttp }] }` from the live commit's settings (cached per
+  commit). The editor warns when a private function (or one with access rules) is used by a workflow that can run
+  without a signed-in user.
 
 ## Functions editor endpoints (`/api/logic/functionapp/...`)
 

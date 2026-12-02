@@ -146,6 +146,21 @@ describe("PlaygroundPage", () => {
     expect(JSON.stringify({ ...globalThis.localStorage, ...globalThis.sessionStorage })).not.toContain(SECRET);
   });
 
+  it("a header row named x-blocks-key is refused; calls always carry the project key", async () => {
+    playground.send.mockResolvedValue(answer(200));
+    renderPage();
+    await openFunction(/get-order/, ORDER_PATH);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Headers" }));
+    const table = await screen.findByRole("table", { name: "Headers" });
+    fireEvent.change(within(table).getAllByLabelText("Name").at(-1)!, { target: { value: "X-Blocks-Key" } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("always the selected project's key");
+    expect(within(table).getAllByLabelText("Name").map((input) => (input as HTMLInputElement).value)).not.toContain("X-Blocks-Key");
+    fireEvent.click(screen.getByRole("button", { name: SEND }));
+
+    await waitFor(() => expect(playground.send).toHaveBeenCalledTimes(1));
+    expect(playground.send.mock.calls[0][1]).toBe("TENANT1");
+  });
+
   it("a call that gets no answer says so and offers Try again", async () => {
     const { PlaygroundCallFailed } = await import("@/modules/logic/function-app/services/playground.service");
     playground.send.mockRejectedValue(new PlaygroundCallFailed("network"));

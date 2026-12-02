@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using DataGateway.DomainService.Helpers;
 
 namespace DataGateway.DomainService.Models.Responses;
@@ -92,4 +93,37 @@ public class GraphLogHistoryItemResponse
 
     /// <summary>Milliseconds spent publishing data-change events.</summary>
     public double PublishMs { get; set; }
+
+    /// <summary>
+    /// What a REST batch did (<see cref="GatewayBatchLog"/>); null, and left out of the answer, for every other entry.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GraphLogBatchResponse? Batch { get; set; }
+}
+
+/// <summary>The batch part of a Graph Log entry: mode, outcome, attempts and one line per operation.</summary>
+public class GraphLogBatchResponse
+{
+    public bool Atomic { get; set; }
+
+    /// <summary>One of the <see cref="GatewayBatchOutcome"/> values.</summary>
+    public string Outcome { get; set; } = string.Empty;
+
+    public int Attempts { get; set; }
+
+    public List<GraphLogBatchOperationResponse> Operations { get; set; } = [];
+}
+
+/// <summary>One operation of a logged batch. No data values: what it was and how it ended.</summary>
+public class GraphLogBatchOperationResponse
+{
+    public int Index { get; set; }
+
+    /// <summary>The operation's own <c>id</c>; null when it had none.</summary>
+    public string? Id { get; set; }
+
+    public string Schema { get; set; } = string.Empty;
+    public string Op { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public long RowsAffected { get; set; }
 }

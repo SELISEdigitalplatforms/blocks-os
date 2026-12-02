@@ -1,4 +1,5 @@
 import { Check, TriangleAlert } from "lucide-react";
+import { getTextDirection } from "@/lib/text-direction";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import {
@@ -71,7 +72,11 @@ const GlossaryTranslationChips = ({
                   {languageCode}
                 </Badge>
               </TooltipTrigger>
-              <TooltipContent side="top" className="max-w-80 text-sm font-normal">
+              <TooltipContent
+                side="top"
+                className="max-w-80 text-sm font-normal"
+                dir={getTextDirection(languageCode)}
+              >
                 {value}
               </TooltipContent>
             </Tooltip>
