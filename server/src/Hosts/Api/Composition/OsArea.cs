@@ -31,6 +31,7 @@ public static class OsArea
         services.AddCloudDomainServices();
         services.AddCloudLmtServices();
         services.AddConfigurationServices();
+        services.AddPlatformAdmin();
 
         services.Configure<MvcOptions>(options => options.Conventions.Add(new OsFiltersConvention()));
         return services;
