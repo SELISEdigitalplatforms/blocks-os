@@ -46,6 +46,13 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
+        public void MiddlewareOrder_IsAWholeNumber_LikeTheBuildContract()
+        {
+            WorkspaceSettings.Problem(".blocks/middleware/audit.json", """{ "order": 1.5, "phases": ["before"] }""").Should().NotBeNull();
+            WorkspaceSettings.Problem(".blocks/middleware/audit.json", """{ "order": 2, "phases": ["before"] }""").Should().BeNull();
+        }
+
+        [Fact]
         public void MiddlewareSettings_NeedPhases_AndNoOldApplyShapeIsBuilt()
         {
             WorkspaceSettings.Problem(".blocks/middleware/audit.json", """{ "order": 1, "apply": { "mode": "all" } }""").Should().NotBeNull();

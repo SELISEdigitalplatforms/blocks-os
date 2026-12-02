@@ -55,7 +55,9 @@ namespace Functions.DomainService.TenantApp.Workspace
 
         private static string? MiddlewareProblem(JsonObject settings)
         {
-            if (settings[OrderField] is not JsonValue order || order.GetValueKind() != JsonValueKind.Number) return "order is a number.";
+            // The build contract takes a whole number (z.number().int()); 1.5 would pass here and fail the build.
+            if (settings[OrderField] is not JsonValue order || order.GetValueKind() != JsonValueKind.Number || !order.TryGetValue<int>(out _))
+                return "order is a whole number.";
             if (settings[PhasesField] is not JsonArray phases || phases.Count == 0
                 || phases.Any(p => p is null || p.GetValueKind() != JsonValueKind.String || !Phases.Contains(p.GetValue<string>())))
                 return "phases lists before, after and/or error.";
