@@ -49,6 +49,79 @@ Names only; values come from the environment or the vault.
 | `Service:CallbackToken` / `Service:MonitorToken` | bearer tokens the service sends (secrets; monitor defaults to callback) |
 | `Npm:RegistryUrl`, `Npm:TimeoutSeconds`, `Npm:CacheMinutes` | package search |
 
+## Functions editor endpoints (`/api/logic/functionapp/...`)
+
+Reads need `blocks-logic::function::read`, changes `blocks-logic::function::manage`. A working copy (draft) is per
+user; every change names the draft version it was made on and a stale version answers 409. Errors answer
+`{ code, message }` with the HTTP status (400 `FN_BAD_REQUEST`, 404 `FN_NOT_FOUND`, 409 `FN_CONFLICT` /
+`FN_MERGE_CONFLICT`, 413 `FN_TOO_LARGE`).
+
+### Workspace
+
+- `POST workspace/changes` `{ expectedVersion, ops: [{ op: "put"|"delete"|"move", path, content?, to? }] }` →
+  `{ version, findings: [{ code, where, message, fix }] }`. All ops or none, one version bump. Each op has the
+  same rules as a single save/delete (path layout, 512 KiB per file, settings checks); `move` needs an existing
+  `path` and a free `to`. 1 to 200 ops and at most 2 MiB of content (413). A bad op answers 400 with
+  `ops[<index>]: <reason>`. Ops run in order on the draft (a later op sees an earlier one).
+- `GET workspace/diff?from=&to=&path=` → `[{ path, status, oldContent, newContent }]`. `from`/`to` are commit ids
+  or `draft`; both empty = draft against its base; `to` is required when `from` is given. To compare the live
+  version with the draft: `from=<deployedCommitId from GET settings>&to=draft`. `path` limits it to one file.
+- `GET workspace/diff/summary` (same query) → `[{ path, status }]` (status `added` | `modified` | `deleted`).
+- `POST workspace/discard` body optional `{ expectedVersion?, path? }` → `{ version }`.
+  With `path`: that file goes back to its base version; with no base commit yet, an added file is removed and a
+  default file gets its default content. Without `path`: the whole draft is dropped (version 0); with
+  `expectedVersion` only when it still matches (409 otherwise).
+- `POST workspace/commit` `{ message?, expectedVersion }`: the message is optional, 0 to 500 characters (none =
+  `""`).
+- `POST workspace/versions/{commitId}/restore` body optional `{ message? }` → the commit answer
+  `{ committed, commit, conflicts, version }`. Makes a new head commit (parent = head) whose files are exactly
+  those of `commitId`; default message `Restore version <id8>`. Head move is compare-and-swap, tried 3 times
+  (then 409). Other users' drafts are not touched (they show as behind); the caller's draft moves to the new
+  commit when it has no changes. 404 unknown commit, 400 when `commitId` is the head.
+- `POST workspace/update` `{ expectedVersion }` → `{ version, conflicts }`. Merges the head into the draft
+  without committing (same 3-way merge as a commit). Conflicting files keep markers; 409 `FN_MERGE_CONFLICT`
+  while the last merge still has open markers.
+- `GET workspace/conflicts?path=` → `{ path, baseCommitId, theirsCommitId, base, theirs, yours, merged }`
+  (texts; null = file absent on that side). 404 when the path is no conflict. The sides are stored on the draft
+  (`ConflictSides`, `ConflictBaseCommitId`) and cleared when the file is saved without markers, deleted,
+  discarded or restored, and on commit.
+
+### Settings files (strict at save)
+
+- `.blocks/functions/<id>.json` takes only: `name` (≤128), `visibility` (`public`|`private`), `triggers`
+  (`http`, `action`, `schedule`, `websocket`), `routes` (≤50 × `{ method: GET|POST|PUT|PATCH|DELETE|HEAD, path ≤256 }`),
+  `schedules` (≤5 × `{ cron: 5 fields, payload? }`), `tags` (≤20 × ≤64 chars), `skipMiddleware` (≤100 names),
+  `bodyLimitBytes` and `rateLimitPerMinute` (positive whole numbers), `schema` (any), `actions` (OS-only, ≤100
+  Action names). Any other key (for example `timeoutMs`) is refused at save.
+- `.blocks/middleware/<name>.json` takes only `order` (whole number, required), `phases` (`before`, `after`,
+  `error`; required), `name`, `match`.
+- **Middleware match rule:** `match` takes only `functions: { include?, exclude? }` and `tags: { any?, all?, none? }`
+  (each a list of names). Both parts must match (AND); a missing part matches all. Old keys `triggers`, `access`,
+  `environments`, `roles`, `routes`, `methods` (in `match` or at the top) are refused with a fix text: tag the
+  functions and match by tags.
+- Same shape as the build contract (`blocks-functions/packages/contracts/src/build.ts`).
+
+### Config and secret status
+
+- `PUT settings/config/{key}` `{ value, expectedVersion? }` and `DELETE settings/config/{key}?expectedVersion=` →
+  the settings view. One key per call; key `[A-Za-z0-9._-]{1,128}`, value ≤4096 chars, at most 100 keys (400).
+  Read, change and compare-and-swap on the settings version (whole `Config` map written, so keys with dots stay
+  plain keys); a given `expectedVersion` that moved answers 409, without it a lost race is retried 3 times.
+  Raises the version and sends the change signal (pods fetch bootstrap again). Removing an absent key changes
+  nothing.
+- `GET config-status?names=a,b&secrets=x,y` → `{ config: { a: { set } }, secrets: { x: { set } } }`, at most 100
+  names each. Config: the key exists. Secret: it is in `secretNames` and exactly one vault secret has that name
+  (same rule as `ctx.secret`). Never returns values.
+
+### Monitor and deploys
+
+- `GET monitor/runs?functionId&outcome&trigger&from&to&page&size`: outcome `ok`|`error`, trigger
+  `http`|`action`|`queue`|`schedule`, from/to on `EndedAt` (UTC, from ≤ x < to).
+- `GET monitor/logs?functionId&level&from&to&page&size` → `{ items, totalCount }` of `FunctionAppRunLogs`, newest
+  first; level `info`|`warn`|`error`. Indexes `(TenantId, FunctionId, At)` and `(TenantId, At)`.
+- `GET deploys` items now carry `buildStatus` (null until the build reported), `errorCount`, `warningCount` and
+  `findings` (first 5 build errors `{ code, where, message, fix }`). Full report: `GET monitor/builds/{buildId}`.
+
 ## Stores
 
 Root DB: `FunctionAppTenants`, `FunctionAppDeploys`, `FunctionAppServiceBatches` (batch ids, TTL 2 days).
