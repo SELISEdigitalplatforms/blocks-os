@@ -1412,8 +1412,32 @@ export class TranslationsPage {
     return (await requestPromise).postDataJSON() as Record<string, unknown>;
   }
 
-  get glossaryIssuesCheckbox() {
-    return this.page.getByRole("checkbox", { name: "Glossary issues" });
+  /**
+   * The "Glossary issues" filter chip: a toggle button with `aria-pressed`, shown only when the
+   * glossary-issue count under the other filters is above 0 or the filter is on (SPEC18).
+   * `.first()` is the desktop toolbar; the mobile sheet renders its own copy while open.
+   */
+  get glossaryIssuesFilter() {
+    return this.page.getByRole("button", { name: /^Glossary issues/ }).first();
+  }
+
+  /** All "Glossary issues" chips on the page (desktop row and, while open, the mobile sheet). */
+  get allGlossaryIssuesFilters() {
+    return this.page.getByRole("button", { name: /^Glossary issues/ });
+  }
+
+  /** The Modules filter button of the toolbar (desktop row). */
+  get modulesFilter() {
+    return this.page.getByRole("button", { name: /^Modules/ }).first();
+  }
+
+  /** Clicks the Glossary issues chip and waits for its pressed state to flip. */
+  async setGlossaryIssuesFilter(on: boolean) {
+    const chip = this.glossaryIssuesFilter;
+    await expect(chip).toHaveAttribute("aria-pressed", on ? "false" : "true");
+    await chip.click();
+    // Turning it off can remove the chip (count 0), so only an "on" state is asserted on the chip.
+    if (on) await expect(chip).toHaveAttribute("aria-pressed", "true");
   }
 
   /** The "N glossary issue(s)" badge on a key's row. */
