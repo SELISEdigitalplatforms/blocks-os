@@ -38,8 +38,8 @@ export const FunctionsPage = () => {
     <section className="flex flex-col gap-6 p-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight">{t("FUNCTIONS_PAGE.FUNCTIONS")}</h1>
-          <p className="mt-1 text-sm text-medium-emphasis">
+          <h1 className="text-xl font-semibold tracking-tight text-high-emphasis sm:text-2xl">{t("FUNCTIONS_PAGE.FUNCTIONS")}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
             {t("FUNCTIONS_PAGE.DEPLOY_CODE_AND_CALL")}
           </p>
         </div>

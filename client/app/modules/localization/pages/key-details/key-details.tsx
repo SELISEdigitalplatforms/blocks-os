@@ -253,7 +253,7 @@ const KeyDetails = () => {
       <div className="hidden md:flex">
         <LocalizationBreadcrumb currentTitle={keyDetails.keyName} />
       </div>
-      <h1 className="mt-5 text-2xl font-semibold">{keyDetails.keyName}</h1>
+      <h1 className="mt-5 text-xl font-semibold tracking-tight text-high-emphasis sm:text-2xl">{keyDetails.keyName}</h1>
       <Tabs defaultValue={tabId} className="mt-5">
         <div className="mb-5 flex justify-between text-base">
           <TabsList className="h-[42px] bg-blocks-primary-shades-300">

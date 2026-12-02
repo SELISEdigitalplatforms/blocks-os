@@ -1,11 +1,13 @@
-import { GraphAnalytics } from "@/modules/data/data-gateway/pages/graph-analytics"
+import { EndpointChip } from "@/modules/data/data-gateway/components/page-bar/endpoint-chip";
+import { DataGatewayFrame } from "@/modules/data/components/data-gateway-frame";
+import { GraphAnalytics } from "@/modules/data/data-gateway/pages/graph-analytics";
 
 const DataGatewayAnalyticsPage = () => {
   return (
-    <main className="flex flex-col gap-6 p-6">
+    <DataGatewayFrame titleSuffix={<EndpointChip />}>
       <GraphAnalytics />
-    </main>
-  )
-}
+    </DataGatewayFrame>
+  );
+};
 
-export default DataGatewayAnalyticsPage
+export default DataGatewayAnalyticsPage;

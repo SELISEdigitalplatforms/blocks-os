@@ -1,3 +1,4 @@
+import { RouteTitle } from "@/components/route-page-header/route-page-header";
 import { ReactNode, useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { useScopedPath } from "@seliseblocks/genesis-os";
@@ -885,7 +886,7 @@ const GlossaryTable = () => {
   return (
     <div>
       <div className="flex items-end justify-between">
-        <h1 className="text-2xl font-semibold">{t("GLOSSARY_TABLE.TITLE")}</h1>
+        <RouteTitle title={t("GLOSSARY_TABLE.TITLE")} />
         <GlossaryEditorSheet
           open={addModalOpen}
           onOpenChange={setAddModalOpen}

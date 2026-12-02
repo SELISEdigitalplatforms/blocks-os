@@ -109,7 +109,7 @@ describe("RequestsDrawer", () => {
   it("shows a loading state while the list is pending", () => {
     mockLists({ isPending: true });
     renderDrawer();
-    expect(screen.getByText("Loading entities")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading entities" })).toBeInTheDocument();
     expect(screen.queryByText("This project has no entities yet.")).not.toBeInTheDocument();
   });
 

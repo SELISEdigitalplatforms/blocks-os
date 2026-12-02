@@ -1,5 +1,5 @@
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 
-import { Loader } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { LogItem } from "@/modules/data/service-logs/components/logs-list/log-item";
@@ -15,25 +15,21 @@ import { useT } from "@seliseblocks/genesis-os/i18n";
 const NewDataAvailableIndicator = ({ onBottomClick }: { onBottomClick: () => void }) => {
   const { t } = useT("data.console");
   return (
-  <button
-    type="button"
-    className="absolute bottom-4 left-1/2 inline-flex h-9 -translate-x-1/2 cursor-pointer items-center justify-center whitespace-nowrap rounded-sm bg-primary px-4 py-2 text-sm font-medium text-primary-foreground ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-    onClick={(e) => {
-      e.stopPropagation();
-      onBottomClick();
-    }}
-  >
-    {t("LOGS_LIST.NEW_LOGS_AVAILABLE")}
-  </button>
-);
+    <button
+      type="button"
+      className="absolute bottom-4 left-1/2 inline-flex h-9 -translate-x-1/2 cursor-pointer items-center justify-center whitespace-nowrap rounded-sm bg-primary px-4 py-2 text-sm font-medium text-primary-foreground ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+      onClick={(e) => {
+        e.stopPropagation();
+        onBottomClick();
+      }}
+    >
+      {t("LOGS_LIST.NEW_LOGS_AVAILABLE")}
+    </button>
+  );
 };
 
 // UI: Loading Indicator for Older Data
-const OldDataFetchingIndicator = () => (
-  <div className="flex w-full items-center justify-center py-4">
-    <Loader size={80} className="animate-spin text-gray-400" />
-  </div>
-);
+const OldDataFetchingIndicator = () => <ContentSkeleton variant="list" rows={3} className="py-2" />;
 
 export const LogsList = () => {
   const { selectedService, filter, pageSize } = useContext(LogsViewerContext);

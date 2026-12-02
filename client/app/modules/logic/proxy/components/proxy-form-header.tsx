@@ -16,7 +16,7 @@ export const ProxyFormHeader = ({ isEdit, isPending, onCancel }: Props) => {
   return (
     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">
+        <h1 className="text-xl font-semibold tracking-tight text-high-emphasis sm:text-2xl">
           {isEdit ? t("PROXY_FORM_HEADER.EDIT_PROXY") : t("PROXY_FORM_HEADER.CREATE_PROXY")}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">

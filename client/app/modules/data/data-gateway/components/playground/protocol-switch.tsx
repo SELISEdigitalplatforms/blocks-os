@@ -47,7 +47,8 @@ export function ProtocolSwitch({ value: selected, onChange }: ProtocolSwitchProp
     <div
       role="radiogroup"
       aria-label={t("PLAYGROUND_PAGE.PROTOCOL")}
-      className="flex h-7 rounded-md border border-border/60 bg-card p-0.5"
+      // A field-style switch on the glass (not `bg-card`, which the frosted scope turns into a card).
+      className="flex h-8 rounded-sm border border-border bg-[var(--glass-field,hsl(var(--card)))] p-0.5"
     >
       {PROTOCOLS.map((value) => (
         <button
@@ -62,8 +63,10 @@ export function ProtocolSwitch({ value: selected, onChange }: ProtocolSwitchProp
           onClick={() => onChange(value)}
           onKeyDown={(event) => handleKeyDown(event, value)}
           className={cn(
-            "flex items-center gap-1.5 rounded-[4px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40",
-            selected === value ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground",
+            "flex items-center gap-1.5 rounded-[6px] px-3 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40",
+            selected === value
+              ? "bg-primary/10 text-primary"
+              : "text-muted-foreground hover:text-foreground",
           )}
         >
           {labels[value]}

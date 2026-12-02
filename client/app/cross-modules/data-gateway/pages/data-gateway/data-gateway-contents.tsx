@@ -1,4 +1,5 @@
 "use client";
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 
 import { useEffect, useState } from "react";
 import {
@@ -141,11 +142,7 @@ export function DataGatewayContents() {
       !!form.watch("databaseName"));
 
   if (isLoading) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground/40" />
-      </div>
-    );
+    return <ContentSkeleton variant="form" rows={5} className="py-2" />;
   }
 
   return (

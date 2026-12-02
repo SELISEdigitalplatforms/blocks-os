@@ -1,4 +1,5 @@
 "use client";
+import { RouteTitle } from "@/components/route-page-header/route-page-header";
 import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
 import { WorkflowList } from "@/modules/logic/workflow/components/workflow-list";
 import { AddWorkflow } from "@/modules/logic/workflow/components/add-workflow";
@@ -32,9 +33,7 @@ export const Workflows = () => {
     <section className="flex flex-col gap-6 p-4">
       <div className="flex min-h-10 items-center justify-between">
         <div className="flex items-center gap-3">
-          <h3 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            {t("WORKFLOWS.WORKFLOW")}
-          </h3>
+          <RouteTitle title={t("WORKFLOWS.WORKFLOW")} />
         </div>
       </div>
       <Card>

@@ -1,3 +1,4 @@
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAuthStore } from "@seliseblocks/genesis-os/store";
@@ -279,9 +280,7 @@ export default function ConnectPage() {
   if (!requestId || !isAuthenticated) {
     return (
       <ConnectShell title={t(KEY_CONNECT_WITH_BLOCKS_OS)}>
-        <div className="flex justify-center py-8">
-          <Loader2 className="h-6 w-6 animate-spin text-medium-emphasis" />
-        </div>
+        <ContentSkeleton variant="form" rows={3} className="py-4" />
       </ConnectShell>
     );
   }
@@ -320,9 +319,7 @@ export default function ConnectPage() {
   if (requestLoading) {
     return (
       <ConnectShell title={t(KEY_CONNECT_WITH_BLOCKS_OS)}>
-        <div className="flex justify-center py-8">
-          <Loader2 className="h-6 w-6 animate-spin text-medium-emphasis" />
-        </div>
+        <ContentSkeleton variant="form" rows={3} className="py-4" />
       </ConnectShell>
     );
   }

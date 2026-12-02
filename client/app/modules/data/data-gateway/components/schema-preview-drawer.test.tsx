@@ -157,7 +157,7 @@ describe("SchemaPreviewDrawer", () => {
     });
 
     fireEvent.click(screen.getByRole("radio", { name: /GraphQL/ }));
-    expect(screen.getByText(/Loading from gateway/)).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: /Loading from gateway/ })).toBeInTheDocument();
   });
 
   it("renders the child view (schema structure) with the Request Format tab for introspection-driven query/mutations", () => {

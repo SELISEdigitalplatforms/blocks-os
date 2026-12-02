@@ -1,3 +1,4 @@
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 import {
   useGetWorkflowExecutionById,
   useResumeWorkflowExecution,
@@ -18,24 +19,32 @@ import {
   buildExecutedSubgraph,
 } from "@/modules/logic/workflow/utils/workflow-execution-editor.util";
 import { NodeInspector } from "@/modules/logic/workflow/components/node-inspector";
-import { EditorFitConfig, WorkflowEditorControls } from "@/modules/logic/workflow/components/workflow-editor-controls";
+import {
+  EditorFitConfig,
+  WorkflowEditorControls,
+} from "@/modules/logic/workflow/components/workflow-editor-controls";
 
-import { getStatusConfig, shownExecutionStatus, WorkflowExecutionStatus } from "@/modules/logic/workflow/utils/workflow-execution-list.util";
+import {
+  getStatusConfig,
+  shownExecutionStatus,
+  WorkflowExecutionStatus,
+} from "@/modules/logic/workflow/utils/workflow-execution-list.util";
 import { WorkflowExecutionMode } from "@/modules/logic/workflow/models/workflow.model";
 import { WorkflowExecution } from "@/modules/logic/workflow/types/workflow.service.type";
 import { cn } from "@/lib/utils";
 import { upgradeNode } from "@/modules/logic/workflow/utils/node-upgraders";
 import { useT } from "@seliseblocks/genesis-os";
 
-export const WorkflowExecutionEditor = ({
-  execution,
-}: {
-  execution?: WorkflowExecution;
-}) => {
+export const WorkflowExecutionEditor = ({ execution }: { execution?: WorkflowExecution }) => {
   const { t } = useT("logic.workflow");
   const id = execution?.id || "";
-  const { setWorkflow, onNodeClick, selectedNode, deselectNode, setEditorMode, setExecutionMode } = useWorkflow();
-  const { data: responseData, isFetched, isLoading } = useGetWorkflowExecutionById({
+  const { setWorkflow, onNodeClick, selectedNode, deselectNode, setEditorMode, setExecutionMode } =
+    useWorkflow();
+  const {
+    data: responseData,
+    isFetched,
+    isLoading,
+  } = useGetWorkflowExecutionById({
     executionId: id,
   });
 
@@ -48,14 +57,16 @@ export const WorkflowExecutionEditor = ({
   const resume = useResumeWorkflowExecution();
   const [resumeError, setResumeError] = useState<string | null>(null);
   const canResume =
-    status === WorkflowExecutionStatus.Failed && execution?.executionMode === WorkflowExecutionMode.Production;
+    status === WorkflowExecutionStatus.Failed &&
+    execution?.executionMode === WorkflowExecutionMode.Production;
   const onResume = () => {
     setResumeError(null);
     resume.mutate(
       { executionId: id },
       {
         onSuccess: (result) => {
-          if (!result?.isSuccess) setResumeError(result?.error ?? t("WORKFLOW_EXECUTION_EDITOR.THIS_RUN_CANNOT_BE"));
+          if (!result?.isSuccess)
+            setResumeError(result?.error ?? t("WORKFLOW_EXECUTION_EDITOR.THIS_RUN_CANNOT_BE"));
         },
         onError: () => setResumeError(t("WORKFLOW_EXECUTION_EDITOR.THIS_RUN_CANNOT_BE")),
       },
@@ -84,7 +95,10 @@ export const WorkflowExecutionEditor = ({
   useEffect(() => {
     if (data?.workflowSnapshot && isFetched) {
       // Snapshot nodes may be v1 without a handle; upgrade them first so branching edges are recognised.
-      const workflowData = { ...data.workflowSnapshot, nodes: data.workflowSnapshot.nodes.map(upgradeNode) };
+      const workflowData = {
+        ...data.workflowSnapshot,
+        nodes: data.workflowSnapshot.nodes.map(upgradeNode),
+      };
 
       // Build the actually-executed subgraph via BFS
       const { reachableNodeIds, traversedEdgeIds } = buildExecutedSubgraph(
@@ -94,9 +108,7 @@ export const WorkflowExecutionEditor = ({
         data.items,
       );
 
-      const nodeExecutionMap = new Map(
-        data.nodeExecutions.map((ne) => [ne.nodeId, ne]),
-      );
+      const nodeExecutionMap = new Map(data.nodeExecutions.map((ne) => [ne.nodeId, ne]));
 
       // Style nodes — only colour nodes on the executed path
       workflowData.nodes.forEach((node) => {
@@ -149,11 +161,7 @@ export const WorkflowExecutionEditor = ({
     );
   }
   if (isLoading) {
-    return (
-      <div className="flex h-full w-full items-center justify-center text-muted-foreground">
-        <Loader2 className="h-10 w-10 animate-spin text-primary" />
-      </div>
-    );
+    return <ContentSkeleton variant="canvas" className="h-full p-4" />;
   }
   return (
     <div className="relative h-full w-full flex-1">
@@ -221,11 +229,19 @@ export const WorkflowExecutionEditor = ({
               title={t("WORKFLOW_EXECUTION_EDITOR.CONTINUE_FROM_THE_FAILED")}
               data-testid="execution-resume-button"
             >
-              {resume.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} {t("WORKFLOW_EXECUTION_EDITOR.RESUME")}
+              {resume.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Play className="h-4 w-4" />
+              )}{" "}
+              {t("WORKFLOW_EXECUTION_EDITOR.RESUME")}
             </Button>
           )}
           {resumeError && (
-            <span className="rounded-md bg-background/95 px-2 py-1 text-sm text-destructive" role="alert">
+            <span
+              className="rounded-md bg-background/95 px-2 py-1 text-sm text-destructive"
+              role="alert"
+            >
               {resumeError}
             </span>
           )}

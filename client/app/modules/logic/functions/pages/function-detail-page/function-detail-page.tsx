@@ -1,4 +1,5 @@
 "use client";
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useProjectStore, useScopedPath, useT, tStatic } from "@seliseblocks/genesis-os";
@@ -37,7 +38,10 @@ import { useGetVersions } from "@/modules/logic/functions/hooks/use-versions";
 import { useFunctionEditorStore } from "@/modules/logic/functions/store/function-editor-store";
 import { TERMINAL_RUN_STATUSES } from "@/modules/logic/functions/types/run.types";
 import { FunctionStatusChip } from "@/modules/logic/functions/components/function-status-chip";
-import { CodeEditor, type CodeEditorActions } from "@/modules/logic/functions/components/code-editor";
+import {
+  CodeEditor,
+  type CodeEditorActions,
+} from "@/modules/logic/functions/components/code-editor";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui-kits/tooltip/tooltip";
 import { ResizeHandle } from "@/modules/logic/functions/components/resize-handle";
 import { SandboxHelpCard } from "@/modules/logic/functions/components/sandbox-help-card";
@@ -55,7 +59,10 @@ import { FunctionGuide } from "@/modules/logic/functions/components/function-gui
 import { InstallScriptsToggle } from "@/modules/logic/functions/components/install-scripts-toggle";
 import { OutputActionsEditor } from "@/modules/logic/functions/components/output-actions-editor";
 import { RunsTable } from "@/modules/logic/functions/components/runs-table";
-import { RunsFilterBar, RunsFilterValue } from "@/modules/logic/functions/components/runs-filter-bar";
+import {
+  RunsFilterBar,
+  RunsFilterValue,
+} from "@/modules/logic/functions/components/runs-filter-bar";
 import { RunDetail } from "@/modules/logic/functions/components/run-detail";
 import { VersionsTable } from "@/modules/logic/functions/components/versions-table";
 import { DeleteFunctionDialog } from "@/modules/logic/functions/components/delete-function-dialog";
@@ -112,10 +119,42 @@ const CODE_CARD_MAX_HEIGHT = 1600;
  * `hint` is the tooltip that says what is behind the short word.
  */
 const SIDE_PANELS = [
-  { value: "test", get label() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.TEST"); }, get hint() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.RUN_THE_FUNCTION_WITH"); } },
-  { value: "environment", get label() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.RUNTIME"); }, get hint() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.VARIABLES_LIMITS_AND_SANDBOX"); } },
-  { value: "connections", get label() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.SERVICES"); }, get hint() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.CONNECT_MONGODB_REDIS_AND"); } },
-  { value: "guide", get label() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.GUIDE"); }, get hint() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.HOW_TO_WRITE_A"); } },
+  {
+    value: "test",
+    get label() {
+      return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.TEST");
+    },
+    get hint() {
+      return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.RUN_THE_FUNCTION_WITH");
+    },
+  },
+  {
+    value: "environment",
+    get label() {
+      return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.RUNTIME");
+    },
+    get hint() {
+      return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.VARIABLES_LIMITS_AND_SANDBOX");
+    },
+  },
+  {
+    value: "connections",
+    get label() {
+      return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.SERVICES");
+    },
+    get hint() {
+      return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.CONNECT_MONGODB_REDIS_AND");
+    },
+  },
+  {
+    value: "guide",
+    get label() {
+      return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.GUIDE");
+    },
+    get hint() {
+      return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.HOW_TO_WRITE_A");
+    },
+  },
 ] as const;
 type SidePanel = (typeof SIDE_PANELS)[number]["value"];
 
@@ -162,21 +201,26 @@ const EditorToolButton = ({
   </Tooltip>
 );
 
-const TAB_ORDER = [
-  "code",
-  "trigger",
-  "output",
-  "configuration",
-  "runs",
-  "versions",
-] as const;
+const TAB_ORDER = ["code", "trigger", "output", "configuration", "runs", "versions"] as const;
 const TAB_LABELS: Record<(typeof TAB_ORDER)[number], string> = {
-  get code() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.CODE"); },
-  get trigger() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.TRIGGER"); },
-  get output() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.OUTPUT"); },
-  get configuration() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.CONFIGURATION"); },
-  get runs() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.RUNS"); },
-  get versions() { return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.VERSIONS"); },
+  get code() {
+    return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.CODE");
+  },
+  get trigger() {
+    return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.TRIGGER");
+  },
+  get output() {
+    return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.OUTPUT");
+  },
+  get configuration() {
+    return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.CONFIGURATION");
+  },
+  get runs() {
+    return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.RUNS");
+  },
+  get versions() {
+    return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.VERSIONS");
+  },
 };
 
 /** The server's field errors when it sent them, else the fallback message. */
@@ -195,12 +239,19 @@ const countBadge = (count: number | undefined) => (count ? String(count) : "");
 /** The deploy button: building, first deploy, the next version, or up to date. */
 const deployButtonLabel = (
   upToDate: string,
-  state: { isBuilding: boolean; isDeployed: boolean; hasUndeployedChanges: boolean; nextVersion: number },
+  state: {
+    isBuilding: boolean;
+    isDeployed: boolean;
+    hasUndeployedChanges: boolean;
+    nextVersion: number;
+  },
 ) => {
   if (state.isBuilding) return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.BUILDING");
   if (!state.isDeployed) return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.DEPLOY");
   if (state.hasUndeployedChanges) {
-    return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.DEPLOY_V", { value: state.nextVersion });
+    return tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.DEPLOY_V", {
+      value: state.nextVersion,
+    });
   }
   return upToDate;
 };
@@ -237,8 +288,12 @@ export const FunctionDetailPage = () => {
     isBuilding,
     buildId: deployBuildId,
   } = useDeploy(functionId, {
-    onDeployed: (version) => showSuccessToast({ description: t("FUNCTION_DETAIL_PAGE.DEPLOYED_AS_V", { number: version.number }) }),
-    onFailed: (error) => showRequestError(error, t("FUNCTION_DETAIL_PAGE.FAILED_TO_DEPLOY_FUNCTION")),
+    onDeployed: (version) =>
+      showSuccessToast({
+        description: t("FUNCTION_DETAIL_PAGE.DEPLOYED_AS_V", { number: version.number }),
+      }),
+    onFailed: (error) =>
+      showRequestError(error, t("FUNCTION_DETAIL_PAGE.FAILED_TO_DEPLOY_FUNCTION")),
   });
   const { mutateAsync: renameAsync, isPending: isRenaming } = useUpdateFunction();
   const { mutateAsync: exportAsync, isPending: isExporting } = useExportFunction();
@@ -247,7 +302,9 @@ export const FunctionDetailPage = () => {
   const handleExport = async () => {
     try {
       downloadExportFile(await exportAsync(functionId));
-      showSuccessToast({ description: t("FUNCTION_DETAIL_PAGE.EXPORT_DOWNLOADED_UNSAVED_CHANGES") });
+      showSuccessToast({
+        description: t("FUNCTION_DETAIL_PAGE.EXPORT_DOWNLOADED_UNSAVED_CHANGES"),
+      });
     } catch (error) {
       showErrorToast({ errors: importErrorOf(error).message });
     }
@@ -337,7 +394,9 @@ export const FunctionDetailPage = () => {
 
   useEffect(() => {
     if (functionId && isFetched && !isLoading && !fn) {
-      showErrorToast({ errors: tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.FUNCTION_NOT_FOUND") });
+      showErrorToast({
+        errors: tStatic(LOGIC_FUNCTIONS_MODULE, "FUNCTION_DETAIL_PAGE.FUNCTION_NOT_FOUND"),
+      });
       navigate(scoped("functions"));
     }
   }, [functionId, isFetched, isLoading, fn, navigate, scoped]);
@@ -383,11 +442,7 @@ export const FunctionDetailPage = () => {
   };
 
   if (isLoading || !isFetched) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
+    return <ContentSkeleton variant="detail" className="p-6" />;
   }
   if (!fn) return null;
 
@@ -403,7 +458,9 @@ export const FunctionDetailPage = () => {
 
   const runs = runsData?.data ?? [];
   const hasActiveRun = runs.some((run) => !TERMINAL_RUN_STATUSES.includes(run.status));
-  const hasRunFilters = [queryParams.runStatus, queryParams.runTrigger, queryParams.runSearch].some(Boolean);
+  const hasRunFilters = [queryParams.runStatus, queryParams.runTrigger, queryParams.runSearch].some(
+    Boolean,
+  );
 
   const tabBadges: Record<(typeof TAB_ORDER)[number], string> = {
     code: "",
@@ -427,7 +484,7 @@ export const FunctionDetailPage = () => {
             <div className="flex items-center gap-2.5">
               {renameDraft === null ? (
                 <>
-                  <h1 className="truncate text-2xl font-bold tracking-tight">{fn.name}</h1>
+                  <h1 className="truncate text-xl font-semibold tracking-tight text-high-emphasis sm:text-2xl">{fn.name}</h1>
                   <Button
                     variant="ghost"
                     size="icon"
@@ -480,7 +537,16 @@ export const FunctionDetailPage = () => {
               <span>
                 {isDeployed ? (
                   <>
-                    {renderRichText(t("FUNCTION_DETAIL_PAGE.ACTIVE_0_V_0", { activeVersionNumber: fn.activeVersionNumber ?? "" }), [(children) => <code className="font-mono font-semibold text-primary">{children}</code>])}
+                    {renderRichText(
+                      t("FUNCTION_DETAIL_PAGE.ACTIVE_0_V_0", {
+                        activeVersionNumber: fn.activeVersionNumber ?? "",
+                      }),
+                      [
+                        (children) => (
+                          <code className="font-mono font-semibold text-primary">{children}</code>
+                        ),
+                      ],
+                    )}
                   </>
                 ) : (
                   t("FUNCTION_DETAIL_PAGE.NOT_DEPLOYED")
@@ -624,7 +690,9 @@ export const FunctionDetailPage = () => {
                 <div className="flex shrink-0 items-center gap-1">
                   <span className="hidden text-xs text-low-emphasis sm:inline">
                     {activeFile === "index.js"
-                      ? t("FUNCTION_DETAIL_PAGE.ES_MODULES_LINES", { length: indexJs.split("\n").length })
+                      ? t("FUNCTION_DETAIL_PAGE.ES_MODULES_LINES", {
+                          length: indexJs.split("\n").length,
+                        })
                       : t("FUNCTION_DETAIL_PAGE.VERSION_RANGES_INSTALLED_ON")}
                   </span>
                   {/* Monaco owns all three; these only make them visible. Every one keeps its
@@ -647,7 +715,11 @@ export const FunctionDetailPage = () => {
                     />
                     <EditorToolButton
                       label={t("FUNCTION_DETAIL_PAGE.WRAP_LINES")}
-                      hint={isWrapped ? t("FUNCTION_DETAIL_PAGE.STOP_WRAPPING_LONG_LINES") : t("FUNCTION_DETAIL_PAGE.WRAP_LONG_LINES")}
+                      hint={
+                        isWrapped
+                          ? t("FUNCTION_DETAIL_PAGE.STOP_WRAPPING_LONG_LINES")
+                          : t("FUNCTION_DETAIL_PAGE.WRAP_LONG_LINES")
+                      }
                       icon={WrapText}
                       isActive={isWrapped}
                       onClick={() => setIsWrapped((wrapped) => !wrapped)}
@@ -690,7 +762,12 @@ export const FunctionDetailPage = () => {
                 />
               )}
               <p className="shrink-0 border-t bg-surface-app px-4 py-2.5 text-xs text-medium-emphasis">
-                {renderRichText(t("FUNCTION_DETAIL_PAGE.NATIVE_0_FETCH_0"), [(children) => <code className="font-mono">{children}</code>, (children) => <code className="font-mono">{children}</code>, (children) => <code className="font-mono">{children}</code>, (children) => <code className="font-mono">{children}</code>])}
+                {renderRichText(t("FUNCTION_DETAIL_PAGE.NATIVE_0_FETCH_0"), [
+                  (children) => <code className="font-mono">{children}</code>,
+                  (children) => <code className="font-mono">{children}</code>,
+                  (children) => <code className="font-mono">{children}</code>,
+                  (children) => <code className="font-mono">{children}</code>,
+                ])}
               </p>
               <ResizeHandle
                 targetRef={codeCardRef}
@@ -725,7 +802,9 @@ export const FunctionDetailPage = () => {
                     {panel.value === "connections" && setupIssueCount > 0 && (
                       <span
                         className="h-1.5 w-1.5 rounded-full bg-warning-700"
-                        aria-label={t("FUNCTION_DETAIL_PAGE.SETUP_ISSUES", { count: setupIssueCount })}
+                        aria-label={t("FUNCTION_DETAIL_PAGE.SETUP_ISSUES", {
+                          count: setupIssueCount,
+                        })}
                       />
                     )}
                   </TabsTrigger>
@@ -813,7 +892,9 @@ export const FunctionDetailPage = () => {
               <Card>
                 <CardContent className="flex flex-col gap-4 p-5">
                   <div className="flex flex-col gap-1">
-                    <span className="text-base font-semibold">{t("FUNCTION_DETAIL_PAGE.LIMITS")}</span>
+                    <span className="text-base font-semibold">
+                      {t("FUNCTION_DETAIL_PAGE.LIMITS")}
+                    </span>
                     <span className="text-xs leading-relaxed text-medium-emphasis">
                       {t("FUNCTION_DETAIL_PAGE.APPLIED_TO_EVERY_INVOCATION")}
                     </span>
@@ -824,7 +905,9 @@ export const FunctionDetailPage = () => {
               <Card>
                 <CardContent className="flex flex-col gap-4 p-5">
                   <div className="flex flex-col gap-1">
-                    <span className="text-base font-semibold">{t("FUNCTION_DETAIL_PAGE.RETRIES")}</span>
+                    <span className="text-base font-semibold">
+                      {t("FUNCTION_DETAIL_PAGE.RETRIES")}
+                    </span>
                     <span className="text-xs leading-relaxed text-medium-emphasis">
                       {t("FUNCTION_DETAIL_PAGE.WHAT_HAPPENS_WHEN_A")}
                     </span>

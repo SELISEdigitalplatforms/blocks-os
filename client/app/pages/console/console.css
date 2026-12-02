@@ -2,7 +2,8 @@
 .os-console {
   --glass: hsl(0 0% 100% / 0.32);
   --glass-solid: hsl(0 0% 100% / 0.94);
-  --glass-field: hsl(0 0% 100% / 0.88);
+  /* Fields are solid: the card colour, white in light mode. */
+  --glass-field: hsl(var(--card));
   --frost-edge: 0 0 #0000;
   --frost-divider: 214 18% 82%;
   --frost-muted: 215 20% 34%;
@@ -26,7 +27,7 @@
 .dark .os-console {
   --glass: hsl(218 32% 18% / 0.4);
   --glass-solid: hsl(218 30% 13% / 0.96);
-  --glass-field: hsl(218 30% 14% / 0.78);
+  --glass-field: hsl(var(--card));
   --frost-edge: 0 0 #0000;
   --frost-divider: 216 18% 30%;
   --frost-muted: 215 17% 67%;

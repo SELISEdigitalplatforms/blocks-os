@@ -24,9 +24,19 @@ import {
 import { gatewayBaseUrl, type RestRequest } from "@/modules/data/data-gateway/rest/rest-client";
 import { routeIdFor } from "@/modules/data/data-gateway/rest/route-id";
 import { BodyEditor } from "@/modules/data/data-gateway/components/rest-playground/body-editor";
-import { ConfirmBulkDialog, needsConfirm, type ConfirmKind } from "@/modules/data/data-gateway/components/rest-playground/confirm-bulk-dialog";
-import { ParamsEditor, suggestedParamKeys } from "@/modules/data/data-gateway/components/rest-playground/params-editor";
-import { RequestBar, selectItemIdPlaceholder } from "@/modules/data/data-gateway/components/rest-playground/request-bar";
+import {
+  ConfirmBulkDialog,
+  needsConfirm,
+  type ConfirmKind,
+} from "@/modules/data/data-gateway/components/rest-playground/confirm-bulk-dialog";
+import {
+  ParamsEditor,
+  suggestedParamKeys,
+} from "@/modules/data/data-gateway/components/rest-playground/params-editor";
+import {
+  RequestBar,
+  selectItemIdPlaceholder,
+} from "@/modules/data/data-gateway/components/rest-playground/request-bar";
 import { ResponsePanel } from "@/modules/data/data-gateway/components/rest-playground/response-panel";
 import { useRestSchemas } from "@/modules/data/data-gateway/components/rest-playground/use-rest-schemas";
 import { useRestSender } from "@/modules/data/data-gateway/components/rest-playground/use-rest-sender";
@@ -59,7 +69,8 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "headers", label: "REST_PLAYGROUND.TAB_HEADERS" },
 ];
 const TAB_TRIGGER =
-  "h-7 rounded-sm px-3 text-xs text-muted-foreground data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none";
+  // Blocks One underline tabs, sitting on the row's divider.
+  "h-full rounded-none border-b-2 border-transparent px-0.5 text-xs font-medium text-muted-foreground shadow-none hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none";
 
 const tabFor = (method: RestMethod): Tab => (method === "GET" ? "params" : "body");
 
@@ -163,8 +174,8 @@ export function RestWorkspace({ incoming }: RestWorkspaceProps) {
             onValueChange={(value) => setTab(value as Tab)}
             className="flex min-h-0 flex-1 flex-col"
           >
-            <div className="flex h-10 shrink-0 items-center border-b border-border/40 bg-muted/10 px-4">
-              <TabsList className="h-7 gap-0.5 bg-transparent p-0">
+            <div className="flex h-10 shrink-0 items-center border-b border-border/40 px-4">
+              <TabsList className="h-full gap-4 self-stretch rounded-none border-0 bg-transparent p-0">
                 {TABS.filter(({ value }) => hasBody || value !== "body").map(({ value, label }) => (
                   <TabsTrigger key={value} value={value} className={TAB_TRIGGER}>
                     {t(label)}
@@ -203,7 +214,9 @@ export function RestWorkspace({ incoming }: RestWorkspaceProps) {
                 <div className="flex flex-wrap gap-x-2">
                   {/* eslint-disable-next-line no-restricted-syntax -- HTTP header name, not translatable */}
                   <dt className="font-medium text-foreground">x-blocks-key:</dt>
-                  <dd className="text-muted-foreground">{t("REST_PLAYGROUND.HEADERS_CONSOLE_KEY")}</dd>
+                  <dd className="text-muted-foreground">
+                    {t("REST_PLAYGROUND.HEADERS_CONSOLE_KEY")}
+                  </dd>
                 </div>
                 {willSendBody && (
                   <div className="flex flex-wrap gap-x-2">
@@ -214,7 +227,9 @@ export function RestWorkspace({ incoming }: RestWorkspaceProps) {
                   </div>
                 )}
               </dl>
-              <p className="mt-3 text-xs text-muted-foreground">{t("REST_PLAYGROUND.HEADERS_NOTE")}</p>
+              <p className="mt-3 text-xs text-muted-foreground">
+                {t("REST_PLAYGROUND.HEADERS_NOTE")}
+              </p>
             </TabsContent>
           </Tabs>
           {isMockTagged && (

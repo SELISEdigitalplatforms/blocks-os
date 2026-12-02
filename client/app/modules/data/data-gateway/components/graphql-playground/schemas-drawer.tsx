@@ -1,4 +1,5 @@
 "use client";
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 
 import {
   Drawer,
@@ -19,7 +20,7 @@ import {
   type SchemaField,
 } from "@/modules/data/data-gateway/utils/generate-preview-queries";
 import { EMPTY_QUERY_FIELD_NAME } from "@/modules/data/data-gateway/utils/graphql-constants";
-import { Boxes, Check, ChevronDown, ChevronRight, FilePenLine, Loader, Search, X } from "lucide-react";
+import { Boxes, Check, ChevronDown, ChevronRight, FilePenLine, Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
@@ -135,7 +136,9 @@ function CollapsibleSection({
         ) : (
           <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         )}
-        <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">{title}</span>
+        <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+          {title}
+        </span>
         <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary ring-1 ring-primary/15">
           {count}
         </span>
@@ -210,9 +213,7 @@ function InlineTypeFields({
                 {field.name}
               </code>
               <span className="text-muted-foreground">:</span>
-              <span className="text-indigo-400">
-                {resolveTypeName(field.type)}
-              </span>
+              <span className="text-indigo-400">{resolveTypeName(field.type)}</span>
             </div>
             {isFieldExpanded && canExpand && (
               <div className="ml-3">
@@ -247,9 +248,7 @@ function InlineTypeFields({
               )}
               <code className="font-medium">{field.name}</code>
               <span className="text-muted-foreground">:</span>
-              <span className="text-indigo-400">
-                {resolveTypeName(field.type)}
-              </span>
+              <span className="text-indigo-400">{resolveTypeName(field.type)}</span>
               {field.defaultValue && (
                 <span className="text-muted-foreground">= {field.defaultValue}</span>
               )}
@@ -374,9 +373,7 @@ function OperationField({
           onClick={handleCopy}
           className={cn(
             "shrink-0 px-2 py-1.5 transition-all",
-            isCopied
-              ? "text-emerald-400"
-              : "text-muted-foreground hover:text-primary",
+            isCopied ? "text-emerald-400" : "text-muted-foreground hover:text-primary",
           )}
           title={tx("SCHEMAS_DRAWER.USE_IN_QUERY_EDITOR")}
         >
@@ -568,11 +565,7 @@ export function SchemasDrawer({
 
           {/* Content */}
           <ScrollArea className="relative flex-1">
-            {isLoading && (
-              <div className="flex items-center justify-center py-16">
-                <Loader className="h-5 w-5 animate-spin text-muted-foreground" />
-              </div>
-            )}
+            {isLoading && <ContentSkeleton variant="list" rows={6} className="px-4" />}
             {!isLoading && !filtered && (
               <div className="py-16 text-center text-xs text-muted-foreground">
                 {tx("SCHEMAS_DRAWER.NO_SCHEMA_DATA_AVAILABLE")}
@@ -580,7 +573,10 @@ export function SchemasDrawer({
             )}
             {!isLoading && filtered && (
               <div className="py-2">
-                <CollapsibleSection title={tx("SCHEMAS_DRAWER.QUERIES")} count={filtered.queries.length}>
+                <CollapsibleSection
+                  title={tx("SCHEMAS_DRAWER.QUERIES")}
+                  count={filtered.queries.length}
+                >
                   {filtered.queries.map((field) => (
                     <OperationField
                       key={field.name}
@@ -592,7 +588,10 @@ export function SchemasDrawer({
                   ))}
                 </CollapsibleSection>
 
-                <CollapsibleSection title={tx("SCHEMAS_DRAWER.MUTATIONS")} count={filtered.mutations.length}>
+                <CollapsibleSection
+                  title={tx("SCHEMAS_DRAWER.MUTATIONS")}
+                  count={filtered.mutations.length}
+                >
                   {filtered.mutations.map((field) => (
                     <OperationField
                       key={field.name}
@@ -604,25 +603,38 @@ export function SchemasDrawer({
                   ))}
                 </CollapsibleSection>
 
-                <CollapsibleSection title={tx("SCHEMAS_DRAWER.TYPES")} count={filtered.objectTypes.length}>
+                <CollapsibleSection
+                  title={tx("SCHEMAS_DRAWER.TYPES")}
+                  count={filtered.objectTypes.length}
+                >
                   {filtered.objectTypes.map((type) => (
                     <ExpandableType key={type.name} type={type} typeMap={typeMap} />
                   ))}
                 </CollapsibleSection>
 
-                <CollapsibleSection title={tx("SCHEMAS_DRAWER.RESULT_TYPES")} count={filtered.resultTypes.length}>
+                <CollapsibleSection
+                  title={tx("SCHEMAS_DRAWER.RESULT_TYPES")}
+                  count={filtered.resultTypes.length}
+                >
                   {filtered.resultTypes.map((type) => (
                     <ExpandableType key={type.name} type={type} typeMap={typeMap} />
                   ))}
                 </CollapsibleSection>
 
-                <CollapsibleSection title={tx("SCHEMAS_DRAWER.INPUT_TYPES")} count={filtered.inputTypes.length}>
+                <CollapsibleSection
+                  title={tx("SCHEMAS_DRAWER.INPUT_TYPES")}
+                  count={filtered.inputTypes.length}
+                >
                   {filtered.inputTypes.map((type) => (
                     <ExpandableType key={type.name} type={type} typeMap={typeMap} />
                   ))}
                 </CollapsibleSection>
 
-                <CollapsibleSection title={tx("SCHEMAS_DRAWER.ENUMS")} count={filtered.enums.length} defaultOpen={false}>
+                <CollapsibleSection
+                  title={tx("SCHEMAS_DRAWER.ENUMS")}
+                  count={filtered.enums.length}
+                  defaultOpen={false}
+                >
                   {filtered.enums.map((type) => (
                     <ExpandableType key={type.name} type={type} typeMap={typeMap} />
                   ))}

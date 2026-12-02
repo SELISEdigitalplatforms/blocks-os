@@ -1,4 +1,4 @@
-import { Loader } from "lucide-react";
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { LogItem } from "./log-item";
@@ -26,11 +26,7 @@ const NewDataAvailableIndicator = ({ onBottomClick }: { onBottomClick: () => voi
   );
 };
 // UI: Loading Indicator for Older Data
-const OldDataFetchingIndicator = () => (
-  <div className="flex w-full items-center justify-center py-4">
-    <Loader size={80} className="animate-spin text-gray-400" />
-  </div>
-);
+const OldDataFetchingIndicator = () => <ContentSkeleton variant="list" rows={3} className="py-2" />;
 export const LogsList = () => {
   const { t } = useT("os.lmt");
   const { selectedService, selectedServiceNames, filter, pageSize, isServicesLoading, services } =

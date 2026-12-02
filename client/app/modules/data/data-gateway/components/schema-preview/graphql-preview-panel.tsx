@@ -1,4 +1,5 @@
 "use client";
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 
 import { CopyToClipboardButton } from "@/components/copy-to-clipboard-button";
 import { Button } from "@/components/ui-kits/button/button";
@@ -14,7 +15,10 @@ import atomDark from "react-syntax-highlighter/dist/esm/styles/prism/atom-dark";
 import prism from "react-syntax-highlighter/dist/esm/styles/prism/prism";
 import { buildPreviewSections } from "@/modules/data/data-gateway/utils/generate-preview-queries";
 import { writePlaygroundHandoff } from "@/modules/data/data-gateway/utils/playground-handoff";
-import { operationFor, type OperationGroup } from "@/modules/data/data-gateway/components/schema-preview/operations";
+import {
+  operationFor,
+  type OperationGroup,
+} from "@/modules/data/data-gateway/components/schema-preview/operations";
 import { PreviewEmptyState } from "@/modules/data/data-gateway/components/schema-preview/preview-empty-state";
 
 type GraphQLPreviewPanelProps = {
@@ -63,10 +67,12 @@ export function GraphQLPreviewPanel({
 
   if (isLoading) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-foreground/80">
-        <span className="inline-block size-6 animate-spin rounded-full border-2 border-foreground/20 border-t-foreground/70" />
-        <span className="text-xs">{t("SCHEMA_PREVIEW_DRAWER.LOADING_FROM_GATEWAY")}</span>
-      </div>
+      <ContentSkeleton
+        variant="code"
+        rows={12}
+        className="h-full p-4"
+        label={t("SCHEMA_PREVIEW_DRAWER.LOADING_FROM_GATEWAY")}
+      />
     );
   }
 

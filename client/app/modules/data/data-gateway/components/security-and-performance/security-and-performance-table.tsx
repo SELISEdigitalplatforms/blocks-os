@@ -1,12 +1,23 @@
 "use client";
 
-import { Schema, SecurityTableProps } from "@/modules/data/data-gateway/models/security-and-performance";
+import {
+  Schema,
+  SecurityTableProps,
+} from "@/modules/data/data-gateway/models/security-and-performance";
 import { cn } from "@/lib/utils";
 import { ChevronRight, Database, ShieldOff } from "lucide-react";
 
 import { ACCESS_LEVEL_TO_TYPE } from "@/modules/data/data-gateway/constants/schema-access-control";
-import { piiFieldCount, schemaRisk, type SchemaRisk } from "@/modules/data/data-gateway/utils/security-summary";
-import { ACCESS_TIER_LABELS, AccessTierBadge, tierFromLevel } from "@/modules/data/data-gateway/components/primitives";
+import {
+  piiFieldCount,
+  schemaRisk,
+  type SchemaRisk,
+} from "@/modules/data/data-gateway/utils/security-summary";
+import {
+  ACCESS_TIER_LABELS,
+  AccessTierBadge,
+  tierFromLevel,
+} from "@/modules/data/data-gateway/components/primitives";
 import { useT, tStatic } from "@seliseblocks/genesis-os/i18n";
 
 const DATA_GATEWAY_SCHEMA_MODULE = "data.gateway.schema";
@@ -21,10 +32,34 @@ const DATA_GATEWAY_SCHEMA_MODULE = "data.gateway.schema";
  * schema page's own left-to-right order) changed.
  */
 const CRUD_COLUMNS = [
-  { key: "V", get verb() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "common:VIEW"); }, levelKey: "readAccessLevel" },
-  { key: "C", get verb() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "common:CREATE"); }, levelKey: "writeAccessLevel" },
-  { key: "E", get verb() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "common:EDIT"); }, levelKey: "editAccessLevel" },
-  { key: "D", get verb() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "common:DELETE"); }, levelKey: "deleteAccessLevel" },
+  {
+    key: "V",
+    get verb() {
+      return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "common:VIEW");
+    },
+    levelKey: "readAccessLevel",
+  },
+  {
+    key: "C",
+    get verb() {
+      return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "common:CREATE");
+    },
+    levelKey: "writeAccessLevel",
+  },
+  {
+    key: "E",
+    get verb() {
+      return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "common:EDIT");
+    },
+    levelKey: "editAccessLevel",
+  },
+  {
+    key: "D",
+    get verb() {
+      return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "common:DELETE");
+    },
+    levelKey: "deleteAccessLevel",
+  },
 ] as const;
 
 const SEVERITY_EDGE: Record<SchemaRisk["severity"], string> = {
@@ -76,14 +111,21 @@ const SecurityAndPerformanceTable = ({ schemas, onRowClick }: SecurityTableProps
 
   const piiLabel = (pii: number): string => {
     if (pii === 0) return t("SECURITY_AND_PERFORMANCE_TABLE.NONE");
-    return pii === 1 ? t("SECURITY_AND_PERFORMANCE_TABLE.1_FIELD") : t("SECURITY_AND_PERFORMANCE_TABLE.PII_FIELDS_2", { pii });
+    return pii === 1
+      ? t("SECURITY_AND_PERFORMANCE_TABLE.1_FIELD")
+      : t("SECURITY_AND_PERFORMANCE_TABLE.PII_FIELDS_2", { pii });
   };
 
   return (
     <div className="min-w-0 md:min-w-[760px]">
-      <div className="sticky top-0 z-10 hidden h-8 items-center gap-4 border-b border-border/30 bg-muted/20 px-5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground md:flex">
+      <div
+        data-grid-header=""
+        className="sticky top-0 z-10 hidden h-10 items-center gap-4 border-b border-border bg-[var(--glass-solid,hsl(var(--card)))] px-5 text-[11px] font-semibold uppercase tracking-[0.08em] text-primary backdrop-blur-md md:flex"
+      >
         <span className="min-w-0 flex-1">{t("SECURITY_AND_PERFORMANCE_TABLE.SCHEMA")}</span>
-        <span className="w-[186px] shrink-0 whitespace-nowrap">{t("SECURITY_AND_PERFORMANCE_TABLE.VIEW_CREATE_EDIT_DELETE")}</span>
+        <span className="w-[186px] shrink-0 whitespace-nowrap">
+          {t("SECURITY_AND_PERFORMANCE_TABLE.VIEW_CREATE_EDIT_DELETE")}
+        </span>
         <span className="w-[150px] shrink-0">{t("SECURITY_AND_PERFORMANCE_TABLE.EXPOSURE")}</span>
         <span className="w-[110px] shrink-0">{t("SECURITY_AND_PERFORMANCE_TABLE.PII_FIELDS")}</span>
         <span className="w-6 shrink-0" />
@@ -101,7 +143,9 @@ const SecurityAndPerformanceTable = ({ schemas, onRowClick }: SecurityTableProps
                 onClick={() => onRowClick(schema)}
                 // The row reads as a long run of text; the name is what a
                 // screen reader should announce for it.
-                aria-label={t("SECURITY_AND_PERFORMANCE_TABLE.OPEN_SCHEMANAME", { schemaName: schema.schemaName })}
+                aria-label={t("SECURITY_AND_PERFORMANCE_TABLE.OPEN_SCHEMANAME", {
+                  schemaName: schema.schemaName,
+                })}
                 className="group relative grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-border/20 px-3 py-3 text-left transition-colors hover:bg-muted/20 md:flex md:h-[52px] md:gap-4 md:px-5 md:py-0"
               >
                 <span

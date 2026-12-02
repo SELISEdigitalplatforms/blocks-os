@@ -1552,12 +1552,12 @@ export function LanguageTable() {
       <Tabs value={tabId} className="flex w-full min-w-0 flex-col">
         <header className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <h1 className="text-2xl font-semibold leading-tight tracking-[-0.03em] text-high-emphasis sm:text-[28px]">
+            <h1 className="text-xl font-semibold tracking-tight text-high-emphasis sm:text-2xl">
               {isKeysTab
                 ? t("LANGUAGE_TABLE.TAB_TRANSLATION_KEYS")
                 : t("LANGUAGE_TABLE.TAB_HISTORY")}
             </h1>
-            <div className="mt-1 min-h-5 text-[13px] text-muted-foreground">
+            <div className="mt-1 min-h-5 text-sm text-muted-foreground">
               {!isKeysTab && t("LANGUAGE_TABLE.HISTORY_DESCRIPTION")}
               {isKeysTab &&
                 (isLoading ? (

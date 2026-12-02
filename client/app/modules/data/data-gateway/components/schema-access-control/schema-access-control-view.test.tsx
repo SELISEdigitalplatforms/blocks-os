@@ -161,7 +161,7 @@ describe("SchemaAccessControlView", () => {
       isFetching: true,
     });
     render(<SchemaAccessControlView {...baseProps} defaultAccessLevel={3} />);
-    expect(screen.getByText("Loading access rules…")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading access rules…" })).toBeInTheDocument();
   });
 
   it("infers custom access when the default level is unknown but policies exist", () => {

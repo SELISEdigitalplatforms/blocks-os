@@ -1,3 +1,4 @@
+import { RouteTitle } from "@/components/route-page-header/route-page-header";
 import { useEffect, useState } from "react";
 import { Check, CheckCircle2, Copy, FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import {
@@ -92,7 +93,7 @@ export const ExtensionGuides = () => {
       <div className="flex items-center gap-3">
         <FileText className="h-6 w-6 text-muted-foreground" />
         <div>
-          <h1 className="text-2xl font-semibold">{t("EXTENSION_GUIDES.TITLE")}</h1>
+          <RouteTitle title={t("EXTENSION_GUIDES.TITLE")} />
           <p className="mt-1 text-sm text-muted-foreground">{t("EXTENSION_GUIDES.SUBTITLE")}</p>
         </div>
       </div>

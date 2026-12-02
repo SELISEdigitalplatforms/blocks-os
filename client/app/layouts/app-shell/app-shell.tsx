@@ -7,6 +7,7 @@ import { CommandPaletteProvider } from "@/components/layout/command-palette/comm
 import { useNavSections } from "@/hooks/use-nav-sections";
 import { useSidebarPreferencesSync } from "@/hooks/use-sidebar-preferences-sync";
 import { type Menu } from "@/models/menu-models";
+import { NavSectionsContext } from "@/components/route-page-header/route-page-header";
 import "@/layouts/project-overview/project.css";
 
 /**
@@ -24,23 +25,25 @@ export function AppShell({
   useSidebarPreferencesSync();
 
   return (
-    <BreadcrumbTrailProvider>
-      <CommandPaletteProvider sections={sections}>
-        {/* The project shell's scope (`project.css`): its corner radius and hairline ring, so the
+    <NavSectionsContext.Provider value={sections}>
+      <BreadcrumbTrailProvider>
+        <CommandPaletteProvider sections={sections}>
+          {/* The project shell's scope (`project.css`): its corner radius and hairline ring, so the
             sidebar's search button and controls look the same as on /app/project. */}
-        <SidebarProvider className="os-project-shell">
-          <AppSidebar sections={sections} />
-          <SidebarInset className="flex h-svh min-w-0 flex-col overflow-hidden bg-surface-app">
-            <AppTopbar sections={sections} />
-            <div
-              data-slot="dashboard-main"
-              className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
-            >
-              {children}
-            </div>
-          </SidebarInset>
-        </SidebarProvider>
-      </CommandPaletteProvider>
-    </BreadcrumbTrailProvider>
+          <SidebarProvider className="os-project-shell">
+            <AppSidebar sections={sections} />
+            <SidebarInset className="flex h-svh min-w-0 flex-col overflow-hidden bg-surface-app">
+              <AppTopbar sections={sections} />
+              <div
+                data-slot="dashboard-main"
+                className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+              >
+                {children}
+              </div>
+            </SidebarInset>
+          </SidebarProvider>
+        </CommandPaletteProvider>
+      </BreadcrumbTrailProvider>
+    </NavSectionsContext.Provider>
   );
 }

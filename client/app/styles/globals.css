@@ -880,7 +880,7 @@
 @layer base {
   :root {
     --glass: hsl(0 0% 100% / 0.58);
-    --glass-field: hsl(0 0% 100% / 0.72);
+    --glass-field: hsl(var(--card));
     --glass-pop: hsl(0 0% 100% / 0.86);
     --glass-bar: hsl(0 0% 100% / 0.55);
     --frost-edge: inset 0 1px 0 hsl(0 0% 100% / 0.9), inset 0 0 0 1px hsl(0 0% 100% / 0.4);
@@ -892,7 +892,7 @@
 
   :root[class~="dark"] {
     --glass: hsl(218 30% 12% / 0.5);
-    --glass-field: hsl(218 26% 18% / 0.45);
+    --glass-field: hsl(var(--card));
     --glass-pop: hsl(218 30% 13% / 0.9);
     --glass-bar: hsl(218 32% 9% / 0.55);
     --frost-edge: inset 0 1px 0 hsl(0 0% 100% / 0.07);
@@ -1044,7 +1044,8 @@
    ────────────────────────────────────────────────────────────────────────── */
 :root {
   --modal-glass: hsl(0 0% 100% / 0.78);
-  --modal-field: hsl(0 0% 100% / 0.88);
+  /* Fields in modals are solid: the card colour, white in light mode. */
+  --modal-field: hsl(var(--card));
   --modal-tile: hsl(0 0% 100% / 0.45);
   --modal-divider: 214 18% 82%;
   --modal-muted: 215 20% 34%;
@@ -1056,7 +1057,7 @@
 }
 :root[class~="dark"] {
   --modal-glass: hsl(218 30% 13% / 0.8);
-  --modal-field: hsl(218 30% 14% / 0.78);
+  --modal-field: hsl(var(--card));
   --modal-tile: hsl(218 30% 20% / 0.5);
   --modal-divider: 216 18% 30%;
   --modal-muted: 215 17% 67%;
@@ -1202,4 +1203,24 @@
 }
 .os-console div.border.bg-background > input {
   background-color: transparent;
+}
+
+/* Option cards: a bordered card whose control is a radio, switch or checkbox (Blocks database /
+   own database, Collection Name Editable, key source). Solid white on the glass, in a modal or
+   on the page, whatever fill the card sets itself; a chosen radio card keeps a primary tint. */
+:is(.os-frost-pages, .modal-glass:not(.command-palette-glass))
+  .border:has(> [role="radio"], > [role="switch"], > [role="checkbox"]) {
+  background-color: hsl(var(--card));
+  background-image: none;
+}
+:is(.os-frost-pages, .modal-glass:not(.command-palette-glass))
+  .border:has(> [role="radio"][data-state="checked"]) {
+  background-image: linear-gradient(hsl(var(--primary) / 0.06), hsl(var(--primary) / 0.06));
+}
+
+/* Read-only field tiles (Enable date and the like): a bordered box with a faint muted fill.
+   On the glass and in modals they are fields, so solid white like the inputs beside them. */
+:is(.os-frost-pages, .modal-glass:not(.command-palette-glass))
+  .border:is(.rounded-sm, .rounded-md, .rounded-lg)[class*="bg-muted/"] {
+  background-color: hsl(var(--card));
 }

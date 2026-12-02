@@ -10,11 +10,21 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, CloudUpload, Database, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { refreshSchemaLists, usePendingSchemaIds, useSchemaList } from "@/modules/data/data-gateway/hooks/use-configuration";
+import {
+  refreshSchemaLists,
+  usePendingSchemaIds,
+  useSchemaList,
+} from "@/modules/data/data-gateway/hooks/use-configuration";
 import { ISchemaDetails } from "@/modules/data/data-gateway/models/data-service";
 import { schemaExposure } from "@/modules/data/data-gateway/utils/schema-exposure";
-import { parseSchemaImportNotification, showSchemaImportFailure } from "@/modules/data/data-gateway/utils/schema-import-notification";
-import { SCHEMA_LIVE_STATE_LABELS, schemaLiveState } from "@/modules/data/data-gateway/utils/schema-live-state";
+import {
+  parseSchemaImportNotification,
+  showSchemaImportFailure,
+} from "@/modules/data/data-gateway/utils/schema-import-notification";
+import {
+  SCHEMA_LIVE_STATE_LABELS,
+  schemaLiveState,
+} from "@/modules/data/data-gateway/utils/schema-live-state";
 import { AccessTierDot } from "@/modules/data/data-gateway/components/primitives";
 import { useT, tStatic } from "@seliseblocks/genesis-os/i18n";
 
@@ -46,7 +56,7 @@ type SearchFormValues = {
 const SchemaListSkeleton = () => (
   <div className="space-y-1">
     {Array.from({ length: 12 }).map((_, index) => (
-      <Skeleton key={index} className="h-[34px] w-full rounded-md" />
+      <Skeleton key={index} className="h-9 w-full rounded-sm" />
     ))}
   </div>
 );
@@ -59,12 +69,34 @@ const SchemaListSkeleton = () => (
  * are. Values match the server's SchemaType: 1 Entity, 2 Child.
  */
 const TYPE_FILTERS = [
-  { value: "all", get label() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "common:ALL"); } },
-  { value: "1", get label() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.ENTITY"); } },
-  { value: "2", get label() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.CHILD"); } },
+  {
+    value: "all",
+    get label() {
+      return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "common:ALL");
+    },
+  },
+  {
+    value: "1",
+    get label() {
+      return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.ENTITY");
+    },
+  },
+  {
+    value: "2",
+    get label() {
+      return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.CHILD");
+    },
+  },
 ] as const;
 
-const SCHEMA_TYPE_LABELS: Record<number, string> = { get 1() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.ENTITY"); }, get 2() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.CHILD"); } };
+const SCHEMA_TYPE_LABELS: Record<number, string> = {
+  get 1() {
+    return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.ENTITY");
+  },
+  get 2() {
+    return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.CHILD");
+  },
+};
 
 export default function SchemasSidebar({
   onAddSchema,
@@ -83,20 +115,15 @@ export default function SchemasSidebar({
     },
   });
 
-   
   const search = watch("search");
   const debouncedSearch = useDebounce(search, 500);
   const selectedProject = useProjectStore().selectedProject;
   const projectKey = selectedProject?.tenantId || "";
-  const [internalSelectedSchemaId, setInternalSelectedSchemaId] = useState<
-    string | null
-  >(null);
+  const [internalSelectedSchemaId, setInternalSelectedSchemaId] = useState<string | null>(null);
 
   // Use external selected schema ID if provided, otherwise use internal state
   const selectedSchemaId =
-    externalSelectedSchemaId !== undefined
-      ? externalSelectedSchemaId
-      : internalSelectedSchemaId;
+    externalSelectedSchemaId !== undefined ? externalSelectedSchemaId : internalSelectedSchemaId;
 
   // Sync internal state with external selected schema ID
   useEffect(() => {
@@ -186,61 +213,65 @@ export default function SchemasSidebar({
     // Width comes from the explorer column in `SchemaDetailsPage`, which is
     // the thing that animates it. Declaring 264px here as well is how the
     // panel ends up re-wrapping its own contents while that column collapses.
-    <div className="relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-sm border border-border/40 bg-card">
-      {/* Header */}
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/40 pl-4 pr-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-foreground">{t("SCHEMA_SIDE_BAR.SCHEMAS")}</h2>
-        {schemaListQuery?.data && (
-          <span className="text-[11px] text-muted-foreground" aria-label={t("SCHEMA_SIDE_BAR.TOTALCOUNT_SCHEMAS", { totalCount })}>
-            {totalCount}
-          </span>
-        )}
-        <div className="flex-1" />
-        <Button size="sm" className="h-[26px] shrink-0 gap-1 px-2.5 text-xs" onClick={onAddSchema}>
-          <Plus className="h-3.5 w-3.5" />
-          {t("common:ADD")}
-        </Button>
-      </div>
+    // One header block (title, search, type filter) over the list, as in IAM data access: no
+    // dividers between them, one line above the rows. Glass via the frosted scope.
+    <div className="relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-md border bg-card">
+      <div className="flex shrink-0 flex-col gap-3 border-b border-border px-4 pb-3 pt-4">
+        <div className="flex min-h-7 items-center gap-2">
+          <h2 className="text-[13px] font-bold uppercase tracking-[0.06em] text-high-emphasis">
+            {t("SCHEMA_SIDE_BAR.SCHEMAS")}
+          </h2>
+          {schemaListQuery?.data && (
+            <span
+              className="rounded-[5px] bg-primary/15 px-1.5 text-[10px] font-semibold leading-4 tabular-nums text-primary"
+              aria-label={t("SCHEMA_SIDE_BAR.TOTALCOUNT_SCHEMAS", { totalCount })}
+            >
+              {totalCount}
+            </span>
+          )}
+          <div className="flex-1" />
+          <Button size="sm" className="h-7 shrink-0 gap-1 px-2.5 text-xs" onClick={onAddSchema}>
+            <Plus className="h-3.5 w-3.5" />
+            {t("common:ADD")}
+          </Button>
+        </div>
 
-      {/* Filter by name */}
-      <div className="shrink-0 border-b border-border/40 px-2.5 py-2">
-        <div className="flex h-[30px] items-center gap-2 dg-interactive rounded-md border border-border/40 bg-muted/20 px-2.5 focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/20">
-          <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <div className="dg-interactive flex h-9 items-center gap-2 rounded-sm border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
+          <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <input
             type="text"
             placeholder={t("SCHEMA_SIDE_BAR.SEARCH_SCHEMAS")}
             aria-label={t("SCHEMA_SIDE_BAR.SEARCH_SCHEMAS_2")}
-            className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-hidden placeholder:text-muted-foreground/60"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-hidden placeholder:text-muted-foreground"
             {...register("search")}
           />
         </div>
-      </div>
 
-      {/* Type filter */}
-      <div className="flex shrink-0 gap-1.5 border-b border-border/40 px-2.5 py-2">
-        {TYPE_FILTERS.map(({ value, label }) => {
-          const active = filterType === value;
-          return (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={active}
-              onClick={() => onListQueryChange({ type: value, page: 1 })}
-              className={cn(
-                "dg-interactive h-[25px] rounded-full border px-2.5 text-[11px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40",
-                active
-                  ? "border-primary/30 bg-primary/10 font-semibold text-primary"
-                  : "border-border/40 font-medium text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {label}
-            </button>
-          );
-        })}
+        <div className="flex flex-wrap gap-1.5">
+          {TYPE_FILTERS.map(({ value, label }) => {
+            const active = filterType === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onListQueryChange({ type: value, page: 1 })}
+                className={cn(
+                  "dg-interactive h-[25px] rounded-full border px-2.5 text-[11px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40",
+                  active
+                    ? "border-primary/30 bg-primary/10 font-semibold text-primary"
+                    : "border-border font-medium text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Schema list */}
-      <div className="flex-1 overflow-auto px-2 py-1.5">
+      <div className="flex-1 overflow-auto px-2 py-2">
         {listState === "loading" && <SchemaListSkeleton />}
         {listState === "list" &&
           schemas.map((schema: ISchemaDetails) => {
@@ -250,7 +281,10 @@ export default function SchemasSidebar({
             // Reference count used to be a badge behind the Child filter. The
             // row has no room for it in a flat list, so it rides the tooltip.
             const references = schema.totalSchemaReferences
-              ? t("SCHEMA_SIDE_BAR.SCHEMANAME_TOTALSCHEMAREFERENCES", { schemaName: schema.schemaName, totalSchemaReferences: schema.totalSchemaReferences })
+              ? t("SCHEMA_SIDE_BAR.SCHEMANAME_TOTALSCHEMAREFERENCES", {
+                  schemaName: schema.schemaName,
+                  totalSchemaReferences: schema.totalSchemaReferences,
+                })
               : schema.schemaName;
             // What the live version serves differs from these drafts.
             const liveState = schemaLiveState(schema, pendingSchemaIds);
@@ -266,15 +300,12 @@ export default function SchemasSidebar({
                 aria-current={isSelected ? "true" : undefined}
                 title={rowTitle}
                 className={cn(
-                  "dg-interactive relative flex h-[34px] w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40",
+                  "dg-interactive relative flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-sm px-2.5 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                   isSelected
-                    ? "bg-primary/10 text-primary"
-                    : "text-foreground/80 hover:bg-muted/40 hover:text-foreground",
+                    ? "bg-primary/10 text-primary hover:bg-primary/15"
+                    : "text-foreground/80 hover:bg-surface-warm/60 hover:text-foreground",
                 )}
               >
-                {isSelected && (
-                  <span className="absolute inset-y-2 left-0 w-[2.5px] rounded-r-sm bg-primary" />
-                )}
                 <span
                   className={cn(
                     "min-w-0 flex-1 truncate text-[13px]",
@@ -331,7 +362,13 @@ export default function SchemasSidebar({
 
       {schemaListQuery?.data && totalCount > pageSize && (
         <div className="flex h-[38px] shrink-0 items-center gap-1.5 border-t border-border/40 pl-3 pr-2 text-[11px] text-muted-foreground">
-          <p>{t("SCHEMA_SIDE_BAR.FROM_TO_OF_TOTAL", { from: (page - 1) * pageSize + 1, to: Math.min(page * pageSize, totalCount), total: totalCount })}</p>
+          <p>
+            {t("SCHEMA_SIDE_BAR.FROM_TO_OF_TOTAL", {
+              from: (page - 1) * pageSize + 1,
+              to: Math.min(page * pageSize, totalCount),
+              total: totalCount,
+            })}
+          </p>
           <div className="flex-1" />
           <Button
             variant="outline"

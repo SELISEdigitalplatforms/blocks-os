@@ -1,4 +1,5 @@
 "use client";
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 
 import { useState, useEffect, useRef } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui-kits/tabs/tabs";
@@ -28,7 +29,10 @@ import { WorkflowStoreProvider, useWorkflowStoreApi } from "@/modules/logic/work
 import { useWorkflow, useAutoSaveWorkflow } from "@/modules/logic/workflow/hooks";
 import { Separator } from "@/components/ui-kits/separator/separator";
 import { format } from "date-fns";
-import { useGetWorkflowById, useUpdateWorkflow } from "@/modules/logic/workflow/hooks/use-workflow-api";
+import {
+  useGetWorkflowById,
+  useUpdateWorkflow,
+} from "@/modules/logic/workflow/hooks/use-workflow-api";
 import {
   hasLegacyClientCredential,
   upgradeClientCredentialParameters,
@@ -89,8 +93,9 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
   // Workflows whose legacy client credential fields were already saved away, so a refetch never repeats it.
   const migratedWorkflowIds = useRef(new Set<string>());
 
-  const { data, isLoading, isFetched, isFetchedAfterMount, refetch } =
-    useGetWorkflowById({ id: workflowId });
+  const { data, isLoading, isFetched, isFetchedAfterMount, refetch } = useGetWorkflowById({
+    id: workflowId,
+  });
   const { data: lastExecutionData, isFetched: isLastExecutionFetched } =
     useGetLastSuccessfulExecution({ workflowId });
 
@@ -117,7 +122,9 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
           migratedWorkflowIds.current.add(workflowData.itemId);
           updateWorkflow({
             itemId: workflowData.itemId,
-            nodes: workflowData.nodes.map((node) => toPersistedNode(upgradeClientCredentialParameters(node))),
+            nodes: workflowData.nodes.map((node) =>
+              toPersistedNode(upgradeClientCredentialParameters(node)),
+            ),
             edges: workflowData.edges,
           }).catch(() => migratedWorkflowIds.current.delete(workflowData.itemId));
         }
@@ -157,7 +164,10 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
     <>
       <div className="flex h-full flex-col">
         <div className="px-4 mt-4">
-          <PageBreadcrumb breadcrumbIndex={3} customTitles={workflowName ? { [pathname]: workflowName } : undefined} />
+          <PageBreadcrumb
+            breadcrumbIndex={3}
+            customTitles={workflowName ? { [pathname]: workflowName } : undefined}
+          />
         </div>
 
         {showDirtyBanner && (
@@ -181,9 +191,7 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
           </div>
         )}
         {isLoading || !isFetchedAfterMount ? (
-          <div className="flex h-full items-center justify-center">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          </div>
+          <ContentSkeleton variant="canvas" className="h-full p-4" />
         ) : (
           <Tabs
             value={activeTab}
@@ -215,15 +223,19 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
                         {t("WORKFLOW_DETAILS.SAVING")}
                       </span>
                     )}
-                    {!isSaving && data?.data?.lastUpdatedDate && (
-                      t("WORKFLOW_DETAILS.LAST_SAVED", { value: format(new Date(data.data.lastUpdatedDate), "dd/MM/yyyy, hh:mm a") })
-                    )}
-                    {!isSaving && !data?.data?.lastUpdatedDate && (
-                      t("WORKFLOW_DETAILS.NOT_SAVED_YET")
-                    )}
+                    {!isSaving &&
+                      data?.data?.lastUpdatedDate &&
+                      t("WORKFLOW_DETAILS.LAST_SAVED", {
+                        value: format(new Date(data.data.lastUpdatedDate), "dd/MM/yyyy, hh:mm a"),
+                      })}
+                    {!isSaving &&
+                      !data?.data?.lastUpdatedDate &&
+                      t("WORKFLOW_DETAILS.NOT_SAVED_YET")}
                   </div>
                   {hasUnsavedChanges && !isSaving && (
-                    <span className="text-xs text-orange-500">{t("WORKFLOW_DETAILS.UNSAVED_CHANGES")}</span>
+                    <span className="text-xs text-orange-500">
+                      {t("WORKFLOW_DETAILS.UNSAVED_CHANGES")}
+                    </span>
                   )}
                   <Separator orientation="vertical" className="h-4 bg-muted-foreground" />
                   <div className="flex items-center gap-2">

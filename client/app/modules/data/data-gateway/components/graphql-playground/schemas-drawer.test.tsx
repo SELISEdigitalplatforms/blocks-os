@@ -69,7 +69,8 @@ function renderDrawer(props: Partial<Parameters<typeof SchemasDrawer>[0]> = {}) 
 describe("SchemasDrawer", () => {
   it("shows the spinner while loading", () => {
     renderDrawer({ isLoading: true, data: undefined });
-    expect(document.querySelector("svg.animate-spin")).toBeInTheDocument();
+    // A skeleton in the list's shape, not a spinner.
+    expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
   });
 
   it("shows an empty message when there is no introspection data", () => {

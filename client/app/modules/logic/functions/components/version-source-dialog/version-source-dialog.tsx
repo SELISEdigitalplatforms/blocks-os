@@ -1,5 +1,5 @@
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -38,10 +38,10 @@ export const VersionSourceDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
-          <DialogTitle>{t("VERSION_SOURCE_DIALOG.SOURCE_OF_V", { number: version?.number ?? "" })}</DialogTitle>
-          <DialogDescription>
-            {t("VERSION_SOURCE_DIALOG.WHAT_THIS_VERSION_WAS")}
-          </DialogDescription>
+          <DialogTitle>
+            {t("VERSION_SOURCE_DIALOG.SOURCE_OF_V", { number: version?.number ?? "" })}
+          </DialogTitle>
+          <DialogDescription>{t("VERSION_SOURCE_DIALOG.WHAT_THIS_VERSION_WAS")}</DialogDescription>
         </DialogHeader>
 
         <div className="flex border-b">
@@ -63,9 +63,7 @@ export const VersionSourceDialog = ({
         </div>
 
         {isLoading ? (
-          <div className="flex h-[360px] items-center justify-center">
-            <Loader2 className="h-5 w-5 animate-spin text-primary" />
-          </div>
+          <ContentSkeleton variant="code" rows={14} className="h-[360px] p-4" />
         ) : (
           <CodeEditor
             readOnly

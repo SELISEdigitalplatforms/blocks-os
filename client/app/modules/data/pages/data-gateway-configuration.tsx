@@ -1,5 +1,7 @@
-import { DataGatewayContents } from "@/cross-modules/data-gateway/pages/data-gateway/data-gateway-contents"
-import { DataGatewayPageBar } from "@/modules/data/data-gateway/components/page-bar"
+import { EndpointChip } from "@/modules/data/data-gateway/components/page-bar/endpoint-chip";
+import { DataGatewayFrame } from "@/modules/data/components/data-gateway-frame";
+import { DataGatewayContents } from "@/cross-modules/data-gateway/pages/data-gateway/data-gateway-contents";
+import { DataGatewayPageBar } from "@/modules/data/data-gateway/components/page-bar";
 
 /**
  * The Data Gateway's data source, collection naming and analytics settings, in the Data Gateway
@@ -7,11 +9,11 @@ import { DataGatewayPageBar } from "@/modules/data/data-gateway/components/page-
  */
 const DataGatewayConfigurationPage = () => {
   return (
-    <main className="flex flex-col gap-4 p-6">
+    <DataGatewayFrame titleSuffix={<EndpointChip />} className="gap-4">
       <DataGatewayPageBar />
       <DataGatewayContents />
-    </main>
-  )
-}
+    </DataGatewayFrame>
+  );
+};
 
-export default DataGatewayConfigurationPage
+export default DataGatewayConfigurationPage;

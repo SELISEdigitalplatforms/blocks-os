@@ -51,6 +51,8 @@
 
 /* Tables on glass read like the Overview's tables: a 40px header row with the quieter
    primary column labels. */
+/* Every table on these pages, in a glass card or not, shares the column-label style. */
+.os-frost-pages thead > tr > th,
 .os-frost-pages :is(.bg-card.border, .frost-card) thead > tr > th {
   height: 40px;
   font-size: 11px;
@@ -60,6 +62,7 @@
   color: hsl(var(--primary));
 }
 
+.os-frost-pages thead > tr > th :where(div, span, button, a),
 .os-frost-pages :is(.bg-card.border, .frost-card) thead > tr > th :where(div, span, button, a) {
   font-size: inherit;
   font-weight: inherit;

@@ -123,7 +123,7 @@ function AddNewLanguageKeySkeleton() {
       <div className="mt-4 h-[calc(100vh-10px)] flex-1 overflow-scroll">
         <div className="flex-1 md:px-5">
           <div className="flex items-center justify-between">
-            <h1 className="text-3xl font-semibold">{t("ADD_NEW_LANGUAGE_KEY.CREATE_NEW_KEY")}</h1>
+            <h1 className="text-xl font-semibold tracking-tight text-high-emphasis sm:text-2xl">{t("ADD_NEW_LANGUAGE_KEY.CREATE_NEW_KEY")}</h1>
             <Skeleton className="h-10 w-[66px] rounded-md" />
           </div>
           <Card className="mt-6 rounded-sm border border-border shadow-none">
@@ -420,7 +420,7 @@ function AddNewLanguageKey() {
           <Form {...form}>
             <form onSubmit={form.handleSubmit(formSubmitHandler)}>
               <div className="flex items-center justify-between">
-                <h1 className="text-3xl font-semibold">{t("ADD_NEW_LANGUAGE_KEY.CREATE_NEW_KEY")}</h1>
+                <h1 className="text-xl font-semibold tracking-tight text-high-emphasis sm:text-2xl">{t("ADD_NEW_LANGUAGE_KEY.CREATE_NEW_KEY")}</h1>
                 <Button
                   variant="default"
                   type="submit"

@@ -1,11 +1,13 @@
-import { SchemaDetailsPage } from "@/modules/data/data-gateway/components/schema-details-page"
+import { EndpointChip } from "@/modules/data/data-gateway/components/page-bar/endpoint-chip";
+import { DataGatewayFrame } from "@/modules/data/components/data-gateway-frame";
+import { SchemaDetailsPage } from "@/modules/data/data-gateway/components/schema-details-page";
 
 const DataGatewaySchemasPage = () => {
   return (
-    <main className="flex flex-col gap-6 p-6 lg:h-full">
+    <DataGatewayFrame titleSuffix={<EndpointChip />} fill>
       <SchemaDetailsPage />
-    </main>
-  )
-}
+    </DataGatewayFrame>
+  );
+};
 
-export default DataGatewaySchemasPage
+export default DataGatewaySchemasPage;

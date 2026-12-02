@@ -6,9 +6,16 @@ import { useT } from "@seliseblocks/genesis-os/i18n";
 import { Loader } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { prettyPrintJsonLossless } from "@/modules/data/data-gateway/rest/lossless-json";
-import { isProblemMediaType, readProblem, type ProblemSummary } from "@/modules/data/data-gateway/rest/problem-details";
+import {
+  isProblemMediaType,
+  readProblem,
+  type ProblemSummary,
+} from "@/modules/data/data-gateway/rest/problem-details";
 import type { RestResponse } from "@/modules/data/data-gateway/rest/rest-client";
-import { PlaygroundMonacoEditor, usePlaygroundMonacoTheme } from "@/modules/data/data-gateway/components/playground/monaco-editor";
+import {
+  PlaygroundMonacoEditor,
+  usePlaygroundMonacoTheme,
+} from "@/modules/data/data-gateway/components/playground/monaco-editor";
 
 type ResponsePanelProps = {
   response: RestResponse | null;
@@ -78,12 +85,14 @@ const problemLines = (problem: ProblemSummary): string[] => {
   if (first) lines.push(first);
   if (problem.detail) lines.push(problem.detail);
   for (const error of problem.errors) {
-    lines.push(`${error.field ? `${error.field}: ` : ""}${error.message}${error.type ? ` (${error.type})` : ""}`);
+    lines.push(
+      `${error.field ? `${error.field}: ` : ""}${error.message}${error.type ? ` (${error.type})` : ""}`,
+    );
   }
   return lines;
 };
 
-const HEADER_BAR = "flex h-10 shrink-0 items-center gap-3 border-b border-border/40 bg-muted/10 px-4";
+const HEADER_BAR = "flex h-10 shrink-0 items-center gap-3 border-b border-border/40 px-4";
 
 function CenteredMessage({ children }: { children: ReactNode }) {
   return (
@@ -103,7 +112,8 @@ export function ResponsePanel({ response, isSending }: ResponsePanelProps) {
   const status = response?.kind === "response" ? response.status : 0;
   // Parsing a large 2xx body a second time is wasted work: only errors and problem+json can carry a summary.
   const problem = useMemo(
-    () => (status >= 400 || isProblemMediaType(contentType) ? readProblem(contentType, bodyText) : null),
+    () =>
+      status >= 400 || isProblemMediaType(contentType) ? readProblem(contentType, bodyText) : null,
     [status, contentType, bodyText],
   );
 
@@ -174,12 +184,12 @@ export function ResponsePanel({ response, isSending }: ResponsePanelProps) {
         <span className="text-xs text-muted-foreground">
           {t("REST_RESPONSE.DURATION_AND_SIZE", { duration: response.durationMs, size })}
         </span>
-        <TabsList className="ml-auto h-7 gap-0.5 bg-transparent p-0">
+        <TabsList className="ml-auto h-full gap-4 self-stretch rounded-none border-0 bg-transparent p-0">
           {(["body", "headers"] as const).map((tab) => (
             <TabsTrigger
               key={tab}
               value={tab}
-              className="h-7 rounded-sm px-3 text-xs text-muted-foreground data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none"
+              className="h-full rounded-none border-b-2 border-transparent px-0.5 text-xs font-medium text-muted-foreground shadow-none hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none"
             >
               {t(tab === "body" ? "REST_RESPONSE.BODY" : "REST_RESPONSE.HEADERS")}
             </TabsTrigger>
@@ -188,9 +198,16 @@ export function ResponsePanel({ response, isSending }: ResponsePanelProps) {
       </div>
       <TabsContent value="body" className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden">
         {lines.length > 0 && (
-          <div role="region" aria-label={t("REST_RESPONSE.PROBLEM_SUMMARY")} className="shrink-0 space-y-0.5 border-b border-border/40 bg-muted/10 px-4 py-2 text-xs">
+          <div
+            role="region"
+            aria-label={t("REST_RESPONSE.PROBLEM_SUMMARY")}
+            className="shrink-0 space-y-0.5 border-b border-border/40 bg-muted/10 px-4 py-2 text-xs"
+          >
             {lines.map((line, index) => (
-              <p key={index} className={index === 0 ? "font-medium text-foreground" : "text-muted-foreground"}>
+              <p
+                key={index}
+                className={index === 0 ? "font-medium text-foreground" : "text-muted-foreground"}
+              >
                 {line}
               </p>
             ))}

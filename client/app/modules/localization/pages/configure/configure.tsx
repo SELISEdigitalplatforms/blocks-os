@@ -1,3 +1,4 @@
+import { RouteTitle } from "@/components/route-page-header/route-page-header";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
@@ -487,7 +488,7 @@ function Configure() {
   return (
     <div>
       <div className="flex items-end justify-between">
-        <h1 className="mt-5 text-2xl font-semibold">{t("CONFIGURE.PAGE_TITLE")}</h1>
+        <RouteTitle className="mt-5" title={t("CONFIGURE.PAGE_TITLE")} />
         <Dialog open={isNewLanguageDialogOpen} onOpenChange={setIsNewLanguageDialogOpen}>
           <DialogTrigger asChild>
             <Button

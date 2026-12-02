@@ -1,3 +1,4 @@
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -16,7 +17,12 @@ import { Input } from "@/components/ui-kits/input/input";
 import { cn } from "@/lib/utils";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { isErrorWithErrors } from "@/lib/error";
-import { useCancelRun, useGetRun, useGetRunLogs, useReplayRun } from "@/modules/logic/functions/hooks/use-runs";
+import {
+  useCancelRun,
+  useGetRun,
+  useGetRunLogs,
+  useReplayRun,
+} from "@/modules/logic/functions/hooks/use-runs";
 import { explainRunError } from "@/modules/logic/functions/constants/run-error.constant";
 import { IRunDetail, TERMINAL_RUN_STATUSES } from "@/modules/logic/functions/types/run.types";
 import {
@@ -240,7 +246,7 @@ export const RunDetail = ({
   );
 
   if (isLoading || !run) {
-    return <Loader2 className="h-6 w-6 animate-spin text-primary" />;
+    return <ContentSkeleton variant="detail" />;
   }
 
   const isActive = !TERMINAL_RUN_STATUSES.includes(run.status);
@@ -284,7 +290,11 @@ export const RunDetail = ({
       value: String(run.attempt),
       isWarning: run.attempt > 1,
     },
-    { label: t("RUN_DETAIL.VERSION"), value: t("RUN_DETAIL.V", { value: run.versionNumber }), isPrimary: true },
+    {
+      label: t("RUN_DETAIL.VERSION"),
+      value: t("RUN_DETAIL.V", { value: run.versionNumber }),
+      isPrimary: true,
+    },
     // Only a function with "Reuse sandbox" on reports these; an older run has neither. A run
     // cancelled before it got a sandbox reports one too, but there was no sandbox to describe.
     ...(run.reused != null && !neverGotSandbox

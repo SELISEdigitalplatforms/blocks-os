@@ -1,11 +1,13 @@
-import { SecurityLanding } from "@/modules/data/data-gateway/components/security-and-performance/security-landing"
+import { EndpointChip } from "@/modules/data/data-gateway/components/page-bar/endpoint-chip";
+import { DataGatewayFrame } from "@/modules/data/components/data-gateway-frame";
+import { SecurityLanding } from "@/modules/data/data-gateway/components/security-and-performance/security-landing";
 
 const DataGatewaySecurityPage = () => {
   return (
-    <main className="flex flex-col gap-6 p-6 lg:h-full">
+    <DataGatewayFrame titleSuffix={<EndpointChip />} fill>
       <SecurityLanding />
-    </main>
-  )
-}
+    </DataGatewayFrame>
+  );
+};
 
-export default DataGatewaySecurityPage
+export default DataGatewaySecurityPage;

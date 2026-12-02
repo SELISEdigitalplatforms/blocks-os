@@ -1,14 +1,17 @@
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 import { useGetWorkflowByVersion, useWorkflow } from "@/modules/logic/workflow/hooks";
 import { Background, BackgroundVariant, ReactFlow } from "@xyflow/react";
 import { useEffect } from "react";
-import { Loader2 } from "lucide-react";
 import {
   WorkflowEditorDefaultEdgeOptions,
   WorkflowEditorNodeTypes,
 } from "@/modules/logic/workflow/components/workflow-editor-nodes";
 import { WorkflowEditorEdgeTypes } from "@/modules/logic/workflow/components/workflow-editor-edges";
 import { NodeInspector } from "@/modules/logic/workflow/components/node-inspector";
-import { EditorFitConfig, WorkflowEditorControls } from "@/modules/logic/workflow/components/workflow-editor-controls";
+import {
+  EditorFitConfig,
+  WorkflowEditorControls,
+} from "@/modules/logic/workflow/components/workflow-editor-controls";
 import { useParams } from "react-router";
 import { Button } from "@/components/ui-kits/button/button";
 import { ChevronDown } from "lucide-react";
@@ -57,11 +60,7 @@ export const WorkflowVersionEditor = ({ version }: { version: WorkflowVersion | 
   }
 
   if (isFetching) {
-    return (
-      <div className="flex h-full w-full items-center justify-center text-muted-foreground">
-        <Loader2 className="h-10 w-10 animate-spin text-primary" />
-      </div>
-    );
+    return <ContentSkeleton variant="canvas" className="h-full p-4" />;
   }
 
   return (
@@ -95,7 +94,11 @@ export const WorkflowVersionEditor = ({ version }: { version: WorkflowVersion | 
           </div>
 
           <WorkflowVersionActionDropdown version={version}>
-            <Button variant="outline" size="sm" className="bg-background/95 shadow-xs backdrop-blur-xs">
+            <Button
+              variant="outline"
+              size="sm"
+              className="bg-background/95 shadow-xs backdrop-blur-xs"
+            >
               {t("WORKFLOW_VERSION_EDITOR.ACTION")}
               <ChevronDown className="ml-2 h-4 w-4" />
             </Button>

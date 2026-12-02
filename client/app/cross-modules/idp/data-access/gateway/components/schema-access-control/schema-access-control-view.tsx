@@ -1,4 +1,5 @@
 "use client";
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 import { forwardRef, useEffect, useId, useImperativeHandle, useState } from "react";
 import { useSystemOnlyReason } from "@blocks-idp/iam/hooks/use-grant-scope";
 import { Button } from "@/components/ui-kits/button/button";
@@ -17,7 +18,6 @@ import {
   POLICY_TYPE,
   TAB_TO_OPERATION,
 } from "@blocks-idp/data-access/gateway/constants/schema-access-control";
-import { Loader } from "lucide-react";
 import { SchemaAccessControlViewProps } from "@blocks-idp/data-access/gateway/models/schema-preview.types";
 import type {
   ICreatePolicyPayload,
@@ -270,8 +270,7 @@ const PolicyListPane = ({
         aria-live="polite"
         aria-busy="true"
       >
-        <Loader className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden />
-        <span className="text-sm text-muted-foreground">{t("ACCESS_VIEW.LOADING_RULES")}</span>
+        <ContentSkeleton variant="form" rows={4} label={t("ACCESS_VIEW.LOADING_RULES")} />
       </output>
     );
   }

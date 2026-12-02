@@ -1,4 +1,5 @@
 "use client";
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 
 import { useEffect, useRef, useState } from "react";
 import { type Resolver, useFieldArray, useForm, useWatch } from "react-hook-form";
@@ -42,7 +43,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/c
 import { cn, parseDateString } from "@/lib/utils";
 import { isErrorWithErrors } from "@/lib/error";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
-import { useCreateSchedule, useUpdateSchedule } from "@/modules/logic/scheduler/hooks/use-schedule-api";
+import {
+  useCreateSchedule,
+  useUpdateSchedule,
+} from "@/modules/logic/scheduler/hooks/use-schedule-api";
 import { IBaseResponse, ISchedule } from "@/modules/logic/scheduler/types/schedule.service.type";
 import { UTC } from "@/modules/logic/scheduler/utils/timezone";
 import { TimezoneSelect } from "@/modules/logic/scheduler/components/timezone-select";
@@ -74,7 +78,7 @@ export type ScheduleFormProps = {
 
 type DatePopoverFieldProps = {
   value?: string;
-   
+
   onChange: (value: string) => void;
   placeholder?: string;
 };
@@ -226,7 +230,10 @@ export const ScheduleForm = ({
       endLineNumber: end.lineNumber,
       endColumn: end.column,
     };
-    const offset = model.getOffsetAt({ lineNumber: range.startLineNumber, column: range.startColumn });
+    const offset = model.getOffsetAt({
+      lineNumber: range.startLineNumber,
+      column: range.startColumn,
+    });
     const text = payloadTokenInsert(model.getValue(), offset, token);
     editor.executeEdits("secret-picker", [{ range, text, forceMoveMarkers: true }]);
     editor.focus();
@@ -304,11 +311,7 @@ export const ScheduleForm = ({
   };
 
   if (isLoadingSchedule) {
-    return (
-      <div className="flex min-h-[400px] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
+    return <ContentSkeleton variant="form" rows={5} className="min-h-[400px] py-2" />;
   }
 
   return (
@@ -655,8 +658,12 @@ export const ScheduleForm = ({
                                     />
                                   </FormControl>
                                   <SecretPickerSlot
-                                    target={t("SCHEDULE_FORM.HEADER_VALUE_ROW", { value: index + 1 })}
-                                    onPick={(token) => pickHeaderValue(index, field.onChange, token)}
+                                    target={t("SCHEDULE_FORM.HEADER_VALUE_ROW", {
+                                      value: index + 1,
+                                    })}
+                                    onPick={(token) =>
+                                      pickHeaderValue(index, field.onChange, token)
+                                    }
                                   />
                                 </div>
                               )}
@@ -727,7 +734,11 @@ export const ScheduleForm = ({
                             className="overflow-hidden rounded-lg border"
                           />
                         </FormControl>
-                        <SecretPickerSlot target={t("SCHEDULE_FORM.PAYLOAD")} onPick={pickPayload} multiline />
+                        <SecretPickerSlot
+                          target={t("SCHEDULE_FORM.PAYLOAD")}
+                          onPick={pickPayload}
+                          multiline
+                        />
                       </div>
                       <FormMessage />
                     </FormItem>

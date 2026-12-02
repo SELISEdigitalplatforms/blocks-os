@@ -1,3 +1,4 @@
+import { RouteTitle } from "@/components/route-page-header/route-page-header";
 import { useNavigate } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
@@ -32,7 +33,7 @@ export const Schedules = () => {
     <section className="flex flex-col gap-6 p-4">
       <div className="flex min-h-10 items-center justify-between">
         <div className="flex items-center gap-3">
-          <h3 className="flex items-center gap-2 text-2xl font-bold tracking-tight">{t("SCHEDULES.SCHEDULES")}</h3>
+          <RouteTitle title={t("SCHEDULES.SCHEDULES")} />
         </div>
       </div>
       <Card>

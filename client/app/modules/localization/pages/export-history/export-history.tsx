@@ -1,3 +1,4 @@
+import { RouteTitle } from "@/components/route-page-header/route-page-header";
 import { useState } from "react";
 import { ArrowLeft, Download, FileX } from "lucide-react";
 import { LocalizationBreadcrumb } from "@/modules/localization/components/shared/localization-breadcrumb/localization-breadcrumb";
@@ -170,7 +171,7 @@ export const ExportHistory = () => {
         <Button variant="ghost" size="icon" onClick={() => window.history.back()}>
           <ArrowLeft className="h-4 w-4" />
         </Button>
-        <h1 className="text-2xl font-semibold">{t("EXPORT_HISTORY.PAGE_TITLE")}</h1>
+        <RouteTitle title={t("EXPORT_HISTORY.PAGE_TITLE")} description="" />
       </div>
 
       <Card>

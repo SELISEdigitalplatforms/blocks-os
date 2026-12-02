@@ -14,7 +14,8 @@ import {
   FolderOpen,
 } from "lucide-react";
 import { Link, useLocation, useParams } from "react-router";
-import { LanguageSelector, Logo, Notification } from "@seliseblocks/genesis-os/components";
+import { Logo, Notification } from "@seliseblocks/genesis-os/components";
+import { SidebarLanguageSelector } from "@/components/layout/app-sidebar/sidebar-language-selector";
 import { useLogo, useTheme, useSignOut } from "@seliseblocks/genesis-os/hooks";
 import { useUserStore } from "@seliseblocks/genesis-os/store";
 import type { Menu } from "@seliseblocks/genesis-os/types";
@@ -79,7 +80,7 @@ export function AppearanceAndProfile() {
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <p className="px-1 text-xs font-medium text-muted-foreground">{text("LANGUAGE")}</p>
-          <LanguageSelector className="h-8 w-full min-w-0 border-0 bg-transparent px-1 text-xs shadow-none" />
+          <SidebarLanguageSelector />
         </div>
       </div>
       <div className="border-t border-border/60 pt-2">

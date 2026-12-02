@@ -1,3 +1,4 @@
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 import React, { useCallback, useEffect, useState } from "react";
 import { showErrorToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui-kits/button/button";
@@ -176,9 +177,15 @@ export function RestoredTracesTab({
 
   if (isLoadingStatus) {
     return (
-      <Card className="flex min-h-[280px] items-center justify-center">
-        <div className="flex flex-col items-center text-center text-muted-foreground">
-          <Loader2 className="mb-3 h-6 w-6 animate-spin" />
+      <Card className="min-h-[280px] p-5">
+        <ContentSkeleton
+          variant="list"
+          rows={4}
+          label={t("RESTORED_TRACES_TAB.LOADING_TRACE_STATUS", {
+            value1: sourceType.toLowerCase(),
+          })}
+        />
+        <div className="sr-only">
           <p className="text-sm">
             {t("RESTORED_TRACES_TAB.LOADING_TRACE_STATUS", { value1: sourceType.toLowerCase() })}
           </p>

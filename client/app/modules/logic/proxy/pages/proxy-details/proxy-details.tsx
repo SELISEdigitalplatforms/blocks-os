@@ -529,7 +529,7 @@ export const ProxyDetails = () => {
                 proxy.enabled ? "bg-success" : "bg-slate-400 dark:bg-slate-500",
               )}
             />
-            <h1 className="min-w-0 truncate text-2xl font-bold tracking-tight">{proxy.name}</h1>
+            <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight text-high-emphasis sm:text-2xl">{proxy.name}</h1>
             <div className="shrink-0">
               <ProxyStatusBadge proxy={proxy} />
             </div>

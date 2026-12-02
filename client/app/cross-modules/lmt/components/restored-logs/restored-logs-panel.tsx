@@ -1,3 +1,4 @@
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 import { Banner } from "@/components/ui-kits/banner/banner";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
@@ -270,9 +271,13 @@ export function RestoredLogsPanel({ sourceType, restore }: RestoredLogsPanelProp
   // circumstances.
   if (isServicesLoading) {
     return (
-      <Card className="flex min-h-[280px] items-center justify-center">
-        <div className="flex flex-col items-center text-center text-muted-foreground">
-          <Loader2 className="mb-3 h-6 w-6 animate-spin" />
+      <Card className="min-h-[280px] p-5">
+        <ContentSkeleton
+          variant="list"
+          rows={4}
+          label={t("RESTORED_LOGS_PANEL.LOADING_SERVICES")}
+        />
+        <div className="sr-only">
           <p className="text-sm">{t("RESTORED_LOGS_PANEL.LOADING_SERVICES")}</p>
         </div>
       </Card>
@@ -322,9 +327,13 @@ export function RestoredLogsPanel({ sourceType, restore }: RestoredLogsPanelProp
 
   if (restore.isLoading) {
     return (
-      <Card className="flex min-h-[280px] items-center justify-center">
-        <div className="flex flex-col items-center text-center text-muted-foreground">
-          <Loader2 className="mb-3 h-6 w-6 animate-spin" />
+      <Card className="min-h-[280px] p-5">
+        <ContentSkeleton
+          variant="list"
+          rows={4}
+          label={t("RESTORED_LOGS_PANEL.LOADING_LOG_STATUS", { noun: words.noun })}
+        />
+        <div className="sr-only">
           <p className="text-sm">
             {t("RESTORED_LOGS_PANEL.LOADING_LOG_STATUS", { noun: words.noun })}
           </p>

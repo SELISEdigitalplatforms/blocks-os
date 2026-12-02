@@ -47,8 +47,8 @@ export const Proxies = () => {
     <section className="flex flex-col gap-6 p-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight">{t("PROXIES.PROXY")}</h1>
-          <p className="mt-1 text-sm text-medium-emphasis">
+          <h1 className="text-xl font-semibold tracking-tight text-high-emphasis sm:text-2xl">{t("PROXIES.PROXY")}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
             {t("PROXIES.YOUR_CLIENT_CALLS_BLOCKS")}
           </p>
         </div>

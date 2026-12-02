@@ -1,4 +1,5 @@
 "use client";
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { Button } from "@/components/ui-kits/button/button";
 import {
@@ -8,7 +9,6 @@ import {
   POLICY_TYPE,
   TAB_TO_OPERATION,
 } from "@/modules/data/data-gateway/constants/schema-access-control";
-import { Loader } from "lucide-react";
 import { SchemaAccessControlViewProps } from "@/modules/data/data-gateway/models/schema-preview.types";
 import type {
   ICreatePolicyPayload,
@@ -65,10 +65,30 @@ export interface SchemaAccessControlViewHandle {
 
 /** "Who is allowed" tile grid — Inherited is column-only (there is nothing to inherit from at row level). */
 const ACCESS_TIER_TILES = [
-  { type: ACCESS_TYPES.INHERITED, get label() { return tStatic(DATA_GATEWAY_ACCESS_MODULE, "SCHEMA_ACCESS_CONTROL_VIEW.INHERITED"); } },
-  { type: ACCESS_TYPES.PUBLIC, get label() { return tStatic(DATA_GATEWAY_ACCESS_MODULE, "SCHEMA_ACCESS_CONTROL_VIEW.PUBLIC"); } },
-  { type: ACCESS_TYPES.LOGGED_IN, get label() { return tStatic(DATA_GATEWAY_ACCESS_MODULE, "SCHEMA_ACCESS_CONTROL_VIEW.SIGNED_IN_USERS"); } },
-  { type: ACCESS_TYPES.CUSTOM, get label() { return tStatic(DATA_GATEWAY_ACCESS_MODULE, "SCHEMA_ACCESS_CONTROL_VIEW.CUSTOM"); } },
+  {
+    type: ACCESS_TYPES.INHERITED,
+    get label() {
+      return tStatic(DATA_GATEWAY_ACCESS_MODULE, "SCHEMA_ACCESS_CONTROL_VIEW.INHERITED");
+    },
+  },
+  {
+    type: ACCESS_TYPES.PUBLIC,
+    get label() {
+      return tStatic(DATA_GATEWAY_ACCESS_MODULE, "SCHEMA_ACCESS_CONTROL_VIEW.PUBLIC");
+    },
+  },
+  {
+    type: ACCESS_TYPES.LOGGED_IN,
+    get label() {
+      return tStatic(DATA_GATEWAY_ACCESS_MODULE, "SCHEMA_ACCESS_CONTROL_VIEW.SIGNED_IN_USERS");
+    },
+  },
+  {
+    type: ACCESS_TYPES.CUSTOM,
+    get label() {
+      return tStatic(DATA_GATEWAY_ACCESS_MODULE, "SCHEMA_ACCESS_CONTROL_VIEW.CUSTOM");
+    },
+  },
 ];
 
 /** Below this width the 4-tile grid can no longer fit a label beside every icon. */
@@ -148,9 +168,8 @@ export const SchemaAccessControlView = forwardRef<
   const { mutateAsync: setRowColumnPermission, isPending: isUpdating } =
     useSetRowColumnPermission(schemaId);
 
-  const { ref: tilesRef, isNarrow: tilesNarrow } = useNarrowContainer<HTMLDivElement>(
-    NARROW_TILES_WIDTH,
-  );
+  const { ref: tilesRef, isNarrow: tilesNarrow } =
+    useNarrowContainer<HTMLDivElement>(NARROW_TILES_WIDTH);
 
   const allPolicies = policyResponse?.isSuccess ? policyResponse.data : [];
   const isRowLevel = fieldNames.length === 0;
@@ -331,7 +350,6 @@ export const SchemaAccessControlView = forwardRef<
     // only ever read at click-time (before a close/switch), not during
     // render, so a fresh closure every render costs nothing but guarantees
     // `save`/`discard` never act on stale tier state.
-     
   );
 
   // The view is handed a numeric operation; the phrasing is keyed by tab id.
@@ -357,66 +375,69 @@ export const SchemaAccessControlView = forwardRef<
           focused sub-flow with its own header and Back button, and the tier
           picker above it is disabled then anyway. */}
       {!showRuleSetForm && (
-      <div className="flex shrink-0 flex-col gap-3">
-        <div>
-          <div className="mb-2">
-            <p className="text-sm font-semibold text-foreground">{tx("SCHEMA_ACCESS_CONTROL_VIEW.WHO_CAN_ACCESS_THIS")}</p>
-            <p className="text-xs text-muted-foreground">
-              {tx("SCHEMA_ACCESS_CONTROL_VIEW.CHOOSE_THE_ACCESS_LEVEL_FOR_THIS")}
-            </p>
-          </div>
-          <div
-            ref={tilesRef}
-            className={cn(
-              "grid gap-2",
-              isRowLevel
-                ? "grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3"
-                : "grid-cols-2",
-            )}
-            role="radiogroup"
-            aria-label={tx("SCHEMA_ACCESS_CONTROL_VIEW.WHO_IS_ALLOWED")}
-          >
-            {visibleTiers.map(({ type, label }) => {
-              const tier = tierFromType(type);
-              const isSelected = type === selectedAccessType;
-              const Icon = TIER_ICON[tier];
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  aria-label={label}
-                  title={label}
-                  disabled={showRuleSetForm}
-                  onClick={() => handleTierPick(type)}
-                  className={cn(
-                    "flex h-11 min-w-0 items-center gap-2 rounded-md border px-3 text-left text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60",
-                    iconOnlyTiles && "justify-center",
-                    isSelected
-                      ? cn(TIER_CONTAINER_CLASS[tier], TIER_VALUE_CLASS[tier])
-                      : "border-border/40 text-muted-foreground hover:border-border hover:text-foreground",
-                  )}
-                >
-                  <span
+        <div className="flex shrink-0 flex-col gap-3">
+          <div>
+            <div className="mb-2">
+              <p className="text-sm font-semibold text-foreground">
+                {tx("SCHEMA_ACCESS_CONTROL_VIEW.WHO_CAN_ACCESS_THIS")}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {tx("SCHEMA_ACCESS_CONTROL_VIEW.CHOOSE_THE_ACCESS_LEVEL_FOR_THIS")}
+              </p>
+            </div>
+            <div
+              ref={tilesRef}
+              className={cn(
+                "grid gap-2",
+                isRowLevel ? "grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3" : "grid-cols-2",
+              )}
+              role="radiogroup"
+              aria-label={tx("SCHEMA_ACCESS_CONTROL_VIEW.WHO_IS_ALLOWED")}
+            >
+              {visibleTiers.map(({ type, label }) => {
+                const tier = tierFromType(type);
+                const isSelected = type === selectedAccessType;
+                const Icon = TIER_ICON[tier];
+                return (
+                  <button
+                    key={type}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    aria-label={label}
+                    title={label}
+                    disabled={showRuleSetForm}
+                    onClick={() => handleTierPick(type)}
                     className={cn(
-                      "flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border",
-                      isSelected ? TIER_CONTAINER_CLASS[tier] : "border-border/60",
+                      "flex h-11 min-w-0 items-center gap-2 rounded-md border px-3 text-left text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60",
+                      iconOnlyTiles && "justify-center",
+                      isSelected
+                        ? cn(TIER_CONTAINER_CLASS[tier], TIER_VALUE_CLASS[tier])
+                        : "border-border/40 text-muted-foreground hover:border-border hover:text-foreground",
                     )}
                   >
-                    <Icon
-                      className={cn("h-3 w-3", isSelected ? TIER_VALUE_CLASS[tier] : "opacity-70")}
-                      aria-hidden
-                    />
-                  </span>
-                  {!iconOnlyTiles && <span className="min-w-0 flex-1 truncate">{label}</span>}
-                </button>
-              );
-            })}
+                    <span
+                      className={cn(
+                        "flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border",
+                        isSelected ? TIER_CONTAINER_CLASS[tier] : "border-border/60",
+                      )}
+                    >
+                      <Icon
+                        className={cn(
+                          "h-3 w-3",
+                          isSelected ? TIER_VALUE_CLASS[tier] : "opacity-70",
+                        )}
+                        aria-hidden
+                      />
+                    </span>
+                    {!iconOnlyTiles && <span className="min-w-0 flex-1 truncate">{label}</span>}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+          <AccessEffectLine effect={effect} />
         </div>
-        <AccessEffectLine effect={effect} />
-      </div>
       )}
 
       {/* Always the flex-1 element, even when it renders nothing (any tier
@@ -433,87 +454,90 @@ export const SchemaAccessControlView = forwardRef<
       <div className="flex min-h-0 flex-1 flex-col">
         {currentAccessType === ACCESS_TYPES.CUSTOM &&
           (showRuleSetForm ? (
-          // The form used to snap in the instant a preset/Add was clicked; a
-          // short fade + rise reads as it opening rather than a jump cut.
-          // `dg-rise-in` is the shared one-shot from globals.css.
-          //
-          // Unlike the other branches, this isn't `overflow-y-auto`: the form
-          // scrolls its own content internally and keeps its Cancel/Save
-          // footer outside that scroll region, so the footer needs a bounded
-          // flex height here to pin to, not a scrolling ancestor to hide in.
-          <div key="rule-set-form" className="dg-rise-in flex min-h-0 flex-1 flex-col">
-            <RuleSetForm
-              onCancel={() => {
-                setSeedRuleSet(undefined);
-                setQueuedRuleSet(undefined);
-                setEditingPolicy(undefined);
-                setShowRuleSetForm(false);
-              }}
-              schemaFields={schemaFields}
-              schemaName={schemaName}
-              schemaId={schemaId}
-              operation={operation}
-              fieldNames={fieldNames}
-              editingPolicy={editingPolicy}
-              level={level}
-              seed={seedRuleSet}
-              onStage={handleRuleSetSubmit}
-              isSubmitting={isSavingRuleSet}
-              status={status}
-              referenceSchemas={referenceSchemas}
-              // Always a tenant schema here: the Data Gateway never serves a system schema to this page. Its
-              // list filters them out (SchemaDefinitionService.GetAllSchemasAsync: IsSystemEntity $ne true) and
-              // GetSchemaByIdAsync answers 404 for one; system schemas are edited in Identity and Access > Data Access.
-              isSystemSchema={false}
-            />
-          </div>
-        ) : (
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
-            {isPolicyListLoading && (
-              <div
-                className="flex min-h-[200px] flex-col items-center justify-center gap-2 py-12"
-                role="status"
-                aria-live="polite"
-                aria-busy="true"
-              >
-                <Loader className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden />
-                <span className="text-sm text-muted-foreground">{tx("SCHEMA_ACCESS_CONTROL_VIEW.LOADING_ACCESS_RULES")}</span>
-              </div>
-            )}
-            {!isPolicyListLoading && policies.length === 0 && (
-              <AccessPresetList
-                presets={accessPresets(schemaFields)}
-                onApply={applyPreset}
-                onStartBlank={() => {
+            // The form used to snap in the instant a preset/Add was clicked; a
+            // short fade + rise reads as it opening rather than a jump cut.
+            // `dg-rise-in` is the shared one-shot from globals.css.
+            //
+            // Unlike the other branches, this isn't `overflow-y-auto`: the form
+            // scrolls its own content internally and keeps its Cancel/Save
+            // footer outside that scroll region, so the footer needs a bounded
+            // flex height here to pin to, not a scrolling ancestor to hide in.
+            <div key="rule-set-form" className="dg-rise-in flex min-h-0 flex-1 flex-col">
+              <RuleSetForm
+                onCancel={() => {
                   setSeedRuleSet(undefined);
                   setQueuedRuleSet(undefined);
-                  setShowRuleSetForm(true);
+                  setEditingPolicy(undefined);
+                  setShowRuleSetForm(false);
                 }}
+                schemaFields={schemaFields}
+                schemaName={schemaName}
+                schemaId={schemaId}
+                operation={operation}
+                fieldNames={fieldNames}
+                editingPolicy={editingPolicy}
+                level={level}
+                seed={seedRuleSet}
+                onStage={handleRuleSetSubmit}
+                isSubmitting={isSavingRuleSet}
+                status={status}
+                referenceSchemas={referenceSchemas}
+                // Always a tenant schema here: the Data Gateway never serves a system schema to this page. Its
+                // list filters them out (SchemaDefinitionService.GetAllSchemasAsync: IsSystemEntity $ne true) and
+                // GetSchemaByIdAsync answers 404 for one; system schemas are edited in Identity and Access > Data Access.
+                isSystemSchema={false}
               />
-            )}
-            {!isPolicyListLoading && policies.length !== 0 && (
-              <SchemaAccessControlAccordion
-                policies={policies}
-                onAddRuleSet={() => {
-                  setSeedRuleSet(undefined);
-                  setQueuedRuleSet(undefined);
-                  setShowRuleSetForm(true);
-                }}
-                onEditPolicy={(policy) => {
-                  setSeedRuleSet(undefined);
-                  setQueuedRuleSet(undefined);
-                  setEditingPolicy(policy);
-                  setShowRuleSetForm(true);
-                }}
-                onDeleteSuccess={() => {
-                  setSuccess(tx("SCHEMA_ACCESS_CONTROL_VIEW.RULE_SET_DELETED_SUCCESSFULLY"));
-                  refetch();
-                }}
-                onDeleteError={setError}
-              />
-            )}
-          </div>
-        ))}
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
+              {isPolicyListLoading && (
+                <div
+                  className="flex min-h-[200px] flex-col items-center justify-center gap-2 py-12"
+                  role="status"
+                  aria-live="polite"
+                  aria-busy="true"
+                >
+                  <ContentSkeleton
+                    variant="form"
+                    rows={4}
+                    label={tx("SCHEMA_ACCESS_CONTROL_VIEW.LOADING_ACCESS_RULES")}
+                  />
+                </div>
+              )}
+              {!isPolicyListLoading && policies.length === 0 && (
+                <AccessPresetList
+                  presets={accessPresets(schemaFields)}
+                  onApply={applyPreset}
+                  onStartBlank={() => {
+                    setSeedRuleSet(undefined);
+                    setQueuedRuleSet(undefined);
+                    setShowRuleSetForm(true);
+                  }}
+                />
+              )}
+              {!isPolicyListLoading && policies.length !== 0 && (
+                <SchemaAccessControlAccordion
+                  policies={policies}
+                  onAddRuleSet={() => {
+                    setSeedRuleSet(undefined);
+                    setQueuedRuleSet(undefined);
+                    setShowRuleSetForm(true);
+                  }}
+                  onEditPolicy={(policy) => {
+                    setSeedRuleSet(undefined);
+                    setQueuedRuleSet(undefined);
+                    setEditingPolicy(policy);
+                    setShowRuleSetForm(true);
+                  }}
+                  onDeleteSuccess={() => {
+                    setSuccess(tx("SCHEMA_ACCESS_CONTROL_VIEW.RULE_SET_DELETED_SUCCESSFULLY"));
+                    refetch();
+                  }}
+                  onDeleteError={setError}
+                />
+              )}
+            </div>
+          ))}
       </div>
 
       {!showRuleSetForm && (
@@ -521,7 +545,9 @@ export const SchemaAccessControlView = forwardRef<
           <StatusSnackbar status={status} />
           <div className="flex items-center gap-2">
             <span className="flex-1 min-w-0 text-xs text-muted-foreground">
-              {hasUnsavedChanges ? tx("SCHEMA_ACCESS_CONTROL_VIEW.UNSAVED_CHANGES") : tx("SCHEMA_ACCESS_CONTROL_VIEW.NO_CHANGES")}
+              {hasUnsavedChanges
+                ? tx("SCHEMA_ACCESS_CONTROL_VIEW.UNSAVED_CHANGES")
+                : tx("SCHEMA_ACCESS_CONTROL_VIEW.NO_CHANGES")}
             </span>
             <Button
               type="button"

@@ -1,4 +1,5 @@
 "use client";
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 
 import { Button } from "@/components/ui-kits/button/button";
 import {
@@ -12,15 +13,24 @@ import { ScrollArea } from "@/components/ui-kits/scroll-area/scroll-area";
 import { cn } from "@/lib/utils";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { useT } from "@seliseblocks/genesis-os/i18n";
-import { Boxes, ChevronDown, ChevronRight, Loader, Search, X } from "lucide-react";
+import { Boxes, ChevronDown, ChevronRight, Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { usePendingSchemaIds } from "@/modules/data/data-gateway/hooks/use-configuration";
 import type { ISchemaDetails } from "@/modules/data/data-gateway/models/data-service";
 import { buildEntityShape } from "@/modules/data/data-gateway/rest/entity-shape";
-import { buildRestRequests, templateTitleKey } from "@/modules/data/data-gateway/rest/request-templates";
-import { SCHEMA_LIVE_STATE_LABELS, schemaLiveState } from "@/modules/data/data-gateway/utils/schema-live-state";
+import {
+  buildRestRequests,
+  templateTitleKey,
+} from "@/modules/data/data-gateway/rest/request-templates";
+import {
+  SCHEMA_LIVE_STATE_LABELS,
+  schemaLiveState,
+} from "@/modules/data/data-gateway/utils/schema-live-state";
 import { METHOD_BADGE } from "@/modules/data/data-gateway/components/rest-playground/method-badge";
-import { loadTemplate, type RestDraft } from "@/modules/data/data-gateway/components/rest-playground/rest-workspace";
+import {
+  loadTemplate,
+  type RestDraft,
+} from "@/modules/data/data-gateway/components/rest-playground/rest-workspace";
 import { useRestSchemas } from "@/modules/data/data-gateway/components/rest-playground/use-rest-schemas";
 
 type RequestsDrawerProps = {
@@ -82,7 +92,11 @@ function EntityOperations({ schema, allSchemas, onUse }: EntityOperationsProps) 
   );
 }
 
-type EntityRowProps = EntityOperationsProps & { expanded: boolean; onToggle: () => void; liveLabel?: string };
+type EntityRowProps = EntityOperationsProps & {
+  expanded: boolean;
+  onToggle: () => void;
+  liveLabel?: string;
+};
 
 function EntityRow({ schema, allSchemas, onUse, expanded, onToggle, liveLabel }: EntityRowProps) {
   const Chevron = expanded ? ChevronDown : ChevronRight;
@@ -123,9 +137,7 @@ export function RequestsDrawer({ open, onOpenChange, onUseRequest }: RequestsDra
 
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return needle
-      ? entities.filter((s) => s.schemaName?.toLowerCase().includes(needle))
-      : entities;
+    return needle ? entities.filter((s) => s.schemaName?.toLowerCase().includes(needle)) : entities;
   }, [entities, search]);
 
   const toggle = (id: string) =>
@@ -178,32 +190,39 @@ export function RequestsDrawer({ open, onOpenChange, onUseRequest }: RequestsDra
 
           <div className="relative shrink-0 border-b border-border/40 px-5 py-3">
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder={t("REST_REQUESTS_DRAWER.SEARCH")}
                 aria-label={t("REST_REQUESTS_DRAWER.SEARCH")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="h-8 border-border/40 bg-muted/10 pl-9 text-xs placeholder:text-muted-foreground focus-visible:border-primary/40 focus-visible:ring-primary/20"
+                className="h-9 rounded-sm bg-background pl-9 text-[13px] placeholder:text-muted-foreground"
               />
             </div>
           </div>
 
           <ScrollArea className="relative flex-1">
             {isPending && (
-              <div
-                role="status"
-                aria-label={t("REST_REQUESTS_DRAWER.LOADING")}
-                className="flex flex-col items-center justify-center gap-2 py-16 text-xs text-muted-foreground"
-              >
-                <Loader className="h-5 w-5 animate-spin" />
-                {t("REST_REQUESTS_DRAWER.LOADING")}
-              </div>
+              <ContentSkeleton
+                variant="list"
+                rows={6}
+                className="px-5 py-2"
+                label={t("REST_REQUESTS_DRAWER.LOADING")}
+              />
             )}
             {!isPending && showError && (
-              <div role="alert" className="flex flex-col items-center gap-3 py-16 text-center text-xs text-muted-foreground">
+              <div
+                role="alert"
+                className="flex flex-col items-center gap-3 py-16 text-center text-xs text-muted-foreground"
+              >
                 {t("REST_REQUESTS_DRAWER.ERROR")}
-                <Button type="button" size="sm" variant="outline" onClick={() => refetch()} className="h-7 px-3 text-xs">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => refetch()}
+                  className="h-7 px-3 text-xs"
+                >
                   {t("REST_REQUESTS_DRAWER.RETRY")}
                 </Button>
               </div>

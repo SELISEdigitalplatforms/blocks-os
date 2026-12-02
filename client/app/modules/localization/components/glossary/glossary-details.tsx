@@ -855,7 +855,7 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
       </div>
 
       <div className="mt-5 flex items-start justify-between gap-4">
-        <h1 className="min-w-0 break-words text-2xl font-semibold">{glossary.name}</h1>
+        <h1 className="min-w-0 break-words text-xl font-semibold tracking-tight text-high-emphasis sm:text-2xl">{glossary.name}</h1>
         <div className="flex shrink-0 gap-2">
           <GlossaryEditorSheet
             open={editModalOpen}

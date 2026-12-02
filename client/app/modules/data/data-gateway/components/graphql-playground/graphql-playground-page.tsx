@@ -54,7 +54,11 @@ interface ResponseTab {
 const MAX_NESTING_DEPTH = 30;
 
 /** The hover text of a field suggestion in the query editor: its type, and whether it is a nested DTO. */
-const fieldSuggestionText = (field: { type: string; isArray?: boolean }, isDto: boolean, t: TFunction) => {
+const fieldSuggestionText = (
+  field: { type: string; isArray?: boolean },
+  isDto: boolean,
+  t: TFunction,
+) => {
   const arraySuffix = field.isArray ? "[]" : "";
   if (isDto) {
     return {
@@ -328,60 +332,63 @@ export const GraphQLWorkspace = ({
   );
 
   // Parse GraphQL operations from text
-  const parseOperations = useCallback((text: string) => {
-    const operations: Array<{
-      type: string;
-      name: string;
-      startLine: number;
-      endLine: number;
-      text: string;
-    }> = [];
-    const lines = text.split("\n");
+  const parseOperations = useCallback(
+    (text: string) => {
+      const operations: Array<{
+        type: string;
+        name: string;
+        startLine: number;
+        endLine: number;
+        text: string;
+      }> = [];
+      const lines = text.split("\n");
 
-    let currentOperation: {
-      type: string;
-      name: string;
-      startLine: number;
-      text: string;
-    } | null = null;
-    let braceDepth = 0;
+      let currentOperation: {
+        type: string;
+        name: string;
+        startLine: number;
+        text: string;
+      } | null = null;
+      let braceDepth = 0;
 
-    lines.forEach((line, index) => {
-      const lineNumber = index + 1;
+      lines.forEach((line, index) => {
+        const lineNumber = index + 1;
 
-      // Detect operation start (query or mutation)
-      const operationMatch = line.match(/^\s*(query|mutation)(?:\s+(\w+))?\s*\{/);
+        // Detect operation start (query or mutation)
+        const operationMatch = line.match(/^\s*(query|mutation)(?:\s+(\w+))?\s*\{/);
 
-      if (operationMatch && braceDepth === 0) {
-        currentOperation = {
-          type: operationMatch[1],
-          name: operationMatch[2] || t("GRAPHQL_PLAYGROUND_PAGE.UNNAMED"),
-          startLine: lineNumber,
-          text: line,
-        };
-        braceDepth = 1;
-      } else if (currentOperation) {
-        currentOperation.text += "\n" + line;
+        if (operationMatch && braceDepth === 0) {
+          currentOperation = {
+            type: operationMatch[1],
+            name: operationMatch[2] || t("GRAPHQL_PLAYGROUND_PAGE.UNNAMED"),
+            startLine: lineNumber,
+            text: line,
+          };
+          braceDepth = 1;
+        } else if (currentOperation) {
+          currentOperation.text += "\n" + line;
 
-        // Count braces
-        for (const char of line) {
-          if (char === "{") braceDepth++;
-          else if (char === "}") braceDepth--;
+          // Count braces
+          for (const char of line) {
+            if (char === "{") braceDepth++;
+            else if (char === "}") braceDepth--;
+          }
+
+          // Operation complete
+          if (braceDepth === 0) {
+            operations.push({
+              ...currentOperation,
+              endLine: lineNumber,
+            });
+            currentOperation = null;
+          }
         }
+      });
 
-        // Operation complete
-        if (braceDepth === 0) {
-          operations.push({
-            ...currentOperation,
-            endLine: lineNumber,
-          });
-          currentOperation = null;
-        }
-      }
-    });
-
-    return operations;
-  }, [t]);
+      return operations;
+    },
+    [t],
+  );
 
   // Helper function to inject "mock-data" tag into insert operations
   const injectMockDataTag = useCallback((queryText: string): string => {
@@ -1028,7 +1035,10 @@ export const GraphQLWorkspace = ({
                     `${field.name}: {\n  \${1}\n}`,
                     nested
                       ? t("GRAPHQL_PLAYGROUND_PAGE.FILTER_FIELDS_INSIDE_TYPE", { type: field.type })
-                      : t("GRAPHQL_PLAYGROUND_PAGE.FILTER_NAME_TYPE", { name: field.name, type: field.type }),
+                      : t("GRAPHQL_PLAYGROUND_PAGE.FILTER_NAME_TYPE", {
+                          name: field.name,
+                          type: field.type,
+                        }),
                     nested
                       ? monaco.languages.CompletionItemKind.Class
                       : monaco.languages.CompletionItemKind.Field,
@@ -1039,7 +1049,9 @@ export const GraphQLWorkspace = ({
                     addFallback(
                       operator,
                       `${operator}: [{\n  \${1}\n}]`,
-                      t("GRAPHQL_PLAYGROUND_PAGE.LOGICAL_OPERATOR_CONDITIONS", { operator: operator.toUpperCase() }),
+                      t("GRAPHQL_PLAYGROUND_PAGE.LOGICAL_OPERATOR_CONDITIONS", {
+                        operator: operator.toUpperCase(),
+                      }),
                       monaco.languages.CompletionItemKind.Keyword,
                     ),
                   );
@@ -1231,7 +1243,9 @@ export const GraphQLWorkspace = ({
   }
 }`,
               insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-              documentation: t("GRAPHQL_PLAYGROUND_PAGE.QUERY_SCHEMANAME_ENTITIES_WITH", { schemaName }),
+              documentation: t("GRAPHQL_PLAYGROUND_PAGE.QUERY_SCHEMANAME_ENTITIES_WITH", {
+                schemaName,
+              }),
               detail: t("GRAPHQL_PLAYGROUND_PAGE.QUERY_SCHEMANAME", { schemaName }),
               sortText: `0_get${schemaName}s`,
               range,
@@ -1250,7 +1264,9 @@ export const GraphQLWorkspace = ({
   itemId
 }`,
               insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-              documentation: t("GRAPHQL_PLAYGROUND_PAGE.INSERT_NEW_SCHEMANAME_ENTRY", { schemaName }),
+              documentation: t("GRAPHQL_PLAYGROUND_PAGE.INSERT_NEW_SCHEMANAME_ENTRY", {
+                schemaName,
+              }),
               detail: t(GRAPHQL_PLAYGROUND_PAGE_MUTATION_SCHEMANAME, { schemaName }),
               sortText: `0_insert${schemaName}`,
               range,
@@ -1300,7 +1316,16 @@ export const GraphQLWorkspace = ({
     } catch (error) {
       console.error("Error registering completion provider:", error);
     }
-  }, [schemas, generateFieldSnippet, isMonacoReady, dtoPreviewMap, dtoSchemas, introspectedSchema, toMonacoItem, t]);
+  }, [
+    schemas,
+    generateFieldSnippet,
+    isMonacoReady,
+    dtoPreviewMap,
+    dtoSchemas,
+    introspectedSchema,
+    toMonacoItem,
+    t,
+  ]);
 
   // Latest values for the Monaco handlers registered once per mount below. They are
   // updated after render, never during it, so the registrations need not be redone.
@@ -1336,10 +1361,13 @@ export const GraphQLWorkspace = ({
 
     try {
       own(
-        monaco.editor.registerCommand(RUN_OPERATION_COMMAND, (_accessor, operationText: unknown) => {
-          if (typeof operationText !== "string") return;
-          return executeOperationRef.current(operationText);
-        }),
+        monaco.editor.registerCommand(
+          RUN_OPERATION_COMMAND,
+          (_accessor, operationText: unknown) => {
+            if (typeof operationText !== "string") return;
+            return executeOperationRef.current(operationText);
+          },
+        ),
       );
       own(
         monaco.editor.registerCommand(INSERT_NEWLINE_COMMAND, () =>
@@ -1383,7 +1411,10 @@ export const GraphQLWorkspace = ({
                 title:
                   op.name === unnamed
                     ? translate("GRAPHQL_PLAYGROUND_PAGE.RUN_TYPE", { type: op.type })
-                    : translate("GRAPHQL_PLAYGROUND_PAGE.RUN_TYPE_NAME", { type: op.type, name: op.name }),
+                    : translate("GRAPHQL_PLAYGROUND_PAGE.RUN_TYPE_NAME", {
+                        type: op.type,
+                        name: op.name,
+                      }),
                 // The lens carries its own operation text, so a click never reads stale state.
                 arguments: [op.text],
               },
@@ -1461,13 +1492,19 @@ export const GraphQLWorkspace = ({
 
         newResponses.push({
           id: `response-${i}`,
-          name: operations.length === 1 ? t(GRAPHQL_PLAYGROUND_PAGE_RESPONSE) : t("GRAPHQL_PLAYGROUND_PAGE.RESPONSE_VALUE", { value: i + 1 }),
+          name:
+            operations.length === 1
+              ? t(GRAPHQL_PLAYGROUND_PAGE_RESPONSE)
+              : t("GRAPHQL_PLAYGROUND_PAGE.RESPONSE_VALUE", { value: i + 1 }),
           content: JSON.stringify(data, null, 2),
         });
       } catch (error) {
         newResponses.push({
           id: `response-${i}`,
-          name: operations.length === 1 ? t(GRAPHQL_PLAYGROUND_PAGE_RESPONSE) : t("GRAPHQL_PLAYGROUND_PAGE.RESPONSE_VALUE", { value: i + 1 }),
+          name:
+            operations.length === 1
+              ? t(GRAPHQL_PLAYGROUND_PAGE_RESPONSE)
+              : t("GRAPHQL_PLAYGROUND_PAGE.RESPONSE_VALUE", { value: i + 1 }),
           content: JSON.stringify({ error: String(error) }, null, 2),
         });
       }
@@ -1485,143 +1522,118 @@ export const GraphQLWorkspace = ({
 
   return (
     <>
-        {/* Stacked on phones, with a gap so Response reads as its own panel
+      {/* Stacked on phones, with a gap so Response reads as its own panel
             rather than running straight on from the editor's empty space. */}
-        <div className="relative flex flex-1 flex-col gap-4 overflow-hidden md:flex-row md:gap-0">
-          {/* Query Editor panel */}
-          <div className="flex min-h-[320px] w-full flex-col border-b border-border/40 md:min-h-0 md:w-1/2 md:border-b-0 md:border-r">
-            <div className="flex h-10 shrink-0 items-center justify-between border-b border-border/40 bg-muted/10 px-4">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-muted-foreground">{t("GRAPHQL_PLAYGROUND_PAGE.QUERY_EDITOR")}</span>
-                <div className="group relative">
-                  <Keyboard className="h-3.5 w-3.5 cursor-help text-muted-foreground/60 transition-colors hover:text-muted-foreground" />
-                  <div className="absolute left-0 top-full z-50 mt-2 hidden w-60 rounded-sm border border-border/40 bg-card p-3 text-xs shadow-xl group-hover:block">
-                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-                      {t("GRAPHQL_PLAYGROUND_PAGE.SHORTCUTS")}
-                    </p>
-                    <div className="space-y-1.5 text-muted-foreground">
-                      <div className="flex items-center justify-between">
-                        <span>{t("GRAPHQL_PLAYGROUND_PAGE.EXECUTE")}</span>
-                        {/* eslint-disable-next-line no-restricted-syntax -- keyboard key names, shown as on the keyboard */}
-                        <kbd className="rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                          Ctrl+Shift+E
-                        </kbd>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span>{t("GRAPHQL_PLAYGROUND_PAGE.NEW_LINE")}</span>
-                        {/* eslint-disable-next-line no-restricted-syntax -- keyboard key names, shown as on the keyboard */}
-                        <kbd className="rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                          Shift+Enter
-                        </kbd>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span>{t("GRAPHQL_PLAYGROUND_PAGE.NAVIGATE")}</span>
-                        {/* eslint-disable-next-line no-restricted-syntax -- keyboard key names, shown as on the keyboard */}
-                        <kbd className="rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                          Tab
-                        </kbd>
-                      </div>
+      <div className="relative flex flex-1 flex-col gap-4 overflow-hidden md:flex-row md:gap-0">
+        {/* Query Editor panel */}
+        <div className="flex min-h-[320px] w-full flex-col border-b border-border/40 md:min-h-0 md:w-1/2 md:border-b-0 md:border-r">
+          <div className="flex h-10 shrink-0 items-center justify-between border-b border-border/40 bg-muted/10 px-4">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-muted-foreground">
+                {t("GRAPHQL_PLAYGROUND_PAGE.QUERY_EDITOR")}
+              </span>
+              <div className="group relative">
+                <Keyboard className="h-3.5 w-3.5 cursor-help text-muted-foreground/60 transition-colors hover:text-muted-foreground" />
+                <div className="absolute left-0 top-full z-50 mt-2 hidden w-60 rounded-sm border border-border/40 bg-card p-3 text-xs shadow-xl group-hover:block">
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
+                    {t("GRAPHQL_PLAYGROUND_PAGE.SHORTCUTS")}
+                  </p>
+                  <div className="space-y-1.5 text-muted-foreground">
+                    <div className="flex items-center justify-between">
+                      <span>{t("GRAPHQL_PLAYGROUND_PAGE.EXECUTE")}</span>
+                      {/* eslint-disable-next-line no-restricted-syntax -- keyboard key names, shown as on the keyboard */}
+                      <kbd className="rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        Ctrl+Shift+E
+                      </kbd>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>{t("GRAPHQL_PLAYGROUND_PAGE.NEW_LINE")}</span>
+                      {/* eslint-disable-next-line no-restricted-syntax -- keyboard key names, shown as on the keyboard */}
+                      <kbd className="rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        Shift+Enter
+                      </kbd>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>{t("GRAPHQL_PLAYGROUND_PAGE.NAVIGATE")}</span>
+                      {/* eslint-disable-next-line no-restricted-syntax -- keyboard key names, shown as on the keyboard */}
+                      <kbd className="rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        Tab
+                      </kbd>
                     </div>
                   </div>
                 </div>
               </div>
-              <Button
-                id="graphql-execute-btn"
-                size="sm"
-                onClick={handleExecuteQuery}
-                disabled={isLoading}
-                className="h-7 gap-1.5 px-3 text-xs shadow-[0_0_12px_-2px_rgba(99,102,241,0.35)] hover:shadow-[0_0_16px_-2px_rgba(99,102,241,0.5)]"
-              >
-                <Play className="h-3 w-3" />
-                {isLoading ? t("GRAPHQL_PLAYGROUND_PAGE.EXECUTING") : t("GRAPHQL_PLAYGROUND_PAGE.EXECUTE")}
-              </Button>
             </div>
-            <div className="flex-1 overflow-hidden">
-              <GraphqlMonacoEditor
-                height="100%"
-                language="graphql"
-                theme={monacoTheme}
-                value={query}
-                onChange={(value) => setQuery(value || "")}
-                onMount={handleEditorDidMount}
-                options={{
-                  minimap: { enabled: false },
-                  fontSize: 13,
-                  lineNumbers: "on",
-                  scrollBeyondLastLine: false,
-                  automaticLayout: true,
-                  tabSize: 2,
-                  wordWrap: "on",
-                  folding: true,
-                  formatOnPaste: true,
-                  formatOnType: true,
-                  codeLens: true,
-                }}
-              />
-            </div>
+            <Button
+              id="graphql-execute-btn"
+              size="sm"
+              onClick={handleExecuteQuery}
+              disabled={isLoading}
+              className="h-7 gap-1.5 px-3 text-xs shadow-[0_0_12px_-2px_rgba(99,102,241,0.35)] hover:shadow-[0_0_16px_-2px_rgba(99,102,241,0.5)]"
+            >
+              <Play className="h-3 w-3" />
+              {isLoading
+                ? t("GRAPHQL_PLAYGROUND_PAGE.EXECUTING")
+                : t("GRAPHQL_PLAYGROUND_PAGE.EXECUTE")}
+            </Button>
           </div>
+          <div className="flex-1 overflow-hidden">
+            <GraphqlMonacoEditor
+              height="100%"
+              language="graphql"
+              theme={monacoTheme}
+              value={query}
+              onChange={(value) => setQuery(value || "")}
+              onMount={handleEditorDidMount}
+              options={{
+                minimap: { enabled: false },
+                fontSize: 13,
+                lineNumbers: "on",
+                scrollBeyondLastLine: false,
+                automaticLayout: true,
+                tabSize: 2,
+                wordWrap: "on",
+                folding: true,
+                formatOnPaste: true,
+                formatOnType: true,
+                codeLens: true,
+              }}
+            />
+          </div>
+        </div>
 
-          {/* Response panel */}
-          <div className="flex min-h-[280px] w-full flex-col border-t border-border/40 md:min-h-0 md:w-1/2 md:border-t-0">
-            {responses.length > 1 ? (
-              <Tabs
-                value={activeResponseTab}
-                onValueChange={setActiveResponseTab}
-                className="flex h-full flex-col"
-              >
-                <div className="flex h-10 shrink-0 items-center border-b border-border/40 bg-muted/10 px-4">
-                  <TabsList className="h-7 gap-0.5 bg-transparent p-0">
-                    {responses.map((response) => (
-                      <TabsTrigger
-                        key={response.id}
-                        value={response.id}
-                        className="h-7 rounded-sm px-3 text-xs text-muted-foreground data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none"
-                      >
-                        {response.name}
-                      </TabsTrigger>
-                    ))}
-                  </TabsList>
-                </div>
-                {responses.map((response) => (
-                  <TabsContent
-                    key={response.id}
-                    value={response.id}
-                    className="mt-0 flex-1 overflow-hidden"
-                  >
-                    <GraphqlMonacoEditor
-                      height="100%"
-                      language="json"
-                      theme={monacoTheme}
-                      value={response.content}
-                      options={{
-                        readOnly: true,
-                        minimap: { enabled: false },
-                        fontSize: 13,
-                        lineNumbers: "on",
-                        scrollBeyondLastLine: false,
-                        automaticLayout: true,
-                        tabSize: 2,
-                        wordWrap: "on",
-                        folding: true,
-                        codeLens: false,
-                      }}
-                    />
-                  </TabsContent>
-                ))}
-              </Tabs>
-            ) : (
-              <>
-                <div className="flex h-10 shrink-0 items-center border-b border-border/40 bg-muted/10 px-4">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    {firstResponse?.name ?? t(GRAPHQL_PLAYGROUND_PAGE_RESPONSE)}
-                  </span>
-                </div>
-                <div className="flex-1 overflow-hidden">
+        {/* Response panel */}
+        <div className="flex min-h-[280px] w-full flex-col border-t border-border/40 md:min-h-0 md:w-1/2 md:border-t-0">
+          {responses.length > 1 ? (
+            <Tabs
+              value={activeResponseTab}
+              onValueChange={setActiveResponseTab}
+              className="flex h-full flex-col"
+            >
+              <div className="flex h-10 shrink-0 items-center border-b border-border/40 px-4">
+                <TabsList className="h-full gap-4 self-stretch rounded-none border-0 bg-transparent p-0">
+                  {responses.map((response) => (
+                    <TabsTrigger
+                      key={response.id}
+                      value={response.id}
+                      className="h-full rounded-none border-b-2 border-transparent px-0.5 text-xs font-medium text-muted-foreground shadow-none hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none"
+                    >
+                      {response.name}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </div>
+              {responses.map((response) => (
+                <TabsContent
+                  key={response.id}
+                  value={response.id}
+                  className="mt-0 flex-1 overflow-hidden"
+                >
                   <GraphqlMonacoEditor
                     height="100%"
                     language="json"
                     theme={monacoTheme}
-                    value={firstResponse?.content ?? t("GRAPHQL_PLAYGROUND_PAGE.EXECUTE_A_QUERY_TO_SEE_THE_RESPONSE")}
+                    value={response.content}
                     options={{
                       readOnly: true,
                       minimap: { enabled: false },
@@ -1635,11 +1647,43 @@ export const GraphQLWorkspace = ({
                       codeLens: false,
                     }}
                   />
-                </div>
-              </>
-            )}
-          </div>
+                </TabsContent>
+              ))}
+            </Tabs>
+          ) : (
+            <>
+              <div className="flex h-10 shrink-0 items-center border-b border-border/40 bg-muted/10 px-4">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {firstResponse?.name ?? t(GRAPHQL_PLAYGROUND_PAGE_RESPONSE)}
+                </span>
+              </div>
+              <div className="flex-1 overflow-hidden">
+                <GraphqlMonacoEditor
+                  height="100%"
+                  language="json"
+                  theme={monacoTheme}
+                  value={
+                    firstResponse?.content ??
+                    t("GRAPHQL_PLAYGROUND_PAGE.EXECUTE_A_QUERY_TO_SEE_THE_RESPONSE")
+                  }
+                  options={{
+                    readOnly: true,
+                    minimap: { enabled: false },
+                    fontSize: 13,
+                    lineNumbers: "on",
+                    scrollBeyondLastLine: false,
+                    automaticLayout: true,
+                    tabSize: 2,
+                    wordWrap: "on",
+                    folding: true,
+                    codeLens: false,
+                  }}
+                />
+              </div>
+            </>
+          )}
         </div>
+      </div>
 
       {/* Schemas Introspection Drawer */}
       <SchemasDrawer

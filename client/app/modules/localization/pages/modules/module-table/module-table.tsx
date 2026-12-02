@@ -1,3 +1,4 @@
+import { RouteTitle } from "@/components/route-page-header/route-page-header";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { Plus, Pencil, Tag, Trash, EllipsisVertical } from "lucide-react";
@@ -293,7 +294,7 @@ export function ModuleTable() {
       <div className="flex w-full flex-col">
         <div className="flex w-full justify-between text-high-emphasis">
           <div className="item-center flex gap-2">
-            <h3 className="text-2xl font-bold tracking-tight">{t("MODULE_TABLE.TITLE")}</h3>
+            <RouteTitle title={t("MODULE_TABLE.TITLE")} />
           </div>
           <div className="flex items-center gap-2">
             <Button

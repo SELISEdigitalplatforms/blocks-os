@@ -1,4 +1,5 @@
 "use client";
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 
 import { Button } from "@/components/ui-kits/button/button";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
@@ -114,9 +115,7 @@ export const CleanTestDataModal = ({
 
         <div className="max-h-[380px] overflow-y-auto">
           {isLoading && (
-            <div className="flex items-center justify-center py-10">
-              <Loader className="h-5 w-5 animate-spin text-muted-foreground" />
-            </div>
+            <ContentSkeleton variant="list" rows={5} />
           )}
           {!isLoading && mockDataItems.length === 0 && (
             <div className="py-10 text-center text-xs text-muted-foreground">

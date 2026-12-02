@@ -1,7 +1,7 @@
+import { ContentSkeleton } from "@/components/content-skeleton/content-skeleton";
 import { type ReactNode, useEffect, useRef } from "react";
 import { type Resolver, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
 import {
   Form,
@@ -15,7 +15,11 @@ import { Input } from "@/components/ui-kits/input/input";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { getProxyClientUrl } from "@/modules/logic/proxy/constants";
 import { useSecrets } from "@/modules/logic/hooks/use-secrets";
-import { useCreateProxy, useSendProxyTestRequest, useUpdateProxy } from "@/modules/logic/proxy/hooks";
+import {
+  useCreateProxy,
+  useSendProxyTestRequest,
+  useUpdateProxy,
+} from "@/modules/logic/proxy/hooks";
 import { Proxy, ProxyFormValues, ProxyRoute, ProxyTestResponse } from "@/modules/logic/proxy/types";
 import {
   defaultProxyAccess,
@@ -191,11 +195,7 @@ export const ProxyForm = ({
   };
 
   if (isLoadingProxy) {
-    return (
-      <div className="flex min-h-[400px] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
+    return <ContentSkeleton variant="form" rows={5} className="min-h-[400px] py-2" />;
   }
 
   return (

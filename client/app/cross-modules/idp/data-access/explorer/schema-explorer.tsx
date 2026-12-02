@@ -192,10 +192,10 @@ export function SchemaExplorer({
                 aria-pressed={active}
                 onClick={() => onServiceChange(value)}
                 className={cn(
-                  "dg-interactive h-7 rounded-sm px-2.5 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+                  "dg-interactive h-[25px] rounded-full border px-2.5 text-[11px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40",
                   active
-                    ? "bg-primary/10 font-semibold text-primary"
-                    : "font-medium text-muted-foreground hover:bg-surface-warm/60 hover:text-foreground",
+                    ? "border-primary/30 bg-primary/10 font-semibold text-primary"
+                    : "border-border font-medium text-muted-foreground hover:text-foreground",
                 )}
               >
                 {value === "all" ? t("common:ALL") : value}
