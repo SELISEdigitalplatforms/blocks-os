@@ -621,7 +621,7 @@ export const useTranslateKeyWithPolling = (
     (keyId: string, outcome: KeyTranslationOutcome, key?: IBlocksLanguageKey) => {
       if (outcome === "done" && key) {
         refreshLanguageKeyLists(queryClient, replaceLanguageKeyRows([key]));
-        void queryClient.invalidateQueries({
+        queryClient.invalidateQueries({
           queryKey: localizationQueryKeys.languageKeys.detailPrefix,
         });
       }
