@@ -212,6 +212,13 @@
   {
     "area": "localization",
     "method": "GET",
+    "template": "api/Key/GetUilmExport",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
     "template": "api/Key/GetUilmFile",
     "anonymous": true,
     "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"

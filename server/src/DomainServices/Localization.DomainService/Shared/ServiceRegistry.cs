@@ -48,6 +48,7 @@ namespace Localization.DomainService.Shared
             services.AddSingleton<IValidator<Language>, LanguageValidator>();
 
             services.AddSingleton<StorageHelper>();
+            services.AddHttpClient(StorageHelper.HttpClientName);
 
             services.AddSingleton<IKeyManagementService, KeyManagementService>();
             services.AddSingleton<IKeyRepository, KeyRepository>();

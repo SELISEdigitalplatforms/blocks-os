@@ -48,7 +48,7 @@ public class MessageCompatTests
         "CreateUserByEmailPostEvent.legacy", "EmailTemplateCopyCommand.legacy", "BuiltInNotificationConfigurationChangedEvent.withsnapshot"]);
 
     /// <summary>Localization.Worker's 9 messages (JSON written by the cut-off types) and the body from before ForceUpload existed.</summary>
-    public static TheoryData<string> Localization => new([.. LocalizationMessages.Keys, "GenerateUilmFilesEvent.legacy"]);
+    public static TheoryData<string> Localization => new([.. LocalizationMessages.Keys, "GenerateUilmFilesEvent.legacy", "UilmExportEvent.legacy"]);
 
     private static string TypeName(string key) => key.Split('.')[0];
 
@@ -106,6 +106,20 @@ public class MessageCompatTests
         fixtures.Should().Contain(LocalizationHost.ConsumerTableTests.ConsumedMessages);
         LocalizationMessages.Keys.Should().BeEquivalentTo(LocalizationHost.ConsumerTableTests.ConsumedMessages);
         fixtures.Should().Contain("GenerateUilmFilesEvent.legacy");
+        fixtures.Should().Contain("UilmExportEvent.legacy");
+    }
+
+    [Fact]
+    public async Task Spec23_C19_an_export_event_queued_before_file_names_were_sent_has_none()
+    {
+        var legacy = (LocalizationEvents.UilmExportEvent)await DeliverAsync("UilmExportEvent.legacy");
+        legacy.FileName.Should().BeNull();
+        legacy.RequestedAt.Should().BeNull();
+        legacy.FileId.Should().Be("value-FileId");
+
+        var current = (LocalizationEvents.UilmExportEvent)await DeliverAsync("UilmExportEvent");
+        current.FileName.Should().Be("value-FileName");
+        current.RequestedAt.Should().Be(new DateTime(2026, 12, 2, 9, 30, 15, DateTimeKind.Utc));
     }
 
     [Fact]

@@ -23,6 +23,23 @@ export interface ApiKey {
   lastUpdateDate?: string;
 }
 
+/** One export record (SPEC23 §6.2), as GetUilmExport and GetUilmExportedFiles return it. */
+export interface ApiExportRecord {
+  fileId: string;
+  fileName: string;
+  createDate: string;
+  createdBy: string;
+  status: "InProgress" | "Ready" | "Failed";
+  outputType?: string | null;
+  moduleIds?: string[] | null;
+  languages?: string[] | null;
+  ignoredLanguages?: string[] | null;
+  keyCount?: number | null;
+  sizeBytes?: number | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+}
+
 export interface ApiGlossaryUsage {
   keyCount: number;
   affectedKeyCount?: number;
@@ -255,6 +272,71 @@ export class LocalizationApi {
       headers: this.headers,
       data: { messageCoRelationId: "", ...request },
     });
+  }
+
+  // ---- Key export (SPEC23) ----
+
+  /** POST Key/UilmExport with any body shape (the console's, the CLI's or the extension's). */
+  uilmExport(body: Record<string, unknown>) {
+    return this.page.request.post(`${this.base}/Key/UilmExport`, {
+      headers: this.headers,
+      data: body,
+    });
+  }
+
+  getUilmExport(fileId: string) {
+    return this.page.request.get(
+      `${this.base}/Key/GetUilmExport?fileId=${encodeURIComponent(fileId)}`,
+      { headers: this.headers },
+    );
+  }
+
+  /** GET Key/GetUilmExportedFiles; `statuses` repeats the `Statuses` query parameter. */
+  listUilmExports(
+    query: {
+      statuses?: string[];
+      pageSize?: number;
+      searchText?: string;
+      createdFrom?: string;
+    } = {},
+  ) {
+    const params = new URLSearchParams({ PageNumber: "0", PageSize: String(query.pageSize ?? 20) });
+    if (query.searchText) params.set("SearchText", query.searchText);
+    if (query.createdFrom) params.set("CreateDateRange.StartDate", query.createdFrom);
+    for (const status of query.statuses ?? []) params.append("Statuses", status);
+    return this.page.request.get(`${this.base}/Key/GetUilmExportedFiles?${params.toString()}`, {
+      headers: this.headers,
+    });
+  }
+
+  /** Polls GetUilmExport every 2 s until the export is Ready or Failed (at most 120 s). */
+  async waitForUilmExport(fileId: string): Promise<ApiExportRecord> {
+    let record: ApiExportRecord | undefined;
+    await expect
+      .poll(
+        async () => {
+          const response = await this.getUilmExport(fileId);
+          if (!response.ok()) return `HTTP ${response.status()}`;
+          record = (await response.json()) as ApiExportRecord;
+          return record.status;
+        },
+        { timeout: 120_000, intervals: [2_000] },
+      )
+      .toMatch(/^(Ready|Failed)$/);
+    return record!;
+  }
+
+  /** The signed (Private) or permanent (old Public) download URL Storage gives for an exported file. */
+  async exportDownloadUrl(fileId: string, projectKey: string): Promise<string> {
+    // Storage is served by the logic area next to the localization one (client storage-file.service.ts).
+    const storage = this.base.replace(/\/api\/localization(\/.*)?$/i, "/api/logic/Storage");
+    const response = await this.page.request.get(
+      `${storage}/GetFile?FileId=${encodeURIComponent(fileId)}&ProjectKey=${encodeURIComponent(projectKey)}`,
+      { headers: this.headers },
+    );
+    const body = await this.json<{ url?: string }>(response, `download URL of ${fileId}`);
+    expect(body.url, `Storage returns a download URL for ${fileId}`).toBeTruthy();
+    return body.url!;
   }
 
   searchExportedFiles(searchText: string) {

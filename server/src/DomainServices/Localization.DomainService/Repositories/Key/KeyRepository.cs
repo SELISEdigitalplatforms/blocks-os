@@ -1911,26 +1911,117 @@ namespace Localization.DomainService.Repositories
             return result;
         }
 
-        public async Task SaveUilmExportedFileAsync(UilmExportedFile exportedFile)
+        private const string UilmExportedFilesCollection = "UilmExportedFiles";
+
+        /// <summary>The export history's indexes: the list's default sort, and the status filter with that sort.</summary>
+        private static readonly IReadOnlyList<CreateIndexModel<UilmExportedFile>> UilmExportedFileIndexes =
+        [
+            new(Builders<UilmExportedFile>.IndexKeys.Descending(x => x.CreateDate)),
+            new(Builders<UilmExportedFile>.IndexKeys.Ascending(x => x.Status).Descending(x => x.CreateDate)),
+        ];
+
+        private IMongoCollection<UilmExportedFile> UilmExportedFiles()
         {
             var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
-            var collection = dataBase.GetCollection<UilmExportedFile>("UilmExportedFiles");
-            
-            await collection.InsertOneAsync(exportedFile);
+            try
+            {
+                // Once per database per process, in the background; a failure is logged and never fails the request.
+                _ = MongoIndexEnsurer.EnsureAsync(dataBase, UilmExportedFilesCollection, UilmExportedFileIndexes, _logger);
+            }
+#pragma warning disable CA1031 // indexes are a performance aid; a database without a namespace (a test double) has none.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                _logger.LogWarning(ex, "Could not start the {Collection} index check", UilmExportedFilesCollection);
+            }
+            return dataBase.GetCollection<UilmExportedFile>(UilmExportedFilesCollection);
+        }
+
+        public async Task SaveUilmExportedFileAsync(UilmExportedFile exportedFile)
+        {
+            await UilmExportedFiles().InsertOneAsync(exportedFile);
+        }
+
+        public async Task<UilmExportedFile?> GetUilmExportedFileAsync(string fileId)
+        {
+            return await UilmExportedFiles().Find(Builders<UilmExportedFile>.Filter.Eq(x => x.FileId, fileId)).FirstOrDefaultAsync();
+        }
+
+        public async Task<bool> FinishUilmExportedFileAsync(UilmExportedFile finished)
+        {
+            ArgumentNullException.ThrowIfNull(finished);
+            var builder = Builders<UilmExportedFile>.Filter;
+            // Only an export still in progress is finished, so a second delivery cannot overwrite the first outcome.
+            var filter = builder.Eq(x => x.FileId, finished.FileId) & builder.Eq(x => x.Status, UilmExportStatus.InProgress);
+            var update = Builders<UilmExportedFile>.Update
+                .Set(x => x.Status, finished.Status)
+                .Set(x => x.CompletedAt, finished.CompletedAt)
+                .Set(x => x.KeyCount, finished.KeyCount)
+                .Set(x => x.SizeBytes, finished.SizeBytes)
+                .Set(x => x.ErrorCode, finished.ErrorCode)
+                .Set(x => x.ErrorMessage, finished.ErrorMessage);
+            var result = await UilmExportedFiles().UpdateOneAsync(filter, update);
+            return result.MatchedCount > 0;
+        }
+
+        /// <summary>The fields an export file is written from; translations' glossary data and history stay in the database.</summary>
+        private static readonly ProjectionDefinition<BlocksLanguageKey> ExportKeyProjection = Builders<BlocksLanguageKey>.Projection
+            .Include(x => x.ItemId)
+            .Include(x => x.TenantId)
+            .Include(x => x.ModuleId)
+            .Include(x => x.KeyName)
+            .Include(x => x.Resources)
+            .Include(x => x.Routes)
+            .Include(x => x.Context)
+            .Include(x => x.IsPartiallyTranslated);
+
+        public const int ExportKeyBatchSize = 1000;
+
+        public async Task<List<BlocksLanguageKey>> GetUilmResourceKeysForExportAsync(IReadOnlyCollection<string>? moduleIds, DateTime? startDate, DateTime? endDate)
+        {
+            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
+            var builder = Builders<BlocksLanguageKey>.Filter;
+            var filters = new List<FilterDefinition<BlocksLanguageKey>>();
+            if (moduleIds is { Count: > 0 })
+            {
+                filters.Add(builder.In(x => x.ModuleId, moduleIds));
+            }
+            if (startDate.HasValue)
+            {
+                filters.Add(builder.Gte(x => x.LastUpdateDate, startDate.Value));
+            }
+            if (endDate.HasValue)
+            {
+                filters.Add(builder.Lte(x => x.LastUpdateDate, endDate.Value));
+            }
+            var filter = filters.Count > 0 ? builder.And(filters) : builder.Empty;
+
+            var keys = new List<BlocksLanguageKey>();
+            using var cursor = await dataBase.GetCollection<BlocksLanguageKey>(_collectionName)
+                .Find(filter, new FindOptions { BatchSize = ExportKeyBatchSize })
+                .Project<BlocksLanguageKey>(ExportKeyProjection)
+                .ToCursorAsync();
+            while (await cursor.MoveNextAsync())
+            {
+                keys.AddRange(cursor.Current);
+            }
+            return keys;
         }
 
         public async Task<GetUilmExportedFilesQueryResponse> GetUilmExportedFilesAsync(GetUilmExportedFilesRequest request)
         {
-            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
-            var collection = dataBase.GetCollection<UilmExportedFile>("UilmExportedFiles");
+            ArgumentNullException.ThrowIfNull(request);
+            var collection = UilmExportedFiles();
+            var utcNow = DateTime.UtcNow;
+            var pageSize = Math.Min(request.PageSize, GetUilmExportedFilesRequest.MaxPageSize);
 
-            var filter = GetUilmExportedFilesFilter(request);
+            var filter = GetUilmExportedFilesFilter(request, utcNow);
             var sort = Builders<UilmExportedFile>.Sort.Descending(x => x.CreateDate);
 
             var findFilesTask = collection
                 .Find(filter)
-                .Skip(request.PageNumber * request.PageSize)
-                .Limit(request.PageSize)
+                .Skip(request.PageNumber * pageSize)
+                .Limit(pageSize)
                 .Sort(sort)
                 .ToListAsync();
 
@@ -1940,15 +2031,18 @@ namespace Localization.DomainService.Repositories
 
             return new GetUilmExportedFilesQueryResponse
             {
-                UilmExportedFiles = findFilesTask.Result,
+                UilmExportedFiles = findFilesTask.Result.Select(f => f.WithEffectiveStatus(utcNow)).ToList(),
                 TotalCount = countDocumentsTask.Result
             };
         }
 
-        private static FilterDefinition<UilmExportedFile> GetUilmExportedFilesFilter(GetUilmExportedFilesRequest request)
+        private static FilterDefinition<UilmExportedFile> GetUilmExportedFilesFilter(GetUilmExportedFilesRequest request, DateTime utcNow)
         {
             var builder = Builders<UilmExportedFile>.Filter;
-            var filters = new List<FilterDefinition<UilmExportedFile>>();
+            var filters = new List<FilterDefinition<UilmExportedFile>>
+            {
+                EffectiveStatusFilter(request.Statuses, utcNow)
+            };
 
             // Case-insensitive "contains" search on FileName; the text is escaped so it matches literally
             if (!string.IsNullOrEmpty(request.SearchText))
@@ -1971,6 +2065,38 @@ namespace Localization.DomainService.Repositories
             }
 
             return filters.Count > 0 ? builder.And(filters) : builder.Empty;
+        }
+
+        /// <summary>
+        /// Rows whose effective status is one of <paramref name="statuses"/> (Ready when none are given): a row without
+        /// a status is Ready, and one in progress for longer than <see cref="UilmExportStatus.Timeout"/> is Failed.
+        /// </summary>
+        private static FilterDefinition<UilmExportedFile> EffectiveStatusFilter(IEnumerable<string>? statuses, DateTime utcNow)
+        {
+            var builder = Builders<UilmExportedFile>.Filter;
+            var cutoff = utcNow - UilmExportStatus.Timeout;
+            var wanted = (statuses ?? [])
+                .Select(s => UilmExportStatus.TryNormalize(s, out var status) ? status : null)
+                .OfType<string>()
+                .Distinct()
+                .ToList();
+            if (wanted.Count == 0)
+            {
+                wanted.Add(UilmExportStatus.Ready);
+            }
+
+            var parts = new List<FilterDefinition<UilmExportedFile>>();
+            foreach (var status in wanted)
+            {
+                parts.Add(status switch
+                {
+                    UilmExportStatus.Ready => builder.Eq(x => x.Status, UilmExportStatus.Ready) | builder.Eq(x => x.Status, null),
+                    UilmExportStatus.Failed => builder.Eq(x => x.Status, UilmExportStatus.Failed)
+                        | (builder.Eq(x => x.Status, UilmExportStatus.InProgress) & builder.Lt(x => x.CreateDate, cutoff)),
+                    _ => builder.Eq(x => x.Status, UilmExportStatus.InProgress) & builder.Gte(x => x.CreateDate, cutoff),
+                });
+            }
+            return parts.Count == 1 ? parts[0] : builder.Or(parts);
         }
     }
 }
