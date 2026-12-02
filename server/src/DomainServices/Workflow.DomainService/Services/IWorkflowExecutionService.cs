@@ -1,3 +1,4 @@
+using Blocks.Genesis;
 using Workflow.DomainService.Events;
 using MongoDB.Bson;
 using Workflow.DomainService.Entities;
@@ -46,5 +47,10 @@ namespace Workflow.DomainService.Services
         /// <summary>Starts the alert's error workflow for one failed production attempt (ErrorTriggerConsumer).</summary>
         Task ErrorTriggerStartAsync(ErrorTriggerEvent @event);
         Task<StepExecuteResponseDto> StepExecuteAsync(string tenantId, StepExecuteRequestDto dto);
+        /// <summary>
+        /// Queues a test run of the saved draft that starts at the given Manual Trigger, under the caller's
+        /// identity. The stored workflow (and its test-listen state) is never written.
+        /// </summary>
+        Task<BaseMutationResponse> ManualRunAsync(string tenantId, ManualRunRequestDto dto);
     }
 }

@@ -1,0 +1,144 @@
+import { test, expect } from "../../../support/test-base";
+import {
+  MAX_FILE_SIZE_CEILING_MESSAGE,
+  MAX_FILE_SIZE_LABEL,
+  STORAGE_SAVE_URL,
+  fillAwsFixtureFlow,
+  navigateToStorageFlow,
+  openAddStorageDialogFlow,
+  openEditStorageConfigurationFlow,
+  recordStorageSaveRequests,
+  selectProviderFlow,
+  setMaxFileSizeFlow,
+  storageDialogSaveButton,
+} from "../../pages/secrets-and-configs/storage";
+
+// #217 / spec blocks-os-net-react#221 §10: the Maximum File Size ceiling of a storage configuration
+// is 100 MB (104,857,600 bytes). Form boundary only (D6): no file upload and no direct API call; the
+// API boundary is unit-tested. Criteria: H1, H2, H5, C1, C2.
+
+const ADD_HEADING = "Add Storage Configuration";
+const EDIT_HEADING = "Edit Storage Configuration";
+const HUNDRED_MB_IN_BYTES = 104_857_600;
+const CHECK_FIELDS_TOAST = "Please check the highlighted fields and try again.";
+
+type SaveBody = { maxFileSizeInBytes?: number; updateRequest?: boolean; itemId?: string | null };
+type SaveResponse = {
+  isSuccess?: boolean;
+  itemId?: string;
+  ItemId?: string;
+  errors?: Record<string, string>;
+};
+
+test.describe("flows", () => {
+  test("#217 Storage Maximum File Size: 101 and 100.000001 MB are refused in the form, 100 MB saves on add and edit", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const saveRequests = recordStorageSaveRequests(page);
+    const name = `E2E Max Size ${Date.now()}`;
+    const maxFileSize = page.getByRole("dialog").getByLabel(MAX_FILE_SIZE_LABEL);
+    let createdItemId: string | undefined;
+
+    // C1/C2: the refusal happens in the form. The request check covers a 3 s window after the
+    // click, so a Save request sent late still fails the step.
+    const expectRefusedInForm = async (criterion: string, heading: string, value: string) => {
+      const before = saveRequests.length;
+      await setMaxFileSizeFlow(page, value);
+      await expect(maxFileSize, `${criterion}: the field holds ${value}`).toHaveValue(value);
+      const sent = page
+        .waitForRequest(
+          (request) => request.method() === "POST" && STORAGE_SAVE_URL.test(request.url()),
+          { timeout: 3000 },
+        )
+        .then(
+          () => true,
+          () => false,
+        );
+      await storageDialogSaveButton(page, heading).click();
+      await expect(page.getByText(MAX_FILE_SIZE_CEILING_MESSAGE)).toBeVisible();
+      await expect(page.getByText(CHECK_FIELDS_TOAST).first()).toBeVisible();
+      await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+      expect(await sent, `${criterion}: no Save request for ${value} MB`).toBe(false);
+      expect(saveRequests.length - before, `${criterion}: no Save request for ${value} MB`).toBe(0);
+    };
+
+    await test.step("1. Navigate to Secrets & Configs > Storage", async () => {
+      await navigateToStorageFlow(page);
+    });
+
+    await test.step("2. C1 (add): 101 MB shows 'Must be at most 100 MB', the dialog stays open, no request", async () => {
+      await openAddStorageDialogFlow(page);
+      await selectProviderFlow(page, "AWS");
+      await fillAwsFixtureFlow(page, name);
+      await expectRefusedInForm("C1", ADD_HEADING, "101");
+    });
+
+    await test.step("3. C2: 100.000001 MB (104,857,601 bytes) is refused the same way", async () => {
+      await expectRefusedInForm("C2", ADD_HEADING, "100.000001");
+    });
+
+    await test.step("4. H1: 100 MB sends one create request of 104857600 bytes and saves", async () => {
+      const before = saveRequests.length;
+      await setMaxFileSizeFlow(page, "100");
+      const responsePromise = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" && STORAGE_SAVE_URL.test(response.url()),
+      );
+      await storageDialogSaveButton(page, ADD_HEADING).click();
+      const response = await responsePromise;
+
+      expect(saveRequests.length - before, "H1: exactly one Save request").toBe(1);
+      const body = saveRequests[before].postDataJSON() as SaveBody;
+      expect(body.maxFileSizeInBytes, "H1: maxFileSizeInBytes").toBe(HUNDRED_MB_IN_BYTES);
+      expect(body.updateRequest, "H1: a create request").toBe(false);
+
+      const result = (await response.json().catch(() => ({}))) as SaveResponse;
+      expect(
+        result.isSuccess,
+        `Save refused with errors ${JSON.stringify(result.errors ?? {})}; an error key other than MaxFileSizeInBytes is an environment or fixture problem, not #217`,
+      ).toBe(true);
+      createdItemId = result.itemId ?? result.ItemId;
+      expect(createdItemId, "H1: the create response names the new configuration").toBeTruthy();
+
+      await expect(page.getByRole("heading", { name: ADD_HEADING })).toBeHidden({
+        timeout: 15000,
+      });
+      await expect(page.getByText("New configuration added successfully").first()).toBeVisible();
+    });
+
+    await test.step("5. H5: Edit on the card prefills Maximum File Size with 100", async () => {
+      await openEditStorageConfigurationFlow(page, name);
+      await expect(maxFileSize, "H5: prefilled with 100").toHaveValue("100");
+    });
+
+    await test.step("6. C1 (edit): 101 MB is refused in the edit form, no request", async () => {
+      await expectRefusedInForm("C1", EDIT_HEADING, "101");
+    });
+
+    await test.step("7. H2: 100 MB sends one update request for this configuration and saves", async () => {
+      const before = saveRequests.length;
+      await setMaxFileSizeFlow(page, "100");
+      const responsePromise = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" && STORAGE_SAVE_URL.test(response.url()),
+      );
+      await storageDialogSaveButton(page, EDIT_HEADING).click();
+      const response = await responsePromise;
+
+      expect(saveRequests.length - before, "H2: exactly one Save request").toBe(1);
+      const body = saveRequests[before].postDataJSON() as SaveBody;
+      expect(body.updateRequest, "H2: an update request").toBe(true);
+      expect(body.maxFileSizeInBytes, "H2: maxFileSizeInBytes").toBe(HUNDRED_MB_IN_BYTES);
+      expect(body.itemId, "H2: the update targets the configuration created in step 4").toBe(
+        createdItemId,
+      );
+      const result = (await response.json().catch(() => ({}))) as SaveResponse;
+      expect(
+        result.isSuccess,
+        `H2: update refused with ${JSON.stringify(result.errors ?? {})}`,
+      ).toBe(true);
+      await expect(page.getByText("Configuration updated successfully").first()).toBeVisible();
+    });
+  });
+});

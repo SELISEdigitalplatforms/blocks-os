@@ -61,6 +61,18 @@ on:
         type: boolean
         default: false
 
+      USE_SHARD_REPORTS:
+        description: "Merge the coverage that the sharded test jobs uploaded (artifacts named SHARD_REPORTS_PATTERN) instead of running the tests again"
+        required: false
+        type: boolean
+        default: false
+
+      SHARD_REPORTS_PATTERN:
+        description: "Name pattern of the artifacts that hold each shard's vitest blob report"
+        required: false
+        type: string
+        default: "vitest-blob-*"
+
       SKIP_QUALITY_GATE:
         description: "Skip the SonarQube quality gate check"
         required: false
@@ -108,7 +120,24 @@ jobs:
         working-directory: ${{ inputs.WORKING_DIRECTORY }}
         run: npm ci --no-audit --no-fund
 
+      - name: Download the shard reports
+        if: ${{ inputs.USE_SHARD_REPORTS }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: ${{ inputs.SHARD_REPORTS_PATTERN }}
+          path: ${{ inputs.WORKING_DIRECTORY }}/.vitest-reports
+          merge-multiple: true
+
+      # Merging runs no tests: it combines the shards' results and coverage into coverage/lcov.info. It exits non-zero when a
+      # shard had a failing test, which the test jobs already report, so the analysis goes on.
+      - name: Merge the shard coverage
+        if: ${{ inputs.USE_SHARD_REPORTS }}
+        working-directory: ${{ inputs.WORKING_DIRECTORY }}
+        continue-on-error: true
+        run: npx vitest --merge-reports --coverage --coverage.reporter=lcov
+
       - name: Run tests with coverage
+        if: ${{ !inputs.USE_SHARD_REPORTS }}
         id: tests
         working-directory: ${{ inputs.WORKING_DIRECTORY }}
         continue-on-error: true
@@ -140,6 +169,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-sonar-client-
 
+      # node.maxspace: the JavaScript analyzer ran out of its default 2240 MB Node.js heap on this client; the runner has ~7.9 GB.
       - name: SonarQube scan
         uses: sonarsource/sonarqube-scan-action@ba9859eae8dd6bd29e412f25ddbbef3d032000f4 # master
         env:
@@ -162,6 +192,7 @@ jobs:
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
             -Dsonar.typescript.lcov.reportPaths=coverage/lcov.info
             -Dsonar.sourceEncoding=UTF-8
+            -Dsonar.javascript.node.maxspace=5120
 
       - name: SonarQube quality gate
         if: ${{ !inputs.SKIP_QUALITY_GATE }}

@@ -1,4 +1,0 @@
-samples/
-*.sh
-*.tmpl
-.dockerignore

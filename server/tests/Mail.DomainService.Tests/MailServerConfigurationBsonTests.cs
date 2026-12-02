@@ -74,6 +74,51 @@ namespace Mail.DomainService.Tests
         }
 
         [Fact]
+        public void Deserialize_WithoutIsProjectFallback_ReadsFalse()
+        {
+            // blocks-os-net-react#225 C15: documents written before the project default existed.
+            BsonSerializer.Deserialize<MailServerConfiguration>(Document()).IsProjectFallback.Should().BeFalse();
+        }
+
+        [Fact]
+        public void Deserialize_WithIsProjectFallback_ReadsTheExactElementNameTheGenesisEntityWrites()
+        {
+            // blocks-os writes the element through Genesis 4.6.8's entity, and only when true.
+            var written = new Blocks.Genesis.Entities.Os.MailServerConfiguration { ItemId = "cfg-1", Name = "Gmail Test", IsProjectFallback = true }.ToBsonDocument();
+            written["IsProjectFallback"].AsBoolean.Should().BeTrue();
+
+            var document = Document();
+            document.Add("IsProjectFallback", true);
+
+            BsonSerializer.Deserialize<MailServerConfiguration>(document).IsProjectFallback.Should().BeTrue();
+            BsonClassMap.LookupClassMap(typeof(MailServerConfiguration))
+                .GetMemberMap(nameof(MailServerConfiguration.IsProjectFallback))
+                .ElementName.Should().Be("IsProjectFallback");
+        }
+
+        [Fact]
+        public void Deserialize_WithoutDefaultForOrganizationIds_ReadsNull()
+        {
+            // blocks-os-net-react#226 §6: documents written before the shared default existed (no migration).
+            BsonSerializer.Deserialize<MailServerConfiguration>(Document()).DefaultForOrganizationIds.Should().BeNull();
+        }
+
+        [Fact]
+        public void Deserialize_WithDefaultForOrganizationIds_ReadsTheListTheGenesisEntityWrites()
+        {
+            // blocks-os writes the element through Genesis 4.6.8's entity, whenever it is not null.
+            var written = new Blocks.Genesis.Entities.Os.MailServerConfiguration { ItemId = "cfg-1", Name = "Gamil Test 2", DefaultForOrganizationIds = ["acme", "globex"] }.ToBsonDocument();
+
+            var document = Document();
+            document.Add("DefaultForOrganizationIds", written["DefaultForOrganizationIds"]);
+
+            BsonSerializer.Deserialize<MailServerConfiguration>(document).DefaultForOrganizationIds.Should().Equal("acme", "globex");
+            BsonClassMap.LookupClassMap(typeof(MailServerConfiguration))
+                .GetMemberMap(nameof(MailServerConfiguration.DefaultForOrganizationIds))
+                .ElementName.Should().Be("DefaultForOrganizationIds");
+        }
+
+        [Fact]
         public void TheGenesisEntity_CarriesTheSameField()
         {
             // H1, H12: the Genesis release in use is the one with blocks-genesis-net 1cb776f, whose

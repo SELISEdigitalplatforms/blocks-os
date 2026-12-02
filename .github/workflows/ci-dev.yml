@@ -156,17 +156,6 @@ jobs:
     needs: [initialization]
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # The sandbox runner's Redis-backed tests skip without a Redis; this one lets them run.
-    services:
-      redis:
-        image: redis:7
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -178,18 +167,7 @@ jobs:
 
       # Backend tests (Testcontainers use the Docker on the runner).
       - name: Run backend tests
-        env:
-          TEST_REDIS: localhost:6379
         run: dotnet test server/Blocks.slnx -c Release
-
-      # The sandbox runtime (the code that runs inside the function container) has plain node:test tests.
-      - name: Setup Node 24 (sandbox runtime tests)
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: "24"
-
-      - name: Run sandbox runtime tests
-        run: node --test sandbox/runtime-image/runtime/*.test.mjs
 
   pr-frontend:
     if: needs.initialization.outputs.run_tests == 'true'
@@ -214,8 +192,20 @@ jobs:
       - name: Install client dependencies
         run: npm --prefix client ci
 
+      # --coverage with the blob reporter: each shard also saves its raw coverage, and the client SonarQube job merges the
+      # four blobs instead of running the whole suite a second time (about 90 minutes saved). json-summary keeps the
+      # per-shard coverage table out of the log.
       - name: Run frontend tests (shard ${{ matrix.shard }} of 4)
-        run: npm --prefix client test -- --shard=${{ matrix.shard }}/4
+        run: npm --prefix client test -- --shard=${{ matrix.shard }}/4 --coverage --coverage.reporter=json-summary --reporter=default --reporter=blob
+
+      - name: Upload the shard report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vitest-blob-${{ matrix.shard }}
+          path: client/.vitest-reports/
+          retention-days: 1
+          if-no-files-found: ignore
 
   # The database scripts' tests (db-scripts/), apart from the application solution. DbScripts.Tests runs each mongosh
   # script in a mongo:8 container on the runner's Docker, so it needs no service container.
@@ -260,7 +250,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: SELISEdigitalplatforms/blocks-inventory/.github/workflows/sonarqube-dotnet.yml@a9c7946993ffc683744ade542039bcf90242d52c
+    uses: SELISEdigitalplatforms/blocks-inventory/.github/workflows/sonarqube-dotnet.yml@376e6325448f99b321e54ebdb38619d1abfaf4de
     with:
       SOLUTION_NAME: ${{ needs.initialization.outputs.solution_name }}
       WORKING_DIRECTORY: "server"
@@ -272,21 +262,27 @@ jobs:
       # 18.x collects coverage on ubuntu-26.04 and supports .NET 10 (the 17.13.1 default came back with 0%).
       DOTNET_COVERAGE_VERSION: "18.12.0"
       DOTNET_SONARSCANNER_VERSION: "5.15.0"
-      JAVA_VERSION: "17"
+      # The SonarQube server (13.x) refuses scanners that run on Java 17.
+      JAVA_VERSION: "21"
       SKIP_QUALITY_GATE: true
+      # Keep the compiler and analyzer warnings (about 40,000, each printed twice) out of the job log. SonarQube still analyses them.
+      DOTNET_BUILD_ARGS: "-clp:ErrorsOnly"
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_GLOBAL }}
       SELISE_GITHUB_PAT: ${{ secrets.SELISE_GITHUB_PAT }}
 
   sonarqube_client:
-    if: needs.initialization.outputs.run_sonarqube == 'true'
-    needs: [initialization]
+    # Waits for the frontend shards: it merges their coverage. When the frontend tests are off (nothing to merge) it runs
+    # the whole suite itself, as before.
+    if: ${{ !cancelled() && needs.initialization.outputs.run_sonarqube == 'true' }}
+    needs: [initialization, pr-frontend]
     permissions:
       contents: read
       pull-requests: write
     uses: ./.github/workflows/sonarqube-client.yml
     with:
       WORKING_DIRECTORY: "client"
+      USE_SHARD_REPORTS: ${{ needs.pr-frontend.result != 'skipped' }}
       SONARQUBE_HOST: ${{ needs.initialization.outputs.sonarqube_host }}
       SONAR_PROJECT_KEY: ${{ needs.initialization.outputs.sonar_project_key_client }}
       SONAR_ORGANIZATION: ${{ needs.initialization.outputs.sonar_organization }}

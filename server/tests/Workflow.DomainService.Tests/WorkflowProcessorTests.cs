@@ -299,5 +299,131 @@ namespace Workflow.DomainService.Tests
 
             result.data!.Nodes[0].Parameters.GetRawText().Should().NotContain("s3cr3t");
         }
+
+        // ---------- the rule: a Manual Trigger never keeps parameters (#164 §6.2) ----------
+
+        private static NodeEntity ManualNode(BsonDocument? parameters, BsonArray? pinData = null, string category = "trigger") => new()
+        {
+            Id = "m1",
+            Name = "Manual Trigger",
+            Category = category,
+            Type = "manual",
+            Version = "v2",
+            Position = new Position { X = 3, Y = 4 },
+            Parameters = parameters!,
+            Settings = new BsonDocument("notes", "kept"),
+            PinData = pinData,
+        };
+
+        private static WorkflowEntity ManualWorkflow(NodeEntity manual) => new()
+        {
+            ItemId = "wf1",
+            TenantId = "tenant-wf",
+            Name = "wf",
+            Nodes = new List<NodeEntity> { manual, NodeEntity("{\"authType\":\"none\",\"url\":\"https://api.test\"}") },
+            Edges = new List<EdgeEnity>(),
+        };
+
+        [Fact] // H4, C14
+        public void Sanitize_ManualNode_ClearsItsParameters()
+        {
+            var nodes = new List<NodeEntity> { ManualNode(BsonDocument.Parse("{\"authType\":\"none\",\"x\":1}")) };
+
+            WorkflowProcessor.Sanitize(nodes);
+
+            nodes[0].Parameters.Should().BeEmpty();
+        }
+
+        [Fact] // H4
+        public void Sanitize_ManualNode_WithNullParameters_GetsAnEmptyDocument()
+        {
+            var nodes = new List<NodeEntity> { ManualNode(null) };
+
+            WorkflowProcessor.Sanitize(nodes);
+
+            nodes[0].Parameters.Should().BeEmpty();
+        }
+
+        [Fact] // H4, C14
+        public void Sanitize_ManualNode_KeepsPinDataSettingsAndIdentity()
+        {
+            var pinned = ManualNode(BsonDocument.Parse("{\"x\":1}"), new BsonArray { new BsonDocument("a", 1) });
+            var unpinned = ManualNode(BsonDocument.Parse("{\"x\":1}"));
+
+            WorkflowProcessor.Sanitize(new List<NodeEntity> { pinned, unpinned });
+
+            pinned.PinData.Should().Equal((new BsonArray { new BsonDocument("a", 1) }).Values);
+            unpinned.PinData.Should().BeNull();
+            pinned.Settings.Equals(new BsonDocument("notes", "kept")).Should().BeTrue();
+            pinned.Id.Should().Be("m1");
+            pinned.Name.Should().Be("Manual Trigger");
+            pinned.Position.X.Should().Be(3);
+        }
+
+        [Fact] // T3
+        public void Sanitize_ManualType_UnderAnotherCategory_IsAlsoCleared()
+        {
+            var nodes = new List<NodeEntity> { ManualNode(BsonDocument.Parse("{\"authType\":\"none\"}"), category: "action") };
+
+            WorkflowProcessor.Sanitize(nodes);
+
+            nodes[0].Parameters.Should().BeEmpty();
+        }
+
+        [Fact] // C14
+        public void Sanitize_WebhookNode_KeepsItsParameters()
+        {
+            const string json = "{\"authType\":\"none\",\"httpResponseMode\":\"immediate\"}";
+            var webhook = new NodeEntity
+            {
+                Id = "hook", Name = "Webhook", Category = "trigger", Type = "webhook", Version = "v1",
+                Position = new Position(), Parameters = BsonDocument.Parse(json),
+            };
+
+            WorkflowProcessor.Sanitize(new List<NodeEntity> { webhook });
+
+            webhook.Parameters.Equals(BsonDocument.Parse(json)).Should().BeTrue();
+        }
+
+        [Fact] // C14: the client-secret rule still runs on the other nodes of the same list
+        public void Sanitize_WithAManualNode_StillStripsLegacyKeysFromOtherNodes()
+        {
+            var nodes = new List<NodeEntity> { ManualNode(BsonDocument.Parse("{\"x\":1}")), NodeEntity(LegacyParameters) };
+
+            WorkflowProcessor.Sanitize(nodes);
+
+            nodes[0].Parameters.Should().BeEmpty();
+            ShouldHaveNoLegacyKeys(nodes[1].Parameters);
+            nodes[1].Parameters["clientId"].AsString.Should().Be("c1");
+        }
+
+        [Fact] // C15
+        public async Task Get_ReturnsEmptyParametersForAStoredManualNode()
+        {
+            _workflowRepository.Setup(r => r.GetWorkflowForViewAsync("tenant-wf", "wf1"))
+                .ReturnsAsync(ManualWorkflow(ManualNode(BsonDocument.Parse("{\"authType\":\"none\"}"))));
+
+            var result = await _workflowService.GetAsync("tenant-wf", new WorkflowGetRequestDto { WorkflowId = "wf1" });
+
+            result.data!.Nodes[0].Parameters.EnumerateObject().Should().BeEmpty();
+            result.data.Nodes[1].Parameters.GetProperty("authType").GetString().Should().Be("none");
+            _workflowRepository.Verify(r => r.UpdateWorkflowAsync(It.IsAny<WorkflowEntity>()), Times.Never);
+        }
+
+        [Fact] // C15
+        public async Task GetWorkflowByVersion_ReturnsEmptyParametersForAManualNodeInAnOlderVersion()
+        {
+            _workflowRepository.Setup(r => r.GetWorkflowAsync("tenant-wf", "wf1")).ReturnsAsync(Workflow());
+            _workflowVersionRepository.Setup(r => r.GetWorkflowVersionForViewAsync("tenant-wf", "v1"))
+                .ReturnsAsync(new WorkflowVersionEntity
+                {
+                    ItemId = "v1", WorkflowId = "wf1", TenantId = "tenant-wf", Name = "v",
+                    Snapshot = ManualWorkflow(ManualNode(BsonDocument.Parse("{\"authType\":\"none\"}"))),
+                });
+
+            var result = await _workflowService.GetWorkflowByVersionAsync("tenant-wf", new GetWorkflowByVersionRequestDto { WorkflowId = "wf1", VersionId = "v1" });
+
+            result.data!.Nodes[0].Parameters.EnumerateObject().Should().BeEmpty();
+        }
     }
 }

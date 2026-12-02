@@ -30,6 +30,21 @@ namespace Configuration.DomainService.Mail.Services
         Task<MailConfigurationMutationResult> DeleteAsync(DeleteMailConfigurationRequest request, CancellationToken cancellationToken = default);
 
         Task<MailConfigurationMutationResult> DuplicateAsync(DuplicateMailConfigurationRequest request, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Makes a configuration the project default, or stops it being one. Refuses a caller confined to an
+        /// organization (403); only an outbound Default organization configuration that isn't the platform record
+        /// can be made it, and making one clears the mark on every other configuration.
+        /// </summary>
+        Task<MailConfigurationMutationResult> SetProjectFallbackAsync(SetProjectFallbackRequest request, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Adds organizations to, or removes them from, the organizations that use an outbound Default organization
+        /// configuration as their organization default. Refuses a caller confined to an organization (403). An added
+        /// organization leaves any other configuration's list first, and the configuration's ids of organizations that
+        /// are no longer enabled are dropped.
+        /// </summary>
+        Task<MailConfigurationMutationResult> SetOrganizationDefaultsAsync(SetOrganizationDefaultsRequest request, CancellationToken cancellationToken = default);
     }
 
     /// <summary>
