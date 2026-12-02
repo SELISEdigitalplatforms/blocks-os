@@ -1,4 +1,9 @@
 import { useMemo } from "react";
+import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useProjectStore } from "@seliseblocks/genesis-os";
+import { localizationQueryKeys } from "@/modules/localization/constants/query-keys";
+import type { IBlocksLanguageKeyResponse } from "@/modules/localization/models/language";
+import { languageManagerService } from "@/modules/localization/services/language-manager.service";
 import type { useKeysFilterQueryParams } from "@/modules/localization/components/language-table-toolbar/language-table-toolbar";
 import {
   buildKeyListFilter,
@@ -27,6 +32,8 @@ export const useLanguageKeysQueries = ({
   sortQueryParams,
   resourceSearchFilters,
 }: UseLanguageKeysQueriesOptions) => {
+  const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
+  const queryClient = useQueryClient();
   // "all" is the virtualized All view (chunked, cursor-based); a number is a regular page size.
   const isAllView = queryParams.pageSize === ALL_KEYS_PAGE_SIZE;
   const pagedPageSize =
@@ -95,17 +102,43 @@ export const useLanguageKeysQueries = ({
   const allViewTotalCount = allViewQuery.data?.pages.at(-1)?.totalCount ?? 0;
   const pagedData = pagedKeysQuery.data;
 
+  // Same key as useGetBlocksLanguageKeysInfinite builds for these filters.
+  const allViewQueryKey = localizationQueryKeys.languageKeys.infinite(tenantId, {
+    searchKey: allViewFilterOptions.searchKey,
+    moduleIds: allViewFilterOptions.moduleIds,
+    sortProperty: allViewFilterOptions.sortProperty,
+    isDescending: allViewFilterOptions.isDescending,
+    createStartDate: createDateRange?.startDate ?? "",
+    createEndDate: createDateRange?.endDate ?? "",
+    lastUpdateStartDate: lastUpdateDateRange?.startDate ?? "",
+    lastUpdateEndDate: lastUpdateDateRange?.endDate ?? "",
+    resourceSearchFilters: activeResourceSearchFilters ?? [],
+    missingLanguages: allViewFilterOptions.missingLanguages,
+    onlyDuplicates: allViewFilterOptions.onlyDuplicates ?? false,
+    hasGlossaryViolations: allViewFilterOptions.hasGlossaryViolations ?? false,
+  });
+
+  // The All view reloads from its first chunk (one request), never by refetching every loaded chunk.
   const refetchLanguageKeys = isAllView
     ? async () => {
-        const result = await allViewQuery.refetch();
-        return {
-          data: {
-            totalCount: result.data?.pages.at(-1)?.totalCount ?? 0,
-            keys: result.data?.pages.flatMap((page) => page.keys),
-          },
-        };
+        await queryClient.resetQueries({ queryKey: allViewQueryKey, exact: true });
+        const firstChunk =
+          queryClient.getQueryData<InfiniteData<IBlocksLanguageKeyResponse>>(allViewQueryKey)
+            ?.pages[0];
+        return { data: { totalCount: firstChunk?.totalCount ?? 0, keys: firstChunk?.keys } };
       }
     : pagedKeysQuery.refetch;
+
+  /** The active filter's total, from one single-row request; no cache is written. */
+  const probeTotalCount = async () => {
+    const response = await languageManagerService.fetchBlocksLanguageKey({
+      ...buildKeyListFilter(allViewFilterOptions),
+      pageNumber: 0,
+      pageSize: 1,
+      includeTotalCount: true,
+    });
+    return response.totalCount ?? 0;
+  };
 
   const isDuplicatesTruncated = isAllView
     ? allViewQuery.data?.pages.some((page) => page.duplicatesTruncated)
@@ -127,6 +160,7 @@ export const useLanguageKeysQueries = ({
     isPlaceholderData: isAllView ? false : pagedKeysQuery.isPlaceholderData,
     currentTotalCount: isAllView ? allViewTotalCount : (pagedData?.totalCount ?? 0),
     refetchLanguageKeys,
+    probeTotalCount,
     showDuplicatesTruncatedNote: Boolean(queryParams.duplicates && isDuplicatesTruncated),
     glossaryIssueCount: glossaryIssueCountQuery.data,
   };

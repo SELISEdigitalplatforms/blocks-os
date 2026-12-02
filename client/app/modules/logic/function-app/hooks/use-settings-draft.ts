@@ -23,7 +23,8 @@ export const useSettingsDraft = <T extends object>(
   const text = serialize(value);
   const isDirty = draft?.path === path && text !== serialize(saved);
 
-  const patch = (change: Partial<T>) => setDraft({ path, value: { ...value, ...change } });
+  const patch = (change: Partial<T>) =>
+    setDraft((current) => ({ path, value: { ...(current?.path === path ? current.value : saved), ...change } }));
   const replace = (next: T) => setDraft({ path, value: next });
   const reset = () => setDraft(null);
 
@@ -36,11 +37,15 @@ export const useSettingsDraft = <T extends object>(
     try {
       const result = await functionAppService.saveFile(path, text, version);
       queryClient.setQueryData<IWorkingCopy>(WORKSPACE_QUERY_KEY, (copy) => (copy ? { ...copy, version: result.version } : copy));
-      setDraft(null);
+      await refreshWorkspace(queryClient);
+      // Clears the draft only when nothing changed while saving (typing on during a save keeps the newer text).
+      setDraft((current) => (current?.path === path && serialize(current.value) === text ? null : current));
       return true;
+    } catch (error) {
+      await refreshWorkspace(queryClient);
+      throw error;
     } finally {
       setIsSaving(false);
-      await refreshWorkspace(queryClient);
     }
   };
 

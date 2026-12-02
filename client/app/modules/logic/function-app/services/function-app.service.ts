@@ -3,6 +3,13 @@ import {
   FUNCTION_APP_ENDPOINTS as E,
   FUNCTION_CALL_PREFIX,
 } from "@/modules/logic/function-app/constants/function-app.constant";
+import {
+  MONITOR_LOGS_PATH,
+  type ILogFilters,
+  type IRunFilters,
+  type IWorkspaceChangeOp,
+  type IWorkspaceChangesResult,
+} from "@/modules/logic/function-app/types/functions-editor.types";
 import type {
   IAuditEvent,
   IBuildEntry,
@@ -17,6 +24,7 @@ import type {
   IPage,
   IPodEvent,
   IRunDetail,
+  IRunLogLine,
   IRunLogTail,
   IRunRecord,
   ITenantLive,
@@ -206,6 +214,30 @@ export class FunctionAppService {
       requestId: response.headers.get("x-request-id"),
     };
   };
+
+  // Functions editor: filtered runs, log lines, batch of workspace changes
+  getRunsFiltered = (filters: IRunFilters, page: number, size: number): Promise<IPage<IRunRecord>> =>
+    this.http.get(`${E.MONITOR_RUNS}${query({ ...filters, page, size })}`);
+
+  getLogs = (filters: ILogFilters, page: number, size: number): Promise<IPage<IRunLogLine>> =>
+    this.http.get(`${MONITOR_LOGS_PATH}${query({ ...filters, page, size })}`);
+
+  /** All changes in one step (one version, one answer); a stale `expectedVersion` answers 409. */
+  applyChanges = (ops: IWorkspaceChangeOp[], expectedVersion: number): Promise<IWorkspaceChangesResult> =>
+    this.http.post(`${E.WORKSPACE}/changes`, { expectedVersion, ops });
+
+  // Settings editor: set / not set of config names and secrets (never values), one config value
+  getConfigStatus = (names: readonly string[], secrets: readonly string[]): Promise<IConfigStatus> =>
+    this.http.get(`/functionapp/config-status${query({ names: names.join(","), secrets: secrets.join(",") })}`);
+
+  setConfigValue = (key: string, value: string): Promise<IFunctionAppSettings> =>
+    this.http.put(`${E.SETTINGS}/config/${encodeURIComponent(key)}`, { value });
+}
+
+/** `config-status` answer: name → whether it has a value. */
+export interface IConfigStatus {
+  config: Record<string, { set: boolean }>;
+  secrets: Record<string, { set: boolean }>;
 }
 
 export const functionAppService = new FunctionAppService();

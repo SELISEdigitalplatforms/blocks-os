@@ -7,7 +7,7 @@ namespace Functions.DomainService.TenantApp
 
     public sealed record SaveWorkspaceFileRequest(string Path, string Content, [property: JsonRequired] long ExpectedVersion);
 
-    public sealed record CommitWorkspaceRequest(string Message, [property: JsonRequired] long ExpectedVersion);
+    public sealed record CommitWorkspaceRequest(string? Message, [property: JsonRequired] long ExpectedVersion);
 
     public sealed record RestoreWorkspaceRequest(string CommitId, string? Path, [property: JsonRequired] long ExpectedVersion);
 

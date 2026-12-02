@@ -30,6 +30,8 @@ export const FUNCTION_APP_ENDPOINTS = {
   MONITOR_BUILDS: `${BASE}/monitor/builds`,
   PACKAGES_SEARCH: `${BASE}/packages/search`,
   PACKAGES_VERSIONS: `${BASE}/packages/versions`,
+  SCANS_PACKAGES: `${BASE}/scans/packages`,
+  SCANS_COMMITS: `${BASE}/scans/commits`,
 } as const;
 
 /** Workspace layout (same rules as the server's WorkspacePathRules). */
@@ -55,16 +57,8 @@ export const LIB_NAME_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A
 export const FUNCTION_APP_ROUTES = {
   LIST: "functions",
   DETAIL: (id: string) => `functions/${id}`,
-  MIDDLEWARE_LIST: "functions/-/middleware",
-  MIDDLEWARE: (name: string) => `functions/-/middleware/${name}`,
-  PACKAGES: "functions/-/packages",
-  HISTORY: "functions/-/history",
-  COMMIT: (id: string) => `functions/-/history/${id}`,
-  MERGE: "functions/-/merge",
   PLAYGROUND: "functions/-/playground",
   DASHBOARD: "functions/-/dashboard",
-  DEPLOYS: "functions/-/deploys",
-  DEPLOY: (id: string) => `functions/-/deploys/${id}`,
 } as const;
 
 export const FUNCTION_APP_QUERY_KEY = "function-app";

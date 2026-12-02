@@ -295,4 +295,33 @@ describe("components/modals/auto-translate", () => {
       );
     });
   });
+
+  describe("SPEC11 — onStarted", () => {
+    it("calls onStarted once, before onClose, when the job is accepted (H9)", async () => {
+      translateAllAsync.mockResolvedValue({ isSuccess: true });
+      const calls: string[] = [];
+      const onStarted = vi.fn(() => calls.push("started"));
+      const onClose = vi.fn(() => calls.push("close"));
+      render(withDialog(<AutoTranslate onClose={onClose} onStarted={onStarted} />));
+
+      fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(onStarted).toHaveBeenCalledTimes(1);
+      expect(calls).toEqual(["started", "close"]);
+    });
+
+    it("does not call onStarted when the job is refused (C11)", async () => {
+      translateAllAsync.mockResolvedValue({ isSuccess: false, errors: { x: "nope" } });
+      const onStarted = vi.fn();
+      render(withDialog(<AutoTranslate onStarted={onStarted} />));
+
+      fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+
+      await waitFor(() =>
+        expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" })),
+      );
+      expect(onStarted).not.toHaveBeenCalled();
+    });
+  });
 });

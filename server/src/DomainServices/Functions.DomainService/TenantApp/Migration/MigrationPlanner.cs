@@ -7,7 +7,10 @@ using Functions.DomainService.TenantApp.Workspace;
 namespace Functions.DomainService.TenantApp.Migration
 {
     /// <summary>One old function as the migration reads it.</summary>
-    public sealed record OldFunction(string Id, string Name, string IndexJs, string PackageJson, bool Public, bool HttpEnabled, IReadOnlyList<string> Actions);
+    public sealed record OldFunction(string Id, string Name, string IndexJs, string PackageJson, bool Public, bool HttpEnabled, IReadOnlyList<string> Actions, OldAccess? Access = null);
+
+    /// <summary>The old trigger's "Only allow some users": roles, permissions, any/all of each, OR/AND between them.</summary>
+    public sealed record OldAccess(IReadOnlyList<string> Roles, IReadOnlyList<string> Permissions, bool AllRoles, bool AllPermissions, bool And);
 
     public sealed record MigratedFunction(string OldId, string Name, string NewId, string File, IReadOnlyList<string> Warnings);
 
@@ -49,8 +52,9 @@ namespace Functions.DomainService.TenantApp.Migration
                 var id = UniqueId(function.Name, used);
                 var file = $"functions/{id}.ts";
                 files[file] = NoCheckLine + "\n" + function.IndexJs;
-                files[WorkspacePathRules.FunctionSettingsPath(id)] = SettingsOf(function);
-                migrated.Add(new MigratedFunction(function.Id, function.Name, id, file, CodeWarnings(function.IndexJs)));
+                var functionWarnings = CodeWarnings(function.IndexJs);
+                files[WorkspacePathRules.FunctionSettingsPath(id)] = SettingsOf(function, functionWarnings);
+                migrated.Add(new MigratedFunction(function.Id, function.Name, id, file, functionWarnings));
                 CollectPackages(function, versions, warnings);
             }
 
@@ -81,7 +85,7 @@ namespace Functions.DomainService.TenantApp.Migration
             return candidate;
         }
 
-        private static string SettingsOf(OldFunction function)
+        private static string SettingsOf(OldFunction function, List<string> warnings)
         {
             var triggers = new JsonArray();
             if (function.HttpEnabled) triggers.Add("http");
@@ -93,8 +97,37 @@ namespace Functions.DomainService.TenantApp.Migration
                 ["triggers"] = triggers,
             };
             if (function.Actions.Count > 0) settings[WorkspaceSettings.ActionsField] = new JsonArray([.. function.Actions.Select(a => (JsonNode)a)]);
+            var access = function.Public ? null : AccessOf(function.Access, warnings);
+            if (access is not null) settings[WorkspaceAccessRules.AccessField] = access;
             return settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         }
+
+        /// <summary>
+        /// The old roles/permissions as <c>access</c>, or null when both lists are empty. Names that the save check would
+        /// refuse (blank, over 128 characters, past 50) are left out and reported.
+        /// </summary>
+        internal static JsonObject? AccessOf(OldAccess? old, List<string> warnings)
+        {
+            if (old is null) return null;
+            var roles = CleanNames(old.Roles);
+            var permissions = CleanNames(old.Permissions);
+            if (roles.Count + permissions.Count < old.Roles.Count + old.Permissions.Count)
+                warnings.Add($"Some roles or permissions were left out (blank, repeated, longer than {WorkspaceAccessRules.MaxChars} characters, or past {WorkspaceAccessRules.MaxItems}).");
+            if (roles.Count == 0 && permissions.Count == 0) return null;
+            var access = new JsonObject();
+            if (roles.Count > 0) access["roles"] = new JsonArray([.. roles.Select(r => (JsonNode)r)]);
+            if (permissions.Count > 0) access["permissions"] = new JsonArray([.. permissions.Select(p => (JsonNode)p)]);
+            access["roleMatch"] = old.AllRoles ? "all" : "any";
+            access["permissionMatch"] = old.AllPermissions ? "all" : "any";
+            access["combine"] = old.And ? "and" : "or";
+            return access;
+        }
+
+        private static List<string> CleanNames(IReadOnlyList<string> names)
+            => [.. names.Select(n => (n ?? string.Empty).Trim())
+                .Where(n => n.Length is > 0 and <= WorkspaceAccessRules.MaxChars)
+                .Distinct(StringComparer.Ordinal)
+                .Take(WorkspaceAccessRules.MaxItems)];
 
         private static List<string> CodeWarnings(string source)
         {
@@ -162,8 +195,12 @@ namespace Functions.DomainService.TenantApp.Migration
         public static OldFunction From(FunctionEntity entity, IReadOnlyList<string> actions)
         {
             ArgumentNullException.ThrowIfNull(entity);
+            var trigger = entity.Trigger;
+            var access = trigger is null
+                ? null
+                : new OldAccess(trigger.Roles ?? [], trigger.Permissions ?? [], trigger.RoleMatch == MatchMode.All, trigger.PermissionMatch == MatchMode.All, trigger.Combine == AccessCombine.And);
             return new OldFunction(entity.ItemId, entity.Name, entity.Source?.IndexJs ?? string.Empty, entity.Source?.PackageJson ?? string.Empty,
-                entity.Trigger?.AuthMode == AuthMode.Public, entity.Trigger?.HttpEnabled ?? true, actions);
+                trigger?.AuthMode == AuthMode.Public, trigger?.HttpEnabled ?? true, actions, access);
         }
     }
 }

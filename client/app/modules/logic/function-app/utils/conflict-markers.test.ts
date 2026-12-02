@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conflictCount, hasConflictMarkers, parseConflicts, resolveAll, sideText } from "@/modules/logic/function-app/utils/conflict-markers";
+import { conflictCount, hasConflictMarkers, MARKERS, parseConflicts, resolveAll, resolveEach, sideText } from "@/modules/logic/function-app/utils/conflict-markers";
 
 const DISCOUNT = "  const discount = rates?.discount ?? 0;";
 
@@ -49,5 +49,14 @@ describe("conflict markers", () => {
     const broken = "a\n<<<<<<< yours\nb";
     expect(sideText(parseConflicts(broken), "theirs")).toBe(broken);
     expect(hasConflictMarkers(broken)).toBe(false);
+  });
+
+  it("ResolveEach_KeepsBlocksWithoutAChoice_WithTheirMarkers", () => {
+    const block = (id: string) => [MARKERS.yours, `${id}1`, MARKERS.base, `${id}0`, MARKERS.split, `${id}2`, MARKERS.theirs];
+    const two = parseConflicts([...block("a"), "x", ...block("b")].join("\n"));
+    const result = resolveEach(two, { 0: "theirs" });
+    expect(result.split("\n").slice(0, 2)).toEqual(["a2", "x"]);
+    expect(conflictCount(result)).toBe(1);
+    expect(conflictCount(resolveEach(two, { 0: "yours", 1: "both" }))).toBe(0);
   });
 });

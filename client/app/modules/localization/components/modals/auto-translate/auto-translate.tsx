@@ -19,9 +19,11 @@ const AUTO_TRANSLATE_UNKNOWN_ERROR = "AUTO_TRANSLATE.UNKNOWN_ERROR";
 
 interface AutoTranslateProps {
   onClose?: (value?: boolean) => void;
+  /** Called once when the server accepted the job, before the dialog closes. */
+  onStarted?: () => void;
 }
 
-const AutoTranslate: React.FC<AutoTranslateProps> = ({ onClose }) => {
+const AutoTranslate: React.FC<AutoTranslateProps> = ({ onClose, onStarted }) => {
   const { t } = useT("localization.keys");
   const { isPending, mutateAsync } = useTranslateAll();
   const { data: languageListData } = useGetLanguages();
@@ -59,6 +61,7 @@ const AutoTranslate: React.FC<AutoTranslateProps> = ({ onClose }) => {
           title: t("AUTO_TRANSLATE.PROCESSING_TITLE"),
           description: t("AUTO_TRANSLATE.PROCESSING_DESCRIPTION"),
         });
+        onStarted?.();
         onClose?.(false);
       } else {
         toast({

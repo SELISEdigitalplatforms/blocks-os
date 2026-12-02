@@ -1,0 +1,56 @@
+/**
+ * What the platform's error codes mean in plain words, for the Runs panel, the Logs panel and the ctx reference.
+ * The codes are the SDK's `FnErrorCode`; a code without an entry shows the generic sentence.
+ */
+export interface IErrorHelp {
+  /** One plain sentence about what happened. */
+  plain: string;
+  /** What the author can do. */
+  fix: string;
+}
+
+export const GENERIC_ERROR_HELP: IErrorHelp = {
+  plain: "The function stopped with an error.",
+  fix: "Open the details to see what it logged, then fix the code and run it again.",
+};
+
+export const ERROR_HELP: Readonly<Record<string, IErrorHelp>> = {
+  FN_NO_KEY: { plain: "The call had no project key.", fix: "Send the project key with the call." },
+  FN_NO_TOKEN: { plain: "The caller was not signed in.", fix: "Send the sign-in token, or make the function public." },
+  FN_BAD_TOKEN: { plain: "The sign-in token was not accepted.", fix: "Sign in again and retry." },
+  FN_WRONG_TENANT: { plain: "The token belongs to another project.", fix: "Use a token of this project." },
+  FN_FORBIDDEN: { plain: "The caller is not allowed to do this.", fix: "Give the caller the right permission or role." },
+  FN_NOT_FOUND: { plain: "There is no function with that name.", fix: "Check the name or the route." },
+  FN_ROUTE_NOT_FOUND: { plain: "No route matches this method and path.", fix: "Check the routes in the function settings." },
+  FN_INVALID_INPUT: { plain: "The input was not what the function expects.", fix: "Check the body and the query of the call." },
+  FN_BODY_TOO_LARGE: { plain: "The request was bigger than the function accepts.", fix: "Send less data, or raise the size limit in the settings." },
+  FN_RATE_LIMIT: { plain: "Too many calls came in a short time.", fix: "Wait a moment and retry, or raise the rate limit." },
+  FN_TENANT_DISABLED: { plain: "Functions are switched off for this project.", fix: "Ask an admin to switch them on." },
+  FN_FUNCTION_PAUSED: { plain: "This function is paused.", fix: "Resume it, then call it again." },
+  FN_CALL_DEPTH: { plain: "Functions called each other too many times.", fix: "Allow at most 5 nested calls." },
+  FN_MIDDLEWARE_TIMEOUT: { plain: "A middleware took too long (over 5 s).", fix: "Make the middleware faster, or move slow work into the function." },
+  FN_RESOURCE_TIMEOUT: { plain: "A platform resource answered too slowly.", fix: "Retry. Reduce what the call asks for." },
+  FN_RESOURCE_BUSY: { plain: "A platform resource was busy.", fix: "Retry in a moment." },
+  FN_RESOURCE_ERROR: { plain: "A platform resource failed.", fix: "Retry. If it keeps failing, look at the details." },
+  FN_CACHE_INVALID: { plain: "The cache call was not valid.", fix: "Keys up to 256 characters, values up to 512 KB, a TTL of 1 second to 7 days." },
+  FN_SECRET_NOT_FOUND: { plain: "The function asked for a secret that does not exist.", fix: "Add the secret, or fix the name in the code." },
+  FN_SECRET_INVALID: { plain: "The secret name is not valid.", fix: "Use letters, digits and underscores." },
+  FN_WORKFLOW_INVALID: { plain: "The workflow call was not valid.", fix: "Use wf:<workflowId> with an existing workflow." },
+  FN_IPC_TOO_LARGE: { plain: "A message to the platform was too big (over 1 MB).", fix: "Send less data per call." },
+  FN_IPC_UNKNOWN_OP: { plain: "The function asked the platform for something it does not offer.", fix: "Use only ctx members from the reference." },
+  FN_IPC_BAD_MESSAGE: { plain: "A message to the platform was malformed.", fix: "Check the values you pass to ctx." },
+  FN_DB_INVALID: { plain: "The database call was not valid.", fix: "Check the collection name and the filter or update." },
+  FN_DB_FORBIDDEN: { plain: "The database call used something that is not allowed.", fix: "Avoid $where, $function, $out and $merge." },
+  FN_DB_UNAVAILABLE: { plain: "The database could not be reached.", fix: "Retry in a moment." },
+  FN_DB_TOO_LARGE: { plain: "The database answer was too big (over 900 KB).", fix: "Add a limit or a projection." },
+  FN_DB_TX_EXPIRED: { plain: "The transaction took longer than 10 seconds.", fix: "Do less inside the transaction." },
+  FN_DB_DUPLICATE_KEY: { plain: "A document with the same unique value already exists.", fix: "Use another value, or update the existing document." },
+  FN_PUBSUB_INVALID: { plain: "The channel name or message was not valid.", fix: "Channel names: letters, digits and _ . : - up to 128. Messages up to 64 KB." },
+  FN_QUEUE_INVALID: { plain: "The background job or schedule was not valid.", fix: "Use a function with the action trigger, a payload up to 256 KB and a time within 30 days." },
+  FN_BLOCKS_INVALID: { plain: "The Blocks API call was not valid.", fix: "Check the endpoint name, params and body." },
+  FN_BLOCKS_NOT_ALLOWED: { plain: "That Blocks API is not on the project's list.", fix: "Add the endpoint to the project's Blocks API list." },
+  FN_ERROR: { plain: "The function threw an error.", fix: "Open the details to see what it logged." },
+  FN_HANDLER_THREW: { plain: "The function threw an error.", fix: "Open the details to see what it logged." },
+};
+
+export const errorHelp = (code: string | null | undefined): IErrorHelp => (code ? ERROR_HELP[code] : undefined) ?? GENERIC_ERROR_HELP;

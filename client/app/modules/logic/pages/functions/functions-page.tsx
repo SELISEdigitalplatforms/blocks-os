@@ -1,6 +1,6 @@
-import { AppFunctionsPage } from "@/modules/logic/function-app/pages/app-functions-page/app-functions-page";
+import { FunctionsPage } from "@/modules/logic/function-app/pages/functions-page/functions-page";
 
-/** The functions list: every tenant runs on the Function App. */
+/** The Functions page: header and the code workbench over the workspace. */
 export default function FunctionsRoutePage() {
-  return <AppFunctionsPage />;
+  return <FunctionsPage />;
 }
