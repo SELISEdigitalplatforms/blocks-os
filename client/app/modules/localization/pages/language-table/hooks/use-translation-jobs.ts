@@ -203,7 +203,7 @@ export const useTranslationJobs = ({
         // Someone else's job (another tab, a single key): paged lists and details only.
         refreshLanguageKeyLists(queryClient, "keep");
       }
-      queryClient.invalidateQueries({
+      void queryClient.invalidateQueries({
         queryKey: localizationQueryKeys.languageKeys.detailPrefix,
       });
 

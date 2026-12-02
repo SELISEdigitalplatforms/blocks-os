@@ -1541,7 +1541,7 @@ describe("localization/hooks/use-language-manager", () => {
       const before = svc.fetchBlocksLanguageKeyById.mock.calls.length;
       unmount();
       await vi.advanceTimersByTimeAsync(INTERVAL * 10);
-      expect(svc.fetchBlocksLanguageKeyById.mock.calls.length).toBe(before);
+      expect(svc.fetchBlocksLanguageKeyById.mock.calls).toHaveLength(before);
     });
   });
 
