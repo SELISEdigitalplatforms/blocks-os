@@ -258,7 +258,7 @@ export function ExportTracker() {
             now - e.startedAt >= RECONCILE_INTERVAL_MS &&
             now - (lastChecked.get(e.fileId) ?? 0) >= RECONCILE_INTERVAL_MS,
         );
-      for (const entry of due) {
+      const check = async (entry: ITrackedExport) => {
         lastChecked.set(entry.fileId, Date.now());
         try {
           const record = await languageManagerService.getUilmExport(entry.fileId);
@@ -282,7 +282,12 @@ export function ExportTracker() {
             useExportTrackerStore.getState().remove(tenantId, entry.fileId);
           }
         }
-      }
+      };
+      // One export at a time, in order, as before: each check starts after the previous one has finished.
+      await due.reduce<Promise<void>>(
+        (previous, entry) => previous.then(() => check(entry)),
+        Promise.resolve(),
+      );
     } finally {
       reconcilingRef.current = false;
     }

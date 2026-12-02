@@ -23,6 +23,13 @@ export const EXPORT_FORMATS: readonly { id: ExportOutputType; label: string }[] 
 
 export type ExportDateRange = { from?: Date; to?: Date } | null;
 
+/** The chosen range as "from - to" (or just "from"), or undefined when no start day is set. */
+const formatDateRange = (dateRange: ExportDateRange): string | undefined => {
+  if (!dateRange?.from) return undefined;
+  const from = dateRange.from.toLocaleDateString();
+  return dateRange.to ? `${from} - ${dateRange.to.toLocaleDateString()}` : from;
+};
+
 export interface ExportFileStepProps {
   outputType: ExportOutputType;
   onOutputTypeChange: (outputType: ExportOutputType) => void;
@@ -78,9 +85,7 @@ export function ExportFileStep({
                 aria-labelledby="export-date-range-label"
               >
                 <span className={dateRange?.from ? "font-normal" : "font-normal text-low-emphasis"}>
-                  {dateRange?.from
-                    ? `${dateRange.from.toLocaleDateString()}${dateRange.to ? ` - ${dateRange.to.toLocaleDateString()}` : ""}`
-                    : t("EXPORT_KEY.SET_DATE_RANGE")}
+                  {formatDateRange(dateRange) ?? t("EXPORT_KEY.SET_DATE_RANGE")}
                 </span>
                 <CalendarIcon className="ml-2 h-4 w-4" aria-hidden="true" />
               </Button>

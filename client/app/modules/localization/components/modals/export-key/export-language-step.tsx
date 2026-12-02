@@ -31,10 +31,13 @@ export function ExportLanguageStep({
 
   const items = useMemo(
     () =>
-      languages?.map((language) => ({
-        id: language.languageCode,
-        label: `${language.languageName} (${language.languageCode})${language.isDefault ? ` ${t("EXPORT_KEY.DEFAULT_LANGUAGE_MARK")}` : ""}`,
-      })),
+      languages?.map((language) => {
+        const defaultMark = language.isDefault ? ` ${t("EXPORT_KEY.DEFAULT_LANGUAGE_MARK")}` : "";
+        return {
+          id: language.languageCode,
+          label: `${language.languageName} (${language.languageCode})${defaultMark}`,
+        };
+      }),
     [languages, t],
   );
 
