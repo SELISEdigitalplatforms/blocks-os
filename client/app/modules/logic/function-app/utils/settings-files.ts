@@ -45,12 +45,38 @@ export const toFunctionEntry = (id: string, settings: IFunctionSettings): IFunct
   skipMiddleware: strings(settings.skipMiddleware) ?? [],
 });
 
+const objectOf = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+
+/** Only the name lists the builder takes; anything else (old rule keys, unknown parts) is dropped. */
+const pickLists = <K extends string>(value: unknown, keys: readonly K[]): Partial<Record<K, string[]>> | undefined => {
+  const source = objectOf(value);
+  if (!source) return undefined;
+  const result: Partial<Record<K, string[]>> = {};
+  keys.forEach((key) => {
+    const list = strings(source[key]);
+    if (list) result[key] = list;
+  });
+  return result;
+};
+
+/**
+ * The match of a middleware: `functions { include, exclude }` and `tags { any, all, none }` only. Old rule keys
+ * (routes, methods, triggers, access, environments, roles) are dropped, so a save never writes them back.
+ */
+export const cleanMatch = (value: unknown): IMiddlewareMatch | undefined => {
+  const functions = pickLists(objectOf(value)?.functions, ["include", "exclude"] as const);
+  const tags = pickLists(objectOf(value)?.tags, ["any", "all", "none"] as const);
+  if (!objectOf(value)) return undefined;
+  return { ...(functions ? { functions } : {}), ...(tags ? { tags } : {}) };
+};
+
 export const parseMiddlewareSettings = (content: string | null | undefined): IMiddlewareSettings => {
   const raw = parseObject(content);
   const phases = (strings(raw.phases) ?? ["before"]).filter((p): p is MiddlewarePhase =>
     (MIDDLEWARE_PHASES as readonly string[]).includes(p),
   );
-  const match = raw.match && typeof raw.match === "object" && !Array.isArray(raw.match) ? (raw.match as IMiddlewareMatch) : undefined;
+  const match = cleanMatch(raw.match);
   return {
     order: typeof raw.order === "number" && Number.isInteger(raw.order) ? raw.order : DEFAULT_MIDDLEWARE_ORDER,
     phases: phases.length > 0 ? phases : ["before"],

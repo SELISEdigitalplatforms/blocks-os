@@ -10,7 +10,7 @@ namespace Functions.DomainService.TenantApp.Runtime
 {
     /// <summary>
     /// The OS runtime API for the tenant pods (os-runtime.yaml). Every answer is about the one tenant the token
-    /// belongs to; a tenant that is not on pods is refused like a bad token (nothing is said about why).
+    /// belongs to; a namespace with no function app tenant is refused like a bad token (nothing is said about why).
     /// </summary>
     public interface IFunctionRuntimeService
     {
@@ -66,9 +66,9 @@ namespace Functions.DomainService.TenantApp.Runtime
                 throw FunctionAppException.RateLimited();
 
             var tenant = await _tenants.GetByNamespaceAsync(kubernetesNamespace, cancellationToken);
-            if (tenant is null || tenant.Runtime != FunctionAppConstants.RuntimePods || !FunctionAppTenantIds.IsValid(tenant.TenantId))
+            if (tenant is null || !FunctionAppTenantIds.IsValid(tenant.TenantId))
             {
-                _logger.LogWarning("Function app bootstrap refused for namespace {Namespace}: no tenant on pods", kubernetesNamespace);
+                _logger.LogWarning("Function app bootstrap refused for namespace {Namespace}: no function app tenant", kubernetesNamespace);
                 throw FunctionAppException.Unauthorized();
             }
 
@@ -120,10 +120,6 @@ namespace Functions.DomainService.TenantApp.Runtime
             var tenantId = await _parts.Sessions.ResolveAsync(sessionToken ?? string.Empty, cancellationToken)
                 ?? throw FunctionAppException.Unauthorized();
             if (!_parts.RateLimiter.TryAcquire(purpose + ":" + tenantId, perMinute)) throw FunctionAppException.RateLimited();
-
-            // A tenant switched back to the old path loses its pods' sessions at once.
-            var tenant = await _tenants.GetAsync(tenantId, cancellationToken);
-            if (tenant?.Runtime != FunctionAppConstants.RuntimePods) throw FunctionAppException.Unauthorized();
             return tenantId;
         }
 

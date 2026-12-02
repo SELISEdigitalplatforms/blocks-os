@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using FluentAssertions;
 using Functions.DomainService.TenantApp;
+using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Packages;
 using Functions.DomainService.TenantApp.Service;
@@ -22,12 +23,7 @@ namespace Functions.DomainService.Tests.TenantApp
         private const string Dayjs = "dayjs";
         private readonly Mock<IFunctionAppDeployRepository> _deploys = new();
         private readonly Mock<IFunctionAppTenantRepository> _tenants = new();
-        private readonly Mock<IFunctionRuntimeModeService> _mode = new();
-
-        public FunctionAppServiceTests()
-        {
-            _mode.Setup(m => m.IsPodsAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        }
+        private readonly Mock<ITenantLoginService> _logins = new();
 
         private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
         {
@@ -44,7 +40,7 @@ namespace Functions.DomainService.Tests.TenantApp
             return new FunctionsServiceClient(factory.Object, tokens.Object, options, NullLogger<FunctionsServiceClient>.Instance);
         }
 
-        private FunctionAppDeployService Deploys(FunctionsServiceClient client) => new(client, Mock.Of<IBuildRequestComposer>(), _deploys.Object, _mode.Object);
+        private FunctionAppDeployService Deploys(FunctionsServiceClient client) => new(client, Mock.Of<IBuildRequestComposer>(), _deploys.Object, _logins.Object, Mock.Of<IFunctionAppMonitorQueryRepository>());
 
         [Fact]
         public async Task ServiceDown_Answers503()
@@ -85,13 +81,17 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public async Task DeployForATenantOnTheOldPath_IsRefused()
+        public async Task Deploy_WhenTheTenantLoginsCannotBeIssued_SendsNothing()
         {
-            _mode.Setup(m => m.IsPodsAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+            _logins.Setup(l => l.GetOrIssueAsync(Tenant, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(FunctionAppException.Unavailable("The project logins are being issued; try again shortly."));
+            var called = false;
 
-            var act = () => Deploys(Client(_ => new HttpResponseMessage(HttpStatusCode.Accepted))).DeployAsync(Tenant, User, "c1", null);
+            var act = () => Deploys(Client(_ => { called = true; return new HttpResponseMessage(HttpStatusCode.Accepted); })).DeployAsync(Tenant, User, "c1", null);
 
-            (await act.Should().ThrowAsync<FunctionAppException>()).Which.Code.Should().Be(FunctionAppCodes.NotPods);
+            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(503);
+            called.Should().BeFalse();
+            _deploys.Verify(d => d.InsertAsync(It.IsAny<FunctionAppDeployEntity>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         // ---------------------------------------------------------------- deploy callback

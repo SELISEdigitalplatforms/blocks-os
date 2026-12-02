@@ -65,10 +65,10 @@ export const LOGIC_FEATURES: LogicFeature[] = [
     spec: "tests/03-workflow/action-trigger-os-link.spec.ts",
   },
   {
-    id: "monaco-editors",
-    name: "Functions — bundled Monaco editors",
+    id: "manual-trigger",
+    name: "Workflow — Manual Trigger and Execute Workflow",
     enabled: true,
-    spec: "tests/04-functions/monaco-editors.spec.ts",
+    spec: "tests/03-workflow/manual-trigger.spec.ts",
   },
   {
     id: "api-paths",

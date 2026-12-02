@@ -2,38 +2,24 @@ import type { IMiddlewareMatch } from "@/modules/logic/function-app/types/settin
 
 type Translate = (key: string, options?: Record<string, string | number>) => string;
 
-const TRIGGER_LABEL: Record<string, string> = {
-  http: "HTTP",
-  action: "Action",
-  schedule: "Schedule",
-  queue: "Queue",
-  websocket: "WebSocket",
+/** How a middleware picks its functions: every function, a list of functions, or by tags. */
+export type AppliesMode = "all" | "picked" | "tags";
+
+const tagsOf = (match: IMiddlewareMatch | undefined) => [...(match?.tags?.any ?? []), ...(match?.tags?.all ?? [])];
+
+export const appliesMode = (match: IMiddlewareMatch | undefined): AppliesMode => {
+  if (match?.functions?.include !== undefined) return "picked";
+  if (tagsOf(match).length > 0) return "tags";
+  return "all";
 };
 
-const list = (values: readonly string[] | undefined) => (values ?? []).join(", ");
-
-/** One summary part per rule: the values it holds, the key and option name of its text. */
-const PARTS: { values: (match: IMiddlewareMatch) => readonly string[] | undefined; key: string; option: string; label?: Record<string, string> }[] = [
-  { values: (m) => m.functions?.include, key: "MIDDLEWARE.SUM_ONLY", option: "names" },
-  { values: (m) => m.tags?.any, key: "MIDDLEWARE.SUM_TAGS_ANY", option: "tags" },
-  { values: (m) => m.tags?.all, key: "MIDDLEWARE.SUM_TAGS_ALL", option: "tags" },
-  { values: (m) => m.tags?.none, key: "MIDDLEWARE.SUM_TAGS_NONE", option: "tags" },
-  { values: (m) => m.triggers, key: "MIDDLEWARE.SUM_TRIGGERS", option: "triggers", label: TRIGGER_LABEL },
-  { values: (m) => m.routes, key: "MIDDLEWARE.SUM_ROUTES", option: "routes" },
-  { values: (m) => m.methods, key: "MIDDLEWARE.SUM_METHODS", option: "methods" },
-  { values: (m) => (m.access?.length === 1 ? m.access : undefined), key: "MIDDLEWARE.SUM_ACCESS", option: "access" },
-  { values: (m) => m.environments, key: "MIDDLEWARE.SUM_ENVIRONMENTS", option: "environments" },
-  { values: (m) => [...(m.roles?.any ?? []), ...(m.roles?.all ?? [])], key: "MIDDLEWARE.SUM_ROLES", option: "roles" },
-  { values: (m) => m.functions?.exclude, key: "MIDDLEWARE.SUM_NOT", option: "names" },
-];
-
-/** "Tags any orders, billing · Triggers HTTP, Action · Access private · not nightly-report", or "Any function". */
+/** "every function", "tags orders, billing", "create-order, get-order", each with "· except x" when some are left out. */
 export const ruleSummary = (match: IMiddlewareMatch | undefined, t: Translate): string => {
-  const parts = PARTS.flatMap((part) => {
-    const values = match ? part.values(match) : undefined;
-    if (!values?.length) return [];
-    const shown = part.label ? values.map((value) => part.label?.[value] ?? value) : values;
-    return [t(part.key, { [part.option]: list(shown) })];
-  });
-  return parts.length ? parts.join(" · ") : t("MIDDLEWARE.ANY_FUNCTION");
+  const mode = appliesMode(match);
+  const parts = [t("SETTINGS_TAB.APPLIES_ALL")];
+  if (mode === "picked") parts[0] = (match?.functions?.include ?? []).join(", ") || t("SETTINGS_TAB.APPLIES_NONE");
+  if (mode === "tags") parts[0] = t("SETTINGS_TAB.APPLIES_TAGS", { tags: tagsOf(match).join(", ") });
+  const except = match?.functions?.exclude ?? [];
+  if (except.length > 0) parts.push(t("SETTINGS_TAB.APPLIES_EXCEPT", { names: except.join(", ") }));
+  return parts.join(" · ");
 };

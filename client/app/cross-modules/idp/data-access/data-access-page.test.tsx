@@ -68,7 +68,9 @@ function renderPage(searchParams = "") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <NuqsTestingAdapter hasMemory searchParams={searchParams}>
+      {/* hasMemory: keep each URL update, as a router does. Without it, a render between queuing and
+          flushing a filter change resyncs to the original URL and silently undoes it (flaky under CI load). */}
+      <NuqsTestingAdapter searchParams={searchParams} hasMemory>
         <DataAccessPage />
       </NuqsTestingAdapter>
     </QueryClientProvider>,
@@ -100,12 +102,12 @@ describe("DataAccessPage", () => {
     const user = userEvent.setup();
     renderPage();
 
-    const list = await screen.findByRole("button", { name: /Role/ });
+    const list = await screen.findByRole("button", { name: /Role/ }, { timeout: 10_000 });
     expect(list).toBeTruthy();
     expect(screen.getByRole("button", { name: /Build/ })).toBeTruthy();
 
-    // The service filter lives in the URL. The adapter needs hasMemory, or nuqs re-reads the unchanged URL
-    // once its update queue flushes and puts the filter back to "all".
+    // The service filter lives in the URL (the adapter's hasMemory keeps it; see renderPage).
+    // Generous waits: CI runs with coverage instrumentation and is much slower than a local run.
     await user.click(screen.getByRole("button", { name: "Release", pressed: false }));
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Role/ })).toBeNull(), { timeout: 10_000 });
     expect(screen.getByRole("button", { name: /Build/ })).toBeTruthy();

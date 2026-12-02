@@ -152,6 +152,32 @@ namespace Api.Tests.Logic.Controllers
             HasPlainAuthorize(method).Should().BeFalse();
         }
 
+        /// <summary>The Functions editor endpoints (2026-12): reads need function::read, every change function::manage.</summary>
+        private const string FunctionRead = "blocks-logic::function::read";
+        private const string FunctionManage = "blocks-logic::function::manage";
+
+        public static IEnumerable<object[]> FunctionEditorPermissions() => new[]
+        {
+            Row(typeof(FunctionAppChangesController), "Changes", FunctionManage),
+            Row(typeof(FunctionAppDraftController), "Update", FunctionManage),
+            Row(typeof(FunctionAppDraftController), "Conflict", FunctionRead),
+            Row(typeof(FunctionAppWorkspaceController), "Discard", FunctionManage),
+            Row(typeof(FunctionAppWorkspaceController), "DiffSummary", FunctionRead),
+            Row(typeof(FunctionAppCommitsController), "RestoreVersion", FunctionManage),
+            Row(typeof(FunctionAppConfigController), "Set", FunctionManage),
+            Row(typeof(FunctionAppConfigController), "Remove", FunctionManage),
+            Row(typeof(FunctionAppConfigController), "Status", FunctionRead),
+            Row(typeof(FunctionAppMonitorController), "Logs", FunctionRead),
+            // Early security checks (warn only): reads, so a viewer of the editor sees the warnings too.
+            Row(typeof(FunctionAppScansController), "Packages", FunctionRead),
+            Row(typeof(FunctionAppScansController), "Commit", FunctionRead),
+        };
+
+        [Theory]
+        [MemberData(nameof(FunctionEditorPermissions))]
+        public void FunctionEditorActionHasItsPermission(Type controller, string action, string expected)
+            => ActionHasItsNewLogicPermission(controller, action, expected);
+
         [Fact]
         public void NewLogicPermissionListIsComplete()
         {
@@ -170,8 +196,6 @@ namespace Api.Tests.Logic.Controllers
             Row(typeof(global::Api.Controllers.Logic.WorkflowController), "WebhookByHeader", ""),
             Row(typeof(global::Api.Controllers.Logic.WorkflowController), "TestWebhookByHeader", ""),
             Row(typeof(global::Api.Controllers.Logic.SesEventsController), "Receive", ""),
-            Row(typeof(FunctionsController), "Invoke", ""),
-            Row(typeof(FunctionsController), "PollRunResult", ""),
             Row(typeof(global::Api.Controllers.Logic.ProxiesController), "Gateway", ""),
         };
 

@@ -17,6 +17,14 @@ import { IGetWorkflowExecutionByIdResponse } from "@/modules/logic/workflow/type
 import { buildExecutedSubgraph } from "@/modules/logic/workflow/utils/workflow-execution-editor.util";
 import { cloneHandle, findNodeDefinition, upgradeNode } from "@/modules/logic/workflow/utils/node-upgraders";
 import { vanishedHandleKeys } from "@/modules/logic/workflow/utils/vanished-handle-keys";
+import { EARLY_FINISHED_LIMIT } from "@/modules/logic/workflow/utils/manual-trigger";
+
+/** A manual run started from this editor: starting while the save and Workflow/ManualRun are in flight, then running. */
+export type ManualRunState = {
+  status: "starting" | "running";
+  nodeId: string;
+  executionId: string | null;
+};
 
 // interface  ExtendNode extends Node, WorkflowNode {}
 
@@ -49,6 +57,14 @@ export type WorkflowState = {
   isListening: boolean;
   listeningNodeId: string | null;
   setIsListening: (isListening: boolean, nodeId?: string | null) => void;
+
+  // Manual run state (Manual Trigger + Execute Workflow)
+  manualRun: ManualRunState | null;
+  setManualRun: (manualRun: ManualRunState | null) => void;
+  /** Finished-run ids of this workflow that arrived while a manual run was starting (newest last, at most 20). */
+  earlyFinished: string[];
+  addEarlyFinished: (executionId: string) => void;
+  clearEarlyFinished: () => void;
 
   // React Flow handlers
   onNodesChange: OnNodesChange;
@@ -140,6 +156,13 @@ export const createWorkflowStore = () => createStore<WorkflowState>((set, get) =
   setNextExecutionId: (id) => set({ nextExecutionId: id }),
 
   setIsListening: (isListening, nodeId = null) => set({ isListening, listeningNodeId: nodeId }),
+
+  manualRun: null,
+  setManualRun: (manualRun) => set({ manualRun }),
+  earlyFinished: [],
+  addEarlyFinished: (executionId) =>
+    set({ earlyFinished: [...get().earlyFinished, executionId].slice(-EARLY_FINISHED_LIMIT) }),
+  clearEarlyFinished: () => set({ earlyFinished: [] }),
 
   setEditorMode: (mode) => set({ editorMode: mode }),
   setExecutionMode: (mode) => set({ executionMode: mode }),
@@ -651,6 +674,8 @@ export const createWorkflowStore = () => createStore<WorkflowState>((set, get) =
       stepExecutionTraversedEdgeIds: null,
       isListening: false,
       listeningNodeId: null,
+      manualRun: null,
+      earlyFinished: [],
     });
   },
 

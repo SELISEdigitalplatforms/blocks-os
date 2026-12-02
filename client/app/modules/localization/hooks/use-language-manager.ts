@@ -571,7 +571,7 @@ export const fetchKeyTranslationBaseline = async (
   defaultLanguageCode: string,
 ): Promise<KeyTranslationJob | null> => {
   try {
-    const key = await queryClient.fetchQuery({
+    const key = await queryClient.query({
       queryKey: localizationQueryKeys.languageKeys.detail(tenantId, keyId),
       queryFn: () => languageManagerService.fetchBlocksLanguageKeyById({ itemId: keyId }),
       staleTime: 0,

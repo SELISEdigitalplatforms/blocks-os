@@ -7,8 +7,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Api.Controllers.Logic
 {
     /// <summary>
-    /// Project-wide Function App settings (<c>/api/logic/functionapp/settings/...</c>): runtime switch (old ↔ pods,
-    /// rollback = old), ctx.config, readable secret names, paused functions and login rotation.
+    /// Project-wide Function App settings (<c>/api/logic/functionapp/settings/...</c>): ctx.config, readable secret
+    /// names, paused functions and login rotation.
     /// </summary>
     [ApiController]
     [Route("functionapp/settings")]
@@ -26,11 +26,6 @@ namespace Api.Controllers.Logic
         public Task<FunctionAppSettingsView> Update([FromBody] UpdateFunctionAppSettingsRequest request)
             => settings.UpdateAsync(TenantId(), new FunctionAppSettingsChange(request.Config, request.SecretNames, request.PausedFunctions), UserId(), HttpContext.RequestAborted);
 
-        [HttpPut("runtime")]
-        [ProtectedEndPoint(Manage)]
-        public Task<FunctionAppSettingsView> SetRuntime([FromBody] SetRuntimeRequest request)
-            => settings.SetRuntimeAsync(TenantId(), request.Runtime, UserId(), HttpContext.RequestAborted);
-
         [HttpPost("logins/rotate")]
         [ProtectedEndPoint(Manage)]
         public async Task<IActionResult> RotateLogins()
@@ -43,7 +38,7 @@ namespace Api.Controllers.Logic
         private static string? UserId() => BlocksContext.GetContext()?.UserId;
     }
 
-    /// <summary>"Migrate old functions" (project-wide): dry run by default; the runtime switches only on request.</summary>
+    /// <summary>"Migrate old functions" (project-wide, one-time move): dry run by default.</summary>
     [ApiController]
     [Route("functionapp/settings")]
     public sealed class FunctionAppMigrationController(IFunctionAppMigrationService migration) : ControllerBase

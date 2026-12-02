@@ -2,7 +2,8 @@ using Blocks.Genesis;
 using Api.Controllers.Localization;
 using Localization.DomainService.Services.HelperService;
 using Localization.DomainService.Shared;
-using Localization.DomainService.Shared.Entities;
+using Localization.DomainService.Shared.DTOs;
+using System.Reflection;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -34,11 +35,11 @@ namespace Api.Tests.Localization.Controllers
         public async Task SaveWebHook_WithValidWebhook_ReturnsSuccess()
         {
             // Arrange
-            var webhook = new BlocksWebhook
+            var webhook = new SaveWebhookRequest
             {
                 Url = "https://example.com/webhook",
                 ContentType = "application/json",
-                BlocksWebhookSecret = new BlocksWebhookSecret
+                BlocksWebhookSecret = new SaveWebhookSecret
                 {
                     Secret = "secret-123",
                     HeaderKey = "X-Webhook-Secret"
@@ -68,11 +69,11 @@ namespace Api.Tests.Localization.Controllers
         public async Task SaveWebHook_WhenServiceFails_ReturnsFailure()
         {
             // Arrange
-            var webhook = new BlocksWebhook
+            var webhook = new SaveWebhookRequest
             {
                 Url = "https://example.com/webhook",
                 ContentType = "application/json",
-                BlocksWebhookSecret = new BlocksWebhookSecret
+                BlocksWebhookSecret = new SaveWebhookSecret
                 {
                     Secret = "secret-456",
                     HeaderKey = "X-Webhook-Secret"
@@ -101,11 +102,11 @@ namespace Api.Tests.Localization.Controllers
         public async Task SaveWebHook_WhenServiceThrows_PropagatesException()
         {
             // Arrange
-            var webhook = new BlocksWebhook
+            var webhook = new SaveWebhookRequest
             {
                 Url = "https://example.com/webhook",
                 ContentType = "application/json",
-                BlocksWebhookSecret = new BlocksWebhookSecret
+                BlocksWebhookSecret = new SaveWebhookSecret
                 {
                     Secret = "secret-789",
                     HeaderKey = "X-Webhook-Secret"
@@ -127,24 +128,24 @@ namespace Api.Tests.Localization.Controllers
         public async Task SaveWebHook_WithMultipleWebhooks_CallsServiceMultipleTimes()
         {
             // Arrange
-            var webhook1 = new BlocksWebhook
+            var webhook1 = new SaveWebhookRequest
             {
                 Url = "https://example1.com/webhook",
                 ContentType = "application/json",
-                BlocksWebhookSecret = new BlocksWebhookSecret { Secret = "sec1", HeaderKey = "X-Key1" }
+                BlocksWebhookSecret = new SaveWebhookSecret { Secret = "sec1", HeaderKey = "X-Key1" }
             };
 
-            var webhook2 = new BlocksWebhook
+            var webhook2 = new SaveWebhookRequest
             {
                 Url = "https://example2.com/webhook",
                 ContentType = "application/json",
-                BlocksWebhookSecret = new BlocksWebhookSecret { Secret = "sec2", HeaderKey = "X-Key2" }
+                BlocksWebhookSecret = new SaveWebhookSecret { Secret = "sec2", HeaderKey = "X-Key2" }
             };
 
             var response = new ApiResponse { Success = true };
 
             _webHookServiceMock
-                .Setup(x => x.SaveWebhookAsync(It.IsAny<BlocksWebhook>()))
+                .Setup(x => x.SaveWebhookAsync(It.IsAny<SaveWebhookRequest>()))
                 .ReturnsAsync(response);
 
             // Act
@@ -154,13 +155,22 @@ namespace Api.Tests.Localization.Controllers
             //Assert
             result1.Success.Should().BeTrue();
             result2.Success.Should().BeTrue();
-            _webHookServiceMock.Verify(x => x.SaveWebhookAsync(It.IsAny<BlocksWebhook>()), Times.Exactly(2));
+            _webHookServiceMock.Verify(x => x.SaveWebhookAsync(It.IsAny<SaveWebhookRequest>()), Times.Exactly(2));
         }
 
-        [Fact]
-        public async Task GetWebHookForCurrentTenant_ReturnsWebhookFromService()
+        private static WebhookConfigResponse Masked() => new()
         {
-            var webhook = new BlocksWebhook { Url = "https://example.com/webhook", ContentType = "application/json", BlocksWebhookSecret = new BlocksWebhookSecret { Secret = "s", HeaderKey = "h" } };
+            ItemId = "w1",
+            Url = "https://example.com/webhook",
+            ContentType = "application/json",
+            BlocksWebhookSecret = new WebhookSecretView { HeaderKey = "h", Secret = WebhookConfigResponse.Mask },
+            HasSecret = true,
+        };
+
+        [Fact]
+        public async Task GetWebHookForCurrentTenant_ReturnsTheMaskedResponseFromService()
+        {
+            var webhook = Masked();
             _webHookServiceMock.Setup(x => x.GetWebhookAsync()).ReturnsAsync(webhook);
 
             var result = await _controller.GetWebHookForCurrentTenant();
@@ -170,17 +180,34 @@ namespace Api.Tests.Localization.Controllers
 
         [Fact]
 #pragma warning disable CS0618 // exercising the obsolete alias on purpose
-        public async Task GetWebHook_ReturnsCurrentTenantWebhook()
+        public async Task GetWebHook_And_GetCloudWebHook_ReturnTheSameMaskedResponse()
         {
-            var webhook = new BlocksWebhook { Url = "https://example.com/webhook", ContentType = "application/json", BlocksWebhookSecret = new BlocksWebhookSecret { Secret = "s", HeaderKey = "h" } };
+            var webhook = Masked();
             _webHookServiceMock.Setup(x => x.GetWebhookAsync()).ReturnsAsync(webhook);
 
-            var result = await _controller.GetWebHook();
+            (await _controller.GetWebHook()).Should().BeSameAs(webhook);
+            (await _controller.GetCloudWebHook()).Should().BeSameAs(webhook);
 
-            result.Should().BeSameAs(webhook);
-            _webHookServiceMock.Verify(x => x.GetWebhookAsync(), Times.Once);
+            _webHookServiceMock.Verify(x => x.GetWebhookAsync(), Times.Exactly(2));
         }
 #pragma warning restore CS0618
+
+        [Theory]
+        [InlineData(nameof(ConfigController.GetWebHookForCurrentTenant))]
+        [InlineData("GetCloudWebHook")]
+        [InlineData(nameof(ConfigController.GetWebHook))]
+        [InlineData(nameof(ConfigController.SaveWebHook))]
+        public void Every_webhook_action_needs_the_save_webhook_permission(string action)
+        {
+            var method = typeof(ConfigController).GetMethod(action)!;
+
+            method.GetCustomAttribute<ProtectedEndPointAttribute>()!.ResourceName
+                .Should().Be("blocks-localization::config::savewebhook");
+            // ProtectedEndPoint is itself an AuthorizeAttribute; no plain [Authorize] may remain beside it.
+            method.GetCustomAttributes<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
+                .Should().ContainSingle().Which.Should().BeOfType<ProtectedEndPointAttribute>();
+            method.ReturnType.ToString().Should().NotContain("BlocksWebhook", "the stored entity carries the secret");
+        }
 
         [Fact]
         public async Task SaveWebHook_WithNullWebhook_ReturnsFailureWithoutCallingService()
@@ -190,7 +217,7 @@ namespace Api.Tests.Localization.Controllers
             result.Should().NotBeNull();
             result.Success.Should().BeFalse();
             result.ErrorMessage.Should().Be("Webhook cannot be null.");
-            _webHookServiceMock.Verify(x => x.SaveWebhookAsync(It.IsAny<BlocksWebhook>()), Times.Never);
+            _webHookServiceMock.Verify(x => x.SaveWebhookAsync(It.IsAny<SaveWebhookRequest>()), Times.Never);
         }
     }
 }

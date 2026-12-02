@@ -107,6 +107,9 @@ describe("useTranslationJobs", () => {
     ).toBe("all");
     expect(getTranslateEventKind({})).toBe("any");
     expect(getTranslateEventKind({ payload: { responseKey: "Other" } })).toBe("any");
+    expect(getTranslateEventKind("{not json")).toBe("any");
+    expect(getTranslateEventKind({ message: "null" })).toBe("any");
+    expect(getTranslateEventKind(42)).toBe("any");
   });
 
   describe("single-key jobs", () => {
@@ -202,7 +205,7 @@ describe("useTranslationJobs", () => {
       translateEvent("Translate Key");
       await advance(0);
 
-      expect(svc.fetchBlocksLanguageKeyById.mock.calls.length).toBe(before + 2);
+      expect(svc.fetchBlocksLanguageKeyById.mock.calls).toHaveLength(before + 2);
       expect([...result.current.translatingKeys]).toEqual(["b"]);
     });
   });

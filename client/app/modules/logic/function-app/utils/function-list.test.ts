@@ -8,7 +8,6 @@ const PAUSED = "functions/paused.ts";
 
 const settings = (patch: Partial<IFunctionAppSettings> = {}): IFunctionAppSettings => ({
   tenantId: "t1",
-  runtime: "pods",
   namespace: "fn-t1",
   version: 1,
   config: {},

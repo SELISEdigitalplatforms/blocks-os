@@ -1,0 +1,637 @@
+/*
+  Parts of the Functions workbench that show runs, logs, problems, search and the guide. Same look and colors as
+  `workbench/workbench.css` (the `--vs-*` variables of the chosen theme); only used inside `.wb`.
+*/
+.wbx-split {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+.wbx-list {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.wbx-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 10px 16px 12px;
+}
+.wbx-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  flex: none;
+}
+.wbx-chip {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--vs-ui2);
+  cursor: pointer;
+}
+.wbx-chip:hover {
+  background: var(--vs-hover);
+}
+.wbx-chip[aria-pressed="true"] {
+  background: var(--vs-sel);
+  color: var(--vs-ui);
+}
+.wbx-live {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--vs-ui2);
+  cursor: pointer;
+}
+.wbx-live[aria-pressed="true"] {
+  color: var(--vs-ui);
+}
+.wbx-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--vs-ui2);
+  opacity: 0.6;
+}
+.wbx-live[aria-pressed="true"] .wbx-dot {
+  background: var(--vs-ok);
+  opacity: 1;
+}
+.wbx-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.wbx-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wbx-row:hover {
+  background: var(--vs-hover);
+}
+.wbx-row[data-selected="true"] {
+  background: var(--vs-sel);
+}
+.wbx-row-time {
+  flex: none;
+  width: 72px;
+  color: var(--vs-ui);
+}
+.wbx-row-note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--vs-ui2);
+}
+.wbx-row-duration {
+  flex: none;
+  width: 48px;
+  text-align: right;
+  color: var(--vs-ui2);
+  font-variant-numeric: tabular-nums;
+}
+.wbx-bar {
+  flex: none;
+  width: 44px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--vs-border);
+  overflow: hidden;
+}
+.wbx-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--vs-ok);
+}
+.wbx-bar[data-failed="true"] > span {
+  background: var(--vs-err);
+}
+.wbx-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.wbx-pill[data-kind="failed"],
+.wbx-pill[data-kind="error"] {
+  color: var(--vs-err);
+  border-color: var(--vs-err);
+  background: color-mix(in srgb, var(--vs-err) 12%, transparent);
+}
+.wbx-pill[data-kind="ok"],
+.wbx-pill[data-kind="info"] {
+  color: var(--vs-ok);
+  border-color: var(--vs-ok);
+  background: color-mix(in srgb, var(--vs-ok) 12%, transparent);
+}
+.wbx-pill[data-kind="info"] {
+  color: var(--vs-info);
+  border-color: var(--vs-info);
+  background: color-mix(in srgb, var(--vs-info) 12%, transparent);
+}
+.wbx-pill[data-kind="running"],
+.wbx-pill[data-kind="warn"] {
+  color: var(--vs-warn);
+  border-color: var(--vs-warn);
+  background: color-mix(in srgb, var(--vs-warn) 12%, transparent);
+}
+.wbx-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.wbx-muted {
+  color: var(--vs-ui2);
+}
+.wbx-small {
+  font-size: 11px;
+}
+.wbx-mono {
+  font-family: var(--wb-mono);
+}
+.wbx-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+.wbx-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--vs-input-b);
+  border-radius: 4px;
+  background: var(--vs-btn-sec, var(--vs-widget));
+  color: var(--vs-ui);
+  cursor: pointer;
+}
+.wbx-btn:hover:not(:disabled) {
+  background: var(--vs-hover);
+}
+.wbx-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wbx-btn-primary {
+  border-color: var(--vs-btn);
+  background: var(--vs-btn);
+  color: var(--vs-btn-fg);
+}
+.wbx-btn-primary:hover:not(:disabled) {
+  background: var(--vs-btn-h);
+}
+.wbx-details {
+  border: 1px solid var(--vs-border);
+  border-radius: 5px;
+  background: var(--vs-side);
+}
+.wbx-details > summary {
+  padding: 5px 10px;
+  cursor: pointer;
+  color: var(--vs-ui2);
+}
+.wbx-lines {
+  margin: 0;
+  padding: 4px 10px 8px;
+  font: 12px/1.6 var(--wb-mono);
+  overflow-x: auto;
+}
+.wbx-line {
+  display: flex;
+  gap: 10px;
+  white-space: pre;
+}
+.wbx-line-time {
+  flex: none;
+  color: var(--vs-ui2);
+}
+.wbx-line[data-level="error"] {
+  color: var(--vs-err);
+}
+.wbx-line[data-level="warn"] {
+  color: var(--vs-warn);
+}
+.wbx-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--vs-link);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.wbx-empty {
+  padding: 18px 16px;
+  color: var(--vs-ui2);
+}
+
+/* ---- problems */
+.wbx-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  font-weight: 600;
+}
+.wbx-problem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 10px 2px 26px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.wbx-problem:hover {
+  background: var(--vs-hover);
+}
+.wbx-problem-text {
+  flex: 1;
+  min-width: 0;
+}
+.wbx-problem-icon[data-severity="error"] {
+  color: var(--vs-err);
+}
+.wbx-problem-icon[data-severity="warning"] {
+  color: var(--vs-warn);
+}
+.wbx-problem-icon[data-severity="info"] {
+  color: var(--vs-info);
+}
+
+/* ---- side bar views (search, guide) */
+.wbx-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.wbx-side-search {
+  padding: 4px 12px 8px;
+}
+.wbx-side-search input,
+.wbx-page-search input,
+.wbx-filter input {
+  width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--vs-input-b);
+  border-radius: 4px;
+  background: var(--vs-input);
+  color: var(--vs-ui);
+  font: inherit;
+}
+.wbx-side-search input::placeholder,
+.wbx-page-search input::placeholder {
+  color: var(--vs-ph);
+}
+.wbx-section {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 22px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  background: none;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.wbx-section-note {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--vs-ui2);
+}
+.wbx-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 22px;
+  padding: 0 8px 0 22px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.wbx-item:hover {
+  background: var(--vs-hover);
+}
+.wbx-item[data-selected="true"] {
+  background: var(--vs-sel);
+}
+.wbx-item-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wbx-check {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--vs-ui2);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: transparent;
+}
+.wbx-check[data-done="true"] {
+  border-color: var(--vs-ok);
+  color: var(--vs-ok);
+}
+.wbx-hit-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 22px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.wbx-hit {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  min-height: 22px;
+  padding: 0 8px 0 26px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wbx-hit:hover,
+.wbx-hit-file:hover {
+  background: var(--vs-hover);
+}
+.wbx-hit-line {
+  flex: none;
+  color: var(--vs-ui2);
+}
+.wbx-hit-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wbx-hit mark {
+  background: color-mix(in srgb, var(--vs-warn) 35%, transparent);
+  color: inherit;
+}
+
+/* ---- editor pages (get started, ctx reference, examples) */
+.wbx-page {
+  height: 100%;
+  overflow: auto;
+  padding: 20px 28px 28px;
+  background: var(--vs-bg);
+  color: var(--vs-ui);
+}
+.wbx-page h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 600;
+}
+.wbx-page h2 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.wbx-page p {
+  margin: 0 0 10px;
+  line-height: 1.55;
+}
+.wbx-page-narrow {
+  max-width: 760px;
+}
+.wbx-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+.wbx-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--vs-border);
+  border-radius: 6px;
+  background: var(--vs-side);
+}
+.wbx-step-body {
+  flex: 1;
+  min-width: 0;
+}
+.wbx-step-title {
+  font-weight: 600;
+}
+.wbx-ref {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+.wbx-ref-nav {
+  flex: none;
+  width: 230px;
+  overflow: auto;
+  border-right: 1px solid var(--vs-border);
+  background: var(--vs-side);
+  padding-bottom: 12px;
+}
+.wbx-ref-nav-head {
+  padding: 12px 12px 3px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--vs-ui2);
+}
+.wbx-ref-item {
+  display: block;
+  width: 100%;
+  padding: 2px 12px;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-family: var(--wb-mono);
+  cursor: pointer;
+}
+.wbx-ref-item:hover {
+  background: var(--vs-hover);
+}
+.wbx-ref-item[data-selected="true"] {
+  background: var(--vs-sel);
+}
+.wbx-ref-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wbx-page-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--vs-border);
+}
+.wbx-ref-detail {
+  flex: 1;
+  overflow: auto;
+  padding: 18px 28px 28px;
+}
+.wbx-ref-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.wbx-ref-name code {
+  font: 600 20px var(--wb-mono);
+}
+.wbx-tag {
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--vs-badge);
+  color: var(--vs-badge-fg);
+  font-size: 11px;
+}
+.wbx-codebox {
+  position: relative;
+  margin: 0 0 12px;
+  border: 1px solid var(--vs-border);
+  border-radius: 5px;
+  background: var(--vs-side);
+}
+.wbx-codebox-head {
+  display: flex;
+  align-items: center;
+  padding: 4px 8px 4px 12px;
+  font-size: 11px;
+  color: var(--vs-ui2);
+  border-bottom: 1px solid var(--vs-border);
+}
+.wbx-codebox pre {
+  margin: 0;
+  padding: 8px 12px;
+  overflow-x: auto;
+  font: 12.5px/1.6 var(--wb-mono);
+  color: var(--vs-ui);
+}
+.wbx-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+.wbx-chips code {
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: var(--vs-widget);
+  border: 1px solid var(--vs-border);
+  font: 12px var(--wb-mono);
+}
+.wbx-limits {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 5px 18px;
+  margin: 0 0 12px;
+}
+.wbx-limits dt {
+  color: var(--vs-ui2);
+}
+.wbx-limits dd {
+  margin: 0;
+}
+.wbx-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.wbx-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--vs-border);
+  border-radius: 6px;
+  background: var(--vs-side);
+  text-align: left;
+}
+.wbx-card-title {
+  font-weight: 600;
+}
+.wbx-card-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+.wbx-preview-tabs {
+  display: flex;
+  gap: 2px;
+  margin: 8px 0;
+  border-bottom: 1px solid var(--vs-border);
+}
+.wbx-preview-tab {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: none;
+  color: var(--vs-ui2);
+  cursor: pointer;
+}
+.wbx-preview-tab[aria-selected="true"] {
+  color: var(--vs-ui);
+  border-bottom-color: var(--vs-accent);
+}
+.wbx-list li {
+  margin-bottom: 4px;
+}

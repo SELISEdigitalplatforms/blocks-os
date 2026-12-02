@@ -344,6 +344,66 @@ describe("useLanguageImportProgress", () => {
       expect(refetch).not.toHaveBeenCalled();
     });
 
+    const notify = (detail: unknown) =>
+      act(() => {
+        window.dispatchEvent(new CustomEvent("language-import-export", { detail }));
+      });
+
+    it("ignores a notification when no import is pending", async () => {
+      vi.useFakeTimers();
+      const refetch = vi.fn();
+      const { wrapper } = createQueryWrapper();
+      const { result } = renderHook(
+        () => useLanguageImportProgress({ totalCount: 0, refetch, probeTotalCount: vi.fn() }),
+        { wrapper },
+      );
+
+      succeed();
+      await advance(0);
+
+      expect(result.current.progress).toBeNull();
+      expect(refetch).not.toHaveBeenCalled();
+      expect(toast).not.toHaveBeenCalled();
+    });
+
+    it("matches a notification without a correlation id to the only pending import", async () => {
+      vi.useFakeTimers();
+      const { result, refetch } = setup(10);
+
+      notify({ DenormalizedPayload: { IsSuccess: true } });
+      await advance(0);
+
+      expect(result.current.progress).toBeNull();
+      expect(refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps processing until every import of a batch has its notification", async () => {
+      vi.useFakeTimers();
+      const { result, refetch } = setup(10);
+      act(() => {
+        result.current.onImportStarted({ correlationId: "correlation-2", fileName: "more.csv" });
+      });
+
+      // Without a correlation id it cannot tell which of the two finished.
+      notify({ DenormalizedPayload: { IsSuccess: true } });
+      await advance(0);
+      expect(result.current.progress?.pendingCorrelationIds).toEqual([
+        "correlation-1",
+        "correlation-2",
+      ]);
+
+      succeed("correlation-1");
+      await advance(0);
+      expect(result.current.progress?.status).toBe("processing");
+      expect(result.current.progress?.pendingCorrelationIds).toEqual(["correlation-2"]);
+      expect(refetch).not.toHaveBeenCalled();
+
+      succeed("correlation-2");
+      await advance(0);
+      expect(result.current.progress).toBeNull();
+      expect(refetch).toHaveBeenCalledTimes(1);
+    });
+
     it("sends nothing after unmount (C18)", async () => {
       vi.useFakeTimers();
       const { unmount, probeTotalCount } = setup(10);

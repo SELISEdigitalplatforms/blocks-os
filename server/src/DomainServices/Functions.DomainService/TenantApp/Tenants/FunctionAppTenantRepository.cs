@@ -9,11 +9,14 @@ namespace Functions.DomainService.TenantApp.Tenants
         Task<FunctionAppTenantEntity?> GetAsync(string tenantId, CancellationToken cancellationToken = default);
         Task<FunctionAppTenantEntity?> GetByNamespaceAsync(string kubernetesNamespace, CancellationToken cancellationToken = default);
 
-        /// <summary>Sets the runtime (creates the document when missing) and raises the version.</summary>
-        Task<FunctionAppTenantEntity> SetRuntimeAsync(string tenantId, string runtime, string? actor, CancellationToken cancellationToken = default);
-
         /// <summary>Applies the given settings (null = unchanged) and raises the version.</summary>
         Task<FunctionAppTenantEntity> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Replaces ctx.config when the stored version is still <paramref name="expectedVersion"/> (0 = no record yet)
+        /// and raises the version; null when another change won (compare-and-swap).
+        /// </summary>
+        Task<FunctionAppTenantEntity?> ReplaceConfigAsync(string tenantId, Dictionary<string, string> config, long expectedVersion, string? actor, CancellationToken cancellationToken = default);
 
         /// <summary>Records the login names and raises the version (a rotation must look newer to the pods).</summary>
         Task<FunctionAppTenantEntity> SetLoginsAsync(string tenantId, string redisUser, string? mongoUser, string? mongoDatabase, CancellationToken cancellationToken = default);
@@ -34,6 +37,7 @@ namespace Functions.DomainService.TenantApp.Tenants
     /// <inheritdoc cref="IFunctionAppTenantRepository"/>
     public sealed class FunctionAppTenantRepository : IFunctionAppTenantRepository
     {
+        private const int DuplicateKey = 11000;
         private readonly IDbContextProvider _db;
         private int _indexed;
 
@@ -60,9 +64,6 @@ namespace Functions.DomainService.TenantApp.Tenants
         public async Task<FunctionAppTenantEntity?> GetByNamespaceAsync(string kubernetesNamespace, CancellationToken cancellationToken = default)
             => await Collection().Find(t => t.Namespace == kubernetesNamespace).FirstOrDefaultAsync(cancellationToken);
 
-        public Task<FunctionAppTenantEntity> SetRuntimeAsync(string tenantId, string runtime, string? actor, CancellationToken cancellationToken = default)
-            => UpsertAsync(tenantId, Builders<FunctionAppTenantEntity>.Update.Set(t => t.Runtime, runtime).Set(t => t.UpdatedBy, actor), cancellationToken);
-
         public Task<FunctionAppTenantEntity> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(change);
@@ -71,6 +72,28 @@ namespace Functions.DomainService.TenantApp.Tenants
             if (change.SecretNames is not null) update = update.Set(t => t.SecretNames, [.. change.SecretNames]);
             if (change.PausedFunctions is not null) update = update.Set(t => t.PausedFunctions, [.. change.PausedFunctions]);
             return UpsertAsync(tenantId, update, cancellationToken);
+        }
+
+        public async Task<FunctionAppTenantEntity?> ReplaceConfigAsync(string tenantId, Dictionary<string, string> config, long expectedVersion, string? actor, CancellationToken cancellationToken = default)
+        {
+            await EnsureIndexesAsync(cancellationToken);
+            var update = Builders<FunctionAppTenantEntity>.Update
+                .Set(t => t.Config, config)
+                .Set(t => t.UpdatedBy, actor)
+                .Inc(t => t.Version, 1)
+                .Set(t => t.UpdatedAt, DateTime.UtcNow)
+                .SetOnInsert(t => t.Namespace, FunctionAppConstants.NamespaceOf(tenantId));
+            var options = new FindOneAndUpdateOptions<FunctionAppTenantEntity> { IsUpsert = expectedVersion == 0, ReturnDocument = ReturnDocument.After };
+            try
+            {
+                return await Collection().FindOneAndUpdateAsync<FunctionAppTenantEntity>(
+                    t => t.TenantId == tenantId && t.Version == expectedVersion, update, options, cancellationToken);
+            }
+            catch (MongoCommandException ex) when (ex.Code == DuplicateKey)
+            {
+                // The record was created meanwhile: the insert of the upsert lost.
+                return null;
+            }
         }
 
         public Task<FunctionAppTenantEntity> SetLoginsAsync(string tenantId, string redisUser, string? mongoUser, string? mongoDatabase, CancellationToken cancellationToken = default)

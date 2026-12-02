@@ -88,3 +88,24 @@ export const resolveAll = (parts: MergePart[], choice: "yours" | "theirs" | "bot
       return choice === "both" ? [...part.yours, ...part.theirs] : part[choice];
     })
     .join("\n");
+
+/** A choice for one conflict block; null keeps the block (with its markers) for later. */
+export type BlockChoice = "yours" | "theirs" | "both" | null;
+
+const blockText = (block: IConflictBlock, choice: BlockChoice) => {
+  if (choice === "both") return [...block.yours, ...block.theirs];
+  if (choice) return block[choice];
+  return [MARKERS.yours, ...block.yours, MARKERS.base, ...block.base, MARKERS.split, ...block.theirs, MARKERS.theirs];
+};
+
+/** The file with each block resolved by its own choice (block index → choice); blocks without one keep their markers. */
+export const resolveEach = (parts: MergePart[], choices: Readonly<Record<number, BlockChoice>>) => {
+  let index = -1;
+  return parts
+    .flatMap((part) => {
+      if (part.kind === "text") return part.lines;
+      index += 1;
+      return blockText(part, choices[index] ?? null);
+    })
+    .join("\n");
+};

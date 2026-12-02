@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 type PageHeaderProps = {
   title: string;
-  description: string;
+  description: ReactNode;
   className?: string;
   actions?: ReactNode;
   titleSuffix?: ReactNode;

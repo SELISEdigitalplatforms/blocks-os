@@ -17,6 +17,7 @@ export { NodeGuideTransformSetFieldV1 } from "@/modules/logic/workflow/component
 export { NodeGuideTriggerDataGatewayV1 } from "@/modules/logic/workflow/components/node-guides/node-guide-trigger-dataGateway-v1";
 export { NodeGuideTriggerBlocksEventV2 } from "@/modules/logic/workflow/components/node-guides/node-guide-trigger-blocksEvent-v2";
 export { NodeGuideTriggerErrorTriggerV2 } from "@/modules/logic/workflow/components/node-guides/node-guide-trigger-errorTrigger-v2";
+export { NodeGuideTriggerManualV2 } from "@/modules/logic/workflow/components/node-guides/node-guide-trigger-manual-v2";
 export { NodeGuideTriggerEmailV1 } from "@/modules/logic/workflow/components/node-guides/node-guide-trigger-email-v1";
 export { NodeGuideTriggerScheduleV1 } from "@/modules/logic/workflow/components/node-guides/node-guide-trigger-schedule-v1";
 export { NodeGuideTriggerWebhookV1 } from "@/modules/logic/workflow/components/node-guides/node-guide-trigger-webhook-v1";
