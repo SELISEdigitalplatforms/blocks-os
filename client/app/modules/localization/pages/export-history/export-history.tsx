@@ -165,12 +165,12 @@ export const ExportHistory = () => {
     return (
       <Tooltip>
         <TooltipTrigger asChild>
-          <span
-            tabIndex={0}
+          <button
+            type="button"
             className="cursor-default underline decoration-dotted underline-offset-2"
           >
             {languages.length}
-          </span>
+          </button>
         </TooltipTrigger>
         <TooltipContent>{languages.join(", ")}</TooltipContent>
       </Tooltip>

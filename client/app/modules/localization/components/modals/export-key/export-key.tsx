@@ -45,6 +45,8 @@ const startOfLocalDay = (date: Date) =>
 const endOfLocalDay = (date: Date) =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
 
+const compareText = (a: string, b: string) => a.localeCompare(b);
+
 /**
  * The Key/UilmExport body (SPEC24 §6.1): no `appIds` for all modules, sorted ids for a selection; `languages: []`
  * for all languages; the date range as local start of the first day and local end of the last day (inclusive).
@@ -61,10 +63,10 @@ export function buildExportPayload(choices: {
   const payload: IKeyUilmExport = {
     outputType: choices.outputType,
     messageCoRelationId: choices.correlationId,
-    languages: choices.languageScope === "selected" ? [...choices.languages].sort() : [],
+    languages: choices.languageScope === "selected" ? [...choices.languages].sort(compareText) : [],
   };
   if (choices.moduleScope === "selected") {
-    payload.appIds = [...choices.moduleIds].sort();
+    payload.appIds = [...choices.moduleIds].sort(compareText);
   }
   const from = choices.dateRange?.from;
   if (from) {

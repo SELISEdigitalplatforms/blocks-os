@@ -9,6 +9,16 @@ import { SearchInput } from "@/components/search-input/search-input";
 
 const MODULE = "localization.tools";
 
+/** The Select all checkbox: checked when every shown row is selected, indeterminate when only some are. */
+const selectAllStateOf = (
+  selectedCount: number,
+  visibleCount: number,
+): boolean | "indeterminate" => {
+  if (visibleCount > 0 && selectedCount === visibleCount) return true;
+  if (selectedCount > 0) return "indeterminate";
+  return false;
+};
+
 export type ExportScope = "all" | "selected";
 
 export interface ExportSelectionItem {
@@ -71,12 +81,7 @@ export function ExportSelectionStep({
   }, [items, search, searchable]);
 
   const visibleSelected = visible.filter((item) => selected.has(item.id)).length;
-  const selectAllState: boolean | "indeterminate" =
-    visible.length > 0 && visibleSelected === visible.length
-      ? true
-      : visibleSelected > 0
-        ? "indeterminate"
-        : false;
+  const selectAllState = selectAllStateOf(visibleSelected, visible.length);
 
   const toggle = (id: string, checked: boolean) => {
     const next = new Set(selected);
