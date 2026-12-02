@@ -98,7 +98,8 @@
       "Csp": "Design §7.5: one console; the CSP is os's plus monitor's extra sources and Csp:ExtraFrameSrc/ExtraMediaSrc (localization's old host had no Csp section).",
       "FrontendRuntime": "Design §7.5: one console on the os host; FrontendRuntime comes from os's files and the merged document, not localization's old document values.",
       "AiCompletionUrl": "The merged base appsettings.json carries data's value (data and localization share the key); localization's old base file had none, only its dev/stg/prod files. Read only when neither AzureAIEndpoint source is set, where the old host failed with 'not configured'. dev, stg, prod and Development are equal.",
-      "ChatGptTemperature": "As AiCompletionUrl: the merged base file has data's value where localization's old base file had none; the environment files are equal."
+      "ChatGptTemperature": "As AiCompletionUrl: the merged base file has data's value where localization's old base file had none; the environment files are equal.",
+      "NotificationServiceUrl": "The old file value pointed at the logic host (<env>-logic/api/Notifier/SendSecretNotification), which no longer exists on its own; the merged files call the os host directly (<env>-os/api/logic/Notifier/SendSecretNotification). A deployed value still comes from the secret document, which is loaded after the files."
     },
     "monitor": {
       "FrontendRuntime": "Design §7.5: one console on the os host now; the runtime values are os's console's (monitor's appsettings had none; its console got them from its secret document).",
@@ -109,7 +110,8 @@
       "Csp": "Design §7.5: one console on the os host now; data had no Csp keys in its files, the merged policy is os's plus the sources the other consoles need.",
       "FrontendRuntime": "Design §7.5: one console on the os host now; the merged appsettings carry os's FrontendRuntime values (data's own came from its secret document, which the merged document supersedes).",
       "Csp:ExtraFrameSrc": "New in the merged Api (data's old policy had default-src 'self' blob:, no frame-src): the storage host for the data console's file previews (PDF iframe, video/audio players load the pre-signed storage URL; frame-src/media-src carry no blob:), required per environment, see docs/devops-handoff.md.",
-      "Csp:ExtraMediaSrc": "As Csp:ExtraFrameSrc, for the video and audio players."
+      "Csp:ExtraMediaSrc": "As Csp:ExtraFrameSrc, for the video and audio players.",
+      "DownloadFilesControllerUrl": "The old dev/stg file value pointed at the logic host (<env>-logic/api/Files/DownloadFile), which no longer exists on its own; the merged files call the os host directly (<env>-os/api/data/files/DownloadFile). A deployed value still comes from the secret document, which is loaded after the files."
     },
     "logic": {
       "Csp": "Design §7.5: one console on the os host now; its CSP is os's plus the sources the other consoles need (monitor's ExtraConnectSrc/ExtraImgSrc, Csp:ExtraFrameSrc/ExtraMediaSrc). logic's old files had no Csp section; its console is the merged one.",
