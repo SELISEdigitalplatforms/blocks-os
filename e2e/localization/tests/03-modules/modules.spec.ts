@@ -1,6 +1,7 @@
 import { test, expect } from "../../support/test-base";
 import { ModulesPage } from "../../support/pages/modules.page";
 import { openModules } from "../../support/localization-helpers";
+import { withPublishReminder } from "../../support/publish-status";
 
 test.describe("Modules", () => {
   test.beforeEach(async ({ page }) => {
@@ -85,7 +86,7 @@ test.describe("Modules", () => {
           .getByRole("textbox", { name: "Module name" });
         await nameInput.fill(renamedModule);
         await page.getByRole("button", { name: "Save" }).click();
-        await expect(page.getByText("Module updated", { exact: true })).toBeVisible({
+        await expect(page.getByText(withPublishReminder("Module updated"), { exact: true })).toBeVisible({
           timeout: 20_000,
         });
         await modules.searchModules(renamedModule);

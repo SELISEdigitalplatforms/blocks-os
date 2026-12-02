@@ -168,6 +168,11 @@ describe("components/import-file-modal", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it("shows the 'Needs publish' hint next to Upload (SPEC19 H1)", () => {
+    renderModal();
+    expect(screen.getByText("Needs publish")).toHaveAttribute("tabindex", "0");
+  });
+
   it("should render the modal with title and dropzone copy", () => {
     renderModal();
     expect(screen.getByText("Import")).toBeTruthy();
@@ -286,7 +291,7 @@ describe("components/import-file-modal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
     await waitFor(() =>
       expect(showSuccessToast).toHaveBeenCalledWith({
-        description: "Upload complete. Your translation keys are being processed.",
+        description: "Upload complete. Your translation keys are being processed. Publish changes to update the language files.",
       }),
     );
     expect(presign).toHaveBeenCalled();
