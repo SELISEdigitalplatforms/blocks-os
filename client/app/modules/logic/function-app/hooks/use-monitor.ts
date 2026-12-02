@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
 
@@ -58,4 +58,21 @@ export const useAudit = (size = 10, options?: { refetchInterval?: number | false
     queryKey: [...MONITOR_KEY, "audit", size],
     queryFn: () => functionAppService.getAudit(0, size),
     refetchInterval: options?.refetchInterval ?? false,
+  });
+
+/** Most functions the dashboard reads per-function stats for (one request each). */
+export const MAX_FUNCTION_STATS = 20;
+
+/** The last `minutes` of minute stats for each function (the dashboard's per-function table). */
+export const useFunctionStats = (functionIds: string[], minutes: number, options?: { refetchInterval?: number | false }) =>
+  useQueries({
+    queries: functionIds.slice(0, MAX_FUNCTION_STATS).map((functionId) => ({
+      queryKey: [...MONITOR_KEY, "stats", minutes, functionId],
+      queryFn: () => {
+        const now = Date.now();
+        return functionAppService.getStats(minuteFloor(now - minutes * 60_000), minuteFloor(now + 60_000), functionId);
+      },
+      refetchInterval: options?.refetchInterval ?? false,
+      staleTime: 30_000,
+    })),
   });
