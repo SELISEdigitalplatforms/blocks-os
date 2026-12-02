@@ -7,7 +7,8 @@ using Microsoft.Net.Http.Headers;
 namespace Api.Composition.Data;
 
 /// <summary>
-/// Gives the empty answers the router gives under the REST routes (<c>/api/data/gateway/{entity}…</c>) the gateway's
+/// Gives the empty answers the router gives under the REST routes (<c>/api/data/gateway/{entity}…</c>, and the batch,
+/// exactly <c>/api/data/gateway:batch</c> in any case) the gateway's
 /// problem body (the detail text names the public <c>/api/gateway</c> paths, as the old data host did):
 /// <list type="bullet">
 /// <item>415: a POST, PATCH or PUT with a content type other than <c>application/json</c> never reaches the
@@ -66,7 +67,8 @@ public sealed class RestUnsupportedMediaTypeMiddleware(RequestDelegate next)
         return string.IsNullOrEmpty(allow) ? detail : $"{detail} Allowed: {allow}.";
     }
 
-    private static bool IsRestRoute(PathString path) =>
-        path.StartsWithSegments(GatewayPaths.Prefix, StringComparison.OrdinalIgnoreCase, out var rest)
-        && rest.HasValue && rest.Value != "/";
+    internal static bool IsRestRoute(PathString path) =>
+        RestRouteNames.IsBatchPath(path.Value)
+        || (path.StartsWithSegments(GatewayPaths.Prefix, StringComparison.OrdinalIgnoreCase, out var rest)
+            && rest.HasValue && rest.Value != "/");
 }

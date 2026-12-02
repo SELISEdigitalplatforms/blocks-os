@@ -1,5 +1,6 @@
 import { http } from "@/lib/http/http-client";
 import {
+  IAtomicBatchAvailabilityResponse,
   IDataGatewayConfiguration,
   IDataGatewayConfigurationSavePayload,
   IDataGatewayConfigurationSaveResponse,
@@ -17,5 +18,12 @@ export class DataGatewayConfiguration {
     payload: IDataGatewayConfigurationSavePayload,
   ): Promise<IDataGatewayConfigurationSaveResponse> {
     return http.post(DATA_GATEWAY_CONFIG_ENDPOINTS.SAVE_CONFIG, payload);
+  }
+
+  // Read-only: whether the tenant's current data source can run all-or-nothing batches.
+  getAtomicBatchAvailability(): Promise<IAtomicBatchAvailabilityResponse> {
+    return http.get<IAtomicBatchAvailabilityResponse>(
+      DATA_GATEWAY_CONFIG_ENDPOINTS.GET_ATOMIC_BATCH_AVAILABILITY,
+    );
   }
 }

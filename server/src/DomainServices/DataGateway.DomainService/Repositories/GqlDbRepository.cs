@@ -2,6 +2,7 @@ using Blocks.Genesis.DataAccess.Rules;
 using Blocks.Genesis;
 using DataGateway.DomainService.DataSources;
 using DataGateway.DomainService.Entities;
+using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Models.Constants;
@@ -12,7 +13,7 @@ using StackExchange.Redis;
 
 namespace DataGateway.DomainService.Repositories;
 
-public class GqlDbRepository : IGqlDbRepository
+public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
 {
     /// <summary>Redis hash fields of a tenant's data source (data SPEC1 §3.5.8).</summary>
     public const string HashFieldSecretId = nameof(DataServiceConfiguration.DbConnectionSecretId);
@@ -50,8 +51,12 @@ public class GqlDbRepository : IGqlDbRepository
     public async Task<BsonDocument?> GetItemAsync(string collectionName, FilterDefinition<BsonDocument> filter)
     {
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
-        var collection = (await GetDatabaseAsync()).GetCollection<BsonDocument>(collectionName);
-        return await collection.Find(filter).FirstOrDefaultAsync();
+        var (database, session) = await TargetAsync();
+        var collection = database.GetCollection<BsonDocument>(collectionName);
+        if (session is null)
+            return await collection.Find(filter).FirstOrDefaultAsync();
+        using var gate = await GatewayWriteScope.SessionGateAsync();
+        return await collection.Find(session, filter).FirstOrDefaultAsync();
     }
 
 
@@ -63,8 +68,12 @@ public class GqlDbRepository : IGqlDbRepository
         int limit = 10)
     {
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
-        var collection = (await GetDatabaseAsync()).GetCollection<BsonDocument>(collectionName);
-        return await MongoCollectionOperations.GetItemsAsync(collection, filter, sort, projection, skip, limit);
+        var (database, session) = await TargetAsync();
+        var collection = database.GetCollection<BsonDocument>(collectionName);
+        if (session is null)
+            return await MongoCollectionOperations.GetItemsAsync(collection, filter, sort, projection, skip, limit);
+        using var gate = await GatewayWriteScope.SessionGateAsync();
+        return await Shape(collection.Find(session, filter), sort, projection).Skip(skip).Limit(limit).ToListAsync();
     }
 
 
@@ -80,10 +89,15 @@ public class GqlDbRepository : IGqlDbRepository
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
         if (maxDocs < 1)
             maxDocs = 1;
-        var collection = (await GetDatabaseAsync()).GetCollection<RawBsonDocument>(collectionName);
+        var (database, session) = await TargetAsync();
+        var collection = database.GetCollection<RawBsonDocument>(collectionName);
         var options = new FindOptions<RawBsonDocument> { BatchSize = maxDocs, Limit = maxDocs, Sort = sort };
         var batch = new DocumentBatch();
-        using var cursor = await collection.FindAsync(new BsonDocumentFilterDefinition<RawBsonDocument>(filter), options);
+        using var gate = await GatewayWriteScope.SessionGateAsync();
+        var rawFilter = new BsonDocumentFilterDefinition<RawBsonDocument>(filter);
+        using var cursor = session is null
+            ? await collection.FindAsync(rawFilter, options)
+            : await collection.FindAsync(session, rawFilter, options);
         while (await cursor.MoveNextAsync())
         {
             var current = cursor.Current.ToList();
@@ -114,18 +128,23 @@ public class GqlDbRepository : IGqlDbRepository
     public async Task<long> CountAsync(string collectionName, FilterDefinition<BsonDocument> filter)
     {
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
-        var collection = (await GetDatabaseAsync()).GetCollection<BsonDocument>(collectionName);
-        return await collection.CountDocumentsAsync(filter);
+        var (database, session) = await TargetAsync();
+        var collection = database.GetCollection<BsonDocument>(collectionName);
+        if (session is null)
+            return await collection.CountDocumentsAsync(filter);
+        using var gate = await GatewayWriteScope.SessionGateAsync();
+        return await collection.CountDocumentsAsync(session, filter);
     }
 
     public async Task<List<BsonValue>> GetDistinctValuesAsync(string collectionName, string fieldName, IReadOnlyCollection<BsonValue> values) =>
-        await DistinctValuesAsync(await GetDatabaseAsync(), collectionName, fieldName, values, condition: null);
+        await DistinctValuesAsync(await TargetAsync(), collectionName, fieldName, values, condition: null);
 
     public async Task<List<BsonValue>> GetDistinctValuesAsync(string collectionName, string fieldName, IReadOnlyCollection<BsonValue> values, BsonDocument condition) =>
-        await DistinctValuesAsync(await GetDatabaseAsync(), collectionName, fieldName, values, condition);
+        await DistinctValuesAsync(await TargetAsync(), collectionName, fieldName, values, condition);
 
+    // A system entity's collection: always the default database and never the batch's session (spec §6.5, rule 3).
     public Task<List<BsonValue>> GetDistinctValuesInDefaultDatabaseAsync(string collectionName, string fieldName, IReadOnlyCollection<BsonValue> values, BsonDocument? condition) =>
-        DistinctValuesAsync(GetDefaultDatabase(), collectionName, fieldName, values, condition);
+        DistinctValuesAsync(new Target(GetDefaultDatabase(), null), collectionName, fieldName, values, condition);
 
     public async Task<IReadOnlyList<BsonValue>> GetAccessLookupValuesAsync(string collectionName, string dbFieldName, BsonDocument match, int limit, bool defaultDatabase, CancellationToken cancellationToken = default)
     {
@@ -135,7 +154,8 @@ public class GqlDbRepository : IGqlDbRepository
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
 
         // Routed exactly as the Reference rule lookups: a system entity's collection in the default database.
-        var database = defaultDatabase ? GetDefaultDatabase() : await GetDatabaseAsync();
+        // A system entity's collection is read outside the batch's session (spec §6.5, rule 3).
+        var (database, session) = defaultDatabase ? new Target(GetDefaultDatabase(), null) : await TargetAsync();
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
         var pipeline = new[]
         {
@@ -143,8 +163,11 @@ public class GqlDbRepository : IGqlDbRepository
             new BsonDocument("$group", new BsonDocument("_id", "$" + dbFieldName)),
             new BsonDocument("$limit", limit),
         };
-        using var cursor = await database.GetCollection<BsonDocument>(collectionName)
-            .AggregateAsync<BsonDocument>(pipeline, cancellationToken: cancellationToken);
+        var collection = database.GetCollection<BsonDocument>(collectionName);
+        using var gate = await GatewayWriteScope.SessionGateAsync(session, cancellationToken);
+        using var cursor = session is null
+            ? await collection.AggregateAsync<BsonDocument>(pipeline, cancellationToken: cancellationToken)
+            : await collection.AggregateAsync<BsonDocument>(session, pipeline, cancellationToken: cancellationToken);
         var groups = await cursor.ToListAsync(cancellationToken);
         return groups.Select(g => g["_id"]).ToList();
     }
@@ -161,21 +184,59 @@ public class GqlDbRepository : IGqlDbRepository
         return _dbContextProvider.GetDatabase(tenantId)!;
     }
 
-    private static async Task<List<BsonValue>> DistinctValuesAsync(IMongoDatabase database, string collectionName, string fieldName, IReadOnlyCollection<BsonValue> values, BsonDocument? condition)
+    private static async Task<List<BsonValue>> DistinctValuesAsync(Target target, string collectionName, string fieldName, IReadOnlyCollection<BsonValue> values, BsonDocument? condition)
     {
         // Chunked so a large bulk insert never builds one oversized $in.
         const int chunkSize = 5000;
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
-        var collection = database.GetCollection<BsonDocument>(collectionName);
+        var collection = target.Database.GetCollection<BsonDocument>(collectionName);
         var found = new List<BsonValue>();
         foreach (var chunk in values.Chunk(chunkSize))
         {
             // Without a condition, exactly the lookup sent before rules could have one (G4).
             var filter = ReferenceLookup.Filter(fieldName, chunk, condition);
-            using var cursor = await collection.DistinctAsync<BsonValue>(fieldName, filter);
-            found.AddRange(await cursor.ToListAsync());
+            if (target.Session is null)
+            {
+                using var cursor = await collection.DistinctAsync<BsonValue>(fieldName, filter);
+                found.AddRange(await cursor.ToListAsync());
+            }
+            else
+            {
+                found.AddRange(await DistinctInTransactionAsync(collection, target.Session, fieldName, filter));
+            }
         }
         return found;
+    }
+
+    /// <summary>
+    /// <c>distinct</c> is not allowed in a transaction (spec §6.5): the same values through <c>$match</c>, <c>$unwind</c>
+    /// (a list field yields its elements, as <c>distinct</c> does) and <c>$group</c>.
+    /// </summary>
+    private static async Task<List<BsonValue>> DistinctInTransactionAsync(IMongoCollection<BsonDocument> collection, IClientSessionHandle session, string fieldName, FilterDefinition<BsonDocument> filter)
+    {
+        var rendered = filter.Render(new RenderArgs<BsonDocument>(
+            BsonSerializer.SerializerRegistry.GetSerializer<BsonDocument>(),
+            BsonSerializer.SerializerRegistry));
+        var pipeline = new[]
+        {
+            new BsonDocument("$match", rendered),
+            new BsonDocument("$unwind", new BsonDocument { { "path", "$" + fieldName }, { "preserveNullAndEmptyArrays", false } }),
+            new BsonDocument("$group", new BsonDocument("_id", "$" + fieldName)),
+        };
+        using var gate = await GatewayWriteScope.SessionGateAsync();
+        using var cursor = await collection.AggregateAsync<BsonDocument>(session, pipeline);
+        var groups = await cursor.ToListAsync();
+        return groups.Select(g => g["_id"]).ToList();
+    }
+
+    /// <summary>The optional projection and sort of a list read, as <c>MongoCollectionOperations.GetItemsAsync</c> applies them.</summary>
+    private static IFindFluent<BsonDocument, BsonDocument> Shape(IFindFluent<BsonDocument, BsonDocument> query, BsonDocument? sort, BsonDocument? projection)
+    {
+        if (projection != null)
+            query = query.Project(projection);
+        if (sort != null)
+            query = query.Sort(sort);
+        return query;
     }
 
     public async Task<(List<BsonDocument> items, long count)> GetItemsWithCountAsync(string collectionName,
@@ -186,9 +247,15 @@ public class GqlDbRepository : IGqlDbRepository
         int limit = 10)
     {
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
-        var db = await GetDatabaseAsync();
+        var (db, session) = await TargetAsync();
         var collection = db.GetCollection<BsonDocument>(collectionName);
-        return await MongoCollectionOperations.GetItemsWithCountAsync(collection, filter, sort, projection, skip, limit);
+        if (session is null)
+            return await MongoCollectionOperations.GetItemsWithCountAsync(collection, filter, sort, projection, skip, limit);
+        using var gate = await GatewayWriteScope.SessionGateAsync();
+        var query = Shape(collection.Find(session, filter), sort, projection);
+        var count = await query.CountDocumentsAsync();
+        var items = await query.Skip(skip).Limit(limit).ToListAsync();
+        return (items, count);
     }
 
     #endregion
@@ -199,8 +266,13 @@ public class GqlDbRepository : IGqlDbRepository
     public async Task<BsonDocument> InsertAsync(string collectionName, BsonDocument data)
     {
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
-        var collection = (await GetDatabaseAsync()).GetCollection<BsonDocument>(collectionName);
-        return await MongoCollectionOperations.InsertAsync(collection, data);
+        var (database, session) = await TargetAsync();
+        var collection = database.GetCollection<BsonDocument>(collectionName);
+        if (session is null)
+            return await MongoCollectionOperations.InsertAsync(collection, data);
+        using var gate = await GatewayWriteScope.SessionGateAsync();
+        await collection.InsertOneAsync(session, data);
+        return data;
     }
 
     public async Task<BulkActionResponse> InsertManyAsync(string collectionName, List<BsonDocument> data)
@@ -209,8 +281,17 @@ public class GqlDbRepository : IGqlDbRepository
         if (data == null || data.Count == 0)
             return new BulkActionResponse { Acknowledged = true, TotalImpactedData = 0 };
 
-        var collection = (await GetDatabaseAsync()).GetCollection<BsonDocument>(collectionName);
-        await collection.InsertManyAsync(data);
+        var (database, session) = await TargetAsync();
+        var collection = database.GetCollection<BsonDocument>(collectionName);
+        if (session is null)
+        {
+            await collection.InsertManyAsync(data);
+        }
+        else
+        {
+            using var gate = await GatewayWriteScope.SessionGateAsync();
+            await collection.InsertManyAsync(session, data);
+        }
         var itemIds = data
             .Where(d => d.Contains(GraphQlConstant.DbEntityIdFieldName))
             .Select(d => d[GraphQlConstant.DbEntityIdFieldName].ToString() ?? string.Empty)
@@ -234,16 +315,26 @@ public class GqlDbRepository : IGqlDbRepository
         BsonDocument data)
     {
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
-        var collection = (await GetDatabaseAsync()).GetCollection<BsonDocument>(collectionName);
-        return await MongoCollectionOperations.UpdateOneAsync(collection, filter, data);
+        var (database, session) = await TargetAsync();
+        var collection = database.GetCollection<BsonDocument>(collectionName);
+        if (session is null)
+            return await MongoCollectionOperations.UpdateOneAsync(collection, filter, data);
+        using var gate = await GatewayWriteScope.SessionGateAsync();
+        var result = await collection.UpdateOneAsync(session, filter, new BsonDocument("$set", data));
+        return new ActionResponse { Acknowledged = result.IsAcknowledged, TotalImpactedData = result.ModifiedCount };
     }
     public async Task<ActionResponse> UpdateManyAsync(string collectionName,
             BsonDocument filter,
             BsonDocument data)
     {
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
-        var collection = (await GetDatabaseAsync()).GetCollection<BsonDocument>(collectionName);
-        return await MongoCollectionOperations.UpdateManyAsync(collection, filter, data);
+        var (database, session) = await TargetAsync();
+        var collection = database.GetCollection<BsonDocument>(collectionName);
+        if (session is null)
+            return await MongoCollectionOperations.UpdateManyAsync(collection, filter, data);
+        using var gate = await GatewayWriteScope.SessionGateAsync();
+        var result = await collection.UpdateManyAsync(session, filter, new BsonDocument("$set", data));
+        return new ActionResponse { Acknowledged = result.IsAcknowledged, TotalImpactedData = result.ModifiedCount };
     }
     #endregion
 
@@ -253,14 +344,24 @@ public class GqlDbRepository : IGqlDbRepository
     public async Task<ActionResponse> DeleteAsync(string collectionName, BsonDocument filter)
     {
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
-        var collection = (await GetDatabaseAsync()).GetCollection<BsonDocument>(collectionName);
-        return await MongoCollectionOperations.DeleteOneAsync(collection, filter);
+        var (database, session) = await TargetAsync();
+        var collection = database.GetCollection<BsonDocument>(collectionName);
+        if (session is null)
+            return await MongoCollectionOperations.DeleteOneAsync(collection, filter);
+        using var gate = await GatewayWriteScope.SessionGateAsync();
+        var result = await collection.DeleteOneAsync(session, filter);
+        return new ActionResponse { Acknowledged = result.IsAcknowledged, TotalImpactedData = result.DeletedCount };
     }
     public async Task<ActionResponse> DeleteManyAsync(string collectionName, BsonDocument filter)
     {
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
-        var collection = (await GetDatabaseAsync()).GetCollection<BsonDocument>(collectionName);
-        return await MongoCollectionOperations.DeleteManyAsync(collection, filter);
+        var (database, session) = await TargetAsync();
+        var collection = database.GetCollection<BsonDocument>(collectionName);
+        if (session is null)
+            return await MongoCollectionOperations.DeleteManyAsync(collection, filter);
+        using var gate = await GatewayWriteScope.SessionGateAsync();
+        var result = await collection.DeleteManyAsync(session, filter);
+        return new ActionResponse { Acknowledged = result.IsAcknowledged, TotalImpactedData = result.DeletedCount };
     }
 
     #endregion
@@ -269,7 +370,7 @@ public class GqlDbRepository : IGqlDbRepository
 
     public async Task<List<CollectionsDataCount>> GetCollectionsDataCount(Dictionary<string, string> collectionToSchemaNameMap, FilterDefinition<BsonDocument>? filter = null)
     {
-        var database = await GetDatabaseAsync();
+        var (database, session) = await TargetAsync();
 
         var result = new List<CollectionsDataCount>();
 
@@ -289,7 +390,10 @@ public class GqlDbRepository : IGqlDbRepository
         var pipeline = GetUnionPipelines(collectionToSchemaNameMap, filterBson);
 
         // Execute aggregation - single database round trip
-        var cursor = await firstCollection.AggregateAsync<BsonDocument>(pipeline);
+        using var gate = await GatewayWriteScope.SessionGateAsync();
+        var cursor = session is null
+            ? await firstCollection.AggregateAsync<BsonDocument>(pipeline)
+            : await firstCollection.AggregateAsync<BsonDocument>(session, pipeline);
         var aggregateResults = await cursor.ToListAsync();
 
         // Convert results to list of CollectionCount using SchemaName
@@ -329,6 +433,24 @@ public class GqlDbRepository : IGqlDbRepository
         _clientCache.Release(tenantId);
         return _dbContextProvider.GetDatabase(tenantId)!;
     }
+
+    /// <summary>Where a data call runs: the database and, inside a batch transaction, its session.</summary>
+    private readonly record struct Target(IMongoDatabase Database, IClientSessionHandle? Session);
+
+    /// <summary>
+    /// Inside a batch (<see cref="GatewayWriteScope"/>) the pinned database and the transaction's session, if any;
+    /// outside one exactly today's per-call resolution and no session.
+    /// </summary>
+    private async Task<Target> TargetAsync()
+    {
+        var scope = GatewayWriteScope.Current;
+        return scope is null
+            ? new Target(await GetDatabaseAsync(), null)
+            : new Target(scope.Database, scope.Session);
+    }
+
+    /// <inheritdoc />
+    Task<IMongoDatabase> IGatewayDatabaseResolver.ResolveDatabaseAsync() => GetDatabaseAsync();
 
     private static CancellationToken RequestAborted()
     {
