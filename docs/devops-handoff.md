@@ -147,7 +147,7 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 
 **Hosts per environment.** The console and the Api are on each environment's os host (dev `dev-os.blocksdevelopers.com`, stg `stg-os.blocksdevelopers.com`, prod `os.seliseblocks.com`); the old data hosts (`dev-data.blocksdevelopers.com`, `stg-data.blocksdevelopers.com`, `data.seliseblocks.com`) get the per-path alias above. `FrontendRuntime:BLOCKS_DATA_BASE_URL` is the os host of the environment: the console opens `${BLOCKS_DATA_BASE_URL}/swagger/index.html` from its API-docs buttons, and the Api serves Swagger at `/swagger`, so a `BLOCKS_DATA_BASE_URL` still on the old data host sends users to the old Swagger.
 
-**Carried to Phase 5 (still open after logic folded in).** `DownloadFilesControllerUrl` is read from the root configuration by `SftpStorageService` (not per area, and the secret merge in `db-scripts/seed-root.js` forces one root value). It is at the root of `appsettings.dev.json` and `appsettings.stg.json` (and in the worker's own appsettings), where it points at the old logic host's `https://<env>-logic.../api/Files/DownloadFile`. That is a data route, so the logic-host alias does not carry it. Repoint it to the new public path of that data route on the os host: `https://<env>-os.../api/data/files/DownloadFile` (prod: `https://os.seliseblocks.com/api/data/files/DownloadFile`). `NotificationServiceUrl` (`Areas:Data:*`, and the worker's appsettings) still points at the old logic host's `/api/Notifier/SendSecretNotification`; repoint it to `/api/logic/Notifier/SendSecretNotification`.
+**Repointed in the appsettings (was carried to Phase 5).** `DownloadFilesControllerUrl` is read from the root configuration by `SftpStorageService` (not per area, and the secret merge in `db-scripts/seed-root.js` forces one root value). The Api's `appsettings.dev.json` and `appsettings.stg.json` and the worker's own appsettings now name the os host's data route, `https://<env>-os.../api/data/files/DownloadFile`, instead of the old logic host's `/api/Files/DownloadFile` (which the logic host never served). `NotificationServiceUrl` (`Areas:Data:*`, `Areas:Localization:*`, and the worker's appsettings) now names `https://<env>-os.../api/logic/Notifier/SendSecretNotification` (prod `https://os.seliseblocks.com/...`). **Devops:** a value in the secret document or gitops overrides these files; check that any such value (prod `DownloadFilesControllerUrl` lives there) names the os host too.
 
 **Keys the merged secret document must carry, or the appsettings must default** (all read by data code; a missing one is the code's default):
 
@@ -473,7 +473,7 @@ this worker. Replicas: 0 until switch-over, any number afterwards.
   - Keep the overlap at zero. If overlap happens, list the Warning tenants (those without the index) and check them
     for duplicates.
 
-## Logic console and sandbox (Task 24)
+## Logic console (Task 24)
 
 The logic pages live in the one console now, at the old logic console's paths under the environment route:
 `/app/:itemId/workflow`, `/schedule`, `/functions`, `/proxy` (a side-nav group "Logic"; the old `/open-in-os/actions` URL redirects to os's Actions page). No path
@@ -504,15 +504,10 @@ editor. The old console served Monaco's AMD build from `/monaco/vs`; that path i
 `blob:` worker is used, so the Content-Security-Policy needs nothing new. `@xyflow/react` (the workflow canvas) and Monaco load
 only when a logic page that uses them opens.
 
-### Sandbox (function runner)
+### Functions
 
-`sandbox/` is `import/blocks-logic/sandbox` as it was: it deploys to its own VM with `sandbox/deploy.sh`, is in `.dockerignore`
-and in no image. Its four projects are in `server/Blocks.slnx` (folder `/sandbox/`), so CI builds and tests them with the rest.
-`sandbox/src/Directory.Build.props` and `Directory.Packages.props` stay its own (stricter analyzers, its own package pins). One
-change: IDE1006 (naming rule violations) is a warning there, not an error (`WarningsNotAsErrors`): the repository's merged root
-`.editorconfig` sets it explicitly, which flags the runner's private-field names (392 warnings; blocks-logic's did not). The
-logic domain tests (Functions) reference `sandbox/src/Blocks.FunctionRunner.Contracts` (pinned by
-`RunnerContractsReferenceTests`), so nothing points into `import/blocks-logic/sandbox` any more.
+The old function runner (`sandbox/`, its own VM) was removed on 2026-12-02: every tenant runs on the Tenant Function App
+(`docs/function-app.md`). The runner VM and its deploy workflow are no longer used by this repo.
 
 ## Helm values files (in `l0-yml-argo-helm`)
 

@@ -331,7 +331,6 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             // Services a logic test may answer for while it runs (TestOverrides.Use), and the SES receiver's outbound
             // clients, which only ever reach RecordingHandler (never the network).
-            TestOverrides.Wrap<Functions.DomainService.Services.IFunctionInvocationService>(services);
             TestOverrides.Wrap<DomainService.Notification.INotificationService>(services);
             // os Notification/Gets binding (Api.Tests.Os.Notifications.NotificationGetsContractTests).
             TestOverrides.Wrap<Configuration.DomainService.Shared.Services.IConfigurationService>(services);

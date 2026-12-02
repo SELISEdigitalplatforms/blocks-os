@@ -1,0 +1,103 @@
+import type { BuildStage, IBuildFinding, IDeployRecord } from "@/modules/logic/function-app/types/function-app.types";
+
+export type StepState = "done" | "running" | "waiting" | "failed" | "skipped";
+
+export interface IDeployStep {
+  key: DeployStepKey;
+  state: StepState;
+  durationMs: number | null;
+  problems: number;
+}
+
+/** The steps the deploy dialog shows, in order, and the build stages each one covers. */
+export const DEPLOY_STEPS = [
+  { key: "codeCheck", stages: ["validate", "hash", "sast"] },
+  { key: "typeCheck", stages: ["typecheck"] },
+  { key: "install", stages: ["packages"] },
+  { key: "packageCheck", stages: ["sca"] },
+  { key: "buildImage", stages: ["bundle", "image"] },
+  { key: "startCheck", stages: ["start"] },
+  { key: "switchTraffic", stages: [] },
+] as const satisfies readonly { key: string; stages: readonly BuildStage[] }[];
+
+export type DeployStepKey = (typeof DEPLOY_STEPS)[number]["key"];
+
+/** Which step a finding belongs to, from its code. */
+const stepOfCode = (code: string): DeployStepKey | null => {
+  if (code.startsWith("FN_SAST_") || code === "FN_BUILD_LAYOUT" || code === "FN_BUILD_MANIFEST") return "codeCheck";
+  if (code === "FN_BUILD_TYPE") return "typeCheck";
+  if (code.startsWith("FN_PKG_")) return code === "FN_PKG_INSTALL" ? "install" : "packageCheck";
+  if (code.startsWith("FN_SCA_")) return "packageCheck";
+  if (code === "FN_BUILD_BUNDLE" || code === "FN_IMAGE_PUSH") return "buildImage";
+  if (code.startsWith("FN_BUILD_START")) return "startCheck";
+  return null;
+};
+
+export const stepOfStage = (stage: BuildStage): DeployStepKey =>
+  DEPLOY_STEPS.find((step) => (step.stages as readonly BuildStage[]).includes(stage))?.key ?? "codeCheck";
+
+const sumDurations = (record: IDeployRecord, stages: readonly BuildStage[]) => {
+  const durations = record.report?.durationsMs ?? {};
+  const values = stages.map((stage) => durations[stage]).filter((value): value is number => typeof value === "number");
+  return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+};
+
+/** The step that stopped a failed deploy: the failed build stage, else the rollout. */
+const failedStep = (record: IDeployRecord): DeployStepKey | null => {
+  if (record.status !== "failed") return null;
+  if (record.report?.status === "failed") return stepOfStage(record.report.stage);
+  return "switchTraffic";
+};
+
+/**
+ * The deploy dialog's steps from the service's deploy record. While building, the service only says "building", so
+ * every build step shows running until the report arrives with its stage durations.
+ */
+export const deploySteps = (record: IDeployRecord | null | undefined): IDeployStep[] => {
+  const errors = record?.report?.errors ?? [];
+  const failed = record ? failedStep(record) : null;
+  const failedIndex = failed ? DEPLOY_STEPS.findIndex((step) => step.key === failed) : -1;
+
+  return DEPLOY_STEPS.map((step, index) => ({
+    key: step.key,
+    state: record ? stepState(record, step.key, index, failedIndex) : "waiting",
+    durationMs: record ? sumDurations(record, step.stages) : null,
+    problems: errors.filter((finding) => stepOfCode(finding.code) === step.key).length,
+  }));
+};
+
+const ROLLOUT_STAGES = new Set(["rolling-out", "pruning"]);
+
+const stepState = (record: IDeployRecord, key: DeployStepKey, index: number, failedIndex: number): StepState => {
+  if (failedIndex >= 0) return stepStateAroundFailure(index, failedIndex);
+  if (record.status === "succeeded") return "done";
+  const rollingOut = ROLLOUT_STAGES.has(record.stage);
+  if (key === "switchTraffic") return rollingOut ? "running" : "waiting";
+  if (record.report || rollingOut || record.stage === "done") return "done";
+  // The service only says "building" until the report arrives: the first step runs, the rest wait.
+  if (record.stage === "building") return index === 0 ? "running" : "waiting";
+  return "waiting";
+};
+
+const stepStateAroundFailure = (index: number, failedIndex: number): StepState => {
+  if (index < failedIndex) return "done";
+  return index === failedIndex ? "failed" : "skipped";
+};
+
+export type DeployOutcome = "running" | "succeeded" | "failed";
+
+export const deployOutcome = (record: IDeployRecord | null | undefined): DeployOutcome => {
+  if (record?.status === "succeeded") return "succeeded";
+  if (record?.status === "failed" || record?.status === "superseded") return "failed";
+  return "running";
+};
+
+/** Build errors first; a rollout or service problem when the build itself passed. */
+export const deployProblems = (record: IDeployRecord | null | undefined): IBuildFinding[] => {
+  const errors = record?.report?.errors ?? [];
+  if (errors.length) return errors;
+  return record?.error ? [{ code: record.error.code, where: "", message: record.error.message, fix: record.error.fix }] : [];
+};
+
+/** A problem the Packages page fixes (a blocked or vulnerable package). */
+export const isPackageProblem = (code: string) => code.startsWith("FN_PKG_") || code.startsWith("FN_SCA_VULN") || code === "FN_SCA_LICENSE";

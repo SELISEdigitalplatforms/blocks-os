@@ -1,9 +1,11 @@
 using Blocks.Genesis;
+using Blocks.TestSupport;
 using Localization.DomainService.Services.HelperService;
 using Localization.DomainService.Shared.Entities;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Polly.CircuitBreaker;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -12,8 +14,15 @@ using Xunit;
 
 namespace Localization.DomainService.Tests
 {
-    public class HttpHelperServicesTests
+    public sealed class HttpHelperServicesTests : IDisposable
     {
+        private readonly List<IDisposable> _disposables = new();
+
+        public void Dispose()
+        {
+            _disposables.ForEach(d => d.Dispose());
+        }
+
         private readonly Mock<IHttpService> _httpServiceMock;
         private readonly Mock<IHttpClientFactory> _httpClientFactoryMock;
         private readonly Mock<ILogger<HttpHelperServices>> _loggerMock;
@@ -119,55 +128,160 @@ namespace Localization.DomainService.Tests
             handler.Request!.Headers.GetValues("X-Test").First().Should().Be("123");
         }
 
-        [Fact]
-        public async Task MakeHttpRequestForWebhook_ReturnsFalseOnFailure()
+        // ---- SPEC9 §10 B: webhook delivery never logs the secret, the headers, the path or the query ----
+
+        private const string _secret = "fake-secret-123";
+        private const string _webhookUrl = "https://user:pw@hooks.example.com/l10n?token=abc";
+
+        private static BlocksWebhook Webhook(string headerKey = "X-Hook-Secret", string secret = _secret) => new()
         {
-            var handler = new StubHttpMessageHandler(new HttpResponseMessage
+            Url = _webhookUrl,
+            ContentType = "application/json",
+            BlocksWebhookSecret = new BlocksWebhookSecret { HeaderKey = headerKey, Secret = secret },
+        };
+
+        private (HttpHelperServices Service, RecordingLogger<HttpHelperServices> Logger) Webhooks(HttpMessageHandler handler)
+        {
+            var logger = new RecordingLogger<HttpHelperServices>();
+            var client = new HttpClient(handler);
+            _disposables.Add(client);
+            return (new HttpHelperServices(_httpServiceMock.Object, _httpClientFactoryMock.Object, logger, client), logger);
+        }
+
+        private static string Joined(RecordingLogger<HttpHelperServices> logger) =>
+            string.Join("\n", logger.Entries.Select(e => e.Message + " " + e.Exception));
+
+        private static void AssertSafe(RecordingLogger<HttpHelperServices> logger, params string[] secrets)
+        {
+            var text = Joined(logger);
+            foreach (var forbidden in new[] { _secret, "X-Hook-Secret", "/l10n", "token=abc", "user:pw" }.Concat(secrets))
             {
-                StatusCode = HttpStatusCode.BadRequest
-            });
-            var httpClient = new HttpClient(handler);
+                text.Should().NotContain(forbidden);
+            }
 
-            var service = new HttpHelperServices(_httpServiceMock.Object, _httpClientFactoryMock.Object, _loggerMock.Object, httpClient);
-
-            var webhook = new BlocksWebhook
-            {
-                Url = "http://example.com/webhook",
-                ContentType = "application/json",
-                BlocksWebhookSecret = new BlocksWebhookSecret { HeaderKey = "X-Sig", Secret = "abc" }
-            };
-
-            var result = await service.MakeHttpRequestForWebhook(new { ok = true }, webhook);
-
-            result.Should().BeFalse();
+            text.Should().Contain("hooks.example.com");
         }
 
         [Fact]
-        public async Task MakeHttpRequestForWebhook_ReturnsTrueOnSuccess()
+        public async Task MakeHttpRequestForWebhook_Success_LogsHostAndStatusOnly_AndSendsTheSecretHeader()
         {
-            var handler = new StubHttpMessageHandler(new HttpResponseMessage
-            {
-                StatusCode = HttpStatusCode.OK,
-                Content = new StringContent("{}")
-            });
-            var httpClient = new HttpClient(handler);
+            using var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("receiver body " + _secret) });
+            var (service, logger) = Webhooks(handler);
 
-            var service = new HttpHelperServices(_httpServiceMock.Object, _httpClientFactoryMock.Object, _loggerMock.Object, httpClient);
-
-            var webhook = new BlocksWebhook
-            {
-                Url = "http://example.com/webhook",
-                ContentType = "application/json",
-                BlocksWebhookSecret = new BlocksWebhookSecret { HeaderKey = "key", Secret = "secret" }
-            };
-
-            var result = await service.MakeHttpRequestForWebhook(new { ok = true }, webhook);
+            var result = await service.MakeHttpRequestForWebhook(new { ok = true }, Webhook());
 
             result.Should().BeTrue();
+            handler.Headers["X-Hook-Secret"].Should().Be(_secret);
+            AssertSafe(logger, "receiver body");
+            logger.Entries.Should().Contain(e => e.Level == LogLevel.Information
+                && e.Message == "Webhook delivered. Host: hooks.example.com, StatusCode: 200");
+            logger.Entries.Should().Contain(e => e.Message.StartsWith("Completed the HTTP request. Method: POST, Host: hooks.example.com, StatusCode: 200, ElapsedMs: "));
         }
 
         [Fact]
-        public async Task MakeRequestAsync_UsesInjectedHttpClient()
+        public async Task MakeHttpRequestForWebhook_Non2xx_LogsFailureWithHostAndStatus_AndReturnsFalse()
+        {
+            using var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("oops") });
+            var (service, logger) = Webhooks(handler);
+
+            var result = await service.MakeHttpRequestForWebhook(new { ok = true }, Webhook());
+
+            result.Should().BeFalse();
+            handler.Headers["X-Hook-Secret"].Should().Be(_secret);
+            AssertSafe(logger, "oops");
+            logger.Entries.Should().Contain(e => e.Level == LogLevel.Error
+                && e.Message == "Webhook delivery failed. Host: hooks.example.com, StatusCode: 500");
+        }
+
+        [Fact]
+        public async Task MakeHttpRequestForWebhook_HandlerThrows_LogsTheExceptionArgumentWithHostOnly_AndReturnsFalse()
+        {
+            var thrown = new HttpRequestException("Connection refused (hooks.example.com:443)");
+            using var handler = new RecordingHandler(_ => throw thrown);
+            var (service, logger) = Webhooks(handler);
+
+            var result = await service.MakeHttpRequestForWebhook(new { ok = true }, Webhook());
+
+            result.Should().BeFalse();
+            AssertSafe(logger);
+            logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error)
+                .Which.Should().Be((LogLevel.Error, "Webhook delivery failed. Host: hooks.example.com", (Exception?)thrown));
+        }
+
+        [Fact]
+        public async Task MakeHttpRequestForWebhook_BrokenCircuit_IsLoggedRethrownAndCaught_AndReturnsFalse()
+        {
+            using var handler = new RecordingHandler(_ => throw new BrokenCircuitException("The circuit is now open."));
+            var (service, logger) = Webhooks(handler);
+
+            var result = await service.MakeHttpRequestForWebhook(new { ok = true }, Webhook());
+
+            result.Should().BeFalse();
+            AssertSafe(logger);
+            logger.Entries.Should().Contain(e => e.Exception is BrokenCircuitException && e.Message.StartsWith("Circuit breaker open"));
+            logger.Entries.Should().Contain(e => e.Exception is BrokenCircuitException && e.Message == "Webhook delivery failed. Host: hooks.example.com");
+        }
+
+        [Fact]
+        public async Task MakeHttpRequestForWebhook_SecretThatAuthorizationsParserRejects_IsSentUnchanged_AndNeverLogged()
+        {
+            const string odd = "fake secret, with commas, and no scheme {}";
+            // The old code path: Add parses Authorization and throws a FormatException that quotes the value.
+            using (var probe = new HttpRequestMessage())
+            {
+                FluentActions.Invoking(() => probe.Headers.Add("Authorization", odd)).Should().Throw<FormatException>();
+            }
+
+            foreach (var status in new[] { HttpStatusCode.OK, HttpStatusCode.BadGateway })
+            {
+                using var handler = new RecordingHandler(_ => new HttpResponseMessage(status));
+                var (service, logger) = Webhooks(handler);
+
+                var result = await service.MakeHttpRequestForWebhook(new { ok = true }, Webhook("Authorization", odd));
+
+                result.Should().Be(status == HttpStatusCode.OK);
+                handler.Headers["Authorization"].Should().Be(odd);
+                Joined(logger).Should().NotContain(odd).And.NotContain("fake secret").And.NotContain("/l10n").And.NotContain("token=abc");
+            }
+        }
+
+        [Fact]
+        public async Task MakeHttpRequestForWebhook_HeaderThatCannotBeAdded_LogsHostOnly_AndReturnsFalse()
+        {
+            using var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
+            var (service, logger) = Webhooks(handler);
+
+            // Content-Type is a content header, so the request headers refuse it.
+            var result = await service.MakeHttpRequestForWebhook(new { ok = true }, Webhook("Content-Type", _secret));
+
+            result.Should().BeFalse();
+            handler.Calls.Should().Be(0);
+            Joined(logger).Should().NotContain(_secret).And.Contain("hooks.example.com");
+        }
+
+        [Fact]
+        public void HttpHelperServices_SerializesNoResponseRequestOrException()
+        {
+            var source = File.ReadAllText(Path.Combine(RepoRoot(), "server", "src", "DomainServices", "Localization.DomainService",
+                "Services", "HelperService", "HttpHelperServices.cs"));
+
+            source.Should().NotContain("Serialize(response)").And.NotContain("Serialize(e)").And.NotContain("Serialize(requestResponse)")
+                .And.NotContain("Serialize(ex)");
+        }
+
+        private static string RepoRoot()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !File.Exists(Path.Combine(dir.FullName, "server", "Blocks.slnx")))
+            {
+                dir = dir.Parent;
+            }
+
+            return dir?.FullName ?? throw new InvalidOperationException("Repository root not found.");
+        }
+
+        [Fact]
+        public async Task MakeRequestAsync_UsesInjectedHttpClient_AndLogsMethodHostStatusAndDuration()
         {
             var handler = new StubHttpMessageHandler(new HttpResponseMessage
             {
@@ -179,14 +293,36 @@ namespace Localization.DomainService.Tests
             {
                 BaseAddress = new Uri("http://base")
             };
+            var logger = new RecordingLogger<HttpHelperServices>();
 
-            var service = new HttpHelperServices(_httpServiceMock.Object, _httpClientFactoryMock.Object, _loggerMock.Object, httpClient);
+            var service = new HttpHelperServices(_httpServiceMock.Object, _httpClientFactoryMock.Object, logger, httpClient);
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, "http://base/test");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "http://base/test?token=abc");
             var response = await service.MakeRequestAsync(request);
 
             response.Should().NotBeNull();
             response.StatusCode.Should().Be(HttpStatusCode.OK);
+            logger.Entries.Should().ContainSingle().Which.Message.Should()
+                .StartWith("Completed the HTTP request. Method: GET, Host: base, StatusCode: 200, ElapsedMs: ")
+                .And.NotContain("/test").And.NotContain("token");
+        }
+
+        /// <summary>Answers with <c>respond</c> and keeps the raw (unparsed) request header values it received.</summary>
+        private sealed class RecordingHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+        {
+            public Dictionary<string, string> Headers { get; } = new(StringComparer.OrdinalIgnoreCase);
+            public int Calls { get; private set; }
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                Calls++;
+                foreach (var header in request.Headers.NonValidated)
+                {
+                    Headers[header.Key] = string.Join(",", header.Value);
+                }
+
+                return Task.FromResult(respond(request));
+            }
         }
 
         private class SampleDto

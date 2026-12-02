@@ -58,13 +58,13 @@ describe("logic console call urls", () => {
         path: "/api/logic/Scheduler/GetSchedules",
       },
       {
-        name: "function.getFunction",
+        name: "functionApp.getSettings",
         load: async () => {
-          const { functionService } = await import("@/modules/logic/functions/services/function.service");
-          return () => functionService.getFunction("f-1");
+          const { functionAppService } = await import("@/modules/logic/function-app/services/function-app.service");
+          return () => functionAppService.getSettings();
         },
         method: "GET",
-        path: "/api/logic/Functions/Get",
+        path: "/api/logic/functionapp/settings",
       },
       {
         name: "proxy.get",

@@ -43,8 +43,6 @@ public static class LegacyAreaRoutes
         { "POST", "/api/Health/Ping/42", Areas.Os },
         // logic (every legacy route of logic's is checked in LegacyRouteCoverageTests; these are examples).
         { "POST", "/api/Workflow/GetAll", Areas.Logic },
-        { "GET", "/api/Functions/Get", Areas.Logic },
-        { "GET", "/api/fn/42/any/path", Areas.Logic },
         { "DELETE", "/api/proxy/gateway/slug/any/path", Areas.Logic },
         { "GET", "/api/Notifier/GetNotifications", Areas.Logic },
         { "POST", "/api/Scheduler/CreateSchedule", Areas.Logic },

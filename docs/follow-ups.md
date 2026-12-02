@@ -14,10 +14,6 @@ Open items found in review that are not blocking the merge.
   messages. Consider setting `ServiceName` per host in a separate change; that would then need a subscription migration
   (create the per-host subscriptions, switch the consumers, drain and delete the shared one).
 
-- **Sandbox VM deploy workflow not carried over.** The old logic repo deployed the sandbox runner to a VM with its own
-  workflow (next to its `sandbox-ci`). Only the CI part came over (the `pr-backend` job now runs the sandbox runtime
-  `node --test` tests and the Redis-backed dotnet tests). The VM deploy workflow is not in this repo and has no owner yet:
-  someone has to decide whether it is ported, replaced by the image/GitOps flow, or retired.
 - **Workflow import is not redelivery-safe (Task 21).** `WorkflowImportConsumer` (Logic.Worker) imports again on every
   delivery of a `WorkflowImportEvent` and creates the workflows with new ids, as the old logic worker did, so a redelivered
   message duplicates them. Fix: a Redis done-key per event (`logic:workflow-import:done:{TenantId}:{FileId}:{MessageCoRelationId}`,

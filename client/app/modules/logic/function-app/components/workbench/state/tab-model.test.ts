@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import {
+  activeTab,
+  closeTab,
+  closeTabsWhere,
+  EMPTY_LAYOUT,
+  makeTab,
+  MAX_GROUPS,
+  openTab,
+  renameInTabs,
+  splitRight,
+  type IEditorLayout,
+} from "@/modules/logic/function-app/components/workbench/state/tab-model";
+
+const A_PATH = "functions/a.ts";
+const A = makeTab("file", A_PATH);
+const B = makeTab("file", "functions/b.ts");
+const C = makeTab("file", "lib/c.ts");
+
+const withTabs = (...tabs: ReturnType<typeof makeTab>[]): IEditorLayout => tabs.reduce((layout, tab) => openTab(layout, tab), EMPTY_LAYOUT);
+
+describe("editor tabs", () => {
+  it("OpeningAnOpenFile_FocusesIt_WithoutADuplicateTab", () => {
+    const layout = openTab(withTabs(A, B), A);
+    expect(layout.groups[0].tabs.map((tab) => tab.id)).toEqual([A.id, B.id]);
+    expect(activeTab(layout)?.id).toBe(A.id);
+  });
+
+  it("NewTab_OpensRightOfTheActiveTab", () => {
+    const layout = openTab(openTab(withTabs(A, B), A), C);
+    expect(layout.groups[0].tabs.map((tab) => tab.id)).toEqual([A.id, C.id, B.id]);
+  });
+
+  it("ClosingTheActiveTab_FocusesItsRightNeighbour_ElseTheLeft", () => {
+    const middle = closeTab(openTab(withTabs(A, B, C), B), 0, B.id);
+    expect(activeTab(middle)?.id).toBe(C.id);
+    const last = closeTab(withTabs(A, B, C), 0, C.id);
+    expect(activeTab(last)?.id).toBe(B.id);
+  });
+
+  it("SplitRight_MakesAtMostTwoGroups", () => {
+    const once = splitRight(withTabs(A, B));
+    expect(once.groups).toHaveLength(2);
+    expect(activeTab(once)?.id).toBe(B.id);
+    const twice = splitRight(openTab(once, C, 0), C);
+    expect(twice.groups).toHaveLength(MAX_GROUPS);
+    expect(twice.groups[1].tabs.map((tab) => tab.id)).toEqual([B.id, C.id]);
+  });
+
+  it("ClosingTheLastTabOfTheSecondGroup_ClosesThatGroup", () => {
+    const split = splitRight(withTabs(A, B));
+    const closed = closeTab(split, 1, B.id);
+    expect(closed.groups).toHaveLength(1);
+    expect(closed.activeGroup).toBe(0);
+  });
+
+  it("DeletingAFolder_ClosesItsTabsInBothGroups", () => {
+    const split = splitRight(withTabs(A, C), C);
+    const closed = closeTabsWhere(split, (tab) => tab.target.startsWith("lib/"));
+    expect(closed.groups).toHaveLength(1);
+    expect(closed.groups[0].tabs.map((tab) => tab.id)).toEqual([A.id]);
+  });
+
+  it("RenamingAFolder_MovesItsOpenTabs_AndKeepsFocus", () => {
+    const layout = renameInTabs(withTabs(A, C), "lib/", "shared/");
+    expect(layout.groups[0].tabs.map((tab) => tab.target)).toEqual([A_PATH, "shared/c.ts"]);
+    expect(activeTab(layout)?.target).toBe("shared/c.ts");
+  });
+
+  it("RenamingAFile_DoesNotTouchOtherFilesThatStartTheSame", () => {
+    const longer = makeTab("file", "functions/a.tsx");
+    const layout = renameInTabs(withTabs(A, longer), A_PATH, "functions/z.ts");
+    expect(layout.groups[0].tabs.map((tab) => tab.target)).toEqual(["functions/z.ts", "functions/a.tsx"]);
+  });
+});

@@ -23,8 +23,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\DomainServices\Functions.DomainService\Functions.DomainService.csproj" />
     <ProjectReference Include="..\..\src\DomainServices\Workflow.DomainService\Workflow.DomainService.csproj" />
-    <!-- The runner protocol constants, so the ceiling-parity test compares the two halves directly. -->
-    <ProjectReference Include="..\..\..\sandbox\src\Blocks.FunctionRunner.Contracts\Blocks.FunctionRunner.Contracts.csproj" />
     <ProjectReference Include="..\Blocks.TestSupport\Blocks.TestSupport.csproj" />
     <ProjectReference Include="..\Logic.TestSupport\Logic.TestSupport.csproj" />
     <ProjectReference Include="..\..\src\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />

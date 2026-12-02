@@ -1,0 +1,94 @@
+using Functions.DomainService.TenantApp.Actions;
+using Functions.DomainService.TenantApp.Logins;
+using Functions.DomainService.TenantApp.Migration;
+using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Packages;
+using Functions.DomainService.TenantApp.Runtime;
+using Functions.DomainService.TenantApp.Service;
+using Functions.DomainService.TenantApp.Tenants;
+using Functions.DomainService.TenantApp.Workspace;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Functions.DomainService.TenantApp
+{
+    /// <summary>Registers the Tenant Function App (Api and Worker), the only function runtime.</summary>
+    public static class FunctionAppServiceCollectionExtensions
+    {
+        public static IServiceCollection AddFunctionAppServices(this IServiceCollection services, IConfiguration? configuration)
+        {
+            var options = services.AddOptions<FunctionAppOptions>();
+            if (configuration is not null) options.Bind(configuration.GetSection(FunctionAppOptions.SectionName));
+
+            services.AddHttpClient(ClusterKeySource.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(10));
+            services.AddHttpClient(NpmRegistryClient.HttpClientName);
+            // No client timeout: calls set their own, and SSE relays stay open.
+            services.AddHttpClient(FunctionsServiceClient.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan);
+
+            // Tenants.
+            services.AddSingleton<IFunctionAppTenantRepository, FunctionAppTenantRepository>();
+            services.AddSingleton<IFunctionAppSettingsService, FunctionAppSettingsService>();
+
+            // Tenant-scoped logins.
+            services.AddSingleton<ITenantRedisLoginIssuer, RedisAclLoginIssuer>();
+            services.AddSingleton<ITenantMongoLoginIssuer, MongoTenantLoginIssuer>();
+            services.TryAddSingleton<ITenantBusRuleIssuer, NoBusRuleIssuer>();
+            services.AddSingleton<ITenantLoginSecretStore, TenantLoginSecretStore>();
+            services.AddSingleton<IFunctionAppChangeSignals, FunctionAppChangeSignals>();
+            services.AddSingleton<TenantLoginParts>();
+            services.AddSingleton<ITenantLoginService, TenantLoginService>();
+
+            // Runtime API for the pods.
+            services.AddSingleton<IClusterKeySource, ClusterKeySource>();
+            services.AddSingleton<IStartTokenValidator, StartTokenValidator>();
+            services.AddSingleton<IRuntimeSessionStore, RuntimeSessionStore>();
+            services.AddSingleton<IRuntimeRateLimiter, RuntimeRateLimiter>();
+            services.AddSingleton<ITenantJwtReader, TenantJwtReader>();
+            services.AddSingleton<IBootstrapComposer, BootstrapComposer>();
+            services.TryAddSingleton<IFunctionAppWorkflowStarter, UnavailableWorkflowStarter>();
+            services.AddSingleton<FunctionRuntimeParts>();
+            services.AddSingleton<IFunctionRuntimeService, FunctionRuntimeService>();
+
+            // Monitor intake and reads.
+            services.AddSingleton<IFunctionAppMonitorRepository, FunctionAppMonitorRepository>();
+            services.AddSingleton<IFunctionAppMonitorQueryRepository, FunctionAppMonitorQueryRepository>();
+            services.AddSingleton<FunctionAppMonitorIntakeService>();
+            services.AddSingleton<IFunctionAppMonitorIntakeService>(sp => sp.GetRequiredService<FunctionAppMonitorIntakeService>());
+            services.AddSingleton<IFunctionAppAuditWriter>(sp => sp.GetRequiredService<FunctionAppMonitorIntakeService>());
+            services.AddSingleton<IFunctionAppMonitorQueryService, FunctionAppMonitorQueryService>();
+
+            // Workspace.
+            services.AddSingleton<IWorkspaceBlobRepository, WorkspaceBlobRepository>();
+            services.AddSingleton<IWorkspaceCommitRepository, WorkspaceCommitRepository>();
+            services.AddSingleton<IWorkingCopyRepository, WorkingCopyRepository>();
+            services.TryAddSingleton<IWorkspaceFileChecker, NoWorkspaceFileChecker>();
+            services.AddSingleton<IWorkspaceService, WorkspaceService>();
+            services.AddSingleton<IWorkspaceCommitService, WorkspaceCommitService>();
+
+            // npm search.
+            services.AddSingleton<INpmRegistryClient, NpmRegistryClient>();
+            services.AddSingleton<INpmPackageService, NpmPackageService>();
+
+            // Deploy and control through the blocks-functions service.
+            services.AddSingleton<IOsServiceTokenIssuer, OsServiceTokenIssuer>();
+            services.AddSingleton<IFunctionsServiceClient, FunctionsServiceClient>();
+            services.AddSingleton<IFunctionAppDeployRepository, FunctionAppDeployRepository>();
+            services.AddSingleton<IFunctionAppLockfileRepository, FunctionAppLockfileRepository>();
+            services.AddSingleton<IBuildRequestComposer, BuildRequestComposer>();
+            services.AddSingleton<IFunctionAppDeployService, FunctionAppDeployService>();
+            services.AddSingleton<IServiceCallerAuthenticator, ServiceCallerAuthenticator>();
+            services.AddSingleton<DeployCallbackStores>();
+            services.AddSingleton<IDeployCallbackService, DeployCallbackService>();
+
+            // Actions to the tenant inbox (used by the Worker's Action trigger).
+            services.AddSingleton<ITenantInboxWriter, TenantInboxWriter>();
+            services.AddSingleton<IFunctionAppActionRouter, FunctionAppActionRouter>();
+
+            // Migration from the old runner.
+            services.AddSingleton<OldFunctionStores>();
+            services.AddSingleton<IFunctionAppMigrationService, FunctionAppMigrationService>();
+            return services;
+        }
+    }
+}
