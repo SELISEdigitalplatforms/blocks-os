@@ -215,7 +215,7 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
   /** Publish/subscribe on tenant channels (names: letters, digits, \`_ . : -\`, max 128; messages JSON, max 64 KB). */
   export interface FnPubSub {
     publish(channel: string, message: unknown): Promise<void>;
-    /** Listens on a channel of this pod until the returned function is called. */
+    /** Listens on a channel of this app instance until the returned function is called. */
     subscribe(channel: string, listener: (message: unknown) => void): Promise<() => Promise<void>>;
   }
 
@@ -349,7 +349,7 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
 
   /**
    * A middleware: the default export of a middleware file. The config's \`phases\` says which hooks run;
-   * a listed phase without its hook stops the pod at start.
+   * a listed phase without its hook stops the app at start.
    *
    * \`\`\`ts
    * import type { FnMiddleware } from '@blocks/functions';
@@ -369,7 +369,7 @@ export const SDK_DECLARATIONS = `declare module "@blocks/functions" {
 
   /** Init hooks (default export of the app's init file). */
   export interface InitHooks {
-    /** Runs once before the pod reports ready. A throw stops the pod. */
+    /** Runs once before the app reports ready. A throw stops the app. */
     onStart?(ctx: FnResources): void | Promise<void>;
     /** Runs once on shutdown, after in-flight requests finished (with a time limit). */
     onStop?(ctx: FnResources): void | Promise<void>;

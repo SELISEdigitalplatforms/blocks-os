@@ -362,7 +362,7 @@ if (hits > 30) ctx.fail(429, "SLOW_DOWN", "Too many calls.", "Wait a minute.");`
     limits: [
       { label: "Channel name", value: "letters, digits and _ . : - up to 128 characters" },
       { label: "Message", value: "JSON, up to 64 KB" },
-      { label: "Channels", value: "up to 1000 per pod" },
+      { label: "Channels", value: "up to 1000 per app instance" },
     ],
     example: `await ctx.pubsub.publish(\`room.\${room}\`, { text: "hi", from: ctx.user?.sub });`,
     errors: ["FN_PUBSUB_INVALID"],
@@ -441,7 +441,7 @@ const run = await ctx.call<{ executionId: string }>("wf:onboarding", { userId })
     limits: [
       { label: "Message", value: "up to 2048 characters" },
       { label: "Data", value: "up to 4 KB of JSON (a preview is kept beyond that)" },
-      { label: "Rate", value: "20 lines per second per function and pod" },
+      { label: "Rate", value: "20 lines per second per function and app instance" },
     ],
     example: `ctx.log.info("order created", { id, total });
 ctx.log.error("payment failed", { reason: String(error) });`,

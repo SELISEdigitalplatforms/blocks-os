@@ -1,11 +1,23 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { tStatic, useT } from "@seliseblocks/genesis-os";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { Badge } from "@/components/ui-kits/badge/badge";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/modules/data/components/ui-kits/chart/chart";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
-import type { IMinutePoint, ITenantLive, TenantState } from "@/modules/logic/function-app/types/function-app.types";
+import type { IMinutePoint, IRunRecord, ITenantLive, TenantState } from "@/modules/logic/function-app/types/function-app.types";
 import { peakMinute, uptimeOf, type IPodUsage, type UptimeUnit } from "@/modules/logic/function-app/utils/dashboard";
+
+/** A run's result as an OS badge: HTTP status and succeeded / failed. */
+export const RunOutcome = ({ run }: Readonly<{ run: IRunRecord }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const label = run.outcome === "ok" ? t("RUNS.SUCCEEDED") : t("RUNS.FAILED");
+  return (
+    <Badge variant={run.outcome === "ok" ? "success" : "error"} className="w-fit rounded-md">
+      {run.httpStatus ? `${run.httpStatus} · ${label}` : label}
+    </Badge>
+  );
+};
 
 /** One number of the dashboard: label, value and a short line under it. */
 export const StatCard = ({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) => (

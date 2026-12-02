@@ -10,8 +10,7 @@ import { showErrorToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_CRUMBS, FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { LoadError } from "@/modules/logic/function-app/components/os-pages/load-error";
-import { RunOutcome } from "@/modules/logic/function-app/components/detail/runs-tab";
-import { DASH, RequestsChart, StatGrid } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
+import { DASH, RequestsChart, RunOutcome, StatGrid } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
 import { usePauseResume, useTenantStatus } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useLive } from "@/modules/logic/function-app/hooks/use-live";
@@ -185,7 +184,7 @@ export const DashboardPage = () => {
                     <li key={`${run.requestId}-${run.podName}`} className="flex items-center gap-3">
                       <span className="shrink-0 font-mono text-xs text-low-emphasis">{formatTimeOfDay(run.endedAt).slice(0, 8)}</span>
                       <Link
-                        to={`${scoped(FUNCTION_APP_ROUTES.DETAIL(run.functionId))}?tab=runs&runId=${encodeURIComponent(run.requestId)}`}
+                        to={`${scoped(FUNCTION_APP_ROUTES.LIST)}?runId=${encodeURIComponent(run.requestId)}`}
                         className="min-w-0 flex-1 truncate font-mono text-xs hover:text-primary hover:underline"
                       >
                         {run.functionId || run.requestId}
