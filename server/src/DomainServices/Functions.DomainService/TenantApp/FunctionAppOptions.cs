@@ -14,6 +14,7 @@ namespace Functions.DomainService.TenantApp
         public BlocksApiOptions Blocks { get; set; } = new();
         public ServiceOptions Service { get; set; } = new();
         public NpmOptions Npm { get; set; } = new();
+        public GatewayOptions Gateway { get; set; } = new();
 
         /// <summary>How the pods of a tenant reach OS (runtime API).</summary>
         public sealed class RuntimeOptions
@@ -36,7 +37,7 @@ namespace Functions.DomainService.TenantApp
             /// <summary>Bootstrap calls per minute per namespace (OS instance).</summary>
             public int BootstrapPerMinute { get; set; } = 30;
 
-            /// <summary>Session calls (refresh, secrets, workflows) per minute per tenant (OS instance).</summary>
+            /// <summary>Session calls (refresh, secrets) per minute per tenant (OS instance).</summary>
             public int CallsPerMinute { get; set; } = 1200;
 
             /// <summary>Monitor batches per minute per tenant (OS instance).</summary>
@@ -60,18 +61,10 @@ namespace Functions.DomainService.TenantApp
             public string DatabaseFormat { get; set; } = "fn_{0}";
         }
 
-        /// <summary>Blocks APIs functions may call (ctx.blocks). Empty base URL = not offered.</summary>
+        /// <summary>The project's Blocks API functions call with <c>ctx.blocks</c>. Empty base URL = not offered.</summary>
         public sealed class BlocksApiOptions
         {
             public string BaseUrl { get; set; } = string.Empty;
-            public List<BlocksApiEndpointOption> Endpoints { get; set; } = [];
-        }
-
-        public sealed class BlocksApiEndpointOption
-        {
-            public string Name { get; set; } = string.Empty;
-            public string Method { get; set; } = "GET";
-            public string Path { get; set; } = string.Empty;
         }
 
         /// <summary>The blocks-functions service (deploys, control, live view) and its calls back to OS.</summary>
@@ -97,6 +90,13 @@ namespace Functions.DomainService.TenantApp
 
             /// <summary>Time limit of one call (not of SSE streams).</summary>
             public int TimeoutSeconds { get; set; } = 15;
+        }
+
+        /// <summary>The cluster Gateway that serves <c>/api/fn</c> (the workflow "function" step calls it). Not a secret.</summary>
+        public sealed class GatewayOptions
+        {
+            /// <summary>Base URL inside the cluster, e.g. <c>http://fn-gateway-envoy.envoy-gateway-system.svc</c>. Empty = the step fails with "not set up".</summary>
+            public string BaseUrl { get; set; } = string.Empty;
         }
 
         /// <summary>npm registry search (package list in the editor).</summary>

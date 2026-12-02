@@ -75,7 +75,6 @@ public sealed class HostTests(ApiFactory api)
         ["fn/runtime/bootstrap"] = FunctionAppOwnToken,
         ["fn/runtime/session/refresh"] = FunctionAppOwnToken,
         ["fn/runtime/secrets/{name}"] = FunctionAppOwnToken,
-        ["fn/runtime/workflows/{workflowId}/start"] = FunctionAppOwnToken,
         ["fn/runtime/monitor/batch"] = FunctionAppOwnToken,
         ["fn/monitor/service-batches"] = FunctionAppOwnToken,
         ["fn/service/deploys/callback"] = FunctionAppOwnToken,

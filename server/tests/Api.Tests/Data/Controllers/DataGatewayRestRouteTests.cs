@@ -11,6 +11,7 @@ using Blocks.Genesis;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Web;
 using DataGateway.Rest;
+using DataGateway.Rest.Batch;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -534,6 +535,9 @@ public sealed class DataGatewayRestRoutingTests(DataGatewayRestRoutingTests.Host
 
         public RecordingRestService Service { get; } = new();
 
+        /// <summary>The batch service below <c>DataGatewayBatchController</c>; answers what <see cref="RecordingBatchService.Next"/> says.</summary>
+        public RecordingBatchService Batch { get; } = new();
+
         private readonly ConcurrentQueue<Dictionary<string, object?>> _logged = new();
         private ActivityListener? _listener;
 
@@ -567,6 +571,7 @@ public sealed class DataGatewayRestRoutingTests(DataGatewayRestRoutingTests.Host
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
             builder.Services.AddSingleton<IGatewayRestService>(Service);
+            builder.Services.AddSingleton<IGatewayBatchService>(Batch);
             builder.Services.AddControllers().AddApplicationPart(typeof(DataGatewayController).Assembly);
             // The Api's order: the area convention, then Genesis's "api/" prefix (a local stand-in here).
             builder.Services.Configure<MvcOptions>(options => options.Conventions.Insert(0, new ApiPrefixConvention()));
@@ -613,14 +618,18 @@ public sealed class DataGatewayRestRoutingTests(DataGatewayRestRoutingTests.Host
         }
 
         public Task<HttpResponseMessage> SendAsync(
-            string method, string path, string? body = null, string contentType = "application/json", string? bearer = null)
+            string method, string path, string? body = null, string contentType = "application/json", string? bearer = null,
+            bool expectContinue = false)
         {
             Service.Calls.Clear();
+            Batch.Calls.Clear();
             var request = new HttpRequestMessage(new HttpMethod(method), path);
             if (body is not null)
                 request.Content = new StringContent(body, Encoding.UTF8, contentType);
             if (bearer is not null)
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            if (expectContinue)
+                request.Headers.ExpectContinue = true;
             return _client!.SendAsync(request);
         }
 
@@ -637,6 +646,20 @@ public sealed class DataGatewayRestRoutingTests(DataGatewayRestRoutingTests.Host
                         selector.AttributeRouteModel = AttributeRouteModel.CombineAttributeRouteModel(_prefix, selector.AttributeRouteModel);
                 }
             }
+        }
+    }
+
+    /// <summary>Records each batch it receives (its raw body) and answers <see cref="Next"/>, a 200 <c>{ "call": "batch" }</c> by default.</summary>
+    public sealed class RecordingBatchService : IGatewayBatchService
+    {
+        public ConcurrentQueue<string> Calls { get; } = new();
+
+        public Func<HttpContext, RestResult>? Next { get; set; }
+
+        public Task<RestResult> RunAsync(HttpContext http, JsonElement body)
+        {
+            Calls.Enqueue(body.GetRawText());
+            return Task.FromResult(Next?.Invoke(http) ?? new RestResult(StatusCodes.Status200OK, new Dictionary<string, string> { ["call"] = "batch" }));
         }
     }
 

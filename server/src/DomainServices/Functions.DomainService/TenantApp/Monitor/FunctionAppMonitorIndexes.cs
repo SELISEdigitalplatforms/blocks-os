@@ -53,10 +53,7 @@ namespace Functions.DomainService.TenantApp.Monitor
             await runs.Indexes.CreateOneAsync(new CreateIndexModel<FunctionAppRunEntity>(
                 Builders<FunctionAppRunEntity>.IndexKeys.Ascending(r => r.TenantId).Ascending(r => r.RequestId)), cancellationToken: cancellationToken);
 
-            var logs = Tenant<FunctionAppRunLogEntity>(tenantId, FunctionAppConstants.RunLogsCollection);
-            await Ttl(logs, FunctionAppConstants.RunLogRetention, cancellationToken);
-            await logs.Indexes.CreateOneAsync(new CreateIndexModel<FunctionAppRunLogEntity>(
-                Builders<FunctionAppRunLogEntity>.IndexKeys.Ascending(l => l.TenantId).Ascending(l => l.RequestId).Ascending(l => l.At)), cancellationToken: cancellationToken);
+            await CreateLogIndexesAsync(tenantId, cancellationToken);
 
             var minutes = Tenant<FunctionMinuteStatEntity>(tenantId, FunctionAppConstants.MinuteStatsCollection);
             await Ttl(minutes, FunctionAppConstants.MinuteStatsRetention, cancellationToken);
@@ -70,11 +67,26 @@ namespace Functions.DomainService.TenantApp.Monitor
 
             var builds = Tenant<FunctionAppBuildEntity>(tenantId, FunctionAppConstants.BuildsCollection);
             await Ttl(builds, FunctionAppConstants.BuildRetention, cancellationToken);
+            await builds.Indexes.CreateOneAsync(new CreateIndexModel<FunctionAppBuildEntity>(
+                Builders<FunctionAppBuildEntity>.IndexKeys.Ascending(b => b.TenantId).Ascending(b => b.DeployId)), cancellationToken: cancellationToken);
 
             var audit = Tenant<FunctionAppAuditEventEntity>(tenantId, FunctionAppConstants.AuditEventsCollection);
             await Ttl(audit, FunctionAppConstants.AuditRetention, cancellationToken);
             await audit.Indexes.CreateOneAsync(new CreateIndexModel<FunctionAppAuditEventEntity>(
                 Builders<FunctionAppAuditEventEntity>.IndexKeys.Ascending(a => a.TenantId).Descending(a => a.At)), cancellationToken: cancellationToken);
+        }
+
+        private async Task CreateLogIndexesAsync(string tenantId, CancellationToken cancellationToken)
+        {
+            var logs = Tenant<FunctionAppRunLogEntity>(tenantId, FunctionAppConstants.RunLogsCollection);
+            await Ttl(logs, FunctionAppConstants.RunLogRetention, cancellationToken);
+            await logs.Indexes.CreateOneAsync(new CreateIndexModel<FunctionAppRunLogEntity>(
+                Builders<FunctionAppRunLogEntity>.IndexKeys.Ascending(l => l.TenantId).Ascending(l => l.RequestId).Ascending(l => l.At)), cancellationToken: cancellationToken);
+            // The log page (monitor/logs): by function and time, or by time only.
+            await logs.Indexes.CreateOneAsync(new CreateIndexModel<FunctionAppRunLogEntity>(
+                Builders<FunctionAppRunLogEntity>.IndexKeys.Ascending(l => l.TenantId).Ascending(l => l.FunctionId).Descending(l => l.At)), cancellationToken: cancellationToken);
+            await logs.Indexes.CreateOneAsync(new CreateIndexModel<FunctionAppRunLogEntity>(
+                Builders<FunctionAppRunLogEntity>.IndexKeys.Ascending(l => l.TenantId).Descending(l => l.At)), cancellationToken: cancellationToken);
         }
 
         private IMongoCollection<T> Tenant<T>(string tenantId, string name) => _db.GetCollection<T>(tenantId, name);

@@ -22,6 +22,9 @@ export type LanguageKeyIssueCountFilters = Omit<
   "sortProperty" | "isDescending" | "hasGlossaryViolations"
 >;
 
+// The number of entries `languageKeys.infinite` writes; `onlyDuplicates` is the second-to-last.
+const INFINITE_KEY_LENGTH = 15;
+
 export const localizationQueryKeys = {
   languageKeys: {
     all: ["get-blocksLanguageKeys"] as const,
@@ -101,6 +104,16 @@ export const localizationQueryKeys = {
         hasGlossaryViolations,
       ] as const,
     infinitePrefix: ["get-blocksLanguageKeys", "infinite"] as const,
+    /**
+     * Whether an `infinite` key is the duplicates list, which is chunked by page number (an offset
+     * that shifts when rows are deleted) instead of a keyset cursor. Reads `onlyDuplicates`, the
+     * second-to-last entry the `infinite` builder writes.
+     */
+    isPageNumberInfinite: (queryKey: readonly unknown[]): boolean =>
+      queryKey[0] === "get-blocksLanguageKeys" &&
+      queryKey[1] === "infinite" &&
+      queryKey.length === INFINITE_KEY_LENGTH &&
+      queryKey[INFINITE_KEY_LENGTH - 2] === true,
     // Sits under `all`, so every key save or delete that refreshes the list refreshes the summary too.
     duplicateSummary: (tenantId: string) =>
       ["get-blocksLanguageKeys", "duplicate-summary", tenantId] as const,

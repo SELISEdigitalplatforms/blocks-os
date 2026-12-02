@@ -98,6 +98,7 @@
   "KEY_DETAILS.PROCESSING_TITLE": "Processing Translation",
   "KEY_DETAILS.TAB_DETAILS": "Details",
   "KEY_DETAILS.TAB_HISTORY": "History",
+  "KEY_DETAILS.TRANSLATION_STILL_RUNNING": "Translation is taking longer than expected. The new values will appear when it finishes.",
   "VIEW_DETAILS.ABOUT": "About",
   "VIEW_DETAILS.ADD_ALL_SUGGESTED": "Add all suggested",
   "VIEW_DETAILS.CONTEXT": "Context",

@@ -17,10 +17,6 @@ const { getRuntimeEnvMock } = vi.hoisted(() => ({
 vi.mock("@/lib/runtime-env", () => ({
   getRuntimeEnv: getRuntimeEnvMock,
 }));
-// The localization area base comes from genesis-os; here it reads the same mocked runtime values.
-vi.mock("@seliseblocks/genesis-os/lib", () => ({
-  getMergedAreaBaseUrl: (key: string) => getRuntimeEnvMock(key),
-}));
 
 describe("ExtensionGuides", () => {
   beforeEach(() => {
@@ -31,8 +27,8 @@ describe("ExtensionGuides", () => {
       if (key === "BLOCKS_X_BLOCKS_KEY") {
         return "runtime-blocks-key";
       }
-      if (key === "BLOCKS_LOCALIZATION_BASE_URL") {
-        return "https://localization.example.com/";
+      if (key === "BLOCKS_OS_BASE_URL") {
+        return "https://os.example.com/";
       }
       return "";
     });
@@ -54,8 +50,8 @@ describe("ExtensionGuides", () => {
       screen.getByText(/"BLOCKS_PUBLIC_API_BASE_URL": "https:\/\/runtime-api\.example\.com"/),
     ).toBeTruthy();
     expect(screen.getByText(/"BLOCKS_X_BLOCKS_KEY": "runtime-blocks-key"/)).toBeTruthy();
-    expect(screen.getByText("curl https://localization.example.com")).toBeTruthy();
-    expect(getRuntimeEnvMock).toHaveBeenCalledWith("BLOCKS_LOCALIZATION_BASE_URL");
+    expect(screen.getByText("curl https://os.example.com")).toBeTruthy();
+    expect(getRuntimeEnvMock).toHaveBeenCalledWith("BLOCKS_OS_BASE_URL");
   });
 
   it("offers a button to copy the Key Mode AI agent instructions", () => {
@@ -73,7 +69,7 @@ describe("ExtensionGuides copy to clipboard", () => {
     getRuntimeEnvMock.mockImplementation((key: string) => {
       if (key === "BLOCKS_PUBLIC_API_BASE_URL") return "https://runtime-api.example.com";
       if (key === "BLOCKS_X_BLOCKS_KEY") return "runtime-blocks-key";
-      if (key === "BLOCKS_LOCALIZATION_BASE_URL") return "https://localization.example.com/";
+      if (key === "BLOCKS_OS_BASE_URL") return "https://os.example.com/";
       return "";
     });
   });

@@ -9,6 +9,8 @@ using Localization.DomainService.Services;
 using Localization.DomainService.Shared.Entities;
 using FluentAssertions;
 using Moq;
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using Xunit;
 using Localization.DomainService.Tests.Shared;
@@ -286,7 +288,7 @@ namespace Localization.DomainService.Tests.Repositories
         [Fact]
         public async Task BulkUpsertModulesByNameAsync_EmptyList_DoesNothing()
         {
-            await _repo.BulkUpsertModulesByNameAsync(new List<BlocksLanguageModule>(), "tenant1", true);
+            await _repo.BulkUpsertModulesByNameAsync(new List<BlocksLanguageModule>(), new List<BlocksLanguageModule>(), "tenant1", true);
 
             _moduleCollection.Verify(x => x.BulkWriteAsync(
                 It.IsAny<IEnumerable<WriteModel<BlocksLanguageModule>>>(),
@@ -307,7 +309,7 @@ namespace Localization.DomainService.Tests.Repositories
                 new BlocksLanguageModule { ItemId = "m1", ModuleName = "mod1", Name = "Module1" }
             };
 
-            await _repo.BulkUpsertModulesByNameAsync(modules, "tenant1", true);
+            await _repo.BulkUpsertModulesByNameAsync(modules, new List<BlocksLanguageModule>(), "tenant1", true);
 
             _moduleCollection.Verify(x => x.BulkWriteAsync(
                 It.IsAny<IEnumerable<WriteModel<BlocksLanguageModule>>>(),
@@ -328,7 +330,7 @@ namespace Localization.DomainService.Tests.Repositories
                 new BlocksLanguageModule { ItemId = "m1", ModuleName = "mod1", Name = "Module1" }
             };
 
-            await _repo.BulkUpsertModulesByNameAsync(modules, "tenant1", false);
+            await _repo.BulkUpsertModulesByNameAsync(modules, new List<BlocksLanguageModule>(), "tenant1", false);
 
             _moduleCollection.Verify(x => x.BulkWriteAsync(
                 It.IsAny<IEnumerable<WriteModel<BlocksLanguageModule>>>(),
@@ -572,6 +574,277 @@ namespace Localization.DomainService.Tests.Repositories
                 "tenant1", true);
 
             result.UpsertedKeys.Should().HaveCount(1);
+        }
+
+        #endregion
+
+        #region Overwrite correctness and batching (SPEC8)
+
+        private static string Render<T>(FilterDefinition<T> filter) =>
+            filter.Render(new RenderArgs<T>(BsonSerializer.LookupSerializer<T>(), BsonSerializer.SerializerRegistry)).ToJson();
+
+        private List<List<WriteModel<T>>> CaptureBulkWrites<T>(Mock<IMongoCollection<T>> collection, Func<int, Exception?>? failOnCall = null)
+        {
+            var calls = new List<List<WriteModel<T>>>();
+            collection.Setup(x => x.BulkWriteAsync(It.IsAny<IEnumerable<WriteModel<T>>>(), It.IsAny<BulkWriteOptions>(), It.IsAny<CancellationToken>()))
+                .Returns<IEnumerable<WriteModel<T>>, BulkWriteOptions, CancellationToken>((ops, _, _) =>
+                {
+                    var list = ops.ToList();
+                    calls.Add(list);
+                    var error = failOnCall?.Invoke(calls.Count);
+                    if (error != null) throw error;
+                    return Task.FromResult<BulkWriteResult<T>>(
+                        new BulkWriteResult<T>.Acknowledged(list.Count, 0, 0, 0, 0, list, new List<BulkWriteUpsert>()));
+                });
+            return calls;
+        }
+
+        [Fact]
+        public async Task BulkUpsertModulesByNameAsync_Overwrite_ReplacesKnownRowsByIdAndNewOnesByName()
+        {
+            var calls = CaptureBulkWrites(_moduleCollection);
+            var existing = new BlocksLanguageModule { ItemId = "t1", ModuleName = "common" };
+            var modules = new List<BlocksLanguageModule>
+            {
+                new BlocksLanguageModule { ItemId = "t1", ModuleName = "common", Name = "Common" },
+                new BlocksLanguageModule { ItemId = "new-id", ModuleName = "auth", Name = "Auth" }
+            };
+
+            await _repo.BulkUpsertModulesByNameAsync(modules, new List<BlocksLanguageModule> { existing }, "tenant1", true);
+
+            var ops = calls.Single().Cast<ReplaceOneModel<BlocksLanguageModule>>().ToList();
+            Render(ops[0].Filter).Should().Be(new BsonDocument("_id", "t1").ToJson());
+            Render(ops[1].Filter).Should().Be(new BsonDocument("ModuleName", "auth").ToJson());
+            ops.Should().OnlyContain(op => op.IsUpsert);
+        }
+
+        [Fact]
+        public async Task BulkUpsertModulesByNameAsync_Overwrite_RetryReplacesTheConcurrentWritersRowById()
+        {
+            // Another writer created "common" (twice, legacy) between the lookup and the write.
+            var calls = CaptureBulkWrites(_moduleCollection, call => call == 1
+                ? MongoExceptionFactory.BulkWrite(new List<WriteModel<BlocksLanguageModule>>(), new[] { MongoExceptionFactory.BulkError(0, 66) }, Enumerable.Empty<WriteModel<BlocksLanguageModule>>())
+                : null);
+            MockCursorHelper.SetupFindAsync(_moduleCollection, new List<BlocksLanguageModule>
+            {
+                new BlocksLanguageModule { ItemId = "b-later", ModuleName = "common", CreateDate = new DateTime(2025, 6, 1) },
+                new BlocksLanguageModule { ItemId = "z-earlier", ModuleName = "common", CreateDate = new DateTime(2025, 1, 1) }
+            });
+            var module = new BlocksLanguageModule { ItemId = "migration-id", ModuleName = "common", Name = "Common" };
+
+            await _repo.BulkUpsertModulesByNameAsync(new List<BlocksLanguageModule> { module }, new List<BlocksLanguageModule>(), "tenant1", true);
+
+            calls.Should().HaveCount(2);
+            var retried = (ReplaceOneModel<BlocksLanguageModule>)calls[1].Single();
+            Render(retried.Filter).Should().Be(new BsonDocument("_id", "z-earlier").ToJson());
+            retried.Replacement.ItemId.Should().Be("z-earlier");
+            retried.IsUpsert.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task BulkUpsertModulesByNameAsync_WithoutOverwrite_RetriesADuplicateKeyOnce()
+        {
+            var calls = CaptureBulkWrites(_moduleCollection, call => call == 1
+                ? MongoExceptionFactory.BulkWrite(new List<WriteModel<BlocksLanguageModule>>(), new[] { MongoExceptionFactory.BulkError(0) }, Enumerable.Empty<WriteModel<BlocksLanguageModule>>())
+                : null);
+
+            await _repo.BulkUpsertModulesByNameAsync(
+                new List<BlocksLanguageModule> { new BlocksLanguageModule { ItemId = "m1", ModuleName = "common" } },
+                new List<BlocksLanguageModule>(), "tenant1", false);
+
+            calls.Should().HaveCount(2);
+            calls[1].Single().Should().BeOfType<UpdateOneModel<BlocksLanguageModule>>();
+        }
+
+        [Fact]
+        public async Task BulkUpsertKeysByModuleNameAndKeyNameAsync_Overwrite_UpdatesTheOldestDuplicateById()
+        {
+            var calls = CaptureBulkWrites(_keyCollection);
+            var k1 = new BlocksLanguageKey
+            {
+                ItemId = "k1", ModuleId = "t1", KeyName = "save", CreateDate = new DateTime(2025, 1, 1),
+                Resources = new[] { new Resource { Culture = "de", Value = "Speichern" } }
+            };
+            var k2 = new BlocksLanguageKey { ItemId = "k2", ModuleId = "t1", KeyName = "save", CreateDate = new DateTime(2025, 3, 1) };
+            var migrated = new BlocksLanguageKey
+            {
+                ItemId = "k1", ModuleId = "t1", KeyName = "save",
+                Resources = new[] { new Resource { Culture = "fr", Value = "Enregistrer" } }
+            };
+
+            // The later duplicate is listed first: the choice must not depend on the order.
+            var result = await _repo.BulkUpsertKeysByModuleNameAndKeyNameAsync(
+                new List<BlocksLanguageKey> { migrated }, new List<BlocksLanguageKey> { k2, k1 },
+                new Dictionary<string, string>(), "tenant1", true);
+
+            var op = (ReplaceOneModel<BlocksLanguageKey>)calls.Single().Single();
+            Render(op.Filter).Should().Be(new BsonDocument("_id", "k1").ToJson());
+            op.IsUpsert.Should().BeTrue();
+            op.Replacement.Resources.Select(r => (r.Culture, r.Value)).Should().Equal(("de", "Speichern"), ("fr", "Enregistrer"));
+            result.UpdatedKeys.Should().ContainSingle();
+            result.InsertedKeys.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task BulkUpsertKeysByModuleNameAndKeyNameAsync_Overwrite_DuplicateTie_PicksTheSmallestId()
+        {
+            var calls = CaptureBulkWrites(_keyCollection);
+            var date = new DateTime(2025, 1, 1);
+            var existing = new List<BlocksLanguageKey>
+            {
+                new BlocksLanguageKey { ItemId = "kb", ModuleId = "t1", KeyName = "save", CreateDate = date },
+                new BlocksLanguageKey { ItemId = "ka", ModuleId = "t1", KeyName = "save", CreateDate = date }
+            };
+
+            await _repo.BulkUpsertKeysByModuleNameAndKeyNameAsync(
+                new List<BlocksLanguageKey> { new BlocksLanguageKey { ItemId = "ka", ModuleId = "t1", KeyName = "save" } },
+                existing, new Dictionary<string, string>(), "tenant1", true);
+
+            Render(((ReplaceOneModel<BlocksLanguageKey>)calls.Single().Single()).Filter).Should().Be(new BsonDocument("_id", "ka").ToJson());
+        }
+
+        [Fact]
+        public async Task BulkUpsertKeysByModuleNameAndKeyNameAsync_Overwrite_NewKeyIsMatchedByModuleAndName()
+        {
+            var calls = CaptureBulkWrites(_keyCollection);
+
+            var result = await _repo.BulkUpsertKeysByModuleNameAndKeyNameAsync(
+                new List<BlocksLanguageKey> { new BlocksLanguageKey { ItemId = "new", ModuleId = "t1", KeyName = "save" } },
+                new List<BlocksLanguageKey>(), new Dictionary<string, string>(), "tenant1", true);
+
+            Render(((ReplaceOneModel<BlocksLanguageKey>)calls.Single().Single()).Filter)
+                .Should().Be(new BsonDocument { { "ModuleId", "t1" }, { "KeyName", "save" } }.ToJson());
+            result.InsertedKeys.Should().ContainSingle();
+        }
+
+        [Fact]
+        public async Task BulkUpsertKeysByModuleNameAndKeyNameAsync_Overwrite_NullSourceResources_KeepsTargetTranslationsAndFlag()
+        {
+            var calls = CaptureBulkWrites(_keyCollection);
+            var target = new BlocksLanguageKey
+            {
+                ItemId = "k1", ModuleId = "t1", KeyName = "save", IsPartiallyTranslated = false,
+                Resources = new[] { new Resource { Culture = "en", Value = "Save" }, new Resource { Culture = "de", Value = "Speichern" } }
+            };
+            var source = new BlocksLanguageKey
+            {
+                ItemId = "k1", ModuleId = "t1", KeyName = "save", Value = "Save!", Resources = null, IsPartiallyTranslated = true,
+                Routes = new List<string> { "/home" }
+            };
+
+            await _repo.BulkUpsertKeysByModuleNameAndKeyNameAsync(
+                new List<BlocksLanguageKey> { source }, new List<BlocksLanguageKey> { target },
+                new Dictionary<string, string>(), "tenant1", true);
+
+            var written = ((ReplaceOneModel<BlocksLanguageKey>)calls.Single().Single()).Replacement;
+            written.Resources.Select(r => r.Culture).Should().Equal("en", "de");
+            written.IsPartiallyTranslated.Should().BeFalse();
+            written.Value.Should().Be("Save!");
+            written.Routes.Should().Equal("/home");
+        }
+
+        [Fact]
+        public async Task BulkUpsertKeysByModuleNameAndKeyNameAsync_Overwrite_NullSourceResources_NewKeyIsWrittenWithNull()
+        {
+            var calls = CaptureBulkWrites(_keyCollection);
+
+            await _repo.BulkUpsertKeysByModuleNameAndKeyNameAsync(
+                new List<BlocksLanguageKey> { new BlocksLanguageKey { ItemId = "n1", ModuleId = "t1", KeyName = "save", Resources = null, IsPartiallyTranslated = true } },
+                new List<BlocksLanguageKey>(), new Dictionary<string, string>(), "tenant1", true);
+
+            var written = ((ReplaceOneModel<BlocksLanguageKey>)calls.Single().Single()).Replacement;
+            written.Resources.Should().BeNull();
+            written.IsPartiallyTranslated.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task BulkUpsertKeysByModuleNameAndKeyNameAsync_Overwrite_EmptySourceResources_KeepsEveryTargetCulture()
+        {
+            var calls = CaptureBulkWrites(_keyCollection);
+            var target = new BlocksLanguageKey
+            {
+                ItemId = "k1", ModuleId = "t1", KeyName = "save",
+                Resources = new[] { new Resource { Culture = "en", Value = "Save" } }
+            };
+
+            await _repo.BulkUpsertKeysByModuleNameAndKeyNameAsync(
+                new List<BlocksLanguageKey> { new BlocksLanguageKey { ItemId = "k1", ModuleId = "t1", KeyName = "save", Resources = Array.Empty<Resource>() } },
+                new List<BlocksLanguageKey> { target }, new Dictionary<string, string>(), "tenant1", true);
+
+            ((ReplaceOneModel<BlocksLanguageKey>)calls.Single().Single()).Replacement.Resources.Select(r => r.Culture).Should().Equal("en");
+        }
+
+        [Fact]
+        public async Task BulkUpsertKeysByModuleNameAndKeyNameAsync_Overwrite_RetryRebuildsTheFilterOnTheOldestRowsId()
+        {
+            var calls = CaptureBulkWrites(_keyCollection, call => call == 1
+                ? MongoExceptionFactory.BulkWrite(new List<WriteModel<BlocksLanguageKey>>(), new[] { MongoExceptionFactory.BulkError(0, 66) }, Enumerable.Empty<WriteModel<BlocksLanguageKey>>())
+                : null);
+            MockCursorHelper.SetupFindAsync(_keyCollection, new List<BlocksLanguageKey>
+            {
+                new BlocksLanguageKey { ItemId = "a-later", ModuleId = "t1", KeyName = "save", CreateDate = new DateTime(2025, 6, 1) },
+                new BlocksLanguageKey { ItemId = "z-earlier", ModuleId = "t1", KeyName = "save", CreateDate = new DateTime(2025, 1, 1) }
+            });
+
+            await _repo.BulkUpsertKeysByModuleNameAndKeyNameAsync(
+                new List<BlocksLanguageKey> { new BlocksLanguageKey { ItemId = "migration-id", ModuleId = "t1", KeyName = "save" } },
+                new List<BlocksLanguageKey>(), new Dictionary<string, string>(), "tenant1", true);
+
+            calls.Should().HaveCount(2);
+            var retried = (ReplaceOneModel<BlocksLanguageKey>)calls[1].Single();
+            Render(retried.Filter).Should().Be(new BsonDocument("_id", "z-earlier").ToJson());
+            retried.Replacement.ItemId.Should().Be("z-earlier");
+        }
+
+        [Fact]
+        public async Task BulkUpsertKeysByModuleNameAndKeyNameAsync_SecondFailure_Propagates()
+        {
+            CaptureBulkWrites(_keyCollection, _ =>
+                MongoExceptionFactory.BulkWrite(new List<WriteModel<BlocksLanguageKey>>(), new[] { MongoExceptionFactory.BulkError(0) }, Enumerable.Empty<WriteModel<BlocksLanguageKey>>()));
+            MockCursorHelper.SetupFindAsyncEmpty(_keyCollection);
+
+            var act = () => _repo.BulkUpsertKeysByModuleNameAndKeyNameAsync(
+                new List<BlocksLanguageKey> { new BlocksLanguageKey { ItemId = "x", ModuleId = "t1", KeyName = "save" } },
+                new List<BlocksLanguageKey>(), new Dictionary<string, string>(), "tenant1", true);
+
+            await act.Should().ThrowAsync<MongoBulkWriteException<BlocksLanguageKey>>();
+        }
+
+        [Fact]
+        public async Task GetExistingKeysByModuleNameAndKeyNameAsync_MoreThanOneBatchOfPairs_ThrowsBeforeQuerying()
+        {
+            var pairs = Enumerable.Range(0, EnvironmentDataMigrationLimits.BatchSize + 1)
+                .Select(i => ("common", $"key{i}")).ToList();
+
+            var act = () => _repo.GetExistingKeysByModuleNameAndKeyNameAsync(pairs, new Dictionary<string, string> { ["common"] = "t1" }, "tenant1");
+
+            await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+            _dbContextProvider.Verify(x => x.GetDatabase(It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task GetExistingKeysByModuleNameAndKeyNameAsync_ExactlyOneBatchOfPairs_Queries()
+        {
+            MockCursorHelper.SetupFindAsyncEmpty(_keyCollection);
+            var pairs = Enumerable.Range(0, EnvironmentDataMigrationLimits.BatchSize)
+                .Select(i => ("common", $"key{i}")).ToList();
+
+            var result = await _repo.GetExistingKeysByModuleNameAndKeyNameAsync(pairs, new Dictionary<string, string> { ["common"] = "t1" }, "tenant1");
+
+            result.Should().BeEmpty();
+        }
+
+        [Fact]
+        public void DuplicateRowRule_PicksTheEarliestCreateDateThenTheSmallestId()
+        {
+            var date = new DateTime(2025, 1, 1);
+            DuplicateRowRule.Choose(new[]
+            {
+                new BlocksLanguageKey { ItemId = "c", CreateDate = date.AddDays(1) },
+                new BlocksLanguageKey { ItemId = "b", CreateDate = date },
+                new BlocksLanguageKey { ItemId = "a", CreateDate = date.AddDays(2) },
+                new BlocksLanguageKey { ItemId = "B", CreateDate = date }
+            }).ItemId.Should().Be("B");
         }
 
         #endregion

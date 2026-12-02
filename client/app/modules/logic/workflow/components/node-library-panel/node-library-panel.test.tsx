@@ -339,3 +339,64 @@ describe("NodeLibraryPanel Merge (SPEC3)", () => {
     expect(nodes().filter((n) => n.type === "errorTrigger")).toHaveLength(1);
   });
 });
+
+describe("NodeLibraryPanel Manual Trigger (#165)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const node = (id: string, type: string, name: string): any => ({
+    id, name, type, category: "trigger", version: "v2", position: { x: 0, y: 0 }, data: {},
+  });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const render = (existing: any[]) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let store: any;
+    renderWithProviders(<NodeLibraryPanel />, {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      seedWorkflow: (s: any) => {
+        store = s;
+        s.getState().setWorkflow({ itemId: "w1", nodes: existing, edges: [] });
+        s.getState().openNodeLibraryPanel();
+      },
+    });
+    return () => Object.values(store.getState().nodesMap) as Record<string, unknown>[];
+  };
+  const manualRow = () => screen.getByText("Manual Trigger").closest("button");
+
+  it.each([
+    ["no Manual Trigger", []],
+    ["one Manual Trigger", [node("m1", "manual", "Manual Trigger")]],
+    ["two Manual Triggers", [node("m1", "manual", "Manual Trigger"), node("m2", "manual", "Manual Trigger2")]],
+  ])("H1: lists Manual Trigger enabled with %s", (_label, existing) => {
+    render(existing);
+    expect(screen.getByText("Starts a test run when you click Execute Workflow")).toBeTruthy();
+    expect(manualRow()).toBeTruthy();
+    expect(manualRow()?.hasAttribute("aria-disabled")).toBe(false);
+  });
+
+  it("C11: with an Error Trigger present only the Error Trigger option is disabled", () => {
+    render([node("e1", "errorTrigger", "Error Trigger")]);
+    expect(screen.getByText("Error Trigger").closest("[aria-disabled]")?.getAttribute("aria-disabled")).toBe("true");
+    expect(manualRow()?.hasAttribute("aria-disabled")).toBe(false);
+  });
+
+  it("H2: adding twice names them Manual Trigger and Manual Trigger2 with empty parameters and no pinData", () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let store: any;
+    renderWithProviders(<NodeLibraryPanel />, {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      seedWorkflow: (s: any) => {
+        store = s;
+        s.getState().openNodeLibraryPanel();
+      },
+    });
+    fireEvent.click(screen.getByText("Manual Trigger"));
+    act(() => store.getState().openNodeLibraryPanel());
+    fireEvent.click(screen.getByText("Manual Trigger"));
+    const nodes = Object.values(store.getState().nodesMap) as Record<string, unknown>[];
+    expect(nodes.map((n) => n.name)).toEqual(["Manual Trigger", "Manual Trigger2"]);
+    for (const n of nodes) {
+      expect(n).toMatchObject({ type: "manual", category: "trigger", version: "v2", parameters: {}, settings: {} });
+      expect(n.pinData).toBeUndefined();
+      expect(n.handle).toEqual({ sources: [{ key: "source", label: "" }], targets: [] });
+    }
+  });
+});

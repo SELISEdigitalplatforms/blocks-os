@@ -9,8 +9,8 @@ namespace Functions.DomainService.TenantApp.Monitor
     /// </summary>
     internal static class MonitorRecordMapper
     {
-        private static readonly HashSet<string> Triggers = new(StringComparer.Ordinal) { "http", "action", "queue", "schedule" };
-        private static readonly HashSet<string> Levels = new(StringComparer.Ordinal) { "info", "warn", "error" };
+        internal static readonly HashSet<string> Triggers = new(StringComparer.Ordinal) { "http", "action", "queue", "schedule" };
+        internal static readonly HashSet<string> Levels = new(StringComparer.Ordinal) { "info", "warn", "error" };
         private static readonly HashSet<string> PodEventKinds = new(StringComparer.Ordinal)
             { "oom-killed", "restart", "scale-up", "scale-down", "evicted", "image-pull-error", "probe-failed" };
 

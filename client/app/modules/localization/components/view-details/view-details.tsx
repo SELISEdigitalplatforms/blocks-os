@@ -19,6 +19,7 @@ import { IBlocksLanguageKey } from "../../models/language";
 import { toast } from "@/hooks/use-toast";
 import { formatErrorMessage } from "@/modules/localization/lib/error";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import { getTextDirection } from "@/lib/text-direction";
 import EditRoute from "../modals/edit-route/edit-route";
 import EditTranslation from "../modals/edit-translation/edit-translation";
 import EditKeyGlossary from "../modals/edit-key-glossary/edit-key-glossary";
@@ -28,6 +29,20 @@ import GlossaryTermChip, {
 import { TooltipProvider } from "@/modules/localization/components/shared/tooltip/tooltip";
 
 const MAX_SHOWN_SUGGESTIONS = 10;
+
+/**
+ * One translation value in its language's direction. Only the value gets `dir`;
+ * the "No translation" fallback is UI copy and stays in the page direction.
+ */
+const TranslationValue = ({
+  value,
+  languageCode,
+  fallback,
+}: {
+  value: string | undefined;
+  languageCode: string;
+  fallback: string;
+}) => (value ? <div dir={getTextDirection(languageCode)}>{value}</div> : <>{fallback}</>);
 
 const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
   const { t } = useT("localization.keys");
@@ -220,9 +235,15 @@ const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
             </div>
           </CardHeader>
           <CardContent className="text-base">
-            {keyDetails.resources?.find(
-              (resource) => resource.culture === languageListData[0].languageCode,
-            )?.value || t("VIEW_DETAILS.NO_TRANSLATION")}
+            <TranslationValue
+              value={
+                keyDetails.resources?.find(
+                  (resource) => resource.culture === languageListData[0].languageCode,
+                )?.value
+              }
+              languageCode={languageListData[0].languageCode}
+              fallback={t("VIEW_DETAILS.NO_TRANSLATION")}
+            />
           </CardContent>
         </Card>
         <Card className="mb-6 mt-6 h-min rounded-sm shadow-none">
@@ -259,9 +280,15 @@ const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
                   </Dialog>
                 </div>
                 <div className="mt-4">
-                  {keyDetails.resources?.find(
-                    (resource) => resource.culture === language.languageCode,
-                  )?.value || t("VIEW_DETAILS.NO_TRANSLATION")}
+                  <TranslationValue
+                    value={
+                      keyDetails.resources?.find(
+                        (resource) => resource.culture === language.languageCode,
+                      )?.value
+                    }
+                    languageCode={language.languageCode}
+                    fallback={t("VIEW_DETAILS.NO_TRANSLATION")}
+                  />
                 </div>
               </div>
             ))}

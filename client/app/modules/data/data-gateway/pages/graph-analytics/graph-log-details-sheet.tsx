@@ -10,6 +10,7 @@ import {
   failureKindLabel,
   graphLogOutcome,
 } from "@/modules/data/data-gateway/models/graph-log-history";
+import { GraphLogBatchLines } from "@/modules/data/data-gateway/pages/graph-analytics/graph-log-batch-lines";
 import { PhaseBreakdown, toPhaseRows } from "@/modules/data/data-gateway/pages/graph-analytics/graph-phase-breakdown";
 import {
   formatDateTimeWithSeconds,
@@ -128,6 +129,8 @@ export const GraphLogDetailsSheet = ({ item, open, onOpenChange }: GraphLogDetai
             {item.statusDescription && (
               <Field label={t("GRAPH_LOG_DETAILS_SHEET.STATUS_DESCRIPTION")} value={item.statusDescription} />
             )}
+
+            {item.batch && <GraphLogBatchLines batch={item.batch} />}
 
             {item.operationQuery && (
               <CodeBlock

@@ -25,6 +25,9 @@ namespace Functions.DomainService.TenantApp.Service
     public interface IFunctionsServiceClient
     {
         Task<JsonElement?> SendAsync(HttpMethod method, string path, object? body, string? subject, CancellationToken cancellationToken = default);
+
+        /// <summary>Same as the other overload with its own time limit (the scans take longer than a control call).</summary>
+        Task<JsonElement?> SendAsync(HttpMethod method, string path, object? body, string? subject, TimeSpan timeout, CancellationToken cancellationToken = default);
         Task<FunctionsServiceStream> OpenStreamAsync(string path, string? subject, CancellationToken cancellationToken = default);
     }
 
@@ -47,16 +50,19 @@ namespace Functions.DomainService.TenantApp.Service
             _logger = logger;
         }
 
-        public async Task<JsonElement?> SendAsync(HttpMethod method, string path, object? body, string? subject, CancellationToken cancellationToken = default)
+        public Task<JsonElement?> SendAsync(HttpMethod method, string path, object? body, string? subject, CancellationToken cancellationToken = default)
+            => SendAsync(method, path, body, subject, TimeSpan.FromSeconds(Math.Clamp(_options.TimeoutSeconds, 1, 120)), cancellationToken);
+
+        public async Task<JsonElement?> SendAsync(HttpMethod method, string path, object? body, string? subject, TimeSpan timeout, CancellationToken cancellationToken = default)
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_options.TimeoutSeconds, 1, 120)));
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(timeout);
             using var request = Request(method, path, subject);
             if (body is not null) request.Content = JsonContent.Create(body, options: Json);
-            using var response = await CallAsync(request, HttpCompletionOption.ResponseContentRead, timeout.Token, cancellationToken);
-            await ThrowOnErrorAsync(response, path, timeout.Token);
+            using var response = await CallAsync(request, HttpCompletionOption.ResponseContentRead, limit.Token, cancellationToken);
+            await ThrowOnErrorAsync(response, path, limit.Token);
             if (response.Content.Headers.ContentLength == 0 || response.StatusCode == System.Net.HttpStatusCode.NoContent) return null;
-            var text = await response.Content.ReadAsStringAsync(timeout.Token);
+            var text = await response.Content.ReadAsStringAsync(limit.Token);
             return string.IsNullOrWhiteSpace(text) ? null : JsonDocument.Parse(text).RootElement.Clone();
         }
 

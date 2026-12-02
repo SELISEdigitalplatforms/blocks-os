@@ -1,10 +1,12 @@
 import { getRuntimeEnv } from "@/lib/runtime-env";
-import { getMergedAreaBaseUrl } from "@seliseblocks/genesis-os/lib";
 
 const trimTrailingSlash = (value: string) => value.replace(/\/$/, "");
 
-const MAIL_BASE = `${trimTrailingSlash(getRuntimeEnv("BLOCKS_OS_BASE_URL"))}/api`;
-const LOGIC_MAIL_BASE = `${trimTrailingSlash(getMergedAreaBaseUrl("BLOCKS_LOGIC_BASE_URL"))}/api`;
+const OS_HOST = trimTrailingSlash(getRuntimeEnv("BLOCKS_OS_BASE_URL"));
+/** Mail management (mailbox, templates, configurations): the os area. */
+const MAIL_BASE = `${OS_HOST}/api/os`;
+/** SendToAny is served only by the logic area, on the same os host. */
+const LOGIC_MAIL_BASE = `${OS_HOST}/api/logic`;
 
 const MAIL_SUBPATH = "Mail";
 
