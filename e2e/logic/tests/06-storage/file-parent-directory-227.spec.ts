@@ -190,14 +190,23 @@ test.describe("storage — file parent directory (blocks-os-net-react#229)", () 
         for (const id of [copyId, fileId]) {
           if (id) await bestEffort(() => deleteStorageFile(consoleApi, id));
         }
-        for (const directoryId of [dirA, dirB]) {
-          if (directoryId)
-            await bestEffort(() =>
-              consoleApi.post("/api/data/directory/delete-directory", {
-                directoryId,
-                permanent: true,
-              }),
-            );
+        for (const [label, directoryId] of [
+          ["A", dirA],
+          ["B", dirB],
+        ] as const) {
+          if (!directoryId) continue;
+          await bestEffort(async () => {
+            const deleted = await consoleApi.post("/api/data/directory/delete-directory", {
+              directoryId,
+              permanent: true,
+            });
+            // A directory left behind does not fail the test, but it is reported (status only).
+            if (!deleted.ok())
+              test.info().annotations.push({
+                type: "cleanup",
+                description: `delete-directory ${label} answered HTTP ${deleted.status()}`,
+              });
+          });
         }
       });
     }
