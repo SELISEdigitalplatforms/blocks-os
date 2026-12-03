@@ -34,11 +34,6 @@ import type {
   ISaveBlocksLanguageKeyPayload,
 } from "@/modules/localization/models/language";
 import { tStatic, useT } from "@seliseblocks/genesis-os/i18n";
-import {
-  NEEDS_PUBLISH_FOOTER_CLASS,
-  NeedsPublishHint,
-} from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
-import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 const LOCALIZATION_LANGUAGE_TABLE_MODULE = "localization.language-table";
 
@@ -296,8 +291,7 @@ export function BulkEditKeysDialog({
       toast({
         variant: "success",
         title: t("BULK_EDIT_KEYS_DIALOG.BULK_EDIT_COMPLETE"),
-        // Glossary-only edits change nothing in the language files.
-        description: trimmedTranslation ? withPublishReminder(updated) : updated,
+        description: updated,
       });
       onSaved();
     } catch (error) {
@@ -488,7 +482,6 @@ export function BulkEditKeysDialog({
       </ScrollArea>
 
       <DialogFooter className="z-10 border-t bg-background px-6 py-4 sm:gap-2">
-        <NeedsPublishHint className={NEEDS_PUBLISH_FOOTER_CLASS} />
         <Button type="button" variant="outline" disabled={isPending} onClick={onCancel}>
           {t("common:CANCEL")}
         </Button>

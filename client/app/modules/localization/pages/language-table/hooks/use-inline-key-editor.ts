@@ -10,7 +10,6 @@ import type { IBlocksLanguageKey, ILanguageConfig } from "@/modules/localization
 import { toast } from "@/hooks/use-toast";
 import { getHttpErrorMessage } from "@/modules/localization/lib/error";
 import { useT } from "@seliseblocks/genesis-os/i18n";
-import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 const COMMON_ERROR = "common:ERROR";
 
@@ -127,7 +126,7 @@ export const useInlineKeyEditor = (
         toast({
           variant: "success",
           title: t("common:SUCCESS"),
-          description: withPublishReminder(t("USE_INLINE_KEY_EDITOR.KEY_UPDATED")),
+          description: t("USE_INLINE_KEY_EDITOR.KEY_UPDATED"),
         });
         return;
       }

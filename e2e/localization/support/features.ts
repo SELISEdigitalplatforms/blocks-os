@@ -30,7 +30,7 @@ export const FLOW_FEATURES: FlowFeature[] = [
   },
   {
     id: "publish-status",
-    name: "Publish status and needs-publish hints (SPEC19)",
+    name: "Publish status (SPEC19)",
     enabled: true,
     spec: "tests/02-translations/publish-status.spec.ts",
   },
