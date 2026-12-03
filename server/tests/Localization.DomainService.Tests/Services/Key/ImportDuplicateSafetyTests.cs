@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Blocks.Genesis;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Services;
+using Localization.DomainService.Services.Import;
 using Localization.DomainService.Services.HelperService;
 using Localization.DomainService.Shared.Entities;
 using FluentAssertions;
@@ -58,10 +59,31 @@ namespace Localization.DomainService.Tests.Services.Key
                 .ReturnsAsync(true);
         }
 
-        private Task ProcessJson(List<BlocksLanguageModule> dbModules, params LanguageJsonModel[] rows)
+        /// <summary>
+        /// SPEC20: the file goes through the analyzer (project languages en-US and de-DE, no stored keys), then the
+        /// import writes the analysis.
+        /// </summary>
+        private static readonly string[] _projectLanguages = { "en-US", "de-DE" };
+
+        private async Task ProcessJson(List<BlocksLanguageModule> dbModules, params LanguageJsonModel[] rows)
         {
-            var method = typeof(KeyManagementService).GetMethod("ProcessJsonFile", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            return (Task)method.Invoke(_service, new object[] { dbModules, rows.ToList() })!;
+            var file = new ParsedImportFile
+            {
+                Format = UilmImportAnalyzer.FormatJson,
+                Rows = rows.Select((r, i) => new ParsedImportRow
+                {
+                    RowIndex = i + 1,
+                    ItemId = r._id,
+                    ModuleId = r.ModuleId,
+                    ModuleName = r.Module,
+                    KeyName = r.KeyName,
+                    Resources = r.Resources.Select(x => new ParsedImportResource { Culture = x.Culture, Value = x.Value }).ToList(),
+                }).ToList(),
+            };
+            var analysis = await UilmImportAnalyzer.AnalyzeAsync(file, _projectLanguages, dbModules,
+                (_, _) => Task.FromResult<IReadOnlyList<BlocksLanguageKey>>(Array.Empty<BlocksLanguageKey>())).ConfigureAwait(false);
+            var method = typeof(KeyManagementService).GetMethod("WriteImportAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            await ((Task)method.Invoke(_service, new object[] { analysis })!).ConfigureAwait(false);
         }
 
         private static LanguageJsonModel Row(string module, string key, string culture, string value) =>

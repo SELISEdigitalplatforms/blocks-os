@@ -19,6 +19,8 @@ export const LANGUAGE_KEY_ENDPOINTS = {
   TRANSLATE_ALL: `${KEY_SUBPATH}/TranslateAll`,
   TRANSLATE_KEY: `${KEY_SUBPATH}/TranslateKey`,
   UILM_IMPORT: `${KEY_SUBPATH}/UilmImport`,
+  UILM_IMPORT_PREVIEW: `${KEY_SUBPATH}/UilmImportPreview`,
+  UILM_IMPORT_REVIEW_KEYS: `${KEY_SUBPATH}/UilmImportReviewKeys`,
   UILM_EXPORT: `${KEY_SUBPATH}/UilmExport`,
   GET_TIMELINE: `${KEY_SUBPATH}/GetTimeline`,
   GET_EXPORT_HISTORY: `${KEY_SUBPATH}/GetUilmExportedFiles`,

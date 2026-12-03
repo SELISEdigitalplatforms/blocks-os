@@ -163,7 +163,103 @@ export const translation = [
 export interface IImportFile {
   messageCoRelationId: string;
   fileId: string;
+  /** Still sent for older servers; the server reads the tenant from the session. */
   projectKey?: string;
+  /** The review this import applies (SPEC20 §6.6). Absent on the direct path. */
+  reviewId?: string;
+  contentHash?: string;
+  reviewFingerprint?: string;
+}
+
+export type LanguageImportKeyStatus = "new" | "changed" | "unchanged" | "blocked";
+export type LanguageImportBlockedReason = "emptyKeyName" | "missingModule";
+export type LanguageImportWarningCode =
+  "unknownLanguages" | "duplicateKeysInFile" | "moduleIdNotFound";
+
+export interface ILanguageImportReviewSummary {
+  totalKeys: number;
+  newKeys: number;
+  changedKeys: number;
+  unchangedKeys: number;
+  blockedKeys: number;
+  newModules: number;
+}
+
+export interface ILanguageImportReviewModule {
+  moduleName: string;
+  moduleId: string | null;
+  isNew: boolean;
+  newKeys: number;
+  changedKeys: number;
+  unchangedKeys: number;
+  blockedKeys: number;
+}
+
+export interface ILanguageImportReviewWarning {
+  code: LanguageImportWarningCode;
+  count: number;
+  samples?: string[];
+}
+
+/** `POST /Key/UilmImportPreview` 200 body (SPEC20 §6.2). */
+export interface ILanguageImportReview {
+  isSuccess: boolean;
+  reviewId: string;
+  expiresAt: string;
+  fileName: string;
+  format: "json" | "csv" | "xlsx";
+  contentHash: string;
+  reviewFingerprint: string;
+  summary: ILanguageImportReviewSummary;
+  modules: ILanguageImportReviewModule[];
+  languages: { imported: string[]; unknown: string[] };
+  warnings: ILanguageImportReviewWarning[];
+  errors?: Record<string, string> | null;
+}
+
+export interface ILanguageImportReviewChange {
+  culture: string;
+  current: string | null;
+  incoming: string | null;
+}
+
+/** One row of `POST /Key/UilmImportReviewKeys` (SPEC20 §6.3). */
+export interface ILanguageImportReviewKey {
+  rowIndex: number;
+  moduleName: string;
+  keyName: string;
+  status: LanguageImportKeyStatus;
+  reasonCode: LanguageImportBlockedReason | null;
+  changes: ILanguageImportReviewChange[];
+}
+
+export interface ILanguageImportReviewKeysRequest {
+  reviewId: string;
+  /** 1-based. */
+  page: number;
+  pageSize: number;
+  status: LanguageImportKeyStatus | null;
+  moduleName: string | null;
+  search: string | null;
+}
+
+export interface ILanguageImportReviewKeysResponse {
+  isSuccess: boolean;
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  keys: ILanguageImportReviewKey[];
+}
+
+/** `Result` of the import notification (SPEC20 §6.7). */
+export interface ILanguageImportResult {
+  created: number;
+  updated: number;
+  unchanged: number;
+  skipped: number;
+  newModules: number;
+  skippedLanguages: string[];
+  errorCode: string | null;
 }
 
 export interface ILanguageImportRequest {

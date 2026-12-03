@@ -2,6 +2,7 @@ using Localization.DomainService.Repositories;
 using Microsoft.Extensions.Logging;
 using Localization.DomainService.Services;
 using Localization.DomainService.Services.HelperService;
+using Localization.DomainService.Services.Import;
 using Localization.DomainService.Shared.Events;
 using FluentAssertions;
 using Moq;
@@ -17,6 +18,14 @@ namespace Workers.Tests.LocalizationHost
         private readonly Mock<IKeyManagementService> _keyManagementService = new();
         private readonly Mock<IWebHookService> _webHookService = new();
         private readonly Mock<IActionPublisher> _actions = new();
+        private readonly Mock<INotificationService> _notifications = NotificationsDelivered();
+
+        private static Mock<INotificationService> NotificationsDelivered()
+        {
+            var notifications = new Mock<INotificationService>();
+            notifications.Setup(n => n.NotifyImportEvent(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<UilmImportResult>())).ReturnsAsync(true);
+            return notifications;
+        }
         private readonly List<(string Action, string Json)> _published = new();
 
         private static TranslationRunResult Run(bool succeeded) => new(succeeded, 0, 0, null);
@@ -456,31 +465,31 @@ namespace Workers.Tests.LocalizationHost
         public async Task UilmImportEventConsumer_Consume_WhenSuccess_CallsWebhook()
         {
             var evt = new UilmImportEvent { FileId = "f1", MessageCoRelationId = "cor-4", ProjectKey = "p1" };
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
 
-            var consumer = new UilmImportEventConsumer(_keyManagementService.Object, _webHookService.Object, new Mock<ILocalizationUniquenessRepository>().Object, new Mock<ILogger<UilmImportEventConsumer>>().Object, _actions.Object);
+            var consumer = new UilmImportEventConsumer(_keyManagementService.Object, _webHookService.Object, new Mock<ILocalizationUniquenessRepository>().Object, new Mock<ILogger<UilmImportEventConsumer>>().Object, _actions.Object, _notifications.Object);
             await consumer.Consume(evt);
 
-            _keyManagementService.Verify(x => x.ImportUilmFile(evt), Times.Once);
+            _keyManagementService.Verify(x => x.ImportUilmFileWithResultAsync(evt), Times.Once);
             _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
             _published.Should().ContainSingle().Which.Should().Be(("localization.import.completed",
-                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":true}"));
+                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":true,\"messageCoRelationId\":\"cor-4\",\"result\":{\"created\":0,\"updated\":0,\"unchanged\":0,\"skipped\":0,\"newModules\":0,\"skippedLanguages\":[],\"errorCode\":null}}"));
         }
 
         [Fact]
         public async Task UilmImportEventConsumer_Consume_WhenFailure_SkipsOldWebhook_ButPublishesTheAction()
         {
             var evt = new UilmImportEvent { FileId = "f1", MessageCoRelationId = "cor-4", ProjectKey = "p1" };
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(false);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(UilmImportResult.Failed(UilmImportErrorCodes.InvalidFile));
 
-            var consumer = new UilmImportEventConsumer(_keyManagementService.Object, _webHookService.Object, new Mock<ILocalizationUniquenessRepository>().Object, new Mock<ILogger<UilmImportEventConsumer>>().Object, _actions.Object);
+            var consumer = new UilmImportEventConsumer(_keyManagementService.Object, _webHookService.Object, new Mock<ILocalizationUniquenessRepository>().Object, new Mock<ILogger<UilmImportEventConsumer>>().Object, _actions.Object, _notifications.Object);
             await consumer.Consume(evt);
 
-            _keyManagementService.Verify(x => x.ImportUilmFile(evt), Times.Once);
+            _keyManagementService.Verify(x => x.ImportUilmFileWithResultAsync(evt), Times.Once);
             _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Never);
             // The new action is sent on failure too; only the old webhook stays success-only.
             _published.Should().ContainSingle().Which.Should().Be(("localization.import.completed",
-                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":false}"));
+                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":false,\"messageCoRelationId\":\"cor-4\",\"result\":{\"created\":0,\"updated\":0,\"unchanged\":0,\"skipped\":0,\"newModules\":0,\"skippedLanguages\":[],\"errorCode\":\"INVALID_FILE\"}}"));
         }
 
         [Fact]
@@ -511,7 +520,7 @@ namespace Workers.Tests.LocalizationHost
 
         private UilmImportEventConsumer ImportConsumer(ILogger<UilmImportEventConsumer>? logger = null) =>
             new(_keyManagementService.Object, _webHookService.Object, new Mock<ILocalizationUniquenessRepository>().Object,
-                logger ?? new CapturingLogger<UilmImportEventConsumer>(), _actions.Object);
+                logger ?? new CapturingLogger<UilmImportEventConsumer>(), _actions.Object, _notifications.Object);
 
         [Fact]
         public async Task Spec7_C1_when_the_export_throws_one_failure_notification_is_sent_then_it_rethrows()
@@ -578,14 +587,14 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_C3_when_the_import_throws_the_action_reports_false_no_webhook_and_it_rethrows()
         {
             var evt = ImportEvent();
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ThrowsAsync(new HttpRequestException("storage down"));
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ThrowsAsync(new HttpRequestException("storage down"));
             var logger = new CapturingLogger<UilmImportEventConsumer>();
 
             var act = () => ImportConsumer(logger).Consume(evt);
 
             await act.Should().ThrowAsync<HttpRequestException>();
             _published.Should().ContainSingle().Which.Should().Be(("localization.import.completed",
-                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":false}"));
+                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":false,\"messageCoRelationId\":\"cor-4\",\"result\":{\"created\":0,\"updated\":0,\"unchanged\":0,\"skipped\":0,\"newModules\":0,\"skippedLanguages\":[],\"errorCode\":\"IMPORT_FAILED\"}}"));
             _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Never);
             logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error).Which.Message.Should().Contain("f1");
         }
@@ -594,7 +603,7 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_H2_the_import_action_is_published_before_the_webhook_is_awaited()
         {
             var evt = ImportEvent();
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
             var webhook = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Returns(webhook.Task);
 
@@ -602,7 +611,7 @@ namespace Workers.Tests.LocalizationHost
 
             consume.IsCompleted.Should().BeFalse("the consumer awaits the webhook delivery");
             _published.Should().ContainSingle().Which.Should().Be(("localization.import.completed",
-                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":true}"));
+                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":true,\"messageCoRelationId\":\"cor-4\",\"result\":{\"created\":0,\"updated\":0,\"unchanged\":0,\"skipped\":0,\"newModules\":0,\"skippedLanguages\":[],\"errorCode\":null}}"));
             webhook.SetResult(true);
             await consume;
             _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
@@ -612,7 +621,7 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_H12_the_import_webhook_body_is_unchanged()
         {
             var evt = ImportEvent();
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
             object? body = null;
             _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Callback<object>(b => body = b).ReturnsAsync(true);
 
@@ -628,7 +637,7 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_C5_when_the_webhook_throws_the_action_is_still_published_and_the_consumer_does_not_throw()
         {
             var evt = ImportEvent();
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
             _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).ThrowsAsync(new Exception("webhook repository down"));
             var logger = new CapturingLogger<UilmImportEventConsumer>();
 
@@ -643,7 +652,7 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_C5_when_the_webhook_is_not_delivered_the_consumer_warns_and_continues()
         {
             var evt = ImportEvent();
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
             _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).ReturnsAsync(false);
             var logger = new CapturingLogger<UilmImportEventConsumer>();
 
@@ -657,7 +666,7 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_when_publishing_the_import_action_throws_the_webhook_is_still_called()
         {
             var evt = ImportEvent();
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
             _actions.Setup(a => a.PublishAsync(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new Exception("action down"));
             _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).ReturnsAsync(true);
@@ -666,6 +675,75 @@ namespace Workers.Tests.LocalizationHost
 
             await act.Should().NotThrowAsync();
             _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+        }
+
+        // ---- SPEC20: the import notification ----
+
+        [Fact]
+        public async Task Spec20_H9_H10_the_notification_then_the_action_then_the_webhook_each_run_once_with_the_result()
+        {
+            var evt = ImportEvent();
+            var result = new UilmImportResult { Created = 1, Updated = 1, Skipped = 1, NewModules = 1, SkippedLanguages = new[] { "it-IT" } };
+            var order = new List<string>();
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(result);
+            _notifications.Setup(n => n.NotifyImportEvent(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<UilmImportResult>()))
+                .Callback(() => order.Add("notification")).ReturnsAsync(true);
+            _actions.Setup(a => a.PublishAsync(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .Callback<string, object?, string?, CancellationToken>((name, data, _, _) => { order.Add("action"); _published.Add((name, JsonSerializer.Serialize(data))); })
+                .Returns(Task.CompletedTask);
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Callback(() => order.Add("webhook")).ReturnsAsync(true);
+
+            await ImportConsumer().Consume(evt);
+
+            order.Should().Equal("notification", "action", "webhook");
+            _notifications.Verify(n => n.NotifyImportEvent(true, "cor-4", "f1", result), Times.Once);
+            _published.Should().ContainSingle().Which.Json.Should().Be(
+                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":true,\"messageCoRelationId\":\"cor-4\"," +
+                "\"result\":{\"created\":1,\"updated\":1,\"unchanged\":0,\"skipped\":1,\"newModules\":1,\"skippedLanguages\":[\"it-IT\"],\"errorCode\":null}}");
+        }
+
+        [Fact]
+        public async Task Spec20_C15_a_partially_applied_import_is_notified_and_published_as_failed_without_the_webhook()
+        {
+            var evt = ImportEvent();
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(UilmImportResult.Failed(UilmImportErrorCodes.PartiallyApplied));
+
+            await ImportConsumer().Consume(evt);
+
+            _notifications.Verify(n => n.NotifyImportEvent(false, "cor-4", "f1", It.Is<UilmImportResult>(r => r.ErrorCode == "PARTIALLY_APPLIED")), Times.Once);
+            _published.Should().ContainSingle().Which.Json.Should().Contain("\"isSuccess\":false").And.Contain("\"errorCode\":\"PARTIALLY_APPLIED\"");
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Spec20_C16_a_failing_notification_is_logged_and_the_action_and_webhook_still_run()
+        {
+            var evt = ImportEvent();
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
+            _notifications.Setup(n => n.NotifyImportEvent(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<UilmImportResult>()))
+                .ThrowsAsync(new HttpRequestException("notification service down"));
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).ReturnsAsync(true);
+            var logger = new CapturingLogger<UilmImportEventConsumer>();
+
+            var act = () => ImportConsumer(logger).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _notifications.Verify(n => n.NotifyImportEvent(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<UilmImportResult>()), Times.Once);
+            _published.Should().ContainSingle().Which.Json.Should().Contain("\"isSuccess\":true");
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+            logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error).Which.Message.Should().Contain("f1").And.NotContain("Sichern");
+        }
+
+        [Fact]
+        public async Task Spec20_C3_when_the_import_throws_the_notification_reports_the_failure_once_and_it_rethrows()
+        {
+            var evt = ImportEvent();
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ThrowsAsync(new HttpRequestException("storage down"));
+
+            var act = () => ImportConsumer().Consume(evt);
+
+            await act.Should().ThrowAsync<HttpRequestException>();
+            _notifications.Verify(n => n.NotifyImportEvent(false, "cor-4", "f1", It.Is<UilmImportResult>(r => r.ErrorCode == "IMPORT_FAILED")), Times.Once);
         }
     }
 }

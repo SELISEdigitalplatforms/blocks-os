@@ -1,699 +1,700 @@
 import "@/modules/localization/i18n";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { delay, HttpResponse, http } from "msw";
+import { setupServer } from "msw/node";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
-import { showErrorToast, showSuccessToast, toast } from "@/hooks/use-toast";
-import { useImportLanguageFile } from "@/modules/localization/hooks/use-language-manager";
+import type {
+  IImportFile,
+  ILanguageImportReviewKey,
+  ILanguageImportReviewKeysRequest,
+} from "@/modules/localization/models/language";
+import { createQueryWrapper } from "@/modules/localization/test-utils/query-wrapper";
 import {
-  useCompleteUpload,
-  useGetPreSignedUrlForUpload,
-  useUploadFile,
-} from "@blocks-storage/hooks/use-storage-file";
-import { storageService } from "@blocks-storage/services/storage.service";
-import ImportCommunicationsModal from "./import-file-modal";
+  dispatchImportNotification,
+  exampleImportResult,
+  exampleReview,
+  exampleReviewKeysPage,
+  importNotification,
+  unchangedReview,
+} from "@/modules/localization/test-utils/helpers/import-result";
+import {
+  importErrorBody,
+  UILM_IMPORT_REVIEW_KEYS_PATTERN,
+  uilmImportHandler,
+  uilmImportPreviewHandler,
+  uilmImportReviewKeysHandler,
+} from "@/modules/localization/test-utils/msw/localization-handler";
 
-const presign = vi.fn();
-const uploadFileMut = vi.fn();
-const importMut = vi.fn();
-const completeUploadMut = vi.fn();
+const mocks = vi.hoisted(() => ({
+  showErrorToast: vi.fn(),
+  getPresignedUrl: vi.fn(),
+  uploadFile: vi.fn(),
+  completeUpload: vi.fn(),
+}));
 
 vi.mock("@/hooks/use-toast", () => ({
   toast: vi.fn(),
-  showErrorToast: vi.fn(),
+  showErrorToast: (...args: unknown[]) => mocks.showErrorToast(...args),
   showSuccessToast: vi.fn(),
 }));
-vi.mock("@/modules/localization/hooks/use-language-manager", () => ({
-  useImportLanguageFile: vi.fn(),
-}));
 vi.mock("@blocks-storage/hooks/use-storage-file", () => ({
-  useGetPreSignedUrlForUpload: vi.fn(),
-  useUploadFile: vi.fn(),
-  useCompleteUpload: vi.fn(),
-}));
-vi.mock("@blocks-storage/services/storage.service", () => ({
-  storageService: { file: { getFileByFileId: vi.fn() } },
+  useGetPreSignedUrlForUpload: () => ({ mutateAsync: mocks.getPresignedUrl, isPending: false }),
+  useUploadFile: () => ({ mutateAsync: mocks.uploadFile, isPending: false }),
+  useCompleteUpload: () => ({ mutateAsync: mocks.completeUpload, isPending: false }),
 }));
 
-const renderModal = () =>
-  render(
-    <Dialog open onOpenChange={() => {}}>
-      <ImportCommunicationsModal dialogTitle="Import" data={[]} projectKey="pk" />
-    </Dialog>,
+import ImportKeysDialog from "./import-file-modal";
+
+// The three endpoints are served by MSW; the real service, hooks and HTTP client run.
+const server = setupServer();
+beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+
+type Calls = {
+  preview: { fileId: string }[];
+  keys: ILanguageImportReviewKeysRequest[];
+  apply: IImportFile[];
+};
+
+let calls: Calls;
+
+const useDefaultHandlers = () =>
+  server.use(
+    uilmImportPreviewHandler(undefined, calls.preview),
+    uilmImportReviewKeysHandler(undefined, calls.keys),
+    uilmImportHandler(undefined, calls.apply),
   );
 
-const makeFile = (name: string, content: string, type: string) =>
-  new File([content], name, { type });
-
-const fileInput = () => document.querySelector('input[type="file"]') as HTMLInputElement;
-
-const dropFile = (file: File) => fireEvent.change(fileInput(), { target: { files: [file] } });
-
-const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
-const encoder = new TextEncoder();
-
-type ZipInput = { name: string; content: string };
-
-// Builds a minimal ZIP (XLSX) archive with stored (uncompressed) entries so the
-// reader/parser paths run for real. jsdom lacks Blob.stream(), so the archive is
-// left uncompressed to keep the deflate path out of the test environment.
-const buildZip = (files: ZipInput[]): Uint8Array => {
-  const localParts: Uint8Array[] = [];
-  const centralParts: Uint8Array[] = [];
-  let offset = 0;
-
-  for (const file of files) {
-    const nameBytes = encoder.encode(file.name);
-    const rawBytes = encoder.encode(file.content);
-    const dataBytes = rawBytes;
-    const method = 0;
-
-    const local = new Uint8Array(30 + nameBytes.length + dataBytes.length);
-    const lv = new DataView(local.buffer);
-    lv.setUint32(0, 0x04034b50, true);
-    lv.setUint16(4, 20, true);
-    lv.setUint16(8, method, true);
-    lv.setUint32(18, dataBytes.length, true);
-    lv.setUint32(22, rawBytes.length, true);
-    lv.setUint16(26, nameBytes.length, true);
-    local.set(nameBytes, 30);
-    local.set(dataBytes, 30 + nameBytes.length);
-    localParts.push(local);
-
-    const central = new Uint8Array(46 + nameBytes.length);
-    const cv = new DataView(central.buffer);
-    cv.setUint32(0, 0x02014b50, true);
-    cv.setUint16(4, 20, true);
-    cv.setUint16(6, 20, true);
-    cv.setUint16(10, method, true);
-    cv.setUint32(20, dataBytes.length, true);
-    cv.setUint32(24, rawBytes.length, true);
-    cv.setUint16(28, nameBytes.length, true);
-    cv.setUint32(42, offset, true);
-    central.set(nameBytes, 46);
-    centralParts.push(central);
-
-    offset += local.length;
-  }
-
-  const centralSize = centralParts.reduce((sum, c) => sum + c.length, 0);
-  const centralOffset = offset;
-
-  const eocd = new Uint8Array(22);
-  const ev = new DataView(eocd.buffer);
-  ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(8, files.length, true);
-  ev.setUint16(10, files.length, true);
-  ev.setUint32(12, centralSize, true);
-  ev.setUint32(16, centralOffset, true);
-
-  const total = centralOffset + centralSize + eocd.length;
-  const out = new Uint8Array(total);
-  let pointer = 0;
-  for (const part of localParts) {
-    out.set(part, pointer);
-    pointer += part.length;
-  }
-  for (const part of centralParts) {
-    out.set(part, pointer);
-    pointer += part.length;
-  }
-  out.set(eocd, pointer);
-  return out;
-};
-
-const SHARED_STRINGS =
-  '<?xml version="1.0" encoding="UTF-8"?>' +
-  "<sst><si><t>keyName</t></si><si><t>resources</t></si>" +
-  "<si><t>routes</t></si><si><t>unused</t></si>" +
-  "<si><t>en-US:Hi</t></si></sst>";
-
-const sheetXml = (routeValue: string) =>
-  '<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData>' +
-  '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c>' +
-  '<c r="C1" t="s"><v>2</v></c></row>' +
-  '<row r="2"><c r="A2" t="inlineStr"><is><t>greeting</t></is></c>' +
-  `<c r="B2" t="s"><v>4</v></c><c r="C2"><v>${routeValue}</v></c></row>` +
-  "</sheetData></worksheet>";
-
-const makeXlsxFile = (name: string, sheet: string, withStrings = true) => {
-  const entries: ZipInput[] = [{ name: "xl/worksheets/sheet1.xml", content: sheet }];
-  if (withStrings) {
-    entries.push({ name: "xl/sharedStrings.xml", content: SHARED_STRINGS });
-  }
-  const bytes = buildZip(entries);
-  return new File([bytes as unknown as BlobPart], name, { type: XLSX_MIME });
-};
-
-describe("components/import-file-modal", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(useGetPreSignedUrlForUpload).mockReturnValue({
-      mutateAsync: presign,
-      isPending: false,
-    } as never);
-    vi.mocked(useUploadFile).mockReturnValue({
-      mutateAsync: uploadFileMut,
-      isPending: false,
-    } as never);
-    vi.mocked(useImportLanguageFile).mockReturnValue({
-      mutateAsync: importMut,
-      isPending: false,
-    } as never);
-    vi.mocked(useCompleteUpload).mockReturnValue({
-      mutateAsync: completeUploadMut,
-    } as never);
+beforeEach(() => {
+  vi.clearAllMocks();
+  calls = { preview: [], keys: [], apply: [] };
+  mocks.getPresignedUrl.mockResolvedValue({
+    isSuccess: true,
+    fileId: "file-1",
+    uploadUrl: "https://storage.test/upload",
+    uploadCompletionRequired: false,
   });
+  mocks.uploadFile.mockResolvedValue(undefined);
+  useDefaultHandlers();
+});
 
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("shows the 'Needs publish' hint next to Upload (SPEC19 H1)", () => {
-    renderModal();
-    expect(screen.getByText("Needs publish")).toHaveAttribute("tabindex", "0");
-  });
-
-  it("should render the modal with title and dropzone copy", () => {
-    renderModal();
-    expect(screen.getByText("Import")).toBeTruthy();
-    expect(screen.getByText("Click to upload")).toBeTruthy();
-  });
-
-  it("offers only the formats the dialog accepts in the file picker (H5)", () => {
-    renderModal();
-    const accept = fileInput().getAttribute("accept") ?? "";
-    expect(accept).not.toContain(".xlf");
-    expect(accept).not.toContain("xliff");
-    expect(accept.split(",").sort()).toEqual(
-      ["application/json", ".json", "text/csv", ".csv", XLSX_MIME, ".xlsx"].sort(),
-    );
-  });
-
-  it("rejects a dropped .xlf file with the invalid-type toast and does not list or upload it (C5)", async () => {
-    renderModal();
-    dropFile(
-      makeFile("messages.de.xlf", '<?xml version="1.0"?><xliff />', "application/x-xliff+xml"),
-    );
-    await waitFor(() =>
-      expect(showErrorToast).toHaveBeenCalledWith({ errors: "Invalid file type" }),
-    );
-    expect(screen.queryByText("messages.de.xlf")).toBeNull();
-    expect(presign).not.toHaveBeenCalled();
-  });
-
-  it("accepts a file with an upper-case extension (C6)", async () => {
-    renderModal();
-    const json = JSON.stringify([
-      { KeyName: "greeting", Resources: [{ Value: "Hi", Culture: "en-US" }], Routes: [] },
-    ]);
-    dropFile(makeFile("KEYS.JSON", json, "application/json"));
-    expect(await screen.findByText("KEYS.JSON")).toBeTruthy();
-    expect(toast).not.toHaveBeenCalled();
-  });
-
-  it("should accept a valid JSON file", async () => {
-    renderModal();
-    const json = JSON.stringify([
-      { KeyName: "greeting", Resources: [{ Value: "Hi", Culture: "en-US" }], Routes: [] },
-    ]);
-    dropFile(makeFile("data.json", json, "application/json"));
-    expect(await screen.findByText("data.json")).toBeTruthy();
-  });
-
-  it("should reject an invalid JSON file with a toast", async () => {
-    renderModal();
-    dropFile(makeFile("bad.json", "{ not: valid", "application/json"));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
-  });
-
-  it("should reject a JSON file missing KeyName", async () => {
-    renderModal();
-    const json = JSON.stringify([{ Resources: [] }]);
-    dropFile(makeFile("nokey.json", json, "application/json"));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
-  });
-
-  it("should accept a valid CSV file with keyName and resources", async () => {
-    renderModal();
-    const csv = "keyName,resources,routes\ngreeting,en-US:Hi,[]\n";
-    dropFile(makeFile("data.csv", csv, "text/csv"));
-    expect(await screen.findByText("data.csv")).toBeTruthy();
-  });
-
-  it("should accept a CSV using language columns instead of resources", async () => {
-    renderModal();
-    const csv = "keyName,en-US\ngreeting,Hi\n";
-    dropFile(makeFile("lang.csv", csv, "text/csv"));
-    expect(await screen.findByText("lang.csv")).toBeTruthy();
-  });
-
-  it("should reject a CSV missing the keyName header", async () => {
-    renderModal();
-    const csv = "foo,bar\n1,2\n";
-    dropFile(makeFile("bad.csv", csv, "text/csv"));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
-  });
-
-  it("should upload valid files and show a success toast", async () => {
-    presign.mockResolvedValue({
-      isSuccess: true,
-      fileId: "f1",
-      uploadUrl: "https://up",
-    });
-    uploadFileMut.mockResolvedValue({});
-    importMut.mockResolvedValue({});
-    vi.mocked(storageService.file.getFileByFileId).mockResolvedValue({
-      itemId: "f1",
-      url: "https://file",
-    } as never);
-    const onClose = vi.fn();
-    const onImportStarted = vi.fn();
-    render(
-      <Dialog open onOpenChange={() => {}}>
-        <ImportCommunicationsModal
-          dialogTitle="Import"
-          data={[]}
+function renderDialog() {
+  const onClose = vi.fn();
+  const onImportStarted = vi.fn();
+  const onImportRequestFailed = vi.fn();
+  const { wrapper: Wrapper } = createQueryWrapper();
+  render(
+    <Wrapper>
+      <Dialog open onOpenChange={vi.fn()}>
+        <ImportKeysDialog
+          dialogTitle="Import Keys"
           projectKey="pk"
           onClose={onClose}
           onImportStarted={onImportStarted}
+          onImportRequestFailed={onImportRequestFailed}
         />
-      </Dialog>,
+      </Dialog>
+    </Wrapper>,
+  );
+  return { onClose, onImportStarted, onImportRequestFailed };
+}
+
+const fileInput = () => document.querySelector('input[type="file"]') as HTMLInputElement;
+const keysJson = () => new File(["[]"], "keys.json", { type: "application/json" });
+const dialog = () => screen.getByTestId("import-keys-dialog");
+const reviewButton = () => screen.getByRole("button", { name: "Review changes" });
+
+async function chooseFile(user: ReturnType<typeof userEvent.setup>, file = keysJson()) {
+  await user.upload(fileInput(), file);
+  await waitFor(() => expect(reviewButton()).not.toBeDisabled());
+}
+
+async function openReview(user: ReturnType<typeof userEvent.setup>) {
+  await chooseFile(user);
+  await user.click(reviewButton());
+  await screen.findByTestId("import-review-summary");
+  await screen.findAllByTestId("import-review-key");
+}
+
+const importButton = () => screen.getByTestId("import-keys-submit");
+
+describe("ImportKeysDialog — choose file", () => {
+  it("opens on step 0 with the note, a single-file dropzone, the template control and a disabled Review (H1, H11)", () => {
+    renderDialog();
+    const steps = screen.getByRole("list", { name: "Import steps" });
+    expect(within(steps).getByText("Choose file").closest("li")).toHaveAttribute(
+      "aria-current",
+      "step",
     );
-    const json = JSON.stringify([{ KeyName: "greeting" }]);
-    dropFile(makeFile("data.json", json, "application/json"));
-    await screen.findByText("data.json");
-    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    expect(screen.getByTestId("import-format-note")).toHaveTextContent("JSON format");
+    expect(screen.getByText("JSON, CSV, XLSX · one file · max 10 MB")).toBeInTheDocument();
+    expect(fileInput()).not.toHaveAttribute("multiple");
+    expect(fileInput().accept.split(",")).toEqual(
+      expect.arrayContaining([".json", ".csv", ".xlsx"]),
+    );
+    expect(fileInput().accept).not.toContain(".xlf");
+    expect(screen.getByRole("combobox", { name: "Template format" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download template" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(reviewButton()).toBeDisabled();
+    expect(dialog().className).toContain("sm:max-w-[640px]");
+  });
+
+  it("refuses an .xlf, two files, or a file over 10 MB without uploading (C1)", async () => {
+    renderDialog();
+    fireEvent.change(fileInput(), {
+      target: {
+        files: [new File(["<xliff/>"], "messages.de.xlf", { type: "application/x-xliff+xml" })],
+      },
+    });
     await waitFor(() =>
-      expect(showSuccessToast).toHaveBeenCalledWith({
-        description:
-          "Upload complete. Your translation keys are being processed. Publish changes to update the language files.",
+      expect(mocks.showErrorToast).toHaveBeenCalledWith({
+        errors: expect.stringMatching(/file type/i),
       }),
     );
-    expect(presign).toHaveBeenCalled();
-    expect(importMut).toHaveBeenCalled();
-    expect(onImportStarted).toHaveBeenCalledWith({
-      correlationId: expect.any(String),
-      fileName: "data.json",
+
+    mocks.showErrorToast.mockClear();
+    const big = keysJson();
+    Object.defineProperty(big, "size", { value: 10 * 1024 * 1024 + 1 });
+    fireEvent.change(fileInput(), { target: { files: [big] } });
+    await waitFor(() => expect(mocks.showErrorToast).toHaveBeenCalled());
+
+    mocks.showErrorToast.mockClear();
+    fireEvent.change(fileInput(), {
+      target: { files: [keysJson(), new File(["a"], "b.csv", { type: "text/csv" })] },
     });
-    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => expect(mocks.showErrorToast).toHaveBeenCalled());
+
+    expect(reviewButton()).toBeDisabled();
+    expect(mocks.getPresignedUrl).not.toHaveBeenCalled();
   });
 
-  it("should skip completion and succeed when the upload does not require it", async () => {
-    presign.mockResolvedValue({
-      isSuccess: true,
-      fileId: "f1",
-      uploadUrl: "https://up",
-      uploadCompletionRequired: false,
-    });
-    uploadFileMut.mockResolvedValue({});
-    importMut.mockResolvedValue({});
-    vi.mocked(storageService.file.getFileByFileId).mockResolvedValue({
-      itemId: "f1",
-      url: "https://file",
-    } as never);
-    renderModal();
-    const json = JSON.stringify([{ KeyName: "greeting" }]);
-    dropFile(makeFile("data.json", json, "application/json"));
-    await screen.findByText("data.json");
-    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
-    await waitFor(() => expect(showSuccessToast).toHaveBeenCalled());
-    expect(completeUploadMut).not.toHaveBeenCalled();
+  it("accepts a file with an upper-case extension (SPEC13 C6)", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await chooseFile(user, new File(["[]"], "KEYS.JSON", { type: "application/json" }));
+    expect(screen.getByText("KEYS.JSON")).toBeInTheDocument();
+    expect(mocks.showErrorToast).not.toHaveBeenCalled();
   });
 
-  it("should call completion and succeed when the upload is verified", async () => {
-    presign.mockResolvedValue({
-      isSuccess: true,
-      fileId: "f1",
-      fileVersionId: "v1",
-      uploadUrl: "https://up",
-      uploadCompletionRequired: true,
-    });
-    uploadFileMut.mockResolvedValue({});
-    completeUploadMut.mockResolvedValue({ isSuccess: true, verificationStatus: "Verified" });
-    importMut.mockResolvedValue({});
-    vi.mocked(storageService.file.getFileByFileId).mockResolvedValue({
-      itemId: "f1",
-      url: "https://file",
-    } as never);
-    renderModal();
-    const json = JSON.stringify([{ KeyName: "greeting" }]);
-    dropFile(makeFile("data.json", json, "application/json"));
-    await screen.findByText("data.json");
-    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
-    await waitFor(() =>
-      expect(completeUploadMut).toHaveBeenCalledWith({ fileId: "f1", fileVersionId: "v1" }),
+  it("describes and downloads the template of the chosen format (H10)", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(["x"]) });
+    vi.stubGlobal("fetch", fetchMock);
+    const createObjectURL = vi.fn(() => "blob:x");
+    const revokeObjectURL = vi.fn();
+    Object.assign(window.URL, { createObjectURL, revokeObjectURL });
+    try {
+      renderDialog();
+      fireEvent.click(screen.getByRole("combobox", { name: "Template format" }));
+      fireEvent.click(screen.getByRole("option", { name: "CSV" }));
+      expect(screen.getByTestId("import-format-note")).toHaveTextContent("CSV format");
+      expect(screen.getByTestId("import-format-note")).toHaveTextContent("KeyName");
+      fireEvent.click(screen.getByRole("button", { name: "Download template" }));
+      await waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("localization_csv.csv")),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shows a refused file's reason and problem lines inline and keeps the file (C2)", async () => {
+    server.use(
+      uilmImportPreviewHandler(() => ({
+        status: 400,
+        body: importErrorBody("MISSING_COLUMNS", "FileId", [{ row: 0, message: "KeyName" }]),
+      })),
     );
-    await waitFor(() => expect(showSuccessToast).toHaveBeenCalled());
+    const user = userEvent.setup();
+    renderDialog();
+    await chooseFile(user);
+    await user.click(reviewButton());
+
+    const error = await screen.findByTestId("import-file-error");
+    expect(error).toHaveAttribute("role", "alert");
+    expect(error).toHaveTextContent("This file is missing required columns:");
+    expect(within(error).getByRole("listitem")).toHaveTextContent("KeyName");
+    expect(screen.getByText("keys.json")).toBeInTheDocument();
+    expect(reviewButton()).not.toBeDisabled();
+    expect(screen.queryByTestId("import-review-summary")).not.toBeInTheDocument();
   });
 
-  it("should surface an error toast and skip import when completion is rejected", async () => {
-    presign.mockResolvedValue({
-      isSuccess: true,
-      fileId: "f1",
-      fileVersionId: "v1",
-      uploadUrl: "https://up",
-      uploadCompletionRequired: true,
-    });
-    uploadFileMut.mockResolvedValue({});
-    completeUploadMut.mockResolvedValue({
-      isSuccess: true,
-      verificationStatus: "Rejected",
-      rejectionReason: "real_file_type_mismatch",
-    });
-    renderModal();
-    const json = JSON.stringify([{ KeyName: "greeting" }]);
-    dropFile(makeFile("data.json", json, "application/json"));
-    await screen.findByText("data.json");
-    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
-    await waitFor(() =>
-      expect(showErrorToast).toHaveBeenCalledWith({ errors: "real_file_type_mismatch" }),
+  it("explains TOO_MANY_KEYS and lists row problems as 'Row n' (C2)", async () => {
+    server.use(
+      uilmImportPreviewHandler(() => ({ status: 400, body: importErrorBody("TOO_MANY_KEYS") })),
     );
-    expect(importMut).not.toHaveBeenCalled();
-  });
+    const user = userEvent.setup();
+    renderDialog();
+    await chooseFile(user);
+    await user.click(reviewButton());
+    expect(await screen.findByTestId("import-file-error")).toHaveTextContent(
+      "This file has more than 20,000 keys. Split it and import each part.",
+    );
 
-  it("should error the upload when the pre-signed URL fails", async () => {
-    presign.mockResolvedValue({ isSuccess: false, errors: ["boom"] });
-    renderModal();
-    const json = JSON.stringify([{ KeyName: "greeting" }]);
-    dropFile(makeFile("data.json", json, "application/json"));
-    await screen.findByText("data.json");
-    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
-    await waitFor(() => expect(showErrorToast).toHaveBeenCalled());
-  });
-
-  it("should reject an xlsx file with invalid binary content", async () => {
-    renderModal();
-    dropFile(
-      makeFile(
-        "bad.xlsx",
-        "not-a-real-zip",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    server.use(
+      uilmImportPreviewHandler(() => ({
+        status: 400,
+        body: importErrorBody("INVALID_FILE", "FileId", [
+          { row: 12, message: "Resources must be an array" },
+        ]),
+      })),
+    );
+    await user.click(reviewButton());
+    await waitFor(() =>
+      expect(screen.getByTestId("import-file-error")).toHaveTextContent(
+        "Row 12: Resources must be an array",
       ),
     );
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
   });
 
-  it("should reject a JSON file whose Resources is not an array", async () => {
-    renderModal();
-    const json = JSON.stringify([{ KeyName: "k", Resources: "oops" }]);
-    dropFile(makeFile("bad.json", json, "application/json"));
+  it("shows a toast and stays on step 0 when the upload or the preview fails otherwise (C3)", async () => {
+    mocks.getPresignedUrl.mockResolvedValueOnce({ isSuccess: false, errors: "Storage is down" });
+    const user = userEvent.setup();
+    renderDialog();
+    await chooseFile(user);
+    await user.click(reviewButton());
     await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
+      expect(mocks.showErrorToast).toHaveBeenCalledWith({ errors: "Storage is down" }),
     );
+    expect(reviewButton()).not.toBeDisabled();
+
+    server.use(
+      uilmImportPreviewHandler(() => ({
+        status: 502,
+        body: importErrorBody("FILE_DOWNLOAD_FAILED"),
+      })),
+    );
+    await user.click(reviewButton());
+    await waitFor(() => expect(mocks.showErrorToast).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId("import-file-error")).not.toBeInTheDocument();
+    expect(screen.getByText("keys.json")).toBeInTheDocument();
+    expect(reviewButton()).not.toBeDisabled();
   });
 
-  it("should still succeed when the uploaded-file lookup fails", async () => {
-    presign.mockResolvedValue({
-      isSuccess: true,
-      fileId: "f1",
-      uploadUrl: "https://up",
+  it("sends one upload for a double-clicked Review changes (C7)", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await chooseFile(user);
+    const button = reviewButton();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await screen.findByTestId("import-review-summary");
+    expect(mocks.getPresignedUrl).toHaveBeenCalledTimes(1);
+    expect(calls.preview).toHaveLength(1);
+  });
+
+  it("never imports when cancelled on step 0 or step 1 (C11)", async () => {
+    const user = userEvent.setup();
+    const { onClose, onImportStarted } = renderDialog();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await openReview(user);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(calls.apply).toHaveLength(0);
+    expect(onImportStarted).not.toHaveBeenCalled();
+  });
+});
+
+describe("ImportKeysDialog — review", () => {
+  it("uploads, reviews, focuses the step heading and shows the review (H2, H3, H4, H11)", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await openReview(user);
+
+    expect(mocks.getPresignedUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "keys.json", projectKey: "pk" }),
+    );
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1);
+    expect(calls.preview).toEqual([{ fileId: "file-1" }]);
+    await waitFor(() => expect(screen.getByTestId("import-step-heading")).toHaveFocus());
+    expect(screen.getByTestId("import-step-heading")).toHaveTextContent("Review changes");
+    expect(dialog().className).toContain("w-[min(96vw,1100px)]");
+
+    expect(screen.getByTestId("import-review-summary")).toHaveTextContent(
+      "3 keys: 1 new, 1 changed, 1 blocked",
+    );
+    expect(screen.getByTestId("import-review-warning")).toHaveTextContent(
+      "1 language not in this project will be skipped: it-IT",
+    );
+    const modules = screen.getAllByTestId("import-review-module");
+    expect(modules[0]).toHaveTextContent("app");
+    expect(within(modules[0]).getByTestId("import-status-chip")).toHaveTextContent("New");
+    expect(modules[1]).toHaveTextContent("web");
+
+    // Changed first (D2): page 1 of 50.
+    expect(calls.keys[0]).toEqual({
+      reviewId: "review-1",
+      page: 1,
+      pageSize: 50,
+      status: "changed",
+      moduleName: null,
+      search: null,
     });
-    uploadFileMut.mockResolvedValue({});
-    importMut.mockResolvedValue({});
-    vi.mocked(storageService.file.getFileByFileId).mockRejectedValue(new Error("lookup failed"));
-    renderModal();
-    const json = JSON.stringify([{ KeyName: "greeting" }]);
-    dropFile(makeFile("data.json", json, "application/json"));
-    await screen.findByText("data.json");
-    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
-    await waitFor(() => expect(showSuccessToast).toHaveBeenCalled());
+    const rows = screen.getAllByTestId("import-review-key");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("web · btn.save");
+    expect(within(rows[0]).getByTestId("import-status-chip")).toHaveTextContent("Changed");
+    expect(rows[0]).toHaveTextContent("de-DE");
+    expect(rows[0]).toHaveTextContent("Speichern");
+    expect(rows[0]).toHaveTextContent("Sichern");
+    expect(importButton()).toHaveTextContent("Import 2 keys");
+    expect(importButton()).not.toBeDisabled();
   });
 
-  it("should error the upload when no files are selected", async () => {
-    // Render with the upload disabled state exercised via handleUpload guard is
-    // covered through the enabled path above; here we verify empty-select guard
-    // by clicking upload before any file is added is impossible (button disabled),
-    // so assert the button is disabled initially.
-    renderModal();
-    expect((screen.getByRole("button", { name: "Upload" }) as HTMLButtonElement).disabled).toBe(
-      true,
+  it("requests the list again on filter, search and page changes, resetting to page 1 (H5, H12)", async () => {
+    const many: ILanguageImportReviewKey[] = Array.from({ length: 120 }, (_, i) => ({
+      rowIndex: i + 1,
+      moduleName: i % 2 ? "web" : "app",
+      keyName: `key.${i + 1}`,
+      status: "new",
+      reasonCode: null,
+      changes: [{ culture: "en-US", current: null, incoming: `v${i}` }],
+    }));
+    server.use(
+      uilmImportPreviewHandler(
+        () => ({
+          body: exampleReview({
+            summary: {
+              totalKeys: 120,
+              newKeys: 120,
+              changedKeys: 0,
+              unchangedKeys: 0,
+              blockedKeys: 0,
+              newModules: 0,
+            },
+          }),
+        }),
+        calls.preview,
+      ),
+      uilmImportReviewKeysHandler(
+        (body) => ({ body: exampleReviewKeysPage(body, many) }),
+        calls.keys,
+      ),
     );
+    const user = userEvent.setup();
+    renderDialog();
+    await openReview(user);
+    expect(calls.keys.at(-1)).toMatchObject({ status: "new", page: 1 });
+    expect(screen.getAllByTestId("import-review-key")).toHaveLength(50);
+    expect(screen.getByTestId("import-review-total")).toHaveTextContent("120 keys match.");
+    expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /next/i }));
+    await waitFor(() => expect(calls.keys.at(-1)).toMatchObject({ page: 2 }));
+    await screen.findByText("Page 2 of 3");
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Module" }));
+    fireEvent.click(screen.getByRole("option", { name: "web" }));
+    await waitFor(() => expect(calls.keys.at(-1)).toMatchObject({ moduleName: "web", page: 1 }));
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
+    fireEvent.click(screen.getByRole("option", { name: "All" }));
+    await waitFor(() => expect(calls.keys.at(-1)).toMatchObject({ status: null, page: 1 }));
+
+    await user.type(screen.getByRole("textbox", { name: "Search keys" }), "  key.1 ");
+    await waitFor(() => expect(calls.keys.at(-1)).toMatchObject({ search: "key.1", page: 1 }));
+    // One request for the debounced search, not one per keystroke.
+    expect(calls.keys.filter((c) => c.search && c.search !== "key.1")).toHaveLength(0);
   });
 
-  it("should change the template format", () => {
-    renderModal();
-    fireEvent.click(screen.getByRole("combobox"));
-    fireEvent.click(screen.getByRole("option", { name: "CSV" }));
-    expect(screen.getByRole("combobox").textContent).toContain("CSV");
-  });
-
-  it("should download the selected template", async () => {
-    const blob = new Blob(["x"]);
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, blob: async () => blob }));
-    vi.stubGlobal("URL", {
-      createObjectURL: vi.fn(() => "blob:url"),
-      revokeObjectURL: vi.fn(),
-    });
-    renderModal();
-    // The download icon button is the first ghost/icon button in the footer.
-    fireEvent.click(screen.getAllByRole("button")[0]);
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-  });
-
-  it("should toast an error when download fails", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
-    renderModal();
-    const iconButtons = screen.getAllByRole("button");
-    fireEvent.click(iconButtons[0]);
-    await waitFor(() => expect(showErrorToast).toHaveBeenCalled());
-  });
-
-  it("should accept a valid XLSX file parsed from a real archive", async () => {
-    renderModal();
-    const file = makeXlsxFile("data.xlsx", sheetXml("[]"));
-    dropFile(file);
-    expect(await screen.findByText("data.xlsx")).toBeTruthy();
-  });
-
-  it("should reject an XLSX file whose routes column is malformed", async () => {
-    renderModal();
-    const file = makeXlsxFile("bad-routes.xlsx", sheetXml("notarray"));
-    dropFile(file);
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
-  });
-
-  it("should reject an XLSX file missing the keyName header", async () => {
-    const sheet =
-      '<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData>' +
-      '<row r="1"><c r="A1" t="inlineStr"><is><t>foo</t></is></c>' +
-      '<c r="B1" t="inlineStr"><is><t>bar</t></is></c></row>' +
-      '<row r="2"><c r="A2" t="inlineStr"><is><t>x</t></is></c>' +
-      '<c r="B2" t="inlineStr"><is><t>y</t></is></c></row>' +
-      "</sheetData></worksheet>";
-    renderModal();
-    dropFile(makeXlsxFile("nokey.xlsx", sheet, false));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
-  });
-
-  it("should reject an XLSX file with only a header row", async () => {
-    const sheet =
-      '<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData>' +
-      '<row r="1"><c r="A1" t="s"><v>0</v></c></row>' +
-      "</sheetData></worksheet>";
-    renderModal();
-    dropFile(makeXlsxFile("empty.xlsx", sheet));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
-  });
-
-  it("should reject an XLSX archive missing its worksheet", async () => {
-    const bytes = buildZip([{ name: "xl/sharedStrings.xml", content: SHARED_STRINGS }]);
-    renderModal();
-    dropFile(
-      new File([bytes as unknown as BlobPart], "noworksheet.xlsx", {
-        type: XLSX_MIME,
+  it("keeps the previous rows busy while the next page loads", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const user = userEvent.setup();
+    renderDialog();
+    await openReview(user);
+    server.use(
+      http.post(UILM_IMPORT_REVIEW_KEYS_PATTERN, async ({ request }) => {
+        const body = (await request.json()) as ILanguageImportReviewKeysRequest;
+        await gate;
+        return HttpResponse.json(exampleReviewKeysPage(body));
       }),
     );
+    fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
+    fireEvent.click(screen.getByRole("option", { name: "All" }));
     await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
+      expect(screen.getByTestId("import-review-keys")).toHaveAttribute("aria-busy", "true"),
     );
+    expect(screen.getByText("web · btn.save")).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(screen.getAllByTestId("import-review-key")).toHaveLength(3));
+    expect(screen.getByTestId("import-review-keys")).toHaveAttribute("aria-busy", "false");
+    expect(screen.getByText("Skipped: the row has no key name.")).toBeInTheDocument();
   });
 
-  it("should accept a semicolon-delimited CSV with quoted fields", async () => {
-    renderModal();
-    // A language column (en-US) stands in for resources; the escaped quote
-    // exercises the CSV quote-parsing branch.
-    const csv = 'keyName;en-US\n"greet";"say ""hi"""\n';
-    dropFile(makeFile("semi.csv", csv, "text/csv"));
-    expect(await screen.findByText("semi.csv")).toBeTruthy();
-  });
-
-  it("should accept a CSV with a newline inside a quoted field", async () => {
-    renderModal();
-    const csv = 'keyName,en-US\n"greeting","line one\nline two"\n';
-    dropFile(makeFile("multiline.csv", csv, "text/csv"));
-    expect(await screen.findByText("multiline.csv")).toBeTruthy();
-  });
-
-  it("should accept a CSV whose rows continue across records", async () => {
-    renderModal();
-    // The first physical line has fewer columns than the header and merges
-    // into the following record, exercising the continuation logic.
-    const csv = "keyName,en-US\nonlyone\nb,c\n";
-    dropFile(makeFile("continued.csv", csv, "text/csv"));
-    expect(await screen.findByText("continued.csv")).toBeTruthy();
-  });
-
-  it("should reject a CSV with an unterminated quoted field", async () => {
-    renderModal();
-    const csv = 'keyName,resources\n"unterminated\n';
-    dropFile(makeFile("unterminated.csv", csv, "text/csv"));
+  it("discards an answer for an older filter (C10)", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await openReview(user);
+    server.use(
+      http.post(UILM_IMPORT_REVIEW_KEYS_PATTERN, async ({ request }) => {
+        const body = (await request.json()) as ILanguageImportReviewKeysRequest;
+        // The "new" answer comes back last.
+        if (body.status === "new") await delay(150);
+        return HttpResponse.json(exampleReviewKeysPage(body));
+      }),
+    );
+    fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
+    fireEvent.click(screen.getByRole("option", { name: "New" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
+    fireEvent.click(screen.getByRole("option", { name: "Blocked" }));
     await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
+      expect(screen.getByTestId("import-review-keys")).toHaveAttribute("aria-busy", "false"),
     );
+    await act(() => delay(200));
+    const rows = screen.getAllByTestId("import-review-key");
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]).getByTestId("import-status-chip")).toHaveTextContent("Blocked");
   });
 
-  it("should reject a CSV whose resources value lacks a culture separator", async () => {
-    renderModal();
-    const csv = "keyName,resources\ngreeting,nocolon\n";
-    dropFile(makeFile("badres.csv", csv, "text/csv"));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
-  });
-
-  it("should reject a CSV whose routes value is malformed", async () => {
-    renderModal();
-    const csv = "keyName,resources,routes\ngreeting,en-US:Hi,notarray\n";
-    dropFile(makeFile("badroutes.csv", csv, "text/csv"));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
-  });
-
-  it("should reject a CSV whose keyName cell is empty", async () => {
-    renderModal();
-    const csv = "keyName,resources\n,en-US:Hi\n";
-    dropFile(makeFile("emptykey.csv", csv, "text/csv"));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
-  });
-
-  it("should reject a JSON file whose Routes is not an array", async () => {
-    renderModal();
-    const json = JSON.stringify([{ KeyName: "k", Routes: "oops" }]);
-    dropFile(makeFile("badroutes.json", json, "application/json"));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
-  });
-
-  it("should reject a JSON resource entry with non-string fields", async () => {
-    renderModal();
-    const json = JSON.stringify([{ KeyName: "k", Resources: [{ Value: 1, Culture: "en-US" }] }]);
-    dropFile(makeFile("badresource.json", json, "application/json"));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
-  });
-
-  it("should reject an empty JSON array", async () => {
-    renderModal();
-    dropFile(makeFile("empty.json", "[]", "application/json"));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
-  });
-
-  it("should reject a JSON payload that is not an array", async () => {
-    renderModal();
-    dropFile(makeFile("object.json", "{}", "application/json"));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Invalid File" })),
-    );
-  });
-
-  it("should reject a file with an unsupported extension", async () => {
-    renderModal();
-    dropFile(makeFile("notes.txt", "hello", "text/plain"));
-    // A disallowed extension never reaches the file list.
-    await waitFor(() => expect(screen.queryByText("notes.txt")).toBeNull());
-  });
-
-  it("should clear the selection when a file is removed", async () => {
-    renderModal();
-    const json = JSON.stringify([{ KeyName: "greeting" }]);
-    dropFile(makeFile("data.json", json, "application/json"));
-    await screen.findByText("data.json");
-    fireEvent.click(screen.getByText("remove item 0"));
-    await waitFor(() => expect(screen.queryByText("data.json")).toBeNull());
-  });
-
-  // The upload catch normalises whatever was thrown into something the toast can
-  // render. Each shape below takes a different branch of that fallback chain, and
-  // the last one is the guard against surfacing nothing useful to the user.
-  describe("upload error messages", () => {
-    const uploadAndCatch = async (thrown: unknown) => {
-      presign.mockRejectedValue(thrown);
-      renderModal();
-      dropFile(
-        makeFile("data.json", JSON.stringify([{ KeyName: "greeting" }]), "application/json"),
-      );
-      await screen.findByText("data.json");
-      fireEvent.click(screen.getByRole("button", { name: "Upload" }));
-      await waitFor(() => expect(showErrorToast).toHaveBeenCalled());
-      return vi.mocked(showErrorToast).mock.calls.at(-1)?.[0];
-    };
-
-    it("joins an errors array carried on the thrown value", async () => {
-      expect(await uploadAndCatch({ errors: ["too big", "wrong type"] })).toEqual({
-        errors: "too big, wrong type",
-      });
+  it("does not send a search over 200 characters and shows a hint (C12)", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await openReview(user);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search keys" }), {
+      target: { value: "x".repeat(201) },
     });
+    expect(screen.getByTestId("import-search-too-long")).toHaveTextContent(
+      "Search is limited to 200 characters.",
+    );
+    await act(() => delay(400));
+    expect(calls.keys.some((c) => (c.search ?? "").length > 200)).toBe(false);
+  });
 
-    it("passes through a field keyed errors object", async () => {
-      // isErrorWithErrors only matches when errors is itself an object, so a
-      // validation map reaches the toast unflattened.
-      const errors = { keyName: ["is required"] };
-      expect(await uploadAndCatch({ errors })).toEqual({ errors });
-    });
+  it("goes Back with the file kept and reviews again without uploading again (H6)", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await openReview(user);
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(screen.getByTestId("import-step-heading")).toHaveFocus());
+    expect(screen.getByText("keys.json")).toBeInTheDocument();
+    await user.click(reviewButton());
+    await screen.findByTestId("import-review-summary");
+    expect(mocks.getPresignedUrl).toHaveBeenCalledTimes(1);
+    expect(calls.preview).toHaveLength(2);
+  });
 
-    it("keeps the whole value when errors is a bare string", async () => {
-      // A string errors field fails the isErrorWithErrors guard, so this lands in
-      // the generic object branch rather than being unwrapped.
-      const thrown = { errors: "single failure" };
-      expect(await uploadAndCatch(thrown)).toEqual({ errors: thrown });
-    });
+  it("disables the import of a review with nothing to import (C6)", async () => {
+    server.use(uilmImportPreviewHandler(() => ({ body: unchangedReview() })));
+    const user = userEvent.setup();
+    renderDialog();
+    await chooseFile(user);
+    await user.click(reviewButton());
+    expect(await screen.findByTestId("import-nothing-to-import")).toHaveTextContent(
+      "Nothing to import: every key is unchanged or blocked.",
+    );
+    expect(importButton()).toBeDisabled();
+    expect(importButton()).toHaveTextContent("Nothing to import");
+    await waitFor(() => expect(calls.keys.at(-1)).toMatchObject({ status: null }));
+  });
 
-    it("uses the message of a thrown Error", async () => {
-      expect(await uploadAndCatch(new Error("network down"))).toEqual({
-        errors: "network down",
-      });
-    });
+  it("re-runs the review when a page says it expired (C5)", async () => {
+    let expired = true;
+    server.use(
+      uilmImportReviewKeysHandler((body) =>
+        expired && body.reviewId === "review-1"
+          ? { status: 404, body: importErrorBody("REVIEW_NOT_FOUND", "ReviewId") }
+          : { body: exampleReviewKeysPage(body) },
+      ),
+      uilmImportPreviewHandler(() => {
+        const first = calls.preview.length === 1;
+        if (!first) expired = false;
+        return { body: exampleReview({ reviewId: first ? "review-1" : "review-2" }) };
+      }, calls.preview),
+    );
+    const user = userEvent.setup();
+    renderDialog();
+    await chooseFile(user);
+    await user.click(reviewButton());
+    await waitFor(() =>
+      expect(mocks.showErrorToast).toHaveBeenCalledWith({
+        errors: "The review expired. It has been run again.",
+      }),
+    );
+    await waitFor(() => expect(calls.preview).toHaveLength(2));
+    await screen.findAllByTestId("import-review-key");
+    expect(mocks.getPresignedUrl).toHaveBeenCalledTimes(1);
+  });
+});
 
-    it("joins a thrown array", async () => {
-      expect(await uploadAndCatch(["first", "second"])).toEqual({
-        errors: "first, second",
-      });
-    });
+describe("ImportKeysDialog — import and result", () => {
+  it("imports with the review fields, then shows the correlated result (H7, H8, C9)", async () => {
+    const user = userEvent.setup();
+    const { onImportStarted, onImportRequestFailed } = renderDialog();
+    await openReview(user);
+    await user.click(importButton());
 
-    it("passes through a thrown string", async () => {
-      expect(await uploadAndCatch("plain failure")).toEqual({ errors: "plain failure" });
+    await screen.findByTestId("import-started");
+    expect(calls.apply).toHaveLength(1);
+    const sent = calls.apply[0];
+    expect(sent).toEqual({
+      messageCoRelationId: expect.any(String),
+      fileId: "file-1",
+      projectKey: "pk",
+      reviewId: "review-1",
+      contentHash: "hash-1",
+      reviewFingerprint: "fingerprint-1",
     });
+    expect(onImportStarted).toHaveBeenCalledWith({
+      correlationId: sent.messageCoRelationId,
+      fileName: "keys.json",
+    });
+    expect(onImportRequestFailed).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId("import-step-heading")).toHaveFocus());
+    expect(screen.getByTestId("import-started")).toHaveTextContent(
+      "Import started. You can close this dialog; progress also shows on the page.",
+    );
+    expect(dialog().className).toContain("sm:max-w-[640px]");
 
-    it("passes through a thrown object as is", async () => {
-      const thrown = { code: 500 };
-      expect(await uploadAndCatch(thrown)).toEqual({ errors: thrown });
-    });
+    // Another import's notification is ignored (C9).
+    act(() => dispatchImportNotification(importNotification("someone-else", false)));
+    expect(screen.getByTestId("import-started")).toBeInTheDocument();
 
-    it("falls back to a readable message when nothing usable was thrown", async () => {
-      expect(await uploadAndCatch(null)).toEqual({
-        errors: "An unexpected error occurred during upload. Please try again.",
-      });
+    act(() => dispatchImportNotification(importNotification(sent.messageCoRelationId, true)));
+    const result = await screen.findByTestId("import-result");
+    expect(within(result).getByTestId("import-result-created")).toHaveTextContent("Created1");
+    expect(within(result).getByTestId("import-result-updated")).toHaveTextContent("Updated1");
+    expect(within(result).getByTestId("import-result-unchanged")).toHaveTextContent("Unchanged0");
+    expect(within(result).getByTestId("import-result-skipped")).toHaveTextContent("Skipped1");
+    expect(within(result).getByTestId("import-result-new-modules")).toHaveTextContent(
+      "New modules1",
+    );
+    expect(within(result).getByTestId("import-result-skipped-languages")).toHaveTextContent(
+      "it-IT",
+    );
+    // The footer Close beside the dialog's own close icon.
+    expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(2);
+    // SPEC19 H1, carried into the done step: imported keys reach the files only after a publish.
+    expect(screen.getByText("Needs publish")).toHaveAttribute("tabindex", "0");
+  });
+
+  it("shows the mapped reason of a failed import (C8)", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await openReview(user);
+    await user.click(importButton());
+    await screen.findByTestId("import-started");
+    act(() =>
+      dispatchImportNotification(
+        importNotification(
+          calls.apply[0].messageCoRelationId,
+          false,
+          exampleImportResult({ errorCode: "PARTIALLY_APPLIED" }),
+        ),
+      ),
+    );
+    const failure = await screen.findByTestId("import-failed-reason");
+    expect(failure).toHaveAttribute("role", "alert");
+    expect(failure).toHaveTextContent("Import failed");
+    expect(failure).toHaveTextContent("import the same file again to complete it");
+    // A failed import changed nothing to publish.
+    expect(screen.queryByText("Needs publish")).not.toBeInTheDocument();
+  });
+
+  it("re-reviews after a 409 and stays on step 1 with the new counts (C4, C15)", async () => {
+    server.use(
+      uilmImportHandler(
+        () => ({ status: 409, body: importErrorBody("KEYS_CHANGED_AFTER_REVIEW", "ReviewId") }),
+        calls.apply,
+      ),
+      uilmImportPreviewHandler(
+        () =>
+          calls.preview.length === 1
+            ? { body: exampleReview() }
+            : {
+                body: exampleReview({
+                  reviewId: "review-2",
+                  summary: {
+                    totalKeys: 3,
+                    newKeys: 0,
+                    changedKeys: 2,
+                    unchangedKeys: 0,
+                    blockedKeys: 1,
+                    newModules: 0,
+                  },
+                }),
+              },
+        calls.preview,
+      ),
+    );
+    const user = userEvent.setup();
+    const { onImportRequestFailed } = renderDialog();
+    await openReview(user);
+    await user.click(importButton());
+
+    await waitFor(() =>
+      expect(mocks.showErrorToast).toHaveBeenCalledWith({
+        errors: "Keys or the file changed after your review. The review has been updated.",
+      }),
+    );
+    expect(onImportRequestFailed).toHaveBeenCalledWith(calls.apply[0].messageCoRelationId);
+    await waitFor(() =>
+      expect(screen.getByTestId("import-review-summary")).toHaveTextContent(
+        "3 keys: 2 changed, 1 blocked",
+      ),
+    );
+    expect(calls.preview).toEqual([{ fileId: "file-1" }, { fileId: "file-1" }]);
+    expect(mocks.getPresignedUrl).toHaveBeenCalledTimes(1);
+    expect(importButton()).toHaveTextContent("Import 2 keys");
+    expect(screen.queryByTestId("import-started")).not.toBeInTheDocument();
+  });
+
+  it("sends one import for a double click, and treats REVIEW_ALREADY_APPLIED as started (C7)", async () => {
+    server.use(
+      uilmImportHandler(
+        () =>
+          calls.apply.length === 1
+            ? { status: 504, body: { isSuccess: false, errors: { general: "timeout" } } }
+            : { status: 409, body: importErrorBody("REVIEW_ALREADY_APPLIED", "ReviewId") },
+        calls.apply,
+      ),
+    );
+    const user = userEvent.setup();
+    const { onImportStarted } = renderDialog();
+    await openReview(user);
+    fireEvent.click(importButton());
+    fireEvent.click(importButton());
+    await waitFor(() => expect(mocks.showErrorToast).toHaveBeenCalled());
+    expect(calls.apply).toHaveLength(1);
+
+    // The retry is refused because the first request was queued after all: wait for that import.
+    await user.click(importButton());
+    await screen.findByTestId("import-started");
+    expect(calls.apply).toHaveLength(2);
+    const first = calls.apply[0].messageCoRelationId;
+    expect(onImportStarted).toHaveBeenLastCalledWith({
+      correlationId: first,
+      fileName: "keys.json",
     });
+    act(() => dispatchImportNotification(importNotification(first, true)));
+    expect(await screen.findByTestId("import-result")).toBeInTheDocument();
+  });
+
+  it("tells the page an import that failed to start is gone (C15) and shows other apply errors inline", async () => {
+    server.use(
+      uilmImportHandler(
+        () => ({ status: 400, body: importErrorBody("REVIEW_MISMATCH", "ReviewFingerprint") }),
+        calls.apply,
+      ),
+    );
+    const user = userEvent.setup();
+    const { onImportStarted, onImportRequestFailed } = renderDialog();
+    await openReview(user);
+    await user.click(importButton());
+    const error = await screen.findByTestId("import-review-error");
+    expect(error).toHaveTextContent("The review does not match this import");
+    const id = calls.apply[0].messageCoRelationId;
+    expect(onImportStarted).toHaveBeenCalledWith({ correlationId: id, fileName: "keys.json" });
+    expect(onImportRequestFailed).toHaveBeenCalledWith(id);
+    expect(onImportStarted.mock.invocationCallOrder[0]).toBeLessThan(
+      onImportRequestFailed.mock.invocationCallOrder[0],
+    );
+    expect(importButton()).not.toBeDisabled();
   });
 });

@@ -118,6 +118,18 @@ export class LocalizationApi {
     return created!.itemId;
   }
 
+  /** The id of the module named `moduleName`, or undefined when the project has none. */
+  async moduleId(moduleName: string): Promise<string | undefined> {
+    const modules = await this.json<{ itemId: string; moduleName: string }[]>(
+      await this.page.request.get(
+        `${this.base}/Module/GetModulesForCurrentTenant?_=${Date.now()}`,
+        { headers: this.headers },
+      ),
+      "list modules",
+    );
+    return modules.find((module) => module.moduleName === moduleName)?.itemId;
+  }
+
   async deleteModule(itemId: string) {
     await this.page.request.delete(
       `${this.base}/Module/Delete?itemId=${encodeURIComponent(itemId)}&deleteKeys=true`,
@@ -628,9 +640,9 @@ export class TranslationsPage {
     await expect(this.importKeysDialog).toBeHidden();
   }
 
-  async selectFileType(type: "JSON" | "CSV") {
-    const combobox = this.page.getByRole("combobox");
-    await combobox.click();
+  /** The template format of the Import keys dialog (its note follows the format). */
+  async selectFileType(type: "JSON" | "CSV" | "XLSX") {
+    await this.page.getByRole("combobox", { name: "Template format" }).click();
     await this.page.getByRole("option", { name: type }).click();
   }
 
@@ -656,19 +668,86 @@ export class TranslationsPage {
     await expect(this.page.getByText(fileName, { exact: true })).toBeVisible({ timeout: 15_000 });
   }
 
-  async clickUploadButton() {
-    const uploadButton = this.page.getByRole("button", { name: "Upload" });
-    await expect(uploadButton).toBeEnabled({ timeout: 15_000 });
-    await uploadButton.click();
+  // ─── Import keys wizard (SPEC21): Choose file → Review changes → Done ──────────────
+
+  importDialog() {
+    return this.page.getByRole("dialog").filter({ has: this.importKeysDialog });
   }
 
-  async expectUploadSuccessVisible() {
-    await expect(
-      this.page.getByText(
-        withPublishReminder("Upload complete. Your translation keys are being processed."),
-        { exact: true },
-      ),
-    ).toBeVisible({ timeout: 60_000 });
+  stepHeading() {
+    return this.page.getByTestId("import-step-heading");
+  }
+
+  reviewChangesButton() {
+    return this.importDialog().getByRole("button", { name: "Review changes" });
+  }
+
+  importSubmitButton() {
+    return this.page.getByTestId("import-keys-submit");
+  }
+
+  /** Step 1 → 2: uploads the chosen file and waits for the review (or for the inline file error). */
+  async clickReviewChanges() {
+    await expect(this.reviewChangesButton()).toBeEnabled({ timeout: 15_000 });
+    await this.reviewChangesButton().click();
+  }
+
+  async expectReviewLoaded() {
+    await expect(this.page.getByTestId("import-review-summary")).toBeVisible({ timeout: 60_000 });
+    await expect(this.stepHeading()).toBeFocused();
+  }
+
+  async expectFileError(text: string | RegExp) {
+    await expect(this.page.getByTestId("import-file-error")).toContainText(text, {
+      timeout: 60_000,
+    });
+  }
+
+  async filterReviewByStatus(status: "All" | "New" | "Changed" | "Unchanged" | "Blocked") {
+    await this.page.getByRole("combobox", { name: "Status" }).click();
+    await this.page.getByRole("option", { name: status, exact: true }).click();
+  }
+
+  async filterReviewByModule(moduleName: string) {
+    await this.page.getByRole("combobox", { name: "Module" }).click();
+    await this.page.getByRole("option", { name: moduleName, exact: true }).click();
+  }
+
+  async searchReview(text: string) {
+    await this.page.getByRole("textbox", { name: "Search keys" }).fill(text);
+  }
+
+  reviewKeyRows() {
+    return this.page.getByTestId("import-review-key");
+  }
+
+  /**
+   * Step 2 → 3. A file with something to import is imported; a file whose keys are all unchanged (a
+   * re-run against the same project) cannot be, and the review says so.
+   */
+  async importReviewedKeysIfAny(): Promise<"started" | "nothing"> {
+    const submit = this.importSubmitButton();
+    await expect(submit).toBeVisible();
+    if (await submit.isDisabled()) {
+      await expect(this.page.getByTestId("import-nothing-to-import")).toBeVisible();
+      return "nothing";
+    }
+    await submit.click();
+    await expect(this.page.getByTestId("import-started")).toBeVisible({ timeout: 60_000 });
+    return "started";
+  }
+
+  /** Waits on step 3 for this import's result (the completion notification). */
+  async expectImportResult() {
+    await expect(this.page.getByTestId("import-result")).toBeVisible({ timeout: 120_000 });
+  }
+
+  async closeImportDialogFooter() {
+    await this.importDialog()
+      .getByRole("button", { name: /^(Close|Cancel)$/ })
+      .last()
+      .click();
+    await expect(this.importKeysDialog).toBeHidden();
   }
 
   async openExportKeysDialog() {

@@ -1632,6 +1632,28 @@ namespace Localization.DomainService.Repositories
             return await dataBase.GetCollection<BlocksLanguageKey>(_collectionName).Find(expression).ToListAsync();
         }
 
+        public async Task<List<BlocksLanguageKey>> GetKeysForImportAsync(IReadOnlyCollection<string> moduleIds, IReadOnlyCollection<string> keyNames)
+        {
+            ArgumentNullException.ThrowIfNull(moduleIds);
+            ArgumentNullException.ThrowIfNull(keyNames);
+            var keys = new List<BlocksLanguageKey>();
+            if (moduleIds.Count == 0 || keyNames.Count == 0)
+            {
+                return keys;
+            }
+
+            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
+            var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
+            foreach (var names in keyNames.Chunk(1000))
+            {
+                var filter = Builders<BlocksLanguageKey>.Filter.In(k => k.ModuleId, moduleIds)
+                    & Builders<BlocksLanguageKey>.Filter.In(k => k.KeyName, names);
+                keys.AddRange(await collection.Find(filter).ToListAsync().ConfigureAwait(false));
+            }
+
+            return keys;
+        }
+
         public async Task<List<T>> GetUilmResourceKeys<T>(Expression<Func<BlocksLanguageKey, bool>> expression)
         {
             var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
