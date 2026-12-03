@@ -226,7 +226,7 @@ describe("PublishWorkflowAction Manual Trigger warning (#165)", () => {
     data: {},
   });
   const SOME = "Manual Triggers never start the published workflow. Only its other triggers do.";
-  const ALL = "This workflow has only Manual Triggers, so the published workflow will never run.";
+  const ALL = "This workflow has only Manual Triggers, so it cannot be published. Add another trigger to publish it.";
 
   it.each([
     ["first-publish confirm", false, svc.publishWorkflow],
@@ -251,7 +251,7 @@ describe("PublishWorkflowAction Manual Trigger warning (#165)", () => {
     ["first-publish confirm", false, svc.publishWorkflow],
     ["version dialog", true, svc.publishWorkflowNewVersion],
   ])(
-    "H10/H11: the %s warns when every trigger is a Manual Trigger, then publishes as before",
+    "the %s refuses to publish when every trigger is a Manual Trigger",
     async (_l, isDirty, publish) => {
       const user = userEvent.setup();
       wrap(<PublishWorkflowAction isPublished={false} isDirty={isDirty} />, [
@@ -261,8 +261,10 @@ describe("PublishWorkflowAction Manual Trigger warning (#165)", () => {
       await user.click(screen.getByRole("button", { name: /Publish/ }));
       const dialog = await screen.findByRole("dialog");
       expect(within(dialog).getByRole("alert").textContent).toBe(ALL);
-      await user.click(within(dialog).getByRole("button", { name: "Publish" }));
-      await waitFor(() => expect(publish).toHaveBeenCalled());
+      const publishButton = within(dialog).getByRole("button", { name: "Publish" });
+      expect(publishButton).toBeDisabled();
+      await user.click(publishButton);
+      expect(publish).not.toHaveBeenCalled();
     },
   );
 

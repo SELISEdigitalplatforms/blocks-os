@@ -38,8 +38,26 @@ namespace Workflow.DomainService.Tests
 
         private static readonly BsonArray Pin = new() { new BsonDocument("a", 1) };
 
-        /// <summary>A graph whose Manual Trigger still holds parameters (saved through the raw API before #164).</summary>
-        private static WorkflowEntity Graph() => new()
+        /// <summary>
+        /// A graph whose Manual Trigger still holds parameters (saved through the raw API before #164), next to a
+        /// Webhook trigger (a workflow with only Manual Triggers may not be published). <paramref name="withWebhook"/>
+        /// false leaves the Manual Trigger as its only trigger.
+        /// </summary>
+        private static WorkflowEntity Graph(bool withWebhook = true)
+        {
+            var graph = ManualGraph();
+            if (withWebhook)
+            {
+                graph.Nodes.Add(new NodeEntity
+                {
+                    Id = "hook1", Name = "Webhook", Category = "trigger", Type = "webhook", Version = "v1",
+                    Position = new Position(), Parameters = new BsonDocument(),
+                });
+            }
+            return graph;
+        }
+
+        private static WorkflowEntity ManualGraph() => new()
         {
             ItemId = "wf-1",
             Name = "Workflow",
@@ -109,6 +127,41 @@ namespace Workflow.DomainService.Tests
             result.IsSuccess.Should().BeTrue();
             ShouldBeCleared(workflow);
             workflow.PublishedVersionId.Should().Be("ver-1");
+            VerifyNoSchedule();
+        }
+
+        [Fact]
+        public async Task PublishNewVersion_WithOnlyManualTriggers_IsRefusedAndChangesNothing()
+        {
+            var workflow = Graph(withWebhook: false);
+            _workflowRepository.Setup(r => r.GetWorkflowAsync("tenant-wf", "wf-1")).ReturnsAsync(workflow);
+
+            var result = await _service.PublishNewVersionAsync("tenant-wf", new WorkflowPublishNewVersionRequestDto { WorkflowId = "wf-1", Name = "v1" });
+
+            result.IsSuccess.Should().BeFalse();
+            result.Errors!.Values.Should().Contain(WorkflowService.OnlyManualTriggersMessage);
+            workflow.IsPublished.Should().BeFalse();
+            _workflowVersionRepository.Verify(r => r.CreateWorkflowVersionAsync(It.IsAny<WorkflowVersionEntity>()), Times.Never);
+            _workflowRepository.Verify(r => r.UpdateWorkflowAsync(It.IsAny<WorkflowEntity>()), Times.Never);
+            VerifyNoSchedule();
+        }
+
+        [Fact]
+        public async Task PublishVersion_WhoseSnapshotHasOnlyManualTriggers_IsRefusedAndChangesNothing()
+        {
+            var workflow = Graph();
+            _workflowRepository.Setup(r => r.GetWorkflowAsync("tenant-wf", "wf-1")).ReturnsAsync(workflow);
+            _workflowVersionRepository.Setup(r => r.GetWorkflowVersionAsync("tenant-wf", "ver-1")).ReturnsAsync(new WorkflowVersionEntity
+            {
+                ItemId = "ver-1", WorkflowId = "wf-1", TenantId = "tenant-wf", Name = "v1", Snapshot = Graph(withWebhook: false),
+            });
+
+            var result = await _service.PublishVersionAsync("tenant-wf", new WorkflowPublishVersionRequestDto { WorkflowId = "wf-1", VersionId = "ver-1" });
+
+            result.IsSuccess.Should().BeFalse();
+            result.Errors!.Values.Should().Contain(WorkflowService.OnlyManualTriggersMessage);
+            workflow.IsPublished.Should().BeFalse();
+            _workflowRepository.Verify(r => r.UpdateWorkflowAsync(It.IsAny<WorkflowEntity>()), Times.Never);
             VerifyNoSchedule();
         }
 
