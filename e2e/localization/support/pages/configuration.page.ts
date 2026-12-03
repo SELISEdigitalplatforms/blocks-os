@@ -1,5 +1,6 @@
 import { type Page, type Locator, expect } from "@playwright/test";
 import { expectActionsColumnIsLast } from "../table-helpers";
+import { withPublishReminder } from "../publish-status";
 
 export class ConfigurationPage {
   readonly page: Page;
@@ -118,7 +119,7 @@ export class ConfigurationPage {
   }
 
   async waitForLanguageResult(languageName: string) {
-    const successMessage = this.page.getByText("Language added successfully.", { exact: true });
+    const successMessage = this.page.getByText(withPublishReminder("Language added successfully."), { exact: true });
     const duplicateMessage = this.page.getByText(/Language is already added|already added.*language/i);
     const languageRow = this.page.getByRole("row").filter({ hasText: languageName });
 

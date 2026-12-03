@@ -4,6 +4,7 @@ import { tStatic } from "@seliseblocks/genesis-os/i18n";
 import { toast } from "@/hooks/use-toast";
 import { localizationQueryKeys } from "@/modules/localization/constants/query-keys";
 import { refreshLanguageKeyLists } from "@/modules/localization/hooks/language-key-list-cache";
+import { refreshPublishStatus } from "@/modules/localization/hooks/use-publish-status";
 import {
   fetchKeyTranslationBaseline,
   useTranslateKeyWithPolling,
@@ -118,20 +119,28 @@ export const useTranslationJobs = ({
     };
   }, []);
 
-  const onKeySettled = useCallback((keyId: string, outcome: KeyTranslationOutcome) => {
-    setKeyJobs((jobs) => jobs.filter((job) => job.keyId !== keyId));
-    setTranslatingKeys((keys) => withoutKeys(keys, [keyId]));
-    if (outcome === "timedOut") {
-      toast({
-        variant: "info",
-        title: tStatic(LOCALIZATION_LANGUAGE_TABLE_MODULE, "LANGUAGE_TABLE.PROCESSING_TRANSLATION"),
-        description: tStatic(
-          LOCALIZATION_LANGUAGE_TABLE_MODULE,
-          "LANGUAGE_TABLE.TRANSLATION_STILL_RUNNING",
-        ),
-      });
-    }
-  }, []);
+  const onKeySettled = useCallback(
+    (keyId: string, outcome: KeyTranslationOutcome) => {
+      setKeyJobs((jobs) => jobs.filter((job) => job.keyId !== keyId));
+      setTranslatingKeys((keys) => withoutKeys(keys, [keyId]));
+      // A finished translation is a change waiting for Publish Changes.
+      void refreshPublishStatus(queryClient);
+      if (outcome === "timedOut") {
+        toast({
+          variant: "info",
+          title: tStatic(
+            LOCALIZATION_LANGUAGE_TABLE_MODULE,
+            "LANGUAGE_TABLE.PROCESSING_TRANSLATION",
+          ),
+          description: tStatic(
+            LOCALIZATION_LANGUAGE_TABLE_MODULE,
+            "LANGUAGE_TABLE.TRANSLATION_STILL_RUNNING",
+          ),
+        });
+      }
+    },
+    [queryClient],
+  );
 
   const { checkNow } = useTranslateKeyWithPolling(keyJobs, tenantId, onKeySettled);
 
@@ -206,6 +215,7 @@ export const useTranslationJobs = ({
       void queryClient.invalidateQueries({
         queryKey: localizationQueryKeys.languageKeys.detailPrefix,
       });
+      void refreshPublishStatus(queryClient);
 
       if (matchesKeys) {
         const keyIds = openJobs.filter((job) => job.kind === "keys").flatMap((job) => job.keyIds);

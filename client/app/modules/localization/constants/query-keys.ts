@@ -257,4 +257,17 @@ export const localizationQueryKeys = {
     all: ["get-webhook"] as const,
     detail: (tenantId: string) => ["get-webhook", tenantId] as const,
   },
+  /** The "Publish Changes" status, read from the localization timeline (Translations page only). */
+  publishStatus: {
+    all: ["localization-publish-status"] as const,
+    /** The newest `Published` or `PublishFailed` operation. */
+    latest: (tenantId: string) => ["localization-publish-status", "latest", tenantId] as const,
+    /** The newest `Published` operation; read only when the latest one is `PublishFailed`. */
+    lastPublished: (tenantId: string) =>
+      ["localization-publish-status", "last-published", tenantId] as const,
+    /** Operations other than publishes since the last publish. */
+    changesSince: (tenantId: string, startDate: string) =>
+      ["localization-publish-status", "changes-since", tenantId, startDate] as const,
+    changesSincePrefix: ["localization-publish-status", "changes-since"] as const,
+  },
 } as const;
