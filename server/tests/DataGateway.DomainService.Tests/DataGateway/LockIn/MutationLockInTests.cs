@@ -1,4 +1,6 @@
+using System.Text.Json.Nodes;
 using DataGateway.DomainService.Tests.Infrastructure;
+using FluentAssertions;
 
 namespace DataGateway.DomainService.Tests.LockIn;
 
@@ -129,4 +131,69 @@ public class MutationLockInTests
     public Task DeleteManySoft() => RunAsync("deleteMany-soft", $$"""
         mutation { deleteManyProduct(where: { Status: { eq: Draft } }, input: { isHardDelete: false }) { {{Single}} } }
         """, LockInCaller.User("u1"), LockInTenant.WithAuditLog);
+
+    // ---- column rules on a mutation's where and legacy filter (spec #270) ----
+
+    private const string SecretRefusal = "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.";
+
+    /// <summary>
+    /// Runs a mutation that must be refused: one FORBIDDEN error with <paramref name="message"/>, the root field null,
+    /// the data (archive included) as seeded and no event; then compares the golden file.
+    /// </summary>
+    private async Task RefusedAsync(string caseName, string document, LockInCaller caller, string message)
+    {
+        await using var harness = await GatewayLockInHarness.CreateAsync(_fixture, LockInTenant.WithAuditLog);
+        var seeded = (await harness.ExecuteAsync("{ __typename }", LockInCaller.Anonymous)).MongoAfterJson;
+
+        var result = await harness.ExecuteAsync(document, caller);
+
+        var response = JsonNode.Parse(result.ResponseJson)!;
+        response["errors"].Should().NotBeNull("the gateway answered {0}", result.ResponseJson);
+        response["errors"]!.AsArray().Should().ContainSingle();
+        response["errors"]![0]!["extensions"]!["code"]!.GetValue<string>().Should().Be("FORBIDDEN");
+        response["errors"]![0]!["message"]!.GetValue<string>().Should().Be(message);
+        var data = response["data"]!.AsObject();
+        data.Count.Should().Be(1);
+        data.Single().Value.Should().BeNull();
+        result.MongoAfterJson.Should().Be(seeded);
+        JsonNode.Parse(result.EventsJson)!.AsArray().Should().BeEmpty();
+        GoldenFile.Match(caseName, result.ToGoldenJson());
+    }
+
+    /// <summary>G5 (H4, C11).</summary>
+    [Fact]
+    public Task UpdateManyWhereOnMaskedField() => RefusedAsync("updateMany-where-on-masked-field", $$"""
+        mutation { updateManyProduct(where: { Secret: { eq: "s-one" } }, input: { Stock: 1 }) { {{Single}} } }
+        """, LockInCaller.User("u1"), SecretRefusal);
+
+    /// <summary>G5 (H4, C11): soft delete, so a refusal that let it through would write archive rows.</summary>
+    [Fact]
+    public Task DeleteManyWhereOnMaskedField() => RefusedAsync("deleteMany-where-on-masked-field", $$"""
+        mutation { deleteManyProduct(where: { Secret: { startsWith: "s-" } }, input: { isHardDelete: false }) { {{Single}} } }
+        """, LockInCaller.User("u1"), SecretRefusal);
+
+    /// <summary>G5 (H4).</summary>
+    [Fact]
+    public Task UpdateWhereOnMaskedField() => RefusedAsync("update-where-on-masked-field", $$"""
+        mutation { updateProduct(where: { ItemId: { eq: "p1" }, Secret: { eq: "s-one" } }, input: { Price: 9 }) { {{Single}} } }
+        """, LockInCaller.User("u1"), SecretRefusal);
+
+    /// <summary>G5 (H4, C11).</summary>
+    [Fact]
+    public Task DeleteWhereOnMaskedField() => RefusedAsync("delete-where-on-masked-field", $$"""
+        mutation { deleteProduct(where: { Secret: { eq: "s-one" } }, input: { isHardDelete: false }) { {{Single}} } }
+        """, LockInCaller.User("u1", "admin"), SecretRefusal);
+
+    /// <summary>C6: a legacy filter that is not by id is refused on Product, which protects Secret.</summary>
+    [Fact]
+    public Task UpdateLegacyOperatorFilter() => RefusedAsync("update-legacy-operator-filter", $$$"""
+        mutation { updateProduct(filter: "{\"ItemId\":{\"$eq\":\"p1\"}}", input: { Price: 9 }) { {{{Single}}} } }
+        """, LockInCaller.User("u1"),
+        "Argument 'filter' cannot be used on this entity: a column access rule protects some of its fields. Use 'where' and 'order' instead.");
+
+    /// <summary>G6 (H7): the client SDK's by-id filter updates as before.</summary>
+    [Fact]
+    public Task UpdateLegacyItemIdFilter() => RunAsync("update-legacy-itemid-filter", $$"""
+        mutation { updateProduct(filter: "{\"ItemId\":\"p1\"}", input: { Price: 9 }) { {{Single}} } }
+        """, LockInCaller.User("u1"));
 }
