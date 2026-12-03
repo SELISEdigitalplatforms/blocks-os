@@ -13,6 +13,9 @@ namespace Identifier.DomainService.Projects
     {
         Task<CreateProjectResponse> SaveProjectAsync(CreateProjectRequest project);
         Task ConfigureProjectAsync(Tenant project, ProjectStatusTracer? projectStatus = null);
+
+        /// <summary>Uploads a tenant's public token certificate the way provisioning does, and returns its download url.</summary>
+        Task<string> UploadPublicCertificateAsync(System.Security.Cryptography.X509Certificates.X509Certificate2 publicKeyCertificate, Tenant project);
         Task<List<GroupedProjectsDto>> GetAllAsync(GetProjectsRequest request);
         Task<GetProjectResponse> GetAsync();
         Task RestoreUnfinishedProjectAsync();

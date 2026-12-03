@@ -862,6 +862,46 @@ namespace Identifier.DomainService.Projects
             await _clientDb.GetCollection<ProjectPeople>("ProjectPeoples").InsertOneAsync(projectPeople);
         }
 
+        // A renewal changes only the certificate path and the issue date the expiry is counted from.
+        public async Task SetRenewedCertificateAsync(string itemId, string publicCertificatePath, DateTime issueDate)
+        {
+            var collection = _clientDb.GetCollection<Tenant>(IdentifierConstants.TenantCollectionName);
+
+            await collection.UpdateOneAsync(
+                Builders<Tenant>.Filter.Eq(mc => mc.ItemId, itemId),
+                Builders<Tenant>.Update
+                    .Set(mc => mc.JwtTokenParameters.PublicCertificatePath, publicCertificatePath)
+                    .Set(mc => mc.JwtTokenParameters.IssueDate, issueDate)
+                    .Set(mc => mc.LastUpdatedDate, DateTime.UtcNow));
+        }
+
+        public async Task ReplaceTenantCertificateAsync(string key, string value, string? userId)
+        {
+            var collection = _clientDb.GetCollection<TenantCertificate>("TenantCertificates");
+            var now = DateTime.UtcNow;
+
+            var result = await collection.UpdateManyAsync(
+                x => x.Key == key,
+                Builders<TenantCertificate>.Update
+                    .Set(x => x.Value, value)
+                    .Set(x => x.LastUpdatedDate, now)
+                    .Set(x => x.LastUpdatedBy, userId));
+
+            if (result.MatchedCount == 0)
+            {
+                await collection.InsertOneAsync(new TenantCertificate
+                {
+                    ItemId = Guid.NewGuid().ToString(),
+                    Key = key,
+                    Value = value,
+                    CreatedDate = now,
+                    LastUpdatedDate = now,
+                    CreatedBy = userId,
+                    LastUpdatedBy = userId
+                });
+            }
+        }
+
         public async Task<bool> SaveTenantCertificateAsync(TenantCertificate tenantCertificate)
         {
             await _clientDb.GetCollection<TenantCertificate>("TenantCertificates")
