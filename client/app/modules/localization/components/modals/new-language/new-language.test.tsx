@@ -45,6 +45,11 @@ describe("components/modals/new-language", () => {
     } as never);
   });
 
+  it("shows the 'Needs publish' hint in the footer (SPEC19 H1)", () => {
+    render(withDialog(<NewLanguage onClose={vi.fn()} />));
+    expect(screen.getByText("Needs publish")).toHaveAttribute("tabindex", "0");
+  });
+
   it("should render the language picker", () => {
     render(withDialog(<NewLanguage onClose={vi.fn()} />));
     expect(screen.getByText("New Language")).toBeTruthy();
@@ -134,7 +139,8 @@ describe("components/modals/new-language", () => {
           expect.objectContaining({
             variant: "success",
             title: "Success",
-            description: "Language added successfully.",
+            description:
+              "Language added successfully. Publish changes to update the language files.",
           }),
         ),
       );

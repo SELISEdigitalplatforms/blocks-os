@@ -295,6 +295,20 @@
   },
   {
     "area": "localization",
+    "method": "POST",
+    "template": "api/Key/UilmImportPreview",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/UilmImportReviewKeys",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
     "method": "DELETE",
     "template": "api/Language/Delete",
     "anonymous": false,

@@ -31,6 +31,17 @@ vi.mock("@/hooks/use-toast", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/use-toast")>()),
   toast,
 }));
+// The publish status has its own tests; here it stays unknown and makes no requests.
+vi.mock("@/modules/localization/hooks/use-publish-status", () => ({
+  usePublishStatus: () => ({
+    status: { kind: "unknown" },
+    isSlow: false,
+    onPublishStarted: () => {},
+    refresh: () => {},
+  }),
+  refreshPublishStatus: () => Promise.resolve(),
+  recordStructureChange: () => {},
+}));
 vi.mock("./hooks/use-language-import-progress", () => ({
   getImportFileLabel: (fileNames: string[]) => fileNames[0] ?? "Your file",
   useLanguageImportProgress: vi.fn(),

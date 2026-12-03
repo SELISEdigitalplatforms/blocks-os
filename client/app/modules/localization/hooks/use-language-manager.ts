@@ -17,7 +17,9 @@ import {
   IGlossaryFilters,
   ILanguageConfig,
   IKeyListFilter,
+  IModuleGets,
   IKeyUilmExport,
+  ILanguageImportReviewKeysRequest,
 } from "@/modules/localization/models/language";
 import { languageManagerService } from "@/modules/localization/services/language-manager.service";
 import { useCallback, useEffect, useEffectEvent, useRef } from "react";
@@ -41,6 +43,7 @@ import {
   replaceLanguageKeyRows,
   savedLanguageKeyRow,
 } from "./language-key-list-cache";
+import { recordStructureChange, refreshPublishStatus } from "./use-publish-status";
 
 /** Paged lists stay fresh this long; mutations still invalidate them immediately. */
 export const LANGUAGE_KEY_PAGE_STALE_TIME = 30_000;
@@ -387,6 +390,7 @@ export const useSaveBlocksLanguageKey = () => {
       queryClient.invalidateQueries({
         queryKey: localizationQueryKeys.languageKeys.localizationTimelinePrefix,
       });
+      void refreshPublishStatus(queryClient);
     },
   });
 };
@@ -415,16 +419,27 @@ export const useSaveBlocksLanguageKeys = () => {
       queryClient.invalidateQueries({
         queryKey: localizationQueryKeys.languageKeys.localizationTimelinePrefix,
       });
+      void refreshPublishStatus(queryClient);
     },
   });
 };
 
 export const useSaveLanguageModule = () => {
   const queryClient = useQueryClient();
+  const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
   return useMutation({
     mutationKey: ["add-language-module"],
     mutationFn: languageManagerService.saveLanguageModule,
-    onSuccess: () => {
+    onSuccess: (response, payload) => {
+      // A new module or a new name changes the published files; a description edit does not.
+      const previousName = payload.itemId
+        ? queryClient
+            .getQueryData<IModuleGets[]>(localizationQueryKeys.modules.list(tenantId))
+            ?.find((module) => module.itemId === payload.itemId)?.moduleName
+        : undefined;
+      if (response?.success && (!payload.itemId || previousName !== payload.moduleName)) {
+        recordStructureChange(tenantId);
+      }
       queryClient.invalidateQueries({
         queryKey: localizationQueryKeys.modules.all,
       });
@@ -455,11 +470,13 @@ export const useGetModuleKeyCount = (moduleId: string) => {
 
 export const useDeleteLanguageModule = () => {
   const queryClient = useQueryClient();
+  const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
   return useMutation({
     mutationKey: ["language-module", "delete"],
     mutationFn: (payload: IDeleteModuleRequest) =>
       languageManagerService.deleteLanguageModule(payload),
-    onSuccess: (_data, payload) => {
+    onSuccess: (data, payload) => {
+      if (data?.isSuccess) recordStructureChange(tenantId);
       queryClient.invalidateQueries({
         queryKey: localizationQueryKeys.modules.all,
       });
@@ -479,6 +496,7 @@ export const useDeleteLanguageModule = () => {
           queryKey: localizationQueryKeys.languageKeys.localizationTimelinePrefix,
         });
       }
+      void refreshPublishStatus(queryClient);
     },
   });
 };
@@ -527,6 +545,7 @@ export const useTranslateAll = () => {
         queryKey: localizationQueryKeys.languageKeys.detailPrefix,
       });
       refreshLanguageKeyLists(queryClient, "keep");
+      void refreshPublishStatus(queryClient);
     },
   });
 };
@@ -547,6 +566,7 @@ export const useTranslateKey = () => {
       queryClient.invalidateQueries({
         queryKey: localizationQueryKeys.languageKeys.localizationTimelinePrefix,
       });
+      void refreshPublishStatus(queryClient);
     },
   });
 };
@@ -716,10 +736,12 @@ export const useTranslateKeyWithPolling = (
 
 export const useSaveLanguage = () => {
   const queryClient = useQueryClient();
+  const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
   return useMutation({
     mutationKey: ["add-language"],
     mutationFn: languageManagerService.saveLanguage,
-    onSuccess: () => {
+    onSuccess: (response) => {
+      if (response?.success) recordStructureChange(tenantId);
       queryClient.invalidateQueries({
         queryKey: localizationQueryKeys.languages.all,
       });
@@ -747,6 +769,7 @@ export const useDeleteLanguageKey = () => {
         queryClient,
         response?.isSuccess ? removeLanguageKeyRows([payload.itemId]) : "keep",
       );
+      void refreshPublishStatus(queryClient);
       return { ...response, allViewReset: resetActiveAllView };
     },
   });
@@ -766,6 +789,7 @@ export const useDeleteLanguageKeys = () => {
         queryClient,
         response?.isSuccess ? allView : "keep",
       );
+      void refreshPublishStatus(queryClient);
       return { ...response, allViewReset: resetActiveAllView };
     },
   });
@@ -787,6 +811,7 @@ export const useTranslateLanguageKeys = () => {
       queryClient.invalidateQueries({
         queryKey: localizationQueryKeys.languageKeys.localizationTimelinePrefix,
       });
+      void refreshPublishStatus(queryClient);
     },
   });
 };
@@ -798,7 +823,8 @@ export const useDeleteLanguage = () => {
     mutationKey: ["language-config", "delete"],
     mutationFn: (payload: { languageName: string }) =>
       languageManagerService.deleteLanguage(payload),
-    onSuccess: (_response, variables) => {
+    onSuccess: (response, variables) => {
+      if (response?.isSuccess) recordStructureChange(tenantId);
       queryClient.setQueryData<ILanguageConfig[]>(
         localizationQueryKeys.languages.list(tenantId),
         (currentLanguages) =>
@@ -852,6 +878,38 @@ export const useImportLanguageFile = () => {
     onSuccess: () => {},
   });
 };
+
+/** Reviews an uploaded import file; writes nothing (SPEC20 §6.2). */
+export const usePreviewLanguageImport = () =>
+  useMutation({
+    mutationKey: ["preview-language-import"],
+    mutationFn: languageManagerService.previewLanguageImport,
+  });
+
+/**
+ * One page of a review's key rows. A review never changes, so a page is never refetched; the previous
+ * page stays on screen while the next one loads.
+ */
+export const useLanguageImportReviewKeys = (
+  request: ILanguageImportReviewKeysRequest,
+  { enabled }: { enabled: boolean },
+) =>
+  useQuery({
+    queryKey: [
+      "language-import-review-keys",
+      request.reviewId,
+      request.page,
+      request.pageSize,
+      request.status,
+      request.moduleName,
+      request.search,
+    ],
+    queryFn: ({ signal }) => languageManagerService.getLanguageImportReviewKeys(request, { signal }),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    retry: false,
+  });
 
 export const useSaveLanguageKeyUilmExport = () => {
   const queryClient = useQueryClient();
@@ -927,6 +985,7 @@ export const useRevertKeyTimeline = () => {
       queryClient.invalidateQueries({
         queryKey: localizationQueryKeys.languageKeys.localizationTimelinePrefix,
       });
+      void refreshPublishStatus(queryClient);
     },
   });
 };

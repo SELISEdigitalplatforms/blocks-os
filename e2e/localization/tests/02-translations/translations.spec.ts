@@ -296,9 +296,12 @@ test.describe("Translations", () => {
       await translations.expectUploadedFileNameVisible("Uilm_template.json");
     });
 
-    await test.step("Upload the file and verify success", async () => {
-      await translations.clickUploadButton();
-      await translations.expectUploadSuccessVisible();
+    await test.step("Review the file, import it, and close the wizard", async () => {
+      await translations.clickReviewChanges();
+      await translations.expectReviewLoaded();
+      // A re-run against the same project finds every key unchanged: nothing to import is a valid outcome.
+      await translations.importReviewedKeysIfAny();
+      await translations.closeImportDialogFooter();
     });
 
     await test.step("Export Keys: the stepped dialog selects modules", async () => {

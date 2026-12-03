@@ -78,7 +78,7 @@
   "IMPORT_WORKFLOW.IMPORT": "Import",
   "MERGE_HANDLES.INPUT": "Input {{value}}",
   "PUBLISH_WORKFLOW_ACTION.MANUAL_TRIGGERS_NEVER_START": "Manual Triggers never start the published workflow. Only its other triggers do.",
-  "PUBLISH_WORKFLOW_ACTION.ONLY_MANUAL_TRIGGERS": "This workflow has only Manual Triggers, so the published workflow will never run.",
+  "PUBLISH_WORKFLOW_ACTION.ONLY_MANUAL_TRIGGERS": "This workflow has only Manual Triggers, so it cannot be published. Add another trigger to publish it.",
   "PUBLISH_WORKFLOW_ACTION.OPEN_PUBLISH_ACTIONS": "Open publish actions",
   "PUBLISH_WORKFLOW_ACTION.PUBLISH": "Publish",
   "PUBLISH_WORKFLOW_ACTION.PUBLISHED": "Published",

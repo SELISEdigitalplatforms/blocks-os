@@ -691,7 +691,7 @@ test.describe("Glossary — UX revamp and bulk re-check (SPEC8)", () => {
       await test.step("Create fixtures", () => fixtures.create(source, target));
       const { names, ids, tag } = fixtures;
 
-      await test.step("Step 14: removing the forbidden value clears the stored violation and the Glossary issues filter (H28, H29)", async () => {
+      await test.step("Step 14: removing the forbidden value clears the stored violation and the Glossary issues filter (H28, H29; SPEC18 H5, H12)", async () => {
         await expect
           .poll(async () => (await violationsOf(names.ws, ids.billing)).length, { timeout: 60_000 })
           .toBeGreaterThan(0);
@@ -708,12 +708,10 @@ test.describe("Glossary — UX revamp and bulk re-check (SPEC8)", () => {
           .toBe(0);
         await openTranslations(page);
         await translations.openTranslationKeysTab();
-        await translations.glossaryIssuesCheckbox.check();
+        // Search first: the Glossary issues count then covers only this key, which has no
+        // violation left, so the chip is hidden (SPEC18) instead of filtering to an empty table.
         await translations.searchKeys(names.ws);
-        await expect(page.getByRole("row").filter({ hasText: names.ws })).toHaveCount(0, {
-          timeout: 15_000,
-        });
-        await translations.glossaryIssuesCheckbox.uncheck();
+        await expect(translations.allGlossaryIssuesFilters).toHaveCount(0, { timeout: 15_000 });
       });
 
       await test.step("Step 16: untagging a glossary from Billing removes that glossary's violation on a Billing key (H28)", async () => {

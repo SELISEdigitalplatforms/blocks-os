@@ -35,6 +35,11 @@ import { useSaveLanguage } from "@/modules/localization/hooks/use-language-manag
 import { toast } from "@/hooks/use-toast";
 import { formatErrorMessage } from "@/modules/localization/lib/error";
 import { ILanguageConfig } from "@/modules/localization/models/language";
+import {
+  NEEDS_PUBLISH_FOOTER_CLASS,
+  NeedsPublishHint,
+} from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
+import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 const COMMON_ERROR = "common:ERROR";
 
@@ -156,7 +161,7 @@ const NewLanguage: React.FC<NewLanguageProps> = ({ onClose, existingLanguages = 
         toast({
           variant: "success",
           title: t("common:SUCCESS"),
-          description: t("NEW_LANGUAGE.ADDED"),
+          description: withPublishReminder(t("NEW_LANGUAGE.ADDED")),
         });
         form.reset();
         onClose(false);
@@ -345,6 +350,7 @@ const NewLanguage: React.FC<NewLanguageProps> = ({ onClose, existingLanguages = 
             </CommandDialog>
 
             <DialogFooter className="mt-6">
+              <NeedsPublishHint className={NEEDS_PUBLISH_FOOTER_CLASS} />
               <DialogTrigger asChild>
                 <Button disabled={isPending} variant="secondary">
                   {t("common:CANCEL")}

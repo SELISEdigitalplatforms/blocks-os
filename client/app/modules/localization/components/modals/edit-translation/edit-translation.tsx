@@ -37,8 +37,13 @@ import GlossaryTermMenu, {
 import { useSourceTextSelection } from "@/modules/localization/hooks/use-source-text-selection";
 import { toast } from "@/hooks/use-toast";
 import { getTextDirection } from "@/lib/text-direction";
-import { formatErrorMessage } from "@/modules/localization/lib/error";
+import { formatErrorMessage, getHttpErrorMessage } from "@/modules/localization/lib/error";
 import { useT, type TFunction } from "@seliseblocks/genesis-os/i18n";
+import {
+  NEEDS_PUBLISH_FOOTER_CLASS,
+  NeedsPublishHint,
+} from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
+import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 const COMMON_ERROR = "common:ERROR";
 
@@ -165,7 +170,10 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
     toast({
       variant: "destructive",
       title: t(COMMON_ERROR),
-      description: formatErrorMessage(outcome.status === "empty" ? outcome.errors : outcome.error),
+      // A rejected request (for example a 400 for text over the assistant's limits) is an HttpError whose
+      // message is raw JSON; getHttpErrorMessage shows the server's message instead.
+      description:
+        outcome.status === "empty" ? formatErrorMessage(outcome.errors) : getHttpErrorMessage(outcome.error),
     });
   }
 
@@ -203,7 +211,7 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
         toast({
           variant: "success",
           title: t("common:SUCCESS"),
-          description: t("EDIT_TRANSLATION.UPDATED"),
+          description: withPublishReminder(t("EDIT_TRANSLATION.UPDATED")),
         });
         onClose(false);
       } else {
@@ -426,6 +434,7 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
         initialName={addTermName}
       />
       <DialogFooter className="gap-2 sm:gap-2">
+        <NeedsPublishHint className={NEEDS_PUBLISH_FOOTER_CLASS} />
         <DialogClose asChild>
           <Button variant="outline" size="default">
             {t("common:CANCEL")}

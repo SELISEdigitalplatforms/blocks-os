@@ -34,7 +34,7 @@ const PALETTE_DESCRIPTION = "Starts a test run when you click Execute Workflow";
 const WARNING_SOME =
   "Manual Triggers never start the published workflow. Only its other triggers do.";
 const WARNING_ALL =
-  "This workflow has only Manual Triggers, so the published workflow will never run.";
+  "This workflow has only Manual Triggers, so it cannot be published. Add another trigger to publish it.";
 const LISTENER_REFUSAL =
   "A Manual Trigger does not listen for test events. Use Execute Workflow to run it.";
 
@@ -353,7 +353,7 @@ test.describe("workflow — Manual Trigger (blocks-os-net-react#165)", () => {
         await dialogB.getByRole("button", { name: "Cancel", exact: true }).click();
         await expect(dialogB).toBeHidden();
 
-        // A (two Manual Triggers only): the version dialog warns that it will never run.
+        // A (two Manual Triggers only): the version dialog refuses to publish it.
         await page.bringToFront();
         const dialogA = await openPublishDialog();
         await expect(dialogA.getByRole("textbox").first()).toBeVisible();
@@ -362,9 +362,11 @@ test.describe("workflow — Manual Trigger (blocks-os-net-react#165)", () => {
         await page.setViewportSize({ width: 390, height: 844 });
         await screenshot("step6-version-dialog-all-manual-390x844.png");
         await page.setViewportSize({ width: 1440, height: 900 });
-        // H11: publishing proceeds as before.
-        await dialogA.getByRole("button", { name: "Publish", exact: true }).click();
-        await expect(editor.statusBadge).toHaveText("Published", { timeout: 30_000 });
+        // Only Manual Triggers: Publish stays disabled and the workflow stays unpublished.
+        await expect(dialogA.getByRole("button", { name: "Publish", exact: true })).toBeDisabled();
+        await dialogA.getByRole("button", { name: "Cancel", exact: true }).click();
+        await expect(dialogA).toBeHidden();
+        await expect(editor.statusBadge).toHaveText("Publish");
       });
 
       await test.step("Step 7: the production webhook URL refuses a Manual Trigger node id (Phase 1 C6)", async () => {
@@ -395,11 +397,11 @@ test.describe("workflow — Manual Trigger (blocks-os-net-react#165)", () => {
       });
 
       await test.step("Step 9: the first-publish confirm and the version dialog warn (H9, H10)", async () => {
-        await publishing.unpublishFromEditor(page);
         await expect(editor.statusBadge).toHaveText("Publish", { timeout: 30_000 });
+        // A was never published (only Manual Triggers), so whichever publish dialog opens refuses it.
         const confirm = await openPublishDialog();
-        await expect(confirm).toContainText("Are you sure you want to publish this workflow?");
         await expect(confirm.getByRole("alert")).toHaveText(WARNING_ALL);
+        await expect(confirm.getByRole("button", { name: "Publish", exact: true })).toBeDisabled();
         await screenshot("step9-first-publish-confirm-1440x900.png");
         await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
         await expect(confirm).toBeHidden();

@@ -14,6 +14,8 @@ interface ConfirmationModalProps {
 interface PublishConfirmationModalProps extends ConfirmationModalProps {
   /** Shown between the question and the buttons (the editor's Manual Trigger warning). */
   notice?: ReactNode;
+  /** Keeps Publish disabled (the workflow cannot be published, e.g. it has only Manual Triggers). */
+  publishBlocked?: boolean;
 }
 
 export const PublishConfirmationModal = ({
@@ -23,6 +25,7 @@ export const PublishConfirmationModal = ({
   isPending,
   isVersion,
   notice,
+  publishBlocked = false,
 }: PublishConfirmationModalProps) => {
   const { t } = useT("logic.workflow");
   return (
@@ -44,7 +47,7 @@ export const PublishConfirmationModal = ({
         notice={notice}
         onConfirm={onConfirm}
         onCancel={() => onOpenChange(false)}
-        buttonState={{ confirm: { disable: isPending } }}
+        buttonState={{ confirm: { disable: isPending || publishBlocked } }}
       />
     </Dialog>
   );

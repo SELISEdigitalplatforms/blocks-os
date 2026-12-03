@@ -2,6 +2,7 @@ import { type Page, type Locator, type Request, type Route, expect } from "@play
 import { e2eBaseUrl } from "../env";
 import { lastRequestWhile, openTranslations } from "../localization-helpers";
 import { KeyDetailsPage } from "./key-details.page";
+import { withPublishReminder, type PublishStatusKind } from "../publish-status";
 
 export { KeyDetailsPage };
 
@@ -132,6 +133,18 @@ export class LocalizationApi {
     const created = modules.find((module) => module.moduleName === moduleName);
     expect(created, `module ${moduleName} is listed`).toBeTruthy();
     return created!.itemId;
+  }
+
+  /** The id of the module named `moduleName`, or undefined when the project has none. */
+  async moduleId(moduleName: string): Promise<string | undefined> {
+    const modules = await this.json<{ itemId: string; moduleName: string }[]>(
+      await this.page.request.get(
+        `${this.base}/Module/GetModulesForCurrentTenant?_=${Date.now()}`,
+        { headers: this.headers },
+      ),
+      "list modules",
+    );
+    return modules.find((module) => module.moduleName === moduleName)?.itemId;
   }
 
   async deleteModule(itemId: string) {
@@ -709,9 +722,9 @@ export class TranslationsPage {
     await expect(this.importKeysDialog).toBeHidden();
   }
 
-  async selectFileType(type: "JSON" | "CSV") {
-    const combobox = this.page.getByRole("combobox");
-    await combobox.click();
+  /** The template format of the Import keys dialog (its note follows the format). */
+  async selectFileType(type: "JSON" | "CSV" | "XLSX") {
+    await this.page.getByRole("combobox", { name: "Template format" }).click();
     await this.page.getByRole("option", { name: type }).click();
   }
 
@@ -737,18 +750,86 @@ export class TranslationsPage {
     await expect(this.page.getByText(fileName, { exact: true })).toBeVisible({ timeout: 15_000 });
   }
 
-  async clickUploadButton() {
-    const uploadButton = this.page.getByRole("button", { name: "Upload" });
-    await expect(uploadButton).toBeEnabled({ timeout: 15_000 });
-    await uploadButton.click();
+  // ─── Import keys wizard (SPEC21): Choose file → Review changes → Done ──────────────
+
+  importDialog() {
+    return this.page.getByRole("dialog").filter({ has: this.importKeysDialog });
   }
 
-  async expectUploadSuccessVisible() {
-    await expect(
-      this.page.getByText("Upload complete. Your translation keys are being processed.", {
-        exact: true,
-      }),
-    ).toBeVisible({ timeout: 60_000 });
+  stepHeading() {
+    return this.page.getByTestId("import-step-heading");
+  }
+
+  reviewChangesButton() {
+    return this.importDialog().getByRole("button", { name: "Review changes" });
+  }
+
+  importSubmitButton() {
+    return this.page.getByTestId("import-keys-submit");
+  }
+
+  /** Step 1 → 2: uploads the chosen file and waits for the review (or for the inline file error). */
+  async clickReviewChanges() {
+    await expect(this.reviewChangesButton()).toBeEnabled({ timeout: 15_000 });
+    await this.reviewChangesButton().click();
+  }
+
+  async expectReviewLoaded() {
+    await expect(this.page.getByTestId("import-review-summary")).toBeVisible({ timeout: 60_000 });
+    await expect(this.stepHeading()).toBeFocused();
+  }
+
+  async expectFileError(text: string | RegExp) {
+    await expect(this.page.getByTestId("import-file-error")).toContainText(text, {
+      timeout: 60_000,
+    });
+  }
+
+  async filterReviewByStatus(status: "All" | "New" | "Changed" | "Unchanged" | "Blocked") {
+    await this.page.getByRole("combobox", { name: "Status" }).click();
+    await this.page.getByRole("option", { name: status, exact: true }).click();
+  }
+
+  async filterReviewByModule(moduleName: string) {
+    await this.page.getByRole("combobox", { name: "Module" }).click();
+    await this.page.getByRole("option", { name: moduleName, exact: true }).click();
+  }
+
+  async searchReview(text: string) {
+    await this.page.getByRole("textbox", { name: "Search keys" }).fill(text);
+  }
+
+  reviewKeyRows() {
+    return this.page.getByTestId("import-review-key");
+  }
+
+  /**
+   * Step 2 → 3. A file with something to import is imported; a file whose keys are all unchanged (a
+   * re-run against the same project) cannot be, and the review says so.
+   */
+  async importReviewedKeysIfAny(): Promise<"started" | "nothing"> {
+    const submit = this.importSubmitButton();
+    await expect(submit).toBeVisible();
+    if (await submit.isDisabled()) {
+      await expect(this.page.getByTestId("import-nothing-to-import")).toBeVisible();
+      return "nothing";
+    }
+    await submit.click();
+    await expect(this.page.getByTestId("import-started")).toBeVisible({ timeout: 60_000 });
+    return "started";
+  }
+
+  /** Waits on step 3 for this import's result (the completion notification). */
+  async expectImportResult() {
+    await expect(this.page.getByTestId("import-result")).toBeVisible({ timeout: 120_000 });
+  }
+
+  async closeImportDialogFooter() {
+    await this.importDialog()
+      .getByRole("button", { name: /^(Close|Cancel)$/ })
+      .last()
+      .click();
+    await expect(this.importKeysDialog).toBeHidden();
   }
 
   async openExportKeysDialog() {
@@ -790,6 +871,39 @@ export class TranslationsPage {
 
   async expectPublishChangesButtonVisible() {
     await expect(this.publishChangesButton).toBeVisible({ timeout: 15_000 });
+  }
+
+  /** SPEC19: the Publish Changes button, found by its unchanged accessible name. */
+  get publishButton() {
+    return this.publishChangesButton;
+  }
+
+  get publishStatusDot() {
+    return this.page.getByTestId("publish-status-dot");
+  }
+
+  /** The polite live region next to Publish Changes that announces status changes. */
+  get publishStatusLiveRegion() {
+    return this.publishChangesButton.locator("xpath=..").getByRole("status");
+  }
+
+  async expectPublishStatus(kind: PublishStatusKind, timeout = 20_000) {
+    await expect(this.publishChangesButton).toHaveAttribute("data-publish-status", kind, {
+      timeout,
+    });
+  }
+
+  /** The status text, also shown in the button's tooltip. */
+  async expectPublishStatusDescription(text: string | RegExp) {
+    await expect(this.publishChangesButton).toHaveAccessibleDescription(text);
+  }
+
+  /** Publish Changes → "Publish" in the confirmation dialog. */
+  async publishChanges() {
+    await this.publishChangesButton.click();
+    const dialog = this.page.getByRole("dialog", { name: "Publish changes?" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Publish", exact: true }).click();
   }
 
   async openNewKeyDialog() {
@@ -861,7 +975,7 @@ export class TranslationsPage {
       .poll(
         () =>
           this.page
-            .getByText("Language key added", { exact: true })
+            .getByText(withPublishReminder("Language key added"), { exact: true })
             .isVisible()
             .catch(() => false),
         { timeout: 20_000 },
@@ -884,7 +998,7 @@ export class TranslationsPage {
   }
 
   async expectAutoTranslateProgressVisible() {
-    await expect(this.page.getByText("Keys translation in progress.", { exact: true })).toBeVisible(
+    await expect(this.page.getByText(withPublishReminder("Keys translation in progress."), { exact: true })).toBeVisible(
       { timeout: 15_000 },
     );
   }
@@ -1066,7 +1180,9 @@ export class TranslationsPage {
 
   async expectInlineTranslationSaved() {
     await expect(
-      this.page.getByText("Language key updated successfully", { exact: true }),
+      this.page.getByText(withPublishReminder("Language key updated successfully"), {
+        exact: true,
+      }),
     ).toBeVisible({ timeout: 15_000 });
   }
 
@@ -1419,8 +1535,32 @@ export class TranslationsPage {
     return (await requestPromise).postDataJSON() as Record<string, unknown>;
   }
 
-  get glossaryIssuesCheckbox() {
-    return this.page.getByRole("checkbox", { name: "Glossary issues" });
+  /**
+   * The "Glossary issues" filter chip: a toggle button with `aria-pressed`, shown only when the
+   * glossary-issue count under the other filters is above 0 or the filter is on (SPEC18).
+   * `.first()` is the desktop toolbar; the mobile sheet renders its own copy while open.
+   */
+  get glossaryIssuesFilter() {
+    return this.page.getByRole("button", { name: /^Glossary issues/ }).first();
+  }
+
+  /** All "Glossary issues" chips on the page (desktop row and, while open, the mobile sheet). */
+  get allGlossaryIssuesFilters() {
+    return this.page.getByRole("button", { name: /^Glossary issues/ });
+  }
+
+  /** The Modules filter button of the toolbar (desktop row). */
+  get modulesFilter() {
+    return this.page.getByRole("button", { name: /^Modules/ }).first();
+  }
+
+  /** Clicks the Glossary issues chip and waits for its pressed state to flip. */
+  async setGlossaryIssuesFilter(on: boolean) {
+    const chip = this.glossaryIssuesFilter;
+    await expect(chip).toHaveAttribute("aria-pressed", on ? "false" : "true");
+    await chip.click();
+    // Turning it off can remove the chip (count 0), so only an "on" state is asserted on the chip.
+    if (on) await expect(chip).toHaveAttribute("aria-pressed", "true");
   }
 
   /** The "N glossary issue(s)" badge on a key's row. */

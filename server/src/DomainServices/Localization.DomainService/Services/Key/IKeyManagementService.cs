@@ -61,6 +61,9 @@ namespace Localization.DomainService.Services
         /// </summary>
         Task<UilmExportOutcome> RunUilmExportAsync(UilmExportEvent request);
         Task PublishUilmExportNotification(UilmExportOutcome outcome);
+
+        /// <summary>Imports a stored key file and reports what it did (SPEC20 §6.7). A refused file is a result, not a throw.</summary>
+        Task<Import.UilmImportResult> ImportUilmFileWithResultAsync(UilmImportEvent request);
         Task PublishTranslateAllNotification(bool response, string? messageCoRelationId, int skippedCount, int notTranslatedCount);
         Task PublishTranslateBlocksLanguageKeyNotification(bool response, string? messageCoRelationId, int skippedCount, int notTranslatedCount);
         Task PublishEnvironmentDataMigrationNotification(bool response, string? messageCoRelationId, string projectKey, string targetedProjectKey);

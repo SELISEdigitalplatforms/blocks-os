@@ -162,7 +162,8 @@ namespace Localization.DomainService.Tests.Repositories
         public async Task A_tag_only_set_without_a_recompute_keeps_the_stored_violations_and_reports_a_missing_key()
         {
             await _keys.InsertOneAsync(Key("k1", "open", "m1", "Öffnen", new List<string> { "g-old" }, new List<KeyGlossaryViolation> { Violation("g-old") }));
-            var update = Key("ignored", "open", "m1", "x", new List<string> { "g1" }, new List<KeyGlossaryViolation>());
+            // A tag-only write matches the resolved key by _id (SPEC3 review), so it carries the stored key's id.
+            var update = Key("k1", "open", "m1", "x", new List<string> { "g1" }, new List<KeyGlossaryViolation>());
 
             (await KeyRepo().SetGlossaryIdsAsync(update, setGlossaryViolations: false)).Should().BeTrue();
             (await KeyRepo().SetGlossaryIdsAsync(Key("x", "missing", "m1", "x"), setGlossaryViolations: false)).Should().BeFalse();
@@ -197,7 +198,8 @@ namespace Localization.DomainService.Tests.Repositories
                 new(Key("new-1", "fresh", "m1", "Neu"), false, false),
                 // A replacement may not change _id, so this entry is rejected.
                 new(Key("other-id", "taken", "m1", "Neu"), false, false),
-                new(Key("ignored", "taken", "m1", "ignored", new List<string> { "g1" }), true, false)
+                // Tag-only, matched by the stored key's _id; the other fields are ignored.
+                new(Key("existing", "taken", "m1", "ignored", new List<string> { "g1" }), true, false)
             });
 
             errors.Should().ContainSingle().Which.Should().Match<KeyBulkSaveError>(e => e.Index == 1 && e.IsDuplicateKey);

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { tStatic } from "@seliseblocks/genesis-os/i18n";
 import { showErrorToast } from "@/hooks/use-toast";
-import { formatErrorMessage } from "@/modules/localization/lib/error";
+import { formatErrorMessage, getHttpErrorMessage } from "@/modules/localization/lib/error";
 import { ILanguageConfig } from "@/modules/localization/models/language";
 import { languageManagerService } from "@/modules/localization/services/language-manager.service";
 
@@ -99,7 +99,7 @@ export const useGlossaryTermSuggestion = () => {
       }
       return value;
     } catch (error) {
-      if (generation === generationRef.current) showErrorToast({ errors: formatErrorMessage(error) });
+      if (generation === generationRef.current) showErrorToast({ errors: getHttpErrorMessage(error) });
       return undefined;
     } finally {
       if (generation === generationRef.current) setPending(target.languageCode, false);

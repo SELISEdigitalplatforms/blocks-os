@@ -35,4 +35,56 @@ describe("Merge settings through the form builder", () => {
 
     expect(onChange).toHaveBeenLastCalledWith({ ...saved, runWhen: "any" });
   });
+
+  describe("Combine by Position", () => {
+    const combine = { mode: "combineByPosition", numberInputs: 2, runWhen: "all" };
+
+    it("shows Clash Handling and Include Any Unpaired Items, and nothing nested until Clash Handling is on", () => {
+      renderWithProviders(<FormBuilder fields={schema.parameters} data={combine} onChange={vi.fn()} />);
+
+      expect(screen.getByText("Clash Handling")).toBeTruthy();
+      expect(screen.getByText("Include Any Unpaired Items")).toBeTruthy();
+      expect(screen.queryByText("When Field Values Clash")).toBeNull();
+      expect(screen.queryByText("Merging Nested Fields")).toBeNull();
+      expect(screen.queryByText("Minimize Empty Fields")).toBeNull();
+    });
+
+    it("turning Clash Handling on saves n8n's collection with input numbers", async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      renderWithProviders(<FormBuilder fields={schema.parameters} data={combine} onChange={onChange} />);
+
+      const [clashHandling] = screen.getAllByRole("switch");
+      await user.click(clashHandling);
+
+      expect(onChange).toHaveBeenLastCalledWith({ ...combine, options: { clashHandling: { values: { resolveClash: "addSuffix" } } } });
+    });
+
+    it("Include Any Unpaired Items saves under options", async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      renderWithProviders(<FormBuilder fields={schema.parameters} data={combine} onChange={onChange} />);
+
+      const [, includeUnpaired] = screen.getAllByRole("switch");
+      await user.click(includeUnpaired);
+
+      expect(onChange).toHaveBeenLastCalledWith({ ...combine, options: { includeUnpaired: true } });
+    });
+
+    it("with input numbers, the nested-field settings stay hidden; with a preferred input they show", () => {
+      const { unmount } = renderWithProviders(
+        <FormBuilder fields={schema.parameters} data={{ ...combine, options: { clashHandling: { values: { resolveClash: "addSuffix" } } } }} onChange={vi.fn()} />,
+      );
+      expect(screen.getByText("When Field Values Clash")).toBeTruthy();
+      expect(screen.getAllByRole("switch")[0].getAttribute("aria-checked")).toBe("true");
+      expect(screen.queryByText("Merging Nested Fields")).toBeNull();
+      unmount();
+
+      renderWithProviders(
+        <FormBuilder fields={schema.parameters} data={{ ...combine, options: { clashHandling: { values: { resolveClash: "preferInput1" } } } }} onChange={vi.fn()} />,
+      );
+      expect(screen.getByText("Merging Nested Fields")).toBeTruthy();
+      expect(screen.getByText("Minimize Empty Fields")).toBeTruthy();
+    });
+  });
 });

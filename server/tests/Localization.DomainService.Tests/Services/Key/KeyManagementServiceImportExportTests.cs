@@ -229,15 +229,15 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task ImportExcelFile_ExistingKey_UpdatesAndReturnsTrue()
         {
-            _moduleServiceMock.Setup(m => m.GetModulesAsync())
+            _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(
+                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
                 .ReturnsAsync(new List<BlocksLanguageModule>
                 {
                     new() { ItemId = "module-1", ModuleName = "auth" }
                 });
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(
-                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(),
-                    It.IsAny<string>()))
-                .ReturnsAsync(new BlocksLanguageKey { ItemId = "existing-id", KeyName = "welcome", ModuleId = "module-1" });
+            // SPEC20: the stored keys of a file are read in one batch.
+            _keyRepositoryMock.Setup(r => r.GetKeysForImportAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<IReadOnlyCollection<string>>()))
+                .ReturnsAsync(new List<BlocksLanguageKey> { new() { ItemId = "existing-id", KeyName = "welcome", ModuleId = "module-1" } });
             _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
                 .ReturnsAsync(1L);
 
@@ -557,7 +557,9 @@ namespace Localization.DomainService.Tests
                 .ReturnsAsync(new List<Language>
                 {
                     new() { LanguageCode = "en-US", LanguageName = "English", IsDefault = true },
-                    new() { LanguageCode = "de-DE", LanguageName = "German" }
+                    new() { LanguageCode = "de-DE", LanguageName = "German" },
+                    // SPEC20: only the project's languages are imported.
+                    new() { LanguageCode = "fr-FR", LanguageName = "French" }
                 });
         }
 
@@ -613,7 +615,9 @@ namespace Localization.DomainService.Tests
 
             result.Should().BeTrue();
             inserted.Should().ContainSingle().Which.KeyName.Should().Be("welcome");
-            _moduleServiceMock.Verify(m => m.GetModulesAsync(), Times.Once, "the Excel parser reads modules through the module service");
+            // SPEC20: every format goes through one analyzer, which reads the modules from the key repository.
+            _keyRepositoryMock.Verify(r => r.GetUilmApplications<BlocksLanguageModule>(
+                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()), Times.Once);
         }
 
         [Fact]
@@ -1184,9 +1188,12 @@ namespace Localization.DomainService.Tests
             var provider = new Mock<IServiceProvider>();
             provider.Setup(p => p.GetService(typeof(ILocalizationUniquenessRepository))).Returns(_uniqueness);
             var storageDriver = new Mock<IStorageDriverService>();
+            // SPEC20: only the project's languages are imported.
+            var languages = new Mock<ILanguageManagementService>();
+            languages.Setup(l => l.GetLanguagesAsync()).ReturnsAsync(new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English" }, new() { LanguageCode = "de-DE", LanguageName = "German" } });
             return new KeyManagementService(keyRepository,
                 new Mock<IKeyTimelineRepository>().Object, new Mock<ILanguageFileGenerationHistoryRepository>().Object,
-                new Mock<IValidator<KeyModel>>().Object, NullLogger<KeyManagementService>.Instance, new Mock<ILanguageManagementService>().Object,
+                new Mock<IValidator<KeyModel>>().Object, NullLogger<KeyManagementService>.Instance, languages.Object,
                 new Mock<IModuleManagementService>().Object, new Mock<IMessageClient>().Object, new Mock<IAssistantService>().Object,
                 storageDriver.Object, new StorageHelper(NullLogger<StorageHelper>.Instance, storageDriver.Object), provider.Object,
                 new Mock<INotificationService>().Object, new Mock<IGlossaryRepository>().Object);

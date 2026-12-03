@@ -30,7 +30,7 @@ namespace Api.Tests.Localization.Controllers
 
             
             var httpContext = new DefaultHttpContext();
-            _controller = new KeyController(_keyManagementServiceMock.Object, _validatorMock.Object, _validatorsMock.Object, new GetKeysRequestValidator(), new DeleteKeysRequestValidator())
+            _controller = new KeyController(_keyManagementServiceMock.Object, _validatorMock.Object, _validatorsMock.Object, new GetKeysRequestValidator(), new DeleteKeysRequestValidator(), Mock.Of<global::Localization.DomainService.Services.Import.IUilmImportReviewService>())
             {
                 ControllerContext = new ControllerContext
                 {

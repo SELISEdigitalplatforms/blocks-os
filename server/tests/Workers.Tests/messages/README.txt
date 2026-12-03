@@ -17,6 +17,8 @@ project (import/blocks-localization 4e776e76), filled every public settable prop
 serialized with System.Text.Json. GenerateUilmFilesEvent.legacy.json: the same body without ForceUpload (sent before the field
 existed; deserializes as false). UilmExportEvent.json carries FileName and RequestedAt (SPEC23, set at queue time);
 UilmExportEvent.legacy.json is the cut-off body without them (an export queued before the deploy).
+UilmImportEvent.json carries ReviewId and ContentHash (SPEC20); UilmImportEvent.legacy.json is
+the cut-off body without them (deserializes as null: the direct import).
 
 MonitorConfigurationUpdateQueue.json: the one message blocks-monitor-worker consumes, written by hand from the cut-off
 type (import/blocks-monitor a01fd4f6, DomainService.Shared.Entity.MonitorConfigurationUpdateQueue: MonitorId only);

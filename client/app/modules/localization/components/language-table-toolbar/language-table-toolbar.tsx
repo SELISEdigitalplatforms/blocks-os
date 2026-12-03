@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useLayoutEffect, useRef } from "react";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 import { AlertTriangle } from "lucide-react";
 import {
@@ -42,6 +42,35 @@ export const useKeysFilterQueryParams = () => {
   });
   return { queryParams, setQueryParams };
 };
+/**
+ * The Glossary issues chip is shown only when it can narrow the keys (a count above 0 under the
+ * other filters) or when it is already on, so an active filter is never hidden (SPEC18). An unknown
+ * (loading, failed, no tenant), non-finite or negative count counts as 0.
+ */
+export const shouldShowGlossaryIssuesFilter = (isOn: boolean, count: number | undefined) =>
+  isOn || (typeof count === "number" && Number.isFinite(count) && count > 0);
+
+/**
+ * Where focus goes when the chip the user just turned off disappears: the sheet's "Show results"
+ * button inside the mobile filter sheet, otherwise the Modules filter (the first control of the row).
+ */
+const findFocusTargetAfterChipHides = (
+  chip: Element | null,
+  fieldset: HTMLFieldSetElement | null,
+  showResultsLabel: string,
+): HTMLElement | null => {
+  const dialog = chip?.closest('[role="dialog"]');
+  if (dialog) {
+    const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>("button"));
+    return buttons.find((button) => button.textContent?.trim() === showResultsLabel) ?? null;
+  }
+  const row = chip && fieldset?.contains(chip) ? chip.parentElement : null;
+  const candidates = Array.from(
+    (row ?? fieldset)?.querySelectorAll<HTMLButtonElement>("button") ?? [],
+  );
+  return candidates.find((button) => button.offsetParent !== null) ?? candidates[0] ?? null;
+};
+
 export const useKeysSortQueryParams = () =>
   useSortQueryParams({ initial: { property: "KeyName", isDescending: false } });
 
@@ -57,7 +86,22 @@ export function LanguageTableToolbar({
   disabled?: boolean;
 }>) {
   const { t } = useT("localization.language-table");
+  const { t: tShared } = useT("localization.shared");
   const { queryParams, setQueryParams } = useKeysFilterQueryParams();
+  const showGlossaryIssuesFilter = shouldShowGlossaryIssuesFilter(
+    queryParams.glossaryIssues,
+    glossaryIssueCount,
+  );
+  const fieldsetRef = useRef<HTMLFieldSetElement>(null);
+  // Set when the user turns the chip off and it is about to disappear; consumed once it has.
+  const focusAfterChipHidesRef = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (showGlossaryIssuesFilter) return;
+    const target = focusAfterChipHidesRef.current;
+    focusAfterChipHidesRef.current = null;
+    target?.focus();
+  }, [showGlossaryIssuesFilter]);
   const onChange: FilterChangeHandler<{
     search: string;
     moduleIds: string[];
@@ -66,6 +110,16 @@ export function LanguageTableToolbar({
     lastUpdateDate: { from?: Date; to?: Date } | null;
     glossaryIssues: boolean;
   }> = (key, value) => {
+    if (key === "glossaryIssues" && value === false) {
+      // Turning the filter off hides the chip unless the count is above 0; keep focus off <body>.
+      focusAfterChipHidesRef.current = shouldShowGlossaryIssuesFilter(false, glossaryIssueCount)
+        ? null
+        : findFocusTargetAfterChipHides(
+            document.activeElement,
+            fieldsetRef.current,
+            tShared("FILTER_TOOLBAR.SHOW_RESULTS"),
+          );
+    }
     if (key === "createDate") {
       const dateValue = value as { from?: Date; to?: Date } | null;
       const from = dateValue?.from;
@@ -103,6 +157,7 @@ export function LanguageTableToolbar({
   };
   return (
     <fieldset
+      ref={fieldsetRef}
       disabled={disabled}
       className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0 md:flex-row md:flex-wrap md:items-center md:gap-4"
     >
@@ -148,16 +203,21 @@ export function LanguageTableToolbar({
                 disableFutureDates: true,
               },
             },
-            {
-              key: "glossaryIssues",
-              type: "Toggle",
-              label: t("LANGUAGE_TABLE_TOOLBAR.GLOSSARY_ISSUES"),
-              props: {
-                icon: AlertTriangle,
-                count: glossaryIssueCount,
-                countVariant: "warning",
-              },
-            },
+            // Left out (not hidden with CSS) when it can't narrow the keys; see shouldShowGlossaryIssuesFilter.
+            ...(showGlossaryIssuesFilter
+              ? [
+                  {
+                    key: "glossaryIssues" as const,
+                    type: "Toggle" as const,
+                    label: t("LANGUAGE_TABLE_TOOLBAR.GLOSSARY_ISSUES"),
+                    props: {
+                      icon: AlertTriangle,
+                      count: glossaryIssueCount,
+                      countVariant: "warning" as const,
+                    },
+                  },
+                ]
+              : []),
           ]}
           values={{
             search: queryParams.search,

@@ -59,41 +59,6 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
-        public void ExtractModelsFromJson_ParsesLanguages()
-        {
-            var json = "[{\"_id\":\"1\",\"ModuleId\":\"m1\",\"Module\":\"auth\",\"KeyName\":\"hello\",\"IsPartiallyTranslated\":false,\"Resources\":[{\"Culture\":\"en-US\",\"Value\":\"Hello\"}]}]";
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
-
-            var method = typeof(KeyManagementService)
-                .GetMethod("ExtractModelsFromJson", BindingFlags.NonPublic | BindingFlags.Static);
-
-            var result = method.Invoke(null, new object[] { stream }) as List<LanguageJsonModel>;
-
-            result.Should().NotBeNull();
-            result!.Count.Should().Be(1);
-            result[0].KeyName.Should().Be("hello");
-            result[0].Resources.Should().HaveCount(1);
-        }
-
-        [Fact]
-        public void ExtractModelsFromCsv_ParsesRowsWithCharacterLength()
-        {
-            var csv = "ItemId,ModuleId,Module,KeyName,en-US,en-US_CharacterLength\n" +
-                      "1,m1,auth,hello,Hello,5\n";
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
-
-            var method = typeof(KeyManagementService)
-                .GetMethod("ExtractModelsFromCsv", BindingFlags.NonPublic | BindingFlags.Static);
-
-            var result = method.Invoke(null, new object[] { stream }) as List<LanguageJsonModel>;
-
-            result.Should().NotBeNull();
-            result!.Count.Should().Be(1);
-            result[0].Resources.Should().HaveCount(1);
-            result[0].Resources[0].CharacterLength.Should().Be(5);
-        }
-
-        [Fact]
         public async Task ImportUilmFile_ReturnsFalseWhenFileMissing()
         {
             var request = new UilmImportEvent

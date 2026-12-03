@@ -9,6 +9,9 @@ namespace Localization.DomainService.Services.HelperService
     public class NotificationService : INotificationService
     {
         private const string RootTenantIdKey = "RootTenantId";
+        private const string _notificationServiceUrlKey = "NotificationServiceUrl";
+        private const string _blocksKeyHeader = "x-blocks-key";
+        private const string _secretHeader = "Secret";
 
         private readonly ICryptoService _cryptoService;
         private readonly ITenants _tenants;
@@ -79,17 +82,70 @@ namespace Localization.DomainService.Services.HelperService
             var salt = _tenants.GetTenantByID(rootTenantId)?.TenantSalt;
             var actulalSecret = _cryptoService.Hash(rootTenantId, salt);
 
-            var url = _configuration["NotificationServiceUrl"];
+            var url = _configuration[_notificationServiceUrlKey];
             var headers = new Dictionary<string, string>
             {
-                { "x-blocks-key", blocksKey },
-                { "Secret", actulalSecret}
+                { _blocksKeyHeader, blocksKey },
+                { _secretHeader, actulalSecret}
             };
 
             var (result1, _) = await _httpHelperServices.MakeHttpPostRequest<NotificationResponse>(
                  requestData, url, headers);
     
             return result1 != null && result1.isSuccess;
+        }
+
+        public const string ImportSucceededDescription = "Completed import";
+        public const string ImportFailedDescription = "Import failed";
+
+        public async Task<bool> NotifyImportEvent(bool isSuccess, string? messageCoRelationId, string fileId, Import.UilmImportResult result)
+        {
+            ArgumentNullException.ThrowIfNull(result);
+            var requestData = new
+            {
+                ConnectionId = messageCoRelationId,
+                Roles = new List<string>(),
+                UserIds = new List<string> { BlocksContext.GetContext()?.UserId ?? "" },
+                DenormalizedPayload = JsonSerializer.Serialize(new
+                {
+                    Message = new
+                    {
+                        IsSuccess = isSuccess,
+                        title = "Uilm Import Completed",
+                        description = isSuccess ? ImportSucceededDescription : ImportFailedDescription,
+                        FileId = fileId,
+                        Result = new
+                        {
+                            created = result.Created,
+                            updated = result.Updated,
+                            unchanged = result.Unchanged,
+                            skipped = result.Skipped,
+                            newModules = result.NewModules,
+                            skippedLanguages = result.SkippedLanguages,
+                            errorCode = result.ErrorCode,
+                        },
+                    }
+                }),
+                SaveDenormalizedPayloadAsAnObject = false,
+                ConfigurationName = _configuration["BlocksAppNotificationReceiver"],
+                ContentAvailable = true,
+                ResponseKey = messageCoRelationId,
+                ResponseValue = isSuccess.ToString(),
+            };
+
+            var rootTenantId = _configuration[RootTenantIdKey] ?? string.Empty;
+            var salt = _tenants.GetTenantByID(rootTenantId)?.TenantSalt;
+            var actualSecret = _cryptoService.Hash(rootTenantId, salt) ?? string.Empty;
+
+            var url = _configuration[_notificationServiceUrlKey] ?? string.Empty;
+            var headers = new Dictionary<string, string>
+            {
+                { _blocksKeyHeader, rootTenantId },
+                { _secretHeader, actualSecret }
+            };
+
+            var (response, _) = await _httpHelperServices.MakeHttpPostRequest<NotificationResponse>(requestData, url, headers).ConfigureAwait(false);
+            return response != null && response.isSuccess;
         }
 
         public const string TranslateAllDescription = "Completed translation for all keys";
@@ -140,11 +196,11 @@ namespace Localization.DomainService.Services.HelperService
             var salt = _tenants.GetTenantByID(rootTenantId)?.TenantSalt;
             var actulalSecret = _cryptoService.Hash(rootTenantId, salt);
 
-            var url = _configuration["NotificationServiceUrl"];
+            var url = _configuration[_notificationServiceUrlKey];
             var headers = new Dictionary<string, string>
             {
-                { "x-blocks-key", blocksKey },
-                { "Secret", actulalSecret}
+                { _blocksKeyHeader, blocksKey },
+                { _secretHeader, actulalSecret}
             };
 
             var (result1, _) = await _httpHelperServices.MakeHttpPostRequest<NotificationResponse>(
@@ -180,11 +236,11 @@ namespace Localization.DomainService.Services.HelperService
             var salt = _tenants.GetTenantByID(rootTenantId)?.TenantSalt;
             var actulalSecret = _cryptoService.Hash(rootTenantId, salt);
 
-            var url = _configuration["NotificationServiceUrl"];
+            var url = _configuration[_notificationServiceUrlKey];
             var headers = new Dictionary<string, string>
             {
-                { "x-blocks-key", blocksKey },
-                { "Secret", actulalSecret}
+                { _blocksKeyHeader, blocksKey },
+                { _secretHeader, actulalSecret}
             };
 
             var (result1, _) = await _httpHelperServices.MakeHttpPostRequest<NotificationResponse>(
@@ -220,11 +276,11 @@ namespace Localization.DomainService.Services.HelperService
             var salt = _tenants.GetTenantByID(rootTenantId)?.TenantSalt;
             var actulalSecret = _cryptoService.Hash(rootTenantId, salt);
 
-            var url = _configuration["NotificationServiceUrl"];
+            var url = _configuration[_notificationServiceUrlKey];
             var headers = new Dictionary<string, string>
             {
-                { "x-blocks-key", blocksKey },
-                { "Secret", actulalSecret}
+                { _blocksKeyHeader, blocksKey },
+                { _secretHeader, actulalSecret}
             };
 
             var (result1, _) = await _httpHelperServices.MakeHttpPostRequest<NotificationResponse>(
@@ -258,11 +314,11 @@ namespace Localization.DomainService.Services.HelperService
             var salt = _tenants.GetTenantByID(rootTenantId)?.TenantSalt;
             var actulalSecret = _cryptoService.Hash(rootTenantId, salt);
 
-            var url = _configuration["NotificationServiceUrl"];
+            var url = _configuration[_notificationServiceUrlKey];
             var headers = new Dictionary<string, string>
             {
-                { "x-blocks-key", blocksKey },
-                { "Secret", actulalSecret}
+                { _blocksKeyHeader, blocksKey },
+                { _secretHeader, actulalSecret}
             };
 
             var (result1, _) = await _httpHelperServices.MakeHttpPostRequest<NotificationResponse>(

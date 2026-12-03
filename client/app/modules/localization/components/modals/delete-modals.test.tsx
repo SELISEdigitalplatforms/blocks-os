@@ -52,6 +52,11 @@ describe("modals/delete-language-key", () => {
     tenantId = "t1";
   });
 
+  it("shows the 'Needs publish' hint under the question (SPEC19 H1)", () => {
+    render(withDialog(<DeleteLanguageKey itemId="k1" onClose={vi.fn()} />));
+    expect(screen.getByText("Needs publish")).toHaveAttribute("tabindex", "0");
+  });
+
   it("should delete the key, toast success and navigate on success", async () => {
     deleteKeyMock.mockResolvedValue({ isSuccess: true });
     const onClose = vi.fn();
@@ -164,7 +169,10 @@ describe("modals/delete-module-modal", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(false));
     expect(deleteModuleMock).toHaveBeenCalledWith({ itemId: "m1" });
     expect(toastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ variant: "success", description: "Module deleted" }),
+      expect.objectContaining({
+        variant: "success",
+        description: "Module deleted. Publish changes to update the language files.",
+      }),
     );
   });
 
@@ -242,7 +250,8 @@ describe("modals/delete-module-modal", () => {
     expect(toastMock).toHaveBeenCalledWith(
       expect.objectContaining({
         variant: "success",
-        description: "Module deleted. Its keys were moved to Beta.",
+        description:
+          "Module deleted. Its keys were moved to Beta. Publish changes to update the language files.",
       }),
     );
   });
@@ -298,7 +307,10 @@ describe("modals/delete-module-modal", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(false));
     expect(deleteModuleMock).toHaveBeenCalledWith({ itemId: "m1", deleteKeys: true });
     expect(toastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ variant: "success", description: "Module and its keys deleted" }),
+      expect.objectContaining({
+        variant: "success",
+        description: "Module and its keys deleted. Publish changes to update the language files.",
+      }),
     );
   });
 
