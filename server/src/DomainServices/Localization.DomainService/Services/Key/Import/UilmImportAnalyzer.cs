@@ -173,6 +173,44 @@ namespace Localization.DomainService.Services.Import
 
         private static List<ParsedImportRow> ParseJson(byte[] bytes)
         {
+            var array = ReadJsonArray(bytes);
+            var problems = new List<UilmImportProblem>();
+            var rows = new List<ParsedImportRow>(array.Count);
+            for (var i = 0; i < array.Count; i++)
+            {
+                var rowIndex = i + 1;
+                if (array[i] is not JObject item)
+                {
+                    problems.Add(new UilmImportProblem { Row = rowIndex, Message = "The key is not a JSON object." });
+                    continue;
+                }
+
+                rows.Add(new ParsedImportRow
+                {
+                    RowIndex = rowIndex,
+                    ItemId = Text(Property(item, "_id")),
+                    ModuleId = Text(Property(item, ModuleIdColumn)),
+                    ModuleName = Text(Property(item, ModuleColumn)),
+                    KeyName = Text(Property(item, KeyNameColumn)),
+                    Routes = Property(item, "Routes") is JArray routes
+                        ? routes.Select(Text).Where(r => r is not null).Select(r => r!).ToList()
+                        : null,
+                    IsPartiallyTranslated = Boolean(Property(item, IsPartiallyTranslatedColumn)),
+                    Resources = ParseJsonResources(item, rowIndex, problems),
+                });
+            }
+
+            if (problems.Count > 0)
+            {
+                throw Invalid(UilmImportErrorCodes.InvalidFile, problems);
+            }
+
+            return rows;
+        }
+
+        /// <summary>Reads the file as one JSON array of at most <see cref="UilmImportLimits.MaxKeyRows"/> items.</summary>
+        private static JArray ReadJsonArray(byte[] bytes)
+        {
             JToken root;
             try
             {
@@ -203,63 +241,42 @@ namespace Localization.DomainService.Services.Import
                 throw TooManyKeys();
             }
 
-            var problems = new List<UilmImportProblem>();
-            var rows = new List<ParsedImportRow>(array.Count);
-            for (var i = 0; i < array.Count; i++)
+            return array;
+        }
+
+        /// <summary>The Resources of one JSON key; a malformed value adds a problem for the row.</summary>
+        private static List<ParsedImportResource> ParseJsonResources(JObject item, int rowIndex, List<UilmImportProblem> problems)
+        {
+            var resources = new List<ParsedImportResource>();
+            var resourcesToken = Property(item, "Resources");
+            if (resourcesToken is null || resourcesToken.Type == JTokenType.Null)
             {
-                var rowIndex = i + 1;
-                if (array[i] is not JObject item)
-                {
-                    problems.Add(new UilmImportProblem { Row = rowIndex, Message = "The key is not a JSON object." });
-                    continue;
-                }
+                return resources;
+            }
 
-                var resources = new List<ParsedImportResource>();
-                var resourcesToken = Property(item, "Resources");
-                if (resourcesToken is JArray resourceArray)
-                {
-                    foreach (var resourceToken in resourceArray)
-                    {
-                        if (resourceToken is not JObject resource)
-                        {
-                            problems.Add(new UilmImportProblem { Row = rowIndex, Message = "Resources must be an array of objects." });
-                            break;
-                        }
+            if (resourcesToken is not JArray resourceArray)
+            {
+                problems.Add(new UilmImportProblem { Row = rowIndex, Message = "Resources must be an array of objects." });
+                return resources;
+            }
 
-                        resources.Add(new ParsedImportResource
-                        {
-                            Culture = Text(Property(resource, "Culture"))?.Trim() ?? string.Empty,
-                            Value = Text(Property(resource, "Value")),
-                            CharacterLength = Integer(Property(resource, "CharacterLength")),
-                        });
-                    }
-                }
-                else if (resourcesToken is not null && resourcesToken.Type != JTokenType.Null)
+            foreach (var resourceToken in resourceArray)
+            {
+                if (resourceToken is not JObject resource)
                 {
                     problems.Add(new UilmImportProblem { Row = rowIndex, Message = "Resources must be an array of objects." });
+                    break;
                 }
 
-                rows.Add(new ParsedImportRow
+                resources.Add(new ParsedImportResource
                 {
-                    RowIndex = rowIndex,
-                    ItemId = Text(Property(item, "_id")),
-                    ModuleId = Text(Property(item, ModuleIdColumn)),
-                    ModuleName = Text(Property(item, ModuleColumn)),
-                    KeyName = Text(Property(item, KeyNameColumn)),
-                    Routes = Property(item, "Routes") is JArray routes
-                        ? routes.Select(Text).Where(r => r is not null).Select(r => r!).ToList()
-                        : null,
-                    IsPartiallyTranslated = Boolean(Property(item, IsPartiallyTranslatedColumn)),
-                    Resources = resources,
+                    Culture = Text(Property(resource, "Culture"))?.Trim() ?? string.Empty,
+                    Value = Text(Property(resource, "Value")),
+                    CharacterLength = Integer(Property(resource, "CharacterLength")),
                 });
             }
 
-            if (problems.Count > 0)
-            {
-                throw Invalid(UilmImportErrorCodes.InvalidFile, problems);
-            }
-
-            return rows;
+            return resources;
         }
 
         private static JToken? Property(JObject item, string name) => item.GetValue(name, StringComparison.OrdinalIgnoreCase);
@@ -412,17 +429,7 @@ namespace Localization.DomainService.Services.Import
                 var worksheet = workbook.Worksheets.FirstOrDefault()
                     ?? throw new UilmImportException(UilmImportErrorCodes.EmptyFile, 400);
 
-                // header text -> column number; the first column of a name wins.
-                var columns = new Dictionary<string, int>(StringComparer.Ordinal);
-                foreach (var cell in worksheet.Row(1).CellsUsed())
-                {
-                    var header = CellText(cell)?.Trim();
-                    if (!string.IsNullOrEmpty(header))
-                    {
-                        columns.TryAdd(header, cell.Address.ColumnNumber);
-                    }
-                }
-
+                var columns = HeaderColumns(worksheet);
                 if (columns.Count == 0)
                 {
                     throw new UilmImportException(UilmImportErrorCodes.EmptyFile, 400);
@@ -465,18 +472,35 @@ namespace Localization.DomainService.Services.Import
                     };
 
                     // An empty line between rows is not a key.
-                    if (string.IsNullOrEmpty(row.ItemId) && string.IsNullOrEmpty(row.ModuleId) && string.IsNullOrEmpty(row.ModuleName)
-                        && string.IsNullOrEmpty(row.KeyName) && resources.TrueForAll(x => string.IsNullOrEmpty(x.Value)))
+                    if (!IsBlankRow(row))
                     {
-                        continue;
+                        rows.Add(row);
                     }
-
-                    rows.Add(row);
                 }
 
                 return rows;
             }
         }
+
+        /// <summary>Header text to column number for the first row; the first column of a name wins.</summary>
+        private static Dictionary<string, int> HeaderColumns(IXLWorksheet worksheet)
+        {
+            var columns = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var cell in worksheet.Row(1).CellsUsed())
+            {
+                var header = CellText(cell)?.Trim();
+                if (!string.IsNullOrEmpty(header))
+                {
+                    columns.TryAdd(header, cell.Address.ColumnNumber);
+                }
+            }
+
+            return columns;
+        }
+
+        private static bool IsBlankRow(ParsedImportRow row) =>
+            string.IsNullOrEmpty(row.ItemId) && string.IsNullOrEmpty(row.ModuleId) && string.IsNullOrEmpty(row.ModuleName)
+            && string.IsNullOrEmpty(row.KeyName) && row.Resources.TrueForAll(x => string.IsNullOrEmpty(x.Value));
 
         private static string? CellText(IXLCell cell)
         {
@@ -533,34 +557,125 @@ namespace Localization.DomainService.Services.Import
             IEnumerable<BlocksLanguageModule> projectModules,
             KeyLoader loadKeys)
         {
-            // Cultures match the project's languages case-insensitively and take the project's spelling.
-            var languageMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var code in projectLanguageCodes.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c!))
+            var state = new AnalysisState(projectLanguageCodes, projectModules);
+            foreach (var row in file.Rows)
             {
-                languageMap.TryAdd(code, code);
+                state.Add(row);
             }
 
-            var modules = projectModules.Where(m => m is not null && !string.IsNullOrEmpty(m.ItemId)).ToList();
-            var modulesById = new Dictionary<string, BlocksLanguageModule>(StringComparer.Ordinal);
-            var modulesByName = new Dictionary<string, BlocksLanguageModule>(StringComparer.Ordinal);
-            foreach (var module in modules)
+            await state.LoadStoredKeysAsync(loadKeys).ConfigureAwait(false);
+
+            foreach (var (identity, _) in state.IdentityOrder)
             {
-                modulesById.TryAdd(module.ItemId, module);
-                if (module.ModuleName is not null)
+                Classify(identity);
+            }
+
+            return Build(file.Format, state);
+        }
+
+        /// <summary>What the comparison of one file collects while it reads the rows.</summary>
+        private sealed class AnalysisState
+        {
+            private readonly Dictionary<string, BlocksLanguageModule> _modulesById = new(StringComparer.Ordinal);
+            private readonly Dictionary<string, BlocksLanguageModule> _modulesByName = new(StringComparer.Ordinal);
+            private readonly Dictionary<string, ModuleRef> _newModulesByName = new(StringComparer.Ordinal);
+            private readonly Dictionary<string, ModuleRef> _existingRefs = new(StringComparer.Ordinal);
+            private readonly Dictionary<(string, string), (UilmImportIdentity Identity, ModuleRef Module)> _identities = new();
+
+            /// <summary>Cultures match the project's languages case-insensitively and take the project's spelling.</summary>
+            public Dictionary<string, string> LanguageMap { get; } = new(StringComparer.OrdinalIgnoreCase);
+            public List<string> ModuleIdNotFound { get; } = new();
+            public SortedSet<string> ImportedCultures { get; } = new(StringComparer.Ordinal);
+            public SortedSet<string> UnknownCultures { get; } = new(StringComparer.Ordinal);
+            public List<(UilmImportIdentity Identity, ModuleRef Module)> IdentityOrder { get; } = new();
+            public List<(ParsedImportRow Row, string Reason, string ModuleName)> Blocked { get; } = new();
+            public int DuplicateRows { get; private set; }
+            public List<string> DuplicateSamples { get; } = new();
+
+            public List<ModuleRef> NewModules => _newModulesByName.Values.ToList();
+            public List<ModuleRef> ExistingModules => _existingRefs.Values.ToList();
+
+            public AnalysisState(IEnumerable<string?> projectLanguageCodes, IEnumerable<BlocksLanguageModule> projectModules)
+            {
+                foreach (var code in projectLanguageCodes.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c!))
                 {
-                    modulesByName.TryAdd(module.ModuleName, module);
+                    LanguageMap.TryAdd(code, code);
+                }
+
+                foreach (var module in projectModules.Where(m => m is not null && !string.IsNullOrEmpty(m.ItemId)))
+                {
+                    _modulesById.TryAdd(module.ItemId, module);
+                    if (module.ModuleName is not null)
+                    {
+                        _modulesByName.TryAdd(module.ModuleName, module);
+                    }
                 }
             }
 
-            var newModulesByName = new Dictionary<string, ModuleRef>(StringComparer.Ordinal);
-            var existingRefs = new Dictionary<string, ModuleRef>(StringComparer.Ordinal);
-            var moduleIdNotFound = new List<string>();
-            var importedCultures = new SortedSet<string>(StringComparer.Ordinal);
-            var unknownCultures = new SortedSet<string>(StringComparer.Ordinal);
-
-            ModuleRef Existing(BlocksLanguageModule module, string? fileName)
+            public void Add(ParsedImportRow row)
             {
-                if (!existingRefs.TryGetValue(module.ItemId, out var found))
+                // Unknown cultures are listed even for rows that are blocked.
+                RecordCultures(row);
+
+                if (string.IsNullOrWhiteSpace(row.KeyName))
+                {
+                    var module = Resolve(row, create: false);
+                    Blocked.Add((row, UilmImportReasonCodes.EmptyKeyName, module?.DisplayName ?? row.ModuleName?.Trim() ?? string.Empty));
+                    return;
+                }
+
+                // Without a module name or id, or with a ModuleId that is not found and no name to create: nothing to write the key to.
+                var resolved = string.IsNullOrWhiteSpace(row.ModuleName) && string.IsNullOrWhiteSpace(row.ModuleId)
+                    ? null
+                    : Resolve(row, create: true);
+                if (resolved is null)
+                {
+                    Blocked.Add((row, UilmImportReasonCodes.MissingModule, string.Empty));
+                    return;
+                }
+
+                AddIdentity(row, row.KeyName, resolved);
+            }
+
+            private void RecordCultures(ParsedImportRow row)
+            {
+                foreach (var culture in row.Resources.Select(resource => resource.Culture).Where(c => !string.IsNullOrWhiteSpace(c)))
+                {
+                    if (LanguageMap.TryGetValue(culture, out var projectCulture)) ImportedCultures.Add(projectCulture);
+                    else UnknownCultures.Add(culture);
+                }
+            }
+
+            private void AddIdentity(ParsedImportRow row, string keyName, ModuleRef resolved)
+            {
+                var identityKey = (resolved.GroupKey, keyName);
+                if (_identities.TryGetValue(identityKey, out var existing))
+                {
+                    DuplicateRows++;
+                    if (DuplicateSamples.Count < UilmImportLimits.MaxWarningSamples && !DuplicateSamples.Contains(keyName, StringComparer.Ordinal))
+                    {
+                        DuplicateSamples.Add(keyName);
+                    }
+                    Fold(existing.Identity, row, LanguageMap);
+                    return;
+                }
+
+                var identity = new UilmImportIdentity
+                {
+                    RowIndex = row.RowIndex,
+                    KeyName = keyName,
+                    ModuleName = resolved.DisplayName,
+                    Module = resolved.Module,
+                    ModuleIsNew = resolved.IsNew,
+                };
+                Fold(identity, row, LanguageMap);
+                _identities[identityKey] = (identity, resolved);
+                IdentityOrder.Add((identity, resolved));
+            }
+
+            private ModuleRef Existing(BlocksLanguageModule module, string? fileName)
+            {
+                if (!_existingRefs.TryGetValue(module.ItemId, out var found))
                 {
                     found = new ModuleRef
                     {
@@ -568,26 +683,26 @@ namespace Localization.DomainService.Services.Import
                         DisplayName = string.IsNullOrWhiteSpace(fileName) ? module.ModuleName ?? string.Empty : fileName,
                         StoredName = module.ModuleName ?? string.Empty,
                     };
-                    existingRefs[module.ItemId] = found;
+                    _existingRefs[module.ItemId] = found;
                 }
                 return found;
             }
 
             // Resolved as HandleUilmApplication does: an existing ModuleId, else the exact name, else a new module.
             // When `create` is false (a blocked row) nothing new is registered.
-            ModuleRef? Resolve(ParsedImportRow row, bool create)
+            private ModuleRef? Resolve(ParsedImportRow row, bool create)
             {
                 var moduleId = row.ModuleId?.Trim();
                 var moduleName = row.ModuleName;
                 if (!string.IsNullOrWhiteSpace(moduleId))
                 {
-                    if (modulesById.TryGetValue(moduleId, out var byId))
+                    if (_modulesById.TryGetValue(moduleId, out var byId))
                     {
                         return Existing(byId, moduleName);
                     }
                     if (create)
                     {
-                        moduleIdNotFound.Add(string.IsNullOrWhiteSpace(moduleName) ? moduleId : moduleName);
+                        ModuleIdNotFound.Add(string.IsNullOrWhiteSpace(moduleName) ? moduleId : moduleName);
                     }
                 }
 
@@ -596,19 +711,14 @@ namespace Localization.DomainService.Services.Import
                     return null;
                 }
 
-                if (modulesByName.TryGetValue(moduleName, out var byName))
+                if (_modulesByName.TryGetValue(moduleName, out var byName))
                 {
                     return Existing(byName, moduleName);
                 }
 
-                if (newModulesByName.TryGetValue(moduleName, out var pending))
+                if (_newModulesByName.TryGetValue(moduleName, out var pending) || !create)
                 {
                     return pending;
-                }
-
-                if (!create)
-                {
-                    return null;
                 }
 
                 // A ModuleId that is not found keeps being the new module's id, as today.
@@ -618,76 +728,19 @@ namespace Localization.DomainService.Services.Import
                     IsNew = true,
                     DisplayName = moduleName,
                 };
-                newModulesByName[moduleName] = created;
+                _newModulesByName[moduleName] = created;
                 return created;
             }
 
-            var identities = new Dictionary<(string, string), (UilmImportIdentity Identity, ModuleRef Module)>();
-            var identityOrder = new List<(UilmImportIdentity Identity, ModuleRef Module)>();
-            var blocked = new List<(ParsedImportRow Row, string Reason, string ModuleName)>();
-            var duplicateRows = 0;
-            var duplicateSamples = new List<string>();
-
-            foreach (var row in file.Rows)
+            /// <summary>Sets <see cref="UilmImportIdentity.Existing"/> on the identities whose module exists.</summary>
+            public async Task LoadStoredKeysAsync(KeyLoader loadKeys)
             {
-                // Unknown cultures are listed even for rows that are blocked.
-                foreach (var resource in row.Resources)
+                var lookups = IdentityOrder.Where(i => !i.Module.IsNew).ToList();
+                if (lookups.Count == 0)
                 {
-                    if (string.IsNullOrWhiteSpace(resource.Culture)) continue;
-                    if (languageMap.TryGetValue(resource.Culture, out var projectCulture)) importedCultures.Add(projectCulture);
-                    else unknownCultures.Add(resource.Culture);
+                    return;
                 }
 
-                if (string.IsNullOrWhiteSpace(row.KeyName))
-                {
-                    var module = Resolve(row, create: false);
-                    blocked.Add((row, UilmImportReasonCodes.EmptyKeyName, module?.DisplayName ?? row.ModuleName?.Trim() ?? string.Empty));
-                    continue;
-                }
-
-                if (string.IsNullOrWhiteSpace(row.ModuleName) && string.IsNullOrWhiteSpace(row.ModuleId))
-                {
-                    blocked.Add((row, UilmImportReasonCodes.MissingModule, string.Empty));
-                    continue;
-                }
-
-                var resolved = Resolve(row, create: true);
-                if (resolved is null)
-                {
-                    // A ModuleId that is not found, without a module name to create: nothing to write the key to.
-                    blocked.Add((row, UilmImportReasonCodes.MissingModule, string.Empty));
-                    continue;
-                }
-
-                var identityKey = (resolved.GroupKey, row.KeyName);
-                if (identities.TryGetValue(identityKey, out var existing))
-                {
-                    duplicateRows++;
-                    if (duplicateSamples.Count < UilmImportLimits.MaxWarningSamples && !duplicateSamples.Contains(row.KeyName, StringComparer.Ordinal))
-                    {
-                        duplicateSamples.Add(row.KeyName);
-                    }
-                    Fold(existing.Identity, row, languageMap);
-                    continue;
-                }
-
-                var identity = new UilmImportIdentity
-                {
-                    RowIndex = row.RowIndex,
-                    KeyName = row.KeyName,
-                    ModuleName = resolved.DisplayName,
-                    Module = resolved.Module,
-                    ModuleIsNew = resolved.IsNew,
-                };
-                Fold(identity, row, languageMap);
-                identities[identityKey] = (identity, resolved);
-                identityOrder.Add((identity, resolved));
-            }
-
-            // The stored keys of the identities whose module exists.
-            var lookups = identityOrder.Where(i => !i.Module.IsNew).ToList();
-            if (lookups.Count > 0)
-            {
                 var stored = await loadKeys(
                     lookups.Select(i => i.Module.Module.ItemId).Distinct(StringComparer.Ordinal).ToList(),
                     lookups.Select(i => i.Identity.KeyName).Distinct(StringComparer.Ordinal).ToList()).ConfigureAwait(false)
@@ -706,15 +759,6 @@ namespace Localization.DomainService.Services.Import
                     }
                 }
             }
-
-            foreach (var (identity, _) in identityOrder)
-            {
-                Classify(identity);
-            }
-
-            return Build(file.Format, identityOrder, blocked, newModulesByName.Values.ToList(), existingRefs.Values.ToList(),
-                languageMap.Values.Distinct(StringComparer.Ordinal), importedCultures, unknownCultures,
-                duplicateRows, duplicateSamples, moduleIdNotFound);
         }
 
         /// <summary>Folds a row into its identity: the later non-empty value wins per culture; unknown cultures are dropped.</summary>
@@ -763,19 +807,18 @@ namespace Localization.DomainService.Services.Import
             identity.Status = changes.Count > 0 || flagChanged ? UilmImportKeyStatus.Changed : UilmImportKeyStatus.Unchanged;
         }
 
-        private static UilmImportAnalysis Build(
-            string format,
-            List<(UilmImportIdentity Identity, ModuleRef Module)> identities,
-            List<(ParsedImportRow Row, string Reason, string ModuleName)> blocked,
-            List<ModuleRef> newModules,
-            List<ModuleRef> existingModules,
-            IEnumerable<string> projectLanguages,
-            SortedSet<string> importedCultures,
-            SortedSet<string> unknownCultures,
-            int duplicateRows,
-            List<string> duplicateSamples,
-            List<string> moduleIdNotFound)
+        private static UilmImportAnalysis Build(string format, AnalysisState state)
         {
+            var identities = state.IdentityOrder;
+            var blocked = state.Blocked;
+            var newModules = state.NewModules;
+            var existingModules = state.ExistingModules;
+            var projectLanguages = state.LanguageMap.Values.Distinct(StringComparer.Ordinal);
+            var importedCultures = state.ImportedCultures;
+            var unknownCultures = state.UnknownCultures;
+            var duplicateRows = state.DuplicateRows;
+            var duplicateSamples = state.DuplicateSamples;
+            var moduleIdNotFound = state.ModuleIdNotFound;
             var rows = new List<UilmImportAnalyzedRow>(identities.Count + blocked.Count);
             var moduleTable = new Dictionary<string, UilmImportReviewModule>(StringComparer.Ordinal);
 

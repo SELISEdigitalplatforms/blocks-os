@@ -2205,7 +2205,7 @@ namespace Localization.DomainService.Services
                 var analysis = await UilmImportProject.AnalyzeAsync(parsed, _keyRepository, _languageManagementService).ConfigureAwait(false);
                 await WriteImportAsync(analysis).ConfigureAwait(false);
 
-                LogImportSucceeded(_logger, method, fileData.ItemId, fileData.Name, analysis.Summary.NewKeys, analysis.Summary.ChangedKeys, analysis.Summary.UnchangedKeys, analysis.Summary.BlockedKeys);
+                LogImportSucceeded(method, fileData.ItemId, fileData.Name, analysis.Summary.NewKeys, analysis.Summary.ChangedKeys, analysis.Summary.UnchangedKeys, analysis.Summary.BlockedKeys);
                 return analysis.ToResult();
             }
             catch (UilmImportException ex)
@@ -2336,7 +2336,7 @@ namespace Localization.DomainService.Services
         private static partial void LogImportFileChanged(ILogger logger, string? fileId, string? reviewId);
 
         [LoggerMessage(Level = LogLevel.Information, Message = "{Method}: Successfully imported FileId:{Id}, FileName: {Name}; new {Created}, changed {Updated}, unchanged {Unchanged}, skipped {Skipped}")]
-        private static partial void LogImportSucceeded(ILogger logger, string method, string? id, string? name, int created, int updated, int unchanged, int skipped);
+        private partial void LogImportSucceeded(string method, string? id, string? name, int created, int updated, int unchanged, int skipped);
 
         [LoggerMessage(Level = LogLevel.Warning, Message = "ImportUilmFile: unsupported file type {Extension} for FileId {FileId}")]
         private static partial void LogUnsupportedImportFileType(ILogger logger, string extension, string? fileId);
