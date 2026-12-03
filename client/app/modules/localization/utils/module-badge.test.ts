@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  MODULE_BADGE_HUE_COUNT,
   MODULE_BADGE_PALETTE,
   buildModuleBadgeColorMap,
   getModuleBadgeColorClass,
@@ -74,8 +75,11 @@ describe("module badge palette", () => {
       }
     });
 
-    it(`every pill fill is clearly different from every other in ${mode} mode`, () => {
-      const colours = MODULE_BADGE_PALETTE.map((classes) => themeHex(token(classes, "bg", dark)));
+    it(`the first modules get fills far apart from each other in ${mode} mode`, () => {
+      // A tenant with up to 9 modules gets hues that are clearly apart; the later ones fill the gaps.
+      const colours = MODULE_BADGE_PALETTE.slice(0, 9).map((classes) =>
+        themeHex(token(classes, "bg", dark)),
+      );
       for (let i = 0; i < colours.length; i++) {
         for (let j = i + 1; j < colours.length; j++) {
           expect(
@@ -85,7 +89,26 @@ describe("module badge palette", () => {
         }
       }
     });
+
+    it(`no two of the first ${MODULE_BADGE_HUE_COUNT} fills are the same colour in ${mode} mode`, () => {
+      const fills = MODULE_BADGE_PALETTE.slice(0, MODULE_BADGE_HUE_COUNT).map((classes) =>
+        themeHex(token(classes, "bg", dark)),
+      );
+      expect(new Set(fills).size).toBe(fills.length);
+    });
   }
+
+  it(`gives each of the first ${MODULE_BADGE_HUE_COUNT} modules its own hue, not another shade of a used one`, () => {
+    // "bg-red-200" -> "red": two shades of one hue (the old iam red-800 next to file-manager red-900) look alike.
+    const hues = MODULE_BADGE_PALETTE.slice(0, MODULE_BADGE_HUE_COUNT).map((classes) =>
+      token(classes, "bg", false).replace(/-\d+$/, ""),
+    );
+    expect(new Set(hues).size).toBe(MODULE_BADGE_HUE_COUNT);
+  });
+
+  it("uses every palette entry only once", () => {
+    expect(new Set(MODULE_BADGE_PALETTE).size).toBe(MODULE_BADGE_PALETTE.length);
+  });
 
   const modules = Array.from({ length: MODULE_BADGE_PALETTE.length }, (_, index) => ({
     itemId: `module-${index}`,
@@ -94,7 +117,9 @@ describe("module badge palette", () => {
 
   it("gives every module its own colour while the palette lasts", () => {
     const colorMap = buildModuleBadgeColorMap(modules);
-    const used = new Set(modules.map((module) => getModuleBadgeColorClass(module.itemId, colorMap)));
+    const used = new Set(
+      modules.map((module) => getModuleBadgeColorClass(module.itemId, colorMap)),
+    );
     expect(used.size).toBe(modules.length);
   });
 
