@@ -39,7 +39,6 @@ const CREATE_ORDER = /create-order/;
 const SEND = "Send";
 const ORDER_PATH = "/orders/:id";
 const SEND_ANYWAY = "Send anyway";
-const slash = String.raw`\/`;
 const files = [
   { path: "functions/create-order.ts", content: "x" },
   { path: ".blocks/functions/create-order.json", content: JSON.stringify({ routes: [{ method: "POST", path: "/orders" }] }) },
@@ -69,7 +68,7 @@ const renderPage = () =>
 const openFunction = async (name: RegExp, path: string) => {
   fireEvent.click(await screen.findByRole("button", { name }));
   const list = screen.getByRole("complementary", { name: "Requests" });
-  fireEvent.click(within(list).getByRole("button", { name: new RegExp(path.replaceAll("/", slash) + "$") }));
+  fireEvent.click(within(list).getByRole("button", { name: (accessibleName) => accessibleName.endsWith(path) }));
 };
 
 describe("PlaygroundPage", () => {

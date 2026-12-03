@@ -46,7 +46,8 @@ export class ExportKeysDialog {
   }
 
   async expectSelectedCount(count: number) {
-    await expect(this.dialog.getByText(new RegExp(`^${count} of \\d+ selected$`))).toBeVisible();
+    // `count` is a number, so the pattern holds no input; getByText needs a RegExp to wait for this text.
+    await expect(this.dialog.getByText(new RegExp(`^${count} of \\d+ selected$`))).toBeVisible(); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   }
 
   /** The module names the Selected list shows (with no search). */
