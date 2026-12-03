@@ -150,4 +150,20 @@ public partial class MutationEngineTests
         var warning = logs.Logs.Should().ContainSingle(l => l.Level == LogLevel.Warning).Which;
         warning.AllText().Should().Contain("OwnerUserId").And.Contain("Person").And.NotContain("value-not-logged");
     }
+
+    [Fact]
+    public async Task Insert_ValidationErrorAndUncoveredOwnCustomField_ValidationErrorComesFirst_C10()
+    {
+        SetContext(userId: "u1");
+        SetBlocksCloud(false);
+        var schema = OwnedSchema();
+        schema.Fields.Single(f => f.Name == "Title").RequiredOn = RequiredOn.Insert;
+        var record = new Lazy<Dictionary<string, object?>>(() => new() { ["OwnerUserId"] = "u1" });
+
+        var ex = await RefusedAsync(() => Engine().InsertAsync(new EntityModel(schema, null), new InsertCommand("insertPerson", record)));
+
+        ex.Message.Should().Be("Required fields are missing or empty.");
+        ex.FieldErrors.Should().ContainSingle().Which.ValidationType.Should().Be("Required");
+        VerifyNothingWritten();
+    }
 }

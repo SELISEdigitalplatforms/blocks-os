@@ -148,11 +148,12 @@ public class ClsWriteGuardTests
     }
 
     [Fact]
-    public void RefusedPaths_OnlyAReadPolicyCoversTheField_UncoveredForTheWrite_Refused_U10()
+    public void RefusedPaths_OnlyReadOrDeletePoliciesCoverTheField_UncoveredForTheWrite_Refused_U10()
     {
-        var schema = Owned(policies: [AdminOnly(PolicyOperation.READ, "OwnerUserId")]);
+        var schema = Owned(policies: [AdminOnly(PolicyOperation.READ, "OwnerUserId"), AdminOnly(PolicyOperation.DELETE, "OwnerUserId")]);
 
         ClsWriteGuard.RefusedPaths(Admin, schema, PolicyOperation.EDIT, ["OwnerUserId"], Record).Should().Equal("OwnerUserId");
+        ClsWriteGuard.RefusedPaths(Admin, schema, PolicyOperation.WRITE, ["OwnerUserId"], Record).Should().Equal("OwnerUserId");
     }
 
     [Fact]
@@ -167,7 +168,9 @@ public class ClsWriteGuardTests
         fields.Enumerations = 0;
         ClsWriteGuard.RefusedPaths(User, schema, PolicyOperation.EDIT, many, Record).Should().BeEmpty();
 
-        fields.Enumerations.Should().Be(one, "the fast path looks at the fields once per call, never once per path");
+        // A per-path lookup enumerates the field list once per path (Genesis GetFieldDefForPath); the fast path does not.
+        one.Should().BeLessThan(2);
+        fields.Enumerations.Should().Be(one, "no field lookup is made per sent path");
     }
 
     [Fact]

@@ -78,6 +78,7 @@ public partial class GatewayBatchServiceTests
             ] }
             """));
 
+        result.StatusCode.Should().Be(207, Body(result).GetRawText());
         var body = Body(result);
         Statuses(body).Should().Equal("FAILED");
         Result(body, 0).GetProperty("httpStatus").GetInt32().Should().Be(400);
