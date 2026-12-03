@@ -12,6 +12,7 @@ import {
 } from "../../support/schema-helpers";
 import { ImportSchemaModal } from "../../components/ImportSchemaModal";
 import { PlaygroundPage } from "../../pages/PlaygroundPage";
+import { readDataProject } from "../../support/data-project";
 
 /**
  * #270 (story #249: the Data Gateway's GraphQL enforces column rules on filters, sorts and legacy
@@ -152,6 +153,29 @@ test.describe("feature: GraphQL column guard on filters, sorts and legacy argume
         "x-blocks-key",
       );
       expect(Object.keys(anonymousHeaders)).not.toContain("authorization");
+
+      // The playground authenticates by cookie, and an authenticated call takes its tenant from the
+      // token, so its x-blocks-key need not be the project's. An anonymous call takes the tenant from
+      // x-blocks-key alone, so use the project's key from the Overview's copy button.
+      const dashboardUrl = readDataProject()?.dashboardUrl;
+      expect(dashboardUrl, "data project fixture").toBeTruthy();
+      await page.goto(dashboardUrl!, { waitUntil: "domcontentloaded" });
+      const keyRow = page
+        .getByRole("main")
+        .getByText("X-Blocks-Key:", { exact: true })
+        .locator("..");
+      await expect(keyRow).toBeVisible({ timeout: 30_000 });
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await keyRow.getByRole("button").click();
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()), { timeout: 10_000 })
+        .toMatch(/^[^*\s]{6,}$/);
+      const projectKey = await page.evaluate(() => navigator.clipboard.readText());
+      test.info().annotations.push({
+        type: "project-key",
+        description: `playground x-blocks-key is the project's: ${anonymousHeaders["x-blocks-key"] === projectKey}`,
+      });
+      anonymousHeaders["x-blocks-key"] = projectKey;
 
       // The gateway serves the new list field once the publish has reached it.
       await expect
