@@ -1,13 +1,24 @@
 {
   "response": {
-    "data": {
-      "getProducts": {
-        "items": [
+    "errors": [
+      {
+        "message": "Argument 'input.filter' cannot be used on this entity: a column access rule protects some of its fields. Use 'where' and 'order' instead.",
+        "locations": [
           {
-            "ItemId": "p3"
+            "line": 1,
+            "column": 3
           }
-        ]
+        ],
+        "path": [
+          "getProducts"
+        ],
+        "extensions": {
+          "code": "FORBIDDEN"
+        }
       }
+    ],
+    "data": {
+      "getProducts": null
     }
   },
   "mongoAfter": {
@@ -106,16 +117,16 @@
   "operationTags": {
     "SchemaName": "getProducts",
     "EntityName": "Product",
-    "CollectionName": "Products",
+    "CollectionName": "",
     "OperationType": "query",
     "OperationQuery": "{\n  getProducts(input: { filter: \"{\\\"Status\\\":\\\"Live\\\"}\", sort: \"{\\\"Title\\\":1}\", pageNo: 1, pageSize: 10 }) {\n    items {\n      ItemId\n    }\n  }\n}",
-    "MongoQuery": "{ \"filter\" : { \"Status\" : \"Live\" }, \"projection\" : { \"_id\" : 1 }, \"sort\" : { \"Title\" : 1 } }",
-    "ResponseStatus": "success",
-    "FailureKind": "",
-    "FailureCode": "",
-    "FailureMessage": "",
-    "ResponseSize": 17,
-    "DocumentCount": 1,
+    "MongoQuery": "",
+    "ResponseStatus": "failed",
+    "FailureKind": "authorization",
+    "FailureCode": "FORBIDDEN",
+    "FailureMessage": "Argument 'input.filter' cannot be used on this entity: a column access rule protects some of its fields. Use 'where' and 'order' instead.",
+    "ResponseSize": 0,
+    "DocumentCount": 0,
     "InAppRequest": true,
     "IsIntrospection": false
   }

@@ -14,8 +14,11 @@ import { DEFAULT_FILES, FUNCTION_TEMPLATES, middlewareTemplate } from "@/modules
 /** Member names of one interface (or object type) of the declarations (the lines at the member indent). */
 const membersOf = (name: string, declarations = SDK_DECLARATIONS): string[] => {
   const lines = declarations.split("\n");
-  const head = new RegExp(String.raw`^  export (?:interface ${name}[ <]|type ${name} = \{)`);
-  const start = lines.findIndex((text) => head.test(text));
+  const isHead = (text: string) =>
+    text.startsWith(`  export interface ${name} `) ||
+    text.startsWith(`  export interface ${name}<`) ||
+    text.startsWith(`  export type ${name} = {`);
+  const start = lines.findIndex(isHead);
   if (start < 0) return [];
   const end = lines.findIndex((text, index) => index > start && (text === "  }" || text === "  };"));
   return lines

@@ -13,9 +13,11 @@ import {
 
 const ESCAPED_SLASH = String.raw`\/`;
 
+// The patterns are built only from the endpoint constants, never from input. Replacing the RegExp
+// with an MSW path string would change which request URLs match, so the rule is suppressed here.
 const endsWith = (path: string) => {
   const escapedPath = path.replaceAll("/", ESCAPED_SLASH);
-  return new RegExp(`${escapedPath}$`);
+  return new RegExp(`${escapedPath}$`); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
 };
 
 export const UILM_IMPORT_PREVIEW_PATTERN = endsWith(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_PREVIEW);

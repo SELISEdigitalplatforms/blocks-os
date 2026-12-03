@@ -149,6 +149,31 @@ public sealed class LockInTenant
     }
 
     /// <summary>
+    /// The standard tenant plus a <c>Billing</c> DTO field (type Address, Public read) whose fields are stored as rows,
+    /// as the console stores them, so the generated filter offers them: <c>Billing.City</c> is left at Inherited and
+    /// <c>Billing.Zip</c> has its own Custom read level with a read column rule for admins only. Only p1 carries a
+    /// billing address.
+    /// </summary>
+    public static LockInTenant WithProtectedDtoField
+    {
+        get
+        {
+            var tenant = Standard;
+            var product = tenant.Schemas.Single(s => s.ItemId == ProductId);
+            product.Fields!.Add(new FieldDefinition { Name = "Billing", Type = "Address", ReadAccessLevel = SchemaAccessLevel.Public });
+            product.Fields.Add(new FieldDefinition { Name = "Billing.City", Type = "String", IsReferenceField = true, ReferenceFieldType = "Address" });
+            product.Fields.Add(new FieldDefinition
+            {
+                Name = "Billing.Zip", Type = "String", IsReferenceField = true, ReferenceFieldType = "Address",
+                ReadAccessLevel = SchemaAccessLevel.Custom,
+            });
+            tenant.Policies.Add(Draft(PolicyType.CLS, PolicyOperation.READ, ["Billing.Zip"], Group(PolicyLogicalOperator.AND, IsAdmin()), "billing-zip-read"));
+            tenant.Seed["Products"].Single(p => p["_id"] == "p1")["Billing"] = new BsonDocument { { "City", "Bern" }, { "Zip", "3000" } };
+            return tenant;
+        }
+    }
+
+    /// <summary>
     /// The standard tenant, also reporting <c>ObjectAuditLogs</c>: a delete that is not a hard delete archives the removed
     /// row there, which the entity collections alone do not show. Kept apart from <see cref="Standard"/> so that the
     /// cases that use that report the same collections as before.
