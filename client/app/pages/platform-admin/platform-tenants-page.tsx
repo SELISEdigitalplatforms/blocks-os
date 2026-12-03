@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
+import type { TFunction } from "@seliseblocks/genesis-os/i18n";
 import { useDebounce } from "@seliseblocks/genesis-os/hooks";
 import { ArrowDown, ArrowUp, ArrowUpDown, Building2, RefreshCw, Search } from "lucide-react";
 import { ColumnDef, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
@@ -99,9 +100,7 @@ function SortableColumnTitle({
   );
 }
 
-type TranslateFn = (key: string, options?: Record<string, unknown>) => string;
-
-function DaysLeft({ days, t }: Readonly<{ days?: number | null; t: TranslateFn }>) {
+function DaysLeft({ days, t }: Readonly<{ days?: number | null; t: TFunction }>) {
   if (days === null || days === undefined) return <span>—</span>;
   if (days < 0) {
     return <Badge variant="error">{t("PLATFORM_ADMIN.EXPIRED_DAYS_AGO", { count: -days })}</Badge>;
@@ -113,7 +112,7 @@ function DaysLeft({ days, t }: Readonly<{ days?: number | null; t: TranslateFn }
 }
 
 interface ITenantColumnOptions {
-  t: TranslateFn;
+  t: TFunction;
   sort: ISortState;
   onSort: (column: PlatformTenantSortBy) => void;
   canRenewCertificates: boolean;
