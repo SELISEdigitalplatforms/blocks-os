@@ -10,14 +10,17 @@ namespace DataGateway.DomainService.Helpers;
 /// Column (CLS) rules for Create and Edit, checked against a record. The generic input check
 /// (<see cref="ClsInputHelper.EvaluateClsPoliciesForInput"/>) has no record, so a rule on a record field such as
 /// <c>CreatedBy == {{Auth.UserId}}</c> always let the write through; on reads the same rule is checked per row.
-/// Only fields whose access for the operation is Custom and that a column policy covers are checked here, the
-/// same fields the generic check looks at; every other field keeps today's handling.
+/// Fields whose access for the operation is Custom are checked here: a field a column policy covers is allowed when
+/// one of those policies holds, and a field whose own level is Custom with no covering policy is refused (the console
+/// shows that as "Nobody"). A field that is Custom only because it inherits the schema's level and that no policy
+/// covers keeps today's handling (allowed), so schemas that use only row rules keep working.
 /// </summary>
 public static class ClsWriteGuard
 {
     /// <summary>
-    /// The paths among <paramref name="paths"/> that the column policies refuse for <paramref name="record"/>:
-    /// a covered field is allowed when any covering policy holds for the caller and the record.
+    /// The paths among <paramref name="paths"/> the column rules refuse for <paramref name="record"/>: a covered field
+    /// is allowed when any covering policy holds for the caller and the record; an uncovered field is refused when its
+    /// own level for the operation is Custom. An impersonated (root) caller is never refused.
     /// </summary>
     public static List<string> RefusedPaths(
         AccessPrincipal principal,
@@ -32,31 +35,53 @@ public static class ClsWriteGuard
         var policies = schema.Policies
             .Where(p => p.PolicyType == PolicyType.CLS && (p.Operation == operation || p.Operation == PolicyOperation.ALL))
             .ToList();
-        if (policies.Count == 0)
+        // Fast path: with no column policy for the operation and no field whose own level is Custom, nothing can be
+        // refused, so the sent paths are not looked up one by one.
+        if (policies.Count == 0 && !HasOwnCustomField(schema.Fields, operation, depth: 1))
             return [];
 
         var row = (IDictionary<string, object>)record!;
         var schemaLevel = ClsInputHelper.GetSchemaAccessLevelForOperation(schema, operation);
         var refused = new List<string>();
-        foreach (var path in paths.Distinct().Where(path => IsCustom(schema, operation, path, schemaLevel)))
+        foreach (var path in paths.Distinct())
         {
+            var field = ClsInputHelper.GetFieldDefForPath(schema, path);
+            if (field is null)
+                continue;
+
+            var ownLevel = OwnLevel(field, operation);
+            var level = ownLevel == SchemaAccessLevel.Inherited ? schemaLevel : ownLevel;
+            if (level != SchemaAccessLevel.Custom)
+                continue;
+
             var covering = policies.Where(p => p.CoversPath(path)).ToList();
-            if (covering.Count > 0 && !covering.Any(p => QueryPolicyRuleEvaluator.RowSatisfiesPolicy(principal, p, row)))
+            var isRefused = covering.Count == 0
+                ? ownLevel == SchemaAccessLevel.Custom
+                : !covering.Any(p => QueryPolicyRuleEvaluator.RowSatisfiesPolicy(principal, p, row));
+            if (isRefused)
                 refused.Add(path);
         }
         return refused;
     }
 
-    /// <summary>Whether the field's access for the operation is Custom (its own level, or the schema's when it inherits).</summary>
-    private static bool IsCustom(SchemaDefinitionExtended schema, PolicyOperation operation, string path, SchemaAccessLevel schemaLevel)
-    {
-        var field = ClsInputHelper.GetFieldDefForPath(schema, path);
-        if (field is null)
-            return false;
+    private static SchemaAccessLevel OwnLevel(FieldDefinitionResponse field, PolicyOperation operation) =>
+        operation == PolicyOperation.WRITE ? field.WriteAccessLevel : field.EditAccessLevel;
 
-        var rawLevel = operation == PolicyOperation.WRITE ? field.WriteAccessLevel : field.EditAccessLevel;
-        var level = rawLevel == SchemaAccessLevel.Inherited ? schemaLevel : rawLevel;
-        return level == SchemaAccessLevel.Custom;
+    /// <summary>
+    /// Whether any field, nested ones included, has its own level for the operation at Custom. Only as deep as
+    /// <see cref="ClsInputHelper.GetFieldDefForPath"/> resolves paths, so the fast path never skips a field the full
+    /// check would find.
+    /// </summary>
+    private static bool HasOwnCustomField(List<FieldDefinitionResponse>? fields, PolicyOperation operation, int depth)
+    {
+        if (fields is null || depth > PolicyConstants.MaxNestedLevelIterationLimit)
+            return false;
+        foreach (var field in fields)
+        {
+            if (OwnLevel(field, operation) == SchemaAccessLevel.Custom || HasOwnCustomField(field.Fields, operation, depth + 1))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
