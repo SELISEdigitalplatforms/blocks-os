@@ -110,7 +110,7 @@ describe("export-tracker/export-tracker", () => {
     vi.restoreAllMocks();
   });
 
-  it("H6: a matching success downloads once and offers Download again", async () => {
+  it("H6: a matching success downloads once, with no toast action", async () => {
     track("A");
     const { invalidate } = renderTracker();
 
@@ -122,9 +122,7 @@ describe("export-tracker/export-tracker", () => {
     const call = mockToast.mock.calls[0][0];
     expect(call.title).toBe("Export downloaded");
     expect(call.description).toBe("uilm_csv_A.csv (240 keys)");
-    expect((call.action as ReactElement<{ children: string }>).props.children).toBe(
-      "Download again",
-    );
+    expect(call.action).toBeUndefined();
     expect(useExportTrackerStore.getState().listFor("t1")).toEqual([]);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["export-history"] });
   });
@@ -173,7 +171,7 @@ describe("export-tracker/export-tracker", () => {
     expect(mockToast).toHaveBeenCalledTimes(1);
   });
 
-  it("C6: a failure shows the server's reason and an Export History action, never 'check the logs'", async () => {
+  it("C6: a failure shows the server's reason, with no toast action, never 'check the logs'", async () => {
     track("A");
     renderTracker();
 
@@ -191,8 +189,7 @@ describe("export-tracker/export-tracker", () => {
     expect(call.description).toBe("Key common/LEGAL_TEXT is too long.");
     expect(call.variant).toBe("destructive");
     expect(JSON.stringify(call)).not.toMatch(/check the logs/i);
-    (call.action as ReactElement<{ onClick: () => void }>).props.onClick();
-    expect(navigate).toHaveBeenCalledWith("/app/p1/services/language/export-history");
+    expect(call.action).toBeUndefined();
     expect(getUrl).not.toHaveBeenCalled();
   });
 
