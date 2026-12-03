@@ -31,7 +31,7 @@ namespace Localization.Worker.Consumers
             catch (Exception ex)
             {
                 // The exception message can carry key text, so only its type is logged.
-                _logger.LogError("Translate Key failed. CorrelationId: {CorrelationId}, ProjectKey: {ProjectKey}, ExceptionType: {ExceptionType}",
+                _logger.LogError("Translate Key failed. CorrelationId: {CorrelationId}, ProjectKey: {ProjectKey}, ExceptionType: {ExceptionType}", // NOSONAR S6667 — type only: the exception message can carry key text
                     @event.MessageCoRelationId, @event.ProjectKey, ex.GetType().FullName);
                 result = TranslationRunResult.Failed();
             }
@@ -47,7 +47,7 @@ namespace Localization.Worker.Consumers
             }
             catch (Exception ex)
             {
-                _logger.LogError("Translate Key notification failed. CorrelationId: {CorrelationId}, ProjectKey: {ProjectKey}, ExceptionType: {ExceptionType}",
+                _logger.LogError("Translate Key notification failed. CorrelationId: {CorrelationId}, ProjectKey: {ProjectKey}, ExceptionType: {ExceptionType}", // NOSONAR S6667 — type only
                     @event.MessageCoRelationId, @event.ProjectKey, ex.GetType().FullName);
             }
         }
