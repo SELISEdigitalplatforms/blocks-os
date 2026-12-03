@@ -17,13 +17,13 @@ namespace Localization.DomainService.Services
         public string MessageCoRelationId { get; set; }
 
         /// <summary>The modules to export; null or empty means all.</summary>
-        public List<string> AppIds { get; set; } = null;
+        public List<string>? AppIds { get; set; }
         /// <summary>The languages to export, matched to the project's codes ignoring case; null or empty means all.</summary>
-        public List<string> Languages { get; set; }
+        public List<string>? Languages { get; set; }
         /// <summary>An XLF template file id; ignored for other formats.</summary>
-        public string ReferenceFileId { get; set; }
+        public string? ReferenceFileId { get; set; }
         /// <summary>Accepted and ignored.</summary>
-        public string CallerTenantId { get; set; }
+        public string? CallerTenantId { get; set; }
         /// <summary>Only keys updated at or after this time (inclusive).</summary>
         public DateTime? StartDate { get; set; }
         /// <summary>Only keys updated at or before this time (inclusive).</summary>

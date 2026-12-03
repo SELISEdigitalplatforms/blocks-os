@@ -30,8 +30,6 @@ import { useProjectStore } from "@seliseblocks/genesis-os";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import ConfirmationModal from "@/modules/localization/components/shared/confirmation-modal/confirmation-modal";
-import { WithNeedsPublishHint } from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
-import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 const TIMELINE_REVERT = "TIMELINE.REVERT";
 
@@ -82,7 +80,7 @@ const Timeline = (props: TimelineProps) => {
       return false;
     }
 
-    showSuccessToast({ description: withPublishReminder(t("TIMELINE.REVERTED")) });
+    showSuccessToast({ description: t("TIMELINE.REVERTED") });
     return true;
   };
 
@@ -269,9 +267,7 @@ const Timeline = (props: TimelineProps) => {
             onConfirm={onConfirmRevert}
             data={{
               dialogTitle: t("TIMELINE.CONFIRM_TITLE"),
-              dialogSubtitle: (
-                <WithNeedsPublishHint>{t("TIMELINE.CONFIRM_REVERT")}</WithNeedsPublishHint>
-              ),
+              dialogSubtitle: t("TIMELINE.CONFIRM_REVERT"),
               confirmButton: t(TIMELINE_REVERT),
               cancelButton: t("common:CANCEL"),
             }}
