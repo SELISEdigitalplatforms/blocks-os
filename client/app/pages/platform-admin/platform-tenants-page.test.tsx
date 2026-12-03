@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useImpersonateStore } from "@seliseblocks/genesis-os/store";
 import { createWrapper } from "@/test-utils/test-providers/query-client";
 
 const h = vi.hoisted(() => ({
@@ -75,6 +76,14 @@ describe("PlatformTenantsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     h.getAccess.mockResolvedValue(access(false));
+    // The page only runs inside the root project, once the console has entered it.
+    useImpersonateStore.setState({
+      isInitialized: true,
+      isImpersonated: true,
+      impersonatedTenantId: "root-tenant",
+      originalTenantId: "root-tenant",
+      impersonationError: null,
+    });
   });
 
   it("lists the first page of tenants with their safe fields", async () => {

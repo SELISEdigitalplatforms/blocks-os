@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useImpersonateStore } from "@seliseblocks/genesis-os/store";
 import {
   IGetPlatformTenantsQuery,
   platformAdminService,
@@ -9,24 +10,31 @@ const PLATFORM_ADMIN_KEY = ["identifier", "platform-admin"] as const;
 /**
  * Whether the platform admin menu may show for the environment in the URL.
  *
- * Keyed by the environment (`itemId`): the answer depends on the impersonated tenant, so
- * switching environments asks again. While loading, and on any error, the answer is "no":
- * the menu never flashes for a caller the server would refuse.
+ * The server only answers yes for a caller impersonated into the root tenant, so this asks once the
+ * console has entered the environment, and asks again when it does. Keying on the impersonation
+ * state matters for the root project in particular: its tenant is the same before and after
+ * entering it, so the tenant-scoped cache would otherwise hand back the "no" fetched before entering.
+ * Until then, and on any error, the answer is "no": the menu never flashes for a caller the server
+ * would refuse, and the route guard waits instead of redirecting.
  */
 export const usePlatformAdminAccess = (itemId?: string) => {
+  const { isInitialized, isImpersonated, impersonationError } = useImpersonateStore();
+  const ready = Boolean(itemId) && isInitialized && isImpersonated;
+
   const { data, isLoading } = useQuery({
-    queryKey: [...PLATFORM_ADMIN_KEY, "access", itemId],
+    queryKey: [...PLATFORM_ADMIN_KEY, "access", itemId, isImpersonated],
     queryFn: () => platformAdminService.getAccess(),
-    enabled: Boolean(itemId),
+    enabled: ready,
     retry: false,
     staleTime: 60 * 1000,
   });
 
+  const granted = ready && data?.isPlatformAdmin === true;
   return {
-    isLoading: Boolean(itemId) && isLoading,
-    isPlatformAdmin: data?.isPlatformAdmin === true,
-    canReadTenants: data?.isPlatformAdmin === true && data?.canReadTenants === true,
-    canRenewCertificates: data?.isPlatformAdmin === true && data?.canRenewCertificates === true,
+    isLoading: Boolean(itemId) && !impersonationError && (!ready || isLoading),
+    isPlatformAdmin: granted,
+    canReadTenants: granted && data?.canReadTenants === true,
+    canRenewCertificates: granted && data?.canRenewCertificates === true,
   };
 };
 
