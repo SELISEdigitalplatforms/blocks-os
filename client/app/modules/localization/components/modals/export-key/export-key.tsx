@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import { v4 as uuidv4 } from "uuid";
 import { Download, Loader2 } from "lucide-react";
 import { useProjectStore, useScopedPath } from "@seliseblocks/genesis-os";
@@ -12,7 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui-kits/dialog/dialog";
-import { ToastAction } from "@/components/ui-kits/toaster/toast";
 import { toast } from "@/hooks/use-toast";
 import {
   useGetLanguages,
@@ -90,7 +89,6 @@ interface ExportKeyProps {
 export default function ExportKey({ onClose }: Readonly<ExportKeyProps>) {
   const { t } = useT(MODULE);
   const projectKey = useProjectStore()?.selectedProject?.tenantId || "";
-  const navigate = useNavigate();
   const scoped = useScopedPath();
 
   const [currentStep, setCurrentStep] = useState(STEP_MODULES);
@@ -128,8 +126,6 @@ export default function ExportKey({ onClose }: Readonly<ExportKeyProps>) {
       ? moduleScope === "selected" && moduleIds.size === 0
       : !languagesReady || (languageScope === "selected" && languageCodes.size === 0);
 
-  const openHistory = () => navigate(scoped("services/language/export-history"));
-
   const handleExport = async () => {
     // One request however often Export is pressed (C5).
     if (submittingRef.current) return;
@@ -161,11 +157,6 @@ export default function ExportKey({ onClose }: Readonly<ExportKeyProps>) {
         title: t("EXPORT_KEY.EXPORT_STARTED_TITLE"),
         description: fileName || t("EXPORT_KEY.EXPORT_STARTED_DESCRIPTION"),
         variant: "info",
-        action: (
-          <ToastAction altText={t("EXPORT_TRACKER.EXPORT_HISTORY")} onClick={openHistory}>
-            {t("EXPORT_TRACKER.EXPORT_HISTORY")}
-          </ToastAction>
-        ),
       });
       onClose?.();
     } catch (requestError) {

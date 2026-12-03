@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
-import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { useProjectStore, useScopedPath } from "@seliseblocks/genesis-os";
+import { useProjectStore } from "@seliseblocks/genesis-os";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 import { toast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui-kits/toaster/toast";
@@ -118,14 +117,7 @@ export function ExportTracker() {
   const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
   const entries = useExportTrackerStore((state) => state.byTenant[tenantId]) ?? NO_EXPORTS;
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const scoped = useScopedPath();
   const reconcilingRef = useRef(false);
-
-  const openHistory = useCallback(
-    () => navigate(scoped("services/language/export-history")),
-    [navigate, scoped],
-  );
 
   const offerDownload = useCallback(
     (entry: ITrackedExport, title: string, description: string, failed: boolean) => {
@@ -175,22 +167,6 @@ export function ExportTracker() {
               title: t("EXPORT_TRACKER.DOWNLOADED_TITLE"),
               description,
               variant: "success",
-              action: (
-                <ToastAction
-                  altText={t("EXPORT_TRACKER.DOWNLOAD_AGAIN")}
-                  onClick={() =>
-                    void downloadExportFile(entry.fileId, tenantId, fileName).catch(() =>
-                      toast({
-                        title: t("EXPORT_TRACKER.DOWNLOAD_FAILED"),
-                        description: fileName,
-                        variant: "destructive",
-                      }),
-                    )
-                  }
-                >
-                  {t("EXPORT_TRACKER.DOWNLOAD_AGAIN")}
-                </ToastAction>
-              ),
             });
           } catch {
             offerDownload(tracked, t("EXPORT_TRACKER.DOWNLOAD_FAILED"), fileName, true);
@@ -203,17 +179,12 @@ export function ExportTracker() {
           title: t("EXPORT_TRACKER.FAILED_TITLE"),
           description: jobErrorText(result.errorCode, result.errorMessage),
           variant: "destructive",
-          action: (
-            <ToastAction altText={t("EXPORT_TRACKER.EXPORT_HISTORY")} onClick={openHistory}>
-              {t("EXPORT_TRACKER.EXPORT_HISTORY")}
-            </ToastAction>
-          ),
         });
       }
 
       void queryClient.invalidateQueries({ queryKey: localizationQueryKeys.exportHistory.all });
     },
-    [offerDownload, openHistory, queryClient, t, tenantId],
+    [offerDownload, queryClient, t, tenantId],
   );
 
   const onNotification = useCallback(
