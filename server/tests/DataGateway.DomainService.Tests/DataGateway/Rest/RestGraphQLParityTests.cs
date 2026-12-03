@@ -47,7 +47,7 @@ namespace DataGateway.DomainService.Tests.Rest;
 /// <c>ID</c> strings as strings (R13); and it answers errors as problem+json instead of an <c>errors</c> array.
 /// </summary>
 [Collection("Mongo")]
-public class RestGraphQLParityTests
+public partial class RestGraphQLParityTests
 {
     private const string Tenant = GatewayLockInHarness.TenantId;
     private const string Single = "acknowledged itemId totalImpactedData message";

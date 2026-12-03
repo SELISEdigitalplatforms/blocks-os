@@ -9,7 +9,7 @@ namespace DataGateway.DomainService.Tests.LockIn;
 /// What a lock-in run needs in the tenant's database: the drafts the GraphQL schema is built from (schema
 /// definitions, validations, access policies), the data collections to seed, and the geo indexes to create.
 /// </summary>
-public sealed class LockInTenant
+public sealed partial class LockInTenant
 {
     public required List<SchemaDefinition> Schemas { get; init; }
     public List<DataValidation> Validations { get; init; } = [];
