@@ -20,6 +20,7 @@ WORKDIR /src
 COPY client ./client
 RUN mkdir -p server/src/Hosts/Api/wwwroot
 WORKDIR /src/client
+ENV NODE_OPTIONS=--max-old-space-size=4096
 RUN npm run build
 WORKDIR /src
 
