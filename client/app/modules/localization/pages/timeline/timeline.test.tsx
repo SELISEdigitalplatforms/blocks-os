@@ -90,17 +90,6 @@ describe("language-module/timeline", () => {
     expect(screen.getByText("No changes published.")).toBeTruthy();
   });
 
-  it("shows the 'Needs publish' hint in the revert confirmation (SPEC19 H1)", async () => {
-    vi.useFakeTimers();
-    render(<Timeline events={events} />);
-    fireEvent.click(screen.getByText("Revert"));
-    await act(async () => {
-      vi.advanceTimersByTime(0);
-    });
-    vi.useRealTimers();
-    expect(screen.getByRole("dialog")).toHaveTextContent("Needs publish");
-  });
-
   it("should revert a change through the confirmation dialog", async () => {
     vi.useFakeTimers();
     rollbackMock.mockResolvedValue({ isSuccess: true });

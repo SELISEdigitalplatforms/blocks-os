@@ -13,8 +13,6 @@ import { useT } from "@seliseblocks/genesis-os/i18n";
 import { useDeleteLanguageKey } from "@/modules/localization/hooks/use-language-manager";
 import { toast } from "@/hooks/use-toast";
 import { useLocation, useNavigate } from "react-router";
-import { NeedsPublishHint } from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
-import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 const COMMON_ERROR = "common:ERROR";
 
@@ -67,7 +65,7 @@ const DeleteLanguageKey: React.FC<DeleteLanguageKeyProps> = ({ itemId, onClose }
         toast({
           variant: "success",
           title: t("common:SUCCESS"),
-          description: withPublishReminder(t("DELETE_LANGUAGE_KEY.DELETED")),
+          description: t("DELETE_LANGUAGE_KEY.DELETED"),
         });
         navigate(scoped("services/language") + getReturnSearch(location.state), { replace: true });
         onClose();
@@ -94,9 +92,6 @@ const DeleteLanguageKey: React.FC<DeleteLanguageKeyProps> = ({ itemId, onClose }
         <DialogTitle className="text-left">{t("DELETE_LANGUAGE_KEY.TITLE")}</DialogTitle>
         <DialogDescription className="mt-4 text-left">
           <div>{t("DELETE_LANGUAGE_KEY.CONFIRM")}</div>
-          <span className="mt-2 flex">
-            <NeedsPublishHint />
-          </span>
           <span className="opacity-0">{itemId}</span>
         </DialogDescription>
       </DialogHeader>

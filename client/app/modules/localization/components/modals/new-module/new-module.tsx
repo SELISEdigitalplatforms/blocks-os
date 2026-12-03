@@ -28,11 +28,6 @@ import {
   ModuleDescriptionField,
   moduleDescriptionSchema,
 } from "@/modules/localization/components/modals/module-description-field/module-description-field";
-import {
-  NEEDS_PUBLISH_FOOTER_CLASS,
-  NeedsPublishHint,
-} from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
-import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 interface NewModuleProps {
   onClose: (value?: boolean) => void;
@@ -73,7 +68,7 @@ const NewModule: React.FC<NewModuleProps> = ({ onClose }) => {
         toast({
           variant: "success",
           title: t("common:SUCCESS"),
-          description: withPublishReminder(t("NEW_MODULE.ADDED")),
+          description: t("NEW_MODULE.ADDED"),
         });
         form.reset();
         onClose(false);
@@ -126,7 +121,6 @@ const NewModule: React.FC<NewModuleProps> = ({ onClose }) => {
             <ModuleDescriptionField control={form.control} name="description" />
           </div>
           <DialogFooter className="mt-6">
-            <NeedsPublishHint className={NEEDS_PUBLISH_FOOTER_CLASS} />
             <DialogTrigger asChild>
               <Button disabled={isPending} variant="secondary">
                 {t("common:CANCEL")}

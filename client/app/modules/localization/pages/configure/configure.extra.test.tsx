@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -112,29 +112,6 @@ describe("configure (extra coverage)", () => {
     );
   });
 
-  it("marks Delete language (menu and confirmation) as needing a publish (SPEC19 H1)", async () => {
-    const user = userEvent.setup();
-    renderWithProviders(<Configure />);
-    await openRowMenu(user);
-    const item = await screen.findByRole("menuitem", { name: "Delete language" });
-    expect(within(item).getByText("Needs publish")).toBeInTheDocument();
-    await user.click(item);
-    expect(within(await screen.findByRole("dialog")).getByText("Needs publish")).toHaveAttribute(
-      "tabindex",
-      "0",
-    );
-  });
-
-  it("shows no hint for Make default language (SPEC19 H13)", async () => {
-    const user = userEvent.setup();
-    renderWithProviders(<Configure />);
-    await openRowMenu(user);
-    const item = await screen.findByRole("menuitem", { name: "Make default language" });
-    expect(within(item).queryByText("Needs publish")).toBeNull();
-    await user.click(item);
-    expect(within(await screen.findByRole("dialog")).queryByText("Needs publish")).toBeNull();
-  });
-
   it("deletes a language successfully", async () => {
     const user = userEvent.setup();
     deleteAsync.mockResolvedValue({ isSuccess: true });
@@ -144,7 +121,7 @@ describe("configure (extra coverage)", () => {
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(deleteAsync).toHaveBeenCalled());
     expect(toast).toHaveBeenCalledWith(
-      expect.objectContaining({ description: "Language deleted successfully. Publish changes to update the language files." }),
+      expect.objectContaining({ description: "Language deleted successfully." }),
     );
   });
 

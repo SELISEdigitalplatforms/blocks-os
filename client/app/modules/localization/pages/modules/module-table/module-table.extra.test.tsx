@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/modules/localization/test-utils/render";
@@ -78,19 +78,6 @@ describe("module-table (extra coverage)", () => {
     await openRowMenu(user);
     await user.click(await screen.findByText("Edit"));
     expect(await screen.findByText("edit-dialog-UILM")).toBeTruthy();
-  });
-
-  it("marks Edit and Delete in the row menu, but not Tag glossary (SPEC19 H1, H13)", async () => {
-    const user = userEvent.setup();
-    setModules([rowModule]);
-    renderWithProviders(<ModuleTable />);
-    await openRowMenu(user);
-    for (const name of ["Edit", "Delete"]) {
-      const item = await screen.findByRole("menuitem", { name });
-      expect(within(item).getByText("Needs publish")).toBeInTheDocument();
-    }
-    const tag = screen.getByRole("menuitem", { name: "Tag glossary" });
-    expect(within(tag).queryByText("Needs publish")).toBeNull();
   });
 
   it("opens the tag-glossary dialog from the row menu", async () => {
