@@ -76,12 +76,8 @@ public static class ClsWriteGuard
     {
         if (fields is null || depth > PolicyConstants.MaxNestedLevelIterationLimit)
             return false;
-        foreach (var field in fields)
-        {
-            if (OwnLevel(field, operation) == SchemaAccessLevel.Custom || HasOwnCustomField(field.Fields, operation, depth + 1))
-                return true;
-        }
-        return false;
+        return fields.Exists(field =>
+            OwnLevel(field, operation) == SchemaAccessLevel.Custom || HasOwnCustomField(field.Fields, operation, depth + 1));
     }
 
     /// <summary>
