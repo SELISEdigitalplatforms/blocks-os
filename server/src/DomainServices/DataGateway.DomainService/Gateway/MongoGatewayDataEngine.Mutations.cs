@@ -383,8 +383,18 @@ public sealed partial class MongoGatewayDataEngine
         // One "now" for the whole batch, so every row's Now default is the same.
         var now = DateTime.UtcNow;
         var defaultsPerInput = inputs.Select(input => ApplyFieldDefaults(input, schema, now)).ToList();
-        foreach (var input in inputs)
-            ValidateMutationInputOrThrow(input, schema, OperationLabelCreate, now);
+        for (var i = 0; i < inputs.Count; i++)
+        {
+            try
+            {
+                ValidateMutationInputOrThrow(inputs[i], schema, OperationLabelCreate, now);
+            }
+            catch (GatewayException ex) when (ex.FieldErrors is not null && ex.ItemIndex is null)
+            {
+                // Same code, message and field errors; the row is kept for the batch answer only.
+                throw new GatewayException(ex.Code, ex.Message, ex.FieldErrors) { ItemIndex = i };
+            }
+        }
 
         await ValidateReferencesOrThrowAsync(schema, inputs, references, OperationLabelCreate);
         await ValidateUniquenessOrThrowAsync(schema, inputs, null, OperationLabelCreate);

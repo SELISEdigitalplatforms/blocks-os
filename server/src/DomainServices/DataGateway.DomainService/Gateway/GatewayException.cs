@@ -14,6 +14,12 @@ public sealed class GatewayException(
 
     /// <summary>Per-field validation failures, or null when the failure is not a validation failure.</summary>
     public IReadOnlyList<GatewayFieldError>? FieldErrors { get; } = fieldErrors;
+
+    /// <summary>
+    /// The insert-array row a validation failure belongs to, or null when it is not about one row. Only the batch
+    /// answer uses it (<c>[n].</c> on each field, spec Example 2); single routes and GraphQL answer as before.
+    /// </summary>
+    public int? ItemIndex { get; init; }
 }
 
 public sealed record GatewayFieldError(string Field, string Message, string ValidationType);
