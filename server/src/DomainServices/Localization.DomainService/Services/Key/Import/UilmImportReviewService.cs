@@ -216,22 +216,26 @@ namespace Localization.DomainService.Services.Import
             });
         }
 
-        public async Task<UilmImportMutationOutcome<UilmImportReviewKeysResponse>> GetReviewKeysAsync(UilmImportReviewKeysRequest? request, CancellationToken cancellationToken = default)
+        private static Dictionary<string, string> ValidateReviewKeysRequest(UilmImportReviewKeysRequest? request)
         {
             var errors = new Dictionary<string, string>();
             if (request is null)
             {
                 errors[_reviewIdField] = UilmImportErrorCodes.InvalidRequest;
-            }
-            else
-            {
-                if (string.IsNullOrWhiteSpace(request.ReviewId)) errors[_reviewIdField] = UilmImportErrorCodes.InvalidRequest;
-                if (request.Page < 1) errors["Page"] = UilmImportErrorCodes.InvalidRequest;
-                if (request.PageSize < 1 || request.PageSize > UilmImportLimits.MaxReviewPageSize) errors["PageSize"] = UilmImportErrorCodes.InvalidRequest;
-                if (!string.IsNullOrEmpty(request.Status) && !UilmImportKeyStatus.All.Contains(request.Status, StringComparer.Ordinal)) errors["Status"] = UilmImportErrorCodes.InvalidRequest;
-                if (request.Search?.Length > UilmImportLimits.MaxReviewSearchLength) errors["Search"] = UilmImportErrorCodes.InvalidRequest;
+                return errors;
             }
 
+            if (string.IsNullOrWhiteSpace(request.ReviewId)) errors[_reviewIdField] = UilmImportErrorCodes.InvalidRequest;
+            if (request.Page < 1) errors["Page"] = UilmImportErrorCodes.InvalidRequest;
+            if (request.PageSize < 1 || request.PageSize > UilmImportLimits.MaxReviewPageSize) errors["PageSize"] = UilmImportErrorCodes.InvalidRequest;
+            if (!string.IsNullOrEmpty(request.Status) && !UilmImportKeyStatus.All.Contains(request.Status, StringComparer.Ordinal)) errors["Status"] = UilmImportErrorCodes.InvalidRequest;
+            if (request.Search?.Length > UilmImportLimits.MaxReviewSearchLength) errors["Search"] = UilmImportErrorCodes.InvalidRequest;
+            return errors;
+        }
+
+        public async Task<UilmImportMutationOutcome<UilmImportReviewKeysResponse>> GetReviewKeysAsync(UilmImportReviewKeysRequest? request, CancellationToken cancellationToken = default)
+        {
+            var errors = ValidateReviewKeysRequest(request);
             if (errors.Count > 0)
             {
                 return new(400, new UilmImportReviewKeysResponse { IsSuccess = false, Errors = errors });
