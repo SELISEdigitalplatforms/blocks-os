@@ -8,6 +8,11 @@ const h = vi.hoisted(() => ({
   isPending: false,
   showErrorToast: vi.fn(),
   showSuccessToast: vi.fn(),
+  languages: [] as { languageCode: string; languageName: string }[],
+}));
+
+vi.mock("@blocks-localization/hooks/use-language-manager", () => ({
+  useGetLanguages: () => ({ data: h.languages, isLoading: false }),
 }));
 
 vi.mock("@blocks-idp/settings/hooks/use-settings-config", () => ({
@@ -62,6 +67,37 @@ describe("IamSettingsForm", () => {
     vi.clearAllMocks();
     h.isPending = false;
     h.mutateAsync.mockResolvedValue({ isSuccess: true });
+    h.languages = [
+      { languageCode: "en-US", languageName: "English" },
+      { languageCode: "de-CH", languageName: "German (Switzerland)" },
+      { languageCode: "de-CH", languageName: "German (Switzerland) duplicate" },
+    ];
+  });
+
+  it("shows the not-set placeholder when no default language is stored", () => {
+    renderForm();
+    expect(screen.getByText("Not set (en-US is used)")).toBeTruthy();
+  });
+
+  it("shows the stored default language, even when it is no longer a project language", () => {
+    renderForm({ ...baseConfig, defaultLanguage: "fr-CH" });
+    expect(screen.getByRole("combobox", { name: "Default Language" }).textContent).toContain("fr-CH");
+  });
+
+  it("saves the chosen default language", async () => {
+    const user = userEvent.setup();
+    renderForm();
+
+    await user.click(screen.getByRole("combobox", { name: "Default Language" }));
+    const options = screen.getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(["English", "German (Switzerland)"]);
+    await user.click(screen.getByRole("option", { name: "German (Switzerland)" }));
+
+    expect(saveButton().disabled).toBe(false);
+    await user.click(saveButton());
+
+    await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(h.mutateAsync.mock.calls[0][0].defaultLanguage).toBe("de-CH");
   });
 
   it("shows the activation and recovery path fields while OIDC is off", () => {

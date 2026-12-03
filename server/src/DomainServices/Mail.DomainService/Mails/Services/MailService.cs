@@ -13,6 +13,19 @@ namespace Mail.DomainService.Mails
 {
     public class MailService : IMailService
     {
+        /// <summary>The last language tried when no template exists in the requested one or the project default.</summary>
+        public const string FallbackLanguage = "en-US";
+
+        /// <summary>Which language the template was found in; logged as <c>languageSource</c> on the MAIL MAPPING line.</summary>
+        internal static class LanguageSources
+        {
+            public const string Requested = "requested";
+            public const string ProjectDefault = "project-default";
+            public const string Fallback = "fallback";
+            public const string Template = "template";
+            public const string None = "none";
+        }
+
         private readonly IValidator<MailToBeSent> _validator;
         private readonly IMessageClient _messageClient;
         private readonly IMailRepository _mailRepository;
@@ -55,21 +68,21 @@ namespace Mail.DomainService.Mails
             return await ProcessMailSent(mailToBeSent);
         }
 
-        public Task<BaseMutationResponse> ProcessMailAsync(SendMail request) => ProcessSendMailAsync(request, CallerOrganization());
+        public Task<BaseMutationResponse> ProcessMailAsync(SendMail request) => ProcessSendMailAsync(request, CallerOrganization(), queued: false);
 
         // Queue producers (IAM invites, password resets, workflows, functions, ...) can set any context, so a queued
         // mail never takes its organization from the context: it uses the organization the message names, or the
         // Default organization when it names none. The template lookup falls back to the Default organization's.
         public Task<BaseMutationResponse> ProcessQueuedMailAsync(SendMail request) =>
-            ProcessSendMailAsync(request, MailOrganization.Normalize(request.OrganizationId));
+            ProcessSendMailAsync(request, MailOrganization.Normalize(request.OrganizationId), queued: true);
 
-        private async Task<BaseMutationResponse> ProcessSendMailAsync(SendMail request, string organizationId)
+        private async Task<BaseMutationResponse> ProcessSendMailAsync(SendMail request, string organizationId, bool queued)
         {
             LogRequested("Send", request);
 
             if (!request.SendPhoneNumberAsEmail)
             {
-                return await ProcessMailSent(await MapAsync(request, organizationId, onlyUser: true));
+                return await ProcessMailSent(await MapAsync(request, organizationId, onlyUser: true), reportRejection: queued);
             }
 
             // Phone-as-email still reaches users only: each address must carry a user's phone number.
@@ -84,7 +97,7 @@ namespace Mail.DomainService.Mails
             request.Cc = cc;
             request.Bcc = bcc;
 
-            return await ProcessMailSent(await MapAsync(request, organizationId, onlyUser: false));
+            return await ProcessMailSent(await MapAsync(request, organizationId, onlyUser: false), reportRejection: queued);
         }
 
         /// <summary>
@@ -150,7 +163,13 @@ namespace Mail.DomainService.Mails
                 request?.CorrelationId);
         }
 
-        public async Task<BaseMutationResponse> ProcessMailSent(MailToBeSent mailToBeSent)
+        public Task<BaseMutationResponse> ProcessMailSent(MailToBeSent mailToBeSent) => ProcessMailSent(mailToBeSent, reportRejection: false);
+
+        /// <param name="reportRejection">
+        /// True for a queued mail: its producer reads no response, so a rejection is also published as the failed
+        /// status event and sent to the tenant admins. An HTTP caller gets the errors in its response instead.
+        /// </param>
+        private async Task<BaseMutationResponse> ProcessMailSent(MailToBeSent mailToBeSent, bool reportRejection)
         {
             var validationResult = await _validator.ValidateAsync(mailToBeSent);
             if (!validationResult.IsValid)
@@ -164,6 +183,13 @@ namespace Mail.DomainService.Mails
                     mailToBeSent.Language,
                     mailToBeSent.CorrelationId,
                     string.Join(" | ", validationResult.Errors.Select(e => $"{e.PropertyName}: {e.ErrorMessage}")));
+
+                if (reportRejection && !mailToBeSent.IsTestMail)
+                {
+                    await _sendMailService.ReportRejectedAsync(
+                        mailToBeSent,
+                        string.Join(" | ", validationResult.Errors.Select(e => e.ErrorMessage).Distinct(StringComparer.Ordinal)));
+                }
 
                 return new BaseMutationResponse
                 {
@@ -216,7 +242,7 @@ namespace Mail.DomainService.Mails
                 WarnIfRecipientsDropped("Bcc", request.Bcc, bccUsers);
             }
 
-            var templateChoice = await _mailRepository.GetEmailTemplateForOrganizationAsync(request.Purpose, request.Language, organizationId);
+            var (templateChoice, language, languageSource) = await FindTemplateAsync(request.Purpose, request.Language, organizationId, request.CorrelationId);
             if (templateChoice.TiedTemplateIds.Count > 1)
             {
                 // Nothing makes Name + Language unique within an organization; the pick is deterministic. Ids and
@@ -231,7 +257,63 @@ namespace Mail.DomainService.Mails
             }
 
             return await CompleteMappingAsync(request, new Recipients(toUsers, ccUsers, bccUsers), templateChoice.Template, organizationId,
-                request.Purpose, request.Language, isTestMail);
+                request.Purpose, language, isTestMail, languageSource);
+        }
+
+        /// <summary>
+        /// The template for the purpose, in the first language that has one: the requested language, then the project
+        /// default language (IAM settings), then <see cref="FallbackLanguage"/>. No base-language matching: en-CH never
+        /// matches an en-GB template. A blank requested language goes straight to the project default. The returned
+        /// language is the one the template was found in; when none has one, the requested language (or, when blank, the
+        /// last one tried), so the validator reports the purpose and language combination as missing.
+        /// </summary>
+        private async Task<(EmailTemplateChoice Choice, string? Language, string Source)> FindTemplateAsync(
+            string? purpose, string? requestedLanguage, string organizationId, string? correlationId)
+        {
+            var requested = string.IsNullOrWhiteSpace(requestedLanguage) ? null : requestedLanguage.Trim();
+
+            // Without a purpose there is nothing to look for in other languages; the validator reports the purpose.
+            if (string.IsNullOrWhiteSpace(purpose))
+            {
+                return (await _mailRepository.GetEmailTemplateForOrganizationAsync(purpose, requestedLanguage, organizationId),
+                    requestedLanguage, LanguageSources.None);
+            }
+
+            if (requested is not null)
+            {
+                var choice = await _mailRepository.GetEmailTemplateForOrganizationAsync(purpose, requested, organizationId);
+                if (choice.Template is not null)
+                {
+                    return (choice, requested, LanguageSources.Requested);
+                }
+            }
+
+            var tried = requested is null ? new List<string>() : new List<string> { requested };
+            var projectDefault = await _mailRepository.GetProjectDefaultLanguageAsync();
+            foreach (var (language, source) in new[] { (projectDefault, LanguageSources.ProjectDefault), (FallbackLanguage, LanguageSources.Fallback) })
+            {
+                if (string.IsNullOrWhiteSpace(language) || tried.Contains(language, StringComparer.Ordinal))
+                {
+                    continue;
+                }
+
+                tried.Add(language);
+                var choice = await _mailRepository.GetEmailTemplateForOrganizationAsync(purpose, language, organizationId);
+                if (choice.Template is not null)
+                {
+                    // The language values are on this line only, not on MAIL MAPPING (which carries no request value).
+                    _logger.LogWarning(
+                        "MAIL LANGUAGE FALLBACK: no {Purpose} template in {RequestedLanguage}; using the {LanguageSource} language {Language}. correlationId={CorrelationId}",
+                        MailLog.SingleLine(purpose),
+                        MailLog.SingleLine(requested ?? MailLog.None),
+                        source,
+                        MailLog.SingleLine(language),
+                        MailLog.SingleLine(correlationId ?? MailLog.None));
+                    return (choice, language, source);
+                }
+            }
+
+            return (EmailTemplateChoice.None, requested ?? tried.LastOrDefault() ?? requestedLanguage, LanguageSources.None);
         }
 
         /// <summary>
@@ -246,14 +328,15 @@ namespace Mail.DomainService.Mails
             var purpose = template?.Name ?? (string.IsNullOrWhiteSpace(request.Purpose) ? request.TemplateId! : request.Purpose!);
             var language = template?.Language ?? request.Language;
 
-            return await CompleteMappingAsync(request, new Recipients(request.To, request.Cc, request.Bcc), template, organizationId, purpose, language, isTestMail: true);
+            return await CompleteMappingAsync(request, new Recipients(request.To, request.Cc, request.Bcc), template, organizationId, purpose, language,
+                isTestMail: true, LanguageSources.Template);
         }
 
         /// <summary>The resolved To, Cc and Bcc of one mail.</summary>
         private sealed record Recipients(IEnumerable<string> To, IEnumerable<string> Cc, IEnumerable<string> Bcc);
 
         private async Task<MailToBeSent> CompleteMappingAsync(BaseMailRequest request, Recipients recipients, EmailTemplate? template,
-            string organizationId, string? purpose, string? language, bool isTestMail)
+            string organizationId, string? purpose, string? language, bool isTestMail, string languageSource)
         {
             var configuration = template is null
                 ? MailServerConfigurationChoice.None
@@ -279,21 +362,21 @@ namespace Mail.DomainService.Mails
             if (template is null)
             {
                 _logger.LogError(
-                    "MAIL MAPPING: no EmailTemplate. mailId={MailId} organizationId={OrganizationId} templateOrganizationId={TemplateOrganizationId} configurationSource={ConfigurationSource}. Check the EmailTemplates collection.",
-                    mailId, organizationField, templateOrganizationField, configuration.SourceName);
+                    "MAIL MAPPING: no EmailTemplate. mailId={MailId} organizationId={OrganizationId} templateOrganizationId={TemplateOrganizationId} configurationSource={ConfigurationSource} languageSource={LanguageSource}. Check the EmailTemplates collection: no template in the requested language, the project default language or the fallback language.",
+                    mailId, organizationField, templateOrganizationField, configuration.SourceName, languageSource);
             }
             else if (configuration.Configuration is null)
             {
                 _logger.LogError(
-                    "MAIL MAPPING: no MailServerConfiguration. mailId={MailId} organizationId={OrganizationId} templateId={TemplateId} templateOrganizationId={TemplateOrganizationId} configurationSource={ConfigurationSource}. Check the template's MailConfigurationId, the organization default and the project default in the MailServerConfiguration collection; inbound configurations are never used.",
-                    mailId, organizationField, MailLog.SingleLine(template.ItemId), templateOrganizationField, configuration.SourceName);
+                    "MAIL MAPPING: no MailServerConfiguration. mailId={MailId} organizationId={OrganizationId} templateId={TemplateId} templateOrganizationId={TemplateOrganizationId} configurationSource={ConfigurationSource} languageSource={LanguageSource}. Check the template's MailConfigurationId, the organization default and the project default in the MailServerConfiguration collection; inbound configurations are never used.",
+                    mailId, organizationField, MailLog.SingleLine(template.ItemId), templateOrganizationField, configuration.SourceName, languageSource);
             }
             else
             {
                 _logger.LogInformation(
-                    "MAIL MAPPING: mailId={MailId} organizationId={OrganizationId} templateId={TemplateId} templateOrganizationId={TemplateOrganizationId} configurationId={ConfigurationId} configurationSource={ConfigurationSource}",
+                    "MAIL MAPPING: mailId={MailId} organizationId={OrganizationId} templateId={TemplateId} templateOrganizationId={TemplateOrganizationId} configurationId={ConfigurationId} configurationSource={ConfigurationSource} languageSource={LanguageSource}",
                     mailId, organizationField, MailLog.SingleLine(template.ItemId), templateOrganizationField,
-                    MailLog.SingleLine(configuration.Configuration.ItemId), configuration.SourceName);
+                    MailLog.SingleLine(configuration.Configuration.ItemId), configuration.SourceName, languageSource);
             }
 
             return new MailToBeSent
@@ -304,7 +387,8 @@ namespace Mail.DomainService.Mails
                 Bcc = recipients.Bcc,
 
                 BodyDataContext = request.BodyDataContext,
-                // A missing purpose or language stays null, as before, for EmailValidator to report.
+                // The language the template was found in (see FindTemplateAsync). A missing purpose, or a missing
+                // language with no purpose, stays null for EmailValidator to report.
                 Name = purpose!,
                 Language = language!,
                 Attachments = request.Attachments ?? Enumerable.Empty<string>(),// new string[] { },

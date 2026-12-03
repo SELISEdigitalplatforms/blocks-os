@@ -24,6 +24,8 @@ export interface IAuthConfiguration {
   passwordStrengthCheckerRegex?: string;
   /** Absent on servers predating the setting, where a password is always collected. */
   collectPasswordOnActivation?: boolean;
+  /** Project default language (e.g. "de-CH"); absent or null when not set, "en-US" then applies. */
+  defaultLanguage?: string | null;
 }
 
 export interface IAuthConfigPayload {

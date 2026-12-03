@@ -30,6 +30,7 @@ const iamConfigFormValues = (
   isOidcEnabled: false,
   passwordStrengthCheckerRegex: "",
   collectPasswordOnActivation: true,
+  defaultLanguage: "",
   ...overrides,
 });
 
@@ -54,6 +55,7 @@ const savedConfig = {
   logoutOnPasswordChange: true,
   passwordStrengthCheckerRegex: "",
   collectPasswordOnActivation: true,
+  defaultLanguage: "",
   allowedGrantTypes: ["password"],
 };
 
@@ -116,6 +118,20 @@ describe("collectPasswordOnActivation", () => {
     const payload = buildSavePayload({ ...savedConfig, collectPasswordOnActivation: false }, {});
 
     expect(payload.collectPasswordOnActivation).toBe(false);
+  });
+});
+
+describe("defaultLanguage", () => {
+  it("is empty in the form when the server sends none", () => {
+    const { defaultLanguage: _omitted, ...legacyConfig } = savedConfig;
+    expect(toIamConfigFormValues(legacyConfig).defaultLanguage).toBe("");
+  });
+
+  it("carries the stored value into the form and the save payload", () => {
+    const config = { ...savedConfig, defaultLanguage: "de-CH" };
+    expect(toIamConfigFormValues(config).defaultLanguage).toBe("de-CH");
+    expect(buildSavePayload(config, {}).defaultLanguage).toBe("de-CH");
+    expect(buildSavePayload(config, { defaultLanguage: "fr-FR" }).defaultLanguage).toBe("fr-FR");
   });
 });
 

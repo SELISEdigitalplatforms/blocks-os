@@ -17,6 +17,8 @@ namespace Mail.DomainService.Services
         private const string EmailField = "Email";
         private const string OrganizationIdField = "OrganizationId";
         private const string TemplateRankField = "_organizationRank";
+        private const string IdentityConfigurationsCollection = "IdentityConfigurations";
+        private const string DefaultLanguageField = "DefaultLanguage";
         private readonly IDbContextProvider _dbContextProvider;
 
         private readonly IBlocksDataAccess _dataAccess;
@@ -183,6 +185,22 @@ namespace Mail.DomainService.Services
                 .ConvertAll(t => t.ItemId);
 
             return new EmailTemplateChoice(chosen, tied.Count > 1 ? tied : []);
+        }
+
+        public async Task<string?> GetProjectDefaultLanguageAsync()
+        {
+            // IAM owns the document; only the one field is read, so no IAM type is needed here.
+            var document = await GetCollectionByName<BsonDocument>(IdentityConfigurationsCollection)
+                .Find(FilterDefinition<BsonDocument>.Empty)
+                .Project(Builders<BsonDocument>.Projection.Include(DefaultLanguageField))
+                .FirstOrDefaultAsync();
+
+            return document is not null
+                && document.TryGetValue(DefaultLanguageField, out var value)
+                && value.IsString
+                && !string.IsNullOrWhiteSpace(value.AsString)
+                    ? value.AsString.Trim()
+                    : null;
         }
 
         public async Task<EmailTemplate?> GetEmailTemplateByIdAsync(string templateId)
