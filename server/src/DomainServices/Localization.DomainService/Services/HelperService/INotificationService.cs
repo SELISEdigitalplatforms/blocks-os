@@ -1,9 +1,11 @@
+using Localization.DomainService.Services;
+
 namespace Localization.DomainService.Services.HelperService
 {
     public interface INotificationService
     {
-        Task<bool> NotifyExportEvent(bool response, string fileId, string? messageCoRelationId, string tenantId);
-
+        /// <summary>Sends one export result to the user who asked for it (§6.8 of SPEC23).</summary>
+        Task<bool> NotifyExportEvent(UilmExportOutcome outcome);
         /// <summary>
         /// Tells the importing user that a key import ended (receiver <c>language-import-export</c>), matched by
         /// <paramref name="messageCoRelationId"/>, with the result counts.

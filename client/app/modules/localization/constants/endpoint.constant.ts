@@ -24,6 +24,7 @@ export const LANGUAGE_KEY_ENDPOINTS = {
   UILM_EXPORT: `${KEY_SUBPATH}/UilmExport`,
   GET_TIMELINE: `${KEY_SUBPATH}/GetTimeline`,
   GET_EXPORT_HISTORY: `${KEY_SUBPATH}/GetUilmExportedFiles`,
+  GET_EXPORT: `${KEY_SUBPATH}/GetUilmExport`,
   ROLLBACK: `${KEY_SUBPATH}/RollBack`,
   GET_LOCALIZATION_TIMELINE: `${KEY_SUBPATH}/GetLocalizationTimeline`,
   GET_TIMELINE_BY_OPERATION_ID: `${KEY_SUBPATH}/GetTimelineByOperationId`,

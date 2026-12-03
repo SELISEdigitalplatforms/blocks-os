@@ -229,6 +229,15 @@ namespace Localization.DomainService.Repositories
         Task<Dictionary<string, long>> DeleteCollectionsAsync(List<string> collections);
         Task SaveUilmExportedFileAsync(UilmExportedFile exportedFile);
         Task<GetUilmExportedFilesQueryResponse> GetUilmExportedFilesAsync(GetUilmExportedFilesRequest request);
+        /// <summary>One export record of the current tenant, as stored (no effective status applied).</summary>
+        Task<UilmExportedFile?> GetUilmExportedFileAsync(string fileId);
+        /// <summary>
+        /// Sets the outcome fields of <paramref name="finished"/> on its record if that record is still in progress.
+        /// False when no such record matched (already finished, or missing).
+        /// </summary>
+        Task<bool> FinishUilmExportedFileAsync(UilmExportedFile finished);
+        /// <summary>The keys of the given modules (all when empty) last updated within the inclusive range, with only the fields an export writes, read in batches.</summary>
+        Task<List<BlocksLanguageKey>> GetUilmResourceKeysForExportAsync(IReadOnlyCollection<string>? moduleIds, DateTime? startDate, DateTime? endDate);
         Task<List<Key>> GetKeysByKeyNamesAsync(string[] keyNames, string? moduleId = null);
     }
 }

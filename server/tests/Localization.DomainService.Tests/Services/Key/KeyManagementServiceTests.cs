@@ -651,7 +651,7 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
-        public async Task SendUilmExportEvent_PublishesToQueueWithFileId()
+        public async Task QueueUilmExportAsync_PublishesToQueueWithFileId()
         {
             ConsumerMessage<UilmExportEvent>? captured = null;
             _messageClientMock.Setup(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<UilmExportEvent>>()))
@@ -666,10 +666,15 @@ namespace Localization.DomainService.Tests
                 OutputType = OutputType.Json
             };
 
-            await _service.SendUilmExportEvent(request);
+            _keyRepositoryMock.Setup(r => r.GetAllLanguagesAsync(It.IsAny<string>()))
+                .ReturnsAsync(new List<BlocksLanguage> { new() { LanguageCode = "en-US", IsDefault = true } });
+            _keyRepositoryMock.Setup(r => r.GetLanguageSettingAsync(It.IsAny<string>()))
+                .ReturnsAsync(new BlocksLanguage { LanguageCode = "en-US", IsDefault = true });
+
+            var response = await _service.QueueUilmExportAsync(request);
 
             captured.Should().NotBeNull();
-            captured!.Payload.FileId.Should().NotBeNullOrEmpty();
+            captured!.Payload.FileId.Should().Be(response.FileId).And.NotBeNullOrEmpty();
             _messageClientMock.Verify(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<UilmExportEvent>>()), Times.Once);
         }
 

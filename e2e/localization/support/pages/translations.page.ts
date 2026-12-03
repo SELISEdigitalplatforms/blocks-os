@@ -24,6 +24,23 @@ export interface ApiKey {
   lastUpdateDate?: string;
 }
 
+/** One export record (SPEC23 §6.2), as GetUilmExport and GetUilmExportedFiles return it. */
+export interface ApiExportRecord {
+  fileId: string;
+  fileName: string;
+  createDate: string;
+  createdBy: string;
+  status: "InProgress" | "Ready" | "Failed";
+  outputType?: string | null;
+  moduleIds?: string[] | null;
+  languages?: string[] | null;
+  ignoredLanguages?: string[] | null;
+  keyCount?: number | null;
+  sizeBytes?: number | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+}
+
 export interface ApiGlossaryUsage {
   keyCount: number;
   affectedKeyCount?: number;
@@ -268,6 +285,71 @@ export class LocalizationApi {
       headers: this.headers,
       data: { messageCoRelationId: "", ...request },
     });
+  }
+
+  // ---- Key export (SPEC23) ----
+
+  /** POST Key/UilmExport with any body shape (the console's, the CLI's or the extension's). */
+  uilmExport(body: Record<string, unknown>) {
+    return this.page.request.post(`${this.base}/Key/UilmExport`, {
+      headers: this.headers,
+      data: body,
+    });
+  }
+
+  getUilmExport(fileId: string) {
+    return this.page.request.get(
+      `${this.base}/Key/GetUilmExport?fileId=${encodeURIComponent(fileId)}`,
+      { headers: this.headers },
+    );
+  }
+
+  /** GET Key/GetUilmExportedFiles; `statuses` repeats the `Statuses` query parameter. */
+  listUilmExports(
+    query: {
+      statuses?: string[];
+      pageSize?: number;
+      searchText?: string;
+      createdFrom?: string;
+    } = {},
+  ) {
+    const params = new URLSearchParams({ PageNumber: "0", PageSize: String(query.pageSize ?? 20) });
+    if (query.searchText) params.set("SearchText", query.searchText);
+    if (query.createdFrom) params.set("CreateDateRange.StartDate", query.createdFrom);
+    for (const status of query.statuses ?? []) params.append("Statuses", status);
+    return this.page.request.get(`${this.base}/Key/GetUilmExportedFiles?${params.toString()}`, {
+      headers: this.headers,
+    });
+  }
+
+  /** Polls GetUilmExport every 2 s until the export is Ready or Failed (at most 120 s). */
+  async waitForUilmExport(fileId: string): Promise<ApiExportRecord> {
+    let record: ApiExportRecord | undefined;
+    await expect
+      .poll(
+        async () => {
+          const response = await this.getUilmExport(fileId);
+          if (!response.ok()) return `HTTP ${response.status()}`;
+          record = (await response.json()) as ApiExportRecord;
+          return record.status;
+        },
+        { timeout: 120_000, intervals: [2_000] },
+      )
+      .toMatch(/^(Ready|Failed)$/);
+    return record!;
+  }
+
+  /** The signed (Private) or permanent (old Public) download URL Storage gives for an exported file. */
+  async exportDownloadUrl(fileId: string, projectKey: string): Promise<string> {
+    // Storage is served by the logic area next to the localization one (client storage-file.service.ts).
+    const storage = this.base.replace(/\/api\/localization(\/.*)?$/i, "/api/logic/Storage");
+    const response = await this.page.request.get(
+      `${storage}/GetFile?FileId=${encodeURIComponent(fileId)}&ProjectKey=${encodeURIComponent(projectKey)}`,
+      { headers: this.headers },
+    );
+    const body = await this.json<{ url?: string }>(response, `download URL of ${fileId}`);
+    expect(body.url, `Storage returns a download URL for ${fileId}`).toBeTruthy();
+    return body.url!;
   }
 
   searchExportedFiles(searchText: string) {
@@ -755,86 +837,10 @@ export class TranslationsPage {
     await expect(this.exportKeysDialog).toBeVisible({ timeout: 15_000 });
   }
 
-  async expectExportKeysDateRangeVisible() {
-    await expect(this.page.getByText("Date Range", { exact: true })).toBeVisible();
-  }
-
-  async expectSelectFileTypeButtonDisabled() {
-    await expect(this.page.getByRole("button", { name: "Select file type" })).toBeDisabled();
-  }
-
-  async expectSelectFileTypeButtonEnabled() {
-    await expect(this.page.getByRole("button", { name: "Select file type" })).toBeEnabled({
-      timeout: 10_000,
+  async expectExportStartedToastVisible() {
+    await expect(this.page.getByText("Export started", { exact: true })).toBeVisible({
+      timeout: 15_000,
     });
-  }
-
-  async toggleSelectAllCheckbox() {
-    const selectAllCheckbox = this.page.locator("#select-all");
-    await selectAllCheckbox.click();
-  }
-
-  async getExportDialogModuleNames(): Promise<string[]> {
-    const moduleLabels = this.exportKeysDialog.locator(".grid label");
-    await expect(moduleLabels.first()).toBeVisible({ timeout: 15_000 });
-    const names = await moduleLabels.allTextContents();
-    return names.map((name) => name.trim()).filter(Boolean);
-  }
-
-  async toggleModuleCheckbox(moduleName: string) {
-    await this.page.getByRole("checkbox", { name: moduleName }).click();
-  }
-
-  async expectSelectAllChecked() {
-    await expect(this.page.locator("#select-all")).toBeChecked();
-  }
-
-  async expectSelectAllUnchecked() {
-    await expect(this.page.locator("#select-all")).not.toBeChecked();
-  }
-
-  async expectModuleCheckboxChecked(moduleName: string) {
-    await expect(this.page.getByRole("checkbox", { name: moduleName })).toBeChecked();
-  }
-
-  async openFileTypeSelection() {
-    await this.page.getByRole("button", { name: "Select file type" }).click();
-    await expect(this.exportKeysDialog).toBeVisible();
-  }
-
-  async expectJsonRadioVisible() {
-    await expect(this.page.getByRole("radio", { name: "JSON" })).toBeVisible();
-  }
-
-  async selectExportFileType(type: "JSON" | "XLSX" | "CSV") {
-    await this.page.getByRole("radio", { name: type }).check();
-  }
-
-  async expectExportFileTypeSelected(type: "JSON" | "XLSX" | "CSV") {
-    await expect(this.page.getByRole("radio", { name: type })).toBeChecked();
-  }
-
-  async clickBackButton() {
-    const backButton = this.page.getByRole("button", { name: "Back" });
-    await expect(backButton).toBeVisible();
-    await backButton.click();
-  }
-
-  async clickExportButton() {
-    await this.page.locator("#download").setChecked(true);
-    await expect(this.page.getByRole("button", { name: "Export" })).toBeEnabled();
-    await this.page.getByRole("button", { name: "Export" }).click();
-  }
-
-  async expectExportPreparingMessageVisible() {
-    await expect(
-      this.page.getByText(
-        "Your export is being prepared. The download will start when the file is ready.",
-        {
-          exact: true,
-        },
-      ),
-    ).toBeVisible();
   }
 
   async openExportHistory() {
@@ -846,7 +852,8 @@ export class TranslationsPage {
 
   async expectExportHistoryColumnsVisible() {
     await expect(this.page.getByRole("columnheader", { name: "File Name" })).toBeVisible();
-    await expect(this.page.getByRole("columnheader", { name: "Date" })).toBeVisible();
+    await expect(this.page.getByRole("columnheader", { name: "Status" })).toBeVisible();
+    await expect(this.page.getByRole("columnheader", { name: "Created" })).toBeVisible();
     await expect(this.page.getByRole("columnheader", { name: "Download" })).toBeVisible();
   }
 

@@ -553,20 +553,50 @@ namespace Api.Controllers.Localization
         }
 
         /// <summary>
-        /// Exports all modules or selected ones with their keys.
+        /// Queues an export of all modules or selected ones with their keys. The request is checked first; a valid one is
+        /// recorded as InProgress and answered with the file id and name the export will have.
         /// </summary>
-        /// <param name="request">The request containing the project key and optional module selection for export.</param>
-        /// <returns>An <see cref="IActionResult"/> indicating the success or failure of the export operation.</returns>
+        /// <param name="request">The format, modules, languages and date range to export.</param>
+        /// <returns>200 with <c>fileId</c> and <c>fileName</c>, or 400 with error codes keyed by field.</returns>
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::uilmexport")]
         public async Task<IActionResult> UilmExport([FromBody] UilmExportRequest request)
         {
-
             if (request == null) return BadRequest(new BaseMutationResponse());
-            
 
-            await _keyManagementService.SendUilmExportEvent(request);
-            return Ok(new BaseMutationResponse { IsSuccess = true });
+            var result = await _keyManagementService.QueueUilmExportAsync(request);
+            return result.IsSuccess ? Ok(result) : BadRequest(result);
+        }
+
+        /// <summary>
+        /// Gets one export of the project by its file id, with its status (InProgress, Ready or Failed) and reason.
+        /// </summary>
+        /// <param name="request">The export's file id.</param>
+        /// <returns>The export record, 400 when the id is missing, or 404 when the project has no such export.</returns>
+        [HttpGet]
+        [ProtectedEndPoint($"{Constants.ServiceName}::key::getuilmexportedfiles")]
+        public async Task<IActionResult> GetUilmExport([FromQuery] GetUilmExportRequest request)
+        {
+            var fileId = request?.FileId?.Trim();
+            if (string.IsNullOrEmpty(fileId) || fileId.Length > GetUilmExportRequest.MaxFileIdLength)
+            {
+                return BadRequest(new BaseMutationResponse
+                {
+                    IsSuccess = false,
+                    Errors = new Dictionary<string, string> { { nameof(GetUilmExportRequest.FileId), UilmExportErrorCodes.Required } }
+                });
+            }
+
+            var result = await _keyManagementService.GetUilmExportAsync(fileId);
+            if (result is null)
+            {
+                return NotFound(new BaseMutationResponse
+                {
+                    IsSuccess = false,
+                    Errors = new Dictionary<string, string> { { nameof(GetUilmExportRequest.FileId), UilmExportErrorCodes.NotFound } }
+                });
+            }
+            return Ok(result);
         }
 
         /// <summary>
@@ -598,9 +628,10 @@ namespace Api.Controllers.Localization
         }
 
         /// <summary>
-        /// Gets a paginated list of exported UILM files.
+        /// Gets a paginated list of exports, newest first. Only Ready exports unless <c>Statuses</c> asks for others;
+        /// each row carries its effective status. Page sizes above 100 are served as 100.
         /// </summary>
-        /// <param name="request">The request containing pagination parameters.</param>
+        /// <param name="request">The request containing pagination parameters, filters and statuses.</param>
         /// <returns>A paginated list of exported UILM files.</returns>
         [HttpGet]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::getuilmexportedfiles")]
@@ -619,6 +650,26 @@ namespace Api.Controllers.Localization
                     }
                 });
             }
+
+            if (request.Statuses is { Count: > 0 })
+            {
+                var statuses = new List<string>();
+                foreach (var value in request.Statuses)
+                {
+                    if (!UilmExportStatus.TryNormalize(value, out var status))
+                    {
+                        return BadRequest(new BaseMutationResponse
+                        {
+                            IsSuccess = false,
+                            Errors = new Dictionary<string, string> { { nameof(GetUilmExportedFilesRequest.Statuses), UilmExportErrorCodes.InvalidStatus } }
+                        });
+                    }
+                    statuses.Add(status);
+                }
+                request.Statuses = statuses;
+            }
+            // Larger pages are served at the maximum rather than refused, so existing callers keep working.
+            request.PageSize = Math.Min(request.PageSize, GetUilmExportedFilesRequest.MaxPageSize);
 
             var result = await _keyManagementService.GetUilmExportedFilesAsync(request);
             return Ok(result);

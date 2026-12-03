@@ -1573,10 +1573,13 @@ export function LanguageTable() {
                   )}
                 </Dialog>
                 <Dialog open={isExportDialogOpen} onOpenChange={setIsExportDialogOpen}>
-                  <ExportKey
-                    open={isExportDialogOpen}
-                    onClose={() => setIsExportDialogOpen(false)}
-                  />
+                  {/* Mounted only while open: each open starts from the defaults; results are tracked by ExportTracker. */}
+                  {isExportDialogOpen && (
+                    <ExportKey
+                      open={isExportDialogOpen}
+                      onClose={() => setIsExportDialogOpen(false)}
+                    />
+                  )}
                 </Dialog>
                 <PublishChangesButton
                   status={publishStatus.status}
