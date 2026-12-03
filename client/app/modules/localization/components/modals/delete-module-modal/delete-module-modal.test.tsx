@@ -40,15 +40,6 @@ const renderAndDelete = () => {
 describe("modals/delete-module-modal error messages", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("shows the 'Needs publish' hint in the footer (SPEC19 H1)", () => {
-    render(
-      <Dialog open onOpenChange={() => {}}>
-        <DeleteModuleModal module={module} modules={[]} onClose={vi.fn()} />
-      </Dialog>,
-    );
-    expect(screen.getByText("Needs publish")).toHaveAttribute("tabindex", "0");
-  });
-
   it.each([
     [
       "an HttpError 400 → the API error text",

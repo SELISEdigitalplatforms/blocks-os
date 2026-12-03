@@ -21,7 +21,8 @@ namespace DataGateway.DomainService.Tests.Rest;
 
 /// <summary>
 /// Builds the batch service over the real engine and <see cref="MongoGatewayTransactions"/> of a
-/// <see cref="TransactionTestBed"/>, with three public schemas: <c>Order</c>, <c>OrderLine</c> and <c>Customer</c>.
+/// <see cref="TransactionTestBed"/>, with four public schemas: <c>Order</c>, <c>OrderLine</c>, <c>Customer</c> and
+/// <c>Coded</c> (its <c>Code</c> is required).
 /// </summary>
 internal sealed class BatchBed
 {
@@ -36,6 +37,10 @@ internal sealed class BatchBed
             fields: [Field("ItemId"), Field("OrderId"), Field("Qty", "Int")]));
         Use(Schema(schemaName: "Customer", collectionName: "Customers",
             fields: [Field("ItemId"), Field("LastOrderId")]));
+        var code = Field("Code");
+        code.RequiredOn = RequiredOn.Both;
+        Use(Schema(schemaName: "Coded", collectionName: "Codeds",
+            fields: [Field("ItemId"), Field("Name"), code]));
         Service = new GatewayBatchService(
             Tx.Engine(),
             new GatewayOperationSteps(_models.Object, Resolver(), Principals(), Options.Create(new RestLimits()),
@@ -162,6 +167,54 @@ public sealed class GatewayBatchReplicaSetTests : IDisposable
         _bed.Count("ObjectAuditLogs").Should().Be(0);
         _bed.Tx.Queue.Items.Should().BeEmpty();
         _bed.Tx.Sessions.CommitCalls.Should().Be(0);
+    }
+
+    /// <summary>Example 2 for a required field the engine checks: the row is named as the reader names it.</summary>
+    [Fact]
+    public async Task Example2_Atomic_ArrayRowMissingARequiredField_FieldNamesTheRow_NothingWritten()
+    {
+        var result = await _bed.RunAsync("""
+            { "operations": [
+                { "id": "first", "op": "insert", "schema": "Coded", "input": { "Name": "ok", "Code": "A" } },
+                { "id": "arr", "op": "insert", "schema": "Coded", "input": [
+                    { "Name": "row0", "Code": "B" },
+                    { "Name": "row1" } ] },
+                { "id": "last", "op": "insert", "schema": "Coded", "input": { "Name": "late", "Code": "C" } }
+            ] }
+            """);
+
+        result.StatusCode.Should().Be(400, Body(result).GetRawText());
+        var body = Body(result);
+        body.GetProperty("errorCode").GetString().Should().Be("VALIDATION_ERROR");
+        body.GetProperty("message").GetString().Should().StartWith("Item 1: ");
+        var field = body.GetProperty("fieldErrors")[0];
+        field.GetProperty("field").GetString().Should().Be("[1].Code");
+        field.GetProperty("message").GetString().Should().StartWith("Item 1: ");
+        field.GetProperty("validationType").GetString().Should().Be("Required");
+        body.GetProperty("failedOperation").GetRawText().Should().Be("""{"index":1,"id":"arr"}""");
+        Statuses(body).Should().Equal("ROLLED_BACK", "FAILED", "NOT_RUN");
+        Result(body, 1).GetProperty("fieldErrors")[0].GetProperty("field").GetString().Should().Be("[1].Code");
+        _bed.Count("Codeds").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Example2_NonAtomic_ArrayRowMissingARequiredField_FieldNamesTheRow()
+    {
+        var result = await _bed.RunAsync("""
+            { "atomic": false, "operations": [
+                { "id": "arr", "op": "insert", "schema": "Coded", "input": [
+                    { "Name": "row0", "Code": "B" },
+                    { "Name": "row1" } ] },
+                { "id": "after", "op": "insert", "schema": "Coded", "input": { "Name": "after", "Code": "C" } }
+            ] }
+            """);
+
+        result.StatusCode.Should().Be(207, Body(result).GetRawText());
+        var body = Body(result);
+        Statuses(body).Should().Equal("FAILED", "OK");
+        Result(body, 0).GetProperty("httpStatus").GetInt32().Should().Be(400);
+        Result(body, 0).GetProperty("fieldErrors")[0].GetProperty("field").GetString().Should().Be("[1].Code");
+        _bed.Count("Codeds").Should().Be(1, "the array is all or nothing; only the later insert is stored");
     }
 
     [Fact]
