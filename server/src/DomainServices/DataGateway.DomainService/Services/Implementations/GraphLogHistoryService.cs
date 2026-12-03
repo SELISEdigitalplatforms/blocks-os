@@ -859,6 +859,34 @@ public class GraphLogHistoryService : IGraphLogHistoryService
             InAppRequest = GetBool(gatewayOperation, "InAppRequest"),
             IsIntrospection = GetBool(gatewayOperation, "IsIntrospection")
                 || GetString(gatewayOperation, "OperationQuery").Contains("__schema", StringComparison.Ordinal),
+            Batch = GetBatch(gatewayOperation),
+        };
+    }
+
+    /// <summary>The batch part of a REST batch's entry; null for every other entry (none stored).</summary>
+    private static GraphLogBatchResponse? GetBatch(BsonDocument gatewayOperation)
+    {
+        if (!gatewayOperation.TryGetValue("Batch", out var value) || value is not BsonDocument batch)
+            return null;
+
+        var operations = batch.TryGetValue("Operations", out var lines) && lines is BsonArray array
+            ? array.OfType<BsonDocument>().Select(line => new GraphLogBatchOperationResponse
+            {
+                Index = (int)GetInt64(line, "Index"),
+                Id = line.TryGetValue("Id", out var id) && id.IsString ? id.AsString : null,
+                Schema = GetString(line, "Schema"),
+                Op = GetString(line, "Op"),
+                Status = GetString(line, "Status"),
+                RowsAffected = GetInt64(line, "RowsAffected"),
+            }).ToList()
+            : [];
+
+        return new GraphLogBatchResponse
+        {
+            Atomic = GetBool(batch, "Atomic"),
+            Outcome = GetString(batch, "Outcome"),
+            Attempts = (int)GetInt64(batch, "Attempts"),
+            Operations = operations,
         };
     }
 

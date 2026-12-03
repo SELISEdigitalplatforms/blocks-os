@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "@/modules/localization/test-utils/render";
@@ -126,6 +127,20 @@ describe("InlineKeyDetails — glossary-aware suggestions", () => {
       mutateAsync: saveAsync,
     } as never);
     h.useGetTranslationSuggestion.mockReturnValue({ mutateAsync: suggestAsync } as never);
+  });
+
+  it("marks the footer and the row menu's Translate and Delete as needing a publish (SPEC19 H1)", async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    const footer = screen.getByRole("button", { name: "Save changes" }).parentElement!;
+    expect(within(footer).getByText("Needs publish")).toHaveAttribute("tabindex", "0");
+
+    const trigger = document.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+    await user.click(trigger);
+    for (const name of ["Translate", "Delete"]) {
+      const item = await screen.findByRole("menuitem", { name });
+      expect(within(item).getByText("Needs publish")).toHaveAttribute("aria-hidden", "true");
+    }
   });
 
   describe("glossary-aware", () => {
@@ -266,5 +281,40 @@ describe("InlineKeyDetails — glossary-aware suggestions", () => {
       expect(textbox("German translation").value).toBe("Ihr Arbeitsbereich");
       expectNoGlossaryIssues();
     });
+  });
+});
+
+describe("InlineKeyDetails text direction (SPEC13 issue 28)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    matchGlossary.mockImplementation(async (request) => matchResponse([], request.text));
+    h.useSaveBlocksLanguageKey.mockReturnValue({
+      isPending: false,
+      mutateAsync: saveAsync,
+    } as never);
+    h.useGetTranslationSuggestion.mockReturnValue({ mutateAsync: suggestAsync } as never);
+  });
+
+  it("renders each language's textarea in that language's direction (H8, C9)", () => {
+    renderWithProviders(
+      <InlineKeyDetails
+        keyDetails={{
+          ...keyDetails,
+          resources: [...keyDetails.resources, { culture: "ar-SA", value: "مرحبا" }],
+        }}
+        languageListData={[
+          ...languages,
+          { itemId: "ar", languageName: "Arabic", languageCode: "ar-SA" },
+        ]}
+        languageModules={[{ itemId: "M", moduleName: "Module M" }]}
+        onTranslate={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    expect(textbox("Arabic translation")).toHaveAttribute("dir", "rtl");
+    expect(textbox("English translation")).toHaveAttribute("dir", "ltr");
+    expect(textbox("German translation")).toHaveAttribute("dir", "ltr");
+    expect(textbox("French translation")).toHaveAttribute("dir", "ltr");
   });
 });

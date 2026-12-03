@@ -28,11 +28,16 @@ import {
 } from "@/modules/localization/models/language";
 import ViewDetails from "@/modules/localization/components/view-details/view-details";
 import {
+  fetchKeyTranslationBaseline,
   useGetBlocksLanguageKeyById,
   useGetLanguageKeysTimeline,
   useGetLanguages,
   useTranslateKey,
+  useTranslateKeyWithPolling,
+  type KeyTranslationJob,
+  type KeyTranslationOutcome,
 } from "@/modules/localization/hooks/use-language-manager";
+import { useQueryClient } from "@tanstack/react-query";
 import { getDefaultLanguage } from "@/modules/localization/utils/glossary-rule-marker";
 import DeleteLanguageKey from "@/modules/localization/components/modals/delete-language-key/delete-language-key";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
@@ -52,6 +57,8 @@ import { useT } from "@seliseblocks/genesis-os/i18n";
 import { toast } from "@/hooks/use-toast";
 import { shortGuidGenerator } from "@/components/create-project/utils";
 import { useParams } from "react-router";
+import { NeedsPublishHint } from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
+import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 const KeyDetails = () => {
   const { t } = useT("localization.keys");
@@ -72,6 +79,28 @@ const KeyDetails = () => {
   const projectKey = useProjectStore().selectedProject?.tenantId || "";
   const { data: languageListData } = useGetLanguages();
   const defaultLanguageCode = getDefaultLanguage(languageListData)?.languageCode ?? "";
+  const queryClient = useQueryClient();
+
+  // The page polls only after its own Auto-translate, until the key's lastUpdateDate moves on.
+  const [translationJob, setTranslationJob] = useState<KeyTranslationJob | null>(null);
+  const onTranslationSettled = useCallback(
+    (_keyId: string, outcome: KeyTranslationOutcome) => {
+      setTranslationJob(null);
+      if (outcome === "timedOut") {
+        toast({
+          variant: "info",
+          title: t("KEY_DETAILS.PROCESSING_TITLE"),
+          description: t("KEY_DETAILS.TRANSLATION_STILL_RUNNING"),
+        });
+      }
+    },
+    [t],
+  );
+  useTranslateKeyWithPolling(
+    translationJob ? [translationJob] : [],
+    projectKey,
+    onTranslationSettled,
+  );
 
   // Pagination/filter state
   const [filter, setFilter] = useState({ page: 0, pageSize: 10 });
@@ -175,15 +204,23 @@ const KeyDetails = () => {
       messageCoRelationId: shortGuidGenerator(8),
       defaultLanguage: defaultLanguageCode,
     };
+    // Null when no job can be tracked (failed fetch, no default text); the request is sent anyway.
+    const job = await fetchKeyTranslationBaseline(
+      queryClient,
+      projectKey,
+      keyDetails.itemId,
+      defaultLanguageCode,
+    );
 
     try {
       const res = await translateKeyAsync(payload);
 
       if (res?.isSuccess) {
+        if (job) setTranslationJob(job);
         toast({
           variant: "success",
           title: t("KEY_DETAILS.PROCESSING_TITLE"),
-          description: t("KEY_DETAILS.PROCESSING_DESCRIPTION"),
+          description: withPublishReminder(t("KEY_DETAILS.PROCESSING_DESCRIPTION")),
         });
         setAutoTranslateModalOpen(false);
       } else {
@@ -286,6 +323,7 @@ const KeyDetails = () => {
                       <p className="hover gap-2 border-none pl-0">
                         {t("KEY_DETAILS.AUTO_TRANSLATE")}
                       </p>
+                      <NeedsPublishHint variant="menu" />
                     </DropdownMenuRadioItem>
                     {/* <DropdownMenuRadioItem
                         value="autoTranslate"
@@ -315,6 +353,9 @@ const KeyDetails = () => {
                     <Label className="mt-[12px]! font-normal text-medium-emphasis">
                       {t("KEY_DETAILS.AUTO_TRANSLATE_CONFIRM")}
                     </Label>
+                    <span className="mt-2 flex">
+                      <NeedsPublishHint />
+                    </span>
                   </DialogHeader>
                   <DialogFooter className="mt-6">
                     <DialogTrigger asChild>

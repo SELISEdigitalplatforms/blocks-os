@@ -151,9 +151,10 @@ const joinStringValues = (value: unknown): string => {
   }
 
   if (isRecord(value)) {
+    // A field map's values are a string or an array of strings (e.g. ASP.NET validation errors).
     return Object.values(value)
-      .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-      .map((item) => item.trim())
+      .map((item) => (typeof item === "string" || Array.isArray(item) ? joinStringValues(item) : ""))
+      .filter((item) => item.length > 0)
       .join("; ");
   }
 

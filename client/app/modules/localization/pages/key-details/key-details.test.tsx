@@ -30,6 +30,8 @@ vi.mock("@/modules/localization/hooks/use-language-manager", () => ({
   useGetLanguageKeysTimeline: vi.fn(),
   useGetLanguages: vi.fn(),
   useTranslateKey: vi.fn(),
+  useTranslateKeyWithPolling: vi.fn(() => ({ checkNow: vi.fn() })),
+  fetchKeyTranslationBaseline: vi.fn(),
 }));
 
 const h = vi.mocked(hooks);

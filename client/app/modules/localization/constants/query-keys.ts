@@ -22,6 +22,9 @@ export type LanguageKeyIssueCountFilters = Omit<
   "sortProperty" | "isDescending" | "hasGlossaryViolations"
 >;
 
+// The number of entries `languageKeys.infinite` writes; `onlyDuplicates` is the second-to-last.
+const INFINITE_KEY_LENGTH = 15;
+
 export const localizationQueryKeys = {
   languageKeys: {
     all: ["get-blocksLanguageKeys"] as const,
@@ -101,6 +104,16 @@ export const localizationQueryKeys = {
         hasGlossaryViolations,
       ] as const,
     infinitePrefix: ["get-blocksLanguageKeys", "infinite"] as const,
+    /**
+     * Whether an `infinite` key is the duplicates list, which is chunked by page number (an offset
+     * that shifts when rows are deleted) instead of a keyset cursor. Reads `onlyDuplicates`, the
+     * second-to-last entry the `infinite` builder writes.
+     */
+    isPageNumberInfinite: (queryKey: readonly unknown[]): boolean =>
+      queryKey[0] === "get-blocksLanguageKeys" &&
+      queryKey[1] === "infinite" &&
+      queryKey.length === INFINITE_KEY_LENGTH &&
+      queryKey[INFINITE_KEY_LENGTH - 2] === true,
     // Sits under `all`, so every key save or delete that refreshes the list refreshes the summary too.
     duplicateSummary: (tenantId: string) =>
       ["get-blocksLanguageKeys", "duplicate-summary", tenantId] as const,
@@ -243,5 +256,18 @@ export const localizationQueryKeys = {
   webhook: {
     all: ["get-webhook"] as const,
     detail: (tenantId: string) => ["get-webhook", tenantId] as const,
+  },
+  /** The "Publish Changes" status, read from the localization timeline (Translations page only). */
+  publishStatus: {
+    all: ["localization-publish-status"] as const,
+    /** The newest `Published` or `PublishFailed` operation. */
+    latest: (tenantId: string) => ["localization-publish-status", "latest", tenantId] as const,
+    /** The newest `Published` operation; read only when the latest one is `PublishFailed`. */
+    lastPublished: (tenantId: string) =>
+      ["localization-publish-status", "last-published", tenantId] as const,
+    /** Operations other than publishes since the last publish. */
+    changesSince: (tenantId: string, startDate: string) =>
+      ["localization-publish-status", "changes-since", tenantId, startDate] as const,
+    changesSincePrefix: ["localization-publish-status", "changes-since"] as const,
   },
 } as const;

@@ -86,6 +86,7 @@ import {
 import { NodeDefinitions } from "@/modules/logic/workflow/components/node-library-panel/node-definitions";
 import { createElement, isValidElement } from "react";
 import { render, screen } from "@testing-library/react";
+import { stripTransientKeys } from "@/modules/logic/workflow/components/node-inspector/form-builder/utils/transient-filter";
 
 type AnyRec = Record<string, unknown>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -134,9 +135,10 @@ describe("NodeSchemasDefinition registry", () => {
       expect(NodeSchemasDefinition[v2Key]).toBe(NodeSchemasDefinition[v1Key]);
     }
     // 13 v1 keys, their 13 v2 aliases, logicswitchv2, logicfilterv2, transformsplitOutv2, transformmergev2,
-    // triggerblocksEventv2, transformlimitv2, actionnotificationv2, triggererrorTriggerv2 and actioniamUserv2
-    // (new types start at v2 with no v1).
-    expect(Object.keys(NodeSchemasDefinition)).toHaveLength(35);
+    // triggerblocksEventv2, transformlimitv2, actionnotificationv2, triggererrorTriggerv2, actioniamUserv2 and
+    // triggermanualv2 (new types start at v2 with no v1).
+    expect(Object.keys(NodeSchemasDefinition)).toHaveLength(36);
+    expect(NodeSchemasDefinition.triggermanualv1).toBeUndefined();
     expect(NodeSchemasDefinition.actioniamUserv2).toBe(NodeSchemaActionIamUserV2);
     expect(NodeSchemasDefinition.actioniamUserv1).toBeUndefined();
     expect(NodeSchemasDefinition.logicfilterv2).toBe(NodeSchemaLogicFilterV2);
@@ -1434,9 +1436,102 @@ describe("transform/merge v2 (SPEC3)", () => {
     ]);
   });
 
-  it("Mode is a dropdown with Append only", () => {
-    const field = schema.schema.parameters.find((f) => f.key === "mode")!;
-    expect(field.options).toEqual([{ value: "append", label: "Append" }]);
+  const field = (key: string) => schema.schema.parameters.find((f) => f.key === key)!;
+  const hidden = (key: string, data: AnyRec) => (field(key).hidden as (data: AnyRec) => boolean)(data);
+  const combine = (options?: AnyRec, numberInputs = 2): AnyRec => ({ mode: "combineByPosition", numberInputs, runWhen: "all", ...(options ? { options } : {}) });
+  const clash = (values: AnyRec) => ({ clashHandling: { values } });
+
+  it("Mode is a dropdown with Append and Combine by Position", () => {
+    expect(field("mode").options).toEqual([
+      { value: "append", label: "Append" },
+      { value: "combineByPosition", label: "Combine by Position" },
+    ]);
+  });
+
+  it("the n8n options are saved in n8n's shape, in n8n's order, before Run When", () => {
+    expect(schema.schema.parameters.map((f) => f.key)).toEqual([
+      "mode",
+      "numberInputs",
+      "options.clashHandling",
+      "options.clashHandling.values.resolveClash",
+      "options.clashHandling.values.mergeMode",
+      "options.clashHandling.values.overrideEmpty",
+      "options.includeUnpaired",
+      "runWhen",
+    ]);
+  });
+
+  it("Append shows none of the Combine by Position options, and switching to Append drops them", () => {
+    const append = { mode: "append", numberInputs: 2, runWhen: "all", options: clash({ resolveClash: "preferInput1" }) };
+    for (const key of ["options.clashHandling", "options.clashHandling.values.resolveClash", "options.clashHandling.values.mergeMode",
+      "options.clashHandling.values.overrideEmpty", "options.includeUnpaired"]) {
+      expect(hidden(key, append)).toBe(true);
+    }
+    expect(field("mode").onChange!("append", append, {} as never)).toEqual({ options: undefined });
+    expect(field("mode").onChange!("combineByPosition", append, {} as never)).toBeUndefined();
+  });
+
+  it("Clash Handling and Include Any Unpaired Items are always shown for Combine by Position, both off by default", () => {
+    expect(hidden("options.clashHandling", combine())).toBe(false);
+    expect(hidden("options.includeUnpaired", combine())).toBe(false);
+    expect(field("options.clashHandling")).toMatchObject({ type: "switch", label: "Clash Handling", defaultValue: false });
+    expect(field("options.includeUnpaired")).toMatchObject({ type: "switch", label: "Include Any Unpaired Items", defaultValue: false });
+    // Editable: a displayValue would make it read-only.
+    expect(field("options.clashHandling").displayValue).toBeUndefined();
+  });
+
+  it("turning Clash Handling on adds n8n's default (add input numbers); off removes it and keeps the other options", () => {
+    const onChange = field("options.clashHandling").onChange!;
+    expect(onChange(true, combine({ includeUnpaired: true, clashHandling: true }), {} as never)).toEqual({
+      options: { includeUnpaired: true, clashHandling: { values: { resolveClash: "addSuffix" } } },
+    });
+    expect(onChange(false, combine({ includeUnpaired: true, clashHandling: false }), {} as never)).toEqual({ options: { includeUnpaired: true } });
+  });
+
+  it("When Field Values Clash shows only with Clash Handling on", () => {
+    expect(hidden("options.clashHandling.values.resolveClash", combine())).toBe(true);
+    expect(hidden("options.clashHandling.values.resolveClash", combine(clash({ resolveClash: "addSuffix" })))).toBe(false);
+    expect(field("options.clashHandling.values.resolveClash")).toMatchObject({ type: "select", defaultValue: "addSuffix", optionsDependencies: ["numberInputs"] });
+  });
+
+  it("When Field Values Clash lists n8n's options for 2 inputs and for 3 or more", async () => {
+    const options = field("options.clashHandling.values.resolveClash").options as (data: AnyRec) => Promise<unknown>;
+    const two = [
+      { value: "addSuffix", label: "Always Add Input Number to Field Names" },
+      { value: "preferInput1", label: "Prefer Input 1 Version" },
+      { value: "preferLast", label: "Prefer Input 2 Version" },
+    ];
+    expect(await options(combine(undefined, 2))).toEqual(two);
+    expect(await options({ mode: "combineByPosition" })).toEqual(two);
+    const many = [
+      { value: "addSuffix", label: "Always Add Input Number to Field Names" },
+      { value: "preferInput1", label: "Use Earliest Version" },
+    ];
+    expect(await options(combine(undefined, 3))).toEqual(many);
+    expect(await options(combine(undefined, 10))).toEqual(many);
+  });
+
+  it("Merging Nested Fields and Minimize Empty Fields show only when the clash is not resolved by input numbers", () => {
+    for (const key of ["options.clashHandling.values.mergeMode", "options.clashHandling.values.overrideEmpty"]) {
+      expect(hidden(key, combine())).toBe(true);
+      expect(hidden(key, combine(clash({ resolveClash: "addSuffix" })))).toBe(true);
+      expect(hidden(key, combine(clash({})))).toBe(true);
+      expect(hidden(key, combine(clash({ resolveClash: "preferInput1" })))).toBe(false);
+      expect(hidden(key, combine(clash({ resolveClash: "preferLast" })))).toBe(false);
+    }
+    expect(field("options.clashHandling.values.mergeMode")).toMatchObject({ type: "select-with-description", label: "Merging Nested Fields", defaultValue: "deepMerge" });
+    expect(field("options.clashHandling.values.mergeMode").options).toEqual([
+      { value: "deepMerge", label: "Deep Merge", description: "Merge at every level of nesting" },
+      { value: "shallowMerge", label: "Shallow Merge", description: "Merge at the top level only (all nested fields will come from the same input)" },
+    ]);
+    expect(field("options.clashHandling.values.overrideEmpty")).toMatchObject({ type: "switch", label: "Minimize Empty Fields", defaultValue: false });
+  });
+
+  it("choosing input numbers drops the hidden nested-field settings, as n8n does", () => {
+    const onChange = field("options.clashHandling.values.resolveClash").onChange!;
+    const data = combine({ includeUnpaired: true, ...clash({ resolveClash: "addSuffix", mergeMode: "shallowMerge", overrideEmpty: true }) });
+    expect(onChange("addSuffix", data, {} as never)).toEqual({ options: { includeUnpaired: true, ...clash({ resolveClash: "addSuffix" }) } });
+    expect(onChange("preferInput1", data, {} as never)).toBeUndefined();
   });
 });
 
@@ -1631,5 +1726,41 @@ describe("action/iamUser v2 (logic#424)", () => {
     expect(screen.queryByText(/Replace removes every role you did not select/)).toBeNull();
     expect(screen.queryByText(/A change someone else makes between the two can be lost/)).toBeNull();
     expect(screen.getByText(/can start itself in a loop/)).toBeTruthy();
+  });
+});
+
+describe("Manual Trigger schema (#165)", () => {
+  const NOTICE =
+    "Starts a test run when you click Execute Workflow, or Execute step on a node after it. Publishing does nothing to this trigger: a published workflow never starts from it. Output: one empty item.";
+
+  it("H3: triggermanualv2 is a v2 trigger with no settings and empty defaults", () => {
+    const schema = NodeSchemasDefinition.triggermanualv2;
+    expect(schema.schema).toMatchObject({ type: "manual", category: "trigger", version: "v2", settings: [] });
+    expect(schema.defaults).toEqual({ parameters: {}, settings: {} });
+    expect(schema.guide).toBeDefined();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const node: any = { id: "m1", type: "manual" };
+    expect(schema.transform?.(node)).toBe(node);
+  });
+
+  it("H3: the notice is a transient display field with the verbatim text and is never stored", () => {
+    const fields = NodeSchemasDefinition.triggermanualv2.schema.parameters;
+    expect(fields).toHaveLength(1);
+    const notice = fields[0];
+    expect(notice).toMatchObject({ id: "notice", key: "notice", type: "display", transient: true });
+    expect(notice.label).toBe("How this trigger runs");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((notice.displayValue as any)?.({}, {})).toBe(NOTICE);
+    expect(stripTransientKeys({ notice: "x" }, fields)).toEqual({});
+  });
+
+  it("H3: the guide is titled Manual Trigger with three steps and four notes", () => {
+    const Guide = NodeSchemasDefinition.triggermanualv2.guide!;
+    render(createElement(Guide));
+    expect(screen.getByText("Manual Trigger")).toBeTruthy();
+    expect(screen.getByText(/run the workflow from the editor with one click/)).toBeTruthy();
+    expect(screen.getByText(/Click Execute Workflow. If the workflow has more than one trigger/)).toBeTruthy();
+    expect(screen.getByText(/Set mock data on this trigger/)).toBeTruthy();
+    expect(screen.getByText(/Each one is its own starting point/)).toBeTruthy();
   });
 });

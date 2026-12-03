@@ -640,3 +640,34 @@ describe("Merge node in the store (SPEC3)", () => {
     expect(Object.keys(state().edgesMap).sort()).toEqual(["e1", "e2", "out"]);
   });
 });
+
+describe("manual run state (#165)", () => {
+  it("starts with no run and an empty early-finished buffer", () => {
+    expect(state().manualRun).toBeNull();
+    expect(state().earlyFinished).toEqual([]);
+  });
+
+  it("sets and clears the tracked run", () => {
+    state().setManualRun({ status: "running", nodeId: "m1", executionId: "e9" });
+    expect(state().manualRun).toEqual({ status: "running", nodeId: "m1", executionId: "e9" });
+    state().setManualRun(null);
+    expect(state().manualRun).toBeNull();
+  });
+
+  it("keeps at most the 20 newest early-finished ids", () => {
+    for (let i = 1; i <= 25; i++) state().addEarlyFinished(`e${i}`);
+    expect(state().earlyFinished).toHaveLength(20);
+    expect(state().earlyFinished[0]).toBe("e6");
+    expect(state().earlyFinished.at(-1)).toBe("e25");
+    state().clearEarlyFinished();
+    expect(state().earlyFinished).toEqual([]);
+  });
+
+  it("C7: resetWorkflow clears the run and the buffer", () => {
+    state().setManualRun({ status: "starting", nodeId: "m1", executionId: null });
+    state().addEarlyFinished("e1");
+    state().resetWorkflow();
+    expect(state().manualRun).toBeNull();
+    expect(state().earlyFinished).toEqual([]);
+  });
+});

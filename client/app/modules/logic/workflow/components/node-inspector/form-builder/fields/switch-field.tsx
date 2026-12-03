@@ -28,7 +28,8 @@ export const SwitchField = ({
   return (
     <Switch
       id={field.id}
-      checked={forced || (value as boolean)}
+      // Any saved value is on: a switch can stand for an optional object (e.g. Merge's n8n Clash Handling collection).
+      checked={forced || Boolean(value)}
       onCheckedChange={readOnly || forced ? undefined : (checked) => onChange(checked)}
       disabled={(field.disabled as boolean) || forced}
       title={forced ? t("SWITCH_FIELD.ALWAYS_ON") : undefined}

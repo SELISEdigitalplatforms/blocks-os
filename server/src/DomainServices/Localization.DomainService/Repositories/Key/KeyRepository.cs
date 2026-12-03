@@ -258,6 +258,7 @@ namespace Localization.DomainService.Repositories
         private const string _completedAtField = "CompletedAt";
         private const string _skippedField = "Skipped";
         private const string _notTranslatedField = "NotTranslated";
+        private const string _completedByField = "CompletedBy";
 
         public async Task<BulkTranslateProgress> RecordBulkTranslateBatchAsync(string operationId, string batchId, bool succeeded, int skipped, int notTranslated)
         {
@@ -288,15 +289,26 @@ namespace Localization.DomainService.Repositories
             return ReadBulkTranslateProgress(progress);
         }
 
-        public async Task<bool> TryCompleteBulkTranslateAsync(string operationId)
+        public async Task<bool> TryCompleteBulkTranslateAsync(string operationId, string claimId)
         {
+            ArgumentException.ThrowIfNullOrEmpty(claimId);
+
             var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
             var collection = dataBase.GetCollection<BsonDocument>(BulkTranslateProgressCollection);
             var filter = Builders<BsonDocument>.Filter.Eq("_id", operationId)
                 & Builders<BsonDocument>.Filter.Exists(_completedAtField, false);
+            var update = Builders<BsonDocument>.Update
+                .Set(_completedAtField, DateTime.UtcNow)
+                .Set(_completedByField, claimId);
 
-            var result = await collection.UpdateOneAsync(filter, Builders<BsonDocument>.Update.Set(_completedAtField, DateTime.UtcNow));
-            return result.IsAcknowledged && result.ModifiedCount == 1;
+            var result = await collection.UpdateOneAsync(filter, update);
+            if (result.IsAcknowledged && result.ModifiedCount == 1) return true;
+
+            // Not modified: either another claimant won, or this claimant's own earlier attempt was applied on the
+            // server but its reply was lost (e.g. a timeout). The stored claim id tells the two apart.
+            var ownClaim = Builders<BsonDocument>.Filter.Eq("_id", operationId)
+                & Builders<BsonDocument>.Filter.Eq(_completedByField, claimId);
+            return await collection.CountDocumentsAsync(ownClaim, new CountOptions { Limit = 1 }) > 0;
         }
 
         /// <summary>
@@ -639,7 +651,9 @@ namespace Localization.DomainService.Repositories
             var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
             var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
 
-            var result = await collection.UpdateOneAsync(KeyNameAndModuleFilter(key), GlossaryIdsUpdate(key, setGlossaryViolations));
+            // By _id: the key the save resolved, even if a concurrent save renamed or moved it (or a legacy duplicate
+            // holds the same KeyName + ModuleId).
+            var result = await collection.UpdateOneAsync(IdFilter(key), GlossaryIdsUpdate(key, setGlossaryViolations));
             return result.MatchedCount > 0;
         }
 
@@ -651,7 +665,7 @@ namespace Localization.DomainService.Repositories
             var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
             var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
             var models = saves.Select(save => save.GlossaryIdsOnly
-                ? (WriteModel<BlocksLanguageKey>)new UpdateOneModel<BlocksLanguageKey>(KeyNameAndModuleFilter(save.Key), GlossaryIdsUpdate(save.Key, save.SetGlossaryViolations))
+                ? (WriteModel<BlocksLanguageKey>)new UpdateOneModel<BlocksLanguageKey>(IdFilter(save.Key), GlossaryIdsUpdate(save.Key, save.SetGlossaryViolations))
                 : new ReplaceOneModel<BlocksLanguageKey>(save.MatchById ? IdFilter(save.Key) : KeyNameAndModuleFilter(save.Key), save.Key) { IsUpsert = true }).ToList();
 
             var errors = new List<KeyBulkSaveError>();
@@ -672,7 +686,8 @@ namespace Localization.DomainService.Repositories
 
         /// <summary>
         /// A tag-only entry whose key was deleted after the read matched nothing; like a single save, it is then
-        /// stored as a full save of the key it was mapped from.
+        /// stored as a full save of the key it was mapped from. Both the lookup and the write go by <c>_id</c>, so a
+        /// key renamed or moved meanwhile counts as found and is never overwritten with the stale copy.
         /// </summary>
         private async Task SaveMissingTagOnlyKeysAsync(IMongoCollection<BlocksLanguageKey> collection, IReadOnlyList<KeyBulkSave> saves, List<KeyBulkSaveError> errors)
         {
@@ -680,13 +695,16 @@ namespace Localization.DomainService.Repositories
             var tagOnly = Enumerable.Range(0, saves.Count).Where(i => saves[i].GlossaryIdsOnly && !failed.Contains(i)).ToList();
             if (tagOnly.Count == 0) return;
 
-            var stored = await GetKeysByNameAndModuleAsync(tagOnly.Select(i => (saves[i].Key.KeyName, saves[i].Key.ModuleId)).Distinct().ToList());
-            var found = stored.Select(k => (k.KeyName, k.ModuleId)).ToHashSet();
-            var missing = tagOnly.Where(i => !found.Contains((saves[i].Key.KeyName, saves[i].Key.ModuleId))).ToList();
+            var ids = tagOnly.Select(i => saves[i].Key.ItemId).Distinct(StringComparer.Ordinal).ToList();
+            var found = await collection.Find(Builders<BlocksLanguageKey>.Filter.In(k => k.ItemId, ids))
+                .Project(k => k.ItemId)
+                .ToListAsync();
+            var foundIds = found.ToHashSet(StringComparer.Ordinal);
+            var missing = tagOnly.Where(i => !foundIds.Contains(saves[i].Key.ItemId)).ToList();
             if (missing.Count == 0) return;
 
             var replacements = missing
-                .Select(i => (WriteModel<BlocksLanguageKey>)new ReplaceOneModel<BlocksLanguageKey>(KeyNameAndModuleFilter(saves[i].Key), saves[i].Key) { IsUpsert = true })
+                .Select(i => (WriteModel<BlocksLanguageKey>)new ReplaceOneModel<BlocksLanguageKey>(IdFilter(saves[i].Key), saves[i].Key) { IsUpsert = true })
                 .ToList();
             try
             {
@@ -876,17 +894,34 @@ namespace Localization.DomainService.Repositories
         public Task DeleteUilmFileDuplicatesAsync(string moduleName, string language, string keepId) =>
             UilmFiles().DeleteManyAsync(f => f.ModuleName == moduleName && f.Language == language && f.Id != keepId);
 
-        public async Task<List<UilmFile>> DeleteUilmFilesOfOtherLanguagesAsync(string moduleName, IReadOnlyCollection<string> languages)
+        public async Task<List<UilmFile>> DeleteUilmFilesOfOtherLanguagesAsync(string moduleName, IReadOnlyCollection<string> languages, int olderThanVersion)
         {
             var collection = UilmFiles();
-            var filter = Builders<UilmFile>.Filter.Eq(f => f.ModuleName, moduleName) & Builders<UilmFile>.Filter.Nin(f => f.Language, languages);
-            var removed = await collection.Find(filter).ToListAsync();
-            if (removed.Count > 0)
+            var olderThan = OlderThan(olderThanVersion);
+            var candidates = await collection
+                .Find(Builders<UilmFile>.Filter.Eq(f => f.ModuleName, moduleName) & Builders<UilmFile>.Filter.Nin(f => f.Language, languages) & olderThan)
+                .ToListAsync().ConfigureAwait(false);
+            var removed = new List<UilmFile>(candidates.Count);
+            foreach (var candidate in candidates)
             {
-                await collection.DeleteManyAsync(Builders<UilmFile>.Filter.In(f => f.Id, removed.Select(f => f.Id)));
+                // The version condition is on the delete itself: a newer run may have replaced the row (same
+                // deterministic id) since the read, and that pointer must stay.
+                var deleted = await collection.FindOneAndDeleteAsync(Builders<UilmFile>.Filter.Eq(f => f.Id, candidate.Id) & olderThan).ConfigureAwait(false);
+                if (deleted != null) removed.Add(deleted);
             }
             return removed;
         }
+
+        public async Task<bool> ConfirmUilmFilePointerVersionAsync(string pointerId, int version)
+        {
+            var result = await UilmFiles().UpdateOneAsync(
+                Builders<UilmFile>.Filter.Eq(f => f.Id, pointerId) & OlderThan(version),
+                Builders<UilmFile>.Update.Set(f => f.Version, version)).ConfigureAwait(false);
+            return result.ModifiedCount > 0;
+        }
+
+        private static FilterDefinition<UilmFile> OlderThan(int version) =>
+            Builders<UilmFile>.Filter.Eq(f => f.Version, null) | Builders<UilmFile>.Filter.Lt(f => f.Version, version);
 
         public async Task<HashSet<string>> GetReferencedUilmFileIdsAsync(IReadOnlyCollection<string> fileIds)
         {
@@ -1422,15 +1457,26 @@ namespace Localization.DomainService.Repositories
             }
 
             // Some keys changed or were deleted since they were read: one read-back tells which ones were written.
+            // The date alone is not enough: another writer (an edit, a move) can stamp the same millisecond, so a key
+            // also has to hold exactly the values this write set.
+            var serializer = (IBsonDocumentSerializer)BsonSerializer.LookupSerializer<BlocksLanguageKey>();
+            var resourcesField = ElementName(serializer, nameof(BlocksLanguageKey.Resources));
+            var partialField = ElementName(serializer, nameof(BlocksLanguageKey.IsPartiallyTranslated));
             var stored = await collection.Find(Builders<BlocksLanguageKey>.Filter.In(k => k.ItemId, ids))
-                .Project(Builders<BlocksLanguageKey>.Projection.Include(k => k.LastUpdateDate))
-                .ToListAsync();
+                .Project(Builders<BlocksLanguageKey>.Projection
+                    .Include(k => k.LastUpdateDate)
+                    .Include(k => k.Resources)
+                    .Include(k => k.IsPartiallyTranslated))
+                .ToListAsync().ConfigureAwait(false);
             var written = new HashSet<string>(StringComparer.Ordinal);
             foreach (var document in stored)
             {
                 if (document.TryGetValue("_id", out var storedId) && storedId.IsString
+                    && byId.TryGetValue(storedId.AsString, out var write)
                     && document.TryGetValue(nameof(BlocksLanguageKey.LastUpdateDate), out var storedDate) && storedDate.IsValidDateTime
-                    && storedDate.ToUniversalTime() == writeTime)
+                    && storedDate.ToUniversalTime() == writeTime
+                    && document.GetValue(resourcesField, BsonNull.Value).Equals(Serialized(serializer, nameof(BlocksLanguageKey.Resources), write.Key.Resources))
+                    && document.GetValue(partialField, BsonNull.Value).Equals(Serialized(serializer, nameof(BlocksLanguageKey.IsPartiallyTranslated), write.Key.IsPartiallyTranslated)))
                 {
                     written.Add(storedId.AsString);
                 }
@@ -1521,9 +1567,13 @@ namespace Localization.DomainService.Repositories
 
         private static string ElementName(IBsonDocumentSerializer serializer, string memberName) => MemberInfo(serializer, memberName).ElementName;
 
+        /// <summary>The member's value serialized as it is stored.</summary>
+        private static BsonValue Serialized(IBsonDocumentSerializer serializer, string memberName, object? value) =>
+            value == null ? BsonNull.Value : MemberInfo(serializer, memberName).SerializeValue(value);
+
         /// <summary>The member's value serialized as it is stored, wrapped in $literal so the pipeline never reads it as an expression.</summary>
         private static BsonDocument Literal(IBsonDocumentSerializer serializer, string memberName, object? value) =>
-            new("$literal", value == null ? BsonNull.Value : MemberInfo(serializer, memberName).SerializeValue(value));
+            new("$literal", Serialized(serializer, memberName, value));
 
         public async Task<long?> UpdateUilmResourceKeysForChangeAll(List<BlocksLanguageKey> uilmResourceKeys)
         {

@@ -26,6 +26,15 @@ vi.mock("@seliseblocks/genesis-os", async () => ({
 vi.mock("@/modules/localization/notification", () => ({
   useNotificationListener: vi.fn(),
 }));
+// The publish status has its own tests; here it stays unknown and makes no requests.
+vi.mock("@/modules/localization/hooks/use-publish-status", () => ({
+  usePublishStatus: () => ({
+    status: { kind: "unknown" },
+    isSlow: false,
+    onPublishStarted: () => {},
+    refresh: () => {},
+  }),
+}));
 vi.mock("./hooks/use-language-import-progress", () => ({
   getImportFileLabel: (fileNames: string[]) => fileNames[0] ?? "Your file",
   useLanguageImportProgress: vi.fn(),
@@ -90,6 +99,7 @@ vi.mock("@/modules/localization/hooks/use-language-manager", async (importOrigin
   useGenerateUilmFile: vi.fn(),
   useTranslateKey: vi.fn(),
   useTranslateKeyWithPolling: vi.fn(),
+  fetchKeyTranslationBaseline: vi.fn(),
   useTranslateLanguageKeys: vi.fn(),
   useGetGlossaries: vi.fn(),
   useGetModuleGlossaries: vi.fn(),
@@ -144,7 +154,11 @@ const setBaseMocks = () => {
     isPending: false,
     mutateAsync: bulkTranslateAsync,
   } as never);
-  h.useTranslateKeyWithPolling.mockReturnValue(undefined as never);
+  h.useTranslateKeyWithPolling.mockReturnValue({ checkNow: vi.fn() });
+  h.fetchKeyTranslationBaseline.mockImplementation(async (_client, _tenant, keyId) => ({
+    keyId,
+    baselineLastUpdateDate: "2026-11-23T10:00:00Z",
+  }));
   h.useGetGlossaries.mockReturnValue({ data: { items: [] }, isLoading: false } as never);
   h.useGetModuleGlossaries.mockReturnValue({ data: { items: [] }, isLoading: false } as never);
   h.useSearchGlossaries.mockReturnValue({ data: { items: [] } } as never);

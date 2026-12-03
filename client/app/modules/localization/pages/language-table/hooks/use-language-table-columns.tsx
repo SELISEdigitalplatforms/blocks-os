@@ -8,8 +8,10 @@ import { CopyableTableValue } from "@/modules/localization/components/shared/cop
 import { FilterControls, type SortValue } from "@/modules/localization/components/shared/filter-toolbar";
 import { GlossaryIssueBadge } from "../components/glossary-issue-badge";
 import { cn } from "@/lib/utils";
+import { getTextDirection } from "@/lib/text-direction";
 import {
   MODULE_BADGE_BASE_CLASS,
+  buildModuleBadgeColorMap,
   getModuleBadgeColorClass,
 } from "@/modules/localization/utils/module-badge";
 import type {
@@ -118,7 +120,8 @@ const findResourceByCulture = (
 interface UseLanguageTableColumnsOptions {
   expandedRowId: string | null;
   languageListData?: ILanguageConfig[];
-  languageModules?: Pick<IModuleGets, "itemId" | "moduleName">[];
+  languageModules?: (Pick<IModuleGets, "itemId" | "moduleName"> &
+    Partial<Pick<IModuleGets, "createDate">>)[];
   /** True while the module list may not yet include modules created by an import. */
   isLanguageModulesPending?: boolean;
   onSortChange: (sort: SortValue) => void;
@@ -147,6 +150,7 @@ const buildLanguageColumns = (
 ): ColumnDef<IBlocksLanguageKey>[] =>
   selectedLanguages.map((languageCode) => {
     const language = languageListData?.find((candidate) => candidate.languageCode === languageCode);
+    const direction = getTextDirection(languageCode);
     const header = (
       <div className="w-[300px] md:w-[200px]">
         <div className="font-bold text-medium-emphasis flex items-center gap-1">
@@ -173,6 +177,7 @@ const buildLanguageColumns = (
         <CopyableTableValue
           value={hasValue ? resource?.value : null}
           displayValue={hasValue ? undefined : "_"}
+          dir={hasValue ? direction : undefined}
           label={t("USE_LANGUAGE_TABLE_COLUMNS.LANGUAGE_VALUE", {
             language: language?.languageName ?? languageCode,
           })}
@@ -204,6 +209,10 @@ export const useLanguageTableColumns = ({
   clearSelectionOnUntickAll = false,
 }: UseLanguageTableColumnsOptions) => {
   const { t } = useT(LOCALIZATION_LANGUAGE_TABLE_MODULE);
+  const moduleBadgeColors = useMemo(
+    () => buildModuleBadgeColorMap(languageModules),
+    [languageModules],
+  );
   return useMemo<ColumnDef<IBlocksLanguageKey>[]>(
     () => [
       {
@@ -312,7 +321,7 @@ export const useLanguageTableColumns = ({
               className="ml-2 sm:ml-0 sm:w-[150px]"
               valueClassName={cn(
                 MODULE_BADGE_BASE_CLASS,
-                getModuleBadgeColorClass(keyModule.itemId),
+                getModuleBadgeColorClass(keyModule.itemId, moduleBadgeColors),
               )}
             />
           );
@@ -386,6 +395,7 @@ export const useLanguageTableColumns = ({
       expandedRowId,
       languageListData,
       languageModules,
+      moduleBadgeColors,
       isLanguageModulesPending,
       onSortChange,
       onToggleExpanded,

@@ -42,6 +42,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/modules/localization/components/shared/tooltip/tooltip";
+import { NeedsPublishHint } from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
+import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 const MODULE = "localization.tools";
 
@@ -852,7 +854,6 @@ export default function ImportCommunicationsModal({
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
       "text/csv": [".csv"],
       "application/json": [".json"],
-      "application/x-xliff+xml": [".xlf"],
     },
   };
 
@@ -957,7 +958,7 @@ export default function ImportCommunicationsModal({
       setFiles(null);
 
       showSuccessToast({
-        description: t("IMPORT_FILE_MODAL.UPLOAD_COMPLETE"),
+        description: withPublishReminder(t("IMPORT_FILE_MODAL.UPLOAD_COMPLETE")),
       });
       onClose?.();
     } catch (error) {
@@ -1042,7 +1043,8 @@ export default function ImportCommunicationsModal({
               </TooltipProvider>
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <NeedsPublishHint />
             <DialogClose asChild>
               <Button variant="outline" size="default">
                 {t("common:CANCEL")}

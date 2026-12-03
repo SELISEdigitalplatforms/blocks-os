@@ -35,6 +35,7 @@ namespace Localization.DomainService.Tests.Repositories
         private readonly IMongoCollection<BsonDocument> _rawKeys;
         private readonly Mock<IDbContextProvider> _provider = new();
         private readonly ConcurrentQueue<(string Command, string Collection)> _commands = new();
+        private Action<CommandStartedEvent>? _beforeCommand;
 
         private static readonly DateTime _readTime = new(2026, 11, 20, 10, 0, 0, 250, DateTimeKind.Utc);
 
@@ -47,6 +48,7 @@ namespace Localization.DomainService.Tests.Repositories
                 if (e.DatabaseNamespace?.DatabaseName != _databaseName) return;
                 var collection = e.Command.TryGetValue(e.CommandName, out var target) && target.IsString ? target.AsString : "";
                 _commands.Enqueue((e.CommandName, collection));
+                _beforeCommand?.Invoke(e);
             });
             _client = new MongoClient(settings);
             _database = _client.GetDatabase(_databaseName);
@@ -152,6 +154,14 @@ namespace Localization.DomainService.Tests.Repositories
             var read = Key("k1");
             await _keys.InsertOneAsync(read);
             await KeyRepo().MoveKeysAsync(new[] { "k1" }, "m2");
+            // The move stamps LastUpdateDate with the clock at BSON's millisecond precision, and the write-back's
+            // read-back counts a key whose stored date equals its own write time as written. On a fast local mongod
+            // both can fall in the same millisecond (flaky in CI), so let the clock pass the move's millisecond first.
+            var movedAt = (await StoredAsync("k1")).LastUpdateDate;
+            while (KeyRepository.TruncateToMilliseconds(DateTime.UtcNow) <= movedAt)
+            {
+                await Task.Delay(1);
+            }
 
             var result = await KeyRepo().UpdateTranslatedKeysAsync(new[] { Translated(read) });
 
@@ -159,6 +169,33 @@ namespace Localization.DomainService.Tests.Repositories
             var stored = await StoredAsync("k1");
             stored.ModuleId.Should().Be("m2");
             stored.KeyName.Should().Be("key_k1");
+            stored.Resources.Single(r => r.Culture == "de-DE").Value.Should().Be("");
+        }
+
+        [Fact]
+        public async Task C1_a_key_moved_in_the_same_millisecond_as_the_write_is_skipped()
+        {
+            var read = Key("k1");
+            await _keys.InsertOneAsync(read);
+            using var otherClient = new MongoClient(Blocks.TestSupport.MongoIntegrationFixture.ConnectionString);
+            var other = otherClient.GetDatabase(_databaseName).GetCollection<BsonDocument>("BlocksLanguageKeys");
+            _beforeCommand = e =>
+            {
+                if (e.CommandName != "update" || !e.Command.Contains("updates")) return;
+                _beforeCommand = null;
+                // A move lands just before the bulk write and stamps the very millisecond the write will store.
+                var writeTime = e.Command["updates"][0]["u"]["$set"][nameof(BlocksLanguageKey.LastUpdateDate)];
+                other.UpdateOne(new BsonDocument("_id", "k1"),
+                    new BsonDocument("$set", new BsonDocument { { nameof(BlocksLanguageKey.ModuleId), "m2" }, { nameof(BlocksLanguageKey.LastUpdateDate), writeTime } }));
+            };
+
+            var result = await KeyRepo().UpdateTranslatedKeysAsync(new[] { Translated(read) });
+
+            result.WrittenIds.Should().BeEmpty("the stored date matches the write time, but the stored values are not this write's");
+            result.SkippedIds.Should().Equal("k1");
+            var stored = await StoredAsync("k1");
+            stored.LastUpdateDate.Should().Be(result.WriteTime, "the collision really happened");
+            stored.ModuleId.Should().Be("m2");
             stored.Resources.Single(r => r.Culture == "de-DE").Value.Should().Be("");
         }
 
@@ -378,6 +415,34 @@ namespace Localization.DomainService.Tests.Repositories
             k3.Resources.Single(r => r.Culture == "de-DE").Value.Should().Be("Speichern");
             k3.Resources.Single(r => r.Culture == "en-US").Value.Should().Be("Save k3");
             saved.Should().ContainSingle().Which.Should().Match<KeyTimeline>(t => t.EntityId == "k3" && t.CurrentData!.LastUpdateDate == k3.LastUpdateDate);
+        }
+
+        // ---- C11, C12: an emptied reserved keyword removes the stored violations of the cultures it emptied ----
+
+        [Fact]
+        public async Task C11_C12_Translate_All_emptying_a_reserved_keyword_removes_the_emptied_cultures_violations_only()
+        {
+            var key = Key("k1", "Speichern", new List<KeyGlossaryViolation> { Violation("en-US", "g-en"), Violation("de-DE", "g-de"), Violation("fr-FR", "g-fr") });
+            key.Resources = new[]
+            {
+                new Resource { Culture = "en-US", Value = "KEY_MISSING" },
+                new Resource { Culture = "de-DE", Value = "Speichern" },
+                new Resource { Culture = "fr-FR", Value = "" }
+            };
+            await _keys.InsertOneAsync(key);
+            var assistant = new Mock<IAssistantService>();
+
+            var result = await Service(assistant.Object, new Mock<IKeyTimelineRepository>().Object).ChangeAll(new TranslateAllEvent
+            {
+                MessageCoRelationId = "cor", ProjectKey = _tenantId, DefaultLanguage = "en-US", ModuleId = "m1"
+            });
+
+            result.Should().Be(new TranslationRunResult(true, 0, 0, "en-US"));
+            assistant.Verify(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()), Times.Never);
+            var stored = await StoredAsync("k1");
+            stored.Resources.Should().OnlyContain(r => r.Value == "");
+            stored.LastUpdateDate.Should().BeAfter(_readTime);
+            stored.GlossaryViolations.Should().ContainSingle().Which.Should().Match<KeyGlossaryViolation>(v => v.Culture == "fr-FR" && v.GlossaryId == "g-fr");
         }
 
         // ---- H10, Example 7: skipped total of a split bulk translate with a redelivered batch ----

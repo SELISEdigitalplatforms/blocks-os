@@ -43,6 +43,8 @@ namespace Localization.DomainService.Services.UilmStorage
         /// <summary>
         /// A ledger row older than this, with no pointer, is unused: an <c>Uploading</c> row is an orphan, a <c>Live</c> row
         /// lost its pointer. Younger rows may belong to a publish or backfill that hasn't switched its pointers yet.
+        /// Likewise, the backfill leaves a group's extra rows alone while its pointer is younger than this: the run that
+        /// wrote it may still be finishing.
         /// </summary>
         public TimeSpan OrphanUploadAge { get; init; } = TimeSpan.FromHours(1);
     }

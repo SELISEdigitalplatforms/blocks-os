@@ -23,6 +23,12 @@ namespace DomainService.Storage
         public Dictionary<string, FileMetaDataResponse> MetaData { get; set; }
         public string Name { get; set; }
         public string ParentDirectoryID { get; set; }
+
+        /// <summary>The stored <c>DirectoryId</c> element, read only to resolve <see cref="ParentDirectoryID"/>.
+        /// Internal, so it is neither public API nor serialized in responses.</summary>
+        [BsonElement("DirectoryId")]
+        internal string? StoredDirectoryId { get; set; }
+
         public string SystemName { get; set; }
         public int Type { get; set; }
         public string TypeString { get; set; }

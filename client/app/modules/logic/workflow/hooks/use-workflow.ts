@@ -6,6 +6,39 @@ import { getOrderedNodeData } from "@/modules/logic/workflow/utils/runtime-node-
 import { workflowService } from "@/modules/logic/workflow/services/workflow.service";
 import { showErrorToast } from "@/hooks/use-toast";
 import { tStatic } from "@seliseblocks/genesis-os";
+import { MANUAL_RUN_TIMEOUT_MS } from "@/modules/logic/workflow/utils/manual-trigger";
+
+/**
+ * The manual run's safety net, mounted once per editor (by its controls). A run with no finished notification
+ * within 2 minutes of its start response is no longer tracked: the control is enabled again, no request is
+ * sent and a later notification for it is ignored (the run stays in Executions). Unmounting the editor or
+ * opening another workflow drops the run state.
+ */
+export const useManualRunSafetyNet = () => {
+  const workflowId = useWorkflowStore((state) => state.workflowId);
+  const runningExecutionId = useWorkflowStore((state) =>
+    state.manualRun?.status === "running" ? state.manualRun.executionId : null,
+  );
+  const setManualRun = useWorkflowStore((state) => state.setManualRun);
+  const clearEarlyFinished = useWorkflowStore((state) => state.clearEarlyFinished);
+
+  useEffect(() => {
+    if (!runningExecutionId) return;
+    const timeoutId = setTimeout(() => {
+      setManualRun(null);
+      clearEarlyFinished();
+    }, MANUAL_RUN_TIMEOUT_MS);
+    return () => clearTimeout(timeoutId);
+  }, [runningExecutionId, setManualRun, clearEarlyFinished]);
+
+  useEffect(
+    () => () => {
+      setManualRun(null);
+      clearEarlyFinished();
+    },
+    [workflowId, setManualRun, clearEarlyFinished],
+  );
+};
 
 export const useWorkflow = () => {
   const reactFlowInstance = useReactFlow();

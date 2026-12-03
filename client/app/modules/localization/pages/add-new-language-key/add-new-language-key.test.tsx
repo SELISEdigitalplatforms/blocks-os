@@ -50,6 +50,13 @@ describe("language-module/add-new-language-key", () => {
     } as never);
   });
 
+  it("shows the 'Needs publish' hint next to Save (SPEC19 H1)", () => {
+    renderWithProviders(<AddNewLanguageKey />, {
+      route: "/app/abc/services/language/translations/new-key",
+    });
+    expect(screen.getByText("Needs publish")).toHaveAttribute("tabindex", "0");
+  });
+
   it("should render the create-key form", () => {
     renderWithProviders(<AddNewLanguageKey />, {
       route: "/app/abc/services/language/translations/new-key",
@@ -123,10 +130,61 @@ describe("language-module/add-new-language-key", () => {
 
     await waitFor(() => expect(saveKeyAsync).toHaveBeenCalled());
     expect(toast).toHaveBeenCalledWith(
-      expect.objectContaining({ description: "Language key added" }),
+      expect.objectContaining({ description: "Language key added. Publish changes to update the language files." }),
     );
     expect(navigate).toHaveBeenCalledWith("/scoped/services/language", {
       replace: true,
     });
+  });
+});
+
+describe("language-module/add-new-language-key text direction (SPEC13 issue 28)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.useGetLanguageModules.mockReturnValue({
+      data: [{ itemId: "m1", moduleName: "UILM" }],
+    } as never);
+    h.useGetTranslationSuggestion.mockReturnValue({ mutateAsync: vi.fn() } as never);
+    h.useSaveBlocksLanguageKey.mockReturnValue({
+      isPending: false,
+      mutateAsync: saveKeyAsync,
+    } as never);
+  });
+
+  const renderPage = () =>
+    renderWithProviders(<AddNewLanguageKey />, {
+      route: "/app/abc/services/language/translations/new-key",
+    });
+
+  it("renders the default value and each translation in its language's direction (H10)", () => {
+    h.useGetLanguages.mockReturnValue({
+      data: [
+        { languageCode: "en-US", languageName: "English", isDefault: true },
+        { languageCode: "ar-SA", languageName: "Arabic", isDefault: false },
+        { languageCode: "de-DE", languageName: "German", isDefault: false },
+      ],
+    } as never);
+    renderPage();
+
+    expect(document.getElementById("defaultValue")).toHaveAttribute("dir", "ltr");
+    // Each translation row holds its language label and its textarea.
+    const rowTextarea = (labelText: string) =>
+      within(
+        screen.getByText(labelText).closest("div.grid.gap-3") as HTMLElement,
+      ).getByPlaceholderText("Enter translation");
+    expect(rowTextarea("Arabic Translation")).toHaveAttribute("dir", "rtl");
+    expect(rowTextarea("German Translation")).toHaveAttribute("dir", "ltr");
+  });
+
+  it("renders an rtl default language's value as rtl", () => {
+    h.useGetLanguages.mockReturnValue({
+      data: [
+        { languageCode: "he-IL", languageName: "Hebrew", isDefault: true },
+        { languageCode: "en-US", languageName: "English", isDefault: false },
+      ],
+    } as never);
+    renderPage();
+
+    expect(document.getElementById("defaultValue")).toHaveAttribute("dir", "rtl");
   });
 });

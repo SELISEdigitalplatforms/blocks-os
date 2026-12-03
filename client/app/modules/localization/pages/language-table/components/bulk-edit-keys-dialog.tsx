@@ -34,6 +34,11 @@ import type {
   ISaveBlocksLanguageKeyPayload,
 } from "@/modules/localization/models/language";
 import { tStatic, useT } from "@seliseblocks/genesis-os/i18n";
+import {
+  NEEDS_PUBLISH_FOOTER_CLASS,
+  NeedsPublishHint,
+} from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
+import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 const LOCALIZATION_LANGUAGE_TABLE_MODULE = "localization.language-table";
 
@@ -287,10 +292,12 @@ export function BulkEditKeysDialog({
         return;
       }
 
+      const updated = t("BULK_EDIT_KEYS_DIALOG.KEYS_UPDATED", { count: pendingPayload.length });
       toast({
         variant: "success",
         title: t("BULK_EDIT_KEYS_DIALOG.BULK_EDIT_COMPLETE"),
-        description: t("BULK_EDIT_KEYS_DIALOG.KEYS_UPDATED", { count: pendingPayload.length }),
+        // Glossary-only edits change nothing in the language files.
+        description: trimmedTranslation ? withPublishReminder(updated) : updated,
       });
       onSaved();
     } catch (error) {
@@ -328,6 +335,8 @@ export function BulkEditKeysDialog({
             <Textarea
               aria-label={t("BULK_EDIT_KEYS_DIALOG.TRANSLATION_VALUE_ARIA")}
               autoFocus
+              // One value goes to every language, so let the browser pick the direction.
+              dir="auto"
               className="min-h-28 resize-y shadow-none"
               disabled={isPending}
               maxLength={5000}
@@ -479,6 +488,7 @@ export function BulkEditKeysDialog({
       </ScrollArea>
 
       <DialogFooter className="z-10 border-t bg-background px-6 py-4 sm:gap-2">
+        <NeedsPublishHint className={NEEDS_PUBLISH_FOOTER_CLASS} />
         <Button type="button" variant="outline" disabled={isPending} onClick={onCancel}>
           {t("common:CANCEL")}
         </Button>

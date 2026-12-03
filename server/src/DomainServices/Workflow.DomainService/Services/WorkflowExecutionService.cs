@@ -29,6 +29,7 @@ namespace Workflow.DomainService.Services
     {
         private const string TimestampField = "Timestamp";
         private const string ErrorMessageKey = "Message";
+        private const string WorkflowNotFoundMessage = "Workflow not found";
 
         private readonly IWorkflowRepository _workflowRepository;
         private readonly IWorkflowExecutionRepository _executionRepository;
@@ -136,7 +137,7 @@ namespace Workflow.DomainService.Services
                 return new WorkflowWebhookResponseDto
                 {
                     ExecutionId = null,
-                    Status = "Workflow not found"
+                    Status = WorkflowNotFoundMessage
                 };
             }
             if (!workflow.IsPublished)
@@ -188,7 +189,7 @@ namespace Workflow.DomainService.Services
                 return new WorkflowWebhookResponseDto
                 {
                     ExecutionId = null,
-                    Status = "Workflow not found"
+                    Status = WorkflowNotFoundMessage
                 };
             }
             if (workflow.TestMeta == null || !workflow.TestMeta.IsListening || workflow.TestMeta.ListenerTriggerNodes == null || !workflow.TestMeta.ListenerTriggerNodes.Any(n => n.Id == triggerId))
@@ -206,14 +207,18 @@ namespace Workflow.DomainService.Services
         {
             try
             {
+                // Only a Webhook trigger node may be started here. Any other node id (a Manual Trigger, an action,
+                // another trigger type) gets the same answer as an unknown id, before auth or the body is read.
                 var triggerNode = workflow.Nodes.FirstOrDefault(n => n.Id == triggerId);
-                if (triggerNode == null)
+                if (triggerNode == null
+                    || !string.Equals(triggerNode.Type, LogicConstants.WebhookTriggerNodeType, StringComparison.Ordinal)
+                    || !string.Equals(triggerNode.Category, LogicConstants.TriggerCategory, StringComparison.Ordinal))
                 {
-                    _logger.LogError("Trigger node {TriggerId} not found in workflow {WorkflowId}", triggerId, workflow.ItemId);
+                    _logger.LogError("Webhook trigger node {TriggerId} not found in workflow {WorkflowId}", triggerId, workflow.ItemId);
                     return new WorkflowWebhookResponseDto
                     {
                         ExecutionId = null,
-                        Status = "Workflow not found",
+                        Status = WorkflowNotFoundMessage,
                     };
                 }
                 // Read every trigger setting before an execution exists: BsonDocument.GetValue throws on a
@@ -1564,7 +1569,7 @@ namespace Workflow.DomainService.Services
                 return new StepExecuteResponseDto
                 {
                     IsSuccess = false,
-                    Errors = new Dictionary<string, string> { { "Workflow", "Workflow not found" } }
+                    Errors = new Dictionary<string, string> { { "Workflow", WorkflowNotFoundMessage } }
                 };
             }
             var targetNode = workflow.Nodes.FirstOrDefault(n => n.Id == dto.NodeId);
@@ -1594,6 +1599,12 @@ namespace Workflow.DomainService.Services
             if (triggerNodes.Count == 0)
             {
                 return await StepExecuteWithoutTriggerAsync(tenantId, workflow, targetNode, dto);
+            }
+
+            // A Manual Trigger above the node has no event to wait for: the step runs at once and never listens.
+            if (triggerNodes.Any(IsManualTrigger))
+            {
+                return await StepExecuteBelowManualTriggerAsync(tenantId, workflow, targetNode, triggerNodes, oldExecution, sampleTriggerNodeId, dto).ConfigureAwait(false);
             }
 
             if (String.IsNullOrWhiteSpace(dto.SourceExecutionId) && !hasAnyPinnedTriggerData && sampleTriggerNodeId == null)
@@ -1645,7 +1656,18 @@ namespace Workflow.DomainService.Services
             }
 
             var triggerMetadata = StepTriggerMetadata(triggerNode, oldExecution, sampleTriggerNodeId);
+            return await RunStepFromTriggerAsync(tenantId, workflow, targetNode, triggerNodes, triggerNode, triggerMetadata, dto).ConfigureAwait(false);
+        }
 
+        /// <summary>
+        /// The step run from a chosen trigger: the trigger's data goes into the run's Input and the ancestry up to
+        /// the target runs in-process under a step grant. The <c>TestMeta</c> set here only rides on the
+        /// execution's snapshot (for <c>CompletionNodeId</c> and the notification recipients); it is not saved.
+        /// </summary>
+        private async Task<StepExecuteResponseDto> RunStepFromTriggerAsync(
+            string tenantId, WorkflowEntity workflow, NodeEntity targetNode, List<NodeEntity> triggerNodes,
+            NodeEntity triggerNode, TriggerMetadata triggerMetadata, StepExecuteRequestDto dto)
+        {
             workflow.TestMeta = new TestWorkflowMeta
             {
                 IsListening = true,
@@ -1682,6 +1704,169 @@ namespace Workflow.DomainService.Services
             };
 
         }
+
+        /// <summary>
+        /// Execute step with one or more Manual Triggers above the target. The start trigger is the request's
+        /// <c>TriggerNodeId</c> (validated as on the other paths), else the source run's trigger when it is above
+        /// the target, else the first Manual Trigger above in saved node order. A chosen Manual Trigger starts
+        /// with a copy of its pin data, or none; never with the source run's trigger data.
+        /// </summary>
+        private async Task<StepExecuteResponseDto> StepExecuteBelowManualTriggerAsync(
+            string tenantId, WorkflowEntity workflow, NodeEntity targetNode, List<NodeEntity> triggerNodes,
+            WorkflowExecutionEntity? oldExecution, string? sampleTriggerNodeId, StepExecuteRequestDto dto)
+        {
+            var manualAbove = ManualTriggersInSavedOrder(workflow, triggerNodes);
+            var sourceTriggerNodeId = oldExecution?.TriggerMetadata?.TriggerNodeId;
+            string chosenTriggerNodeId;
+            if (!String.IsNullOrWhiteSpace(dto.TriggerNodeId))
+            {
+                if (!triggerNodes.Any(n => n.Id == dto.TriggerNodeId) && sourceTriggerNodeId != dto.TriggerNodeId)
+                {
+                    return new StepExecuteResponseDto
+                    {
+                        IsSuccess = false,
+                        Errors = new Dictionary<string, string> { { ErrorMessageKey, "Trigger node not found in ancestors" } }
+                    };
+                }
+                chosenTriggerNodeId = dto.TriggerNodeId;
+            }
+            else if (!String.IsNullOrWhiteSpace(sourceTriggerNodeId) && triggerNodes.Any(n => n.Id == sourceTriggerNodeId))
+            {
+                chosenTriggerNodeId = sourceTriggerNodeId;
+            }
+            else
+            {
+                chosenTriggerNodeId = manualAbove[0].Id;
+            }
+
+            var triggerNode = workflow.Nodes.FirstOrDefault(n => n.Id == chosenTriggerNodeId);
+            if (triggerNode == null)
+            {
+                return new StepExecuteResponseDto
+                {
+                    IsSuccess = false,
+                    Errors = new Dictionary<string, string> { { ErrorMessageKey, "Trigger node not found" } }
+                };
+            }
+
+            var triggerMetadata = IsManualTrigger(triggerNode)
+                ? ManualTriggerMetadata(triggerNode)
+                : StepTriggerMetadata(triggerNode, oldExecution, sampleTriggerNodeId);
+            return await RunStepFromTriggerAsync(tenantId, workflow, targetNode, triggerNodes, triggerNode, triggerMetadata, dto).ConfigureAwait(false);
+        }
+
+        [SuppressMessage("Design", "CA1031", Justification = "Any start failure answers the generic refusal (spec 6.3); the run is not retried.")]
+        public async Task<BaseMutationResponse> ManualRunAsync(string tenantId, ManualRunRequestDto dto)
+        {
+            ArgumentNullException.ThrowIfNull(dto);
+            var workflow = String.IsNullOrEmpty(dto.WorkflowId)
+                ? null
+                : await _workflowRepository.GetWorkflowAsync(tenantId, dto.WorkflowId).ConfigureAwait(false);
+            if (workflow == null)
+            {
+                return ManualRunRefused(WorkflowNotFoundMessage);
+            }
+
+            var triggerNode = String.IsNullOrEmpty(dto.NodeId)
+                ? null
+                : workflow.Nodes?.FirstOrDefault(n => n != null && n.Id == dto.NodeId);
+            if (triggerNode == null)
+            {
+                return ManualRunRefused("Trigger node not found");
+            }
+            if (triggerNode.Category != LogicConstants.TriggerCategory || !IsManualTrigger(triggerNode))
+            {
+                return ManualRunRefused("The node is not a Manual Trigger");
+            }
+
+            // Not persisted: it rides on the execution's snapshot only, so the run's notifications reach the
+            // caller alone. The stored workflow, including a listening TestMeta, is never written.
+            workflow.TestMeta = new TestWorkflowMeta
+            {
+                IsListening = false,
+                ListenerTriggerNodes = new List<NodeEntity>(),
+                UserIds = CurrentUserIds(),
+                CompletionNodeId = null
+            };
+
+            WorkflowExecutionEntity? execution = null;
+            try
+            {
+                var triggerMetadata = ManualTriggerMetadata(triggerNode);
+                execution = await CreateExecutionAsync(workflow, triggerMetadata, WorkflowExecutionMode.Test).ConfigureAwait(false);
+                execution.Context[LogicConstants.ExecutionInputKey] = triggerMetadata.TriggerData;
+                execution.Status = WorkflowExecutionStatus.Queued;
+                execution.ActiveNodeIds.Add(triggerNode.Id);
+
+                await _executionRepository.UpdateAsync(execution).ConfigureAwait(false);
+                await NotifyWorkflowStartedAsync(execution).ConfigureAwait(false);
+                // Sent inside the request's BlocksContext: the message client mints the caller's grant per hop.
+                await _messageClient.SendToConsumerAsync(new ConsumerMessage<AddExcuationNodeEvent>
+                {
+                    ConsumerName = LogicConstants.NodeQueueFor(execution.Id!),
+                    Payload = new AddExcuationNodeEvent
+                    {
+                        TenantId = workflow.TenantId,
+                        WorkflowId = workflow.ItemId,
+                        WorkflowExecutionId = execution.Id!,
+                        NodeId = triggerNode.Id,
+                    }
+                }).ConfigureAwait(false);
+
+                LogTriggerQueued(execution, triggerNode);
+                _manualRunQueuedLog(_logger, execution.Id!, workflow.ItemId, null);
+                return new BaseMutationResponse
+                {
+                    IsSuccess = true,
+                    ItemId = execution.Id,
+                    Errors = null
+                };
+            }
+            catch (Exception ex)
+            {
+                // The exception type only: its message could carry request or node data.
+                _manualRunFailedLog(_logger, workflow.ItemId, ex.GetType().Name, null);
+                LogStartFailed(execution, ex);
+                return ManualRunRefused("The workflow run could not be started");
+            }
+        }
+
+        private static readonly Action<ILogger, string, string, Exception?> _manualRunQueuedLog =
+            LoggerMessage.Define<string, string>(LogLevel.Information, new EventId(0, "ManualRunQueued"),
+                "Queued manual execution {ExecutionId} for WorkflowId: {WorkflowId}");
+
+        private static readonly Action<ILogger, string, string, Exception?> _manualRunFailedLog =
+            LoggerMessage.Define<string, string>(LogLevel.Error, new EventId(0, "ManualRunFailed"),
+                "Failed to start manual execution for WorkflowId: {WorkflowId} ({ErrorKind})");
+
+        private static BaseMutationResponse ManualRunRefused(string message) => new()
+        {
+            IsSuccess = false,
+            ItemId = null,
+            Errors = new Dictionary<string, string> { { ErrorMessageKey, message } }
+        };
+
+        private static bool IsManualTrigger(NodeEntity node) =>
+            string.Equals(node.Type, LogicConstants.ManualTriggerNodeType, StringComparison.Ordinal);
+
+        /// <summary>The Manual Triggers among <paramref name="triggerNodes"/>, in the workflow's saved node order.</summary>
+        private static List<NodeEntity> ManualTriggersInSavedOrder(WorkflowEntity workflow, List<NodeEntity> triggerNodes)
+        {
+            var manualIds = triggerNodes.Where(IsManualTrigger).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+            return manualIds.Count == 0
+                ? new List<NodeEntity>()
+                : workflow.Nodes.Where(n => manualIds.Contains(n.Id)).ToList();
+        }
+
+        /// <summary>A Manual Trigger starts with a copy of its pin data when it has any, else with no items.</summary>
+        private static TriggerMetadata ManualTriggerMetadata(NodeEntity manualNode) => new()
+        {
+            TriggerNodeId = manualNode.Id,
+            TriggerType = manualNode.Type,
+            TriggerData = manualNode.PinData is { Count: > 0 } pinData
+                ? (BsonArray)pinData.DeepClone()
+                : new BsonArray(),
+        };
 
         private async Task<StepExecuteResponseDto> StepExecuteWithoutTriggerAsync(string tenantId, WorkflowEntity workflow, NodeEntity targetNode, StepExecuteRequestDto dto)
         {

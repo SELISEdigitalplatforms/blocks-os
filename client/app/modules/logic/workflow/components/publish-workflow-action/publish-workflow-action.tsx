@@ -15,6 +15,9 @@ import {
 } from "@/modules/logic/workflow/components/workflow-confirmation-modals";
 import { PublishWorkflowModal } from "@/modules/logic/workflow/components/publish-workflow-modal/publish-workflow-modal";
 import { useT } from "@seliseblocks/genesis-os";
+import { Banner } from "@/components/ui-kits/banner/banner";
+import { useWorkflowStore } from "@/modules/logic/workflow/store";
+import { manualPublishWarning } from "@/modules/logic/workflow/utils/manual-trigger";
 
 interface PublishWorkflowActionProps {
   isDirty?: boolean;
@@ -47,6 +50,19 @@ export const PublishWorkflowAction = ({
     isUnpublishing,
   } = useWorkflowActions();
 
+  // Manual Triggers never start a published workflow; the warning comes from the editor's nodes, no request.
+  // A string selector: the header re-renders only when the warning itself changes, not on every node move.
+  const warning = useWorkflowStore((state) => manualPublishWarning(Object.values(state.nodesMap)));
+  // Only Manual Triggers: the published workflow could never run, so publishing is refused (the server refuses too).
+  const publishBlocked = warning === "all";
+  const manualTriggerBanner =
+    warning === "none" ? null : publishBlocked ? (
+      <Banner variant="destructive">{t("PUBLISH_WORKFLOW_ACTION.ONLY_MANUAL_TRIGGERS")}</Banner>
+    ) : (
+      <Banner variant="warning">{t("PUBLISH_WORKFLOW_ACTION.MANUAL_TRIGGERS_NEVER_START")}</Banner>
+    );
+  const manualTriggerNotice = manualTriggerBanner ?? undefined;
+
   const handleOpenPublishDialog = () => {
     if (!isPublished && !isDirty) {
       setIsPublishConfirmOpen(true);
@@ -59,7 +75,7 @@ export const PublishWorkflowAction = ({
   };
 
   const handlePublish = () => {
-    if (!workflowId) return;
+    if (!workflowId || publishBlocked) return;
     handlePublishNew(workflowId, publishVersionName, publishDescription, () => {
       setIsPublishDialogOpen(false);
       onActionComplete?.();
@@ -67,7 +83,7 @@ export const PublishWorkflowAction = ({
   };
 
   const handlePublishUnversioned = () => {
-    if (!workflowId) return;
+    if (!workflowId || publishBlocked) return;
     publishUnversioned(workflowId, undefined, () => {
       setIsPublishConfirmOpen(false);
       onActionComplete?.();
@@ -153,6 +169,8 @@ export const PublishWorkflowAction = ({
         setPublishDescription={setPublishDescription}
         onPublish={handlePublish}
         isPublishing={isPublishingNew}
+        notice={manualTriggerNotice}
+        publishBlocked={publishBlocked}
       />
 
       <PublishConfirmationModal
@@ -160,6 +178,8 @@ export const PublishWorkflowAction = ({
         onOpenChange={setIsPublishConfirmOpen}
         onConfirm={handlePublishUnversioned}
         isPending={isPublishingUnversioned}
+        notice={manualTriggerNotice}
+        publishBlocked={publishBlocked}
       />
 
       <UnpublishConfirmationModal

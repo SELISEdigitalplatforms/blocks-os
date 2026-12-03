@@ -10,11 +10,16 @@ import type { ConsoleApi } from "./console-api";
  */
 export type StorageFixtureFile = { name: string; mimeType: string; buffer: Buffer };
 
-/** Stores `file` with `request` for the provider PUT (Private, Organization object access: readable by the workflow service principal) and returns its id. */
+/**
+ * Stores `file` with `request` for the provider PUT (Private, Organization object access: readable by the workflow
+ * service principal) and returns its id. `parentDirectoryId` places it in that directory; the default (empty) lets
+ * the server put it in the module's default directory, as before.
+ */
 export async function uploadStorageFile(
   api: ConsoleApi,
   request: APIRequestContext,
   file: StorageFixtureFile,
+  options: { parentDirectoryId?: string } = {},
 ): Promise<string> {
   const presign = await api.post("/api/data/files/get-pre-signed-url-for-upload", {
     name: file.name,
@@ -22,7 +27,7 @@ export async function uploadStorageFile(
     accessModifier: "Private",
     objectAccessLevel: "Organization",
     metaData: "",
-    parentDirectoryId: "",
+    parentDirectoryId: options.parentDirectoryId ?? "",
     tags: "",
     // ModuleName.DefaultCloud (client constants/modules.constants.ts), as the Upload dialog sends.
     moduleName: 3,

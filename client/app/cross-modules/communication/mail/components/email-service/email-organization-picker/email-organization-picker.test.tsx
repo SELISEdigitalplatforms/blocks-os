@@ -58,7 +58,8 @@ describe("EmailOrganizationPicker", () => {
       projectKey: "tenant-1",
       value: "default",
       defaultOptionLabel: "Default organization",
-      defaultOptionDescription: "Shared by every organization · holds the project default",
+      defaultOptionDescription:
+        "Shared by every organization · holds the project and platform defaults",
       errorMessage:
         "Couldn't load organizations. The Default organization's configurations are still shown.",
     });

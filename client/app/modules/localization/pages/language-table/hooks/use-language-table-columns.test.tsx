@@ -9,7 +9,10 @@ import {
   useLanguageTableColumns,
 } from "./use-language-table-columns";
 import type { IBlocksLanguageKey, ILanguageConfig } from "@/modules/localization/models/language";
-import { getModuleBadgeColorClass } from "@/modules/localization/utils/module-badge";
+import {
+  buildModuleBadgeColorMap,
+  getModuleBadgeColorClass,
+} from "@/modules/localization/utils/module-badge";
 
 const enUS: ILanguageConfig = { languageCode: "en-US", languageName: "English" };
 const deDE: ILanguageConfig = { languageCode: "de-DE", languageName: "German" };
@@ -163,6 +166,69 @@ it("module cell renders the module name as a palette-coloured pill", () => {
   renderModuleCell("m1", { languageModules: [{ itemId: "m1", moduleName: "auth" }] });
   const pill = screen.getByText("auth");
   expect(pill.className).toContain("rounded-full");
-  expect(pill.className).toContain(getModuleBadgeColorClass("m1").split(" ")[0]);
+  expect(pill.className).toContain(
+    getModuleBadgeColorClass("m1", buildModuleBadgeColorMap([{ itemId: "m1" }])),
+  );
   expect(pill.getAttribute("style")).toBeNull();
+});
+
+it("module cells give two different modules two different pill colours", () => {
+  const languageModules = [
+    { itemId: "m1", moduleName: "auth" },
+    { itemId: "m2", moduleName: "billing" },
+  ];
+  const fill = (name: string) =>
+    screen
+      .getByText(name)
+      .className.split(" ")
+      .find((cls) => cls.startsWith("bg-"));
+  renderModuleCell("m1", { languageModules });
+  renderModuleCell("m2", { languageModules });
+  expect(fill("auth")).toBeTruthy();
+  expect(fill("auth")).not.toBe(fill("billing"));
+});
+
+// SPEC13 issue 28: language cells read in their language's direction.
+const arSA: ILanguageConfig = { languageCode: "ar-SA", languageName: "Arabic" };
+
+const renderLanguageCell = (languageCode: string, resources: IBlocksLanguageKey["resources"]) => {
+  const { result } = renderHook(() =>
+    useLanguageTableColumns({
+      expandedRowId: null,
+      onSortChange: vi.fn(),
+      onToggleExpanded: vi.fn(),
+      languageListData: [enUS, deDE, arSA],
+      selectedLanguages: [languageCode],
+      selectedOptionalColumns: [],
+      sortQueryParams: { sortBy: "LastUpdateDate", isDescending: true } as never,
+      translatingKeys: new Set(),
+    }),
+  );
+  const languageColumn = result.current.find(
+    (column) => (column as { accessorKey?: string }).accessorKey === `resources.${languageCode}`,
+  )!;
+  const cell = languageColumn.cell as (context: unknown) => ReactNode;
+  return render(<>{cell({ row: { original: { itemId: "k1", resources } } })}</>);
+};
+
+it("language cell renders an rtl value with dir=rtl and the copy button outside it (H9)", () => {
+  renderLanguageCell("ar-SA", [makeResource("ar-SA", "مرحبا")]);
+  const value = screen.getByText("مرحبا");
+  expect(value).toHaveAttribute("dir", "rtl");
+  const copy = screen.getByRole("button");
+  expect(copy).not.toHaveAttribute("dir");
+  expect(value.contains(copy)).toBe(false);
+  expect(copy.closest("[dir]")).toBeNull();
+});
+
+it("language cell renders an ltr value with dir=ltr (C9)", () => {
+  renderLanguageCell("en-US", [makeResource("en-US", "Save")]);
+  expect(screen.getByText("Save")).toHaveAttribute("dir", "ltr");
+});
+
+it("empty language cell keeps the _ placeholder without a dir (C11)", () => {
+  renderLanguageCell("ar-SA", [makeResource("ar-SA", "")]);
+  const placeholder = screen.getByText("_");
+  expect(placeholder).not.toHaveAttribute("dir");
+  expect(placeholder.closest("[dir]")).toBeNull();
 });

@@ -162,23 +162,49 @@ describe("storageConfigurationFormSchema", () => {
       expect(result.success).toBe(false);
     });
 
-    it("rejects a maxFileSizeInMb over the 50 MB limit", () => {
+    it.each(["101", "100.000001"])(
+      "rejects a maxFileSizeInMb of %s, over the 100 MB limit",
+      (value) => {
+        // 100.000001 MB rounds to 104,857,601 bytes: one byte over the ceiling (C1, C2).
+        const result = storageConfigurationFormSchema.safeParse({
+          ...validBase,
+          maxFileSizeInMb: value,
+        });
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.error.issues.map((i) => i.message)).toContain("Must be at most 100 MB");
+        }
+      },
+    );
+
+    it("accepts a maxFileSizeInMb of exactly 100 MB", () => {
       const result = storageConfigurationFormSchema.safeParse({
         ...validBase,
-        maxFileSizeInMb: "51",
+        maxFileSizeInMb: "100",
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it.each(["75", "99.5"])(
+      "accepts a maxFileSizeInMb of %s, between the old and the new limit",
+      (value) => {
+        const result = storageConfigurationFormSchema.safeParse({
+          ...validBase,
+          maxFileSizeInMb: value,
+        });
+        expect(result.success).toBe(true);
+      },
+    );
+
+    it("rejects a non-numeric maxFileSizeInMb", () => {
+      const result = storageConfigurationFormSchema.safeParse({
+        ...validBase,
+        maxFileSizeInMb: "abc",
       });
       expect(result.success).toBe(false);
       if (!result.success) {
-        expect(result.error.issues.map((i) => i.message)).toContain("Must be at most 50 MB");
+        expect(result.error.issues.map((i) => i.message)).toContain("Must be a number");
       }
-    });
-
-    it("accepts a maxFileSizeInMb of exactly 50 MB", () => {
-      const result = storageConfigurationFormSchema.safeParse({
-        ...validBase,
-        maxFileSizeInMb: "50",
-      });
-      expect(result.success).toBe(true);
     });
 
     it("accepts an empty uploadCompletionRequiredFor and both allowed values", () => {
@@ -243,6 +269,15 @@ describe("buildStorageConfigurationFormSchema(true) - edit mode", () => {
     expect(result.success).toBe(true);
   });
 
+  it("refuses a maxFileSizeInMb over the 100 MB limit and accepts exactly 100 MB", () => {
+    const result = editSchema.safeParse({ ...base, maxFileSizeInMb: "101" });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.map((i) => i.message)).toContain("Must be at most 100 MB");
+    }
+    expect(editSchema.safeParse({ ...base, maxFileSizeInMb: "100" }).success).toBe(true);
+  });
+
   it("still requires a name and still validates the Phase 1 fields", () => {
     expect(editSchema.safeParse({ ...base, name: "" }).success).toBe(false);
     expect(
@@ -302,5 +337,23 @@ describe("toStorageConfigurationFormValues", () => {
     expect(values.downloadUrlExpirySeconds).toBe("120");
     expect(values.maxFileSizeInMb).toBe("10");
     expect(values.uploadCompletionRequiredFor).toEqual(["Public"]);
+  });
+
+  it("converts a configured maxFileSizeInBytes at the 100 MB limit to 100 for display", () => {
+    const values = toStorageConfigurationFormValues({
+      ...baseConfiguration,
+      maxFileSizeInBytes: 104_857_600,
+    });
+
+    expect(values.maxFileSizeInMb).toBe("100");
+  });
+
+  it.each([0, -1])("falls back to 5 MB for a non-positive maxFileSizeInBytes of %s", (value) => {
+    const values = toStorageConfigurationFormValues({
+      ...baseConfiguration,
+      maxFileSizeInBytes: value,
+    });
+
+    expect(values.maxFileSizeInMb).toBe("5");
   });
 });
