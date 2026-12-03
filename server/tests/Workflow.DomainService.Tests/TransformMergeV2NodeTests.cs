@@ -142,6 +142,7 @@ namespace Workflow.DomainService.Tests
 
         [Theory]
         [InlineData("combine")]
+        [InlineData("combineByFields")]
         [InlineData("")]
         public async Task C7_UnsupportedMode_FailsTheStep(string mode)
         {
