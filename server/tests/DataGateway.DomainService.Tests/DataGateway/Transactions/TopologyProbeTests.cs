@@ -127,10 +127,23 @@ public class TopologyProbeTests
     [InlineData(290, "TransactionExceededLifetimeLimitSeconds", GatewayTransactionFailure.Timeout)]
     [InlineData(257, "TransactionTooLarge", GatewayTransactionFailure.TooLarge)]
     [InlineData(0, "TransactionTooLargeForCache", GatewayTransactionFailure.TooLarge)]
+    [InlineData(388, "TransactionTooLargeForCache", GatewayTransactionFailure.TooLarge)]
     [InlineData(20, "IllegalOperation", GatewayTransactionFailure.NotSupported)]
     [InlineData(112, "WriteConflict", GatewayTransactionFailure.Conflict)]
     public void Classify_ByCode(int code, string codeName, GatewayTransactionFailure expected) =>
         MongoGatewayTransactions.Classify(CommandError(code, codeName)).Should().Be(expected);
+
+    /// <summary>A write during the transaction raises a write error, which has a code but no code name (#254 C6).</summary>
+    [Theory]
+    [InlineData(257, GatewayTransactionFailure.TooLarge)]
+    [InlineData(388, GatewayTransactionFailure.TooLarge)]
+    [InlineData(112, GatewayTransactionFailure.Conflict)]
+    public void Classify_WriteFailure_ByCode(int code, GatewayTransactionFailure expected) =>
+        MongoGatewayTransactions.Classify(WriteFailure(code)).Should().Be(expected);
+
+    [Fact]
+    public void Classify_WriteFailure_OtherCode_IsNotATransactionFailure() =>
+        MongoGatewayTransactions.Classify(WriteFailure(11000)).Should().BeNull();
 
     [Fact]
     public void Classify_CodesWinOverTheTransientLabel() =>

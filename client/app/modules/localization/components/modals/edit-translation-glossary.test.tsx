@@ -103,7 +103,7 @@ describe("modals/edit-translation", () => {
     expect(toast).toHaveBeenCalledWith(
       expect.objectContaining({
         description:
-          "Language key updated successfully. Publish changes to update the language files.",
+          "Language key updated successfully",
       }),
     );
   });
@@ -176,7 +176,7 @@ describe("modals/edit-translation", () => {
           expect.objectContaining({
             variant: "success",
             description:
-              "Language key updated successfully. Publish changes to update the language files.",
+              "Language key updated successfully",
           }),
         ),
       );

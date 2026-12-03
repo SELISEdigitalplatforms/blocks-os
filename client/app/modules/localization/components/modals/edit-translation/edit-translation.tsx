@@ -39,11 +39,6 @@ import { toast } from "@/hooks/use-toast";
 import { getTextDirection } from "@/lib/text-direction";
 import { formatErrorMessage, getHttpErrorMessage } from "@/modules/localization/lib/error";
 import { useT, type TFunction } from "@seliseblocks/genesis-os/i18n";
-import {
-  NEEDS_PUBLISH_FOOTER_CLASS,
-  NeedsPublishHint,
-} from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
-import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 const COMMON_ERROR = "common:ERROR";
 
@@ -211,7 +206,7 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
         toast({
           variant: "success",
           title: t("common:SUCCESS"),
-          description: withPublishReminder(t("EDIT_TRANSLATION.UPDATED")),
+          description: t("EDIT_TRANSLATION.UPDATED"),
         });
         onClose(false);
       } else {
@@ -434,7 +429,6 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
         initialName={addTermName}
       />
       <DialogFooter className="gap-2 sm:gap-2">
-        <NeedsPublishHint className={NEEDS_PUBLISH_FOOTER_CLASS} />
         <DialogClose asChild>
           <Button variant="outline" size="default">
             {t("common:CANCEL")}

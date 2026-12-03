@@ -111,8 +111,28 @@ internal sealed class BatchOperationExecutor(IGatewayDataEngine engine, GatewayO
     {
         var records = steps.ReadRecords(input, model);
 
-        var response = await engine.InsertManyAsync(model, new InsertManyCommand(name, new Lazy<List<Dictionary<string, object?>>>(() => records)));
-        return Ok(operation) with { ItemIds = response.ItemIds, TotalImpactedData = response.TotalImpactedData };
+        try
+        {
+            var response = await engine.InsertManyAsync(model, new InsertManyCommand(name, new Lazy<List<Dictionary<string, object?>>>(() => records)));
+            return Ok(operation) with { ItemIds = response.ItemIds, TotalImpactedData = response.TotalImpactedData };
+        }
+        catch (GatewayException ex) when (ex is { ItemIndex: int, FieldErrors: not null })
+        {
+            throw AtItem(ex);
+        }
+    }
+
+    /// <summary>
+    /// An engine validation failure of one array row, with the row in the message and in each field's path, as the
+    /// reader answers it (<c>JsonRecordReader.AtItem</c>; spec Example 2: <c>[1].Qty</c>).
+    /// </summary>
+    internal static GatewayException AtItem(GatewayException ex)
+    {
+        var index = ex.ItemIndex!.Value;
+        var errors = ex.FieldErrors!
+            .Select(e => new GatewayFieldError($"[{index}].{e.Field}", $"Item {index}: {e.Message}", e.ValidationType))
+            .ToList();
+        return new GatewayException(ex.Code, $"Item {index}: {ex.Message}", errors) { ItemIndex = index };
     }
 
     private async Task<BatchOperationResult> UpdateAsync(BatchOperation operation, EntityModel model, string name, JsonElement whereJson, JsonElement input)

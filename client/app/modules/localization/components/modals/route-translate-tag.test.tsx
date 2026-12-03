@@ -84,11 +84,6 @@ describe("modals/edit-route", () => {
     expect(addRouteButton.disabled).toBe(false);
   });
 
-  it("shows no 'Needs publish' hint: routes are not in the language files (SPEC19 H13)", () => {
-    render(withDialog(<EditRoute keyDetails={keyDetails} onClose={vi.fn()} />));
-    expect(screen.queryByText("Needs publish")).toBeNull();
-  });
-
   it("should save routes", async () => {
     saveKeyAsync.mockResolvedValue({ success: true });
     const onClose = vi.fn();
