@@ -118,8 +118,10 @@ test.describe("feature: own-Custom field with no column rule refuses writes (#27
 
     try {
       await test.step("Step 1: create the schema with Title and OwnerUserId (not published)", async () => {
-        await createSchema(page, schema);
+        // Listed first: afterEach skips a name it cannot find, and a failure after the server created the
+        // schema must not leak it.
         createdSchemas.push(schema);
+        await createSchema(page, schema);
         await addStringField(page, "Title");
         await addStringField(page, "OwnerUserId");
         consoleHelper = await signedInConsoleApi(page);
