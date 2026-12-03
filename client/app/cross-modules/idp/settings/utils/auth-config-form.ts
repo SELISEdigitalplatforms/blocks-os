@@ -53,6 +53,7 @@ export const iamConfigFormSchema = z
     isOidcEnabled: z.boolean(),
     passwordStrengthCheckerRegex: z.string(),
     collectPasswordOnActivation: z.boolean(),
+    defaultLanguage: z.string(),
   })
   .superRefine((values, ctx) => {
     if (values.isOidcEnabled || values.accountActionBaseUrl.trim()) return;
@@ -100,6 +101,7 @@ export const toIamConfigFormValues = (config: {
   isOidcEnabled: boolean;
   passwordStrengthCheckerRegex: string;
   collectPasswordOnActivation: boolean;
+  defaultLanguage?: string;
 }): IamConfigFormValues => ({
   accountActivationPath: config.accountActivationPath,
   accountVerificationPath: config.accountVerificationPath,
@@ -114,6 +116,8 @@ export const toIamConfigFormValues = (config: {
   isOidcEnabled: config.isOidcEnabled,
   passwordStrengthCheckerRegex: config.passwordStrengthCheckerRegex,
   collectPasswordOnActivation: config.collectPasswordOnActivation,
+  // Absent on servers predating the setting.
+  defaultLanguage: config.defaultLanguage ?? "",
 });
 
 /** Under OIDC the server builds action links from its own host, so the stored base URL is the
@@ -148,6 +152,7 @@ export const buildSavePayload = (
     logoutOnPasswordChange: boolean;
     passwordStrengthCheckerRegex: string;
     collectPasswordOnActivation: boolean;
+    defaultLanguage: string;
     allowedGrantTypes: string[];
   },
   overrides: Partial<{
@@ -170,6 +175,7 @@ export const buildSavePayload = (
     logoutOnPasswordChange: boolean;
     passwordStrengthCheckerRegex: string;
     collectPasswordOnActivation: boolean;
+    defaultLanguage: string;
     allowedGrantTypes: string[];
   }>,
 ) => ({
@@ -206,5 +212,6 @@ export const buildSavePayload = (
     overrides.passwordStrengthCheckerRegex ?? config.passwordStrengthCheckerRegex,
   collectPasswordOnActivation:
     overrides.collectPasswordOnActivation ?? config.collectPasswordOnActivation,
+  defaultLanguage: overrides.defaultLanguage ?? config.defaultLanguage,
   allowedGrantTypes: overrides.allowedGrantTypes ?? config.allowedGrantTypes,
 });
