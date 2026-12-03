@@ -291,7 +291,8 @@ describe("components/import-file-modal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
     await waitFor(() =>
       expect(showSuccessToast).toHaveBeenCalledWith({
-        description: "Upload complete. Your translation keys are being processed. Publish changes to update the language files.",
+        description:
+          "Upload complete. Your translation keys are being processed. Publish changes to update the language files.",
       }),
     );
     expect(presign).toHaveBeenCalled();
