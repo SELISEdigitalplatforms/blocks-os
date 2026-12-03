@@ -566,7 +566,7 @@ namespace Localization.DomainService.Tests
             (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(BatchEvent(null), new TranslationRunResult(false, 0, 0, "en-US")))!.Succeeded.Should().BeFalse();
 
             _keyRepositoryMock.Verify(r => r.RecordBulkTranslateBatchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
-            _keyRepositoryMock.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
         [Fact]
@@ -576,7 +576,7 @@ namespace Localization.DomainService.Tests
 
             (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(BatchEvent(3), new TranslationRunResult(true, 0, 0, "en-US"))).Should().BeNull();
 
-            _keyRepositoryMock.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.TryCompleteBulkTranslateAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
         [Theory]
@@ -585,11 +585,11 @@ namespace Localization.DomainService.Tests
         public async Task CompleteTranslateBlocksLanguageKeysBatchAsync_LastBatch_ClaimsCompletionAndReturnsWhetherAllSucceeded(int failed, bool expected)
         {
             _keyRepositoryMock.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", It.IsAny<string>(), true, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(new BulkTranslateProgress(3, failed, false));
-            _keyRepositoryMock.Setup(r => r.TryCompleteBulkTranslateAsync("op-1")).ReturnsAsync(true);
+            _keyRepositoryMock.Setup(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>())).ReturnsAsync(true);
 
             (await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(BatchEvent(3), new TranslationRunResult(true, 0, 0, "en-US")))!.Succeeded.Should().Be(expected);
 
-            _keyRepositoryMock.Verify(r => r.TryCompleteBulkTranslateAsync("op-1"), Times.Once);
+            _keyRepositoryMock.Verify(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>()), Times.Once);
         }
 
         [Fact]
@@ -755,8 +755,8 @@ namespace Localization.DomainService.Tests
             _keyRepositoryMock.Setup(r => r.GetKeyByNameAsync(key.KeyName, key.ModuleId))
                 .ReturnsAsync(existingKey);
 
-            _keyRepositoryMock.Setup(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), true))
-                .ReturnsAsync(true);
+            _keyRepositoryMock.Setup(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>()))
+                .Returns(Task.CompletedTask);
 
             _keyTimelineRepositoryMock.Setup(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .Returns(Task.CompletedTask);
@@ -767,9 +767,9 @@ namespace Localization.DomainService.Tests
             // Assert
             result.Should().NotBeNull();
             result.Success.Should().BeTrue();
-            // An existing key is written by _id (SPEC3), never by the name-filtered upsert.
-            _keyRepositoryMock.Verify(r => r.ReplaceKeyByIdAsync(It.Is<BlocksLanguageKey>(k => k.ItemId == existingKey.ItemId), true), Times.Once);
-            _keyRepositoryMock.Verify(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>()), Times.Never);
+            // Found by name (no ItemId): written by the name-filtered upsert, as before SPEC3, never by _id.
+            _keyRepositoryMock.Verify(r => r.SaveKeyAsync(It.Is<BlocksLanguageKey>(k => k.ItemId == existingKey.ItemId)), Times.Once);
+            _keyRepositoryMock.Verify(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), It.IsAny<bool>()), Times.Never);
         }
 
         [Fact]
