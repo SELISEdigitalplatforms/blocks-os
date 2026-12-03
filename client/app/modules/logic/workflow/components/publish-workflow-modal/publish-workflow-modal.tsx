@@ -26,6 +26,8 @@ interface PublishWorkflowModalProps {
   mode?: "publish" | "edit";
   /** Shown first in the dialog body (the editor's Manual Trigger warning). */
   notice?: ReactNode;
+  /** Keeps Publish disabled (the workflow cannot be published, e.g. it has only Manual Triggers). */
+  publishBlocked?: boolean;
 }
 
 export const PublishWorkflowModal = ({
@@ -39,6 +41,7 @@ export const PublishWorkflowModal = ({
   isPublishing,
   mode = "publish",
   notice,
+  publishBlocked = false,
 }: PublishWorkflowModalProps) => {
   const { t } = useT("logic.workflow");
   return (
@@ -77,7 +80,7 @@ export const PublishWorkflowModal = ({
           </Button>
           <Button
             onClick={onPublish}
-            disabled={!publishVersionName.trim() || isPublishing}
+            disabled={!publishVersionName.trim() || isPublishing || publishBlocked}
           >
             {isPublishing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
             {mode === "publish" ? t("PUBLISH_WORKFLOW_MODAL.PUBLISH") : t("common:SAVE_CHANGES")}

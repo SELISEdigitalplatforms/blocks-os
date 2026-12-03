@@ -1,4 +1,5 @@
-import { fireEvent, renderHook, screen } from "@testing-library/react";
+import { fireEvent, renderHook, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createElement, type ReactNode } from "react";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { describe, expect, it } from "vitest";
@@ -6,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { renderWithProviders } from "@/modules/localization/test-utils/render";
 import {
   LanguageTableToolbar,
+  shouldShowGlossaryIssuesFilter,
   useKeysFilterQueryParams,
   useKeysSortQueryParams,
 } from "./language-table-toolbar";
@@ -77,23 +79,118 @@ describe("components/language-table-toolbar", () => {
       return <pre data-testid="params">{JSON.stringify(queryParams)}</pre>;
     };
     const params = () => JSON.parse(screen.getByTestId("params").textContent || "{}");
-    const renderToolbar = (searchParams = "", glossaryIssueCount?: number) =>
-      renderWithProviders(
-        <>
-          <LanguageTableToolbar
-            languageModulesData={[]}
-            languagesData={[]}
-            glossaryIssueCount={glossaryIssueCount}
-          />
-          <Probe />
-        </>,
-        { searchParams },
+    const toolbar = (glossaryIssueCount?: number, disabled = false) => (
+      <>
+        <LanguageTableToolbar
+          languageModulesData={[{ itemId: "m1", moduleName: "UILM" }]}
+          languagesData={[]}
+          glossaryIssueCount={glossaryIssueCount}
+          disabled={disabled}
+        />
+        <Probe />
+      </>
+    );
+    const renderToolbar = (searchParams = "", glossaryIssueCount?: number, disabled = false) =>
+      renderWithProviders(toolbar(glossaryIssueCount, disabled), { searchParams });
+    // The desktop row renders the filter; the mobile sheet renders it again only while open.
+    const glossaryButtons = () => screen.queryAllByRole("button", { name: /Glossary issues/ });
+    const glossaryButton = () => glossaryButtons()[0];
+    const desktopRow = (container: HTMLElement) =>
+      container.querySelector(".md\\:flex") as HTMLElement;
+    const openMobileSheet = (container: HTMLElement) => {
+      const trigger = container.querySelector(".md\\:hidden > button") as HTMLButtonElement;
+      fireEvent.click(trigger);
+      return screen.getByRole("dialog");
+    };
+    const desktopLabels = (container: HTMLElement) =>
+      Array.from(desktopRow(container).querySelectorAll("button")).map((button) =>
+        button.textContent?.trim(),
       );
-    // The desktop and mobile toolbars both render the filter; the first is the desktop one.
-    const glossaryButton = () => screen.getAllByRole("button", { name: /Glossary issues/ })[0];
 
-    it("toggles like the other filter buttons and returns to the first page (H11)", () => {
-      renderToolbar("?pageNumber=4");
+    describe("shouldShowGlossaryIssuesFilter (§4 visibility table)", () => {
+      it.each([
+        [false, undefined, false],
+        [false, 0, false],
+        [false, 3, true],
+        [true, undefined, true],
+        [true, 0, true],
+        [true, 3, true],
+        [false, -1, false],
+        [false, Number.NaN, false],
+        [false, Number.POSITIVE_INFINITY, false],
+      ])("filter on=%s, count=%s -> shown=%s", (isOn, count, shown) => {
+        expect(shouldShowGlossaryIssuesFilter(isOn, count)).toBe(shown);
+      });
+    });
+
+    it("shows the chip, not pressed, with a warning badge when the count is above 0 (H1, C10, C11)", () => {
+      renderToolbar("", 7);
+      expect(glossaryButtons()).toHaveLength(1);
+      const button = glossaryButton();
+      expect(button.getAttribute("aria-pressed")).toBe("false");
+      expect(button.textContent).toBe("Glossary issues7");
+      expect(button.className).toContain("border-dashed");
+      const countBadge = screen.getAllByText("7")[0];
+      expect(countBadge.classList.contains("bg-warning-100")).toBe(true);
+      expect(countBadge.classList.contains("text-warning-700")).toBe(true);
+    });
+
+    it("leaves the chip out of the desktop row when the count is 0, keeping the other four in order (H2, H4, C7)", () => {
+      const { container } = renderToolbar("", 0);
+      expect(glossaryButtons()).toHaveLength(0);
+      // MultiSelect renders a full and a short label, so each text contains its filter's label.
+      const labels = desktopLabels(container);
+      expect(labels).toHaveLength(4);
+      ["Modules", "Missing Translations", "Create Date", "Last Update Date"].forEach((label, i) =>
+        expect(labels[i]).toContain(label),
+      );
+      expect(screen.queryByText("Reset")).toBeNull();
+    });
+
+    it("leaves the chip out of the mobile filter sheet when the count is 0 (H3)", () => {
+      const { container } = renderToolbar("", 0);
+      const sheet = openMobileSheet(container);
+      expect(within(sheet).queryByRole("button", { name: /Glossary issues/ })).toBeNull();
+      expect(within(sheet).getByText("Missing Translations")).toBeTruthy();
+    });
+
+    it("shows the chip in the mobile filter sheet when the count is above 0", () => {
+      const { container } = renderToolbar("", 2);
+      const sheet = openMobileSheet(container);
+      expect(within(sheet).getByRole("button", { name: /Glossary issues/ })).toBeTruthy();
+    });
+
+    it("hides the chip while the count is unknown and the filter is off (C1, C2, C4)", () => {
+      renderToolbar("", undefined);
+      expect(glossaryButtons()).toHaveLength(0);
+    });
+
+    it("keeps an active filter visible and pressed: no badge while the count is unknown (C3)", () => {
+      renderToolbar("?glossaryIssues=true", undefined);
+      expect(glossaryButton().getAttribute("aria-pressed")).toBe("true");
+      expect(glossaryButton().textContent).toBe("Glossary issues");
+    });
+
+    it("keeps an active filter visible and pressed with badge 0 (H8)", () => {
+      renderToolbar("?glossaryIssues=true", 0);
+      expect(glossaryButton().getAttribute("aria-pressed")).toBe("true");
+      expect(glossaryButton().textContent).toBe("Glossary issues0");
+    });
+
+    it("removes and brings back the chip as the count changes, keeping the other filters (H5, H6)", () => {
+      const { rerender } = renderToolbar("?moduleIds=m1", 3);
+      expect(glossaryButtons()).toHaveLength(1);
+
+      rerender(toolbar(0));
+      expect(glossaryButtons()).toHaveLength(0);
+      expect(params()).toMatchObject({ moduleIds: ["m1"], glossaryIssues: false });
+
+      rerender(toolbar(5));
+      expect(glossaryButton().textContent).toBe("Glossary issues5");
+    });
+
+    it("toggles like the other filter buttons and returns to the first page (H7)", () => {
+      renderToolbar("?pageNumber=4", 3);
 
       expect(glossaryButton().getAttribute("aria-pressed")).toBe("false");
       expect(screen.queryByText("Reset")).toBeNull();
@@ -107,24 +204,70 @@ describe("components/language-table-toolbar", () => {
       expect(params()).toMatchObject({ glossaryIssues: false, pageNumber: 0 });
     });
 
-    it("reads the filter from the URL and clears it with Reset", () => {
-      renderToolbar("?glossaryIssues=true");
-
-      expect(glossaryButton().getAttribute("aria-pressed")).toBe("true");
-      fireEvent.click(screen.getAllByText("Reset")[0]);
+    it("is operable with the keyboard (C11)", async () => {
+      const user = userEvent.setup();
+      renderToolbar("", 3);
+      glossaryButton().focus();
+      await user.keyboard("{Enter}");
+      expect(params()).toMatchObject({ glossaryIssues: true });
+      await user.keyboard(" ");
       expect(params()).toMatchObject({ glossaryIssues: false });
     });
 
-    it("shows the issue count once it is known", () => {
-      const { unmount } = renderToolbar("", undefined);
-      expect(glossaryButton().textContent).toBe("Glossary issues");
+    it("moves focus to the Modules filter when turning the chip off hides it (H9)", async () => {
+      const user = userEvent.setup();
+      const { container } = renderToolbar("?glossaryIssues=true", 0);
+
+      await user.click(glossaryButton());
+
+      expect(params()).toMatchObject({ glossaryIssues: false });
+      expect(glossaryButtons()).toHaveLength(0);
+      const modules = desktopRow(container).querySelector("button");
+      expect(modules?.textContent).toContain("Modules");
+      expect(document.activeElement).toBe(modules);
+    });
+
+    it("moves focus to Show Results when the chip hides inside the mobile sheet (H10)", async () => {
+      const user = userEvent.setup();
+      const { container } = renderToolbar("?glossaryIssues=true", 0);
+      const sheet = openMobileSheet(container);
+
+      await user.click(within(sheet).getByRole("button", { name: /Glossary issues/ }));
+
+      expect(within(sheet).queryByRole("button", { name: /Glossary issues/ })).toBeNull();
+      expect(document.activeElement).toBe(
+        within(sheet).getByRole("button", { name: "Show Results" }),
+      );
+    });
+
+    it("keeps the chip visible and focused when turned off with a count above 0 (C12)", async () => {
+      const user = userEvent.setup();
+      renderToolbar("?glossaryIssues=true", 4);
+
+      await user.click(glossaryButton());
+
+      expect(params()).toMatchObject({ glossaryIssues: false });
+      expect(glossaryButton().getAttribute("aria-pressed")).toBe("false");
+      expect(document.activeElement).toBe(glossaryButton());
+    });
+
+    it("reads the filter from the URL and clears it with Reset, hiding the chip at count 0 (H11)", () => {
+      renderToolbar("?glossaryIssues=true&moduleIds=m1", 0);
+
+      expect(glossaryButton().getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(screen.getAllByText("Reset")[0]);
+      expect(params()).toMatchObject({ glossaryIssues: false, moduleIds: [] });
+      expect(glossaryButtons()).toHaveLength(0);
+      expect(screen.queryByText("Reset")).toBeNull();
+    });
+
+    it("applies the same rule in a disabled toolbar, where a visible chip is disabled (C9)", () => {
+      const { unmount } = renderToolbar("", 0, true);
+      expect(glossaryButtons()).toHaveLength(0);
       unmount();
 
-      renderToolbar("", 7);
-      expect(glossaryButton().textContent).toBe("Glossary issues7");
-      const countBadge = screen.getAllByText("7")[0];
-      expect(countBadge.classList.contains("bg-warning-100")).toBe(true);
-      expect(countBadge.classList.contains("text-warning-700")).toBe(true);
+      renderToolbar("?glossaryIssues=true", 0, true);
+      expect(glossaryButton().closest("fieldset")?.disabled).toBe(true);
     });
   });
 });

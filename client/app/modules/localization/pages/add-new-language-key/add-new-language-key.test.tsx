@@ -50,6 +50,13 @@ describe("language-module/add-new-language-key", () => {
     } as never);
   });
 
+  it("shows the 'Needs publish' hint next to Save (SPEC19 H1)", () => {
+    renderWithProviders(<AddNewLanguageKey />, {
+      route: "/app/abc/services/language/translations/new-key",
+    });
+    expect(screen.getByText("Needs publish")).toHaveAttribute("tabindex", "0");
+  });
+
   it("should render the create-key form", () => {
     renderWithProviders(<AddNewLanguageKey />, {
       route: "/app/abc/services/language/translations/new-key",
@@ -123,7 +130,7 @@ describe("language-module/add-new-language-key", () => {
 
     await waitFor(() => expect(saveKeyAsync).toHaveBeenCalled());
     expect(toast).toHaveBeenCalledWith(
-      expect.objectContaining({ description: "Language key added" }),
+      expect.objectContaining({ description: "Language key added. Publish changes to update the language files." }),
     );
     expect(navigate).toHaveBeenCalledWith("/scoped/services/language", {
       replace: true,

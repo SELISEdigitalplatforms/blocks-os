@@ -33,11 +33,13 @@ import { useCurrentUser } from "@/modules/localization/hooks/use-user-lookup";
 import { cn } from "@/lib/utils";
 import {
   MODULE_BADGE_BASE_CLASS,
+  buildModuleBadgeColorMap,
   getModuleBadgeColorClass,
 } from "@/modules/localization/utils/module-badge";
 import { getPageSizeOptions } from "../../language-table/language-table.utils";
 import { useScopedPath } from "@seliseblocks/genesis-os";
 import { useT, type TFunction } from "@seliseblocks/genesis-os/i18n";
+import { NeedsPublishHint } from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
 
 const compareStrings = (a: string, b: string): number => {
   if (a < b) return -1;
@@ -74,6 +76,7 @@ const getUserDisplayNameFromUser = (
 
 interface RenderModuleRowsParams {
   modules: IModuleGets[];
+  moduleBadgeColors: ReadonlyMap<string, string>;
   getUserDisplayNameById: (userId: string | null) => string;
   isUserLoading: (userId: string | null) => boolean;
   scoped: (path: string) => string;
@@ -87,6 +90,7 @@ interface RenderModuleRowsParams {
 
 function renderModuleRows({
   modules,
+  moduleBadgeColors,
   getUserDisplayNameById,
   isUserLoading,
   scoped,
@@ -115,7 +119,12 @@ function renderModuleRows({
       onClick={() => navigate(scoped(`services/modules/${module.itemId}`))}
     >
       <TableCell className="truncate">
-        <span className={cn(MODULE_BADGE_BASE_CLASS, getModuleBadgeColorClass(module.itemId))}>
+        <span
+          className={cn(
+            MODULE_BADGE_BASE_CLASS,
+            getModuleBadgeColorClass(module.itemId, moduleBadgeColors),
+          )}
+        >
           {module.moduleName}
         </span>
       </TableCell>
@@ -174,6 +183,7 @@ const RowActionsCell = ({
         >
           <Pencil className="mr-2 h-4 w-4" />
           <span>{t("common:EDIT")}</span>
+          <NeedsPublishHint variant="menu" />
         </DropdownMenuItem>
         <DropdownMenuItem
           className="cursor-pointer"
@@ -194,6 +204,7 @@ const RowActionsCell = ({
         >
           <Trash className="mr-2 h-4 w-4" />
           <span>{t("common:DELETE")}</span>
+          <NeedsPublishHint variant="menu" />
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -274,6 +285,9 @@ export function ModuleTable() {
   }, [modulesData, searchValue]);
 
   // Paginated modules based on current page and page size
+  // Built from the full list, not the filtered page, so search and paging never change a module's colour.
+  const moduleBadgeColors = useMemo(() => buildModuleBadgeColorMap(modulesData), [modulesData]);
+
   const paginatedModules = useMemo(() => {
     const startIndex = pageNumber * pageSize;
     return filteredModules.slice(startIndex, startIndex + pageSize);
@@ -357,6 +371,7 @@ export function ModuleTable() {
                       ))
                     : renderModuleRows({
                         modules: paginatedModules,
+                        moduleBadgeColors,
                         getUserDisplayNameById,
                         isUserLoading,
                         scoped,

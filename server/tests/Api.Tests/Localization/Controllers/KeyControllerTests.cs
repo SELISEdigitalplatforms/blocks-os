@@ -30,7 +30,7 @@ namespace Api.Tests.Localization.Controllers
 
             
             var httpContext = new DefaultHttpContext();
-            _controller = new KeyController(_keyManagementServiceMock.Object, _validatorMock.Object, _validatorsMock.Object, new GetKeysRequestValidator(), new DeleteKeysRequestValidator())
+            _controller = new KeyController(_keyManagementServiceMock.Object, _validatorMock.Object, _validatorsMock.Object, new GetKeysRequestValidator(), new DeleteKeysRequestValidator(), Mock.Of<global::Localization.DomainService.Services.Import.IUilmImportReviewService>())
             {
                 ControllerContext = new ControllerContext
                 {
@@ -754,6 +754,7 @@ namespace Api.Tests.Localization.Controllers
         {
             // Arrange
             var request = new UilmExportRequest {  };
+            _keyManagementServiceMock.Setup(x => x.QueueUilmExportAsync(request)).ReturnsAsync(new UilmExportResponse { IsSuccess = true });
 
             // Act
             var result = await _controller.UilmExport(request);
@@ -766,11 +767,129 @@ namespace Api.Tests.Localization.Controllers
         public async Task UilmExport_WithNonNullRequest_ReturnsOk()
         {
             var request = new UilmExportRequest { };
+            _keyManagementServiceMock.Setup(x => x.QueueUilmExportAsync(request))
+                .ReturnsAsync(new UilmExportResponse { IsSuccess = true, FileId = "f-1", FileName = "uilm_json_20261202093015.json" });
+
+            var result = await _controller.UilmExport(request);
+
+            var ok = result.Should().BeOfType<OkObjectResult>().Subject;
+            var body = ok.Value.Should().BeOfType<UilmExportResponse>().Subject;
+            body.IsSuccess.Should().BeTrue();
+            body.FileId.Should().Be("f-1");
+            body.FileName.Should().Be("uilm_json_20261202093015.json");
+            _keyManagementServiceMock.Verify(x => x.QueueUilmExportAsync(request), Times.Once);
+        }
+
+        [Theory]
+        [InlineData("OutputType", "UNSUPPORTED_OUTPUT_TYPE")]
+        [InlineData("EndDate", "INVALID_DATE_RANGE")]
+        [InlineData("Languages", "NO_KNOWN_LANGUAGES")]
+        [InlineData("Languages", "NO_DEFAULT_LANGUAGE")]
+        public async Task Spec23_C1_C2_C3_a_refused_export_is_a_400_with_its_code(string field, string code)
+        {
+            var request = new UilmExportRequest();
+            _keyManagementServiceMock.Setup(x => x.QueueUilmExportAsync(request))
+                .ReturnsAsync(new UilmExportResponse { IsSuccess = false, Errors = new Dictionary<string, string> { [field] = code } });
+
+            var result = await _controller.UilmExport(request);
+
+            var bad = result.Should().BeOfType<BadRequestObjectResult>().Subject;
+            bad.Value.Should().BeOfType<UilmExportResponse>().Which.Errors.Should().Contain(field, code);
+        }
+
+        [Fact]
+        public async Task Spec23_C16_the_cli_and_extension_request_shapes_bind_and_are_accepted()
+        {
+            // The CLI posts camelCase with a numeric outputType; the extension adds projectKey and a random referenceFileId.
+            var json = "{\"outputType\":4,\"messageCoRelationId\":\"c-1\",\"appIds\":[\"m1\"],\"languages\":[\"de-DE\"],"
+                + "\"projectKey\":\"p1\",\"referenceFileId\":\"" + Guid.NewGuid() + "\",\"callerTenantId\":\"t1\"}";
+            var request = System.Text.Json.JsonSerializer.Deserialize<UilmExportRequest>(json,
+                new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+            _keyManagementServiceMock.Setup(x => x.QueueUilmExportAsync(request)).ReturnsAsync(new UilmExportResponse { IsSuccess = true, FileId = "f" });
 
             var result = await _controller.UilmExport(request);
 
             result.Should().BeOfType<OkObjectResult>();
-            _keyManagementServiceMock.Verify(x => x.SendUilmExportEvent(request), Times.Once);
+            request.OutputType.Should().Be(global::Localization.DomainService.Shared.Utilities.OutputType.Csv);
+            request.Languages.Should().Equal("de-DE");
+        }
+
+        [Fact]
+        public async Task Spec23_H12_GetUilmExport_returns_the_record()
+        {
+            var record = new UilmExportedFile { FileId = "f-1", FileName = "uilm_csv_20261202093015.csv", CreatedBy = "u", Status = "Ready" };
+            _keyManagementServiceMock.Setup(x => x.GetUilmExportAsync("f-1")).ReturnsAsync(record);
+
+            var result = await _controller.GetUilmExport(new GetUilmExportRequest { FileId = "  f-1 " });
+
+            result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(record);
+        }
+
+        [Fact]
+        public async Task Spec23_C14_GetUilmExport_of_an_unknown_or_other_tenant_id_is_404()
+        {
+            _keyManagementServiceMock.Setup(x => x.GetUilmExportAsync("other")).ReturnsAsync((UilmExportedFile?)null);
+
+            var result = await _controller.GetUilmExport(new GetUilmExportRequest { FileId = "other" });
+
+            result.Should().BeOfType<NotFoundObjectResult>().Which.Value.Should().BeOfType<BaseMutationResponse>()
+                .Which.Errors.Should().Contain("FileId", "NOT_FOUND");
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public async Task Spec23_C14_GetUilmExport_without_an_id_is_400_required(string? fileId)
+        {
+            var result = await _controller.GetUilmExport(new GetUilmExportRequest { FileId = fileId });
+
+            result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeOfType<BaseMutationResponse>()
+                .Which.Errors.Should().Contain("FileId", "REQUIRED");
+            _keyManagementServiceMock.Verify(x => x.GetUilmExportAsync(It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Spec23_C14_GetUilmExport_with_a_too_long_id_is_400()
+        {
+            var result = await _controller.GetUilmExport(new GetUilmExportRequest { FileId = new string('a', 129) });
+
+            result.Should().BeOfType<BadRequestObjectResult>();
+        }
+
+        [Fact]
+        public async Task Spec23_C15_an_unknown_status_is_400_invalid_status()
+        {
+            var result = await _controller.GetUilmExportedFiles(new GetUilmExportedFilesRequest { PageSize = 10, Statuses = ["Ready", "Done"] });
+
+            result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeOfType<BaseMutationResponse>()
+                .Which.Errors.Should().Contain("Statuses", "INVALID_STATUS");
+        }
+
+        [Fact]
+        public async Task Spec23_C15_statuses_are_normalised_and_a_large_page_is_clamped_to_100()
+        {
+            GetUilmExportedFilesRequest? passed = null;
+            _keyManagementServiceMock.Setup(x => x.GetUilmExportedFilesAsync(It.IsAny<GetUilmExportedFilesRequest>()))
+                .Callback<GetUilmExportedFilesRequest>(r => passed = r)
+                .ReturnsAsync(new GetUilmExportedFilesQueryResponse());
+
+            var result = await _controller.GetUilmExportedFiles(new GetUilmExportedFilesRequest { PageSize = 500, Statuses = ["inprogress", "FAILED"] });
+
+            result.Should().BeOfType<OkObjectResult>();
+            passed!.PageSize.Should().Be(100);
+            passed.Statuses.Should().Equal("InProgress", "Failed");
+        }
+
+        [Fact]
+        public void Spec23_permissions_are_unchanged_and_GetUilmExport_uses_the_history_permission()
+        {
+            static string? Permission(string action) =>
+                ((ProtectedEndPointAttribute?)System.Attribute.GetCustomAttribute(typeof(KeyController).GetMethod(action)!, typeof(ProtectedEndPointAttribute)))?.ResourceName;
+
+            Permission(nameof(KeyController.UilmExport)).Should().EndWith("::key::uilmexport");
+            Permission(nameof(KeyController.GetUilmExportedFiles)).Should().EndWith("::key::getuilmexportedfiles");
+            Permission(nameof(KeyController.GetUilmExport)).Should().EndWith("::key::getuilmexportedfiles");
         }
 
         #endregion
@@ -1072,6 +1191,7 @@ namespace Api.Tests.Localization.Controllers
         public async Task UilmExport_WithNonNullRequest_ReturnsOkResult()
         {
             var request = new UilmExportRequest {};
+            _keyManagementServiceMock.Setup(x => x.QueueUilmExportAsync(request)).ReturnsAsync(new UilmExportResponse { IsSuccess = true });
             var result = await _controller.UilmExport(request);
             result.Should().BeOfType<OkObjectResult>();
         }

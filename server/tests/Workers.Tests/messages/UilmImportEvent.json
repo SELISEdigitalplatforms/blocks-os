@@ -1,5 +1,7 @@
 {
   "MessageCoRelationId": "value-MessageCoRelationId",
   "FileId": "value-FileId",
-  "ProjectKey": "value-ProjectKey"
+  "ProjectKey": "value-ProjectKey",
+  "ReviewId": "value-ReviewId",
+  "ContentHash": "value-ContentHash"
 }

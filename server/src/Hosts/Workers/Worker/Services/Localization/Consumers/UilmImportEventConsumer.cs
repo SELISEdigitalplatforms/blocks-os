@@ -3,6 +3,7 @@ using Blocks.Genesis;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Services;
 using Localization.DomainService.Services.HelperService;
+using Localization.DomainService.Services.Import;
 using Localization.DomainService.Shared.Events;
 using Microsoft.Extensions.Logging;
 
@@ -17,6 +18,13 @@ namespace Localization.Worker.Consumers
         private readonly ILocalizationUniquenessRepository _uniquenessRepository;
         private readonly ILogger<UilmImportEventConsumer> _logger;
         private readonly IActionPublisher _actionPublisher;
+        private readonly INotificationService _notificationService;
+
+        private static readonly Action<ILogger, string?, Exception?> _logNotificationNotDelivered = LoggerMessage.Define<string?>(
+            LogLevel.Warning, default, "The import notification was not delivered. FileId: {FileId}");
+
+        private static readonly Action<ILogger, string?, Exception?> _logNotificationFailed = LoggerMessage.Define<string?>(
+            LogLevel.Error, default, "The import notification failed. FileId: {FileId}");
 
         private static readonly Action<ILogger, string?, Exception?> _logWebhookNotDelivered = LoggerMessage.Define<string?>(
             LogLevel.Warning, default, "The import webhook was not delivered. FileId: {FileId}");
@@ -35,8 +43,10 @@ namespace Localization.Worker.Consumers
             IWebHookService webHookService,
             ILocalizationUniquenessRepository uniquenessRepository,
             ILogger<UilmImportEventConsumer> logger,
-            IActionPublisher actionPublisher)
+            IActionPublisher actionPublisher,
+            INotificationService notificationService)
         {
+            _notificationService = notificationService;
             _actionPublisher = actionPublisher;
             _keyManagementService = keyManagementService;
             _webHookService = webHookService;
@@ -44,26 +54,47 @@ namespace Localization.Worker.Consumers
             _logger = logger;
         }
         /// <summary>
-        /// Every import publishes its outcome once. The action goes before the webhook, which can block for its
-        /// retries; the webhook stays success-only. A throw is reported as a failed import and then rethrown.
+        /// Every import reports its outcome once, in this order: the importing user's notification, the
+        /// <c>localization.import.completed</c> action, then the webhook (success only, unchanged). Each step is
+        /// attempted once; a failing step is logged and never skips the next or changes the outcome. A throw is
+        /// reported as a failed import and then rethrown.
         /// </summary>
         public async Task Consume(UilmImportEvent @event)
         {
+            ArgumentNullException.ThrowIfNull(@event);
             await EnsureUniqueIndexesAsync(@event);
 
-            bool isSuccess;
+            UilmImportResult result;
             ExceptionDispatchInfo? failure = null;
             try
             {
-                isSuccess = await _keyManagementService.ImportUilmFile(@event).ConfigureAwait(false);
+                result = await _keyManagementService.ImportUilmFileWithResultAsync(@event).ConfigureAwait(false)
+                    ?? UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
             }
 #pragma warning disable CA1031 // any failure is published as a failed import, then rethrown.
             catch (Exception ex)
 #pragma warning restore CA1031
             {
                 _logImportFailed(_logger, @event.FileId, @event.ProjectKey, ex);
-                isSuccess = false;
+                result = UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
                 failure = ExceptionDispatchInfo.Capture(ex);
+            }
+
+            var isSuccess = result.ErrorCode is null;
+
+            try
+            {
+                var notified = await _notificationService.NotifyImportEvent(isSuccess, @event.MessageCoRelationId, @event.FileId, result).ConfigureAwait(false);
+                if (!notified)
+                {
+                    _logNotificationNotDelivered(_logger, @event.FileId, null);
+                }
+            }
+#pragma warning disable CA1031 // a failed notification is logged; the action and the webhook still run.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                _logNotificationFailed(_logger, @event.FileId, ex);
             }
 
             try
@@ -72,7 +103,18 @@ namespace Localization.Worker.Consumers
                 {
                     fileId = @event.FileId,
                     projectKey = @event.ProjectKey,
-                    isSuccess
+                    isSuccess,
+                    messageCoRelationId = @event.MessageCoRelationId,
+                    result = new
+                    {
+                        created = result.Created,
+                        updated = result.Updated,
+                        unchanged = result.Unchanged,
+                        skipped = result.Skipped,
+                        newModules = result.NewModules,
+                        skippedLanguages = result.SkippedLanguages,
+                        errorCode = result.ErrorCode,
+                    }
                 }).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // a failed action is logged; the webhook is still called.

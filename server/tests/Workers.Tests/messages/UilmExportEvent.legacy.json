@@ -1,0 +1,18 @@
+{
+  "MessageCoRelationId": "value-MessageCoRelationId",
+  "FileId": "value-FileId",
+  "ProjectKey": "value-ProjectKey",
+  "OutputType": 1,
+  "AppIds": [
+    "value-AppIds0",
+    "value-AppIds1"
+  ],
+  "Languages": [
+    "value-Languages0",
+    "value-Languages1"
+  ],
+  "ReferenceFileId": "value-ReferenceFileId",
+  "CallerTenantId": "value-CallerTenantId",
+  "StartDate": "2026-11-16T10:30:00Z",
+  "EndDate": "2026-11-16T10:30:00Z"
+}

@@ -151,14 +151,14 @@ namespace Workers.Tests.LocalizationHost
         // ---- Import ----
 
         private UilmImportEventConsumer ImportConsumer(Mock<IWebHookService> webhook) =>
-            new(_keyManagementService.Object, webhook.Object, _uniqueness.Object, new Mock<ILogger<UilmImportEventConsumer>>().Object, Mock.Of<IActionPublisher>());
+            new(_keyManagementService.Object, webhook.Object, _uniqueness.Object, new Mock<ILogger<UilmImportEventConsumer>>().Object, Mock.Of<IActionPublisher>(), Mock.Of<Localization.DomainService.Services.HelperService.INotificationService>());
 
         [Fact]
         public async Task The_import_ensures_the_context_tenant_indexes_before_importing()
         {
             var evt = new UilmImportEvent { FileId = "f1", ProjectKey = "project-key" };
             _uniqueness.Setup(u => u.EnsureUniqueIndexesAsync(It.IsAny<string>())).Callback(() => _order.Add("ensure")).ReturnsAsync(new EnforceUniquenessResponse());
-            _keyManagementService.Setup(k => k.ImportUilmFile(evt)).Callback(() => _order.Add("import")).ReturnsAsync(true);
+            _keyManagementService.Setup(k => k.ImportUilmFileWithResultAsync(evt)).Callback(() => _order.Add("import")).ReturnsAsync(new Localization.DomainService.Services.Import.UilmImportResult());
             TestBlocksContext.Set("import-tenant");
             try
             {
@@ -175,14 +175,14 @@ namespace Workers.Tests.LocalizationHost
         {
             var evt = new UilmImportEvent { FileId = "f1", ProjectKey = "project-key" };
             _uniqueness.Setup(u => u.EnsureUniqueIndexesAsync(It.IsAny<string>())).ThrowsAsync(new InvalidOperationException("down"));
-            _keyManagementService.Setup(k => k.ImportUilmFile(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(k => k.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new Localization.DomainService.Services.Import.UilmImportResult());
             var webhook = new Mock<IWebHookService>();
             BlocksContext.ClearContext();
 
             await ImportConsumer(webhook).Consume(evt);
 
             _uniqueness.Verify(u => u.EnsureUniqueIndexesAsync("project-key"), Times.Once);
-            _keyManagementService.Verify(k => k.ImportUilmFile(evt), Times.Once);
+            _keyManagementService.Verify(k => k.ImportUilmFileWithResultAsync(evt), Times.Once);
             webhook.Verify(w => w.CallWebhook(It.IsAny<object>()), Times.Once);
         }
     }

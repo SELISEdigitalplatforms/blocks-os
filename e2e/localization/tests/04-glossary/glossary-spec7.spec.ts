@@ -631,7 +631,7 @@ test.describe("Glossary — frontend on the new backend (SPEC7)", () => {
       await test.step("Create fixtures", () => fixtures.create(source, target));
       const { names, ids } = fixtures;
       const issuesRequests: Record<string, unknown>[] = [];
-      let mode: "issues" | "empty" = "issues";
+      let mode: "issues" | "empty" | "error" = "issues";
       const violation = {
         culture: target.languageCode,
         glossaryId: ids.g1,
@@ -646,6 +646,7 @@ test.describe("Glossary — frontend on the new backend (SPEC7)", () => {
         const body = route.request().postDataJSON() as Record<string, unknown>;
         if (!body?.hasGlossaryViolations) return route.fallback();
         issuesRequests.push(body);
+        if (mode === "error") return route.fulfill({ status: 500, json: {} });
         if (mode === "empty") {
           return route.fulfill({
             json: { keys: [], totalCount: 0, hasMore: false, nextCursor: null },
@@ -671,9 +672,11 @@ test.describe("Glossary — frontend on the new backend (SPEC7)", () => {
         await openTranslations(page);
         await translations.openTranslationKeysTab();
 
-        await test.step("H11: the filter requests hasGlossaryViolations and rows show the badge", async () => {
-          await expect(translations.glossaryIssuesCheckbox).toBeVisible();
-          await translations.glossaryIssuesCheckbox.check();
+        await test.step("H11: the filter requests hasGlossaryViolations and rows show the badge (SPEC18 H1, H7)", async () => {
+          await expect(translations.glossaryIssuesFilter).toBeVisible({ timeout: 15_000 });
+          await expect(translations.glossaryIssuesFilter).toHaveAttribute("aria-pressed", "false");
+          await expect(translations.glossaryIssuesFilter).toHaveText(/^Glossary issues[1-9]\d*$/);
+          await translations.setGlossaryIssuesFilter(true);
           await expect.poll(() => issuesRequests.length).toBeGreaterThan(0);
           expect(issuesRequests.at(-1)).toMatchObject({ hasGlossaryViolations: true });
           const badge = translations.glossaryIssueBadge(names.key);
@@ -686,15 +689,73 @@ test.describe("Glossary — frontend on the new backend (SPEC7)", () => {
           await page.keyboard.press("Escape");
         });
 
-        await test.step("C9: no keys with issues shows the empty state", async () => {
+        await test.step("C9 / SPEC18 H8, H9: an active filter with no issues stays visible; turning it off hides it and focuses Modules", async () => {
           mode = "empty";
-          await translations.glossaryIssuesCheckbox.uncheck();
-          await translations.glossaryIssuesCheckbox.check();
+          const url = new URL(page.url());
+          url.searchParams.set("glossaryIssues", "true");
+          await page.goto(url.toString());
+          await expect(translations.glossaryIssuesFilter).toHaveAttribute("aria-pressed", "true", {
+            timeout: 15_000,
+          });
+          await expect(translations.glossaryIssuesFilter).toHaveText("Glossary issues0", {
+            timeout: 15_000,
+          });
           await expect(page.getByText("No keys with glossary issues", { exact: true })).toBeVisible(
             { timeout: 15_000 },
           );
           await expect(page.locator(OPEN_TOAST)).toHaveCount(0);
-          await translations.glossaryIssuesCheckbox.uncheck();
+
+          await translations.glossaryIssuesFilter.click();
+          await expect(translations.allGlossaryIssuesFilters).toHaveCount(0);
+          await expect(translations.modulesFilter).toBeFocused();
+        });
+
+        await test.step("SPEC18 H2, H4, C7: with no issues the chip is left out and the other four keep their order", async () => {
+          const url = new URL(page.url());
+          url.searchParams.delete("glossaryIssues");
+          await page.goto(url.toString());
+          await expect(translations.modulesFilter).toBeVisible({ timeout: 15_000 });
+          await expect.poll(() => issuesRequests.length).toBeGreaterThan(0);
+          await expect(translations.allGlossaryIssuesFilters).toHaveCount(0);
+          const row = translations.modulesFilter.locator("xpath=..");
+          const labels = await row.getByRole("button").allTextContents();
+          expect(labels).toHaveLength(4);
+          ["Modules", "Missing Translations", "Create Date", "Last Update Date"].forEach(
+            (label, i) => expect(labels[i]).toContain(label),
+          );
+          await expect(page.getByRole("button", { name: "Reset" })).toHaveCount(0);
+        });
+
+        await test.step("SPEC18 H3: the mobile filter sheet leaves the chip out too", async () => {
+          const viewport = page.viewportSize();
+          await page.setViewportSize({ width: 390, height: 844 });
+          try {
+            // The Filter sheet trigger is the icon button next to the inline Modules filter.
+            const mobileRow = page.locator("div.md\\:hidden").filter({
+              has: page.getByRole("button", { name: /^Modules/ }),
+            });
+            await mobileRow.locator(":scope > button").click();
+            const sheet = page.getByRole("dialog");
+            await expect(sheet.getByText("Missing Translations")).toBeVisible();
+            await expect(sheet.getByRole("button", { name: /^Glossary issues/ })).toHaveCount(0);
+            await page.keyboard.press("Escape");
+          } finally {
+            if (viewport) await page.setViewportSize(viewport);
+          }
+        });
+        await test.step("SPEC18 C2: a failed count keeps the chip hidden, with no toast and no retry", async () => {
+          mode = "error";
+          const countRequests = () =>
+            issuesRequests.filter((body) => body.pageSize === 1 && body.searchKey === names.key);
+          const before = countRequests().length;
+          // A new filter set (this run's key) makes exactly one new count request.
+          await translations.searchKeys(names.key);
+          await expect.poll(() => countRequests().length, { timeout: 15_000 }).toBe(before + 1);
+          await expect(translations.allGlossaryIssuesFilters).toHaveCount(0);
+          await expect(page.locator(OPEN_TOAST)).toHaveCount(0);
+          // retry: false — give a retry the time it would take, then check none was sent.
+          await page.waitForTimeout(3_000);
+          expect(countRequests()).toHaveLength(before + 1);
         });
       } finally {
         await page.unroute(/\/Key\/Gets/, issuesRoute);

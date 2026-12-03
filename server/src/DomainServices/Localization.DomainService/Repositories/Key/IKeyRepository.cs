@@ -34,7 +34,7 @@ namespace Localization.DomainService.Repositories
         Task<List<BlocksLanguageKey>> GetKeysByNameAndModuleAsync(IReadOnlyCollection<(string KeyName, string ModuleId)> keys);
         /// <summary>
         /// Sets only GlossaryIds, LastUpdateDate and (with <paramref name="setGlossaryViolations"/>) GlossaryViolations
-        /// on the stored key with the same KeyName + ModuleId. False when no key matched.
+        /// on the stored key with the same <c>_id</c> (ItemId). False when no key matched.
         /// </summary>
         Task<bool> SetGlossaryIdsAsync(BlocksLanguageKey key, bool setGlossaryViolations);
         /// <summary>One unordered bulk write; returns the entries the database rejected (the others are stored).</summary>
@@ -123,10 +123,15 @@ namespace Localization.DomainService.Repositories
         Task<BulkTranslateProgress> RecordBulkTranslateBatchAsync(string operationId, string batchId, bool succeeded, int skipped, int notTranslated);
 
         /// <summary>
-        /// Claims the completion of a split bulk translate: sets <c>CompletedAt</c> only while it is unset. True for
-        /// exactly one caller; false when it was already claimed (or the document does not exist).
+        /// Claims the completion of a split bulk translate: sets <c>CompletedAt</c> and <c>CompletedBy</c> =
+        /// <paramref name="claimId"/> only while <c>CompletedAt</c> is unset. True when this call set it, or when the
+        /// stored <c>CompletedBy</c> already equals <paramref name="claimId"/> (a retry of a claim whose write was
+        /// applied but whose reply was lost); false when another claimant holds it (or the document does not exist).
+        /// Concurrent claimers with different claim ids succeed exactly once.
         /// </summary>
-        Task<bool> TryCompleteBulkTranslateAsync(string operationId);
+        /// <param name="operationId">The bulk translate operation.</param>
+        /// <param name="claimId">One id per claimant (delivery), reused across that claimant's retries.</param>
+        Task<bool> TryCompleteBulkTranslateAsync(string operationId, string claimId);
 
         /// <summary>The keys with these ItemIds, in one query; missing IDs are left out.</summary>
         Task<List<BlocksLanguageKey>> GetKeysByIdsAsync(IReadOnlyCollection<string> itemIds);
@@ -212,12 +217,27 @@ namespace Localization.DomainService.Repositories
         Task<List<BlocksLanguageModule>> InsertModulesSkippingTakenNamesAsync(List<BlocksLanguageModule> modules);
         Task<List<T>> GetUilmApplications<T>(Expression<Func<BlocksLanguageModule, bool>> expression);
         Task<List<BlocksLanguageKey>> GetUilmResourceKeys(Expression<Func<BlocksLanguageKey, bool>> expression, string tenantId);
+
+        /// <summary>
+        /// The stored keys of an import: every key whose ModuleId is one of <paramref name="moduleIds"/> and whose KeyName
+        /// is one of <paramref name="keyNames"/> (the caller matches the exact pairs). Queried in batches of 1,000 names.
+        /// </summary>
+        Task<List<BlocksLanguageKey>> GetKeysForImportAsync(IReadOnlyCollection<string> moduleIds, IReadOnlyCollection<string> keyNames);
         Task<List<T>> GetUilmResourceKeys<T>(Expression<Func<BlocksLanguageKey, bool>> expression);
         Task<BlocksLanguage> GetLanguageSettingAsync(string clientTenantId);
         Task<List<BlocksLanguage>> GetAllLanguagesAsync(string clientTenantId);
         Task<Dictionary<string, long>> DeleteCollectionsAsync(List<string> collections);
         Task SaveUilmExportedFileAsync(UilmExportedFile exportedFile);
         Task<GetUilmExportedFilesQueryResponse> GetUilmExportedFilesAsync(GetUilmExportedFilesRequest request);
+        /// <summary>One export record of the current tenant, as stored (no effective status applied).</summary>
+        Task<UilmExportedFile?> GetUilmExportedFileAsync(string fileId);
+        /// <summary>
+        /// Sets the outcome fields of <paramref name="finished"/> on its record if that record is still in progress.
+        /// False when no such record matched (already finished, or missing).
+        /// </summary>
+        Task<bool> FinishUilmExportedFileAsync(UilmExportedFile finished);
+        /// <summary>The keys of the given modules (all when empty) last updated within the inclusive range, with only the fields an export writes, read in batches.</summary>
+        Task<List<BlocksLanguageKey>> GetUilmResourceKeysForExportAsync(IReadOnlyCollection<string>? moduleIds, DateTime? startDate, DateTime? endDate);
         Task<List<Key>> GetKeysByKeyNamesAsync(string[] keyNames, string? moduleId = null);
     }
 }

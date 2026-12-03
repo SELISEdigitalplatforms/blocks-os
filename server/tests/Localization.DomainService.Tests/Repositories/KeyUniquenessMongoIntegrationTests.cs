@@ -69,7 +69,7 @@ namespace Localization.DomainService.Tests.Repositories
             return new KeyManagementService(keyRepository,
                 new Mock<IKeyTimelineRepository>().Object, new Mock<ILanguageFileGenerationHistoryRepository>().Object,
                 realValidator ? new KeyValidator(keyRepository) : Valid<KeyModel>().Object, NullLogger<KeyManagementService>.Instance, new Mock<ILanguageManagementService>().Object,
-                new Mock<IModuleManagementService>().Object, new Mock<IMessageClient>().Object, new Mock<IAssistantService>().Object,
+                ModuleService(), new Mock<IMessageClient>().Object, new Mock<IAssistantService>().Object,
                 storageDriver.Object, new StorageHelper(NullLogger<StorageHelper>.Instance, storageDriver.Object), provider.Object,
                 new Mock<INotificationService>().Object, new Mock<IGlossaryRepository>().Object);
         }
@@ -241,6 +241,7 @@ namespace Localization.DomainService.Tests.Repositories
         public async Task A_move_by_ItemId_leaves_no_copy_in_the_previous_module() // H4
         {
             await _keys.InsertOneAsync(StoredKey("k1", "btn.ok", "m1"));
+            await _modules.InsertOneAsync(new BlocksLanguageModule { ItemId = "m2", ModuleName = "m2", Name = "m2" });
 
             var result = await KeyService().SaveKeyAsync(new KeyModel
             {
@@ -279,6 +280,95 @@ namespace Localization.DomainService.Tests.Repositories
             var key = (await _keys.Find(FilterDefinition<BlocksLanguageKey>.Empty).ToListAsync()).Should().ContainSingle().Subject;
             key.ItemId.Should().Be("k1");
             key.KeyName.Should().Be("a2");
+        }
+
+        private static KeyModel Existing(string id, string name, string module) => new()
+        {
+            ItemId = id, KeyName = name, ModuleId = module, IsNewKey = false,
+            Resources = new[] { new Resource { Culture = "de-DE", Value = "Neu" } }, Routes = new List<string>(),
+        };
+
+        [Fact]
+        public async Task A_move_into_a_module_that_does_not_exist_is_refused_and_writes_nothing() // review finding 3
+        {
+            await _keys.InsertOneAsync(StoredKey("k1", "btn.ok", "m1"));
+            await _modules.InsertOneAsync(new BlocksLanguageModule { ItemId = "m2", ModuleName = "m2", Name = "m2" });
+
+            var single = await KeyService().SaveKeyAsync(Existing("k1", "btn.ok", "missing"));
+            var bulk = await KeyService().SaveKeysAsync(new List<KeyModel> { Existing("k1", "btn.ok", "missing") });
+
+            single.Success.Should().BeFalse();
+            single.ValidationErrors.Should().ContainSingle(f => f.PropertyName == "ModuleId" && f.ErrorMessage == "Module does not exist.");
+            bulk.ErrorMessage.Should().Contain("Key 'btn.ok' in Module 'missing': ModuleId: Module does not exist.");
+            var row = await _keys.Find(k => k.ItemId == "k1").SingleAsync();
+            row.ModuleId.Should().Be("m1");
+            row.Resources.Single().Value.Should().Be("OK");
+
+            (await KeyService().SaveKeysAsync(new List<KeyModel> { Existing("k1", "btn.ok", "m2") })).Success.Should().BeTrue();
+            (await _keys.Find(k => k.ItemId == "k1").SingleAsync()).ModuleId.Should().Be("m2");
+        }
+
+        [Fact]
+        public async Task A_tag_only_write_after_a_concurrent_rename_keeps_the_rename() // review finding 2 (single)
+        {
+            (await _uniqueness.EnsureUniqueIndexesAsync(_tenantId)).KeyUniquenessEnforced.Should().BeTrue();
+            await _keys.InsertOneAsync(StoredKey("k1", "a", "m1"));
+            var stale = StoredKey("k1", "a", "m1");
+            stale.GlossaryIds = new List<string> { "g1" };
+            await _keys.UpdateOneAsync(k => k.ItemId == "k1", Builders<BlocksLanguageKey>.Update.Set(k => k.KeyName, "b"));
+
+            (await new KeyRepository(_provider.Object).SetGlossaryIdsAsync(stale, false)).Should().BeTrue();
+
+            var row = (await _keys.Find(FilterDefinition<BlocksLanguageKey>.Empty).ToListAsync()).Should().ContainSingle().Subject;
+            row.KeyName.Should().Be("b");
+            row.GlossaryIds.Should().Equal("g1");
+        }
+
+        [Fact]
+        public async Task A_bulk_tag_only_write_after_a_concurrent_rename_keeps_the_rename() // review finding 2 (bulk)
+        {
+            (await _uniqueness.EnsureUniqueIndexesAsync(_tenantId)).KeyUniquenessEnforced.Should().BeTrue();
+            await _keys.InsertOneAsync(StoredKey("k1", "a", "m1"));
+            var stale = StoredKey("k1", "a", "m1");
+            stale.GlossaryIds = new List<string> { "g1" };
+            await _keys.UpdateOneAsync(k => k.ItemId == "k1", Builders<BlocksLanguageKey>.Update.Set(k => k.KeyName, "b"));
+
+            var errors = await new KeyRepository(_provider.Object).BulkSaveKeysAsync(new[] { new KeyBulkSave(stale, GlossaryIdsOnly: true, SetGlossaryViolations: false) });
+
+            errors.Should().BeEmpty();
+            var row = (await _keys.Find(FilterDefinition<BlocksLanguageKey>.Empty).ToListAsync()).Should().ContainSingle().Subject;
+            row.KeyName.Should().Be("b", "the stale copy must not be written back");
+            row.GlossaryIds.Should().Equal("g1");
+        }
+
+        [Fact]
+        public async Task A_tag_only_write_updates_the_resolved_legacy_duplicate() // review finding 2
+        {
+            await _keys.InsertManyAsync(new[] { StoredKey("d1", "dup", "m1"), StoredKey("d2", "dup", "m1") });
+            var second = StoredKey("d2", "dup", "m1");
+            second.GlossaryIds = new List<string> { "g1" };
+            var repository = new KeyRepository(_provider.Object);
+
+            (await repository.SetGlossaryIdsAsync(second, false)).Should().BeTrue();
+            (await repository.BulkSaveKeysAsync(new[] { new KeyBulkSave(second, true, false) })).Should().BeEmpty();
+
+            (await _keys.Find(k => k.ItemId == "d2").SingleAsync()).GlossaryIds.Should().Equal("g1");
+            (await _keys.Find(k => k.ItemId == "d1").SingleAsync()).GlossaryIds.Should().BeNullOrEmpty();
+            (await _keys.CountDocumentsAsync(k => k.KeyName == "dup")).Should().Be(2);
+        }
+
+        [Fact]
+        public async Task A_bulk_tag_only_write_of_a_deleted_key_restores_it_by_id() // review finding 2 (missing key)
+        {
+            var gone = StoredKey("k1", "a", "m1");
+            gone.GlossaryIds = new List<string> { "g1" };
+
+            var errors = await new KeyRepository(_provider.Object).BulkSaveKeysAsync(new[] { new KeyBulkSave(gone, true, false) });
+
+            errors.Should().BeEmpty();
+            var row = (await _keys.Find(FilterDefinition<BlocksLanguageKey>.Empty).ToListAsync()).Should().ContainSingle().Subject;
+            row.ItemId.Should().Be("k1");
+            row.GlossaryIds.Should().Equal("g1");
         }
     }
 }

@@ -52,7 +52,7 @@ public class KeyControllerRoutesTests
         var queue = new Mock<IUilmMaintenanceQueue>();
         var controller = new KeyController(Mock.Of<IKeyManagementService>(),
             Mock.Of<IValidator<TranslateBlocksLanguageKeyRequest>>(), Mock.Of<IValidator<TranslateBlocksLanguageKeysRequest>>(),
-            new GetKeysRequestValidator(), new DeleteKeysRequestValidator())
+            new GetKeysRequestValidator(), new DeleteKeysRequestValidator(), Mock.Of<global::Localization.DomainService.Services.Import.IUilmImportReviewService>())
         { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
 
         var result = await controller.RunUilmMaintenance(new RunUilmMaintenanceRequest { Task = "uilm-restore-content" }, queue.Object);

@@ -2,6 +2,17 @@ import { Card } from "@/components/ui-kits/card/card";
 import { IIncidentSummaries } from "@/modules/monitor/models/alerts.model";
 import React, { useState, useMemo } from "react";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import { formatUiDate, type UiDateFormat } from "@/lib/ui-locale";
+
+/** Tooltip time and date: US English as before; other languages use their own locale with the same fields. */
+const TOOLTIP_TIME: UiDateFormat = {
+  englishLocale: "en-US",
+  intl: { hour: "2-digit", minute: "2-digit", hour12: false },
+};
+const TOOLTIP_DATE: UiDateFormat = {
+  englishLocale: "en-US",
+  intl: { month: "short", day: "numeric", year: "numeric" },
+};
 
 type IProgressBar = {
   incidents: IIncidentSummaries[];
@@ -85,21 +96,9 @@ const IndividualBar = ({
   const { t } = useT("monitor.alerts");
   const [showTooltip, setShowTooltip] = useState(false);
 
-  const formatTime = (date: Date) => {
-    return date.toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
-  };
+  const formatTime = (date: Date) => formatUiDate(date, TOOLTIP_TIME);
 
-  const formatDate = (date: Date) => {
-    return date.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
+  const formatDate = (date: Date) => formatUiDate(date, TOOLTIP_DATE);
 
   return (
     <div className="relative">

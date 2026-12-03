@@ -2,6 +2,7 @@ using Localization.DomainService.Repositories;
 using Microsoft.Extensions.Logging;
 using Localization.DomainService.Services;
 using Localization.DomainService.Services.HelperService;
+using Localization.DomainService.Services.Import;
 using Localization.DomainService.Shared.Events;
 using FluentAssertions;
 using Moq;
@@ -17,6 +18,14 @@ namespace Workers.Tests.LocalizationHost
         private readonly Mock<IKeyManagementService> _keyManagementService = new();
         private readonly Mock<IWebHookService> _webHookService = new();
         private readonly Mock<IActionPublisher> _actions = new();
+        private readonly Mock<INotificationService> _notifications = NotificationsDelivered();
+
+        private static Mock<INotificationService> NotificationsDelivered()
+        {
+            var notifications = new Mock<INotificationService>();
+            notifications.Setup(n => n.NotifyImportEvent(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<UilmImportResult>())).ReturnsAsync(true);
+            return notifications;
+        }
         private readonly List<(string Action, string Json)> _published = new();
 
         private static TranslationRunResult Run(bool succeeded) => new(succeeded, 0, 0, null);
@@ -285,7 +294,7 @@ namespace Workers.Tests.LocalizationHost
             var evt = new TranslateBlocksLanguageKeyEvent { MessageCoRelationId = "cor-2", KeyId = "k1", DefaultLanguage = "de-DE" };
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKey(evt)).ReturnsAsync(new TranslationRunResult(true, 1, 1, "en-US"));
 
-            await new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object).Consume(evt);
+            await new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeyEventConsumer>()).Consume(evt);
 
             _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(true, "cor-2", 1, 1), Times.Once);
         }
@@ -298,7 +307,7 @@ namespace Workers.Tests.LocalizationHost
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(own);
             _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, own)).ReturnsAsync(new TranslationRunResult(true, 3, 2, "en-US"));
 
-            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object).Consume(evt);
+            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>()).Consume(evt);
 
             _keyManagementService.Verify(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, own), Times.Once);
             _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(true, "cor-7", 3, 2), Times.Once);
@@ -310,10 +319,84 @@ namespace Workers.Tests.LocalizationHost
             var evt = new TranslateBlocksLanguageKeysEvent { MessageCoRelationId = "cor-8", KeyIds = new List<string> { "k1" }, DefaultLanguage = "en-US", OperationId = "op-8" };
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(new TranslationRunResult(true, 2, 0, "en-US"));
 
-            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object).Consume(evt);
+            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>()).Consume(evt);
 
             _keyManagementService.Verify(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(It.IsAny<TranslateBlocksLanguageKeysEvent>(), It.IsAny<TranslationRunResult>()), Times.Never);
             _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(true, "cor-8", 2, 0), Times.Once);
+        }
+
+        // ---- SPEC4: the Translate Key(s) consumers never throw and always notify ----
+
+        [Fact]
+        public async Task Spec4_the_Translate_Key_consumer_reports_a_null_result_as_failed()
+        {
+            var evt = new TranslateBlocksLanguageKeyEvent { MessageCoRelationId = "cor-9", KeyId = "k1", DefaultLanguage = "en-US" };
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKey(evt)).ReturnsAsync((TranslationRunResult)null!);
+
+            var act = () => new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeyEventConsumer>()).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-9", 0, 0), Times.Once);
+        }
+
+        [Fact]
+        public async Task Spec4_when_Translate_Key_throws_it_notifies_failure_and_logs_only_the_exception_type()
+        {
+            var evt = new TranslateBlocksLanguageKeyEvent { MessageCoRelationId = "cor-10", ProjectKey = "p1", KeyId = "k1", DefaultLanguage = "en-US" };
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKey(evt)).ThrowsAsync(new InvalidOperationException("secret key text Save_Button"));
+            _keyManagementService.Setup(x => x.PublishTranslateBlocksLanguageKeyNotification(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>()))
+                .ThrowsAsync(new Exception("broker down Save_Button"));
+            var logger = new CapturingLogger<TranslateBlocksLanguageKeyEventConsumer>();
+
+            var act = () => new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object, logger).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-10", 0, 0), Times.Once);
+            logger.Entries.Should().HaveCount(2).And.OnlyContain(e => e.Level == LogLevel.Error && e.Exception == null
+                && e.Message.Contains("cor-10") && !e.Message.Contains("Save_Button"));
+            logger.Entries[0].Message.Should().Contain(nameof(InvalidOperationException));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData(3)]
+        public async Task Spec4_the_Translate_Keys_consumer_reports_a_null_result_as_failed(int? batchCount)
+        {
+            var evt = new TranslateBlocksLanguageKeysEvent { MessageCoRelationId = "cor-11", KeyIds = new List<string> { "k1" }, DefaultLanguage = "en-US", OperationId = "op-11", BatchCount = batchCount };
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync((TranslationRunResult)null!);
+            _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, It.IsAny<TranslationRunResult>()))
+                .ReturnsAsync((TranslateBlocksLanguageKeysEvent _, TranslationRunResult r) => r);
+
+            var act = () => new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>()).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            if (batchCount > 1)
+            {
+                // The failed batch is still recorded, so the split request can complete.
+                _keyManagementService.Verify(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, TranslationRunResult.Failed(null)), Times.Once);
+            }
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-11", 0, 0), Times.Once);
+        }
+
+        [Fact]
+        public async Task Spec4_when_Translate_Keys_throws_it_records_and_notifies_failure_and_logs_only_the_exception_type()
+        {
+            var evt = new TranslateBlocksLanguageKeysEvent { MessageCoRelationId = "cor-12", ProjectKey = "p1", KeyIds = new List<string> { "k1" }, DefaultLanguage = "en-US", OperationId = "op-12", BatchCount = 2 };
+            _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ThrowsAsync(new InvalidOperationException("secret key text Save_Button"));
+            _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, It.IsAny<TranslationRunResult>()))
+                .ReturnsAsync(new TranslationRunResult(false, 4, 1, "en-US"));
+            _keyManagementService.Setup(x => x.PublishTranslateBlocksLanguageKeyNotification(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>()))
+                .ThrowsAsync(new Exception("broker down Save_Button"));
+            var logger = new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>();
+
+            var act = () => new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, logger).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _keyManagementService.Verify(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, TranslationRunResult.Failed(null)), Times.Once);
+            _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-12", 4, 1), Times.Once);
+            logger.Entries.Should().HaveCount(2).And.OnlyContain(e => e.Level == LogLevel.Error && e.Exception == null
+                && e.Message.Contains("cor-12") && !e.Message.Contains("Save_Button"));
+            logger.Entries[0].Message.Should().Contain(nameof(InvalidOperationException));
         }
 
         [Fact]
@@ -334,7 +417,7 @@ namespace Workers.Tests.LocalizationHost
             var evt = new TranslateBlocksLanguageKeyEvent { MessageCoRelationId = "cor-2", KeyId = "k1", DefaultLanguage = "en" };
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKey(evt)).ReturnsAsync(Run(true));
 
-            var consumer = new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object);
+            var consumer = new TranslateBlocksLanguageKeyEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeyEventConsumer>());
             await consumer.Consume(evt);
 
             _keyManagementService.Verify(x => x.TranslateBlocksLanguageKey(evt), Times.Once);
@@ -347,7 +430,7 @@ namespace Workers.Tests.LocalizationHost
             var evt = new TranslateBlocksLanguageKeysEvent { MessageCoRelationId = "cor-3", KeyIds = new List<string> { "k1" }, DefaultLanguage = "en", OperationId = "op-1" };
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(Run(false));
 
-            var consumer = new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object);
+            var consumer = new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>());
             await consumer.Consume(evt);
 
             _keyManagementService.Verify(x => x.TranslateBlocksLanguageKeys(evt), Times.Once);
@@ -361,7 +444,7 @@ namespace Workers.Tests.LocalizationHost
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(Run(true));
             _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, It.Is<TranslationRunResult>(r => r.Succeeded))).ReturnsAsync((TranslationRunResult?)null);
 
-            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object).Consume(evt);
+            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>()).Consume(evt);
 
             _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
         }
@@ -373,7 +456,7 @@ namespace Workers.Tests.LocalizationHost
             _keyManagementService.Setup(x => x.TranslateBlocksLanguageKeys(evt)).ReturnsAsync(Run(true));
             _keyManagementService.Setup(x => x.CompleteTranslateBlocksLanguageKeysBatchAsync(evt, It.Is<TranslationRunResult>(r => r.Succeeded))).ReturnsAsync(Run(false));
 
-            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object).Consume(evt);
+            await new TranslateBlocksLanguageKeysEventConsumer(_keyManagementService.Object, new CapturingLogger<TranslateBlocksLanguageKeysEventConsumer>()).Consume(evt);
 
             _keyManagementService.Verify(x => x.PublishTranslateBlocksLanguageKeyNotification(false, "cor-6", 0, 0), Times.Once);
         }
@@ -382,45 +465,46 @@ namespace Workers.Tests.LocalizationHost
         public async Task UilmImportEventConsumer_Consume_WhenSuccess_CallsWebhook()
         {
             var evt = new UilmImportEvent { FileId = "f1", MessageCoRelationId = "cor-4", ProjectKey = "p1" };
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
 
-            var consumer = new UilmImportEventConsumer(_keyManagementService.Object, _webHookService.Object, new Mock<ILocalizationUniquenessRepository>().Object, new Mock<ILogger<UilmImportEventConsumer>>().Object, _actions.Object);
+            var consumer = new UilmImportEventConsumer(_keyManagementService.Object, _webHookService.Object, new Mock<ILocalizationUniquenessRepository>().Object, new Mock<ILogger<UilmImportEventConsumer>>().Object, _actions.Object, _notifications.Object);
             await consumer.Consume(evt);
 
-            _keyManagementService.Verify(x => x.ImportUilmFile(evt), Times.Once);
+            _keyManagementService.Verify(x => x.ImportUilmFileWithResultAsync(evt), Times.Once);
             _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
             _published.Should().ContainSingle().Which.Should().Be(("localization.import.completed",
-                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":true}"));
+                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":true,\"messageCoRelationId\":\"cor-4\",\"result\":{\"created\":0,\"updated\":0,\"unchanged\":0,\"skipped\":0,\"newModules\":0,\"skippedLanguages\":[],\"errorCode\":null}}"));
         }
 
         [Fact]
         public async Task UilmImportEventConsumer_Consume_WhenFailure_SkipsOldWebhook_ButPublishesTheAction()
         {
             var evt = new UilmImportEvent { FileId = "f1", MessageCoRelationId = "cor-4", ProjectKey = "p1" };
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(false);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(UilmImportResult.Failed(UilmImportErrorCodes.InvalidFile));
 
-            var consumer = new UilmImportEventConsumer(_keyManagementService.Object, _webHookService.Object, new Mock<ILocalizationUniquenessRepository>().Object, new Mock<ILogger<UilmImportEventConsumer>>().Object, _actions.Object);
+            var consumer = new UilmImportEventConsumer(_keyManagementService.Object, _webHookService.Object, new Mock<ILocalizationUniquenessRepository>().Object, new Mock<ILogger<UilmImportEventConsumer>>().Object, _actions.Object, _notifications.Object);
             await consumer.Consume(evt);
 
-            _keyManagementService.Verify(x => x.ImportUilmFile(evt), Times.Once);
+            _keyManagementService.Verify(x => x.ImportUilmFileWithResultAsync(evt), Times.Once);
             _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Never);
             // The new action is sent on failure too; only the old webhook stays success-only.
             _published.Should().ContainSingle().Which.Should().Be(("localization.import.completed",
-                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":false}"));
+                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":false,\"messageCoRelationId\":\"cor-4\",\"result\":{\"created\":0,\"updated\":0,\"unchanged\":0,\"skipped\":0,\"newModules\":0,\"skippedLanguages\":[],\"errorCode\":\"INVALID_FILE\"}}"));
         }
 
         [Fact]
         public async Task UilmExportEventConsumer_Consume_ExportsAndPublishesNotification()
         {
             var evt = ExportEvent();
-            _keyManagementService.Setup(x => x.ExportUilmFile(evt)).ReturnsAsync(true);
+            var ready = Outcome(UilmExportStatus.Ready);
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ReturnsAsync(ready);
 
             var consumer = new UilmExportEventConsumer(_keyManagementService.Object, new CapturingLogger<UilmExportEventConsumer>());
             await consumer.Consume(evt);
 
-            _keyManagementService.Verify(x => x.ExportUilmFile(evt), Times.Once);
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(true, "file-9", "cor-5", "tenant-x"), Times.Once);
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+            _keyManagementService.Verify(x => x.RunUilmExportAsync(evt), Times.Once);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(ready), Times.Once);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()), Times.Once);
         }
 
         // ---- SPEC7: import and export always report their outcome ----
@@ -430,57 +514,105 @@ namespace Workers.Tests.LocalizationHost
             FileId = "file-9",
             MessageCoRelationId = "cor-5",
             CallerTenantId = "tenant-x",
-            ProjectKey = "p1"
+            ProjectKey = "p1",
+            FileName = "uilm_csv_20261202093015.csv"
+        };
+
+        private static UilmExportOutcome Outcome(string status, string? code = null, bool shouldNotify = true, Exception? unexpected = null) => new()
+        {
+            FileId = "file-9",
+            FileName = "uilm_csv_20261202093015.csv",
+            MessageCoRelationId = "cor-5",
+            Status = status,
+            ErrorCode = code,
+            ErrorMessage = code is null ? null : UilmExportErrorCodes.MessageFor(code),
+            ShouldNotify = shouldNotify,
+            Unexpected = unexpected,
         };
 
         private static UilmImportEvent ImportEvent() => new() { FileId = "f1", MessageCoRelationId = "cor-4", ProjectKey = "p1" };
 
         private UilmImportEventConsumer ImportConsumer(ILogger<UilmImportEventConsumer>? logger = null) =>
             new(_keyManagementService.Object, _webHookService.Object, new Mock<ILocalizationUniquenessRepository>().Object,
-                logger ?? new CapturingLogger<UilmImportEventConsumer>(), _actions.Object);
+                logger ?? new CapturingLogger<UilmImportEventConsumer>(), _actions.Object, _notifications.Object);
 
         [Fact]
         public async Task Spec7_C1_when_the_export_throws_one_failure_notification_is_sent_then_it_rethrows()
         {
             var evt = ExportEvent();
             var thrown = new InvalidOperationException("no default language");
-            _keyManagementService.Setup(x => x.ExportUilmFile(evt)).ThrowsAsync(thrown);
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ThrowsAsync(thrown);
+            UilmExportOutcome? sent = null;
+            _keyManagementService.Setup(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()))
+                .Callback<UilmExportOutcome>(o => sent = o).Returns(Task.CompletedTask);
             var logger = new CapturingLogger<UilmExportEventConsumer>();
 
             var act = () => new UilmExportEventConsumer(_keyManagementService.Object, logger).Consume(evt);
 
             (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(thrown);
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(false, "file-9", "cor-5", "tenant-x"), Times.Once);
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()), Times.Once);
+            sent!.IsSuccess.Should().BeFalse();
+            sent.FileId.Should().Be("file-9");
+            sent.FileName.Should().Be("uilm_csv_20261202093015.csv");
+            sent.MessageCoRelationId.Should().Be("cor-5");
+            sent.ErrorCode.Should().Be(UilmExportErrorCodes.InternalError);
+            sent.ErrorMessage.Should().NotContain("no default language", "the message never carries exception text");
             var error = logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error).Subject;
             error.Message.Should().Contain("file-9").And.Contain("cor-5");
             error.Exception.Should().BeSameAs(thrown);
         }
 
         [Fact]
-        public async Task Spec7_C1_when_the_export_returns_false_one_failure_notification_is_sent_without_throwing()
+        public async Task Spec7_C1_an_expected_failure_sends_one_failure_notification_without_throwing()
         {
             var evt = ExportEvent();
-            _keyManagementService.Setup(x => x.ExportUilmFile(evt)).ReturnsAsync(false);
+            var failed = Outcome(UilmExportStatus.Failed, UilmExportErrorCodes.UploadFailed);
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ReturnsAsync(failed);
+
+            var act = () => new UilmExportEventConsumer(_keyManagementService.Object, new CapturingLogger<UilmExportEventConsumer>()).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(failed), Times.Once);
+        }
+
+        [Fact]
+        public async Task Spec23_C9_an_unexpected_failure_reported_by_the_run_is_notified_once_then_rethrown()
+        {
+            var evt = ExportEvent();
+            var thrown = new InvalidOperationException("boom");
+            var failed = Outcome(UilmExportStatus.Failed, UilmExportErrorCodes.InternalError, unexpected: thrown);
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ReturnsAsync(failed);
+
+            var act = () => new UilmExportEventConsumer(_keyManagementService.Object, new CapturingLogger<UilmExportEventConsumer>()).Consume(evt);
+
+            (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(thrown);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(failed), Times.Once);
+        }
+
+        [Fact]
+        public async Task Spec23_C10_a_redelivered_finished_export_sends_no_notification()
+        {
+            var evt = ExportEvent();
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ReturnsAsync(Outcome(UilmExportStatus.Ready, shouldNotify: false));
 
             await new UilmExportEventConsumer(_keyManagementService.Object, new CapturingLogger<UilmExportEventConsumer>()).Consume(evt);
 
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(false, "file-9", "cor-5", "tenant-x"), Times.Once);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()), Times.Never);
         }
 
         [Fact]
         public async Task Spec7_C2_when_the_export_notification_throws_it_is_logged_and_not_sent_again()
         {
             var evt = ExportEvent();
-            _keyManagementService.Setup(x => x.ExportUilmFile(evt)).ReturnsAsync(true);
-            _keyManagementService.Setup(x => x.PublishUilmExportNotification(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ReturnsAsync(Outcome(UilmExportStatus.Ready));
+            _keyManagementService.Setup(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()))
                 .ThrowsAsync(new Exception("notification service down"));
             var logger = new CapturingLogger<UilmExportEventConsumer>();
 
             var act = () => new UilmExportEventConsumer(_keyManagementService.Object, logger).Consume(evt);
 
             await act.Should().NotThrowAsync();
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()), Times.Once);
             logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error).Which.Message.Should().Contain("file-9");
         }
 
@@ -488,15 +620,15 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_C2_when_the_export_and_its_notification_both_throw_the_export_error_is_rethrown()
         {
             var evt = ExportEvent();
-            _keyManagementService.Setup(x => x.ExportUilmFile(evt)).ThrowsAsync(new InvalidOperationException("export"));
-            _keyManagementService.Setup(x => x.PublishUilmExportNotification(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            _keyManagementService.Setup(x => x.RunUilmExportAsync(evt)).ThrowsAsync(new InvalidOperationException("export"));
+            _keyManagementService.Setup(x => x.PublishUilmExportNotification(It.IsAny<UilmExportOutcome>()))
                 .ThrowsAsync(new Exception("notification"));
             var logger = new CapturingLogger<UilmExportEventConsumer>();
 
             var act = () => new UilmExportEventConsumer(_keyManagementService.Object, logger).Consume(evt);
 
             (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("export");
-            _keyManagementService.Verify(x => x.PublishUilmExportNotification(false, "file-9", "cor-5", "tenant-x"), Times.Once);
+            _keyManagementService.Verify(x => x.PublishUilmExportNotification(It.Is<UilmExportOutcome>(o => !o.IsSuccess && o.FileId == "file-9")), Times.Once);
             logger.Entries.Where(e => e.Level == LogLevel.Error).Should().HaveCount(2);
         }
 
@@ -504,14 +636,14 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_C3_when_the_import_throws_the_action_reports_false_no_webhook_and_it_rethrows()
         {
             var evt = ImportEvent();
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ThrowsAsync(new HttpRequestException("storage down"));
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ThrowsAsync(new HttpRequestException("storage down"));
             var logger = new CapturingLogger<UilmImportEventConsumer>();
 
             var act = () => ImportConsumer(logger).Consume(evt);
 
             await act.Should().ThrowAsync<HttpRequestException>();
             _published.Should().ContainSingle().Which.Should().Be(("localization.import.completed",
-                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":false}"));
+                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":false,\"messageCoRelationId\":\"cor-4\",\"result\":{\"created\":0,\"updated\":0,\"unchanged\":0,\"skipped\":0,\"newModules\":0,\"skippedLanguages\":[],\"errorCode\":\"IMPORT_FAILED\"}}"));
             _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Never);
             logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error).Which.Message.Should().Contain("f1");
         }
@@ -520,7 +652,7 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_H2_the_import_action_is_published_before_the_webhook_is_awaited()
         {
             var evt = ImportEvent();
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
             var webhook = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Returns(webhook.Task);
 
@@ -528,7 +660,7 @@ namespace Workers.Tests.LocalizationHost
 
             consume.IsCompleted.Should().BeFalse("the consumer awaits the webhook delivery");
             _published.Should().ContainSingle().Which.Should().Be(("localization.import.completed",
-                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":true}"));
+                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":true,\"messageCoRelationId\":\"cor-4\",\"result\":{\"created\":0,\"updated\":0,\"unchanged\":0,\"skipped\":0,\"newModules\":0,\"skippedLanguages\":[],\"errorCode\":null}}"));
             webhook.SetResult(true);
             await consume;
             _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
@@ -538,7 +670,7 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_H12_the_import_webhook_body_is_unchanged()
         {
             var evt = ImportEvent();
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
             object? body = null;
             _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Callback<object>(b => body = b).ReturnsAsync(true);
 
@@ -554,7 +686,7 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_C5_when_the_webhook_throws_the_action_is_still_published_and_the_consumer_does_not_throw()
         {
             var evt = ImportEvent();
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
             _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).ThrowsAsync(new Exception("webhook repository down"));
             var logger = new CapturingLogger<UilmImportEventConsumer>();
 
@@ -569,7 +701,7 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_C5_when_the_webhook_is_not_delivered_the_consumer_warns_and_continues()
         {
             var evt = ImportEvent();
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
             _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).ReturnsAsync(false);
             var logger = new CapturingLogger<UilmImportEventConsumer>();
 
@@ -583,7 +715,7 @@ namespace Workers.Tests.LocalizationHost
         public async Task Spec7_when_publishing_the_import_action_throws_the_webhook_is_still_called()
         {
             var evt = ImportEvent();
-            _keyManagementService.Setup(x => x.ImportUilmFile(evt)).ReturnsAsync(true);
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
             _actions.Setup(a => a.PublishAsync(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new Exception("action down"));
             _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).ReturnsAsync(true);
@@ -592,6 +724,75 @@ namespace Workers.Tests.LocalizationHost
 
             await act.Should().NotThrowAsync();
             _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+        }
+
+        // ---- SPEC20: the import notification ----
+
+        [Fact]
+        public async Task Spec20_H9_H10_the_notification_then_the_action_then_the_webhook_each_run_once_with_the_result()
+        {
+            var evt = ImportEvent();
+            var result = new UilmImportResult { Created = 1, Updated = 1, Skipped = 1, NewModules = 1, SkippedLanguages = new[] { "it-IT" } };
+            var order = new List<string>();
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(result);
+            _notifications.Setup(n => n.NotifyImportEvent(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<UilmImportResult>()))
+                .Callback(() => order.Add("notification")).ReturnsAsync(true);
+            _actions.Setup(a => a.PublishAsync(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .Callback<string, object?, string?, CancellationToken>((name, data, _, _) => { order.Add("action"); _published.Add((name, JsonSerializer.Serialize(data))); })
+                .Returns(Task.CompletedTask);
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).Callback(() => order.Add("webhook")).ReturnsAsync(true);
+
+            await ImportConsumer().Consume(evt);
+
+            order.Should().Equal("notification", "action", "webhook");
+            _notifications.Verify(n => n.NotifyImportEvent(true, "cor-4", "f1", result), Times.Once);
+            _published.Should().ContainSingle().Which.Json.Should().Be(
+                "{\"fileId\":\"f1\",\"projectKey\":\"p1\",\"isSuccess\":true,\"messageCoRelationId\":\"cor-4\"," +
+                "\"result\":{\"created\":1,\"updated\":1,\"unchanged\":0,\"skipped\":1,\"newModules\":1,\"skippedLanguages\":[\"it-IT\"],\"errorCode\":null}}");
+        }
+
+        [Fact]
+        public async Task Spec20_C15_a_partially_applied_import_is_notified_and_published_as_failed_without_the_webhook()
+        {
+            var evt = ImportEvent();
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(UilmImportResult.Failed(UilmImportErrorCodes.PartiallyApplied));
+
+            await ImportConsumer().Consume(evt);
+
+            _notifications.Verify(n => n.NotifyImportEvent(false, "cor-4", "f1", It.Is<UilmImportResult>(r => r.ErrorCode == "PARTIALLY_APPLIED")), Times.Once);
+            _published.Should().ContainSingle().Which.Json.Should().Contain("\"isSuccess\":false").And.Contain("\"errorCode\":\"PARTIALLY_APPLIED\"");
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Spec20_C16_a_failing_notification_is_logged_and_the_action_and_webhook_still_run()
+        {
+            var evt = ImportEvent();
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ReturnsAsync(new UilmImportResult());
+            _notifications.Setup(n => n.NotifyImportEvent(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<UilmImportResult>()))
+                .ThrowsAsync(new HttpRequestException("notification service down"));
+            _webHookService.Setup(x => x.CallWebhook(It.IsAny<object>())).ReturnsAsync(true);
+            var logger = new CapturingLogger<UilmImportEventConsumer>();
+
+            var act = () => ImportConsumer(logger).Consume(evt);
+
+            await act.Should().NotThrowAsync();
+            _notifications.Verify(n => n.NotifyImportEvent(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<UilmImportResult>()), Times.Once);
+            _published.Should().ContainSingle().Which.Json.Should().Contain("\"isSuccess\":true");
+            _webHookService.Verify(x => x.CallWebhook(It.IsAny<object>()), Times.Once);
+            logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error).Which.Message.Should().Contain("f1").And.NotContain("Sichern");
+        }
+
+        [Fact]
+        public async Task Spec20_C3_when_the_import_throws_the_notification_reports_the_failure_once_and_it_rethrows()
+        {
+            var evt = ImportEvent();
+            _keyManagementService.Setup(x => x.ImportUilmFileWithResultAsync(evt)).ThrowsAsync(new HttpRequestException("storage down"));
+
+            var act = () => ImportConsumer().Consume(evt);
+
+            await act.Should().ThrowAsync<HttpRequestException>();
+            _notifications.Verify(n => n.NotifyImportEvent(false, "cor-4", "f1", It.Is<UilmImportResult>(r => r.ErrorCode == "IMPORT_FAILED")), Times.Once);
         }
     }
 }

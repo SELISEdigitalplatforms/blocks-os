@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Search } from "lucide-react";
+import { formatUiDate } from "@/lib/ui-locale";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { KindBadge, Segmented } from "@/modules/logic/function-app/pages/playground-page/parts/common";
@@ -10,7 +11,7 @@ import type { ICollectionEntry, IDeployedFunction } from "@/modules/logic/functi
 import { dayOf, searchHistory, type HistoryDay, type IHistoryEntry } from "@/modules/logic/function-app/utils/playground/history";
 import { badgeOf, labelOf } from "@/modules/logic/function-app/utils/playground/model";
 
-const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+const clock = (at: number) => formatUiDate(new Date(at), { intl: { hour: "2-digit", minute: "2-digit", hour12: false } });
 
 const resultClass = (entry: IHistoryEntry) => {
   if (entry.status >= 500 || entry.label === "failed") return "bg-red-100 text-red-800";

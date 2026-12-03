@@ -81,5 +81,8 @@
   "TOAST.FAILED": "Failed",
   "TOAST.INFO": "Info",
   "USE_PROJECT.PROJECT_CREATED": "Your project has been created.",
-  "NAVIGATION.LOCALIZATION": "Localization"
+  "NAVIGATION.LOCALIZATION": "Localization",
+  "PUBLISH_IMPACT.NEEDS_PUBLISH": "Needs publish",
+  "PUBLISH_IMPACT.HINT_TOOLTIP": "Saved now, but apps see it only after you click Publish Changes on the Translations page.",
+  "PUBLISH_IMPACT.TOAST_REMINDER": "Publish changes to update the language files."
 }

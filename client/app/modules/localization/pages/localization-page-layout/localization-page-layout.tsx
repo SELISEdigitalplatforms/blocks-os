@@ -10,9 +10,19 @@ import { LanguageTable } from "@/modules/localization/pages/language-table/langu
 import { ModuleTable } from "@/modules/localization/pages/modules/module-table/module-table";
 import { ModuleDetails } from "@/modules/localization/pages/modules/module-details/module-details";
 import { ExtensionGuides } from "@/modules/localization/pages/extension-guides/extension-guides";
+import { ExportTracker } from "@/modules/localization/components/export-tracker/export-tracker";
 
+/**
+ * Every Localization route renders through this layout, so the export tracker here follows started exports on
+ * any Localization page (SPEC24 D2).
+ */
 function LocalizationPageLayout({ children }: { children: React.ReactNode }) {
-  return <div className="h-full w-full min-w-0 p-6">{children}</div>;
+  return (
+    <div className="h-full w-full min-w-0 p-6">
+      <ExportTracker />
+      {children}
+    </div>
+  );
 }
 
 export function LocalizationLanguageHomePage() {

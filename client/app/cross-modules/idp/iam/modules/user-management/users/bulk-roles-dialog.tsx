@@ -205,9 +205,10 @@ export const BulkRolesDialog = ({
                             title={role.slug}
                           >
                             {isRemove && heldCount !== undefined
-                              ? t("BULK_ROLES_DIALOG.HELD_BY", {
-                                  count: heldCount,
-                                  total: selectedCount,
+                              ? t("BULK_ROLES_DIALOG.HELD_BY_SELECTED", {
+                                  // `count` drives the plural form of "selected user(s)".
+                                  count: selectedCount,
+                                  held: heldCount,
                                 })
                               : role.slug}
                           </span>

@@ -7,7 +7,7 @@ export { KEY_MODE_INSTRUCTIONS_MD } from "./key-mode-instructions";
 export const EXTENSION_WEBSTORE_URL =
   "https://chromewebstore.google.com/detail/selise-blocks-assistant/ehnhmdghlkaeaiinoahgipdeogkikjem";
 
-const EXTENSION_GUIDE_IMAGE_PATH = "/assets/images/extension-guide";
+const EXTENSION_GUIDE_IMAGE_PATH = "/assets/images/localization/extension-guide";
 const MODULE = "localization.tools";
 
 const text = (key: string) => tStatic(MODULE, key);
@@ -68,8 +68,8 @@ export const getSetupSteps = () =>
         {
           src: `${EXTENSION_GUIDE_IMAGE_PATH}/guide_3.png`,
           alt: text("EXTENSION_GUIDE_STEPS.STEP_4_IMAGE_1_ALT"),
-          width: 714,
-          height: 1392,
+          width: 696,
+          height: 1350,
         },
         {
           src: `${EXTENSION_GUIDE_IMAGE_PATH}/guide_4.png`,
@@ -86,8 +86,8 @@ export const getSetupSteps = () =>
         {
           src: `${EXTENSION_GUIDE_IMAGE_PATH}/guide_5.png`,
           alt: text("EXTENSION_GUIDE_STEPS.STEP_5_IMAGE_ALT"),
-          width: 700,
-          height: 1396,
+          width: 698,
+          height: 1384,
         },
       ],
     },

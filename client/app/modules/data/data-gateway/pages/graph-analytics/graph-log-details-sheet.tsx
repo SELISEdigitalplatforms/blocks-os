@@ -113,13 +113,16 @@ export const GraphLogDetailsSheet = ({ item, open, onOpenChange }: GraphLogDetai
                 {t("GRAPH_LOG_DETAILS_SHEET.WHERE_THE_TIME_WENT")}
               </span>
               <PhaseBreakdown
-                phases={toPhaseRows({
-                  databaseMs: item.databaseMs,
-                  policyMs: item.policyMs,
-                  validationMs: item.validationMs,
-                  publishMs: item.publishMs,
-                  totalMs: item.duration,
-                })}
+                phases={toPhaseRows(
+                  {
+                    databaseMs: item.databaseMs,
+                    policyMs: item.policyMs,
+                    validationMs: item.validationMs,
+                    publishMs: item.publishMs,
+                    totalMs: item.duration,
+                  },
+                  t,
+                )}
                 total={item.duration}
               />
             </div>

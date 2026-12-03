@@ -1,6 +1,7 @@
 using Blocks.Genesis;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Services;
+using Localization.DomainService.Services.Import;
 using Localization.DomainService.Services.UilmStorage;
 using Localization.DomainService.Shared;
 using Localization.DomainService.Utilities;
@@ -26,6 +27,7 @@ namespace Api.Controllers.Localization
         private readonly IValidator<TranslateBlocksLanguageKeysRequest> _translateBlocksLanguageKeysRequestValidator;
         private readonly IValidator<GetKeysRequest> _getKeysRequestValidator;
         private readonly IValidator<DeleteKeysRequest> _deleteKeysRequestValidator;
+        private readonly IUilmImportReviewService _uilmImportReviewService;
 
 
         /// <summary>
@@ -37,14 +39,17 @@ namespace Api.Controllers.Localization
         /// <param name="translateBlocksLanguageKeysRequestValidator">The validator for TranslateBlocksLanguageKeysRequest.</param>
         /// <param name="getKeysRequestValidator">The validator for GetKeysRequest.</param>
         /// <param name="deleteKeysRequestValidator">The validator for DeleteKeysRequest.</param>
+        /// <param name="uilmImportReviewService">The step-wise key import: review, review pages and the checked apply.</param>
 
         public KeyController(
             IKeyManagementService keyManagementService,
             IValidator<TranslateBlocksLanguageKeyRequest> translateBlocksLanguageKeyRequestValidator,
             IValidator<TranslateBlocksLanguageKeysRequest> translateBlocksLanguageKeysRequestValidator,
             IValidator<GetKeysRequest> getKeysRequestValidator,
-            IValidator<DeleteKeysRequest> deleteKeysRequestValidator)
+            IValidator<DeleteKeysRequest> deleteKeysRequestValidator,
+            IUilmImportReviewService uilmImportReviewService)
         {
+            _uilmImportReviewService = uilmImportReviewService;
             _keyManagementService = keyManagementService;
             _translateBlocksLanguageKeyRequestValidator = translateBlocksLanguageKeyRequestValidator;
             _translateBlocksLanguageKeysRequestValidator = translateBlocksLanguageKeysRequestValidator;
@@ -480,35 +485,118 @@ namespace Api.Controllers.Localization
         }
 
         /// <summary>
-        /// Imports a UILM file. Existing keys are updated. Existing modules are not replaced. New keys are added; removed keys are ignored.
+        /// Imports a UILM file. Existing keys merge (a non-empty value replaces that language's value; empty values and
+        /// languages absent from the file keep the stored ones). New keys are added; removed keys are ignored.
+        /// Without <c>ReviewId</c> the file is queued as before (the CLI and the browser extension). With it, the review
+        /// is re-checked first: 400 REVIEW_NOT_FOUND, REVIEW_FILE_MISMATCH, REVIEW_MISMATCH or NOTHING_TO_IMPORT;
+        /// 409 REVIEW_ALREADY_APPLIED, FILE_CHANGED or KEYS_CHANGED_AFTER_REVIEW. The result is notified with MessageCoRelationId.
         /// </summary>
-        /// <param name="request">The request containing the UILM file data and project key.</param>
-        /// <returns>An <see cref="IActionResult"/> indicating the success or failure of the import operation.</returns>
+        /// <param name="request">The FileId and MessageCoRelationId, plus ReviewId, ContentHash and ReviewFingerprint of a review.</param>
+        /// <returns>200 when queued; 400 FILE_ID_REQUIRED for a blank FileId.</returns>
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::uilmimport")]
         public async Task<IActionResult> UilmImport([FromBody] UilmImportRequest request)
         {
             if (request == null) return BadRequest(new BaseMutationResponse());
-            
+
+            if (!string.IsNullOrWhiteSpace(request.ReviewId))
+            {
+                var outcome = await _uilmImportReviewService.ApplyAsync(request).ConfigureAwait(false);
+                return StatusCode(outcome.StatusCode, outcome.Response);
+            }
+
+            if (string.IsNullOrWhiteSpace(request.FileId) || request.FileId.Trim().Length > UilmImportLimits.MaxFileIdLength)
+            {
+                return BadRequest(new BaseMutationResponse
+                {
+                    IsSuccess = false,
+                    Errors = new Dictionary<string, string> { { nameof(UilmImportRequest.FileId), UilmImportErrorCodes.FileIdRequired } }
+                });
+            }
+
             await _keyManagementService.SendUilmImportEvent(request);
             return Ok(new BaseMutationResponse { IsSuccess = true });
         }
 
         /// <summary>
-        /// Exports all modules or selected ones with their keys.
+        /// Reviews an uploaded key file (JSON, CSV or XLSX) against the project without writing any key, module or
+        /// language: new, changed, unchanged and blocked keys per module, unknown languages and warnings. The review
+        /// is kept for 60 minutes for <see cref="UilmImportReviewKeysAsync"/> and <see cref="UilmImport"/>.
         /// </summary>
-        /// <param name="request">The request containing the project key and optional module selection for export.</param>
-        /// <returns>An <see cref="IActionResult"/> indicating the success or failure of the export operation.</returns>
+        /// <param name="request">The FileId of the uploaded file.</param>
+        /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
+        /// <returns>The review; 400 FILE_ID_REQUIRED, UNSUPPORTED_FILE_TYPE, INVALID_FILE, MISSING_COLUMNS, EMPTY_FILE or
+        /// TOO_MANY_KEYS (with problems); 404 FILE_NOT_FOUND; 413 FILE_TOO_LARGE; 502 FILE_DOWNLOAD_FAILED.</returns>
+        [HttpPost]
+        [ProtectedEndPoint($"{Constants.ServiceName}::key::uilmimport")]
+        [ActionName("UilmImportPreview")]
+        public async Task<IActionResult> UilmImportPreviewAsync([FromBody] UilmImportPreviewRequest? request, CancellationToken cancellationToken)
+        {
+            var outcome = await _uilmImportReviewService.PreviewAsync(request, cancellationToken).ConfigureAwait(false);
+            return StatusCode(outcome.StatusCode, outcome.Response);
+        }
+
+        /// <summary>
+        /// One page of a review's key rows, sorted by row index, filtered by status, module and a literal,
+        /// case-insensitive key-name search. Shows the current and incoming value per language of each change.
+        /// </summary>
+        /// <param name="request">ReviewId, Page, PageSize (1–100) and the optional filters.</param>
+        /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
+        /// <returns>The page; 400 INVALID_REQUEST (per field); 404 REVIEW_NOT_FOUND (unknown, expired or another user's).</returns>
+        [HttpPost]
+        [ProtectedEndPoint($"{Constants.ServiceName}::key::uilmimport")]
+        [ActionName("UilmImportReviewKeys")]
+        public async Task<IActionResult> UilmImportReviewKeysAsync([FromBody] UilmImportReviewKeysRequest? request, CancellationToken cancellationToken)
+        {
+            var outcome = await _uilmImportReviewService.GetReviewKeysAsync(request, cancellationToken).ConfigureAwait(false);
+            return StatusCode(outcome.StatusCode, outcome.Response);
+        }
+
+        /// <summary>
+        /// Queues an export of all modules or selected ones with their keys. The request is checked first; a valid one is
+        /// recorded as InProgress and answered with the file id and name the export will have.
+        /// </summary>
+        /// <param name="request">The format, modules, languages and date range to export.</param>
+        /// <returns>200 with <c>fileId</c> and <c>fileName</c>, or 400 with error codes keyed by field.</returns>
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::uilmexport")]
         public async Task<IActionResult> UilmExport([FromBody] UilmExportRequest request)
         {
-
             if (request == null) return BadRequest(new BaseMutationResponse());
-            
 
-            await _keyManagementService.SendUilmExportEvent(request);
-            return Ok(new BaseMutationResponse { IsSuccess = true });
+            var result = await _keyManagementService.QueueUilmExportAsync(request);
+            return result.IsSuccess ? Ok(result) : BadRequest(result);
+        }
+
+        /// <summary>
+        /// Gets one export of the project by its file id, with its status (InProgress, Ready or Failed) and reason.
+        /// </summary>
+        /// <param name="request">The export's file id.</param>
+        /// <returns>The export record, 400 when the id is missing, or 404 when the project has no such export.</returns>
+        [HttpGet]
+        [ProtectedEndPoint($"{Constants.ServiceName}::key::getuilmexportedfiles")]
+        public async Task<IActionResult> GetUilmExport([FromQuery] GetUilmExportRequest request)
+        {
+            var fileId = request?.FileId?.Trim();
+            if (string.IsNullOrEmpty(fileId) || fileId.Length > GetUilmExportRequest.MaxFileIdLength)
+            {
+                return BadRequest(new BaseMutationResponse
+                {
+                    IsSuccess = false,
+                    Errors = new Dictionary<string, string> { { nameof(GetUilmExportRequest.FileId), UilmExportErrorCodes.Required } }
+                });
+            }
+
+            var result = await _keyManagementService.GetUilmExportAsync(fileId);
+            if (result is null)
+            {
+                return NotFound(new BaseMutationResponse
+                {
+                    IsSuccess = false,
+                    Errors = new Dictionary<string, string> { { nameof(GetUilmExportRequest.FileId), UilmExportErrorCodes.NotFound } }
+                });
+            }
+            return Ok(result);
         }
 
         /// <summary>
@@ -540,9 +628,10 @@ namespace Api.Controllers.Localization
         }
 
         /// <summary>
-        /// Gets a paginated list of exported UILM files.
+        /// Gets a paginated list of exports, newest first. Only Ready exports unless <c>Statuses</c> asks for others;
+        /// each row carries its effective status. Page sizes above 100 are served as 100.
         /// </summary>
-        /// <param name="request">The request containing pagination parameters.</param>
+        /// <param name="request">The request containing pagination parameters, filters and statuses.</param>
         /// <returns>A paginated list of exported UILM files.</returns>
         [HttpGet]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::getuilmexportedfiles")]
@@ -561,6 +650,26 @@ namespace Api.Controllers.Localization
                     }
                 });
             }
+
+            if (request.Statuses is { Count: > 0 })
+            {
+                var statuses = new List<string>();
+                foreach (var value in request.Statuses)
+                {
+                    if (!UilmExportStatus.TryNormalize(value, out var status))
+                    {
+                        return BadRequest(new BaseMutationResponse
+                        {
+                            IsSuccess = false,
+                            Errors = new Dictionary<string, string> { { nameof(GetUilmExportedFilesRequest.Statuses), UilmExportErrorCodes.InvalidStatus } }
+                        });
+                    }
+                    statuses.Add(status);
+                }
+                request.Statuses = statuses;
+            }
+            // Larger pages are served at the maximum rather than refused, so existing callers keep working.
+            request.PageSize = Math.Min(request.PageSize, GetUilmExportedFilesRequest.MaxPageSize);
 
             var result = await _keyManagementService.GetUilmExportedFilesAsync(request);
             return Ok(result);
