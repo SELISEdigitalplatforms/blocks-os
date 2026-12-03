@@ -8,7 +8,7 @@ namespace DataGateway.DomainService.Tests.LockIn;
 /// file. The files record today's behaviour, right or wrong, so a refactor can prove it changed nothing.
 /// </summary>
 [Collection("Mongo")]
-public class MutationLockInTests
+public partial class MutationLockInTests
 {
     private const string Single = "acknowledged itemId totalImpactedData message";
     private const string Bulk = "acknowledged itemIds totalImpactedData message";
