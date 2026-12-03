@@ -1,5 +1,6 @@
 using System.Net;
 using Blocks.Genesis;
+using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.DataAccess.Evaluation;
 using Blocks.Genesis.Entities.Data;
 using DataGateway.DomainService;
@@ -289,14 +290,23 @@ public class EngineRestOperationsTests
 
     // ---- bulk writes bounded by the read row rules (REST) ----
 
-    /// <summary>Rows are readable only by their owner; anybody signed in may edit and delete them.</summary>
-    private static SchemaDefinitionExtended ReadOwnRowsWriteAnySchema() =>
-        Schema(
+    /// <summary>
+    /// Rows are readable only by their owner; anybody signed in may edit and delete them. As schema assembly does,
+    /// the Inherited scalar fields get copies of the read row rule, so the column guard (spec #270) lets the bulk
+    /// writes filter on <c>City</c>; without them a Custom-read entity has no column policy and every field is masked.
+    /// </summary>
+    private static SchemaDefinitionExtended ReadOwnRowsWriteAnySchema()
+    {
+        var schema = Schema(
             read: SchemaAccessLevel.Custom,
             edit: SchemaAccessLevel.User,
             delete: SchemaAccessLevel.User,
             fields: new() { Field("ItemId"), Field("Name"), Field("City"), Field("Owner") },
             policies: [OwnerRule(PolicyOperation.READ, "read-owner")]);
+        SchemaPolicyDerivation.SetFieldsPolicies(schema, schema.Fields, schema.Policies.Where(p => p.PolicyType == PolicyType.RLS).ToList(),
+            schema.ItemId, string.Empty, AccessPrincipal.Anonymous);
+        return schema;
+    }
 
     private static WhereNode CityIs(string city) =>
         new(new Dictionary<string, object?> { ["City"] = new Dictionary<string, object?> { ["eq"] = city } });
