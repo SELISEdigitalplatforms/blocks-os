@@ -32,6 +32,11 @@ import {
 import { toast } from "@/hooks/use-toast";
 import { getHttpErrorMessage } from "@/modules/localization/lib/error";
 import { IModuleGets } from "@/modules/localization/models/language";
+import {
+  NEEDS_PUBLISH_FOOTER_CLASS,
+  NeedsPublishHint,
+} from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
+import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 type KeyAction = "move" | "delete";
 
@@ -110,7 +115,7 @@ const DeleteModuleModal: React.FC<DeleteModuleModalProps> = ({ module, modules, 
         toast({
           variant: "success",
           title: t("common:SUCCESS"),
-          description: getSuccessMessage(target, deleteKeys),
+          description: withPublishReminder(getSuccessMessage(target, deleteKeys)),
         });
         onClose(false);
       } else {
@@ -334,6 +339,7 @@ const DeleteModuleModal: React.FC<DeleteModuleModalProps> = ({ module, modules, 
       {isKeyCountLoading ? renderKeyCountLoading() : hasKeys && renderKeyActions()}
 
       <DialogFooter className="mt-6">
+        <NeedsPublishHint className={NEEDS_PUBLISH_FOOTER_CLASS} />
         <Button
           type="button"
           variant="secondary"

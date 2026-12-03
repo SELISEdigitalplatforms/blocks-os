@@ -39,6 +39,7 @@ import {
 import { getPageSizeOptions } from "../../language-table/language-table.utils";
 import { useScopedPath } from "@seliseblocks/genesis-os";
 import { useT, type TFunction } from "@seliseblocks/genesis-os/i18n";
+import { NeedsPublishHint } from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
 
 const compareStrings = (a: string, b: string): number => {
   if (a < b) return -1;
@@ -182,6 +183,7 @@ const RowActionsCell = ({
         >
           <Pencil className="mr-2 h-4 w-4" />
           <span>{t("common:EDIT")}</span>
+          <NeedsPublishHint variant="menu" />
         </DropdownMenuItem>
         <DropdownMenuItem
           className="cursor-pointer"
@@ -202,6 +204,7 @@ const RowActionsCell = ({
         >
           <Trash className="mr-2 h-4 w-4" />
           <span>{t("common:DELETE")}</span>
+          <NeedsPublishHint variant="menu" />
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
