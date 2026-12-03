@@ -95,6 +95,9 @@ public sealed partial class MongoGatewayDataEngine : IGatewayDataEngine
             // After the access check, the filter and the sort, so their errors keep priority, and before the read,
             // so invalid paging makes no repository call.
             var (pageNo, skip, limit) = ComputePagination(schema, command.PageNo, command.PageSize);
+            GuardColumns(entity, command.Where, command.Order,
+                (ColumnRuleGuard.ListFilterArgument, command.LegacyFilterJson),
+                (ColumnRuleGuard.ListSortArgument, command.LegacySortJson));
 
             gatewayOperation.CollectionName = schema.CollectionName;
             gatewayOperation.MongoQuery = new BsonDocument
@@ -194,6 +197,24 @@ public sealed partial class MongoGatewayDataEngine : IGatewayDataEngine
         return ParseSortDocument(sortJson);
     }
 
+    /// <summary>
+    /// Refuses a filter or sort that could reveal a value a column rule hides from the caller
+    /// (<see cref="ColumnRuleGuard"/>): the typed <c>where</c> / <c>order</c> first, then the legacy raw-JSON arguments.
+    /// Called after the access check and the filter, sort and paging validation, so their errors keep priority, and
+    /// before the first repository call, so a refused request reads, counts and changes nothing.
+    /// </summary>
+    private void GuardColumns(
+        EntityModel entity,
+        WhereNode? where,
+        IReadOnlyList<OrderItem>? order,
+        (string Name, string? Json) legacyFilter,
+        (string Name, string? Json)? legacySort = null)
+    {
+        var principal = _principals.Current;
+        ColumnRuleGuard.Check(_resolver, principal, entity, where, order);
+        ColumnRuleGuard.CheckLegacyArguments(_resolver, principal, entity, legacyFilter, legacySort);
+    }
+
     /// <summary>Throws GatewayException if RLS denies read access.</summary>
     private void EnsureReadAccess(PolicyEvaluationResult rlsResult, SchemaDefinitionExtended schema)
     {
@@ -281,7 +302,11 @@ public sealed partial class MongoGatewayDataEngine : IGatewayDataEngine
         throw new GatewayException(GraphQlConstant.ValidationErrorErrorCode, message);
     }
 
-    /// <summary>Parses sort JSON into BsonDocument or null.</summary>
+    /// <summary>Parses sort JSON into BsonDocument or null; a blank legacy sort counts as not sent (spec #270 rule 4).</summary>
     private static BsonDocument? ParseSortDocument(string? sortJson) =>
-        string.IsNullOrEmpty(sortJson) ? null : BsonSerializer.Deserialize<BsonDocument>(sortJson);
+        string.IsNullOrWhiteSpace(sortJson) ? null : BsonSerializer.Deserialize<BsonDocument>(sortJson);
+
+    /// <summary>A mutation's legacy filter, or null (no filter) when it is blank: a blank value counts as not sent (spec #270 rule 4).</summary>
+    private static string? LegacyFilterOrNull(string? filterJson) =>
+        string.IsNullOrWhiteSpace(filterJson) ? null : filterJson;
 }

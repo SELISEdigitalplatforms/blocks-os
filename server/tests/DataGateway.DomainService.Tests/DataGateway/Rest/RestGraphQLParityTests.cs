@@ -15,7 +15,7 @@ using DataGateway.DomainService.Repositories;
 using DataGateway.DomainService.Schemas;
 using DataGateway.DomainService.Services;
 using DataGateway.Rest;
-using DataGateway.Rest.Access;
+using DataGateway.DomainService.Helpers;
 using DataGateway.Rest.Entities;
 using DataGateway.Rest.Errors;
 using FluentAssertions;

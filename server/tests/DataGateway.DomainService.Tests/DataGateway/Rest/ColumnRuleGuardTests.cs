@@ -4,7 +4,7 @@ using Blocks.Genesis.Entities.Data;
 using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Schemas;
-using DataGateway.Rest.Access;
+using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Tests.Infrastructure;
 using FluentAssertions;
 using static DataGateway.DomainService.Tests.TestSupport;

@@ -142,7 +142,8 @@ public sealed partial class MongoGatewayDataEngine
 
         _logger.LogInformation("Updating data for schema {SchemaName}", schema.SchemaName);
         PrepareMutation(schema, PolicyOperation.EDIT, OperationLabelUpdate);
-        var filter = MutationFilterHelper.BuildFilterWithRls(command.Where?.Root, command.LegacyFilterJson, command.CheckOwner, schema, PolicyOperation.EDIT, EvaluateRlsPolicies);
+        var filter = MutationFilterHelper.BuildFilterWithRls(command.Where?.Root, LegacyFilterOrNull(command.LegacyFilterJson), command.CheckOwner, schema, PolicyOperation.EDIT, EvaluateRlsPolicies);
+        GuardColumns(entity, command.Where, null, (ColumnRuleGuard.MutationFilterArgument, command.LegacyFilterJson));
         var existingDocument = await _repository.GetItemAsync(schema.CollectionName, filter);
         if (existingDocument is null)
             return MutationInputHelper.ActionResponseNotFound(OperationLabelUpdate);
@@ -194,7 +195,8 @@ public sealed partial class MongoGatewayDataEngine
 
         _logger.LogInformation("Deleting data for schema {SchemaName}", schema.SchemaName);
         PrepareMutation(schema, PolicyOperation.DELETE, OperationLabelDelete);
-        var filter = MutationFilterHelper.BuildFilterWithRls(command.Where?.Root, command.LegacyFilterJson, command.CheckOwner, schema, PolicyOperation.DELETE, EvaluateRlsPolicies);
+        var filter = MutationFilterHelper.BuildFilterWithRls(command.Where?.Root, LegacyFilterOrNull(command.LegacyFilterJson), command.CheckOwner, schema, PolicyOperation.DELETE, EvaluateRlsPolicies);
+        GuardColumns(entity, command.Where, null, (ColumnRuleGuard.MutationFilterArgument, command.LegacyFilterJson));
         gatewayOperation.CollectionName = schema.CollectionName;
         gatewayOperation.MongoQuery = new BsonDocument { { "filter", filter } }.ToString();
         var sort = new BsonDocument();
@@ -248,8 +250,9 @@ public sealed partial class MongoGatewayDataEngine
 
         _logger.LogInformation("Bulk deleting data for schema {SchemaName}", schema.SchemaName);
         PrepareMutation(schema, PolicyOperation.DELETE, OperationLabelDelete);
-        var filter = MutationFilterHelper.BuildFilterWithRls(command.Where?.Root, command.LegacyFilterJson, command.CheckOwner, schema, PolicyOperation.DELETE, EvaluateRlsPolicies);
+        var filter = MutationFilterHelper.BuildFilterWithRls(command.Where?.Root, LegacyFilterOrNull(command.LegacyFilterJson), command.CheckOwner, schema, PolicyOperation.DELETE, EvaluateRlsPolicies);
         filter = BoundByReadRules(schema, filter, command.BoundByReadRules);
+        GuardColumns(entity, command.Where, null, (ColumnRuleGuard.MutationFilterArgument, command.LegacyFilterJson));
         gatewayOperation.CollectionName = schema.CollectionName;
         gatewayOperation.MongoQuery = new BsonDocument { { "filter", filter } }.ToString();
         var isHardDelete = command.HardDelete;
@@ -439,8 +442,9 @@ public sealed partial class MongoGatewayDataEngine
 
         _logger.LogInformation("Bulk updating data for schema {SchemaName}", schema.SchemaName);
         PrepareMutation(schema, PolicyOperation.EDIT, OperationLabelUpdate);
-        var filter = MutationFilterHelper.BuildFilterWithRls(command.Where?.Root, command.LegacyFilterJson, command.CheckOwner, schema, PolicyOperation.EDIT, EvaluateRlsPolicies);
+        var filter = MutationFilterHelper.BuildFilterWithRls(command.Where?.Root, LegacyFilterOrNull(command.LegacyFilterJson), command.CheckOwner, schema, PolicyOperation.EDIT, EvaluateRlsPolicies);
         filter = BoundByReadRules(schema, filter, command.BoundByReadRules);
+        GuardColumns(entity, command.Where, null, (ColumnRuleGuard.MutationFilterArgument, command.LegacyFilterJson));
         gatewayOperation.CollectionName = schema.CollectionName;
         gatewayOperation.MongoQuery = new BsonDocument { { "filter", filter } }.ToString();
         var existingDocuments = await _repository.GetItemsAsync(schema.CollectionName, filter);
