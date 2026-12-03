@@ -370,6 +370,42 @@ namespace Localization.DomainService.Tests
             result.Should().Be("Nombre: Juan");
         }
 
+        [Theory]
+        [InlineData("Das Meeting beginnt um 9:30 Uhr", "The meeting starts at 9.30")]
+        [InlineData("Remarque : les modifications sont enregistrées automatiquement", "Note that changes are saved automatically")]
+        [InlineData("Seitenverhältnis 16:9", "Aspect ratio 16 by 9")]
+        [InlineData("Hinweis: Änderungen werden automatisch gespeichert", "Changes are saved automatically")]
+        public void FormatAiTextKeepsAColonThatBelongsToTheTranslation(string aiText, string sourceText)
+        {
+            var result = AssistantService.FormatAiTextForSuggestTranslation(aiText, sourceText, "German");
+
+            result.Should().Be(aiText);
+        }
+
+        [Theory]
+        [InlineData("Translation: Senden")]
+        [InlineData("translated text: Senden")]
+        [InlineData("Translation to German: Senden")]
+        [InlineData("**Translation**: Senden")]
+        [InlineData("Output: Senden")]
+        [InlineData("Result: \"Senden\"")]
+        [InlineData("German: Senden")]
+        [InlineData("german translation: Senden")]
+        public void FormatAiTextRemovesAnEchoedLabel(string aiText)
+        {
+            var result = AssistantService.FormatAiTextForSuggestTranslation(aiText, "Send", "German");
+
+            result.Should().Be("Senden");
+        }
+
+        [Fact]
+        public void FormatAiTextKeepsAnotherLanguageNameBeforeAColon()
+        {
+            var result = AssistantService.FormatAiTextForSuggestTranslation("Französisch: Ausgewählt", "French selected", "German");
+
+            result.Should().Be("Französisch: Ausgewählt");
+        }
+
         #endregion
 
         #region PrepareHttpRequest Tests
