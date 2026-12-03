@@ -248,6 +248,29 @@ namespace Workflow.DomainService.Services
             };
         }
 
+        /// <summary>Refusal text when a workflow's only triggers are Manual Triggers.</summary>
+        public const string OnlyManualTriggersMessage =
+            "This workflow has only Manual Triggers, so it cannot be published. Add another trigger to publish it.";
+
+        /// <summary>
+        /// A Manual Trigger never starts a published workflow, so a workflow whose triggers are all Manual Triggers
+        /// would never run once published: it is refused. Null when the workflow has any other trigger, or none at all.
+        /// </summary>
+        private BaseMutationResponse? ValidateNotOnlyManualTriggers(string tenantId, string? workflowId, IEnumerable<NodeEntity> nodes)
+        {
+            var triggers = nodes.Where(n => n.Category == LogicConstants.TriggerCategory).ToList();
+            if (triggers.Count == 0) return null;
+            if (!triggers.All(n => string.Equals(n.Type, LogicConstants.ManualTriggerNodeType, StringComparison.Ordinal))) return null;
+
+            _logger.LogWarning("Publish rejected in tenant {TenantId}: workflow {WorkflowId} has only Manual Triggers", tenantId, workflowId);
+            return new BaseMutationResponse
+            {
+                IsSuccess = false,
+                ItemId = null,
+                Errors = new Dictionary<string, string> { { MessageKey, OnlyManualTriggersMessage } }
+            };
+        }
+
         private static List<NodeEntity> CloneTriggerNodes(IEnumerable<NodeEntity> nodes)
         {
             return nodes.Where(n => n.Category == LogicConstants.TriggerCategory).Select(n => new NodeEntity
@@ -684,6 +707,12 @@ namespace Workflow.DomainService.Services
             };
 
             // Before anything changes: a rejected publish leaves the workflow and its schedules untouched.
+            var manualOnlyError = ValidateNotOnlyManualTriggers(tenantId, workflow.ItemId, workflow.Nodes);
+            if (manualOnlyError != null)
+            {
+                return manualOnlyError;
+            }
+
             var actionError = await ValidateActionTriggersAsync(tenantId, workflow.Nodes);
             if (actionError != null)
             {
@@ -802,6 +831,12 @@ namespace Workflow.DomainService.Services
             }
 
             // Before anything changes: a rejected publish leaves the workflow and its schedules untouched.
+            var manualOnlyError = ValidateNotOnlyManualTriggers(tenantId, workflow.ItemId, version.Snapshot.Nodes);
+            if (manualOnlyError != null)
+            {
+                return manualOnlyError;
+            }
+
             var actionError = await ValidateActionTriggersAsync(tenantId, version.Snapshot.Nodes);
             if (actionError != null)
             {
