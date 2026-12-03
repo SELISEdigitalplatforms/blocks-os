@@ -52,6 +52,8 @@ namespace Mail.DomainService.Tests
             provider.Setup(p => p.GetCollection<MailServerConfiguration>("MailServerConfigurations"))
                 .Returns(_database.GetCollection<MailServerConfiguration>("MailServerConfigurations"));
             provider.Setup(p => p.GetCollection<BsonDocument>("Users")).Returns(_database.GetCollection<BsonDocument>("Users"));
+            provider.Setup(p => p.GetCollection<BsonDocument>("IdentityConfigurations"))
+                .Returns(_database.GetCollection<BsonDocument>("IdentityConfigurations"));
             var repository = new MailRepository(provider.Object, new Blocks.TestSupport.PassThroughBlocksDataAccess());
 
             var validator = new EmailValidator(new CommonEmailValidator(repository),
@@ -88,6 +90,15 @@ namespace Mail.DomainService.Tests
         private IMongoCollection<BsonDocument> Templates() => _database.GetCollection<BsonDocument>("EmailTemplates");
         private IMongoCollection<BsonDocument> Configurations() => _database.GetCollection<BsonDocument>("MailServerConfigurations");
         private IMongoCollection<BsonDocument> Users() => _database.GetCollection<BsonDocument>("Users");
+        private IMongoCollection<BsonDocument> IdentityConfigurations() => _database.GetCollection<BsonDocument>("IdentityConfigurations");
+
+        /// <summary>The IAM settings document, as IAM writes it; <paramref name="defaultLanguage"/> null leaves the field out.</summary>
+        private void SetProjectDefaultLanguage(string? defaultLanguage)
+        {
+            var doc = new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "IsOidcEnabled", true } };
+            if (defaultLanguage is not null) doc.Add("DefaultLanguage", defaultLanguage);
+            IdentityConfigurations().InsertOne(doc);
+        }
 
         /// <summary>A template document; <paramref name="organizationId"/> null leaves the element out.</summary>
         private static BsonDocument Template(string id, string? organizationId, string? configurationId, string name = Purpose, string language = Language)
@@ -261,14 +272,108 @@ namespace Mail.DomainService.Tests
         }
 
         [Fact]
-        public async Task Example6_C5_NoTemplateForTheLanguageInAnyOrganization_Returns400WithTheTemplateMessage()
+        public async Task Example6_NoTemplateForTheLanguage_NoProjectDefault_FallsBackToEnUs()
         {
             var response = await HttpSend("acme", language: "zz-ZZ");
+
+            response.IsSuccess.Should().BeTrue();
+            _sent!.EmailTemplate.ItemId.Should().Be("T2");
+            _sent.Language.Should().Be("en-US");
+            _sent.MailServerConfiguration.ItemId.Should().Be("C-acme");
+            _selectionReads.Should().Be(3, "zz-ZZ, then en-US, then the configuration");
+            _logger.Lines.Should().ContainSingle(l => l.Message.StartsWith("MAIL LANGUAGE FALLBACK:"))
+                .Which.Message.Should().Contain("no OrderConfirmation template in zz-ZZ; using the fallback language en-US");
+            _logger.Lines.Should().Contain(l => l.Message.StartsWith("MAIL MAPPING") && l.Message.Contains("languageSource=fallback"));
+        }
+
+        [Fact]
+        public async Task C5_NoTemplateInTheRequestedTheProjectDefaultOrTheFallbackLanguage_Returns400WithTheTemplateMessage()
+        {
+            SetProjectDefaultLanguage("de-CH");
+            Templates().InsertOne(Template("T6", "default", "C-def", name: "Contract", language: "fr-FR"));
+
+            var response = await HttpSend("acme", purpose: "Contract", language: "en-CH");
 
             response.IsSuccess.Should().BeFalse();
             response.Errors.Should().ContainKey("Name").WhoseValue.Should().Be(TemplateMissingMessage);
             _sender.Verify(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>()), Times.Never);
-            _selectionReads.Should().Be(1, "no template, so no configuration read");
+            _selectionReads.Should().Be(3, "en-CH, de-CH and en-US were looked up; no template, so no configuration read");
+            _logger.Lines.Should().Contain(l => l.Message.StartsWith("MAIL MAPPING: no EmailTemplate") && l.Message.Contains("languageSource=none"));
+            _logger.Lines.Should().ContainSingle(l => l.Message.StartsWith("MAIL REJECTED (validation):"))
+                .Which.Message.Should().Contain("language=en-CH");
+        }
+
+        [Fact]
+        public async Task SignatureCase_EnChWithoutTemplate_UsesTheProjectDefaultLanguage()
+        {
+            SetProjectDefaultLanguage("de-CH");
+            Templates().InsertMany([
+                Template("T6-de", "default", "C-def", name: "EsignatureLoginLink", language: "de-CH"),
+                Template("T6-en", "default", "C-def", name: "EsignatureLoginLink", language: "en-US")
+            ]);
+
+            var response = await HttpSend(null, purpose: "EsignatureLoginLink", language: "en-CH");
+
+            response.IsSuccess.Should().BeTrue();
+            ExpectSentAfterFallback("T6-de", "de-CH");
+            _logger.Lines.Should().Contain(l => l.Message.StartsWith("MAIL MAPPING") && l.Message.Contains("languageSource=project-default"));
+        }
+
+        [Fact]
+        public async Task ProjectDefaultWithoutTemplate_FallsBackToEnUs()
+        {
+            SetProjectDefaultLanguage("de-CH");
+            Templates().InsertOne(Template("T6-en", "default", "C-def", name: "EsignatureLoginLink", language: "en-US"));
+
+            (await HttpSend(null, purpose: "EsignatureLoginLink", language: "en-CH")).IsSuccess.Should().BeTrue();
+
+            ExpectSentAfterFallback("T6-en", "en-US");
+        }
+
+        [Fact]
+        public async Task RequestedLanguageWithTemplate_IsUsed_AndTheProjectDefaultIsNeverRead()
+        {
+            SetProjectDefaultLanguage("de-CH");
+            Templates().InsertOne(Template("T6-de", "default", "C-def", language: "de-CH"));
+
+            (await HttpSend(null)).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T1", "C-def");
+            _sent!.Language.Should().Be("en-US");
+            _logger.Lines.Should().NotContain(l => l.Message.StartsWith("MAIL LANGUAGE FALLBACK"));
+            _logger.Lines.Should().Contain(l => l.Message.StartsWith("MAIL MAPPING") && l.Message.Contains("languageSource=requested"));
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        public async Task BlankLanguage_GoesStraightToTheProjectDefault(string blank)
+        {
+            SetProjectDefaultLanguage("de-CH");
+            Templates().InsertOne(Template("T6-de", "default", "C-def", language: "de-CH"));
+
+            (await HttpSend(null, language: blank)).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T6-de", "C-def");
+            _sent!.Language.Should().Be("de-CH");
+        }
+
+        [Fact]
+        public async Task ProjectDefaultEqualToTheFallback_IsLookedUpOnce()
+        {
+            SetProjectDefaultLanguage("en-US");
+
+            (await HttpSend("acme", language: "zz-ZZ")).IsSuccess.Should().BeTrue();
+
+            _selectionReads.Should().Be(3, "zz-ZZ, en-US once, then the configuration");
+        }
+
+        private void ExpectSentAfterFallback(string templateId, string language)
+        {
+            _sent.Should().NotBeNull();
+            _sent!.EmailTemplate.ItemId.Should().Be(templateId);
+            _sent.Language.Should().Be(language);
+            _sent.MailServerConfiguration.ItemId.Should().Be("C-def");
         }
 
         [Fact]

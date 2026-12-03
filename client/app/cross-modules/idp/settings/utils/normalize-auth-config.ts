@@ -115,5 +115,6 @@ export const normalizeAuthConfigResponse = (
       "collectPasswordOnActivation",
       "CollectPasswordOnActivation",
     ),
+    defaultLanguage: readString(raw, "defaultLanguage", "DefaultLanguage"),
   };
 };
