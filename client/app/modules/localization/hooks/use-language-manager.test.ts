@@ -1221,6 +1221,7 @@ describe("localization/hooks/use-language-manager", () => {
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
       ["get-language-modules"],
       ["get-blocksLanguageKeys", "duplicate-summary"],
+      ["localization-publish-status", "changes-since"],
     ]);
   });
 
@@ -1723,5 +1724,80 @@ describe("localization/hooks/use-language-manager", () => {
         await hooks.fetchKeyTranslationBaseline(freshClient(), "tenant-1", "k1", "fr-FR"),
       ).toBeNull();
     });
+  });
+});
+
+describe("localization/hooks/use-language-manager — publish status (SPEC19)", () => {
+  const MARKER = "localization.unpublishedStructureChange.tenant-1";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    project.tenantId = "tenant-1";
+    localStorage.clear();
+  });
+
+  it.each([
+    ["useSaveLanguage (add a language)", () => hooks.useSaveLanguage(), "saveLanguage", { success: true }, { languageCode: "fr-FR", languageName: "French" }],
+    ["useDeleteLanguage", () => hooks.useDeleteLanguage(), "deleteLanguage", { isSuccess: true }, { languageName: "French" }],
+    ["useSaveLanguageModule (create)", () => hooks.useSaveLanguageModule(), "saveLanguageModule", { success: true }, { moduleName: "spec19" }],
+    ["useDeleteLanguageModule", () => hooks.useDeleteLanguageModule(), "deleteLanguageModule", { isSuccess: true }, { itemId: "m1" }],
+  ] as const)("%s records the browser marker on success (H8)", async (_label, hook, method, response, payload) => {
+    (svc[method] as ReturnType<typeof vi.fn>).mockResolvedValue(response);
+    const { result } = renderQ(hook);
+    await (result.current.mutateAsync as (p: unknown) => Promise<unknown>)(payload);
+    expect(localStorage.getItem(MARKER)).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it.each([
+    ["useSaveLanguage", () => hooks.useSaveLanguage(), "saveLanguage", { success: false }, { languageCode: "fr-FR", languageName: "French" }],
+    ["useDeleteLanguage", () => hooks.useDeleteLanguage(), "deleteLanguage", { isSuccess: false }, { languageName: "French" }],
+    ["useSaveLanguageModule", () => hooks.useSaveLanguageModule(), "saveLanguageModule", { success: false }, { moduleName: "spec19" }],
+    ["useDeleteLanguageModule", () => hooks.useDeleteLanguageModule(), "deleteLanguageModule", { isSuccess: false }, { itemId: "m1" }],
+  ] as const)("%s does not record the marker when the server refuses (C14)", async (_label, hook, method, response, payload) => {
+    (svc[method] as ReturnType<typeof vi.fn>).mockResolvedValue(response);
+    const { result } = renderQ(hook);
+    await (result.current.mutateAsync as (p: unknown) => Promise<unknown>)(payload);
+    expect(localStorage.getItem(MARKER)).toBeNull();
+  });
+
+  it("records a module rename, but not a description-only edit", async () => {
+    svc.saveLanguageModule.mockResolvedValue({ success: true } as never);
+    const { queryClient, wrapper } = createQueryWrapper();
+    queryClient.setQueryData(localizationQueryKeys.modules.list("tenant-1"), [
+      { itemId: "m1", moduleName: "common" },
+    ]);
+    const { result } = renderHook(() => hooks.useSaveLanguageModule(), { wrapper });
+
+    await result.current.mutateAsync({ itemId: "m1", moduleName: "common", description: "new" });
+    expect(localStorage.getItem(MARKER)).toBeNull();
+
+    await result.current.mutateAsync({ itemId: "m1", moduleName: "shared", description: "new" });
+    expect(localStorage.getItem(MARKER)).not.toBeNull();
+  });
+
+  it.each([
+    ["useSaveBlocksLanguageKey", () => hooks.useSaveBlocksLanguageKey(), "saveBlocksLanguageKey", { itemId: "k1", keyName: "a", moduleId: "m1", resources: [] }],
+    ["useSaveBlocksLanguageKeys", () => hooks.useSaveBlocksLanguageKeys(), "saveBlocksLanguageKeys", [{ itemId: "k1", keyName: "a", moduleId: "m1", resources: [] }]],
+    ["useDeleteLanguageKey", () => hooks.useDeleteLanguageKey(), "deleteLanguageKey", { itemId: "k1" }],
+    ["useDeleteLanguageKeys", () => hooks.useDeleteLanguageKeys(), "deleteLanguageKeys", { itemIds: ["k1"] }],
+    ["useTranslateKey", () => hooks.useTranslateKey(), "translateKey", { keyId: "k1" }],
+    ["useTranslateLanguageKeys", () => hooks.useTranslateLanguageKeys(), "translateLanguageKeys", { keyIds: ["k1"] }],
+    ["useTranslateAll", () => hooks.useTranslateAll(), "translateAll", {}],
+    ["useRevertKeyTimeline", () => hooks.useRevertKeyTimeline(), "revertKeyTimeline", { itemId: "t1" }],
+  ] as const)("%s refetches the changes-since status query once (H7)", async (_label, hook, method, payload) => {
+    (svc[method] as ReturnType<typeof vi.fn>).mockResolvedValue({ isSuccess: true, success: true });
+    const { queryClient, wrapper } = createQueryWrapper();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const { result } = renderHook(hook, { wrapper });
+
+    await (result.current.mutateAsync as (p: unknown) => Promise<unknown>)(payload);
+    expect(
+      invalidate.mock.calls.filter(
+        ([filters]) =>
+          JSON.stringify(filters?.queryKey) ===
+          JSON.stringify(localizationQueryKeys.publishStatus.changesSincePrefix),
+      ),
+    ).toHaveLength(1);
+    expect(localStorage.getItem(MARKER)).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -169,6 +169,22 @@ describe("key-details (extra coverage)", () => {
     expect(screen.getByText(/Page 1 of/)).toBeTruthy();
   });
 
+  it("marks Auto-translate (menu and confirmation) as needing a publish (SPEC19 H1)", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<KeyDetails />, { route });
+    const trigger = screen
+      .getAllByRole("button")
+      .find((b) => b.querySelector(".lucide-ellipsis-vertical"))!;
+    await user.click(trigger);
+    const item = await screen.findByRole("menuitemradio", { name: "Auto-translate" });
+    expect(within(item).getByText("Needs publish")).toBeInTheDocument();
+    await user.click(item);
+    expect(within(await screen.findByRole("dialog")).getByText("Needs publish")).toHaveAttribute(
+      "tabindex",
+      "0",
+    );
+  });
+
   it("auto-translates the key successfully from the menu", async () => {
     const user = userEvent.setup();
     translateKeyAsync.mockResolvedValue({ isSuccess: true });
@@ -187,7 +203,10 @@ describe("key-details (extra coverage)", () => {
       ),
     );
     expect(toast).toHaveBeenCalledWith(
-      expect.objectContaining({ description: "Key translation is in progress." }),
+      expect.objectContaining({
+        description:
+          "Key translation is in progress. Publish changes to update the language files.",
+      }),
     );
   });
 
@@ -284,7 +303,10 @@ describe("key-details (extra coverage)", () => {
 
       await waitFor(() => expect(translateKeyAsync).toHaveBeenCalled());
       expect(toast).toHaveBeenCalledWith(
-        expect.objectContaining({ description: "Key translation is in progress." }),
+        expect.objectContaining({
+          description:
+            "Key translation is in progress. Publish changes to update the language files.",
+        }),
       );
       expect(lastJobs()).toEqual([]);
     });

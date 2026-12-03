@@ -41,6 +41,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/modules/localization/components/shared/tooltip/tooltip";
+import { NeedsPublishHint } from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
 import {
   useCompleteUpload,
   useGetPreSignedUrlForUpload,
@@ -516,9 +517,13 @@ export default function ImportKeysDialog({
           </>
         )}
         {step === 2 && (
-          <Button size="sm" className="ml-auto" onClick={onClose}>
-            {t("common:CLOSE")}
-          </Button>
+          <>
+            {/* SPEC19: imported keys reach the language files only after "Publish Changes". */}
+            {outcome?.isSuccess !== false && <NeedsPublishHint />}
+            <Button size="sm" className="ml-auto" onClick={onClose}>
+              {t("common:CLOSE")}
+            </Button>
+          </>
         )}
       </DialogFooter>
     </DialogContent>

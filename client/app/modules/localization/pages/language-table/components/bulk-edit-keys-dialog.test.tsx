@@ -188,6 +188,12 @@ describe("BulkEditKeysDialog", () => {
     ).toBe(true);
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Bulk edit complete" }));
+    // SPEC19 H3: a value change ends with the publish reminder.
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: expect.stringMatching(/Publish changes to update the language files\.$/),
+      }),
+    );
   });
 
   it("saves glossary-only changes without overwriting translations", async () => {
@@ -206,6 +212,16 @@ describe("BulkEditKeysDialog", () => {
     const payload = saveKeysAsync.mock.calls[0][0];
     expect(payload[0].resources).toEqual(keys[0].resources);
     expect(payload[1].resources).toEqual(keys[1].resources);
+    // SPEC19 H13: a glossary-only save changes no language file, so no publish reminder.
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    for (const [props] of vi.mocked(toast).mock.calls) {
+      expect(String(props.description)).not.toContain("Publish changes");
+    }
+  });
+
+  it("shows the 'Needs publish' hint in the footer (SPEC19 H1)", () => {
+    renderDialog();
+    expect(screen.getByText("Needs publish")).toHaveAttribute("tabindex", "0");
   });
 
   it("keeps the dialog open when the endpoint reports a bulk error", async () => {

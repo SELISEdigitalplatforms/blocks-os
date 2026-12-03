@@ -570,6 +570,8 @@ describe("ImportKeysDialog — import and result", () => {
     );
     // The footer Close beside the dialog's own close icon.
     expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(2);
+    // SPEC19 H1, carried into the done step: imported keys reach the files only after a publish.
+    expect(screen.getByText("Needs publish")).toHaveAttribute("tabindex", "0");
   });
 
   it("shows the mapped reason of a failed import (C8)", async () => {
@@ -591,6 +593,8 @@ describe("ImportKeysDialog — import and result", () => {
     expect(failure).toHaveAttribute("role", "alert");
     expect(failure).toHaveTextContent("Import failed");
     expect(failure).toHaveTextContent("import the same file again to complete it");
+    // A failed import changed nothing to publish.
+    expect(screen.queryByText("Needs publish")).not.toBeInTheDocument();
   });
 
   it("re-reviews after a 409 and stays on step 1 with the new counts (C4, C15)", async () => {

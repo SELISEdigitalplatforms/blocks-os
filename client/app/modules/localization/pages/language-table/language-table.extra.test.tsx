@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "@/modules/localization/test-utils/render";
 import * as hooks from "@/modules/localization/hooks/use-language-manager";
+import { usePublishStatus } from "@/modules/localization/hooks/use-publish-status";
+import { toast } from "@/hooks/use-toast";
 import { useLanguageViewStore } from "@/modules/localization/store/use-language-view-store";
 import { LanguageTable } from "./language-table";
 
@@ -29,6 +31,13 @@ vi.mock("@seliseblocks/genesis-os", async () => ({
 vi.mock("@/modules/localization/notification", () => ({
   useNotificationListener: vi.fn(),
 }));
+vi.mock("@/modules/localization/hooks/use-publish-status", () => ({
+  usePublishStatus: vi.fn(),
+}));
+vi.mock("@/hooks/use-toast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/use-toast")>();
+  return { ...actual, toast: vi.fn(actual.toast) };
+});
 vi.mock("@/modules/localization/components/language-table-toolbar/language-table-toolbar", () => ({
   LanguageTableToolbar: ({ disabled }: { disabled?: boolean }) => (
     <button type="button" aria-label="Table filters" disabled={disabled}>
@@ -103,6 +112,21 @@ vi.mock("@/modules/localization/store/use-language-view-store", async (importOri
 });
 
 const h = vi.mocked(hooks);
+const onPublishStarted = vi.fn();
+const refreshPublishStatus = vi.fn();
+const setPublishStatus = (status: ReturnType<typeof usePublishStatus>["status"]) =>
+  vi.mocked(usePublishStatus).mockReturnValue({
+    status,
+    isSlow: false,
+    onPublishStarted,
+    refresh: refreshPublishStatus,
+  });
+const REMINDER = "Publish changes to update the language files.";
+const successToasts = () =>
+  vi
+    .mocked(toast)
+    .mock.calls.map(([props]) => props)
+    .filter((props) => props.variant === "success");
 
 const deleteAsync = vi.fn();
 const translateKeyAsync = vi.fn();
@@ -224,6 +248,7 @@ const openExpandedRowActions = async (user: ReturnType<typeof userEvent.setup>) 
 describe("language-table (extra coverage)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setPublishStatus({ kind: "unknown" });
     queryParamsState = {
       pageNumber: 0,
       pageSize: 10,
@@ -463,6 +488,13 @@ describe("language-table (extra coverage)", () => {
           }),
         ),
       );
+      // SPEC19: the editor footer carries the hint, and the success toast the reminder (H1, H3).
+      expect(
+        within(screen.getByRole("button", { name: "Save changes" }).parentElement!).getByText(
+          "Needs publish",
+        ),
+      ).toBeInTheDocument();
+      await waitFor(() => expect(successToasts().at(-1)?.description).toMatch(new RegExp(`${REMINDER}$`)));
     });
 
     it("puts an auto-translated value directly into its language field", async () => {
@@ -798,6 +830,42 @@ describe("language-table (extra coverage)", () => {
       const confirm = screen.getAllByRole("button", { name: "Delete" }).at(-1)!;
       await user.click(confirm);
       await waitFor(() => expect(deleteAsync).toHaveBeenCalled());
+      // H3: the success toast ends with the publish reminder.
+      await waitFor(() =>
+        expect(successToasts().at(-1)?.description).toBe(`Deleted successfully. ${REMINDER}`),
+      );
+    });
+
+    it("marks Translate and Delete in the row menu, and both confirmations, as needing a publish (H1)", async () => {
+      const user = userEvent.setup();
+      primeStore([], []);
+      setKeys(oneKey());
+      renderWithProviders(<LanguageTable />);
+      await openExpandedRowActions(user);
+      for (const name of ["Translate", "Delete"]) {
+        const item = await screen.findByRole("menuitem", { name });
+        expect(within(item).getByText("Needs publish")).toBeInTheDocument();
+      }
+      await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText("Needs publish")).toHaveAttribute("tabindex", "0");
+    });
+
+    it("adds no reminder when a key action fails (C14)", async () => {
+      const user = userEvent.setup();
+      deleteAsync.mockResolvedValue({ isSuccess: false, errors: ["nope"] });
+      primeStore([], []);
+      setKeys(oneKey());
+      renderWithProviders(<LanguageTable />);
+      await openExpandedRowActions(user);
+      await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+      await user.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
+      await waitFor(() =>
+        expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" })),
+      );
+      for (const [props] of vi.mocked(toast).mock.calls) {
+        expect(String(props.description)).not.toContain(REMINDER);
+      }
     });
 
     it("surfaces an array error message on single delete", async () => {
@@ -988,6 +1056,73 @@ describe("language-table (extra coverage)", () => {
       const confirm = await screen.findByRole("button", { name: "Publish" });
       await user.click(confirm);
       await waitFor(() => expect(generateAsync).toHaveBeenCalled());
+    });
+
+    describe("publish status (SPEC19)", () => {
+      const publishButton = () => screen.getByRole("button", { name: "Publish Changes" });
+
+      it("starts the 'publishing' state only after the publish request succeeds (H9)", async () => {
+        const user = userEvent.setup();
+        generateAsync.mockResolvedValue({ isSuccess: true });
+        primeStore([], []);
+        setKeys(oneKey());
+        renderWithProviders(<LanguageTable />);
+        await user.click(publishButton());
+        await user.click(await screen.findByRole("button", { name: "Publish" }));
+        await waitFor(() => expect(onPublishStarted).toHaveBeenCalledTimes(1));
+      });
+
+      it.each([
+        ["returns errors", () => generateAsync.mockResolvedValue({ isSuccess: false, errors: ["x"] })],
+        ["throws", () => generateAsync.mockRejectedValue(new Error("500"))],
+      ])("keeps today's error toast and never enters 'publishing' when the request %s (C6)", async (_label, arrange) => {
+        const user = userEvent.setup();
+        arrange();
+        primeStore([], []);
+        setKeys(oneKey());
+        renderWithProviders(<LanguageTable />);
+        await user.click(publishButton());
+        await user.click(await screen.findByRole("button", { name: "Publish" }));
+        await waitFor(() =>
+          expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" })),
+        );
+        expect(onPublishStarted).not.toHaveBeenCalled();
+        expect(successToasts()).toHaveLength(0);
+      });
+
+      it("shows the status on the button and keeps its name and place (H4, H12)", () => {
+        setPublishStatus({ kind: "pending" });
+        primeStore([], []);
+        setKeys(oneKey());
+        renderWithProviders(<LanguageTable />);
+        expect(publishButton()).toHaveAttribute("data-publish-status", "pending");
+        expect(screen.getByTestId("publish-status-dot")).toBeInTheDocument();
+        expect(publishButton()).toHaveAccessibleDescription(/^Unpublished changes\./);
+        const toolbar = publishButton().closest("div.flex")!;
+        const names = within(toolbar as HTMLElement)
+          .getAllByRole("button")
+          .map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim());
+        expect(names.indexOf("Publish Changes")).toBe(names.indexOf("New Key") - 1);
+      });
+
+      it("the unknown status opens the same publish dialog as before (C1)", async () => {
+        const user = userEvent.setup();
+        primeStore([], []);
+        setKeys(oneKey());
+        renderWithProviders(<LanguageTable />);
+        expect(screen.queryByTestId("publish-status-dot")).toBeNull();
+        expect(publishButton()).not.toHaveAttribute("aria-describedby");
+        await user.click(publishButton());
+        expect(await screen.findByRole("button", { name: "Publish" })).toBeInTheDocument();
+      });
+
+      it("keeps Publish Changes disabled on an empty table, whatever the status (C12)", () => {
+        setPublishStatus({ kind: "pending" });
+        primeStore([], []);
+        setKeys([]);
+        renderWithProviders(<LanguageTable />);
+        expect(publishButton()).toBeDisabled();
+      });
     });
   });
 
