@@ -12,7 +12,9 @@ import { openEmailManagement } from "../../../support/os-helpers";
 export const SUBJECT_REQUIRED = { TemplateSubject: "Subject is required." };
 export const DUPLICATE_ERROR = "Template with the same Name and Language already exists";
 
-const SAVE_TEMPLATE_URL = /\/api\/Mail\/SaveTemplate\/?(\?.*)?$/i;
+// Drift f681ad26 (2026-11-30): the console calls the mail API on the os host as /api/os/Mail/...
+// (it was /api/Mail/...), so the URL patterns accept both.
+const SAVE_TEMPLATE_URL = /\/api\/(?:os\/)?Mail\/SaveTemplate\/?(\?.*)?$/i;
 // The project's languages, as the basic-information step loads them (useGetLanguages).
 const LANGUAGES_URL = /\/api\/Language\/Gets\/?(\?.*)?$/i;
 
@@ -59,7 +61,7 @@ export type ConsoleStepOneBody = {
 };
 
 export type MailApi = {
-  /** The Mail API base the console calls, ending in `/api/Mail`. */
+  /** The Mail API base the console calls, ending in `/api/os/Mail` (or `/api/Mail` before f681ad26). */
   base: string;
   headers: Record<string, string>;
   /** The console's first SaveTemplate body and the id the server gave the new template. */
@@ -229,7 +231,7 @@ export function expectSaved(result: MailApiResult, what: string) {
   expect(result.json.itemId, `${what}: itemId`).toBeTruthy();
 }
 
-const GET_TEMPLATES_URL = /\/api\/Mail\/GetTemplates\/?(\?.*)?$/i;
+const GET_TEMPLATES_URL = /\/api\/(?:os\/)?Mail\/GetTemplates\/?(\?.*)?$/i;
 
 /**
  * Opens Email Templates and returns the Mail API with the session headers of the console's own

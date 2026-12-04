@@ -380,7 +380,14 @@ export async function createProject(page: Page) {
   });
 
   await test.step("Open the newly created project on Data", async () => {
-    await openNamedProjectDashboard(page, projectName);
+    try {
+      await openNamedProjectDashboard(page, projectName);
+    } catch (error) {
+      // The caller never gets the name when opening fails (weekend 2026-12-04: the genesis-os
+      // "Couldn't open <project>" screen on a fresh project), so delete it here, then fail.
+      await deleteCreatedProject(page, projectName);
+      throw error;
+    }
   });
 
   return { projectName, dashboardUrl: page.url() };
