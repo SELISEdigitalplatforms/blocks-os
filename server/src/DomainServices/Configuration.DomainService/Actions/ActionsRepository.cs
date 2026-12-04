@@ -28,9 +28,10 @@ public interface IActionsRepository
     Task EnableAsync(ActionDefinition catalogEntry, string flagField, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Switches one flag off, then deletes the entry when all three flags are off. No entry is nothing to do.
+    /// Switches one flag off, then deletes the entry when all three flags are off (unless <paramref name="keepWhenAllOff"/>:
+    /// function actions stay, so a deploy keeps the admin's choice). No entry is nothing to do.
     /// </summary>
-    Task DisableAsync(string name, string flagField, CancellationToken cancellationToken);
+    Task DisableAsync(string name, string flagField, bool keepWhenAllOff, CancellationToken cancellationToken);
 }
 
 /// <inheritdoc cref="IActionsRepository"/>
@@ -93,7 +94,7 @@ public sealed class ActionsRepository : IActionsRepository
         }
     }
 
-    public async Task DisableAsync(string name, string flagField, CancellationToken cancellationToken)
+    public async Task DisableAsync(string name, string flagField, bool keepWhenAllOff, CancellationToken cancellationToken)
     {
         var collection = KeyValueCollection.Of(_dbContextProvider);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -101,7 +102,7 @@ public sealed class ActionsRepository : IActionsRepository
             EntryFilter(name),
             KeyValueCollection.Touch(Builders<BsonDocument>.Update.Set(ValueField(flagField), false), now),
             cancellationToken: cancellationToken);
-        if (set.MatchedCount == 0)
+        if (set.MatchedCount == 0 || keepWhenAllOff)
         {
             return;
         }

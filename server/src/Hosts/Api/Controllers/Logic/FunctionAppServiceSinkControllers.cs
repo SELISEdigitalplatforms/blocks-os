@@ -2,6 +2,7 @@ using System.Text.Json;
 using Api.Composition.Logic;
 using Functions.DomainService.TenantApp;
 using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Runtime;
 using Functions.DomainService.TenantApp.Service;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -43,6 +44,31 @@ namespace Api.Controllers.Logic
         public async Task<IActionResult> DeployCallback([FromBody] JsonElement body)
         {
             await callbacks.HandleAsync(BearerToken.From(Request), body, HttpContext.RequestAborted);
+            return NoContent();
+        }
+    }
+
+    /// <summary>
+    /// The Redis door of the service (tenant pods no longer call OS): a tenant's runtime snapshot (FN_OS_SNAPSHOT_URL)
+    /// and a pod's monitor batch the service forwards (FN_OS_TENANT_MONITOR_URL).
+    /// </summary>
+    [ApiController]
+    [AllowAnonymous]
+    [ApiExplorerSettings(IgnoreApi = true)]
+    public sealed class FunctionAppServiceRuntimeController(IServiceRuntimeService runtime) : ControllerBase // NOSONAR S6931 — fixed contract path outside /api
+    {
+        public const int MaxMonitorBytes = 8 * 1024 * 1024;
+
+        [HttpPost("~/fn/service/runtime/snapshot")]
+        public Task<TenantSnapshot> Snapshot([FromBody] TenantSnapshotRequest body)
+            => runtime.SnapshotAsync(BearerToken.From(Request), body?.TenantId, HttpContext.RequestAborted);
+
+        [HttpPost("~/fn/service/runtime/monitor")]
+        [RequestSizeLimit(MaxMonitorBytes)]
+        public async Task<IActionResult> Monitor([FromBody] JsonElement body)
+        {
+            var request = FunctionAppJson.Read<TenantMonitorForward>(body);
+            await runtime.StoreMonitorAsync(BearerToken.From(Request), request?.TenantId, request?.Batch, HttpContext.RequestAborted);
             return NoContent();
         }
     }

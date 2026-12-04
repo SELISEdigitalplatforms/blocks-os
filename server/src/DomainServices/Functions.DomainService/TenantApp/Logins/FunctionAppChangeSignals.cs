@@ -33,11 +33,11 @@ namespace Functions.DomainService.TenantApp.Logins
         private const string TypeField = "type";
         private const string VersionField = "version";
 
-        private readonly ICacheClient _cache;
+        private readonly ITenantRedis _redis;
 
-        public FunctionAppChangeSignals(ICacheClient cache)
+        public FunctionAppChangeSignals(ITenantRedis redis)
         {
-            _cache = cache;
+            _redis = redis;
         }
 
         public Task ConfigChangedAsync(string tenantId, CancellationToken cancellationToken = default)
@@ -59,7 +59,7 @@ namespace Functions.DomainService.TenantApp.Logins
             ]);
 
         private Task AddAsync(string tenantId, NameValueEntry[] fields)
-            => _cache.CacheDatabase().StreamAddAsync(
+            => _redis.Database().StreamAddAsync(
                 FunctionAppConstants.ChangeStream(tenantId), fields,
                 maxLength: FunctionAppConstants.ChangeStreamMaxLength, useApproximateMaxLength: true);
     }

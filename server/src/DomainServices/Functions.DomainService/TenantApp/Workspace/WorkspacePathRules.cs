@@ -19,6 +19,8 @@ namespace Functions.DomainService.TenantApp.Workspace
         public const string SettingsFolder = ".blocks/";
         public const string FunctionSettingsFolder = ".blocks/functions/";
         public const string MiddlewareSettingsFolder = ".blocks/middleware/";
+        /// <summary>The workflow actions function code may send with <c>ctx.send.workflow</c> (sent with the deploy).</summary>
+        public const string ActionsFile = ".blocks/actions.json";
         /// <summary>Most sub-folders under functions/, middleware/ and lib/ (the regexes below hold the same number).</summary>
         public const int MaxFolderDepth = 4;
 
@@ -43,7 +45,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         {
             if (string.IsNullOrEmpty(path) || path.Length > MaxPathLength) return $"A path is 1 to {MaxPathLength} characters.";
             if (path.Contains("..", StringComparison.Ordinal) || path.Contains('\\') || path.StartsWith('/')) return "No '..', '\\' or leading '/' in a path.";
-            if (path is PackageJson or InitFile) return null;
+            if (path is PackageJson or InitFile or ActionsFile) return null;
             return Matches(path) ? null : "TypeScript only: keep files in functions/[folders/]<id>.ts, middleware/[folders/]<name>.ts, lib/[folders/]<name>.ts (at most 4 folders), init.ts or package.json.";
         }
 
