@@ -14,6 +14,23 @@ const consoleHeading = (page: Page) =>
     name: /Your Blocks Projects|Welcome to SELISE Blocks/,
   })
 
+/**
+ * True when the genesis-os project guard shows that the session can no longer be used: "Your session has
+ * ended" (IAM refused the refresh token), "Couldn't return to the console" or "Couldn't open <project>".
+ * None of them recovers by itself; the caller needs a fresh login. Same check as
+ * e2e/localization/support/login-helper.ts (f5ea85a7). Seen in logic on 2026-12-04 (full-after-logic,
+ * data-action-rest) after a long test left the saved session's refresh token unusable.
+ */
+export async function isSessionEndedScreen(page: Page): Promise<boolean> {
+  return page
+    .getByRole("heading", {
+      name: /^(Your session has ended|Couldn't return to the console|Couldn't open .+)$/,
+    })
+    .first()
+    .isVisible({ timeout: 1_000 })
+    .catch(() => false)
+}
+
 /** True when the page is the product login gate or OIDC credential form. */
 export async function isLoginSurface(page: Page): Promise<boolean> {
   if (
@@ -57,6 +74,13 @@ export async function loginThroughOidc(page: Page, options?: { loginPath?: strin
   for (let attempt = 0; attempt < 3; attempt++) {
     if (await consoleHeading(page).isVisible({ timeout: 3_000 }).catch(() => false)) {
       return
+    }
+
+    // Dead session (guard screen, see isSessionEndedScreen): drop its cookies and start the login again.
+    if (await isSessionEndedScreen(page)) {
+      await page.context().clearCookies()
+      await page.goto(loginPath, { waitUntil: "domcontentloaded" })
+      continue
     }
 
     const loginButton = page.getByRole("button", { name: "Log in to your account" })
@@ -108,6 +132,10 @@ export async function ensureAuthenticated(page: Page) {
   if (await consoleHeading(page).isVisible({ timeout: 15_000 }).catch(() => false)) {
     return
   }
+
+  // The guard's "Your session has ended" screen keeps showing while the dead cookies are there: drop them
+  // first, then log in from scratch (as localization's loginAfterSessionEnded does).
+  if (await isSessionEndedScreen(page)) await page.context().clearCookies()
 
   await loginThroughOidc(page)
   await expect(consoleHeading(page)).toBeVisible({ timeout: 30_000 })
