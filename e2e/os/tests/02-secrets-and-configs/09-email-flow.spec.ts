@@ -1,3 +1,4 @@
+import type { Response } from "@playwright/test";
 import { test } from "../../../support/test-base";
 import {
   deleteEmailConfigFlow,
@@ -122,12 +123,13 @@ test.describe("flows", () => {
       await selectOffice365AndVerifyFormFlow(page);
     });
 
+    let listRefresh: Promise<Response> | undefined;
     await test.step("Save a valid configuration and check the response carries no secret material", async () => {
-      await fillAndSaveOffice365ConfigFlow(page, configName, clientSecret);
+      ({ listRefresh } = await fillAndSaveOffice365ConfigFlow(page, configName, clientSecret));
     });
 
     await test.step("Expand the new row and verify the label, transport and 'Configured' secret", async () => {
-      await expandOffice365RowAndVerifyFlow(page, configName, clientSecret);
+      await expandOffice365RowAndVerifyFlow(page, configName, clientSecret, listRefresh);
     });
 
     await test.step("A whitespace-only replacement secret is rejected rather than preserved", async () => {
