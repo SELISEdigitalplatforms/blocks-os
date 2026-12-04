@@ -239,10 +239,13 @@ export class FunctionAppService {
     this.http.put(`${E.SETTINGS}/config/${encodeURIComponent(key)}`, { value });
 }
 
-/** `config-status` answer: name → whether it has a value. */
+/** Why a secret is or is not readable by functions: no vault secret, not on the tenant allow list, or two with one name. */
+export type SecretReason = "ok" | "missing" | "notAllowed" | "duplicate";
+
+/** `config-status` answer: name → whether it has a value (secrets also say why not). */
 export interface IConfigStatus {
   config: Record<string, { set: boolean }>;
-  secrets: Record<string, { set: boolean }>;
+  secrets: Record<string, { set: boolean; reason?: SecretReason | null }>;
 }
 
 export const functionAppService = new FunctionAppService();

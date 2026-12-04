@@ -4,7 +4,8 @@ import { AlertTriangle, Check, ExternalLink } from "lucide-react";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { showErrorToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE, OS_SECRETS_PATH } from "@/modules/logic/function-app/constants/function-app.constant";
-import { useSetConfigValue } from "@/modules/logic/function-app/components/settings-editor/hooks/use-config-status";
+import { useAllowSecret, useSetConfigValue } from "@/modules/logic/function-app/components/settings-editor/hooks/use-config-status";
+import type { SecretReason } from "@/modules/logic/function-app/services/function-app.service";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { withCode } from "@/modules/logic/function-app/utils/rich";
 
@@ -13,6 +14,10 @@ export interface IConfigRow {
   kind: "config" | "secret";
   /** null while the status loads or could not be read. */
   isSet: boolean | null;
+  /** Secrets only: why it is not set. */
+  reason?: SecretReason | null;
+  /** The shared file (init.ts, a middleware) that reads it; unset when the function's own code does. */
+  from?: string;
 }
 
 interface IConfigSectionProps {
@@ -66,6 +71,12 @@ const ValueEditor = ({ name, onDone }: Readonly<{ name: string; onDone: () => vo
   );
 };
 
+const NOT_SET_REASONS: Partial<Record<SecretReason, string>> = {
+  missing: "SETTINGS_TAB.SECRET_MISSING",
+  notAllowed: "SETTINGS_TAB.SECRET_NOT_ALLOWED",
+  duplicate: "SETTINGS_TAB.SECRET_DUPLICATE",
+};
+
 const StatusCell = ({ row }: Readonly<{ row: IConfigRow }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   if (row.isSet === null) return <span className="se-hint">…</span>;
@@ -80,9 +91,41 @@ const StatusCell = ({ row }: Readonly<{ row: IConfigRow }>) => {
   return (
     <span className="se-row se-warn se-label">
       <AlertTriangle size={13} aria-hidden />
-      <span>{t("SETTINGS_TAB.NOT_SET")}</span>
+      <span>{t((row.reason && NOT_SET_REASONS[row.reason]) || "SETTINGS_TAB.NOT_SET")}</span>
     </span>
   );
+};
+
+const SecretsLink = ({ label, icon = true }: Readonly<{ label: string; icon?: boolean }>) => {
+  const scoped = useScopedPath();
+  return (
+    <Link to={scoped(OS_SECRETS_PATH)} className="se-btn" data-variant="secondary">
+      <span>{label}</span>
+      {icon && <ExternalLink size={12} aria-hidden />}
+    </Link>
+  );
+};
+
+/** What to do about a secret that is not set: add it, allow it, or fix the two with one name. */
+const SecretAction = ({ row }: Readonly<{ row: IConfigRow }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const allow = useAllowSecret();
+  if (row.reason === "notAllowed") {
+    const submit = async () => {
+      try {
+        await allow.mutateAsync(row.name);
+      } catch (error) {
+        showErrorToast({ errors: errorInfo(error).message ?? t("FILES.SAVE_FAILED") });
+      }
+    };
+    return (
+      <button type="button" className="se-btn" data-variant="secondary" disabled={allow.isPending} aria-label={t("SETTINGS_TAB.ALLOW_SECRET_NAME", { name: row.name })} onClick={() => submit()}>
+        {t("SETTINGS_TAB.ALLOW_SECRET")}
+      </button>
+    );
+  }
+  if (row.reason === "duplicate") return <SecretsLink label={t("SETTINGS_TAB.OPEN_SECRETS_SHORT")} />;
+  return <SecretsLink label={t("SETTINGS_TAB.ADD_SECRET")} />;
 };
 
 /** Config & secrets: the names this function reads, whether each has a value, and adding a missing config value. */
@@ -111,6 +154,7 @@ export const ConfigSection = ({ rows, isError }: Readonly<IConfigSectionProps>) 
             <div className="se-env-row">
               <code className="se-mono">{row.name}</code>
               <span className="se-pill">{row.kind === "config" ? t("ENV.CONFIG") : t("ENV.SECRET")}</span>
+              {row.from && <span className="se-hint se-mono">{t("SETTINGS_TAB.READ_BY_FILE", { file: row.from })}</span>}
               <span className="ml-auto">
                 <StatusCell row={row} />
               </span>
@@ -119,12 +163,7 @@ export const ConfigSection = ({ rows, isError }: Readonly<IConfigSectionProps>) 
                   {t("SETTINGS_TAB.ADD_VALUE")}
                 </button>
               )}
-              {row.isSet === false && row.kind === "secret" && (
-                <Link to={scoped(OS_SECRETS_PATH)} className="se-btn" data-variant="secondary">
-                  <span>{t("SETTINGS_TAB.ADD_SECRET")}</span>
-                  <ExternalLink size={12} aria-hidden />
-                </Link>
-              )}
+              {row.isSet === false && row.kind === "secret" && <SecretAction row={row} />}
             </div>
             {editing === row.name && <ValueEditor name={row.name} onDone={() => setEditing(null)} />}
           </div>

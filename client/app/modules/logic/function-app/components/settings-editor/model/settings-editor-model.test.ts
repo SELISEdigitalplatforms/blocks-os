@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeReads, importersOf } from "@/modules/logic/function-app/components/settings-editor/model/code-reads";
+import { codeReads, functionReads, importersOf } from "@/modules/logic/function-app/components/settings-editor/model/code-reads";
 import {
   deleteFunctionOps,
   removeSchedule,
@@ -17,6 +17,7 @@ import type { IMiddlewareEntry } from "@/modules/logic/function-app/types/settin
 
 const AUTH = ".blocks/middleware/auth.json";
 const LOG = ".blocks/middleware/log.json";
+const AUTH_FILE = "middleware/auth.ts";
 const CREATE_ORDER = "functions/orders/create-order.ts";
 
 const entries: IMiddlewareEntry[] = [
@@ -110,6 +111,21 @@ describe("code reads", () => {
       config: ["DB_NAME", "VAT_RATE"],
       secrets: ["MONGO_URL", "PAYMENT_API_KEY"],
     });
+  });
+
+  it("InitAndMiddleware_AreRead_WithTheFileThatReadsEachName", () => {
+    const withShared = new Map(files);
+    withShared.set("init.ts", 'import { open } from "@lib/db";\nctx.config.INIT_FLAG;');
+    withShared.set("lib/db.ts", 'ctx.secrets.get("DB_PASSWORD_SECRET");');
+    withShared.set(AUTH_FILE, 'ctx.config.AUTH_ISSUER;\nctx.config.DB_NAME;\nctx.secrets.get("MONGO_URL");');
+    expect(functionReads(CREATE_ORDER, ["init.ts", AUTH_FILE], withShared)).toEqual({
+      config: [{ name: "AUTH_ISSUER", from: AUTH_FILE }, { name: "DB_NAME" }, { name: "INIT_FLAG", from: "init.ts" }, { name: "VAT_RATE" }],
+      secrets: [{ name: "DB_PASSWORD_SECRET", from: "init.ts" }, { name: "MONGO_URL" }, { name: "PAYMENT_API_KEY" }],
+    });
+  });
+
+  it("MissingInitFile_AddsNothing", () => {
+    expect(functionReads(CREATE_ORDER, ["init.ts"], files).config.map((read) => read.name)).toEqual(["DB_NAME", "VAT_RATE"]);
   });
 
   it("LibFile_ListsTheFilesThatImportIt_WithTheLine", () => {

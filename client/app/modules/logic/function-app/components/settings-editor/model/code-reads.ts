@@ -64,6 +64,42 @@ export const codeReads = (path: string, files: ReadonlyMap<string, string>): ICo
   return { config: sorted(config), secrets: sorted(secrets) };
 };
 
+export interface IReadName {
+  name: string;
+  /** The shared file (init.ts, a middleware) that reads it; unset when the function's own code reads it. */
+  from?: string;
+}
+
+export interface IFunctionReads {
+  config: IReadName[];
+  secrets: IReadName[];
+}
+
+/** Names of `shared`, each with the first file that reads it; those in `own` are left out (the function reads them itself). */
+const sharedNames = (own: readonly string[], shared: ReadonlyMap<string, string>): IReadName[] =>
+  [...shared].filter(([name]) => !own.includes(name)).map(([name, from]) => ({ name, from }));
+
+const byName = (a: IReadName, b: IReadName) => a.name.localeCompare(b.name);
+
+/**
+ * What a function reads at run time: its own code, plus `init.ts` and the middleware that run for it (`sharedPaths`, in
+ * run order), each with what they import. A name read by a shared file carries that file in `from`.
+ */
+export const functionReads = (codePath: string, sharedPaths: readonly string[], files: ReadonlyMap<string, string>): IFunctionReads => {
+  const own = codeReads(codePath, files);
+  const config = new Map<string, string>();
+  const secrets = new Map<string, string>();
+  sharedPaths.forEach((path) => {
+    const reads = codeReads(path, files);
+    reads.config.forEach((name) => config.has(name) || config.set(name, path));
+    reads.secrets.forEach((name) => secrets.has(name) || secrets.set(name, path));
+  });
+  return {
+    config: [...own.config.map((name) => ({ name })), ...sharedNames(own.config, config)].sort(byName),
+    secrets: [...own.secrets.map((name) => ({ name })), ...sharedNames(own.secrets, secrets)].sort(byName),
+  };
+};
+
 export interface IImporter {
   path: string;
   /** 1-based line of the import. */

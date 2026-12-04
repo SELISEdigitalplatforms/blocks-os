@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { missingImportsIn, missingPackageImports, parseErrorLocation } from "@/modules/logic/function-app/utils/code-scan";
+import { configNamesIn, missingImportsIn, missingPackageImports, parseErrorLocation, secretNamesIn } from "@/modules/logic/function-app/utils/code-scan";
 
 const FILE = "functions/create-order.ts";
 const PRICING = "functions/pricing.ts";
@@ -69,5 +69,47 @@ describe("parseErrorLocation", () => {
 
   it("SkipsAnUnknownFile_AndTakesTheNextOneThatIsKnown", () => {
     expect(parseErrorLocation("zod/index.js:1 then pricing.ts:3:1.", paths)).toEqual({ path: PRICING, line: 3, column: 1 });
+  });
+});
+
+describe("configNamesIn", () => {
+  it("DotAndIndexReads_IncludingOptionalChaining_AreFound", () => {
+    const code = [`ctx.config.A;`, `ctx.config?.B;`, `ctx.config["C"];`, `ctx.config?.["D"];`, `ctx.config?.['E'];`].join("\n");
+    expect(configNamesIn(code)).toEqual(["A", "B", "C", "D", "E"]);
+  });
+
+  it("Destructuring_KeepsTheKeyNotTheLocalName_AndSkipsDefaultsAndRest", () => {
+    const code = `const { A, B: b, C = "x,y", ...others } = ctx.config;\nlet {\n  D,\n} = ctx.config;`;
+    expect(configNamesIn(code)).toEqual(["A", "B", "C", "D"]);
+  });
+
+  it("AliasOfCtxConfig_IsFollowedForDotIndexAndDestructuring", () => {
+    const code = `const cfg = ctx.config;\ncfg.A;\ncfg?.B;\ncfg["C"];\nconst { D, E: e } = cfg;`;
+    expect(configNamesIn(code)).toEqual(["A", "B", "C", "D", "E"]);
+  });
+
+  it("ConfigTakenFromCtx_IsFollowedUnderItsLocalName", () => {
+    expect(configNamesIn(`const { config } = ctx;\nconfig.A;\nconfig["B"];`)).toEqual(["A", "B"]);
+    expect(configNamesIn(`const { config: cfg, secrets } = ctx;\ncfg.A;`)).toEqual(["A"]);
+  });
+
+  it("OtherObjects_AreNotCtxConfig", () => {
+    const code = `const other = { x: 1 };\nother.A;\nconst { B } = other;\nctx.configs.C;\nconst { D } = ctx.config.nested;\nmyconfig.E;`;
+    expect(configNamesIn(code)).toEqual(["nested"]);
+  });
+
+  it("LongInputWithoutAMatch_DoesNotHang", () => {
+    const code = `const {${" a,".repeat(20000)}`;
+    expect(configNamesIn(code)).toEqual([]);
+  });
+});
+
+describe("secretNamesIn", () => {
+  it("GetCalls_IncludingOptionalChaining_AreFound", () => {
+    expect(secretNamesIn(`ctx.secrets.get("A");\nctx.secrets?.get('B');\nctx.secrets?.get(\`C\`);`)).toEqual(["A", "B", "C"]);
+  });
+
+  it("SecretsTakenFromCtx_AreFollowedUnderTheirLocalName", () => {
+    expect(secretNamesIn(`const { secrets } = ctx;\nsecrets.get("A");\nsecrets?.get("B");`)).toEqual(["A", "B"]);
   });
 });

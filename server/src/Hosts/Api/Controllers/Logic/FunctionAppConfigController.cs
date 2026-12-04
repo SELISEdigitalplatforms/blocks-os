@@ -23,7 +23,7 @@ namespace Api.Controllers.Logic
         public Task<FunctionAppSettingsView> Remove(string key, [FromQuery] long? expectedVersion)
             => config.RemoveAsync(TenantId(), key, expectedVersion, UserId(), HttpContext.RequestAborted);
 
-        /// <summary><c>?names=a,b&amp;secrets=x,y</c> → <c>{ config: { a: { set } }, secrets: { x: { set } } }</c>.</summary>
+        /// <summary><c>?names=a,b&amp;secrets=x,y</c> → <c>{ config: { a: { set } }, secrets: { x: { set, reason } } }</c> (reason: ok, missing, notAllowed, duplicate; secrets only).</summary>
         [HttpGet("config-status")]
         [ProtectedEndPoint(Read)]
         public Task<FunctionAppConfigStatus> Status([FromQuery] string? names, [FromQuery] string? secrets)

@@ -1,26 +1,91 @@
 /**
- * What a TypeScript file reads, found by text: `ctx.config.NAME` / `ctx.config["NAME"]`, `ctx.secrets.get("NAME")`, and
- * the npm packages it imports. A hint for the screens, not a parser: the build is the real check.
+ * What a TypeScript file reads, found by text: `ctx.config.NAME` / `ctx.config["NAME"]` (also with `?.`), destructuring
+ * (`const { A, B: b } = ctx.config`), an alias (`const cfg = ctx.config`, `const { config } = ctx`), `ctx.secrets.get("NAME")`,
+ * and the npm packages it imports. A hint for the screens, not a parser: the build is the real check.
  */
 
-const CONFIG_DOT = /ctx\.config\.([A-Za-z_$][\w$]*)/g;
-const CONFIG_INDEX = /ctx\.config\[\s*["'`]([^"'`]+)["'`]\s*\]/g;
-const SECRET_CALL = /ctx\.secrets\.get\(\s*["'`]([^"'`]+)["'`]\s*\)/g;
+const IDENT = "[A-Za-z_$][\\w$]*";
+const QUOTED_NAME = "\\[\\s*[\"'`]([^\"'`]+)[\"'`]\\s*\\]";
+/** Not followed by more of a path or name: `ctx.config` alone, not `ctx.config.x` or `ctx.configs`. */
+const WHOLE = "(?![\\w$.[?])";
+const ENDS_WORD = "(?![\\w$.])";
+
+const CONFIG_DOT = new RegExp(`ctx\\.config\\??\\.(${IDENT})`, "g");
+const CONFIG_INDEX = new RegExp(`ctx\\.config(?:\\?\\.)?${QUOTED_NAME}`, "g");
+const SECRET_CALL = /ctx\.secrets\??\.get\(\s*["'`]([^"'`]+)["'`]\s*\)/g;
+const CONFIG_DESTRUCTURE = new RegExp(`\\b(?:const|let)\\s*\\{([^}]*)\\}\\s*=\\s*ctx\\.config${WHOLE}`, "g");
+const CONFIG_ALIAS = new RegExp(`\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*ctx\\.config${WHOLE}`, "g");
+const CTX_DESTRUCTURE = new RegExp(`\\b(?:const|let)\\s*\\{([^}]*)\\}\\s*=\\s*ctx${ENDS_WORD}`, "g");
 const IMPORT_FROM = /(?:import|export)\s[^'"`;]*?from\s*["']([^"']+)["']/g;
 const IMPORT_BARE = /import\s*["']([^"']+)["']/g;
 const DYNAMIC_IMPORT = /import\(\s*["']([^"']+)["']\s*\)/g;
+
+const STRING_LITERAL = /"[^"]*"|'[^']*'|`[^`]*`/g;
+const LEADING_IDENT = new RegExp(`^${IDENT}`);
+
+const sortedNames = (names: Iterable<string>) => [...names].sort((a, b) => a.localeCompare(b));
 
 const collect = (text: string, patterns: RegExp[]) => {
   const found = new Set<string>();
   patterns.forEach((pattern) => {
     for (const match of text.matchAll(pattern)) found.add(match[1]);
   });
-  return [...found].sort((a, b) => a.localeCompare(b));
+  return sortedNames(found);
 };
 
-export const configNamesIn = (code: string) => collect(code, [CONFIG_DOT, CONFIG_INDEX]);
+/** The properties named in a destructuring body (`A, B: b, C = "x", ...rest`) as { key, alias }; rest is skipped. */
+const destructured = (body: string) =>
+  body
+    .replaceAll(STRING_LITERAL, '""')
+    .split(",")
+    .flatMap((part) => {
+      const [left, right] = part.split(":");
+      const key = LEADING_IDENT.exec(left.trim())?.[0];
+      if (!key) return [];
+      const alias = right === undefined ? key : (LEADING_IDENT.exec(right.trim())?.[0] ?? key);
+      return [{ key, alias }];
+    });
 
-export const secretNamesIn = (code: string) => collect(code, [SECRET_CALL]);
+const escapeIdent = (name: string) => name.replaceAll("$", String.raw`\$`);
+
+/** Local names that hold `ctx.config` (`const cfg = ctx.config`, `const { config } = ctx`, `const { config: cfg } = ctx`). */
+const aliasesOf = (code: string, property: "config" | "secrets") => {
+  const names = new Set<string>();
+  if (property === "config") for (const match of code.matchAll(CONFIG_ALIAS)) names.add(match[1]);
+  for (const match of code.matchAll(CTX_DESTRUCTURE)) {
+    destructured(match[1])
+      .filter((item) => item.key === property)
+      .forEach((item) => names.add(item.alias));
+  }
+  return names;
+};
+
+/** The config names read through one local name: `cfg.NAME`, `cfg?.NAME`, `cfg["NAME"]`, `const { NAME } = cfg`. */
+const configReadsVia = (code: string, alias: string) => {
+  const name = escapeIdent(alias);
+  const names = collect(code, [
+    new RegExp(`(?<![\\w$.])${name}\\??\\.(${IDENT})`, "g"),
+    new RegExp(`(?<![\\w$.])${name}(?:\\?\\.)?${QUOTED_NAME}`, "g"),
+  ]);
+  const body = new RegExp(`\\b(?:const|let)\\s*\\{([^}]*)\\}\\s*=\\s*${name}${WHOLE}`, "g");
+  return [...names, ...[...code.matchAll(body)].flatMap((match) => destructured(match[1]).map((item) => item.key))];
+};
+
+export const configNamesIn = (code: string) => {
+  const found = new Set(collect(code, [CONFIG_DOT, CONFIG_INDEX]));
+  for (const match of code.matchAll(CONFIG_DESTRUCTURE)) destructured(match[1]).forEach((item) => found.add(item.key));
+  aliasesOf(code, "config").forEach((alias) => configReadsVia(code, alias).forEach((name) => found.add(name)));
+  return sortedNames(found);
+};
+
+export const secretNamesIn = (code: string) => {
+  const found = new Set(collect(code, [SECRET_CALL]));
+  aliasesOf(code, "secrets").forEach((alias) => {
+    const call = new RegExp(`(?<![\\w$.])${escapeIdent(alias)}\\??\\.get\\(\\s*["'\`]([^"'\`]+)["'\`]\\s*\\)`, "g");
+    collect(code, [call]).forEach((name) => found.add(name));
+  });
+  return sortedNames(found);
+};
 
 /** The npm package of an import specifier, or null for `@lib/…`, relative paths and Node built-ins. */
 export const packageOfSpecifier = (specifier: string): string | null => {
