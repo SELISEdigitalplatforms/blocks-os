@@ -809,6 +809,56 @@ namespace Localization.DomainService.Tests.Services.Assistant
             await WaitUntil(() => _gate.Releases == 2);
         }
 
+        [Theory]
+        [InlineData(null, 0)]
+        [InlineData(0, 0)]
+        [InlineData(99, 0)]
+        [InlineData(100, 1)]
+        [InlineData(2_000, 20)]
+        [InlineData(5_000, 50)]
+        [InlineData(20_000, 90)]
+        public void LongTextGetsOneExtraSecondPer100CharactersUpTo90(int? length, int expectedSeconds)
+        {
+            var source = length is { } n ? new string('a', n) : null;
+
+            AssistantService.LengthAllowance(source).Should().Be(TimeSpan.FromSeconds(expectedSeconds));
+            AssistantService.SuggestionTimeLimitFor(source)
+                .Should().Be(AssistantService.SuggestionTimeLimit + TimeSpan.FromSeconds(2 * expectedSeconds));
+        }
+
+        [Fact]
+        public async Task LongTextCallIsNotCancelledAtTheBasePerCallLimit()
+        {
+            // 2,000 characters: 10 s + 20 s per call. The old fixed 10 s cut this call off on every try.
+            var cancelledAt25Seconds = true;
+            var service = Flow(request =>
+            {
+                _clock.Advance(TimeSpan.FromSeconds(25));
+                cancelledAt25Seconds = request.CancellationToken.IsCancellationRequested;
+                return Task.FromResult<string?>("Langer Text");
+            });
+
+            var result = await service.SuggestTranslation(Request(new string('a', 2_000)));
+
+            cancelledAt25Seconds.Should().BeFalse();
+            result.Content.Should().Be("Langer Text");
+            service.Calls.Should().ContainSingle();
+        }
+
+        [Fact]
+        public async Task LongTextCallIsCancelledAtItsScaledLimitAndTheRetryFitsTheBudget()
+        {
+            var service = Flow(Hang(TimeSpan.FromSeconds(30)), AnswerAfter(TimeSpan.FromSeconds(25), "Langer Text"));
+
+            var result = await service.SuggestTranslation(Request(new string('a', 2_000)));
+
+            result.Content.Should().Be("Langer Text");
+            service.Calls.Should().HaveCount(2);
+            service.Calls[0].CancellationToken.IsCancellationRequested.Should().BeTrue();
+            service.Delays.Should().Equal(TimeSpan.FromSeconds(5));
+            _logger.VerifyLog(LogLevel.Warning, "SuggestTranslation: an AI call got no answer within 30000 ms; cancelled and retried", Times.Once);
+        }
+
         [Fact]
         public async Task C11_a_cancelled_AiCompletion_is_never_an_unlogged_null()
         {
