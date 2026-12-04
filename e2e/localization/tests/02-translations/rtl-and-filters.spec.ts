@@ -28,7 +28,7 @@ async function listLanguages(api: BulkKeyApi): Promise<LanguageRow[]> {
 }
 
 /** Adds ar-SA when the project lacks it; returns its name and whether this test added it. */
-async function ensureArabic(api: BulkKeyApi): Promise<{ name: string; added: boolean }> {
+async function ensureRtlLanguage(api: BulkKeyApi): Promise<{ name: string; added: boolean }> {
   const existing = (await listLanguages(api)).find((l) => l.languageCode === RTL_CODE);
   if (existing) return { name: existing.languageName, added: false };
   const name = "Arabic (Saudi Arabia)";
@@ -179,7 +179,7 @@ test.describe("Console filters, import picker and RTL editing", () => {
     test.setTimeout(180_000);
     const api = await BulkKeyApi.capture(page);
     const defaultCulture = await api.defaultCulture();
-    const arabic = await ensureArabic(api);
+    const rtlLanguage = await ensureRtlLanguage(api);
     const moduleName = `rtl-${Date.now()}`;
     const keyName = `${moduleName}-greeting`;
     const moduleId = await api.createModule(moduleName);
@@ -194,6 +194,9 @@ test.describe("Console filters, import picker and RTL editing", () => {
       const translations = new TranslationsPage(page);
       await page.reload();
       await translations.expectPageLoaded();
+      // The table shows the languages of the account's saved view; a language this test added (or
+      // one an earlier run removed and added again) is not in it, so its column must be ticked.
+      await translations.showViewLanguage(rtlLanguage.name);
 
       // H9, C11: the table cell value carries the language's direction.
       await translations.searchKeys(keyName);
@@ -204,14 +207,14 @@ test.describe("Console filters, import picker and RTL editing", () => {
 
       // H8: the row editor.
       await translations.expandKey(keyName);
-      await expect(translations.inlineTranslation(arabic.name)).toHaveAttribute("dir", "rtl");
+      await expect(translations.inlineTranslation(rtlLanguage.name)).toHaveAttribute("dir", "rtl");
 
       // H11: View Details shows the value with dir="rtl".
       await translations.openKeyDetails(itemId);
       await expect(page.getByText(ARABIC_VALUE, { exact: true })).toHaveAttribute("dir", "rtl");
 
       // H7, H14: Edit Translation for ar-SA.
-      const dialog = await translations.openEditTranslation(arabic.name);
+      const dialog = await translations.openEditTranslation(rtlLanguage.name);
       await expect(translations.editTranslationTextarea).toHaveAttribute("dir", "rtl");
       const source = dialog.getByText("Hello world").locator("xpath=ancestor-or-self::*[@dir][1]");
       await expect(source).toHaveAttribute("dir", "ltr");
@@ -236,15 +239,15 @@ test.describe("Console filters, import picker and RTL editing", () => {
       // H10: the Add New Key field for ar-SA.
       await openNewKey(page);
       // The row label ("<language> Translation") is a sibling of the field, not its <label>.
-      const arabicField = page
+      const rtlField = page
         .locator("div.grid.gap-3")
-        .filter({ has: page.getByText(`${arabic.name} Translation`, { exact: true }) })
+        .filter({ has: page.getByText(`${rtlLanguage.name} Translation`, { exact: true }) })
         .last()
         .getByRole("textbox");
-      await expect(arabicField).toHaveAttribute("dir", "rtl", { timeout: 15_000 });
+      await expect(rtlField).toHaveAttribute("dir", "rtl", { timeout: 15_000 });
     } finally {
       await api.removeModule(moduleId);
-      if (arabic.added) await removeLanguage(api, arabic.name);
+      if (rtlLanguage.added) await removeLanguage(api, rtlLanguage.name);
     }
   });
 });
