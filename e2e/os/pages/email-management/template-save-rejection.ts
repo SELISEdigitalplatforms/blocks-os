@@ -12,7 +12,9 @@ export const SAVE_FAILED_TITLE = "Template not saved";
 export const notHttpsRefusal = (address: string) =>
   `"${address}" is not allowed: addresses in a mail template must start with https://.`;
 
-const SAVE_TEMPLATE_URL = /\/api\/Mail\/SaveTemplate\/?(\?.*)?$/i;
+// Drift f681ad26 (2026-11-30): the console calls the mail API on the os host as /api/os/Mail/...
+// (it was /api/Mail/...), so the URL patterns accept both.
+const SAVE_TEMPLATE_URL = /\/api\/(?:os\/)?Mail\/SaveTemplate\/?(\?.*)?$/i;
 
 const mailcraft = (page: Page): Locator => page.locator("mailcraft-editor");
 
