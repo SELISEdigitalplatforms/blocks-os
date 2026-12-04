@@ -54,7 +54,11 @@ export class ConfirmationModalComponent {
   }
 
   async clickCancel(): Promise<void> {
-    await this.cancelButton.click({ force: true });
+    // No `force`: the dialog slides and zooms in for 200 ms (ui-kits/dialog), and a forced click skips the
+    // stable check, so it could land beside Cancel while the dialog moved and leave it open (flaky in
+    // r1-full-baseline 2026-12-04 and drift-r2 2026-11-27; passed unchanged on rerun). A normal click waits
+    // until Cancel is stable and receives the pointer.
+    await this.cancelButton.click();
   }
 
   async clickConfirm(): Promise<void> {
