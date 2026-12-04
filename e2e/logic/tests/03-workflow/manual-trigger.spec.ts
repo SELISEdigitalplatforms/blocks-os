@@ -374,11 +374,14 @@ test.describe("workflow — Manual Trigger (blocks-os-net-react#165)", () => {
         const startId = await editor.nodeId(MANUAL_NODE_NAMES.start);
         const productionUrl = `${tenantPath.prefix}/webhook/${tenantPath.tenant}/${workflowA!.workflowId}/${startId}`;
         const response = await page.request.post(productionUrl, { data: { probe: "manual-161" } });
-        // da617ce3 (dev, 2026-12-01): a non-webhook node id gets the unknown-id answer, before auth or the body.
+        // Intended change a32ce1fe (dev, 2026-12-03): A has only Manual Triggers, so step 6 can no longer publish
+        // it and the production URL refuses it at the earlier "not published" check
+        // (WorkflowExecutionService.TriggerWebhookAsync), before da617ce3's node-type check ("Workflow not
+        // found" for a non-webhook node id) is reached. Either way no run starts (checked below).
         expect(response.status(), "production webhook on a Manual Trigger").toBe(200);
         expect(await response.json()).toMatchObject({
           executionId: null,
-          status: "Workflow not found",
+          status: "Workflow is not published",
         });
         await page.waitForTimeout(5_000);
         expect(await executionsOfA(), "no execution started").toBe(before);
@@ -442,8 +445,22 @@ test.describe("workflow — Manual Trigger (blocks-os-net-react#165)", () => {
         await editor.saveWorkflow();
         const versionDialog = await openPublishDialog();
         await expect(versionDialog.getByRole("alert")).toHaveText(WARNING_SOME);
-        await versionDialog.getByRole("button", { name: "Cancel", exact: true }).click();
-        await expect(versionDialog).toBeHidden();
+        // Phase 1 C6 on a published workflow (moved here from step 7 by a32ce1fe: A needs another trigger to
+        // be published). With the Webhook added, A publishes; its production URL still refuses the Manual
+        // Trigger's node id (da617ce3: the unknown-id answer, before auth or the body) and starts no run.
+        await versionDialog.getByRole("button", { name: "Publish", exact: true }).click();
+        await expect(editor.statusBadge).toHaveText("Published", { timeout: 30_000 });
+        const before = await executionsOfA();
+        const startId = await editor.nodeId(MANUAL_NODE_NAMES.start);
+        const productionUrl = `${tenantPath.prefix}/webhook/${tenantPath.tenant}/${workflowA!.workflowId}/${startId}`;
+        const response = await page.request.post(productionUrl, { data: { probe: "manual-161" } });
+        expect(response.status(), "production webhook on a published Manual Trigger").toBe(200);
+        expect(await response.json()).toMatchObject({
+          executionId: null,
+          status: "Workflow not found",
+        });
+        await page.waitForTimeout(5_000);
+        expect(await executionsOfA(), "no execution started").toBe(before);
       });
     } catch (error) {
       primaryFailure = true;
