@@ -212,10 +212,17 @@ export class GlossaryPage {
     await this.definitionInput.fill(text);
   }
 
-  async fillInternalNote(text: string) {
+  /** The Internal Note section is collapsed while the note is empty (repo merge d7b38645). */
+  private async expandInternalNote() {
     if (!(await this.internalNoteInput.isVisible())) {
-      await this.editorSheet.getByRole("button", { name: "Internal Note" }).click();
+      // exact: the "About internal note" info button next to it also matches.
+      await this.editorSheet.getByRole("button", { name: "Internal Note", exact: true }).click();
     }
+    await expect(this.internalNoteInput).toBeVisible();
+  }
+
+  async fillInternalNote(text: string) {
+    await this.expandInternalNote();
     await this.internalNoteInput.fill(text);
   }
 
@@ -296,6 +303,7 @@ export class GlossaryPage {
   }
 
   async expectInternalNote(value: string) {
+    await this.expandInternalNote();
     await expect(this.internalNoteInput).toHaveValue(value);
   }
 
