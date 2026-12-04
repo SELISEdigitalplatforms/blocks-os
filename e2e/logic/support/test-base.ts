@@ -23,7 +23,26 @@ function pauseMs(isHeaded: boolean): number {
   return isHeaded ? 10_000 : 0
 }
 
-export const test = base.extend<{ pauseAfterEachTest: void }>({
+// Drift 70bcd8b6: the temporary merge announcement banner sits above the console until
+// 2026-12-20 and pushes the workflow canvas down, so the canvas toolbar can cover the bottom
+// node. Store a fresh dismissal before every page load (the app hides the banner for an hour
+// after a dismissal), the same as a user pressing its close button.
+const MERGE_BANNER_DISMISS_KEY = "blocks-merge-announcement-dismissed:after"
+
+export const test = base.extend<{ pauseAfterEachTest: void; dismissMergeBanner: void }>({
+  dismissMergeBanner: [
+    async ({ context }, use) => {
+      await context.addInitScript((key) => {
+        try {
+          localStorage.setItem(key, String(Date.now()))
+        } catch {
+          // Storage can be unavailable on about:blank; the banner only shows on the console.
+        }
+      }, MERGE_BANNER_DISMISS_KEY)
+      await use()
+    },
+    { auto: true },
+  ],
   pauseAfterEachTest: [
     async ({ page }, use, testInfo) => {
       const isHeaded = testInfo.project.use.headless === false
