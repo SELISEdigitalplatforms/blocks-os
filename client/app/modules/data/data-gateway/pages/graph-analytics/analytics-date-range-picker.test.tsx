@@ -77,6 +77,9 @@ describe("AnalyticsDateRangePicker", () => {
 
   it("matches presets by calendar day", () => {
     expect(matchPreset(lastWeek, today)?.label).toBe("Last 7 days");
-    expect(matchPreset({ from: subDays(today, 3), to: today }, today)).toBeUndefined();
+    // A fixed mid-month day: with the real clock, on the 4th of a month the 4-day range is also
+    // "This month" (it starts on the 1st), and the test failed on that day only.
+    const midMonth = new Date(2026, 5, 15);
+    expect(matchPreset({ from: subDays(midMonth, 3), to: midMonth }, midMonth)).toBeUndefined();
   });
 });
