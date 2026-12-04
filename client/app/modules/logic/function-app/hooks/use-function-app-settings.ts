@@ -1,18 +1,20 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
 import type { IUpdateSettingsPayload } from "@/modules/logic/function-app/types/function-app.types";
 
 export const SETTINGS_QUERY_KEY = [FUNCTION_APP_QUERY_KEY, "settings"];
 
-/** The tenant's Function App settings (config names, deployed commit). */
-export const useFunctionAppSettings = (options?: { enabled?: boolean }) =>
-  useQuery({
+export const settingsQueryOptions = () =>
+  queryOptions({
     queryKey: SETTINGS_QUERY_KEY,
     queryFn: () => functionAppService.getSettings(),
     staleTime: 10_000,
-    enabled: options?.enabled ?? true,
   });
+
+/** The tenant's Function App settings (config names, deployed commit). */
+export const useFunctionAppSettings = (options?: { enabled?: boolean }) =>
+  useQuery({ ...settingsQueryOptions(), enabled: options?.enabled ?? true });
 
 export const useUpdateFunctionAppSettings = () => {
   const queryClient = useQueryClient();

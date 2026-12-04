@@ -7,6 +7,7 @@ import { planDelete, planMove, type IMove } from "@/modules/logic/function-app/c
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import { flushDrafts, useEditorStatus } from "@/modules/logic/function-app/components/workbench/state/status-store";
 import { refreshWorkspace, useDeleteFiles, useSaveFiles, WORKSPACE_QUERY_KEY } from "@/modules/logic/function-app/hooks/use-workspace";
+import { useIdleReady } from "@/modules/logic/function-app/hooks/use-idle-ready";
 import { useWorkspaceSnapshot } from "@/modules/logic/function-app/hooks/use-workspace-snapshot";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
 import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
@@ -38,7 +39,9 @@ const isUnder = (path: string, target: string) => (target.endsWith("/") ? path.s
 export const useExplorerActions = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const queryClient = useQueryClient();
-  const { workspace, snapshot } = useWorkspaceSnapshot();
+  // The file contents are only read to order a new middleware: not needed for the first paint of the tree.
+  const idle = useIdleReady();
+  const { workspace, snapshot } = useWorkspaceSnapshot({ enabled: idle });
   const saveFiles = useSaveFiles();
   const deleteFiles = useDeleteFiles();
   const move = useMutation({

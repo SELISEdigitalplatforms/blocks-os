@@ -10,14 +10,19 @@ import { useRunsUi } from "@/modules/logic/function-app/components/runs-panel/ru
 import { registerCommand, runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { NewFunctionDialog } from "@/modules/logic/function-app/components/new-function-dialog/new-function-dialog";
 import { RUNS_PANEL_TAB } from "@/modules/logic/function-app/components/workbench/state/ui-store";
+import { LoadProgress, WorkbenchSkeleton } from "@/modules/logic/function-app/components/workbench/parts/workbench-skeleton";
 import { Workbench } from "@/modules/logic/function-app/components/workbench/workbench";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
+import { useEditorChunkStatus } from "@/modules/logic/function-app/utils/editor-chunk";
+import { loadProgressOf } from "@/modules/logic/function-app/utils/load-progress";
 import { functionFile, functionIds, middlewareNames } from "@/modules/logic/function-app/utils/workspace";
 
 /**
  * The Functions page: OS page header (status, Import · Playground · History · Deploy) and the workbench filling the
  * rest. With no functions or middleware yet it shows the "create your first function" state instead. `?file=<path>`
  * opens that file and `?runId=<id>` shows that run (older links to the list, middleware or packages pages land here too).
+ * Until the file list and the editor chunk have arrived (both load at the same time) a skeleton of the workbench and a
+ * progress bar stand in; an error or an empty workspace never waits for the editor.
  */
 export const FunctionsPage = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
@@ -28,7 +33,9 @@ export const FunctionsPage = () => {
   const [isNewOpen, setIsNewOpen] = useState(false);
   useEffect(() => registerCommand(WORKBENCH_COMMANDS.NEW_FUNCTION, () => setIsNewOpen(true)), []);
   const isEmpty = !!workspace && functionIds(workspace).length === 0 && middlewareNames(workspace).length === 0;
-  const showsWorkbench = !isError && !isEmpty;
+  const progress = loadProgressOf(!!workspace, useEditorChunkStatus());
+  const isLoading = progress.step !== "ready";
+  const showsWorkbench = !isError && !isEmpty && !isLoading;
 
   // `?runId=` (e.g. "Open run" in the Playground) shows that run in the RUNS panel.
   useEffect(() => {
@@ -40,13 +47,17 @@ export const FunctionsPage = () => {
   const body = () => {
     if (isError) return <LoadError className="flex-1" title={t("LIST.ERROR_TITLE")} description={t("LIST.ERROR_TEXT")} onRetry={() => refetch()} />;
     if (isEmpty) return <EmptyWorkspace />;
+    if (isLoading) return <WorkbenchSkeleton className="flex-1" />;
     return <Workbench className="flex-1" initialFile={created ?? fileParam} />;
   };
 
   return (
     <section className="flex h-[calc(100dvh-60px)] min-h-[560px] flex-col p-4">
       <FunctionsHeader />
-      {body()}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {!isError && !isEmpty && <LoadProgress progress={progress} />}
+        {body()}
+      </div>
       <SourceControlHost />
       <NewFunctionDialog open={isNewOpen} onOpenChange={setIsNewOpen} onCreated={(id) => setCreated(functionFile(id))} />
     </section>

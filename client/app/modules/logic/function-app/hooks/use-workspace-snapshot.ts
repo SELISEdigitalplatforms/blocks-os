@@ -26,11 +26,12 @@ export const applyChanges = (base: Snapshot, changes: readonly IWorkspaceDiffEnt
  * Contents of every file of the working copy in two calls: the base commit's files (immutable, cached for good) plus
  * the uncommitted changes. The list, middleware, packages and configuration screens read settings and imports from it.
  */
-export const useWorkspaceSnapshot = () => {
+export const useWorkspaceSnapshot = (options?: { enabled?: boolean }) => {
+  const allowed = options?.enabled ?? true;
   const workspace = useWorkspace();
   const baseCommitId = workspace.data?.baseCommitId ?? null;
-  const base = useWorkspaceDiff("", baseCommitId, { enabled: !!baseCommitId });
-  const changes = useWorkspaceDiff(null, null, { enabled: workspace.isSuccess });
+  const base = useWorkspaceDiff("", baseCommitId, { enabled: allowed && !!baseCommitId });
+  const changes = useWorkspaceDiff(null, null, { enabled: allowed && workspace.isSuccess });
   const snapshot = useMemo(
     () => applyChanges(baseCommitId ? snapshotOf(base.data) : EMPTY, changes.data),
     [base.data, baseCommitId, changes.data],
