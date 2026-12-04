@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from "react";
-import { KeyRound, Layers, Package, Trash2, Zap } from "lucide-react";
+import { KeyRound, Layers, Package, ScrollText, Trash2, Zap } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { missingPackages } from "@/modules/logic/function-app/components/detail/packages-panel";
@@ -9,6 +9,7 @@ import { codeReads } from "@/modules/logic/function-app/components/settings-edit
 import { triggersOf } from "@/modules/logic/function-app/components/settings-editor/model/function-settings";
 import { ConfigSection, type IConfigRow } from "@/modules/logic/function-app/components/settings-editor/sections/config-section";
 import { DangerSection } from "@/modules/logic/function-app/components/settings-editor/sections/danger-section";
+import { LiveLogsSection } from "@/modules/logic/function-app/components/settings-editor/sections/live-logs-section";
 import { MiddlewareSection, shownFor } from "@/modules/logic/function-app/components/settings-editor/sections/middleware-section";
 import { PackagesSection } from "@/modules/logic/function-app/components/settings-editor/sections/packages-section";
 import { TriggerSection } from "@/modules/logic/function-app/components/settings-editor/sections/trigger-section";
@@ -45,7 +46,7 @@ const triggerStatus = (settings: IFunctionSettings, t: Translate) => {
   return t("SETTINGS_TAB.OFF");
 };
 
-/** The settings tab of one function: Trigger, Middleware, Config & secrets, Packages, Danger zone. */
+/** The settings tab of one function: Trigger, Middleware, Config & secrets, Packages, Live logs, Danger zone. */
 export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId: string; codePath: string }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const section = useSettingsSection((state) => state.sections[functionId] ?? "trigger");
@@ -78,6 +79,7 @@ export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId
       status: missing > 0 ? { text: t("SETTINGS_TAB.N_MISSING", { count: missing }), tone: "error" } : undefined,
       keywords: ["npm", "import", "version"],
     },
+    { id: "logs", label: t("LIVE_LOGS.TITLE"), icon: ScrollText, keywords: ["logs", "live", "stream", "console", "output"] },
     { id: "danger", label: t("SETTINGS_TAB.DANGER"), icon: Trash2, danger: true, keywords: ["delete", "remove"] },
   ];
 
@@ -87,6 +89,7 @@ export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId
     middleware: () => <MiddlewareSection {...sectionProps} context={{ workspace, snapshot, all: activeMiddleware, functions }} />,
     config: () => <ConfigSection rows={config.rows} isError={config.isError} />,
     packages: () => <PackagesSection code={code} />,
+    logs: () => <LiveLogsSection key={functionId} functionId={functionId} />,
     danger: () => <DangerSection functionId={functionId} codePath={codePath} settingsPath={settingsPath} workspace={workspace} />,
   };
 

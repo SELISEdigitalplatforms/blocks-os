@@ -20,6 +20,8 @@ export const FUNCTION_APP_ENDPOINTS = {
   STATUS: `${BASE}/status`,
   LIVE: `${BASE}/live`,
   LIVE_STREAM: `${BASE}/live/stream`,
+  /** Appended to `FUNCTIONS/<id>`: the live log lines of one function (Server-Sent Events). */
+  FUNCTION_LOGS_STREAM_SUFFIX: "/logs/stream",
   RUNS: `${BASE}/runs`,
   SETTINGS: `${BASE}/settings`,
   /** Deployed functions with visibility, access rules and routes (workflow function step). */

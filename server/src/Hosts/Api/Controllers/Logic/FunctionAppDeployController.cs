@@ -74,6 +74,11 @@ namespace Api.Controllers.Logic
         public async Task<IActionResult> LiveStream()
             => new FunctionAppStreamResult(await deploys.OpenLiveStreamAsync(TenantId(), UserId(), HttpContext.RequestAborted));
 
+        [HttpGet("functions/{functionId}/logs/stream")]
+        [ProtectedEndPoint(Read)]
+        public async Task<IActionResult> FunctionLogStream(string functionId)
+            => new FunctionAppStreamResult(await deploys.OpenFunctionLogStreamAsync(TenantId(), UserId(), functionId, HttpContext.RequestAborted));
+
         [HttpGet("runs/{requestId}/tail")]
         [ProtectedEndPoint(Read)]
         public Task<JsonElement?> RunTail(string requestId, [FromQuery] long after = 0)

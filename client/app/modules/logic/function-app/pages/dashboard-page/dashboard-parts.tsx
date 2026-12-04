@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui-kits/badge/badge";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/modules/data/components/ui-kits/chart/chart";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
-import type { IMinutePoint, IRunRecord, ITenantLive, TenantState } from "@/modules/logic/function-app/types/function-app.types";
+import type { ILivePod, IMinutePoint, IRunRecord, ITenantLive, TenantState } from "@/modules/logic/function-app/types/function-app.types";
 import { peakMinute, uptimeOf, type IPodUsage, type UptimeUnit } from "@/modules/logic/function-app/utils/dashboard";
 
 /** A run's result as an OS badge: HTTP status and succeeded / failed. */
@@ -139,5 +139,27 @@ export const StatGrid = ({ state, live, usage, deployedCommit, planLabel }: Read
       <StatCard label={t("DASHBOARD.ERRORS")} value={traffic ? `${traffic.errorPercent}%` : DASH} hint={t("DASHBOARD.LAST_MINUTE")} />
       <StatCard label={t("DASHBOARD.WAITING")} value={live?.backlog ?? DASH} hint={t("DASHBOARD.WAITING_HINT")} />
     </div>
+  );
+};
+
+/** The running pods: name, phase and the Node version each one runs (a dash when the service did not report it). */
+export const PodsCard = ({ pods }: Readonly<{ pods: ILivePod[] }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-2 p-5">
+        <span className="text-base font-semibold">{t("DASHBOARD.PODS")}</span>
+        {pods.length === 0 && <p className="text-xs text-medium-emphasis">{t("DASHBOARD.NO_PODS")}</p>}
+        <ul className="flex flex-col gap-1.5 text-sm">
+          {pods.map((pod) => (
+            <li key={pod.name} className="flex items-center gap-3">
+              <span className="min-w-0 flex-1 truncate font-mono text-xs">{pod.name}</span>
+              <span className="text-xs text-medium-emphasis">{pod.phase}</span>
+              <span className="text-xs text-low-emphasis">{pod.nodeVersion ? t("DASHBOARD.NODE_VERSION", { version: pod.nodeVersion }) : DASH}</span>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
   );
 };

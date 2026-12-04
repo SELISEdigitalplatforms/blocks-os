@@ -55,6 +55,42 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
+        public async Task FunctionLogStream_OpensTheServiceStreamOfThatTenantAndFunction()
+        {
+            HttpRequestMessage? seen = null;
+            var service = Deploys(Client(request =>
+            {
+                seen = request;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("event: ready\ndata: {}\n\n") };
+            }));
+
+            await using var stream = await service.OpenFunctionLogStreamAsync(Tenant, User, "send-mail");
+
+            seen!.RequestUri!.AbsolutePath.Should().Be($"/v1/tenants/{Tenant}/functions/send-mail/logs/stream");
+            (await new StreamReader(stream.Body).ReadToEndAsync()).Should().Contain("event: ready");
+        }
+
+        [Theory]
+        [InlineData("../other")]
+        [InlineData("Upper")]
+        [InlineData("a/b")]
+        [InlineData("")]
+        public async Task FunctionLogStream_RefusesAnIdThatIsNotAFunctionId_BeforeAnyCall(string functionId)
+        {
+            var called = false;
+            var service = Deploys(Client(_ =>
+            {
+                called = true;
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }));
+
+            var act = () => service.OpenFunctionLogStreamAsync(Tenant, User, functionId);
+
+            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(400);
+            called.Should().BeFalse();
+        }
+
+        [Fact]
         public async Task ServiceRefusal_KeepsItsStatusAndCode()
         {
             var service = Deploys(Client(_ => new HttpResponseMessage(HttpStatusCode.Conflict)

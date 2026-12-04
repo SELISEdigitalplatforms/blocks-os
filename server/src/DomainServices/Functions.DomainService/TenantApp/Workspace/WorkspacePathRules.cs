@@ -40,6 +40,23 @@ namespace Functions.DomainService.TenantApp.Workspace
         [GeneratedRegex("^\\.blocks/middleware/([A-Za-z0-9_-]{1,64})\\.json$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
         private static partial Regex MiddlewareSettingsFile();
 
+        [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,62}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+        private static partial Regex FunctionIdPattern();
+
+        /// <summary>True when the text is a valid function id (the file name of <c>functions/&lt;id&gt;.ts</c>).</summary>
+        public static bool IsFunctionId(string? id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            try
+            {
+                return FunctionIdPattern().IsMatch(id);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return false;
+            }
+        }
+
         /// <summary>Why the path cannot be used, or null when it can.</summary>
         public static string? Problem(string? path)
         {

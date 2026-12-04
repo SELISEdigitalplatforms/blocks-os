@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Workspace;
 
 namespace Functions.DomainService.TenantApp.Service
 {
@@ -26,6 +27,8 @@ namespace Functions.DomainService.TenantApp.Service
         Task<JsonElement?> GetLiveAsync(string tenantId, string? userId, CancellationToken cancellationToken = default);
         Task<FunctionsServiceStream> OpenLiveStreamAsync(string tenantId, string? userId, CancellationToken cancellationToken = default);
         Task<JsonElement?> GetRunLogTailAsync(string tenantId, string? userId, string requestId, long after, CancellationToken cancellationToken = default);
+        /// <summary>Live log lines of one function, relayed as they come (only while the caller watches).</summary>
+        Task<FunctionsServiceStream> OpenFunctionLogStreamAsync(string tenantId, string? userId, string functionId, CancellationToken cancellationToken = default);
     }
 
     /// <inheritdoc cref="IFunctionAppDeployService"/>
@@ -108,6 +111,12 @@ namespace Functions.DomainService.TenantApp.Service
 
         public Task<FunctionsServiceStream> OpenLiveStreamAsync(string tenantId, string? userId, CancellationToken cancellationToken = default)
             => _service.OpenStreamAsync($"{TenantPath(tenantId)}/live/stream", userId, cancellationToken);
+
+        public Task<FunctionsServiceStream> OpenFunctionLogStreamAsync(string tenantId, string? userId, string functionId, CancellationToken cancellationToken = default)
+        {
+            if (!WorkspacePathRules.IsFunctionId(functionId)) throw FunctionAppException.BadRequest("functionId is not valid.");
+            return _service.OpenStreamAsync($"{TenantPath(tenantId)}/functions/{Uri.EscapeDataString(functionId)}/logs/stream", userId, cancellationToken);
+        }
 
         public Task<JsonElement?> GetRunLogTailAsync(string tenantId, string? userId, string requestId, long after, CancellationToken cancellationToken = default)
         {

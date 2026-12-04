@@ -146,6 +146,10 @@ export class FunctionAppService {
 
   liveStreamPath = () => E.LIVE_STREAM;
 
+  /** The live log stream of one function; the service ends it after a few minutes, the caller opens it again. */
+  openFunctionLogs = (functionId: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> =>
+    this.openStream(`${E.FUNCTIONS}/${encodeURIComponent(functionId)}${E.FUNCTION_LOGS_STREAM_SUFFIX}`, signal);
+
   // Settings
   getSettings = (): Promise<IFunctionAppSettings> => this.http.get(E.SETTINGS);
 
