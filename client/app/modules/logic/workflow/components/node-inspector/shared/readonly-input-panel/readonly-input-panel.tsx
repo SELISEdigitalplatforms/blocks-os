@@ -3,7 +3,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui-kits/tabs/tabs";
 import { ScrollArea, ScrollBar } from "@/components/ui-kits/scroll-area/scroll-area";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui-kits/select/select";
-import { getAllPredecessors } from "@/modules/logic/workflow/utils/predecessor.util";
+import { getInputPanelPredecessors } from "@/modules/logic/workflow/utils/predecessor.util";
 import { useWorkflowStore } from "@/modules/logic/workflow/store";
 import { inferSchemaFromRuntimeRows } from "@/modules/logic/workflow/utils/runtime-node-data";
 import type { ExecutedNode } from "@/modules/logic/workflow/models/workflow.model";
@@ -36,7 +36,7 @@ export const ReadonlyInputPanel = ({
 
   const predecessors = useMemo(() => {
     if (!selectedNode) return [];
-    return getAllPredecessors(selectedNode.id, nodesMap, edgesMap, executedItems);
+    return getInputPanelPredecessors(selectedNode.id, nodesMap, edgesMap, executedItems);
   }, [selectedNode, nodesMap, edgesMap, executedItems]);
 
   const [selectedPredecessorId, setSelectedPredecessorId] = useState<string | null>(null);
