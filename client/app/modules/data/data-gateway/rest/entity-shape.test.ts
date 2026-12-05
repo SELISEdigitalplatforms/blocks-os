@@ -70,6 +70,30 @@ describe("buildEntityShape", () => {
       "OrganizationId",
       "Tags",
       "Language",
+      "Create",
+      "Read",
+      "Update",
+      "Delete",
+    ]);
+  });
+
+  it("marks the access lists isBase whatever their type", () => {
+    const item = schema("Item", [
+      field("Create", "OperationAccess"),
+      field("Read", "OperationAccess"),
+      field("Update", "OperationAccess"),
+      field("Delete", "OperationAccess"),
+      field("Owner", "OperationAccess"),
+    ]);
+
+    const shape = buildEntityShape(item, [item]);
+
+    expect(shape.fields.map((f) => [f.name, f.isBase])).toEqual([
+      ["Create", true],
+      ["Read", true],
+      ["Update", true],
+      ["Delete", true],
+      ["Owner", false],
     ]);
   });
 
