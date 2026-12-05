@@ -1,7 +1,6 @@
 using Functions.DomainService.TenantApp.Actions;
 using Functions.DomainService.TenantApp.Catalog;
 using Functions.DomainService.TenantApp.Logins;
-using Functions.DomainService.TenantApp.Migration;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Packages;
 using Functions.DomainService.TenantApp.Playground;
@@ -109,10 +108,6 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<ISavedRequestRepository, SavedRequestRepository>();
             services.AddSingleton<ISavedRequestService, SavedRequestService>();
             services.AddSingleton<IPlaygroundRunService, PlaygroundRunService>();
-
-            // Migration from the old runner.
-            services.AddSingleton<OldFunctionStores>();
-            services.AddSingleton<IFunctionAppMigrationService, FunctionAppMigrationService>();
             return services;
         }
 

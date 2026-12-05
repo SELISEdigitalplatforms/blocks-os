@@ -142,7 +142,6 @@ const commands = createRegistry<ICommand>();
 export const WORKBENCH_COMMANDS = {
   GET_STARTED: "functions.getStarted",
   BROWSE_EXAMPLES: "functions.browseExamples",
-  IMPORT: "functions.import",
   DEPLOY: "functions.deploy",
   NEW_FUNCTION: "functions.newFunction",
   TOGGLE_PANEL: "workbench.togglePanel",

@@ -98,30 +98,6 @@ export interface IUpdateSettingsPayload {
   workflowStepEnabled?: boolean;
 }
 
-export interface IMigratedFunction {
-  oldId: string;
-  name: string;
-  newId: string;
-  file: string;
-  warnings: string[];
-}
-
-export interface IPackageConflict {
-  package: string;
-  versions: string[];
-  chosen: string;
-}
-
-export interface IMigrationReport {
-  functions: IMigratedFunction[];
-  packages: Record<string, string>;
-  conflicts: IPackageConflict[];
-  warnings: string[];
-  dryRun: boolean;
-  commitId: string | null;
-  runtimeSwitched: boolean;
-}
-
 /** A deploy or rollback OS asked the service for (OS record). */
 export interface IDeployEntry {
   deployId: string;

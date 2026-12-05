@@ -1,5 +1,4 @@
 using Blocks.Secrets;
-using Functions.DomainService.Repositories;
 using Functions.DomainService.Services;
 using Functions.DomainService.TenantApp;
 using Functions.DomainService.TenantApp.Actions;
@@ -17,10 +16,6 @@ namespace Functions.DomainService.Utils
         {
             // ISecretService (DECISIONS D6): the tenant login passwords live in the secret store.
             services.AddBlocksSecrets();
-
-            // The old function stores, read only by the one-time move into the workspace (TenantApp/Migration).
-            services.AddSingleton<IFunctionRepository, FunctionRepository>();
-            services.AddSingleton<IFunctionEventSettingsRepository, FunctionEventSettingsRepository>();
 
             // ctx.secrets.get of the pods (FunctionRuntimeService).
             services.AddSingleton<ISecretResolver>(sp => SelectSecretResolver(sp));

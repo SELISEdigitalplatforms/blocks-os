@@ -1128,13 +1128,6 @@
   },
   {
     "area": "logic",
-    "method": "POST",
-    "template": "api/functionapp/settings/migrate",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppSettingsController.cs (FunctionAppSettingsController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
     "method": "GET",
     "template": "api/functionapp/monitor/runs",
     "anonymous": false,

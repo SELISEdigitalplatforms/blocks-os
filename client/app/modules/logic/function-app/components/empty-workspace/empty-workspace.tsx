@@ -1,4 +1,4 @@
-import { BookOpen, FileInput, Plus, Sparkles, type LucideIcon } from "lucide-react";
+import { BookOpen, Plus, Sparkles, type LucideIcon } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card } from "@/components/ui-kits/card/card";
@@ -35,7 +35,7 @@ const LinkCard = ({ command, icon: Icon, titleKey, textKey }: Readonly<ILinkCard
   );
 };
 
-/** First visit, no functions yet (OS look, outside the workbench): create one, import, or learn how. */
+/** First visit, no functions yet (OS look, outside the workbench): create one, or learn how. */
 export const EmptyWorkspace = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   return (
@@ -49,10 +49,6 @@ export const EmptyWorkspace = () => {
         <Button className="gap-1.5" onClick={() => runCommand(WORKBENCH_COMMANDS.NEW_FUNCTION)}>
           <Plus className="h-4 w-4" />
           <span>{t("HEADER.NEW_FUNCTION")}</span>
-        </Button>
-        <Button variant="outline" className="gap-1.5" onClick={() => runCommand(WORKBENCH_COMMANDS.IMPORT)}>
-          <FileInput className="h-4 w-4" />
-          <span>{t("HEADER.MIGRATE")}</span>
         </Button>
       </div>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
