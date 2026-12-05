@@ -216,7 +216,6 @@ test("Publish status (SPEC19)", async ({ page, browser }) => {
       }
       await openConfiguration(page);
       await config.openNewLanguageDialog();
-      const dialog = page.getByRole("dialog", { name: "New Language" });
       await config.selectLanguage("French");
       await config.saveNewLanguage();
       await config.waitForLanguageResult("French");

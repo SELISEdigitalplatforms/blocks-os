@@ -591,17 +591,22 @@ public class MutationServiceTests
     }
 
     [Fact]
-    public async Task InsertAsync_AFieldWithoutAColumnRule_IsUnchanged()
+    public async Task InsertAsync_AnOwnCustomFieldWithoutAColumnRule_IsRefused()
     {
+        // #271 (H2, spec rule 4; Q3 A): Email's own Write level is Custom and no column policy covers it, which the
+        // console shows as "Nobody". It used to be written; it is now refused and nothing is written.
         var repo = Repo();
         repo.Setup(r => r.InsertAsync(It.IsAny<string>(), It.IsAny<BsonDocument>())).ReturnsAsync((string _, BsonDocument d) => d);
         var schema = RunnerSchema(PolicyOperation.WRITE, CreatorOnly);
-        schema.Policies.Clear();   // Email is Custom but no column policy covers it: written, as today
+        schema.Policies.Clear();
         var ctx = ContextWith(ObjectLiteral("{ Name: \"John\", Email: \"a@x.io\" }"));
 
-        await NewService(repo, new Mock<IDataChangeEventPublisher>()).InsertAsync(schema, ctx.Object, _insertInput);
+        var act = () => NewService(repo, new Mock<IDataChangeEventPublisher>()).InsertAsync(schema, ctx.Object, _insertInput);
 
-        repo.Verify(r => r.InsertAsync("Persons", It.Is<BsonDocument>(d => d["Email"] == "a@x.io")), Times.Once);
+        var error = (await act.Should().ThrowAsync<GraphQLException>()).Which.Errors[0];
+        error.Code.Should().Be(GraphQlConstant.ValidationErrorErrorCode);
+        error.Message.Should().Contain("You don't have permission to set Email on this record");
+        repo.Verify(r => r.InsertAsync(It.IsAny<string>(), It.IsAny<BsonDocument>()), Times.Never);
     }
 
     // ---- after-write queue: the response does not wait for the change event or the notification ----

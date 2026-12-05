@@ -22,7 +22,7 @@ namespace DataGateway.DomainService.Tests.Gateway;
 /// only where the GraphQL path parsed it, so an access refusal or a no-match comes before an invalid input.
 /// </summary>
 [Collection("ContextSerial")]
-public class MutationEngineTests : IDisposable
+public partial class MutationEngineTests : IDisposable
 {
     // The resolver's refusal message, which PrepareMutation passes through as it always has.
     private const string ForbiddenWriteMessage = "No policy grants access to this resource.";

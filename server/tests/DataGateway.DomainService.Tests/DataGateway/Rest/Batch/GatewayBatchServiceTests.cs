@@ -33,7 +33,7 @@ namespace DataGateway.DomainService.Tests.Rest;
 /// fixture shows that.
 /// </summary>
 [Collection("Mongo")]
-public class GatewayBatchServiceTests : IDisposable
+public partial class GatewayBatchServiceTests : IDisposable
 {
     private readonly MongoFixture _fixture;
     private readonly IMongoDatabase _db;
@@ -68,9 +68,9 @@ public class GatewayBatchServiceTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private async Task<GatewayBatchService> ServiceAsync()
+    private async Task<GatewayBatchService> ServiceAsync(LockInTenant? tenant = null)
     {
-        var tenant = LockInTenant.Standard;
+        tenant ??= LockInTenant.Standard;
         foreach (var (collection, rows) in tenant.Seed)
             await _db.GetCollection<BsonDocument>(collection).InsertManyAsync(rows);
 
