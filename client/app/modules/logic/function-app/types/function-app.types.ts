@@ -115,7 +115,7 @@ export interface IDeployEntry {
   nodeVersion?: string | null;
 }
 
-export type BuildStage = "validate" | "hash" | "sast" | "packages" | "typecheck" | "bundle" | "sca" | "start" | "image";
+export type BuildStage = "validate" | "hash" | "sast" | "packages" | "typecheck" | "lint" | "bundle" | "sca" | "start" | "image";
 
 export interface IBuildFinding {
   code: string;

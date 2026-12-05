@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, CopyMinus, FilePlus2, FolderPlus, Pencil, Settings, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, CopyMinus, FileJson, FilePlus2, FolderPlus, Pencil, Settings, Trash2 } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { useProjectStore } from "@seliseblocks/genesis-os/store";
 import { ConfirmDialog } from "@/components/confirm-dialog/confirm-dialog";
@@ -21,7 +21,7 @@ import { FileIcon } from "@/modules/logic/function-app/components/workbench/part
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import { activeTab } from "@/modules/logic/function-app/components/workbench/state/tab-model";
 import { newFilePath } from "@/modules/logic/function-app/utils/new-file";
-import { MAX_FOLDER_DEPTH } from "@/modules/logic/function-app/utils/workspace";
+import { isActionsFile, MAX_FOLDER_DEPTH, presentFiles } from "@/modules/logic/function-app/utils/workspace";
 
 /** Tree indent per level (px) and the left padding of level 0, as in VS Code. */
 const INDENT = 12;
@@ -52,7 +52,7 @@ const RowActions = ({ row, onAdd, onRename, onDelete }: Readonly<IRowActionsProp
   const { node } = row;
   const isFolder = node.type === "folder";
   const fixed = isFolder && node.isRoot;
-  const isRootFile = !isFolder && !node.path.includes("/");
+  const isRootFile = !isFolder && (!node.path.includes("/") || isActionsFile(node.path));
   const action = (label: string, icon: ReactNode, run: () => void) => (
     <button type="button" className="wb-icon-btn" title={label} aria-label={label} onClick={run}>
       {icon}
@@ -95,6 +95,7 @@ export const ExplorerView = () => {
   const closeMenu = useCallback(() => setMenuAt(null), []);
   const tree = useMemo(() => buildExplorerTree(workspace), [workspace]);
   const rows = visibleRows(tree, expanded);
+  const hasActionsFile = presentFiles(workspace).some((file) => isActionsFile(file.path));
 
   // The focused editor's file is revealed: its folders open and its row is selected (adjusted while rendering, when the
   // focused file changes).
@@ -235,6 +236,20 @@ export const ExplorerView = () => {
           <button type="button" className="wb-icon-btn" title={t(NEW_FILE_KEY)} aria-label={t(NEW_FILE_KEY)} onClick={() => startAdding({ folder: targetFolder(), mode: "file" })}>
             <FilePlus2 className={ICON} />
           </button>
+          {workspace && !hasActionsFile && (
+            <button
+              type="button"
+              className="wb-icon-btn"
+              title={t("WORKBENCH.NEW_ACTIONS_FILE")}
+              aria-label={t("WORKBENCH.NEW_ACTIONS_FILE")}
+              disabled={isBusy}
+              onClick={() => {
+                create(WORKSPACE_PATHS.ACTIONS).catch(() => undefined);
+              }}
+            >
+              <FileJson className={ICON} />
+            </button>
+          )}
           <button type="button" className="wb-icon-btn" title={t(NEW_FOLDER_KEY)} aria-label={t(NEW_FOLDER_KEY)} onClick={() => startAdding({ folder: targetFolder(), mode: "folder" })}>
             <FolderPlus className={ICON} />
           </button>

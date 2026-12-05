@@ -165,6 +165,19 @@ ctx.log.info("called", { who });`,
     errors: ["FN_NO_TOKEN", "FN_BAD_TOKEN", "FN_WRONG_TENANT"],
   },
   {
+    id: "ctx.token",
+    covers: ["token"],
+    name: "ctx.token",
+    group: G.caller,
+    tag: "Caller",
+    meaning: "The caller's raw sign-in token (already checked), for calling another API as the caller. It is undefined when there is no caller: actions, jobs, schedules and public calls without a token. A root admin who impersonates the project gets no token unless the function setting allowImpersonatedToken is on. Never log it, return it or store it.",
+    signature: ["ctx.token: string | undefined"],
+    example: `if (ctx.token) {
+  await fetch("https://api.example.com/me", { headers: { authorization: \`Bearer \${ctx.token}\` } });
+}`,
+    errors: ["FN_NO_TOKEN"],
+  },
+  {
     id: "ctx.auth.requirePermission",
     covers: ["auth"],
     sdkTypes: ["FnAuth"],
@@ -371,6 +384,32 @@ if (hits > 30) ctx.throwError(429, "SLOW_DOWN", "Too many calls.", "Wait a minut
     errors: ["FN_CHANNELS_INVALID"],
   },
   {
+    id: "ctx.send",
+    covers: ["send"],
+    sdkTypes: ["FnSend"],
+    name: "ctx.send",
+    group: G.messaging,
+    tag: TAG.MESSAGING,
+    meaning: "Starts workflows and other functions in the background. Workflow actions must be declared in .blocks/actions.json (name and payload fields); ctx.send.workflow.<name>(data) is then typed by those fields. ctx.send.function.<id>(data) starts a function that has the action trigger. await waits until the platform accepted the send, not until the work ran. The platform checks every send again.",
+    signature: [
+      "ctx.send.workflow.<action>(data): Promise<FnSent>",
+      "ctx.send.function.<functionId>(data): Promise<FnSent>",
+      "FnSent = { eventId: string }",
+    ],
+    members: ["workflow", "function"],
+    limits: [
+      { label: "Data", value: "a JSON object, up to 64 KB" },
+      { label: "Per run", value: "up to 100 sends" },
+      { label: "Per second", value: "20 sends per second for the whole project" },
+      { label: "Depth", value: "5 deep: a send from a run that a send started counts one more; deeper sends are refused" },
+      { label: "Actions file", value: ".blocks/actions.json: [{ name, label?, payload }]; payload field types: string, number, boolean, string[], number[], object, object[]" },
+    ],
+    example: `// .blocks/actions.json: [{ "name": "order.created", "payload": { "orderId": "string", "total": "number" } }]
+await ctx.send.workflow.order.created({ orderId, total });
+await ctx.send.function.notify({ userId });`,
+    errors: ["FN_SEND_INVALID", "FN_SEND_LIMIT"],
+  },
+  {
     id: "ctx.websocket",
     covers: ["websocket"],
     sdkTypes: ["FnWebSocket"],
@@ -419,6 +458,23 @@ if (event.type === "message") ctx.websocket!.send({ echo: event.data });`,
 const name = me.data?.firstName ?? "there";
 const tasks = await ctx.blocks.data.collection("tasks").list();`,
     errors: ["FN_BLOCKS_UNAVAILABLE", "FN_BLOCKS_INVALID", "FN_NO_TOKEN"],
+  },
+  {
+    id: "fetch",
+    name: "fetch (outgoing calls)",
+    group: G.platform,
+    tag: "Platform",
+    meaning: "Use only the global fetch for every outgoing HTTP call. The modules http, https, http2, net, tls, dgram and dns (also as node:http and so on) are refused: the lint step stops the deploy. Libraries that use them need their fetch mode (axios: adapter: \"fetch\"). Call public addresses only; call Blocks APIs through ctx.blocks.",
+    signature: ["fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>"],
+    limits: [
+      { label: "Address", value: "http or https, no user name or password, public addresses only" },
+      { label: "Body", value: "request and answer up to 700 KB" },
+      { label: "Time", value: "the call must answer within 30 seconds" },
+      { label: "Refused modules", value: "http, https, http2, net, tls, dgram, dns, child_process, worker_threads, cluster, vm, inspector" },
+    ],
+    example: `const response = await fetch("https://api.example.com/items", { headers: { accept: "application/json" } });
+const items = await response.json();`,
+    errors: ["FN_FETCH_INVALID", "FN_FETCH_BLOCKED", "FN_FETCH_TOO_LARGE", "FN_FETCH_FAILED", "FN_FETCH_LOOP"],
   },
   {
     id: "ctx.log",

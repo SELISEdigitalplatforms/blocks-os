@@ -9,26 +9,34 @@ export interface IDeployStep {
   problems: number;
 }
 
-/** The steps the deploy dialog shows, in order, and the build stages each one covers. */
+/**
+ * The steps the deploy dialog shows, in order, and the build stages each one covers. The order of the stages is the
+ * order of `BUILD_STAGES` in blocks-functions (`packages/contracts/src/build.ts`): validate, hash, sast, packages,
+ * typecheck, lint, bundle, sca, start, image.
+ */
 export const DEPLOY_STEPS = [
   { key: "codeCheck", stages: ["validate", "hash", "sast"] },
-  { key: "typeCheck", stages: ["typecheck"] },
   { key: "install", stages: ["packages"] },
+  { key: "typeCheck", stages: ["typecheck"] },
+  { key: "lintCheck", stages: ["lint"] },
+  { key: "bundle", stages: ["bundle"] },
   { key: "packageCheck", stages: ["sca"] },
-  { key: "buildImage", stages: ["bundle", "image"] },
   { key: "startCheck", stages: ["start"] },
+  { key: "buildImage", stages: ["image"] },
   { key: "switchTraffic", stages: [] },
 ] as const satisfies readonly { key: string; stages: readonly BuildStage[] }[];
 
 export type DeployStepKey = (typeof DEPLOY_STEPS)[number]["key"];
 
 /** Which step a finding belongs to, from its code. */
-const stepOfCode = (code: string): DeployStepKey | null => {
+export const stepOfCode = (code: string): DeployStepKey | null => {
   if (code.startsWith("FN_SAST_") || code === "FN_BUILD_LAYOUT" || code === "FN_BUILD_MANIFEST") return "codeCheck";
   if (code === "FN_BUILD_TYPE") return "typeCheck";
-  if (code.startsWith("FN_PKG_")) return code === "FN_PKG_INSTALL" ? "install" : "packageCheck";
+  if (code === "FN_BUILD_LINT") return "lintCheck";
+  if (code.startsWith("FN_PKG_")) return "install";
   if (code.startsWith("FN_SCA_")) return "packageCheck";
-  if (code === "FN_BUILD_BUNDLE" || code === "FN_IMAGE_PUSH") return "buildImage";
+  if (code === "FN_BUILD_BUNDLE") return "bundle";
+  if (code === "FN_IMAGE_PUSH") return "buildImage";
   if (code.startsWith("FN_BUILD_START")) return "startCheck";
   return null;
 };

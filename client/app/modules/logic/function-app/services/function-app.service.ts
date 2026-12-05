@@ -137,7 +137,7 @@ export class FunctionAppService {
     const key = getRuntimeEnv("BLOCKS_X_BLOCKS_KEY");
     if (key) headers["X-Blocks-Key"] = key;
     const response = await fetch(`${sameOrigin()}/api/logic${path}`, { headers, credentials: "include", signal });
-    if (!response.ok || !response.body) throw new Error(`stream ${response.status}`);
+    if (!response.ok || !response.body) throw Object.assign(new Error(`stream ${response.status}`), { status: response.status });
     return response.body;
   };
 

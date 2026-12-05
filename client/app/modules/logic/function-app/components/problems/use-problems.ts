@@ -5,11 +5,13 @@ import { showErrorToast, showInfoToast } from "@/hooks/use-toast";
 import {
   installSdkTypes,
   registerAddPackageAction,
+  setActionTypes,
   showPackageMarkers,
   watchMarkers,
 } from "@/modules/logic/function-app/components/problems/monaco-bridge";
 import {
   countProblems,
+  problemsFromBlocked,
   problemsFromBuild,
   problemsFromMarkers,
   problemsFromMissing,
@@ -25,11 +27,13 @@ import { useDeployRecord, useDeploys } from "@/modules/logic/function-app/hooks/
 import { usePackageList } from "@/modules/logic/function-app/hooks/use-package-list";
 import { checkBeforeAdd } from "@/modules/logic/function-app/hooks/use-package-scan";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
-import { missingPackageImports } from "@/modules/logic/function-app/utils/code-scan";
+import { actionTypesOf } from "@/modules/logic/function-app/utils/action-types";
+import { blockedImports, missingPackageImports } from "@/modules/logic/function-app/utils/code-scan";
 import type { IBuildFinding } from "@/modules/logic/function-app/types/function-app.types";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 
 const notInstalled = (name: string) => tStatic(FUNCTION_APP_MODULE, "RUNS_PANEL.PROBLEMS_NOT_INSTALLED", { name });
+const blockedMessage = (name: string) => tStatic(FUNCTION_APP_MODULE, "RUNS_PANEL.PROBLEMS_BLOCKED_MODULE", { name });
 const addAction = (name: string) => tStatic(FUNCTION_APP_MODULE, "RUNS_PANEL.PROBLEMS_ADD_PACKAGE", { name });
 
 /** `GET deploys` items carry the first build errors as `findings`; used until the full report is loaded. */
@@ -54,6 +58,7 @@ export const useProblems = () => {
   const securityGroup = useSecurityGroup(useSecurityScanStore((state) => state.commitId));
 
   const missing = useMemo(() => missingPackageImports(snapshot, packages), [snapshot, packages]);
+  const blocked = useMemo(() => blockedImports(snapshot), [snapshot]);
   const problems = useMemo(() => {
     const report = record.data?.report;
     const paths = [...snapshot.keys()];
@@ -62,8 +67,8 @@ export const useProblems = () => {
       ...problemsFromBuild(report?.warnings ?? [], "warning", paths),
     ];
     const checks = problemsFromSecurity(security, securityGroup);
-    return sortProblems([...problemsFromMarkers(markers), ...problemsFromMissing(missing, notInstalled), ...build, ...checks]);
-  }, [markers, missing, record.data, snapshot, latestDeploy, security, securityGroup]);
+    return sortProblems([...problemsFromMarkers(markers), ...problemsFromMissing(missing, notInstalled), ...problemsFromBlocked(blocked, blockedMessage), ...build, ...checks]);
+  }, [markers, missing, blocked, record.data, snapshot, latestDeploy, security, securityGroup]);
 
   return { problems, counts: countProblems(problems), missing, isLoading };
 };
@@ -101,6 +106,11 @@ export const useProblemsRuntime = () => {
     registerAddPackageAction(monaco, addAction);
     return watchMarkers(monaco);
   }, [monaco]);
+
+  const actionTypes = useMemo(() => actionTypesOf(list.snapshot), [list.snapshot]);
+  useEffect(() => {
+    if (monaco) setActionTypes(monaco, actionTypes);
+  }, [monaco, actionTypes]);
 
   useEffect(() => {
     if (!monaco) return undefined;

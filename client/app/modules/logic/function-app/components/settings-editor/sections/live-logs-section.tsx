@@ -10,13 +10,22 @@ const STATUS_KEY: Readonly<Record<LiveLogsStatus, string>> = {
   connecting: "LIVE_LOGS.STATUS_CONNECTING",
   live: "LIVE_LOGS.STATUS_LIVE",
   reconnecting: "LIVE_LOGS.STATUS_RECONNECTING",
+  stopped: "LIVE_LOGS.STATUS_STOPPED",
+};
+
+/** Why the stream stopped, by the HTTP status the service answered. */
+const STOPPED_KEY: Readonly<Record<number, string>> = {
+  401: "LIVE_LOGS.STOPPED_401",
+  403: "LIVE_LOGS.STOPPED_403",
+  404: "LIVE_LOGS.STOPPED_404",
+  429: "LIVE_LOGS.STOPPED_429",
 };
 
 /** Live log lines of one function, streamed only while the toggle is on (off by default; nothing is stored). */
 export const LiveLogsSection = ({ functionId }: Readonly<{ functionId: string }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const [watching, setWatching] = useState(false);
-  const { lines, dropped, status, clear } = useLiveLogs(functionId, watching);
+  const { lines, dropped, status, stoppedBy, clear } = useLiveLogs(functionId, watching);
 
   return (
     <div className="se-section">
@@ -31,6 +40,11 @@ export const LiveLogsSection = ({ functionId }: Readonly<{ functionId: string }>
         </button>
         <span className="se-hint">{t(STATUS_KEY[status])}</span>
       </div>
+      {stoppedBy !== null && (
+        <p className="se-hint" role="alert">
+          {t(STOPPED_KEY[stoppedBy] ?? "LIVE_LOGS.STOPPED_404")}
+        </p>
+      )}
       {dropped > 0 && <p className="se-hint">{t("LIVE_LOGS.DROPPED", { count: dropped })}</p>}
       {lines.length === 0 ? (
         <p className="se-hint">{t(watching ? "LIVE_LOGS.WAITING" : "LIVE_LOGS.EMPTY")}</p>

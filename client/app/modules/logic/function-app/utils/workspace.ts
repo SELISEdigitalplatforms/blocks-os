@@ -51,7 +51,13 @@ export const middlewarePathIn = (copy: IWorkingCopy | undefined, name: string) =
 
 export const isSettingsFile = (path: string) => path.startsWith(P.SETTINGS);
 
-/** Source files the builder gets (not OS settings, not package.json). */
+/** The declared actions file: it lives in `.blocks/` but is a file the person edits, so the tree lists it. */
+export const isActionsFile = (path: string) => path === P.ACTIONS;
+
+/** Settings files with their own editor (`.blocks/functions/`, `.blocks/middleware/`): not listed in the file tree. */
+export const isHiddenSettingsFile = (path: string) => isSettingsFile(path) && !isActionsFile(path);
+
+/** Source files the builder gets (not OS settings, not the actions file, not package.json). */
 export const isSourceFile = (path: string) => !isSettingsFile(path) && path !== P.PACKAGE_JSON;
 
 export const markOf = (file: Pick<IWorkspaceFile, "path" | "status">, conflicts: readonly string[]): ChangeMark | null => {
@@ -95,13 +101,14 @@ const GROUP_ORDER = [P.FUNCTIONS, P.MIDDLEWARE, P.LIB, ""];
 const groupOf = (path: string) => GROUP_ORDER.find((folder) => folder !== "" && path.startsWith(folder)) ?? "";
 
 /**
- * The Files tab tree: functions, middleware, lib, then the root files. Settings files (`.blocks/`) are edited on the
- * function and middleware pages, so they are not listed; their changes still count and are committed.
+ * The Files tab tree: functions, middleware, lib, then the root files. Settings files (`.blocks/functions/`,
+ * `.blocks/middleware/`) are edited on the function and middleware pages, so they are not listed; their changes still
+ * count and are committed. The actions file (`.blocks/actions.json`) is listed as a root file.
  */
 export const fileTree = (copy: IWorkingCopy | undefined, filter = ""): IFileTreeGroup[] => {
   const needle = filter.trim().toLowerCase();
   const files = (copy?.files ?? [])
-    .filter((file) => !isSettingsFile(file.path))
+    .filter((file) => !isHiddenSettingsFile(file.path))
     .filter((file) => !needle || file.path.toLowerCase().includes(needle))
     .sort((a, b) => a.path.localeCompare(b.path));
   return GROUP_ORDER.map((folder) => ({ folder, files: files.filter((file) => groupOf(file.path) === folder) })).filter(

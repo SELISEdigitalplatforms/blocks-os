@@ -3,6 +3,7 @@ import { typescriptApi } from "@/modules/logic/lib/monaco-loader";
 import { PACKAGE_MARKER_OWNER, type IMarkerLike } from "@/modules/logic/function-app/components/problems/problem-model";
 import { useProblemsStore } from "@/modules/logic/function-app/components/problems/problems-store";
 import { CLIENT_DECLARATIONS, CLIENT_LIB_URI, SDK_DECLARATIONS, SDK_LIB_URI } from "@/modules/logic/function-app/constants/sdk-types";
+import { ACTION_TYPES_URI } from "@/modules/logic/function-app/utils/action-types";
 import type { IMissingImport } from "@/modules/logic/function-app/utils/code-scan";
 
 /**
@@ -24,6 +25,20 @@ export const installSdkTypes = (monaco: Monaco) => {
   sdkInstalled = true;
   typescript.typescriptDefaults.addExtraLib(SDK_DECLARATIONS, SDK_LIB_URI);
   typescript.typescriptDefaults.addExtraLib(CLIENT_DECLARATIONS, CLIENT_LIB_URI);
+};
+
+let actionTypesLib: { handle: { dispose: () => void }; text: string } | null = null;
+
+/**
+ * Gives the editor the generated `blocks-actions.d.ts` (from `.blocks/actions.json` and the functions with the `action`
+ * trigger), so `ctx.send.workflow.<name>(payload)` is typed. Replaces the previous text; the same text is not set twice.
+ */
+export const setActionTypes = (monaco: Monaco, text: string) => {
+  if (actionTypesLib?.text === text) return;
+  const typescript = typescriptApi(monaco);
+  if (!typescript) return;
+  actionTypesLib?.handle.dispose();
+  actionTypesLib = { handle: typescript.typescriptDefaults.addExtraLib(text, ACTION_TYPES_URI), text };
 };
 
 /** "Add package" on a package marker: the quick fix (light bulb, Ctrl+.) calls the store's `addPackage`. */

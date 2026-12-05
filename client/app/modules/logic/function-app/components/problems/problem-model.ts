@@ -1,5 +1,5 @@
 import { PREVIEW_FOLDER } from "@/modules/logic/function-app/constants/guide-examples";
-import type { IMissingImport } from "@/modules/logic/function-app/utils/code-scan";
+import type { IBlockedImport, IMissingImport } from "@/modules/logic/function-app/utils/code-scan";
 import { parseErrorLocation } from "@/modules/logic/function-app/utils/code-scan";
 import type { IBuildFinding } from "@/modules/logic/function-app/types/function-app.types";
 import type { ICodeScanFinding } from "@/modules/logic/function-app/types/security-scan.types";
@@ -86,6 +86,22 @@ export const problemsFromMissing = (missing: readonly IMissingImport[], message:
     line: item.line,
     column: item.startColumn,
     packageName: item.name,
+  }));
+
+/** The code of a problem for an import the build refuses. */
+export const BLOCKED_IMPORT_CODE = "FN_BLOCKED_MODULE";
+
+/** An error per import of a Node module the build refuses (network, process and inspector modules). */
+export const problemsFromBlocked = (blocked: readonly IBlockedImport[], message: (name: string) => string): IProblem[] =>
+  blocked.map((item) => ({
+    id: `blocked|${item.path}|${item.line}|${item.name}`,
+    severity: "error",
+    message: message(item.name),
+    source: "code",
+    path: item.path,
+    line: item.line,
+    column: item.startColumn,
+    code: BLOCKED_IMPORT_CODE,
   }));
 
 /** Findings of the last build (deploy report). `where` may carry `file:line`. */

@@ -3,31 +3,17 @@ import { useT } from "@seliseblocks/genesis-os";
 import { showErrorToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { openFile } from "@/modules/logic/function-app/components/workbench/extensions";
-import { planDelete, planMove, type IMove } from "@/modules/logic/function-app/components/workbench/explorer/explorer-moves";
+import { moveFiles, planDelete, planMove, type IMove } from "@/modules/logic/function-app/components/workbench/explorer/explorer-moves";
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import { flushDrafts, useEditorStatus } from "@/modules/logic/function-app/components/workbench/state/status-store";
 import { refreshWorkspace, useDeleteFiles, useSaveFiles, WORKSPACE_QUERY_KEY } from "@/modules/logic/function-app/hooks/use-workspace";
 import { useIdleReady } from "@/modules/logic/function-app/hooks/use-idle-ready";
 import { useWorkspaceSnapshot } from "@/modules/logic/function-app/hooks/use-workspace-snapshot";
-import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
 import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
 import { errorInfo, isStaleVersion } from "@/modules/logic/function-app/utils/errors";
 import { newFileContents } from "@/modules/logic/function-app/utils/new-file";
 import { parseMiddlewareSettings } from "@/modules/logic/function-app/utils/settings-files";
 import { middlewareNameOfSettings } from "@/modules/logic/function-app/utils/workspace";
-
-/** Copies each file to its new path, then deletes the old ones; every step sends the version the last one answered. */
-const moveFiles = async (moves: IMove[], expectedVersion: number) => {
-  let version = expectedVersion;
-  for (const move of moves) {
-    const { content } = await functionAppService.getFile(move.from);
-    version = (await functionAppService.saveFile(move.to, content, version)).version;
-  }
-  for (const move of moves) {
-    version = (await functionAppService.deleteFile(move.from, version)).version;
-  }
-  return version;
-};
 
 const isUnder = (path: string, target: string) => (target.endsWith("/") ? path.startsWith(target) : path === target);
 

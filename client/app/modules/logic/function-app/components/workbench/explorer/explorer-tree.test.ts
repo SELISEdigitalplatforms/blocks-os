@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildExplorerTree, visibleRows, type IExplorerFolder } from "@/modules/logic/function-app/components/workbench/explorer/explorer-tree";
-import { planDelete, planMove, renameTarget } from "@/modules/logic/function-app/components/workbench/explorer/explorer-moves";
+const applyChanges = vi.hoisted(() => vi.fn());
+vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({ functionAppService: { applyChanges } }));
+
+import { moveFiles, planDelete, planMove, renameTarget } from "@/modules/logic/function-app/components/workbench/explorer/explorer-moves";
 import type { IWorkingCopy, WorkspaceFileStatus } from "@/modules/logic/function-app/types/function-app.types";
 
 const copy = (files: [string, WorkspaceFileStatus?][], conflicts: string[] = []): IWorkingCopy => ({
@@ -25,6 +28,11 @@ const WORKSPACE = copy([
   [".blocks/functions/create-order.json"],
   [".blocks/functions/nightly-report.json"],
 ]);
+
+const A_TS = "functions/a.ts";
+const B_TS = "functions/b.ts";
+const A_JSON = ".blocks/functions/a.json";
+const B_JSON = ".blocks/functions/b.json";
 
 const names = (nodes: { name: string }[]) => nodes.map((node) => node.name);
 
@@ -98,5 +106,38 @@ describe("explorer rename and delete", () => {
     const workspace = copy([["lib/a/x.ts"], ["lib/b/y.ts"]]);
     expect(renameTarget(workspace, "lib/a/", "b").problem).toBe("NEW_FILE.TAKEN");
     expect(renameTarget(workspace, "lib/a/", "c")).toEqual({ path: "lib/c/", problem: null });
+  });
+});
+
+describe("explorer actions file", () => {
+  it("ListsDotBlocksActionsJson_ButNotTheFunctionSettingsFiles", () => {
+    const actions = ".blocks/actions.json";
+    const tree = buildExplorerTree(copy([[actions], [A_JSON], [".blocks/middleware/m.json"], ["init.ts"]]));
+    const rootFiles = tree.filter((node) => node.type === "file").map((node) => node.path);
+    expect(rootFiles).toEqual(expect.arrayContaining([actions, "init.ts"]));
+    expect(rootFiles).not.toContain(A_JSON);
+    expect(rootFiles).not.toContain(".blocks/middleware/m.json");
+  });
+});
+
+describe("moveFiles", () => {
+  it("SendsOneChangesCallWithMoveOps_AndReturnsTheNewVersion", async () => {
+    applyChanges.mockResolvedValue({ version: 9, findings: [] });
+    const version = await moveFiles(
+      [
+        { from: A_TS, to: B_TS },
+        { from: A_JSON, to: B_JSON },
+      ],
+      8,
+    );
+    expect(version).toBe(9);
+    expect(applyChanges).toHaveBeenCalledTimes(1);
+    expect(applyChanges).toHaveBeenCalledWith(
+      [
+        { op: "move", path: A_TS, to: B_TS },
+        { op: "move", path: A_JSON, to: B_JSON },
+      ],
+      8,
+    );
   });
 });

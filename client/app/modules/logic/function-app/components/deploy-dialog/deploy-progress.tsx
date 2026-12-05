@@ -1,16 +1,15 @@
 import { useEffect, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
-import { FileText, Package, Rocket, XCircle } from "lucide-react";
+import { Rocket } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui-kits/dialog/dialog";
 import { cn } from "@/lib/utils";
-import { FUNCTION_APP_MODULE, shortId, WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
-import { openFile } from "@/modules/logic/function-app/components/workbench/extensions";
+import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
+import { DeployProblems } from "@/modules/logic/function-app/components/deploy-dialog/deploy-problems";
 import { DeployStepsList, STEP_KEYS } from "@/modules/logic/function-app/components/deploy-dialog/deploy-steps-list";
 import { useVersionInfo } from "@/modules/logic/function-app/components/deploy-dialog/use-deploy-review";
 import { authorName } from "@/modules/logic/function-app/components/scm/scm-logic";
 import { showVersions } from "@/modules/logic/function-app/components/scm/scm-open";
-import { deployFailure, fileOfFinding } from "@/modules/logic/function-app/utils/deploy-failure";
 import { deploySteps, type DeployOutcome, type IDeployStep } from "@/modules/logic/function-app/utils/deploy-steps";
 import { formatDuration } from "@/modules/logic/functions/utils/format";
 import type { IDeployRecord } from "@/modules/logic/function-app/types/function-app.types";
@@ -57,60 +56,12 @@ const ProgressLine = ({ steps, outcome }: Readonly<{ steps: IDeployStep[]; outco
   );
 };
 
-/** The first problem of a failed deploy in plain words, with what to do and the button that does it. */
-const FailureCard = ({ record, onClose }: Readonly<{ record: IDeployRecord | null; onClose: () => void }>) => {
-  const { t } = useT(FUNCTION_APP_MODULE);
-  const { titleKey, finding, action } = deployFailure(record);
-  const file = fileOfFinding(finding);
-  return (
-    <div className="flex gap-2.5 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-      <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <p className="font-semibold">{t(titleKey)}</p>
-        {finding?.message && <p>{finding.message}</p>}
-        {finding?.fix && (
-          <p>
-            <strong>{t("SCM.FIX_LABEL")}</strong> <span>{finding.fix}</span>
-          </p>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          {action === "packages" && (
-            <Button
-              size="sm"
-              className="gap-1.5"
-              onClick={() => {
-                onClose();
-                openFile(WORKSPACE_PATHS.PACKAGE_JSON);
-              }}
-            >
-              <Package className="h-4 w-4" />
-              <span>{t("SCM.OPEN_PACKAGES")}</span>
-            </Button>
-          )}
-          {action === "file" && file && (
-            <Button
-              size="sm"
-              className="gap-1.5"
-              onClick={() => {
-                onClose();
-                openFile(file);
-              }}
-            >
-              <FileText className="h-4 w-4" />
-              <span>{t("SCM.OPEN_FILE_NAMED", { name: file })}</span>
-            </Button>
-          )}
-          {finding?.code && <code className="text-xs">{t("SCM.CODE", { code: finding.code })}</code>}
-        </div>
-      </div>
-    </div>
-  );
-};
-
 interface IDeployProgressProps {
   commitId: string | null;
   record: IDeployRecord | null;
   outcome: DeployOutcome;
+  /** The service has no such deploy (the record is gone): nothing more will come. */
+  isMissing?: boolean;
   /** What was live when the deploy started: a failed deploy leaves it running. */
   previousLive: string | null;
   onDeployAgain: () => void;
@@ -118,7 +69,7 @@ interface IDeployProgressProps {
 }
 
 /** Step 2 of a deploy: the steps with a progress line, then "vN is live" or "Deploy failed" with the fix. */
-export const DeployProgress = ({ commitId, record, outcome, previousLive, onDeployAgain, onClose }: Readonly<IDeployProgressProps>) => {
+export const DeployProgress = ({ commitId, record, outcome, isMissing = false, previousLive, onDeployAgain, onClose }: Readonly<IDeployProgressProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const id = commitId ?? record?.commitId ?? null;
   const { commit, number } = useVersionInfo(id);
@@ -171,7 +122,8 @@ export const DeployProgress = ({ commitId, record, outcome, previousLive, onDepl
         <DeployStepsList steps={steps} />
       </div>
 
-      {outcome === "failed" && <FailureCard record={record} onClose={onClose} />}
+      {isMissing && <p role="alert" className="text-sm text-error">{t("SCM.DEPLOY_NOT_FOUND")}</p>}
+      {outcome === "failed" && <DeployProblems record={record} onClose={onClose} />}
       {outcome === "succeeded" && <p className="text-xs text-medium-emphasis">{t("SCM.SUCCESS_NOTE")}</p>}
 
       <DialogFooter className="items-center">

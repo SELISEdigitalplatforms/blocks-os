@@ -5,16 +5,13 @@ import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import type { IDeployEntry } from "@/modules/logic/function-app/types/function-app.types";
 import type { ISaveVersionResult, IWorkspaceUpdateResult } from "@/modules/logic/function-app/components/scm/scm.types";
 
-/** Reads the draft's current version (after a stale answer). */
-export const readDraftVersion = async () => (await functionAppService.getWorkspace()).version;
-
 /**
  * Saves the draft as a new version. A merge that left conflicts comes back as `committed: false` (the server answers
  * 409 with the result), not as an error.
  */
 export const saveVersion = async (message: string, version: number): Promise<ISaveVersionResult> => {
   try {
-    return await withStaleRetry(version, (current) => scmService.saveVersion(message, current), readDraftVersion);
+    return await withStaleRetry(version, (current) => scmService.saveVersion(message, current));
   } catch (error) {
     const info = errorInfo(error);
     if (info.conflicts) return { committed: false, commit: null, conflicts: info.conflicts, version };
@@ -42,12 +39,12 @@ export const saveVersionAndDeploy = async (message: string, version: number): Pr
 
 /** One file (path) or every change back to the last saved version. */
 export const discardChanges = (version: number, path: string | null) =>
-  withStaleRetry(version, (current) => scmService.discard(current, path), readDraftVersion);
+  withStaleRetry(version, (current) => scmService.discard(current, path));
 
 /** Takes the newest saved version into the draft; `conflicts` lists the files that need a choice. */
 export const getLatest = (version: number): Promise<IWorkspaceUpdateResult> =>
-  withStaleRetry(version, (current) => scmService.getLatest(current), readDraftVersion);
+  withStaleRetry(version, (current) => scmService.getLatest(current));
 
 /** Saves a file of the draft (merge result, reverted block). */
 export const saveDraftFile = (path: string, content: string, version: number) =>
-  withStaleRetry(version, (current) => functionAppService.saveFile(path, content, current), readDraftVersion);
+  withStaleRetry(version, (current) => functionAppService.saveFile(path, content, current));

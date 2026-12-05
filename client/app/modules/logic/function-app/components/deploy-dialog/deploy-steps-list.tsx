@@ -26,6 +26,8 @@ const COLOR: Record<StepState, string> = {
 export const STEP_KEYS: Record<IDeployStep["key"], string> = {
   codeCheck: "DEPLOY.STEP_CODE_CHECK",
   typeCheck: "DEPLOY.STEP_TYPE_CHECK",
+  lintCheck: "DEPLOY.STEP_LINT_CHECK",
+  bundle: "DEPLOY.STEP_BUNDLE",
   install: "DEPLOY.STEP_INSTALL",
   packageCheck: "DEPLOY.STEP_PACKAGE_CHECK",
   buildImage: "DEPLOY.STEP_BUILD_IMAGE",

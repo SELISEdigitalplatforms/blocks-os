@@ -1,5 +1,6 @@
 import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
 import { filesUnder, parentOf } from "@/modules/logic/function-app/components/workbench/explorer/explorer-tree";
+import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
 import { newFilePath, type NewFileProblem } from "@/modules/logic/function-app/utils/new-file";
 import {
   functionIdOf,
@@ -42,6 +43,10 @@ export const planMove = (copy: IWorkingCopy | undefined, from: string, to: strin
   });
   return [...moves, ...companions];
 };
+
+/** All moves in one `POST workspace/changes` (move ops): all are applied or none, so a rename never half-happens. */
+export const moveFiles = async (moves: IMove[], expectedVersion: number) =>
+  (await functionAppService.applyChanges(moves.map((item) => ({ op: "move" as const, path: item.from, to: item.to })), expectedVersion)).version;
 
 /** Files a delete removes: the file (or every file in the folder) plus their settings files. */
 export const planDelete = (copy: IWorkingCopy | undefined, path: string): string[] => {

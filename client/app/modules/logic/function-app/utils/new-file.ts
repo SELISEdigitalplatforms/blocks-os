@@ -1,6 +1,7 @@
 import { FUNCTION_TEMPLATES, LIB_TEMPLATE, middlewareTemplate } from "@/modules/logic/function-app/constants/templates";
 import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
 import { DEFAULT_MIDDLEWARE_ORDER, serializeSettings } from "@/modules/logic/function-app/utils/settings-files";
+import { WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
 import {
   functionIdOf,
   functionSettingsFile,
@@ -9,6 +10,9 @@ import {
   middlewareSettingsFile,
   presentFiles,
 } from "@/modules/logic/function-app/utils/workspace";
+
+/** A new `.blocks/actions.json`: no actions declared yet (a JSON array of `{ name, label?, payload }`). */
+export const ACTIONS_TEMPLATE = "[]\n";
 
 /** The folders where files are added inline. */
 export type AddRoot = "functions/" | "middleware/" | "lib/";
@@ -54,6 +58,7 @@ export const newFilePath = (
 
 /** The files a new path writes: the code, plus the settings file of a function or a middleware. */
 export const newFileContents = (path: string, middlewareOrders: number[]): { path: string; content: string }[] => {
+  if (path === WORKSPACE_PATHS.ACTIONS) return [{ path, content: ACTIONS_TEMPLATE }];
   const functionId = functionIdOf(path);
   if (functionId) {
     return [

@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { CircleX, Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { CircleX, Loader2, Plus, Replace, Search, Trash2 } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
+import { isBlockedModule, OLD_SDK_PACKAGE, SDK_PACKAGE } from "@/modules/logic/function-app/constants/blocked-modules";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { missingPackages, useAddLatestPackage } from "@/modules/logic/function-app/components/detail/packages-panel";
 import { VersionPicker } from "@/modules/logic/function-app/components/packages/version-picker";
@@ -85,6 +86,22 @@ export const PackagesSection = ({ code }: Readonly<IPackagesSectionProps>) => {
             {list.adding === name ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Plus size={13} aria-hidden />}
             <span>{t("PACKAGES.ADD")}</span>
           </button>
+        </div>
+      ))}
+      {list.packages[OLD_SDK_PACKAGE] !== undefined && (
+        <div className="se-row max-w-md">
+          <CircleX size={14} className="se-err" aria-hidden />
+          <span className="flex-1">{t("PACKAGES.OLD_SDK", { old: OLD_SDK_PACKAGE, current: SDK_PACKAGE })}</span>
+          <button type="button" className="se-btn" disabled={busy} onClick={() => list.replaceSdk(OLD_SDK_PACKAGE)}>
+            {list.adding === OLD_SDK_PACKAGE ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Replace size={13} aria-hidden />}
+            <span>{t("PACKAGES.REPLACE_SDK", { name: SDK_PACKAGE })}</span>
+          </button>
+        </div>
+      )}
+      {names.filter(isBlockedModule).map((name) => (
+        <div key={name} className="se-row max-w-md">
+          <CircleX size={14} className="se-err" aria-hidden />
+          <span className="flex-1">{t("PACKAGES.BLOCKED_MODULE", { name })}</span>
         </div>
       ))}
       <div className="flex max-w-md flex-col">

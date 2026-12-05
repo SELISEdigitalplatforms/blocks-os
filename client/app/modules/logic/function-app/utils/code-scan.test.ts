@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { configNamesIn, missingImportsIn, missingPackageImports, parseErrorLocation, secretNamesIn } from "@/modules/logic/function-app/utils/code-scan";
+import { blockedImports, blockedImportsIn, configNamesIn, missingImportsIn, missingPackageImports, parseErrorLocation, secretNamesIn } from "@/modules/logic/function-app/utils/code-scan";
 
 const FILE = "functions/create-order.ts";
 const PRICING = "functions/pricing.ts";
@@ -111,5 +111,29 @@ describe("secretNamesIn", () => {
 
   it("SecretsTakenFromCtx_AreFollowedUnderTheirLocalName", () => {
     expect(secretNamesIn(`const { secrets } = ctx;\nsecrets.get("A");\nsecrets?.get("B");`)).toEqual(["A", "B"]);
+  });
+});
+
+describe("blockedImportsIn", () => {
+  it("FlagsRefusedModules_PlainAndWithNodePrefix_WithTheirPlace", () => {
+    const code = `import http from "http";\nimport { x } from "node:net";\nconst d = await import("dns/promises");\nimport ok from "zod";\nimport fs from "node:fs";`;
+    expect(blockedImportsIn(FILE, code)).toEqual([
+      { path: FILE, name: "http", line: 1, startColumn: 19, endColumn: 23 },
+      { path: FILE, name: "node:net", line: 2, startColumn: 20, endColumn: 28 },
+      { path: FILE, name: "dns/promises", line: 3, startColumn: 25, endColumn: 37 },
+    ]);
+  });
+
+  it("FlagsTheBundleOnlyBuiltins_AndSkipsComments", () => {
+    expect(blockedImportsIn(FILE, `import v8 from "v8";\n// import net from "net";`).map((item) => item.name)).toEqual(["v8"]);
+  });
+
+  it("OverFiles_SkipsSettingsFilesAndNonSource", () => {
+    const files = new Map([
+      [FILE, 'import "tls";'],
+      [".blocks/actions.json", 'import "tls"'],
+      ["package.json", 'import "tls"'],
+    ]);
+    expect(blockedImports(files).map((item) => item.path)).toEqual([FILE]);
   });
 });

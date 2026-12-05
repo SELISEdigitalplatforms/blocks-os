@@ -115,7 +115,7 @@ describe("DeployDialog", () => {
 
     expect(await screen.findByText("v13 is live")).toBeVisible();
     expect(service.current.deploy).toHaveBeenCalledWith(C13);
-    expect(screen.getByText("All 7 steps done")).toBeVisible();
+    expect(screen.getByText("All 9 steps done")).toBeVisible();
   });
 
   it("Failed_ShowsAPlainReasonWithItsFix_AndDeploysAgain", async () => {
@@ -130,6 +130,34 @@ describe("DeployDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Deploy again" }));
     await waitFor(() => expect(service.current.deploy).toHaveBeenCalledTimes(2));
+  });
+
+  it("Failed_ListsEveryErrorAndWarning_WithFileLinks", async () => {
+    const many = record({
+      status: "failed",
+      stage: "done",
+      report: {
+        buildId: "b",
+        status: "failed",
+        stage: "lint",
+        hash: "",
+        durationsMs: {},
+        errors: [
+          { code: "FN_BUILD_LINT", where: "functions/a.ts:3:5", message: "first problem", fix: "fix one" },
+          { code: "FN_BUILD_LINT", where: "functions/b.ts:9:1", message: "second problem", fix: "fix two" },
+        ],
+        warnings: [{ code: "FN_BUILD_LINT", where: "lib/w.ts:1:1", message: "a warning", fix: "fix w" }],
+      },
+    });
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: many }]));
+    renderDialog();
+    fireEvent.click(await screen.findByRole("button", { name: DEPLOY_V13 }));
+
+    expect(await screen.findByText("first problem")).toBeVisible();
+    expect(screen.getByText("second problem")).toBeVisible();
+    expect(screen.getByText("a warning")).toBeVisible();
+    expect(screen.getByRole("button", { name: "functions/a.ts:3:5" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "functions/b.ts:9:1" })).toBeVisible();
   });
 
   it("StartRefused_StaysOnReviewWithTheReason", async () => {

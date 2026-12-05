@@ -8,6 +8,7 @@ vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({ f
 vi.mock("@/modules/logic/function-app/components/scm/scm.service", () => ({ scmService: mocks.scm }));
 
 import { discardChanges, getLatest, saveVersion, saveVersionAndDeploy } from "@/modules/logic/function-app/components/scm/scm-actions";
+import { StaleDraftError } from "@/modules/logic/function-app/components/scm/scm-logic";
 
 const PRICING = "lib/pricing.ts";
 const saved = { committed: true, commit: { id: "c13" }, conflicts: [], version: 9 };
@@ -45,10 +46,10 @@ describe("scm actions", () => {
     expect(mocks.app.deploy).not.toHaveBeenCalled();
   });
 
-  it("Save_StaleVersion_RetriesWithFreshVersion", async () => {
-    mocks.scm.saveVersion.mockRejectedValueOnce({ status: 409, errors: { code: "FN_CONFLICT" } }).mockResolvedValueOnce(saved);
-    await expect(saveVersion("x", 7)).resolves.toEqual(saved);
-    expect(mocks.scm.saveVersion).toHaveBeenLastCalledWith("x", 8);
+  it("Save_StaleVersion_IsNotSentAgain_ItAsksThePerson", async () => {
+    mocks.scm.saveVersion.mockRejectedValue({ status: 409, errors: { code: "FN_CONFLICT" } });
+    await expect(saveVersion("x", 7)).rejects.toBeInstanceOf(StaleDraftError);
+    expect(mocks.scm.saveVersion).toHaveBeenCalledTimes(1);
   });
 
   it("Discard_OneFileOrAll", async () => {

@@ -67,7 +67,9 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     | 'FN_RATE_LIMIT'
     | 'FN_TENANT_DISABLED'
     | 'FN_FUNCTION_PAUSED'
+    | 'FN_WEBSOCKETS_OFF'
     | 'FN_MIDDLEWARE_TIMEOUT'
+    | 'FN_TIMEOUT'
     | 'FN_RESOURCE_TIMEOUT'
     | 'FN_RESOURCE_BUSY'
     | 'FN_RESOURCE_ERROR'
@@ -87,6 +89,13 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     | 'FN_QUEUE_INVALID'
     | 'FN_BLOCKS_INVALID'
     | 'FN_BLOCKS_UNAVAILABLE'
+    | 'FN_FETCH_INVALID'
+    | 'FN_FETCH_BLOCKED'
+    | 'FN_FETCH_TOO_LARGE'
+    | 'FN_FETCH_FAILED'
+    | 'FN_FETCH_LOOP'
+    | 'FN_SEND_INVALID'
+    | 'FN_SEND_LIMIT'
     | 'FN_ERROR';
 
   /** Body of every error answer. */
@@ -330,6 +339,44 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     readonly schedule: FnSchedule;
   }
 
+  /**
+   * Workflow actions this app may send: filled by the generated \`blocks-actions.d.ts\` from \`.blocks/actions.json\`
+   * (action name -> payload). Empty without declared actions.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- filled by declaration merging
+  export interface FnWorkflowActions {}
+
+  /** Functions this app may start with \`ctx.send.function\` (the ones with the \`action\` trigger); generated like above. */
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- filled by declaration merging
+  export interface FnFunctionTargets {}
+
+  type UnionToIntersection<U> = (U extends unknown ? (value: U) => void : never) extends (value: infer I) => void ? I : never;
+
+  /** \`'order.created'\` with payload P becomes \`{ order: { created(data: P): Promise<FnSent> } }\`. */
+  type DottedSender<K extends string, P> = K extends \`\${infer Head}.\${infer Rest}\` ? { readonly [H in Head]: DottedSender<Rest, P> } : { readonly [N in K]: (data: P) => Promise<FnSent> };
+
+  /** The workflow actions as nested objects, so the editor lists them with a dot. */
+  type FnActionName = Extract<keyof FnWorkflowActions, string>;
+  export type FnWorkflowSenders = UnionToIntersection<{ [K in FnActionName]: DottedSender<K, FnWorkflowActions[K]> }[FnActionName]>;
+
+  /** What a send returns once the platform accepted it (the workflow or function runs later, in the background). */
+  export interface FnSent {
+    /** Id of the event (the receiver skips repeats of it). */
+    eventId: string;
+  }
+
+  /**
+   * Starts workflows and functions of this app. Only declared actions and functions with the \`action\` trigger exist
+   * here; the platform checks again. \`await\` waits until the platform accepted the send, not until the work ran.
+   * Limits: 64 KB of data, 100 sends per run, 20 per second per project, 5 deep (a send from a run started by a send).
+   */
+  export interface FnSend {
+    /** \`ctx.send.workflow.order.created({ orderId })\` sends the action \`fn.order.created\` to workflows. */
+    readonly workflow: FnWorkflowSenders;
+    /** \`ctx.send.function.notify({ userId })\` starts the function \`notify\` in the background. */
+    readonly function: { readonly [F in keyof FnFunctionTargets]: (data: FnFunctionTargets[F]) => Promise<FnSent> };
+  }
+
   /** Context of one function run. */
   export interface FnContext extends FnResources {
     readonly requestId: string;
@@ -338,6 +385,12 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     readonly response: FnResponse;
     /** Verified token claims, or null when the call has no token. */
     readonly user: FnUser | null;
+    /**
+     * The caller's raw token (already verified), e.g. to call another API as the caller. Undefined without a caller
+     * (actions, queue, schedule, public calls without a token), and for a root admin impersonating the project unless
+     * the function setting \`allowImpersonatedToken\` is true. Never log or store it.
+     */
+    readonly token: string | undefined;
     readonly auth: FnAuth;
     readonly trigger: FnTrigger;
     /**
@@ -350,6 +403,8 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     readonly websocket: FnWebSocket | null;
     /** Values of this run, shared by middleware and the function (e.g. a start time set in \`before\`, read in \`after\`). */
     readonly state: Record<string, unknown>;
+    /** Starts workflows (declared actions) and functions (with the \`action\` trigger) in the background. */
+    readonly send: FnSend;
     /** Ends the run with an error answer \`{ code, message, fix, requestId }\`. */
     throwError(status: number, code: string, message: string, fix?: string): never;
   }

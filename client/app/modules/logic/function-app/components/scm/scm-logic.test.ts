@@ -76,23 +76,20 @@ describe("revertChange", () => {
 });
 
 describe("withStaleRetry", () => {
-  it("StaleVersion_ReadsVersionAndRetriesOnce", async () => {
-    const run = vi.fn().mockRejectedValueOnce(stale).mockResolvedValueOnce("ok");
-    const readVersion = vi.fn().mockResolvedValue(8);
-    await expect(withStaleRetry(7, run, readVersion)).resolves.toBe("ok");
-    expect(run).toHaveBeenNthCalledWith(1, 7);
-    expect(run).toHaveBeenNthCalledWith(2, 8);
-  });
-
-  it("StaleTwice_ThrowsStaleDraftError", async () => {
+  it("StaleVersion_ThrowsStaleDraftError_AndNeverSendsAgain", async () => {
     const run = vi.fn().mockRejectedValue(stale);
-    await expect(withStaleRetry(7, run, vi.fn().mockResolvedValue(8))).rejects.toBeInstanceOf(StaleDraftError);
-    expect(run).toHaveBeenCalledTimes(2);
+    await expect(withStaleRetry(7, run)).rejects.toBeInstanceOf(StaleDraftError);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith(7);
   });
 
-  it("OtherErrors_AreNotRetried", async () => {
+  it("Success_ReturnsTheResult", async () => {
+    await expect(withStaleRetry(7, vi.fn().mockResolvedValue("ok"))).resolves.toBe("ok");
+  });
+
+  it("OtherErrors_PassThrough", async () => {
     const run = vi.fn().mockRejectedValue({ status: 500 });
-    await expect(withStaleRetry(7, run, vi.fn())).rejects.toEqual({ status: 500 });
+    await expect(withStaleRetry(7, run)).rejects.toEqual({ status: 500 });
     expect(run).toHaveBeenCalledTimes(1);
   });
 });

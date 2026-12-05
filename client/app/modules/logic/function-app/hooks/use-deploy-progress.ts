@@ -3,6 +3,7 @@ import { functionAppService } from "@/modules/logic/function-app/services/functi
 import type { IDeployRecord } from "@/modules/logic/function-app/types/function-app.types";
 import { readSse } from "@/modules/logic/functions/utils/sse";
 import { deployOutcome } from "@/modules/logic/function-app/utils/deploy-steps";
+import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 
 /** How often the record is read when the event stream is not available (proxy, network, a reload of the service). */
 export const DEPLOY_POLL_MS = 2_000;
@@ -21,12 +22,14 @@ const isOver = (record: IDeployRecord | null) => deployOutcome(record) !== "runn
 /**
  * Follows one deploy: the service's `stage` events (each one the whole record), and when the stream fails or ends
  * early, the record every 2 s until the deploy is over. Leaving the screen stops the watching, not the deploy.
+ * The polling also stops when the service has no such deploy (an empty answer or 404): `isMissing` is then true.
  */
 export const useDeployProgress = (deployId: string | null) => {
   // Kept with the deploy it belongs to, so a new deploy id starts from nothing without a reset in the effect.
   const [state, setState] = useState<{ deployId: string | null; record: IDeployRecord | null }>({ deployId: null, record: null });
   const record = state.deployId === deployId ? state.record : null;
   const [isStreaming, setIsStreaming] = useState(false);
+  const [missingFor, setMissingFor] = useState<string | null>(null);
   const latest = useRef<IDeployRecord | null>(null);
 
   useEffect(() => {
@@ -44,9 +47,19 @@ export const useDeployProgress = (deployId: string | null) => {
     const poll = async () => {
       if (abort.signal.aborted || isOver(latest.current)) return;
       try {
-        accept(await functionAppService.getDeploy(deployId));
-      } catch {
-        // A failed read is retried on the next tick; the deploy goes on regardless.
+        const next = await functionAppService.getDeploy(deployId);
+        if (!next && !latest.current) {
+          // No such deploy: asking again would never change that.
+          setMissingFor(deployId);
+          return;
+        }
+        accept(next);
+      } catch (error) {
+        if (errorInfo(error).status === 404) {
+          setMissingFor(deployId);
+          return;
+        }
+        // Any other failed read is retried on the next tick; the deploy goes on regardless.
       }
       if (!abort.signal.aborted && !isOver(latest.current)) timer = setTimeout(() => poll(), DEPLOY_POLL_MS);
     };
@@ -74,5 +87,5 @@ export const useDeployProgress = (deployId: string | null) => {
     };
   }, [deployId]);
 
-  return { record, outcome: deployOutcome(record), isStreaming };
+  return { record, outcome: deployOutcome(record), isStreaming, isMissing: missingFor === deployId && !record };
 };

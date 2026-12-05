@@ -1,6 +1,6 @@
 import { WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { IWorkingCopy, IWorkspaceFile } from "@/modules/logic/function-app/types/function-app.types";
-import { isSettingsFile, markOf, type ChangeMark } from "@/modules/logic/function-app/utils/workspace";
+import { isHiddenSettingsFile, markOf, type ChangeMark } from "@/modules/logic/function-app/utils/workspace";
 
 export interface IExplorerFile {
   type: "file";
@@ -69,8 +69,11 @@ const folderNode = (path: string, files: IWorkspaceFile[], conflicts: readonly s
   return { type: "folder", path, name: nameOf(path), isRoot, children, mark: strongest(children.map((child) => child.mark)) };
 };
 
-/** Files the explorer lists: not the OS settings files (`.blocks/`) and not package.json (edited as packages). */
-const isListed = (path: string) => !isSettingsFile(path) && path !== WORKSPACE_PATHS.PACKAGE_JSON;
+/**
+ * Files the explorer lists: not the OS settings files (`.blocks/functions/`, `.blocks/middleware/`) and not package.json
+ * (edited as packages). `.blocks/actions.json` is listed: the person edits it.
+ */
+const isListed = (path: string) => !isHiddenSettingsFile(path) && path !== WORKSPACE_PATHS.PACKAGE_JSON;
 
 /**
  * The explorer tree of the working copy: functions/, middleware/ and lib/ (always, even when empty), then the root files

@@ -3,6 +3,7 @@
  * (`const { A, B: b } = ctx.config`), an alias (`const cfg = ctx.config`, `const { config } = ctx`), `ctx.secrets.get("NAME")`,
  * and the npm packages it imports. A hint for the screens, not a parser: the build is the real check.
  */
+import { isBlockedModule } from "@/modules/logic/function-app/constants/blocked-modules";
 
 const IDENT = "[A-Za-z_$][\\w$]*";
 const QUOTED_NAME = "\\[\\s*[\"'`]([^\"'`]+)[\"'`]\\s*\\]";
@@ -175,6 +176,31 @@ const importsOnLine = (text: string) => {
     return [{ name, startColumn, endColumn: startColumn + name.length }];
   });
 };
+
+/** One import of a module the build refuses (`net`, `node:http`, ...): 1-based line, columns of the name inside the quotes. */
+export interface IBlockedImport {
+  path: string;
+  name: string;
+  line: number;
+  startColumn: number;
+  endColumn: number;
+}
+
+/** Every import of one source file whose module the build refuses (see `constants/blocked-modules.ts`). */
+export const blockedImportsIn = (path: string, code: string): IBlockedImport[] =>
+  code.split("\n").flatMap((text, index) => {
+    if (text.trimStart().startsWith("//") || text.trimStart().startsWith("*")) return [];
+    return [...text.matchAll(IMPORT_SPECIFIER)]
+      .filter((match) => isBlockedModule(match[2]))
+      .map((match) => {
+        const startColumn = match.index + match[0].lastIndexOf(match[2]) + 1;
+        return { path, name: match[2], line: index + 1, startColumn, endColumn: startColumn + match[2].length };
+      });
+  });
+
+/** Refused imports over a set of files (path -> content), as `missingPackageImports` does for missing packages. */
+export const blockedImports = (files: ReadonlyMap<string, string>): IBlockedImport[] =>
+  [...files.entries()].filter(([path]) => SOURCE_FILE.test(path) && !path.startsWith(".blocks/")).flatMap(([path, code]) => blockedImportsIn(path, code));
 
 /** Every import of one source file whose package is not in `installed` (name → version). */
 export const missingImportsIn = (path: string, code: string, installed: Readonly<Record<string, string>>): IMissingImport[] =>

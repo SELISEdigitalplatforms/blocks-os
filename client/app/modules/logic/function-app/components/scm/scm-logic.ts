@@ -107,7 +107,7 @@ export const isTooLargeToCompare = (...texts: (string | null | undefined)[]) =>
 
 /* ------------------------------------------------------------------ stale version */
 
-/** Thrown when the draft changed twice while one action ran: the person should look again before retrying. */
+/** Thrown when the draft changed elsewhere (another tab or person) while the action ran: nothing was written. */
 export class StaleDraftError extends Error {
   constructor() {
     super("stale-draft");
@@ -116,22 +116,14 @@ export class StaleDraftError extends Error {
 }
 
 /**
- * Runs a change with the draft version. A 409 "stale version" (someone or another tab changed the draft) reads the
- * version again and retries once; a second stale answer throws `StaleDraftError`. Other errors pass through.
+ * Runs a change with the draft version. A 409 "stale version" means the draft changed since the screen read it: the
+ * change is NOT sent again with a newer version (that would silently overwrite the other change). It throws
+ * `StaleDraftError`; the screen reloads the draft and the person decides (look, then do it again, or leave it). Other
+ * errors pass through.
  */
-export const withStaleRetry = async <T>(
-  version: number,
-  run: (version: number) => Promise<T>,
-  readVersion: () => Promise<number>,
-): Promise<T> => {
+export const withStaleRetry = async <T>(version: number, run: (version: number) => Promise<T>): Promise<T> => {
   try {
     return await run(version);
-  } catch (error) {
-    if (!isStaleVersion(error)) throw error;
-  }
-  const fresh = await readVersion();
-  try {
-    return await run(fresh);
   } catch (error) {
     if (isStaleVersion(error)) throw new StaleDraftError();
     throw error;

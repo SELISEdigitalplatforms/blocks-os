@@ -50,6 +50,8 @@ export const WORKSPACE_PATHS = {
   SETTINGS: ".blocks/",
   FUNCTION_SETTINGS: ".blocks/functions/",
   MIDDLEWARE_SETTINGS: ".blocks/middleware/",
+  /** The declared workflow actions (`ctx.send.workflow`): a JSON array, edited as a normal file. */
+  ACTIONS: ".blocks/actions.json",
 } as const;
 
 export const FUNCTION_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;

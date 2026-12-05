@@ -49,7 +49,7 @@ export const DeployDialog = ({ commitId = null, previousLive, runningDeployId = 
   const [startError, setStartError] = useState<string | null>(null);
   const [liveBefore, setLiveBefore] = useState<string | null>(previousLive ?? null);
   const autoStarted = useRef(false);
-  const { record, outcome } = useDeployProgress(deployId);
+  const { record, outcome, isMissing } = useDeployProgress(deployId);
   useRefreshWhenOver(outcome, deployId);
 
   const selected = picked ?? versions?.items[0]?.id ?? null;
@@ -89,6 +89,7 @@ export const DeployDialog = ({ commitId = null, previousLive, runningDeployId = 
             commitId={picked}
             record={record}
             outcome={outcome}
+            isMissing={isMissing}
             previousLive={liveBefore}
             onDeployAgain={() => run(picked ?? record?.commitId ?? null)}
             onClose={onClose}

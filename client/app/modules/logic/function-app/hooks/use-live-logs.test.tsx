@@ -45,3 +45,28 @@ describe("useLiveLogs", () => {
     expect(service.current.openFunctionLogs).not.toHaveBeenCalled();
   });
 });
+
+describe("useLiveLogs final answers", () => {
+  beforeEach(() => {
+    service.current = createServiceMock();
+  });
+
+  it.each([401, 403, 404, 429])("StopsForGoodOn%i_WithoutAnotherTry", async (status) => {
+    service.current.openFunctionLogs.mockRejectedValue(Object.assign(new Error(`stream ${status}`), { status }));
+    const { result } = renderHook(() => useLiveLogs("f1", true));
+
+    await waitFor(() => expect(result.current.status).toBe("stopped"));
+    expect(result.current.stoppedBy).toBe(status);
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    expect(service.current.openFunctionLogs).toHaveBeenCalledTimes(1);
+  });
+
+  it("TriesAgainAfterAServerError", async () => {
+    service.current.openFunctionLogs.mockRejectedValue(Object.assign(new Error("stream 502"), { status: 502 }));
+    const { result, unmount } = renderHook(() => useLiveLogs("f1", true));
+
+    await waitFor(() => expect(service.current.openFunctionLogs).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(result.current.stoppedBy).toBeNull();
+    unmount();
+  });
+});

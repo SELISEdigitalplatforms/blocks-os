@@ -36,3 +36,9 @@ export const majorOf = (version: string) => {
   const major = Number(version.split(".")[0]);
   return Number.isInteger(major) ? major : null;
 };
+
+/** The list without `from`, with `to` at `version` (kept as is when `to` is already listed). */
+export const replacePackage = (packages: Readonly<Record<string, string>>, from: string, to: string, version: string): Record<string, string> => {
+  const rest = Object.fromEntries(Object.entries(packages).filter(([name]) => name !== from));
+  return { ...rest, [to]: rest[to] ?? version };
+};

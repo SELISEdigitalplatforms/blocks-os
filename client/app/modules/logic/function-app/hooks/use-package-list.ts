@@ -6,7 +6,7 @@ import { FUNCTION_APP_MODULE, WORKSPACE_PATHS } from "@/modules/logic/function-a
 import { refreshWorkspace, useSaveFile, useWorkspaceFile } from "@/modules/logic/function-app/hooks/use-workspace";
 import { useWorkspaceSnapshot } from "@/modules/logic/function-app/hooks/use-workspace-snapshot";
 import { errorInfo, isStaleVersion } from "@/modules/logic/function-app/utils/errors";
-import { parsePackages, writePackages } from "@/modules/logic/function-app/utils/package-json";
+import { parsePackages, replacePackage, writePackages } from "@/modules/logic/function-app/utils/package-json";
 import { markOf } from "@/modules/logic/function-app/utils/workspace";
 
 /**
@@ -54,5 +54,8 @@ export const usePackageList = () => {
     return write(next);
   };
 
-  return { packages, text, added, mark, isLoading, isSaving: save.isPending, add, setVersion, remove, snapshot };
+  /** One write: drops `from` and adds `to` at `version` (the old SDK package name becomes the current one). */
+  const replace = (from: string, to: string, version: string) => write(replacePackage(packages, from, to, version));
+
+  return { packages, text, added, mark, isLoading, isSaving: save.isPending, add, setVersion, remove, replace, snapshot };
 };
