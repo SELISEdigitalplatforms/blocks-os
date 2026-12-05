@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import en from "@/modules/data/i18n/data.gateway.schema.en.json";
-import type { EntityShape, ShapeField } from "@/modules/data/data-gateway/rest/entity-shape";
+import {
+  buildEntityShape,
+  type EntityShape,
+  type ShapeField,
+} from "@/modules/data/data-gateway/rest/entity-shape";
 import {
   buildBodyJsonSchema,
   buildRestRequests,
@@ -211,6 +215,44 @@ describe("buildRestRequests", () => {
     expect(Object.keys(t.find((x) => x.id === "listByBody")!.body as object)).not.toContain(
       "order",
     );
+  });
+
+  // #288: the server refuses every base-entity field except Tags, OrganizationId, Language and (on insert) ItemId,
+  // so a template carrying the access lists answered 400 "Field 'Create' cannot be set on insert".
+  describe("record bodies leave out the base entity's access lists", () => {
+    const accessLists = ["Create", "Read", "Update", "Delete"];
+    const fields = [
+      { name: "Title", type: "String", isArray: false },
+      ...accessLists.map((name) => ({ name, type: "OperationAccess", isArray: false })),
+    ];
+    const entity = { schemaName: "RT_Note", fields };
+    const t = buildRestRequests(buildEntityShape(entity, [entity]));
+    const body = (id: RestTemplateId) => t.find((x) => x.id === id)!.body;
+    const expected = {
+      Title: sampleValue({ name: "Title", type: "String", isArray: false, isBase: false }),
+      Tags: [],
+    };
+
+    it("insert, update and upsert", () => {
+      expect(body("insert")).toEqual(expected);
+      expect(body("update")).toEqual(expected);
+      expect(body("upsert")).toEqual(expected);
+    });
+
+    it("insertMany and updateMany", () => {
+      expect(body("insertMany")).toEqual([expected, expected]);
+      expect((body("updateMany") as { input: unknown }).input).toEqual(expected);
+    });
+
+    it("both batch operations", () => {
+      const { operations } = body("batch") as { operations: { input: unknown }[] };
+      expect(operations.map((o) => o.input)).toEqual([expected, expected]);
+    });
+
+    it("the record JSON Schema", () => {
+      const schema = buildBodyJsonSchema(buildEntityShape(entity, [entity]), "insert") as Schema;
+      expect(Object.keys(schema.properties!)).toEqual(["Title", "Tags"]);
+    });
   });
 });
 
