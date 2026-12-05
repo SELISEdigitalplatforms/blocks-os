@@ -47,7 +47,7 @@ public class ScheduleRepositoryRoutingTests
         }
         provider.Setup(p => p.GetDatabase("offline-connection", "same-name", false)).Throws(new TimeoutException());
 
-        var results = await new ScheduleRepository(logger.Object, provider.Object, secret, new Blocks.TestSupport.PassThroughBlocksDataAccess()).GetSchedulesFromAllTenantsAsync();
+        var results = await new ScheduleRepository(logger.Object, provider.Object, secret, new Blocks.TestSupport.PassThroughBlocksDataAccess(), Blocks.TestSupport.TestTenantDbKeys.NoKey()).GetSchedulesFromAllTenantsAsync();
 
         Assert.Equal(2, results.Count);
         Assert.Equal("dev-connection", Assert.Single(results.Single(r => r.TenantId == "dev").Schedules).Name);
@@ -69,6 +69,51 @@ public class ScheduleRepositoryRoutingTests
         var secret = new BlocksSecret { DatabaseConnectionString = "main", RootDatabaseName = "root" };
         provider.Setup(p => p.GetDatabase("main", "root", false)).Throws(new TimeoutException());
         await Assert.ThrowsAsync<TimeoutException>(() => new ScheduleRepository(
-            Mock.Of<ILogger<ScheduleRepository>>(), provider.Object, secret, new Blocks.TestSupport.PassThroughBlocksDataAccess()).GetSchedulesFromAllTenantsAsync());
+            Mock.Of<ILogger<ScheduleRepository>>(), provider.Object, secret, new Blocks.TestSupport.PassThroughBlocksDataAccess(), Blocks.TestSupport.TestTenantDbKeys.NoKey()).GetSchedulesFromAllTenantsAsync());
+    }
+
+    private const string EncConnection = "enc-connection";
+    private const string PlainConnection = "plain-connection";
+    private const string BrokenTenant = "broken";
+
+    private static Tenant Registered(string tenantId, string storedConnection) => new()
+    {
+        TenantId = tenantId,
+        DbConnectionString = storedConnection,
+        DBName = "db",
+        JwtTokenParameters = new JwtTokenParameters { PrivateCertificatePassword = string.Empty, IssueDate = DateTime.UtcNow }
+    };
+
+    [Fact]
+    public async Task Discovery_DecryptsEncryptedConnections_AndIsolatesUndecryptableTenants()
+    {
+        var provider = new Mock<IDbContextProvider>(MockBehavior.Strict);
+        var secret = new BlocksSecret { DatabaseConnectionString = "main", RootDatabaseName = "central-root" };
+        var logger = new Mock<ILogger<ScheduleRepository>>();
+        var foreignValue = new TenantDbConnectionProtector(Blocks.TestSupport.TestTenantDbKeys.OtherKeyRing).Encrypt(BrokenTenant, "broken-connection");
+        var tenants = Collection(
+            Registered("enc", Blocks.TestSupport.TestTenantDbKeys.Encrypt("enc", EncConnection)),
+            Registered("plain", PlainConnection),
+            Registered(BrokenTenant, foreignValue));
+        var root = new Mock<IMongoDatabase>();
+        root.Setup(d => d.GetCollection<Tenant>("Tenants", null)).Returns(tenants.Object);
+        provider.Setup(p => p.GetDatabase("main", "central-root", false)).Returns(root.Object);
+        foreach (var connection in new[] { EncConnection, PlainConnection })
+        {
+            var database = new Mock<IMongoDatabase>();
+            database.Setup(d => d.GetCollection<Schedule>("Schedules", null))
+                .Returns(Collection(new Schedule { ItemId = connection, Name = connection, IsActive = true }).Object);
+            provider.Setup(p => p.GetDatabase(connection, "db", false)).Returns(database.Object);
+        }
+
+        var results = await new ScheduleRepository(logger.Object, provider.Object, secret,
+            new Blocks.TestSupport.PassThroughBlocksDataAccess(), Blocks.TestSupport.TestTenantDbKeys.Protector()).GetSchedulesFromAllTenantsAsync();
+
+        Assert.Equal(EncConnection, Assert.Single(results.Single(r => r.TenantId == "enc").Schedules).Name);
+        Assert.Equal(PlainConnection, Assert.Single(results.Single(r => r.TenantId == "plain").Schedules).Name);
+        Assert.DoesNotContain(results, r => r.TenantId == BrokenTenant);
+        logger.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains(BrokenTenant)),
+            It.IsAny<TenantDbConnectionProtectionException>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 }

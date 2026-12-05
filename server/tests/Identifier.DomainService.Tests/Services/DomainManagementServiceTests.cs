@@ -37,7 +37,8 @@ namespace Identifier.DomainService.Tests.Services
             _projectRepo.Object,
             new HttpClient(),
             _tenants.Object,
-            config ?? _configuration);
+            config ?? _configuration,
+            Blocks.TestSupport.TestTenantDbKeys.NoKey());
 
         [Fact]
         public async Task ConfigureDomainAsync_InvalidDomain_ReturnsError()

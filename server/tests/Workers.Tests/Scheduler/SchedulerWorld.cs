@@ -68,7 +68,7 @@ internal sealed class SchedulerWorld : IDisposable
     };
 
     public IScheduleRepository NewRepository() => new ScheduleRepository(
-        NullLogger<ScheduleRepository>.Instance, Mongo.DbContextProvider, Secret, new PassThroughBlocksDataAccess());
+        NullLogger<ScheduleRepository>.Instance, Mongo.DbContextProvider, Secret, new PassThroughBlocksDataAccess(), TestTenantDbKeys.NoKey());
 
     public IMessageClient NewMessageClient()
     {

@@ -1,3 +1,4 @@
+using Blocks.Genesis;
 using Blocks.Genesis.Entities.Data;
 using DomainService.Configuration;
 using MongoDB.Driver;
@@ -50,7 +51,18 @@ public sealed class StorageConfigMigrationTargets
                 continue;
             }
 
-            var db = _databases.TenantDb(tenant);
+            IMongoDatabase db;
+            try
+            {
+                db = _databases.TenantDb(tenant);
+            }
+            catch (TenantDbConnectionProtectionException)
+            {
+                // One tenant whose stored connection string cannot be decrypted must not stop the others.
+                skipped.Add((tenant.TenantId, "db-connection-undecryptable", true));
+                continue;
+            }
+
             targets.Add(new MigrationTarget(tenant.TenantId, db, StorageConfigScope.ForDatabase(tenant.TenantId, db)));
         }
 

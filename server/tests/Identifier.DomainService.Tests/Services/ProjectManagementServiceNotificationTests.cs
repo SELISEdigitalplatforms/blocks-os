@@ -24,6 +24,7 @@ namespace Identifier.DomainService.Tests.Services
             _storage.Object, _tenants.Object, _certManager.Object, _encoding.Object, _cache.Object,
             new CryptoService(),
             HttpFactoryStub.Unreachable(),
+            Blocks.TestSupport.TestTenantDbKeys.NoKey(),
             sender ?? _notifications);
 
         [Fact]
