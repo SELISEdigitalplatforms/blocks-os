@@ -673,7 +673,8 @@ namespace Api.Tests.Monitor.Controllers
             // One version per package (design 6.4): ReleaseDriver.OS 4.0.5 and Genesis.OS 4.6.8, the highest in use
             // (monitor was on 4.0.3 / 4.5.7 at the cut-off; Genesis.OS 4.6.6 -> 4.6.7 in 129a9bc3, 4.6.7 -> 4.6.8 in #225).
             props.Should().Contain("Include=\"SeliseBlocks.ReleaseDriver.OS\" Version=\"4.0.5\"");
-            props.Should().Contain("Include=\"SeliseBlocks.Genesis.OS\" Version=\"4.6.8\"");
+            // TEMPORARY (branch mongo-string-encryption): local Genesis pre-release; set back to the published version.
+            props.Should().Contain("Include=\"SeliseBlocks.Genesis.OS\" Version=\"4.6.9-mongoenc.1\"");
         }
 
         private static string LocateDirectoryPackagesProps()
