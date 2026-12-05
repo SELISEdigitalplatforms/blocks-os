@@ -13,6 +13,11 @@ export type EntityShape = { name: string; fields: ShapeField[] };
 
 type SchemaLike = Pick<ISchemaDetails, "schemaName" | "fields">;
 
+/**
+ * The properties of the server's base entity (`GraphQlBaseEntity`), which every schema carries. The gateway sets or
+ * guards them itself and refuses them in a write body, except Tags, OrganizationId, Language and (on insert) ItemId, so
+ * record templates leave them all out and add Tags on their own.
+ */
 export const BASE_FIELD_NAMES: ReadonlySet<string> = new Set([
   "ItemId",
   "CreatedDate",
@@ -24,6 +29,11 @@ export const BASE_FIELD_NAMES: ReadonlySet<string> = new Set([
   "OrganizationId",
   "Tags",
   "Language",
+  // Per-record access lists (OperationAccess objects).
+  "Create",
+  "Read",
+  "Update",
+  "Delete",
 ]);
 
 const MAX_DEPTH = 30;
