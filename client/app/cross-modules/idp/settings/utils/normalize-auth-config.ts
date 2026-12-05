@@ -116,5 +116,7 @@ export const normalizeAuthConfigResponse = (
       "CollectPasswordOnActivation",
     ),
     defaultLanguage: readString(raw, "defaultLanguage", "DefaultLanguage"),
+    // Absent on servers predating the setting; IAM itself treats "never saved" as ask first.
+    confirmSsoSignUp: readBoolean(raw, true, "confirmSsoSignUp", "ConfirmSsoSignUp"),
   };
 };

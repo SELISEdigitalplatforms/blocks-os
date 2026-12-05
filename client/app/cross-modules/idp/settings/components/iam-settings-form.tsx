@@ -8,6 +8,8 @@ import {
   FormMessage,
 } from "@/components/ui-kits/form/form";
 import { Input } from "@/components/ui-kits/input/input";
+import { Label } from "@/components/ui-kits/label/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui-kits/radio-group/radio-group";
 import {
   Select,
   SelectContent,
@@ -216,6 +218,90 @@ const SwitchRow = ({ label, description, checked, onCheckedChange, disabled }: S
     </FormControl>
   </FormItem>
 );
+
+type SsoSignupChoice = "ask" | "auto";
+
+type SsoSignupOptionProps = {
+  value: SsoSignupChoice;
+  selected: boolean;
+  title: string;
+  description: string;
+  badge?: string;
+};
+
+const SsoSignupOption = ({ value, selected, title, description, badge }: SsoSignupOptionProps) => {
+  const id = `confirm-sso-signup-${value}`;
+  return (
+    <Label
+      htmlFor={id}
+      className={cn(
+        "flex cursor-pointer items-start gap-3 rounded-md border p-4 font-normal transition-colors",
+        selected ? "border-primary bg-primary/5" : "border-input hover:bg-muted/50",
+      )}
+    >
+      <RadioGroupItem value={value} id={id} className="mt-0.5 shrink-0" />
+      <span className="flex min-w-0 flex-col gap-1">
+        <span className={cn("flex flex-wrap items-center gap-2", SETTINGS_FORM_LAYOUT.toggleTitle)}>
+          {title}
+          {badge ? (
+            <span className="rounded border border-transparent bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">
+              {badge}
+            </span>
+          ) : null}
+        </span>
+        <span className={SETTINGS_FORM_LAYOUT.toggleDescription}>{description}</span>
+      </span>
+    </Label>
+  );
+};
+
+type SsoSignupConfirmationFieldProps = {
+  value: boolean;
+  onChange: (value: boolean) => void;
+};
+
+/**
+ * What a hosted SSO sign-in does when it finds no account: ask first ("No account for this email yet")
+ * or create the account straight away. Stored as IdentityConfigurations.ConfirmSsoSignUp.
+ */
+const SsoSignupConfirmationField = ({ value, onChange }: SsoSignupConfirmationFieldProps) => {
+  const { t } = useT("os.idp.settings");
+  const choice: SsoSignupChoice = value ? "ask" : "auto";
+
+  return (
+    <FormItem className="space-y-4">
+      <FormDescription>{t("IAM_SETTINGS_FORM.SSO_SIGNUP_CONFIRMATION_DESCRIPTION")}</FormDescription>
+      <FormControl>
+        <RadioGroup
+          value={choice}
+          onValueChange={(next) => onChange(next === "ask")}
+          aria-label={t("IAM_SETTINGS_FORM.SSO_SIGNUP_CONFIRMATION")}
+          className="gap-3"
+        >
+          <SsoSignupOption
+            value="ask"
+            selected={choice === "ask"}
+            title={t("IAM_SETTINGS_FORM.SSO_SIGNUP_ASK_FIRST")}
+            description={t("IAM_SETTINGS_FORM.SSO_SIGNUP_ASK_FIRST_DESCRIPTION")}
+            badge={t("IAM_SETTINGS_FORM.RECOMMENDED")}
+          />
+          <SsoSignupOption
+            value="auto"
+            selected={choice === "auto"}
+            title={t("IAM_SETTINGS_FORM.SSO_SIGNUP_CREATE_AUTOMATICALLY")}
+            description={t("IAM_SETTINGS_FORM.SSO_SIGNUP_CREATE_AUTOMATICALLY_DESCRIPTION")}
+          />
+        </RadioGroup>
+      </FormControl>
+      <ul className="list-disc space-y-1 pl-5 text-xs leading-snug text-muted-foreground">
+        <li>{t("IAM_SETTINGS_FORM.SSO_SIGNUP_NOTE_SIGNUP_ON")}</li>
+        <li>{t("IAM_SETTINGS_FORM.SSO_SIGNUP_NOTE_SIGNUP_PAGE")}</li>
+        <li>{t("IAM_SETTINGS_FORM.SSO_SIGNUP_NOTE_OWN_FORM")}</li>
+      </ul>
+      <FormMessage />
+    </FormItem>
+  );
+};
 
 export const IamSettingsForm = ({ config }: IamSettingsFormProps) => {
   const { t } = useT("os.idp.settings");
@@ -474,6 +560,16 @@ export const IamSettingsForm = ({ config }: IamSettingsFormProps) => {
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
+              )}
+            />
+          </SettingsFormSection>
+
+          <SettingsFormSection title={t("IAM_SETTINGS_FORM.SSO_SIGNUP_CONFIRMATION")}>
+            <FormField
+              name="confirmSsoSignUp"
+              control={form.control}
+              render={({ field }) => (
+                <SsoSignupConfirmationField value={field.value} onChange={field.onChange} />
               )}
             />
           </SettingsFormSection>
