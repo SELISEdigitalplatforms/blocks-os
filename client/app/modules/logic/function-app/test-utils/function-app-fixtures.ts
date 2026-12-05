@@ -48,6 +48,8 @@ export const settingsFixture = (patch: Partial<IFunctionAppSettings> = {}): IFun
   config: {},
   secretNames: [],
   pausedFunctions: [],
+  webSocketsEnabled: true,
+  workflowStepEnabled: true,
   deployedCommitId: null,
   previousCommitId: null,
   loginsIssuedAt: null,

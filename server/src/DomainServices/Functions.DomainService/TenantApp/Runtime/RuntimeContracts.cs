@@ -48,6 +48,9 @@ namespace Functions.DomainService.TenantApp.Runtime
         public RootJwt? RootJwt { get; init; }
 
         [JsonPropertyName("pausedFunctions")] public IReadOnlyList<string> PausedFunctions { get; init; } = [];
+
+        /// <summary>Off: the pods refuse WebSocket connections and close open ones. Always sent (the pods read an absent value as on).</summary>
+        [JsonPropertyName("websocketsEnabled")] public bool WebSocketsEnabled { get; init; } = true;
     }
 
     /// <summary>The root tenant's token key (os-runtime.yaml RootJwt): issuer, audiences, public key and the root tenant id.</summary>

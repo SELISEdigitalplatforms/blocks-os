@@ -14,7 +14,8 @@ namespace Functions.DomainService.TenantApp
     public sealed record DeployCommitRequest(string CommitId, JsonElement? Plan);
 
     public sealed record UpdateFunctionAppSettingsRequest(
-        IReadOnlyDictionary<string, string>? Config, IReadOnlyList<string>? SecretNames, IReadOnlyList<string>? PausedFunctions);
+        IReadOnlyDictionary<string, string>? Config, IReadOnlyList<string>? SecretNames, IReadOnlyList<string>? PausedFunctions,
+        bool? WebSocketsEnabled = null, bool? WorkflowStepEnabled = null);
 
     /// <summary>DryRun defaults to true; SwitchRuntime true also issues the tenant logins.</summary>
     public sealed record MigrateFunctionsRequest(bool? DryRun, bool? SwitchRuntime);

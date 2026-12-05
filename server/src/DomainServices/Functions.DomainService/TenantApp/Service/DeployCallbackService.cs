@@ -48,6 +48,7 @@ namespace Functions.DomainService.TenantApp.Service
         public const int MaxReportChars = 1024 * 1024;
         public const int MaxLogChars = 1024 * 1024;
         public const int MaxSbomChars = 2 * 1024 * 1024;
+        private const int MaxNodeVersionChars = 32;
         private const string StatusField = "status";
         private const string ErrorStatus = "error";
 
@@ -81,7 +82,7 @@ namespace Functions.DomainService.TenantApp.Service
 
             var status = Text(body, StatusField) ?? "failed";
             var errorCode = body.TryGetProperty(ErrorStatus, out var error) ? Text(error, "code") : null;
-            if (!await _deploys.FinishAsync(deployId, status, Text(body, "stage") ?? "done", errorCode, cancellationToken)) return;
+            if (!await _deploys.FinishAsync(deployId, status, Text(body, "stage") ?? "done", errorCode, NodeVersionOf(body), cancellationToken)) return;
 
             await StoreBuildAsync(record, body, cancellationToken);
             if (status == "succeeded") await ApplySuccessAsync(record, body, cancellationToken);
@@ -126,6 +127,13 @@ namespace Functions.DomainService.TenantApp.Service
                 FinishedAt = now,
                 ReceivedAt = now,
             }, cancellationToken);
+        }
+
+        /// <summary>The Node.js version the service reports (e.g. "26.1.0"); anything that does not look like a version is dropped.</summary>
+        internal static string? NodeVersionOf(JsonElement body)
+        {
+            var version = Text(body, "nodeVersion")?.Trim();
+            return version is { Length: > 0 and <= MaxNodeVersionChars } && version.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '+') ? version : null;
         }
 
         /// <summary>The build log, cut to its last <see cref="MaxLogChars"/> characters (the end says why it failed).</summary>
