@@ -4,8 +4,17 @@ using Functions.DomainService.TenantApp.Monitor;
 
 namespace Functions.DomainService.TenantApp.Tenants
 {
-    /// <summary>Whether a name is set; never the value.</summary>
-    public sealed record ConfigNameStatus(bool Set);
+    /// <summary>Why a secret is or is not readable (<see cref="ConfigNameStatus.Reason"/>).</summary>
+    public static class SecretReason
+    {
+        public const string Ok = "ok";
+        public const string Missing = "missing";
+        public const string NotAllowed = "notAllowed";
+        public const string Duplicate = "duplicate";
+    }
+
+    /// <summary>Whether a name is set; never the value. Reason is only given for secrets (see <see cref="SecretReason"/>).</summary>
+    public sealed record ConfigNameStatus(bool Set, string? Reason = null);
 
     /// <summary>Per config key and per secret name: set or not.</summary>
     public sealed record FunctionAppConfigStatus(IReadOnlyDictionary<string, ConfigNameStatus> Config, IReadOnlyDictionary<string, ConfigNameStatus> Secrets);
@@ -19,7 +28,7 @@ namespace Functions.DomainService.TenantApp.Tenants
         Task<FunctionAppSettingsView> SetAsync(string tenantId, string key, string? value, long? expectedVersion, string? actor, CancellationToken cancellationToken = default);
         Task<FunctionAppSettingsView> RemoveAsync(string tenantId, string key, long? expectedVersion, string? actor, CancellationToken cancellationToken = default);
 
-        /// <summary>Comma lists of names. A secret counts as set only when it is readable (in secretNames) and exactly one vault secret has that name.</summary>
+        /// <summary>Comma lists of names. A secret counts as set only when it is readable (in secretNames) and exactly one vault secret has that name; its reason tells which rule failed.</summary>
         Task<FunctionAppConfigStatus> GetStatusAsync(string tenantId, string? configNames, string? secretNames, CancellationToken cancellationToken = default);
     }
 
@@ -73,14 +82,22 @@ namespace Functions.DomainService.TenantApp.Tenants
             var tenant = await _tenants.GetAsync(tenantId, cancellationToken);
             var config = keys.ToDictionary(k => k, k => new ConfigNameStatus(tenant?.Config.ContainsKey(k) == true), StringComparer.Ordinal);
 
-            var readable = secrets.Where(n => tenant?.SecretNames.Contains(n, StringComparer.Ordinal) == true).ToList();
-            var ids = readable.Count == 0
+            // Names only, never values: look up every asked name so "missing" and "not allowed" can be told apart.
+            var ids = secrets.Count == 0
                 ? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
-                : await _secrets.FindIdsByNameAsync(readable, tenantId, cancellationToken);
-            // Same rule as ctx.secrets.get (FunctionRuntimeService.GetSecretAsync): two vault secrets with one name = not readable.
-            var secretStatus = secrets.ToDictionary(n => n,
-                n => new ConfigNameStatus(readable.Contains(n) && ids.TryGetValue(n, out var matches) && matches.Count == 1), StringComparer.Ordinal);
+                : await _secrets.FindIdsByNameAsync(secrets, tenantId, cancellationToken);
+            var secretStatus = secrets.ToDictionary(n => n, n => SecretStatus(n, tenant, ids), StringComparer.Ordinal);
             return new FunctionAppConfigStatus(config, secretStatus);
+        }
+
+        /// <summary>Same rule as ctx.secrets.get (FunctionRuntimeService.GetSecretAsync): two vault secrets with one name = not readable.</summary>
+        private static ConfigNameStatus SecretStatus(string name, FunctionAppTenantEntity? tenant, IReadOnlyDictionary<string, IReadOnlyList<string>> ids)
+        {
+            var matches = ids.TryGetValue(name, out var found) ? found.Count : 0;
+            var allowed = tenant?.SecretNames.Contains(name, StringComparer.Ordinal) == true;
+            if (matches == 0) return new ConfigNameStatus(false, SecretReason.Missing);
+            if (matches > 1) return new ConfigNameStatus(false, SecretReason.Duplicate);
+            return allowed ? new ConfigNameStatus(true, SecretReason.Ok) : new ConfigNameStatus(false, SecretReason.NotAllowed);
         }
 
         /// <summary>Read, change, compare-and-swap on the version. No expected version: retried when another change won.</summary>

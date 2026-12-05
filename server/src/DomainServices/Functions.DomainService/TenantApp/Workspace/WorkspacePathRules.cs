@@ -19,6 +19,8 @@ namespace Functions.DomainService.TenantApp.Workspace
         public const string SettingsFolder = ".blocks/";
         public const string FunctionSettingsFolder = ".blocks/functions/";
         public const string MiddlewareSettingsFolder = ".blocks/middleware/";
+        /// <summary>The workflow actions function code may send with <c>ctx.send.workflow</c> (sent with the deploy).</summary>
+        public const string ActionsFile = ".blocks/actions.json";
         /// <summary>Most sub-folders under functions/, middleware/ and lib/ (the regexes below hold the same number).</summary>
         public const int MaxFolderDepth = 4;
 
@@ -38,12 +40,29 @@ namespace Functions.DomainService.TenantApp.Workspace
         [GeneratedRegex("^\\.blocks/middleware/([A-Za-z0-9_-]{1,64})\\.json$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
         private static partial Regex MiddlewareSettingsFile();
 
+        [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,62}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+        private static partial Regex FunctionIdPattern();
+
+        /// <summary>True when the text is a valid function id (the file name of <c>functions/&lt;id&gt;.ts</c>).</summary>
+        public static bool IsFunctionId(string? id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            try
+            {
+                return FunctionIdPattern().IsMatch(id);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return false;
+            }
+        }
+
         /// <summary>Why the path cannot be used, or null when it can.</summary>
         public static string? Problem(string? path)
         {
             if (string.IsNullOrEmpty(path) || path.Length > MaxPathLength) return $"A path is 1 to {MaxPathLength} characters.";
             if (path.Contains("..", StringComparison.Ordinal) || path.Contains('\\') || path.StartsWith('/')) return "No '..', '\\' or leading '/' in a path.";
-            if (path is PackageJson or InitFile) return null;
+            if (path is PackageJson or InitFile or ActionsFile) return null;
             return Matches(path) ? null : "TypeScript only: keep files in functions/[folders/]<id>.ts, middleware/[folders/]<name>.ts, lib/[folders/]<name>.ts (at most 4 folders), init.ts or package.json.";
         }
 

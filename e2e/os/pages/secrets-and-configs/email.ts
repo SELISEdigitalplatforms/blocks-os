@@ -247,13 +247,22 @@ export async function chooseFromConfigMenu(
  * blocks-os-net-react#225 §4: a Default organization card on the Default organization's page (or
  * without organizations) also offers "Set as project default", after Assign templates; the flows'
  * cards are never the project default.
+ * blocks-os-net-react#226 §4 (menu order) and D6 (shown on an outbound Default-organization card on
+ * the Default organization's page, multi-org on, not the platform record or the project default):
+ * "Default for organizations…" sits between Assign templates and Set as project default.
  */
 export async function verifyConfigMenuFlow(page: Page, configName: string) {
   const menuButton = configMenuButton(page, configName);
   await expect(menuButton).toBeVisible({ timeout: 15000 });
   await menuButton.click();
   const items = page.getByRole("menuitem");
-  await expect(items).toHaveText(["Assign templates", "Set as project default", "Edit", "Delete"]);
+  await expect(items).toHaveText([
+    "Assign templates",
+    "Default for organizations…",
+    "Set as project default",
+    "Edit",
+    "Delete",
+  ]);
   await page.keyboard.press("Escape");
   await expect(items).toHaveCount(0);
 }

@@ -58,11 +58,6 @@ import { useProjectStore } from "@seliseblocks/genesis-os";
 import { tStatic, useT } from "@seliseblocks/genesis-os/i18n";
 import { cn } from "@/lib/utils";
 import { formatErrorMessage, getHttpErrorMessage } from "@/modules/localization/lib/error";
-import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
-import {
-  NeedsPublishHint,
-  WithNeedsPublishHint,
-} from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
 
 const COMMON_SUCCESS = "common:SUCCESS";
 const COMMON_ERROR = "common:ERROR";
@@ -333,7 +328,7 @@ function Configure() {
 
   const deleteLanguageModalData = {
     dialogTitle: t("CONFIGURE.DELETE_TITLE"),
-    dialogSubtitle: <WithNeedsPublishHint>{t("CONFIGURE.DELETE_SUBTITLE")}</WithNeedsPublishHint>,
+    dialogSubtitle: t("CONFIGURE.DELETE_SUBTITLE"),
     confirmButton: t("common:DELETE"),
     cancelButton: t("common:CANCEL"),
   };
@@ -358,7 +353,7 @@ function Configure() {
         toast({
           variant: "success",
           title: t(COMMON_SUCCESS),
-          description: withPublishReminder(t("CONFIGURE.LANGUAGE_DELETED")),
+          description: t("CONFIGURE.LANGUAGE_DELETED"),
         });
         setIsDeleteDialogOpen(false);
       } else {
@@ -468,7 +463,6 @@ function Configure() {
               >
                 <Trash className="mr-2 h-4 w-4" />
                 <span>{t("CONFIGURE.DELETE_TITLE")}</span>
-                <NeedsPublishHint variant="menu" />
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

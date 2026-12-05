@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
+import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useLastLiveDeploy } from "@/modules/logic/function-app/hooks/use-deploys";
@@ -11,11 +12,21 @@ import { formatRelativeTime } from "@/modules/logic/functions/utils/format";
 export const FunctionsStatusLine = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const scoped = useScopedPath();
-  const { data: settings } = useFunctionAppSettings();
-  const { data: workspace } = useWorkspace();
+  const { data: settings, isPending: settingsPending } = useFunctionAppSettings();
+  const { data: workspace, isPending: workspacePending } = useWorkspace();
   const lastLive = useLastLiveDeploy();
   const changes = changeCount(workspace);
   const deployed = !!settings?.deployedCommitId;
+
+  // Until both answers are in, a bone of the line's size: the text would jump ("Nothing deployed yet" -> "Live · 3 changes").
+  if (settingsPending || workspacePending) {
+    return (
+      <span className="mt-1 flex h-4 items-center gap-3" aria-busy="true">
+        <Skeleton className="h-3 w-40 motion-reduce:animate-none" />
+        <Skeleton className="h-3 w-24 motion-reduce:animate-none" />
+      </span>
+    );
+  }
 
   return (
     <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">

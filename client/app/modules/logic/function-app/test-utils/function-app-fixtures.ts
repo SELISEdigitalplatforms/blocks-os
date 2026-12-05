@@ -23,6 +23,7 @@ export const createServiceMock = () => ({
   getLive: vi.fn(),
   getRunTail: vi.fn(),
   openStream: vi.fn(),
+  openFunctionLogs: vi.fn(),
   deployEventsPath: (id: string) => `/functionapp/deploys/${id}/events`,
   liveStreamPath: () => "/functionapp/live/stream",
   getSettings: vi.fn(),

@@ -15,7 +15,7 @@ using DataGateway.DomainService.Repositories;
 using DataGateway.DomainService.Schemas;
 using DataGateway.DomainService.Services;
 using DataGateway.Rest;
-using DataGateway.Rest.Access;
+using DataGateway.DomainService.Helpers;
 using DataGateway.Rest.Entities;
 using DataGateway.Rest.Errors;
 using FluentAssertions;
@@ -439,18 +439,67 @@ public partial class RestGraphQLParityTests
         ProductIds(rest.MongoAfter).Should().Equal("p2", "p3");
     }
 
-    [Fact]
-    public async Task Difference_WhereOnMaskedField_RefusedByRest()
+    // ---- column rules on where / order (spec #270): the same refusal on both transports ----
+
+    private const string SecretRefusal = "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.";
+
+    /// <summary>The same FORBIDDEN code (REST 403) and the same message on both transports, and no data changed.</summary>
+    private static void ShouldRefuseColumnRuleAlike(LockInResult graphQl, RestOutcome rest, string field)
     {
-        // GraphQL filters on the masked Secret (and the matching rows give its value away); REST refuses (R22).
+        ShouldRefuseAlike(graphQl, rest, 403, "FORBIDDEN");
+        JsonNode.Parse(graphQl.ResponseJson)!["errors"]![0]!["message"]!.GetValue<string>().Should().Be(SecretRefusal);
+        ((GatewayProblem)rest.Result.Body!).Detail.Should().Be(SecretRefusal);
+        Data(graphQl, field).Should().BeNull();
+        ShouldLeaveSameData(graphQl, rest);
+    }
+
+    [Fact]
+    public async Task WhereOnMaskedField_RefusedOnBoth()
+    {
+        // Filtering on the masked Secret would give its value away through the matching rows (R22, spec #270 H1, H11).
         var (graphQl, rest) = await BothAsync(() => LockInTenant.Standard, """
             { getProducts(where: { Secret: { eq: "s-one" } }) { items { ItemId Secret } } }
             """, Owner,
             service => service.GetAsync(Request("POST", "/api/gateway/Product:query", Owner), "Product",
                 Json("""{ "where": { "Secret": { "eq": "s-one" } }, "select": ["ItemId", "Secret"] }""")));
 
-        Data(graphQl, "getProducts")!["items"]!.AsArray().Select(i => i!["ItemId"]!.GetValue<string>()).Should().Equal("p1");
-        ShouldBeProblem(rest.Result, 403, "FORBIDDEN");
+        ShouldRefuseColumnRuleAlike(graphQl, rest, "getProducts");
+    }
+
+    [Fact]
+    public async Task OrderOnMaskedField_RefusedOnBoth()
+    {
+        var (graphQl, rest) = await BothAsync(() => LockInTenant.Standard, """
+            { getProducts(order: [{ field: "Secret", direction: DESC }]) { items { ItemId } totalCount } }
+            """, Admin,
+            service => service.GetAsync(
+                Request("GET", "/api/gateway/Product", Admin, "?order=Secret:DESC&select=ItemId&includeTotalCount=true"), "Product", null));
+
+        ShouldRefuseColumnRuleAlike(graphQl, rest, "getProducts");
+    }
+
+    [Fact]
+    public async Task UpdateManyWhereOnMaskedField_RefusedOnBoth()
+    {
+        var (graphQl, rest) = await BothAsync(() => LockInTenant.Standard, $$"""
+            mutation { updateManyProduct(where: { Secret: { eq: "s-one" } }, input: { Stock: 1 }) { {{Single}} } }
+            """, Owner,
+            service => service.UpdateManyAsync(Request("POST", "/api/gateway/Product:updateMany", Owner), "Product",
+                Json("""{ "where": { "Secret": { "eq": "s-one" } }, "input": { "Stock": 1 } }""")));
+
+        ShouldRefuseColumnRuleAlike(graphQl, rest, "updateManyProduct");
+    }
+
+    [Fact]
+    public async Task DeleteManyWhereOnMaskedField_RefusedOnBoth()
+    {
+        var (graphQl, rest) = await BothAsync(() => LockInTenant.WithAuditLog, $$"""
+            mutation { deleteManyProduct(where: { Secret: { startsWith: "s-" } }, input: { isHardDelete: false }) { {{Single}} } }
+            """, Owner,
+            service => service.DeleteManyAsync(Request("POST", "/api/gateway/Product:deleteMany", Owner), "Product",
+                Json("""{ "where": { "Secret": { "startsWith": "s-" } } }"""), hardDelete: false));
+
+        ShouldRefuseColumnRuleAlike(graphQl, rest, "deleteManyProduct");
     }
 
     [Fact]

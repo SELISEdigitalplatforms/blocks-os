@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
 import { SETTINGS_QUERY_KEY } from "@/modules/logic/function-app/hooks/use-function-app-settings";
@@ -6,9 +6,8 @@ import { SETTINGS_QUERY_KEY } from "@/modules/logic/function-app/hooks/use-funct
 export const DEPLOYS_QUERY_KEY = [FUNCTION_APP_QUERY_KEY, "deploys"];
 const STATUS_QUERY_KEY = [FUNCTION_APP_QUERY_KEY, "status"];
 
-/** The newest deploys and rollbacks (OS records). */
-export const useDeploys = (size = 10) =>
-  useQuery({
+export const deploysQueryOptions = (size = 10) =>
+  queryOptions({
     queryKey: [...DEPLOYS_QUERY_KEY, size],
     queryFn: () => functionAppService.getDeploys(0, size),
     staleTime: 10_000,
@@ -16,6 +15,9 @@ export const useDeploys = (size = 10) =>
     refetchInterval: (query) =>
       query.state.data?.items.some((item) => item.status === "queued" || item.status === "running") ? 5_000 : false,
   });
+
+/** The newest deploys and rollbacks (OS records). */
+export const useDeploys = (size = 10) => useQuery(deploysQueryOptions(size));
 
 /** The last deploy that made something live, for "deployed 2 h ago". */
 export const useLastLiveDeploy = () => {

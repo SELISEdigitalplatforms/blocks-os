@@ -21,6 +21,7 @@ namespace Functions.DomainService.Tests.TenantApp
         [InlineData("init.ts")]
         [InlineData(PackageJson)]
         [InlineData(".blocks/functions/orders.json")]
+        [InlineData(".blocks/actions.json")]
         public void LayoutPaths_AreAccepted(string path) => WorkspacePathRules.Problem(path).Should().BeNull();
 
         [Theory]
@@ -238,6 +239,23 @@ namespace Functions.DomainService.Tests.TenantApp
             WorkspaceSettings.ActionsOf(plan.Files[".blocks/functions/send-mail-2.json"]).Should().Equal("order.created");
             JsonNode.Parse(plan.Files[PackageJson])!["dependencies"]!["zod"]!.GetValue<string>().Should().Be("3.22.4");
             plan.Files.Keys.Should().OnlyContain(p => WorkspacePathRules.Problem(p) == null);
+        }
+    
+        [Fact]
+        public void ActionsFile_MustBeAnArrayOfNamedActionsWithPayload()
+        {
+            WorkspaceSettings.Problem(WorkspacePathRules.ActionsFile, """[{ "name": "order.created", "payload": { "orderId": "string" } }]""").Should().BeNull();
+            WorkspaceSettings.Problem(WorkspacePathRules.ActionsFile, """{ "name": "order.created" }""").Should().Contain("JSON array");
+            WorkspaceSettings.Problem(WorkspacePathRules.ActionsFile, """[{ "name": "order.created" }]""").Should().Contain("payload");
+        }
+
+        [Fact]
+        public void Actions_GoIntoTheDeployBody_OnlyAsAJsonArray()
+        {
+            BuildRequestComposer.ActionsOf(null).Should().BeNull();
+            BuildRequestComposer.ActionsOf("""[{ "name": "a", "payload": {} }]""")!.Count.Should().Be(1);
+            var act = () => BuildRequestComposer.ActionsOf("{}");
+            act.Should().Throw<FunctionAppException>();
         }
     }
 }

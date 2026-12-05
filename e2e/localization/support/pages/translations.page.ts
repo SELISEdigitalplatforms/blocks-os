@@ -2,7 +2,7 @@ import { type Page, type Locator, type Request, type Route, expect } from "@play
 import { e2eBaseUrl } from "../env";
 import { lastRequestWhile, openTranslations } from "../localization-helpers";
 import { KeyDetailsPage } from "./key-details.page";
-import { withPublishReminder, type PublishStatusKind } from "../publish-status";
+import type { PublishStatusKind } from "../publish-status";
 
 export { KeyDetailsPage };
 
@@ -975,7 +975,7 @@ export class TranslationsPage {
       .poll(
         () =>
           this.page
-            .getByText(withPublishReminder("Language key added"), { exact: true })
+            .getByText("Language key added", { exact: true })
             .isVisible()
             .catch(() => false),
         { timeout: 20_000 },
@@ -998,7 +998,7 @@ export class TranslationsPage {
   }
 
   async expectAutoTranslateProgressVisible() {
-    await expect(this.page.getByText(withPublishReminder("Keys translation in progress."), { exact: true })).toBeVisible(
+    await expect(this.page.getByText("Keys translation in progress.", { exact: true })).toBeVisible(
       { timeout: 15_000 },
     );
   }
@@ -1117,6 +1117,17 @@ export class TranslationsPage {
     await this.page.keyboard.press("Escape");
   }
 
+  /** Ticks a language in the View menu if it is not shown yet (the saved view keeps its own list). */
+  async showViewLanguage(languageName: string) {
+    await this.openViewDropdown();
+    const item = this.page.getByRole("menuitemcheckbox", { name: languageName, exact: true });
+    if ((await item.getAttribute("aria-checked")) !== "true") {
+      await item.click();
+      await expect(item).toHaveAttribute("aria-checked", "true");
+    }
+    await this.page.keyboard.press("Escape");
+  }
+
   async expectActionsColumnLeftOfKeyColumn() {
     // Skip the trailing aria-hidden filler header the table appends after the data columns.
     const headers = this.translationKeysTable()
@@ -1180,7 +1191,7 @@ export class TranslationsPage {
 
   async expectInlineTranslationSaved() {
     await expect(
-      this.page.getByText(withPublishReminder("Language key updated successfully"), {
+      this.page.getByText("Language key updated successfully", {
         exact: true,
       }),
     ).toBeVisible({ timeout: 15_000 });

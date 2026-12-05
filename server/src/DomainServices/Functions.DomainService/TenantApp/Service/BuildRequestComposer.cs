@@ -52,7 +52,7 @@ namespace Functions.DomainService.TenantApp.Service
             var lockfile = await _lockfiles.GetAsync(tenantId, cancellationToken);
             if (!string.IsNullOrEmpty(lockfile)) workspace["lockfile"] = lockfile;
 
-            return new JsonObject
+            var request = new JsonObject
             {
                 ["buildId"] = buildId,
                 ["tenantId"] = tenantId,
@@ -62,6 +62,25 @@ namespace Functions.DomainService.TenantApp.Service
                 ["functions"] = functions,
                 ["middleware"] = middleware,
             };
+            if (ActionsOf(byPath.GetValueOrDefault(WorkspacePathRules.ActionsFile)) is { } actions) request["actions"] = actions;
+            return request;
+        }
+
+        /// <summary>
+        /// The declared workflow actions (<c>.blocks/actions.json</c>, a JSON array), or null without the file. The
+        /// service checks each entry (name, payload types) and refuses the deploy with the reason.
+        /// </summary>
+        internal static JsonArray? ActionsOf(string? actionsJson)
+        {
+            if (string.IsNullOrWhiteSpace(actionsJson)) return null;
+            try
+            {
+                return JsonNode.Parse(actionsJson) as JsonArray ?? throw new JsonException();
+            }
+            catch (JsonException)
+            {
+                throw FunctionAppException.BadRequest(".blocks/actions.json must be a JSON array of { name, label?, payload }.");
+            }
         }
 
         /// <summary>dependencies + devDependencies of package.json (dependencies win); every version must be exact.</summary>

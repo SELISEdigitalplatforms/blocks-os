@@ -25,15 +25,19 @@ const parseBody = (body: string): unknown => {
 };
 
 /** The value at `body.items.0.sku` (the `body.` start is optional); MISSING when any step is not there. */
-export const valueAt = (root: unknown, path: string): unknown => {
-  const steps = path.trim().replace(/^body(\.|$)/, "").split(".").filter(Boolean);
-  let current: unknown = root;
-  for (const step of steps) {
-    if (current === null || typeof current !== "object" || !(step in current)) return MISSING;
-    current = (current as Record<string, unknown>)[step];
-  }
-  return current;
-};
+export const valueAt = (root: unknown, path: string): unknown =>
+  path
+    .trim()
+    .replace(/^body(\.|$)/, "")
+    .split(".")
+    .filter(Boolean)
+    .reduce<unknown>(
+      (current, step) =>
+        current !== null && typeof current === "object" && step in current
+          ? (current as Record<string, unknown>)[step]
+          : MISSING,
+      root,
+    );
 
 const asText = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
 

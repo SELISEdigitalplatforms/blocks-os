@@ -10,7 +10,7 @@ import { showErrorToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_CRUMBS, FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { LoadError } from "@/modules/logic/function-app/components/os-pages/load-error";
-import { DASH, RequestsChart, RunOutcome, StatGrid } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
+import { DASH, PodsCard, RequestsChart, RunOutcome, StatGrid } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
 import { usePauseResume, useTenantStatus } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useLive } from "@/modules/logic/function-app/hooks/use-live";
@@ -125,6 +125,8 @@ export const DashboardPage = () => {
         <StatGrid state={state} live={live} usage={usage} deployedCommit={settings?.deployedCommitId} planLabel={planLabel} />
 
         <RequestsChart points={stats.data ?? []} />
+
+        <PodsCard pods={live?.pods ?? []} />
 
         <div className="grid items-start gap-4 xl:grid-cols-2">
           <Card>

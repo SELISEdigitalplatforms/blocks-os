@@ -200,6 +200,8 @@ export interface ILivePod {
   cpuMillis: number | null;
   memoryMi: number | null;
   startedAt?: string;
+  /** Node.js version the pod runs, e.g. "26.14.0". */
+  nodeVersion?: string;
 }
 
 export interface ILiveTraffic {
@@ -235,6 +237,18 @@ export interface IRunRecord {
   bytesIn: number;
   bytesOut: number;
   endedAt: string;
+  podName: string;
+}
+
+/** One line of the live log stream of a function (`log` event); `id` is set by the client. */
+export interface ILiveLogLine {
+  id: number;
+  requestId: string;
+  functionId: string;
+  level: "info" | "warn" | "error";
+  message: string;
+  data?: unknown;
+  at: string;
   podName: string;
 }
 

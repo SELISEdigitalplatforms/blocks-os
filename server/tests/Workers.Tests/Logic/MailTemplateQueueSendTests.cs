@@ -90,6 +90,30 @@ namespace Workers.Tests.LogicHost
         }
 
         [Fact]
+        public async Task QueueConsumer_Rejection_IsReportedAsAFailedStatusAndToTheAdmins()
+        {
+            _template = Template(null, "<p>Hello</p>");
+
+            await new SendConsumer(Service()).Consume(Send());
+
+            _sender.Verify(s => s.ReportRejectedAsync(
+                It.Is<MailToBeSent>(m => m.Name == "welcome" && m.Language == "en"),
+                It.Is<string>(reason => reason.Contains(NoSubject))), Times.Once);
+            NothingWasSent();
+        }
+
+        [Fact]
+        public async Task HttpSend_Rejection_IsReturnedToTheCaller_AndNotReportedAgain()
+        {
+            _template = Template(null, "<p>Hello</p>");
+
+            var response = await Service().ProcessMailAsync(Send());
+
+            response.IsSuccess.Should().BeFalse();
+            _sender.Verify(s => s.ReportRejectedAsync(It.IsAny<MailToBeSent>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
         public async Task H12_QueueConsumer_CompleteTemplate_IsSent()
         {
             await new SendConsumer(Service()).Consume(Send());

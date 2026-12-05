@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
 import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
@@ -8,13 +8,16 @@ const FILE_QUERY_KEY = [FUNCTION_APP_QUERY_KEY, "file"];
 const DIFF_QUERY_KEY = [FUNCTION_APP_QUERY_KEY, "diff"];
 const HISTORY_QUERY_KEY = [FUNCTION_APP_QUERY_KEY, "history"];
 
-/** The working copy, its files and the version every change must send back. */
-export const useWorkspace = () =>
-  useQuery({
+/** Shared by the hook and by the route's early fetch, so both fill the same cache entry. */
+export const workspaceQueryOptions = () =>
+  queryOptions({
     queryKey: WORKSPACE_QUERY_KEY,
     queryFn: () => functionAppService.getWorkspace(),
     staleTime: 5_000,
   });
+
+/** The working copy, its files and the version every change must send back. */
+export const useWorkspace = () => useQuery(workspaceQueryOptions());
 
 /**
  * One file of the working copy (or of a commit). The hash is part of the key, so a file someone changed is fetched

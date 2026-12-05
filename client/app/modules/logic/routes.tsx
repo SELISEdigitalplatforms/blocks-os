@@ -1,5 +1,6 @@
 import { Navigate, type RouteObject } from "react-router";
 import { LogicPageFallback } from "./components/page-fallback";
+import { trackEditorChunk } from "./function-app/utils/editor-chunk";
 
 type Page = { default: React.ComponentType };
 
@@ -11,15 +12,23 @@ type Page = { default: React.ComponentType };
  */
 const page = (
   load: () => Promise<Page>,
-  { monaco = false }: { monaco?: boolean } = {},
+  { monaco = false, early }: { monaco?: boolean | "parallel"; early?: () => Promise<void> } = {},
 ): Pick<RouteObject, "lazy" | "HydrateFallback"> => ({
   HydrateFallback: LogicPageFallback,
   lazy: async () => {
-    await import("./i18n");
-    await import("./styles/logic.css");
+    // The page's own requests start first, then every chunk loads at the same time (not one after the other).
+    const started = early?.().catch(() => undefined);
     // The pages with a code editor (or a diff view) set Monaco up first, so `@monaco-editor/react` never falls back to the CDN.
-    if (monaco) await import("@/lib/monaco-bundled");
-    const { default: Component } = await load();
+    // "parallel": the page renders (with a skeleton) without waiting and follows the chunk's state (`trackEditorChunk`).
+    const setup = monaco ? import("@/lib/monaco-bundled") : null;
+    if (monaco === "parallel" && setup) trackEditorChunk(setup);
+    const [{ default: Component }] = await Promise.all([
+      load(),
+      import("./i18n"),
+      import("./styles/logic.css"),
+      monaco === true ? setup : null,
+      started,
+    ]);
     return { Component };
   },
 });
@@ -39,7 +48,10 @@ export const routes: RouteObject[] = [
   { path: "schedule/new", ...page(() => import("./pages/schedules/schedule-create-page"), { monaco: true }) },
   { path: "schedule/:scheduleId/edit", ...page(() => import("./pages/schedules/schedule-edit-page"), { monaco: true }) },
   { path: "schedule/:scheduleId", ...page(() => import("./pages/schedules/schedule-details-page"), { monaco: true }) },
-  { path: "functions", ...page(() => import("./pages/functions/functions-page"), { monaco: true }) },
+  {
+    path: "functions",
+    ...page(() => import("./pages/functions/functions-page"), { monaco: "parallel", early: () => import("./function-app/prefetch").then((module) => module.prefetchFunctionsPage()) }),
+  },
   { path: "functions/:functionId", ...page(() => import("./pages/functions/function-details-page"), { monaco: true }) },
   // Function App pages. The `-` segment is never a function id, so `functions/:functionId` cannot shadow them.
   // Pages the workbench replaced: old links land on the Functions page.

@@ -25,6 +25,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         {
             if (!path.StartsWith(WorkspacePathRules.SettingsFolder, StringComparison.Ordinal)) return null;
             if (WorkspacePathRules.SizeOf(content) > MaxSettingsBytes) return "A settings file is at most 64 KiB.";
+            if (path == WorkspacePathRules.ActionsFile) return ActionsProblem(content);
             JsonObject settings;
             try
             {
@@ -37,6 +38,29 @@ namespace Functions.DomainService.TenantApp.Workspace
             return path.StartsWith(WorkspacePathRules.FunctionSettingsFolder, StringComparison.Ordinal)
                 ? WorkspaceSettingsRules.FunctionProblem(settings)
                 : WorkspaceSettingsRules.MiddlewareProblem(settings);
+        }
+
+        /// <summary>
+        /// <c>.blocks/actions.json</c>: a JSON array of <c>{ name, label?, payload }</c>. Names and field types are checked in
+        /// full by the build; this only refuses what can never be right.
+        /// </summary>
+        private static string? ActionsProblem(string content)
+        {
+            JsonArray actions;
+            try
+            {
+                actions = JsonNode.Parse(content) as JsonArray ?? throw new JsonException();
+            }
+            catch (JsonException)
+            {
+                return ".blocks/actions.json is a JSON array of { name, label?, payload }.";
+            }
+            foreach (var item in actions)
+            {
+                if (item is not JsonObject action || action["name"]?.GetValueKind() != JsonValueKind.String || action["payload"] is not JsonObject)
+                    return "Each action in .blocks/actions.json has a name (text) and a payload (field name -> type).";
+            }
+            return null;
         }
 
         /// <summary>The build entry of a function: the settings plus id, name and file; defaults private / http.</summary>

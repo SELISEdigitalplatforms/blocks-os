@@ -126,14 +126,16 @@ namespace Workflow.DomainService.Nodes.TransformMergeV2
         }
 
         /// <summary>
-        /// n8n Merge v3 combineByPosition, step for step: the preferred input is the one named by
+        /// n8n Merge v3 combineByPosition, step for step except "addSuffix" (see remarks): the preferred input is the one named by
         /// "preferInput&lt;N&gt;", otherwise the last; "addSuffix" renames every input's top-level keys to key_&lt;input&gt;;
         /// pairs run to the shortest input (to the longest with Include Any Unpaired Items, a missing item counting as {});
         /// item k merges every input's item k in input order and then the preferred input's item k again, so it wins.
         /// </summary>
         /// <remarks>
-        /// As in n8n, the preferred input is taken before the suffixes are added, so with "addSuffix" its keys also
-        /// appear without a suffix ({a:1} + {a:2} gives {a_1:1, a_2:2, a:2}). An output that is not a document is
+        /// Deliberate deviation from n8n: the preferred input is taken after the suffixes are added, so with
+        /// "addSuffix" every key keeps its suffix ({a:1} + {a:2} gives {a_1:1, a_2:2}). n8n takes it before, so its
+        /// output also repeats the preferred input's keys without a suffix ({a_1:1, a_2:2, a:2}); to restore that,
+        /// move the "preferred" line above AddInputSuffixes. An output that is not a document is
         /// wrapped as {"data": value}. The output item's Input lists every input's item k as it arrived (null when
         /// that input has none); its parents are those items, in input order.
         /// </remarks>
@@ -151,9 +153,9 @@ namespace Workflow.DomainService.Nodes.TransformMergeV2
             }
 
             var jsons = inputs.Select(items => items.Select(Json).ToList()).ToList();
-            var preferred = jsons[preferredIndex];
             var addSuffix = resolveClash == "addSuffix";
             if (addSuffix) AddInputSuffixes(jsons);
+            var preferred = jsons[preferredIndex];
 
             var lengths = inputs.Select(items => items.Count).ToList();
             var entries = includeUnpaired ? lengths.Max() : lengths.Min();

@@ -39,6 +39,7 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<ITenantMongoLoginIssuer, MongoTenantLoginIssuer>();
             services.TryAddSingleton<ITenantBusRuleIssuer, NoBusRuleIssuer>();
             services.AddSingleton<ITenantLoginSecretStore, TenantLoginSecretStore>();
+            services.AddSingleton<ITenantRedis, TenantRedis>();
             services.AddSingleton<IFunctionAppChangeSignals, FunctionAppChangeSignals>();
             services.AddSingleton<TenantLoginParts>();
             services.AddSingleton<ITenantLoginService, TenantLoginService>();
@@ -50,6 +51,7 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IRuntimeRateLimiter, RuntimeRateLimiter>();
             services.AddSingleton<ITenantJwtReader, TenantJwtReader>();
             services.AddSingleton<IBootstrapComposer, BootstrapComposer>();
+            services.AddSingleton<IServiceRuntimeService, ServiceRuntimeService>();
             services.AddSingleton<FunctionRuntimeParts>();
             services.AddSingleton<IFunctionRuntimeService, FunctionRuntimeService>();
 

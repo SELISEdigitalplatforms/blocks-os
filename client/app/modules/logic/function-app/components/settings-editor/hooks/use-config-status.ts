@@ -23,3 +23,20 @@ export const useSetConfigValue = () => {
     onSettled: () => queryClient.invalidateQueries({ queryKey: STATUS_KEY }),
   });
 };
+
+/**
+ * Adds a secret name to the tenant's allow list (`secretNames`), then reads the status again. The list is read fresh
+ * first so a name added elsewhere a moment ago is kept; the update replaces the whole list.
+ */
+export const useAllowSecret = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (name: string) => {
+      const current = await functionAppService.getSettings();
+      if (current.secretNames.includes(name)) return current;
+      return functionAppService.updateSettings({ secretNames: [...current.secretNames, name] });
+    },
+    onSuccess: (settings) => queryClient.setQueryData(SETTINGS_QUERY_KEY, settings),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: STATUS_KEY }),
+  });
+};

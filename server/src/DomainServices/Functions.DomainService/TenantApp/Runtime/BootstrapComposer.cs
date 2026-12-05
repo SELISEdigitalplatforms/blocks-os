@@ -2,6 +2,7 @@ using Blocks.Genesis;
 using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Tenants;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -11,6 +12,9 @@ namespace Functions.DomainService.TenantApp.Runtime
     public interface IBootstrapComposer
     {
         Task<BootstrapResponse> ComposeAsync(FunctionAppTenantEntity tenant, RuntimeSession session, CancellationToken cancellationToken = default);
+
+        /// <summary>The tenant's snapshot for the blocks-functions service: no logins, no session, plus the allowed secret names.</summary>
+        Task<TenantSnapshot> ComposeSnapshotAsync(FunctionAppTenantEntity tenant, CancellationToken cancellationToken = default);
     }
 
     /// <inheritdoc cref="IBootstrapComposer"/>
@@ -21,14 +25,16 @@ namespace Functions.DomainService.TenantApp.Runtime
         private readonly ITenantLoginService _logins;
         private readonly FunctionAppOptions _options;
         private readonly ILogger<BootstrapComposer> _logger;
+        private readonly string? _rootTenantId;
 
-        public BootstrapComposer(ITenants tenants, ITenantJwtReader jwt, ITenantLoginService logins, IOptions<FunctionAppOptions> options, ILogger<BootstrapComposer> logger)
+        public BootstrapComposer(ITenants tenants, ITenantJwtReader jwt, ITenantLoginService logins, IOptions<FunctionAppOptions> options, ILogger<BootstrapComposer> logger, IConfiguration configuration)
         {
             _tenants = tenants;
             _jwt = jwt;
             _logins = logins;
             _options = options.Value;
             _logger = logger;
+            _rootTenantId = configuration["RootTenantId"];
         }
 
         /// <summary>A cookie name (RFC 6265 token), at most 128 characters.</summary>
@@ -42,23 +48,14 @@ namespace Functions.DomainService.TenantApp.Runtime
 
             var project = _tenants.GetTenantByID(tenant.TenantId)
                 ?? throw FunctionAppException.Unauthorized();
-            var jwt = await _jwt.ReadAsync(tenant.TenantId, cancellationToken);
+            var info = await TenantInfoAsync(tenant, project, cancellationToken);
             var logins = await _logins.GetOrIssueAsync(tenant.TenantId, cancellationToken);
 
             return new BootstrapResponse
             {
                 SessionToken = session.Token,
                 ExpiresAt = session.ExpiresAt,
-                Tenant = new TenantInfo
-                {
-                    TenantId = tenant.TenantId,
-                    Version = tenant.Version,
-                    IsDisabled = project.IsDisabled,
-                    Environment = project.Environment ?? string.Empty,
-                    AllowedOrigins = AllowedOrigins(project),
-                    Jwt = jwt,
-                    PausedFunctions = [.. tenant.PausedFunctions],
-                },
+                Tenant = info,
                 Config = new Dictionary<string, string>(tenant.Config, StringComparer.Ordinal),
                 Redis = new RedisLogin
                 {
@@ -71,6 +68,53 @@ namespace Functions.DomainService.TenantApp.Runtime
                 Blocks = BlocksOf(),
                 Auth = AuthOf(project),
             };
+        }
+
+        public async Task<TenantSnapshot> ComposeSnapshotAsync(FunctionAppTenantEntity tenant, CancellationToken cancellationToken = default)
+        {
+            var project = _tenants.GetTenantByID(tenant.TenantId)
+                ?? throw FunctionAppException.NotFound("No such project.");
+            return new TenantSnapshot
+            {
+                Tenant = await TenantInfoAsync(tenant, project, cancellationToken),
+                Config = new Dictionary<string, string>(tenant.Config, StringComparer.Ordinal),
+                Blocks = BlocksOf(),
+                Auth = AuthOf(project),
+                SecretNames = [.. tenant.SecretNames],
+            };
+        }
+
+        private async Task<TenantInfo> TenantInfoAsync(FunctionAppTenantEntity tenant, Tenant project, CancellationToken cancellationToken)
+        {
+            var jwt = await _jwt.ReadAsync(tenant.TenantId, cancellationToken);
+            return new TenantInfo
+            {
+                TenantId = tenant.TenantId,
+                Version = tenant.Version,
+                IsDisabled = project.IsDisabled,
+                Environment = project.Environment ?? string.Empty,
+                AllowedOrigins = AllowedOrigins(project),
+                Jwt = jwt,
+                RootJwt = await RootJwtAsync(tenant.TenantId, cancellationToken),
+                PausedFunctions = [.. tenant.PausedFunctions],
+            };
+        }
+
+        /// <summary>The root tenant's key (root impersonation); left out when the root tenant is unknown or its key cannot be read.</summary>
+        private async Task<RootJwt?> RootJwtAsync(string tenantId, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(_rootTenantId) || string.Equals(_rootTenantId, tenantId, StringComparison.Ordinal))
+                return null;
+            try
+            {
+                var root = await _jwt.ReadAsync(_rootTenantId, cancellationToken);
+                return new RootJwt { TenantId = _rootTenantId, Issuer = root.Issuer, Audiences = root.Audiences, PublicKeyPem = root.PublicKeyPem };
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Function app: the root tenant key could not be read; root impersonation is off for tenant {TenantId}", tenantId);
+                return null;
+            }
         }
 
         /// <summary>

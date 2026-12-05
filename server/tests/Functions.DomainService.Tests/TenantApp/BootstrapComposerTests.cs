@@ -5,6 +5,7 @@ using Functions.DomainService.TenantApp;
 using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Runtime;
 using Functions.DomainService.TenantApp.Tenants;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -24,12 +25,16 @@ namespace Functions.DomainService.Tests.TenantApp
         private readonly FunctionAppTenantEntity _tenant = new() { TenantId = TenantId };
         private readonly RuntimeSession _session = new("fns_x", TenantId, DateTimeOffset.UtcNow.AddMinutes(15));
 
-        private BootstrapComposer Composer(string blocksBaseUrl = "")
+        private const string RootId = "ROOT";
+
+        private BootstrapComposer Composer(string blocksBaseUrl = "", string? rootTenantId = null)
         {
             var tenants = new Mock<ITenants>();
             tenants.Setup(t => t.GetTenantByID(TenantId)).Returns(_project);
             var jwt = new Mock<ITenantJwtReader>();
             jwt.Setup(j => j.ReadAsync(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(new TenantJwt());
+            jwt.Setup(j => j.ReadAsync(RootId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TenantJwt { Issuer = "root-issuer", Audiences = ["root-aud"], PublicKeyPem = "root-pem" });
             var logins = new Mock<ITenantLoginService>();
             logins.Setup(l => l.GetOrIssueAsync(TenantId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new TenantLogins("fn-user", "redis-pass", null, null, null));
@@ -38,7 +43,10 @@ namespace Functions.DomainService.Tests.TenantApp
                 Redis = new FunctionAppOptions.RedisLoginOptions { Url = "redis://redis.example:6379" },
                 Blocks = new FunctionAppOptions.BlocksApiOptions { BaseUrl = blocksBaseUrl },
             });
-            return new BootstrapComposer(tenants.Object, jwt.Object, logins.Object, options, NullLogger<BootstrapComposer>.Instance);
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["RootTenantId"] = rootTenantId })
+                .Build();
+            return new BootstrapComposer(tenants.Object, jwt.Object, logins.Object, options, NullLogger<BootstrapComposer>.Instance, configuration);
         }
 
         private static JsonElement Json(BootstrapResponse response) => JsonSerializer.SerializeToElement(response);
@@ -97,6 +105,36 @@ namespace Functions.DomainService.Tests.TenantApp
             var json = Json(await Composer().ComposeAsync(_tenant, _session));
 
             json.TryGetProperty("auth", out _).Should().BeFalse();
+        }
+    
+        [Fact]
+        public async Task RootJwt_IsSentWhenTheRootTenantIsKnown_AndLeftOutOtherwise()
+        {
+            var withRoot = Json(await Composer(rootTenantId: RootId).ComposeAsync(_tenant, _session));
+            var root = withRoot.GetProperty("tenant").GetProperty("rootJwt");
+            root.GetProperty("tenantId").GetString().Should().Be(RootId);
+            root.GetProperty("issuer").GetString().Should().Be("root-issuer");
+            root.GetProperty("publicKeyPem").GetString().Should().Be("root-pem");
+
+            var without = Json(await Composer().ComposeAsync(_tenant, _session));
+            without.GetProperty("tenant").TryGetProperty("rootJwt", out _).Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task Snapshot_HasNoLoginsOrSession_ButTheAllowedSecretNames()
+        {
+            _tenant.SecretNames = ["API_KEY", "SMTP"];
+            _tenant.Config = new Dictionary<string, string> { ["region"] = "eu" };
+
+            var snapshot = await Composer("https://api.example.com", RootId).ComposeSnapshotAsync(_tenant);
+            var json = JsonSerializer.SerializeToElement(snapshot);
+
+            json.TryGetProperty("redis", out _).Should().BeFalse();
+            json.TryGetProperty("mongo", out _).Should().BeFalse();
+            json.TryGetProperty("sessionToken", out _).Should().BeFalse();
+            json.GetProperty("secretNames").EnumerateArray().Select(e => e.GetString()).Should().Equal("API_KEY", "SMTP");
+            json.GetProperty("config").GetProperty("region").GetString().Should().Be("eu");
+            json.GetProperty("tenant").GetProperty("rootJwt").GetProperty("tenantId").GetString().Should().Be(RootId);
         }
     }
 }

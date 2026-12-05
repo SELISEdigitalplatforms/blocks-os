@@ -787,6 +787,29 @@ public class GatewayRestServiceTests : IDisposable
         (await StoredAsync("Products", "p7")).Should().BeNull();
     }
 
+    /// <summary>
+    /// The engine names the failing row (<see cref="GatewayException.ItemIndex"/>) for the batch only; the single route
+    /// answers its field errors exactly as before (#254 C10).
+    /// </summary>
+    [Fact]
+    public async Task InsertMany_EngineRowValidationError_AnswersAsBefore()
+    {
+        var (service, engine) = MockedService();
+        engine.Setup(e => e.InsertManyAsync(It.IsAny<EntityModel>(), It.IsAny<InsertManyCommand>()))
+            .ThrowsAsync(new GatewayException("VALIDATION_ERROR", "Required fields are missing or empty.",
+                [new GatewayFieldError("Name", "Field 'Name' is required for insert.", "Required")]) { ItemIndex = 1 });
+
+        var result = await service.InsertManyAsync(Request("POST", "/api/gateway/Person:insertMany"), "Person",
+            Json("""[{ "Name": "Ann" }, { "Email": "b@x.io" }]"""));
+
+        ShouldBeProblem(result, 400, "VALIDATION_ERROR");
+        var problem = Problem(result);
+        problem.Detail.Should().Be("Required fields are missing or empty.");
+        var error = problem.Errors.Should().ContainSingle().Subject;
+        error.Field.Should().Be("Name");
+        error.Message.Should().Be("Field 'Name' is required for insert.");
+    }
+
     [Fact]
     public async Task Upsert_BodyItemIdOutsideRule_400()
     {

@@ -42,7 +42,39 @@ namespace Functions.DomainService.TenantApp.Runtime
         [JsonPropertyName("environment")] public string Environment { get; init; } = string.Empty;
         [JsonPropertyName("allowedOrigins")] public IReadOnlyList<string> AllowedOrigins { get; init; } = [];
         [JsonPropertyName("jwt")] public TenantJwt Jwt { get; init; } = new();
+
+        /// <summary>The root tenant's key: root impersonation tokens for this tenant are accepted too. Left out when unknown.</summary>
+        [JsonPropertyName("rootJwt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public RootJwt? RootJwt { get; init; }
+
         [JsonPropertyName("pausedFunctions")] public IReadOnlyList<string> PausedFunctions { get; init; } = [];
+    }
+
+    /// <summary>The root tenant's token key (os-runtime.yaml RootJwt): issuer, audiences, public key and the root tenant id.</summary>
+    public sealed class RootJwt
+    {
+        [JsonPropertyName("tenantId")] public string TenantId { get; init; } = string.Empty;
+        [JsonPropertyName("issuer")] public string Issuer { get; init; } = string.Empty;
+        [JsonPropertyName("audiences")] public IReadOnlyList<string> Audiences { get; init; } = [];
+        [JsonPropertyName("publicKeyPem")] public string PublicKeyPem { get; init; } = string.Empty;
+    }
+
+    /// <summary>
+    /// A tenant's runtime snapshot for the blocks-functions service (Redis door): the bootstrap without logins and
+    /// session, plus the secret names the tenant allowed for its functions. The service adds the logins itself.
+    /// </summary>
+    public sealed class TenantSnapshot
+    {
+        [JsonPropertyName("tenant")] public TenantInfo Tenant { get; init; } = new();
+        [JsonPropertyName("config")] public IReadOnlyDictionary<string, string> Config { get; init; } = new Dictionary<string, string>();
+
+        [JsonPropertyName("blocks"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BlocksApiConfig? Blocks { get; init; }
+
+        [JsonPropertyName("auth"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BootstrapAuth? Auth { get; init; }
+
+        [JsonPropertyName("secretNames")] public IReadOnlyList<string> SecretNames { get; init; } = [];
     }
 
     public sealed class TenantJwt
@@ -83,6 +115,19 @@ namespace Functions.DomainService.TenantApp.Runtime
     public sealed class SecretResponse
     {
         [JsonPropertyName("value")] public string Value { get; init; } = string.Empty;
+    }
+
+    /// <summary>Body of the service's snapshot call.</summary>
+    public sealed class TenantSnapshotRequest
+    {
+        [JsonPropertyName("tenantId")] public string? TenantId { get; init; }
+    }
+
+    /// <summary>Body of the service's monitor forward: the tenant (from its request stream) and the pod's batch.</summary>
+    public sealed class TenantMonitorForward
+    {
+        [JsonPropertyName("tenantId")] public string? TenantId { get; init; }
+        [JsonPropertyName("batch")] public Monitor.TenantMonitorBatch? Batch { get; init; }
     }
 
     /// <summary>Error body of every non-2xx runtime answer.</summary>

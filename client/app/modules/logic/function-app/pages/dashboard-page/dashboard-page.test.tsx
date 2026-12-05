@@ -22,7 +22,7 @@ const live = (patch: Partial<ITenantLive>): ITenantLive => ({
   tenantId: "t1",
   at: "2026-12-02T10:00:00Z",
   state: "running",
-  pods: [{ name: "p1", phase: "Running", ready: true, restarts: 1, cpuMillis: 120, memoryMi: 212, startedAt: "2026-12-02T04:00:00Z" }],
+  pods: [{ name: "p1", phase: "Running", ready: true, restarts: 1, cpuMillis: 120, memoryMi: 212, startedAt: "2026-12-02T04:00:00Z", nodeVersion: "26.14.0" }],
   traffic: { requestsPerSecond: 38, p50Ms: 12, p95Ms: 44, errorPercent: 0.4, coldStarts: 0, windowSeconds: 60 },
   backlog: 3,
   ...patch,
@@ -57,6 +57,18 @@ describe("DashboardPage", () => {
     renderPage();
     expect(await screen.findByText("Uptime")).toBeVisible();
     expect(screen.getByText("1 restart")).toBeVisible();
+  });
+
+  it("shows the Node version of each pod, and a dash when the service did not send one", async () => {
+    const pods = [
+      { name: "p1", phase: "Running", ready: true, restarts: 0, cpuMillis: 10, memoryMi: 20, nodeVersion: "26.14.0" },
+      { name: "p2", phase: "Running", ready: true, restarts: 0, cpuMillis: 10, memoryMi: 20 },
+    ];
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({ pods }) }]));
+    renderPage();
+    expect(await screen.findByText("Node 26.14.0")).toBeVisible();
+    const second = screen.getByText("p2").closest("li") as HTMLElement;
+    expect(second).toHaveTextContent("—");
   });
 
   it("a status that cannot be read shows the load error with Try again", async () => {

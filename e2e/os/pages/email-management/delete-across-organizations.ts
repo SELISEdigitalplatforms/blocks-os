@@ -18,8 +18,10 @@ export type DeleteFixtures = {
   language?: string;
 };
 
-const ACROSS_URL = /\/api\/Mail\/DeleteTemplateAcrossOrganizations\/?(\?.*)?$/i;
-const COPIES_URL = /\/api\/Mail\/GetTemplateOrganizationCopies\/?(\?.*)?$/i;
+// Drift f681ad26 (2026-11-30): the console calls the mail API on the os host as /api/os/Mail/...
+// (it was /api/Mail/...), so the URL patterns accept both.
+const ACROSS_URL = /\/api\/(?:os\/)?Mail\/DeleteTemplateAcrossOrganizations\/?(\?.*)?$/i;
+const COPIES_URL = /\/api\/(?:os\/)?Mail\/GetTemplateOrganizationCopies\/?(\?.*)?$/i;
 const ACROSS_STARTED =
   "Template deleted. Deleting organization copies runs in the background; you'll get a notification.";
 

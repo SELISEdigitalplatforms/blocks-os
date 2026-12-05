@@ -176,6 +176,8 @@ public sealed class EndpointParityTests(ApiFactory api)
         [(Areas.Logic, "fn/runtime/monitor/batch")] = "fn/runtime/monitor/batch",
         [(Areas.Logic, "fn/monitor/service-batches")] = "fn/monitor/service-batches",
         [(Areas.Logic, "fn/service/deploys/callback")] = "fn/service/deploys/callback",
+        [(Areas.Logic, "fn/service/runtime/snapshot")] = "fn/service/runtime/snapshot",
+        [(Areas.Logic, "fn/service/runtime/monitor")] = "fn/service/runtime/monitor",
         [(Areas.Logic, "fn/.well-known/jwks.json")] = "fn/.well-known/jwks.json",
     };
 

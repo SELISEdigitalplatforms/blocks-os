@@ -1094,6 +1094,13 @@
   {
     "area": "logic",
     "method": "GET",
+    "template": "api/functionapp/functions/{functionId}/logs/stream",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
     "template": "api/functionapp/runs/{requestId}/tail",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
@@ -1321,6 +1328,20 @@
     "template": "fn/service/deploys/callback",
     "anonymous": true,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppServiceSinkController.cs (FunctionAppServiceSinkController) - Tenant Function App, added on branch function (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "fn/service/runtime/snapshot",
+    "anonymous": true,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppServiceSinkControllers.cs (FunctionAppServiceRuntimeController) - Tenant Function App Redis door (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "fn/service/runtime/monitor",
+    "anonymous": true,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppServiceSinkControllers.cs (FunctionAppServiceRuntimeController) - Tenant Function App Redis door (docs/function-app.md)"
   },
   {
     "area": "logic",

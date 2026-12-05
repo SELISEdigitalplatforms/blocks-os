@@ -228,6 +228,32 @@ describe("ReadonlyInputPanel", () => {
       expect(screen.getByText("trigger")).toBeTruthy();
     });
 
+    it("lists a predecessor that returned no items and shows it had none (M23)", async () => {
+      const user = userEvent.setup();
+      // a (Agent) ran and returned []; b (Webhook) returned an item that n1 consumed.
+      renderWithProviders(<ReadonlyInputPanel />, {
+        seedWorkflow: (store) => {
+          seedGraph([out("a", []), out("b", [{ from: "webhook" }]), run([{ from: "webhook" }])], ["a", "b"])(store);
+          store.setState({
+            executedItems: [
+              { itemId: "i-b", nodeId: "b", parentItemIds: null, itemIndex: 0 },
+              { itemId: "i-n1", nodeId: "n1", parentItemIds: ["i-b"], itemIndex: 0 },
+            ],
+          });
+        },
+      });
+
+      const trigger = screen.getByRole("combobox", { name: "Select node" });
+      expect(trigger.textContent).toBe("Webhook");
+      await user.click(trigger);
+      expect(screen.getAllByRole("option").map((o) => o.textContent).sort()).toEqual(["Agent", "Trigger", "Webhook"]);
+      expect(screen.getAllByRole("option")[0].textContent).toBe("Webhook");
+
+      await user.click(screen.getByRole("option", { name: "Agent" }));
+      expect(screen.getByText("No runtime input schema available.")).toBeTruthy();
+      expect(screen.queryByText("webhook")).toBeNull();
+    });
+
     it("shows the empty state when the chosen predecessor did not run", () => {
       renderWithProviders(<ReadonlyInputPanel />, {
         seedWorkflow: seedGraph([run([{ own: "input" }])], ["b"]),

@@ -38,7 +38,7 @@ namespace Functions.DomainService.TenantApp.Actions
     }
 
     /// <inheritdoc cref="ITenantInboxWriter"/>
-    public sealed class TenantInboxWriter(ICacheClient cache, TimeProvider? clock = null) : ITenantInboxWriter
+    public sealed class TenantInboxWriter(ITenantRedis redis, TimeProvider? clock = null) : ITenantInboxWriter
     {
         private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
@@ -55,7 +55,7 @@ namespace Functions.DomainService.TenantApp.Actions
                 new("idempotencyKey", item.IdempotencyKey),
                 new("requestId", item.RequestId),
             ];
-            return cache.CacheDatabase().StreamAddAsync(FunctionAppConstants.InboxStream(tenantId), fields);
+            return redis.Database().StreamAddAsync(FunctionAppConstants.InboxStream(tenantId), fields);
         }
     }
 

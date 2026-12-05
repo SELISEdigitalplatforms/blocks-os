@@ -8,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui-kits/select/select";
-import { getAllPredecessors } from "@/modules/logic/workflow/utils/predecessor.util";
+import { getInputPanelPredecessors } from "@/modules/logic/workflow/utils/predecessor.util";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { NodeSchemasDefinition } from "@/modules/logic/workflow/components/node-schemas/node-schemas";
 import { EXPRESSION_TARGET } from "@/modules/logic/workflow/components/node-inspector/shared/input-panel/utils/field-reference.util";
@@ -63,7 +63,7 @@ export const InputPanel = ({
 
   const predecessors = useMemo(() => {
     if (!selectedNode) return [];
-    return getAllPredecessors(selectedNode.id, nodesMap, edgesMap, sourceExecutedItems);
+    return getInputPanelPredecessors(selectedNode.id, nodesMap, edgesMap, sourceExecutedItems);
   }, [selectedNode, edgesMap, nodesMap, sourceExecutedItems]);
 
   const immediateParentIds = useMemo(() => {

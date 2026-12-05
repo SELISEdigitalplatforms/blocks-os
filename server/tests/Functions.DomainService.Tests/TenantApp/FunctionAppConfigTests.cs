@@ -99,6 +99,23 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
+        public async Task Status_SecretReason_TellsMissingNotAllowedAndDuplicateApart()
+        {
+            Stored(Tenant5(secretNames: ["single", "twice", "gone"]));
+            _secrets.Setup(s => s.FindIdsByNameAsync(It.IsAny<IReadOnlyCollection<string>>(), Tenant, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, IReadOnlyList<string>> { ["single"] = ["id1"], ["twice"] = ["id2", "id3"], ["blocked"] = ["id4"], ["blockedTwice"] = ["id5", "id6"] });
+
+            var status = await _service.GetStatusAsync(Tenant, null, "single,twice,gone,blocked,blockedTwice,unknown");
+
+            status.Secrets.ToDictionary(c => c.Key, c => c.Value.Reason).Should().BeEquivalentTo(new Dictionary<string, string?>
+            {
+                ["single"] = "ok", ["twice"] = "duplicate", ["gone"] = "missing", ["blocked"] = "notAllowed", ["blockedTwice"] = "duplicate", ["unknown"] = "missing",
+            });
+            // A vault secret that exists but is not on the allow list is still not readable.
+            status.Secrets["blocked"].Set.Should().BeFalse();
+        }
+
+        [Fact]
         public async Task Status_InvalidName_Answers400()
         {
             var act = () => _service.GetStatusAsync(Tenant, "bad name!", null);

@@ -8,6 +8,13 @@ import {
   FormMessage,
 } from "@/components/ui-kits/form/form";
 import { Input } from "@/components/ui-kits/input/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui-kits/select/select";
 import { Switch } from "@/components/ui-kits/switch/switch";
 import { Textarea } from "@/components/ui-kits/textarea/textarea";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
@@ -33,6 +40,7 @@ import {
   toIamConfigFormValues,
   type IamConfigFormValues,
 } from "@blocks-idp/settings/utils/auth-config-form";
+import { useGetLanguages } from "@blocks-localization/hooks/use-language-manager";
 import { useT } from "@seliseblocks/genesis-os";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useEffect, useMemo } from "react";
@@ -136,6 +144,53 @@ const AccountActionBaseUrlInput = ({
     />
   </div>
 );
+
+type LanguageOption = { languageCode: string; languageName: string };
+
+/** The project's languages, one per code, plus the stored value when it is no longer listed. */
+const toLanguageOptions = (
+  languages: LanguageOption[] | undefined,
+  current: string,
+): LanguageOption[] => {
+  const byCode = new Map<string, LanguageOption>();
+  for (const language of languages ?? []) {
+    if (language.languageCode && !byCode.has(language.languageCode)) {
+      byCode.set(language.languageCode, language);
+    }
+  }
+  if (current && !byCode.has(current)) {
+    byCode.set(current, { languageCode: current, languageName: current });
+  }
+  return [...byCode.values()];
+};
+
+type DefaultLanguageSelectProps = {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+};
+
+const DefaultLanguageSelect = ({ value, onChange, placeholder }: DefaultLanguageSelectProps) => {
+  const { data: languages, isLoading } = useGetLanguages();
+  const options = useMemo(() => toLanguageOptions(languages, value), [languages, value]);
+
+  return (
+    <Select value={value || undefined} onValueChange={onChange} disabled={isLoading}>
+      <FormControl>
+        <SelectTrigger className={cn(SETTINGS_FORM_LAYOUT.inputFull, "h-10 shadow-none")}>
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+      </FormControl>
+      <SelectContent>
+        {options.map((language) => (
+          <SelectItem key={language.languageCode} value={language.languageCode}>
+            {language.languageName}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+};
 
 type SwitchRowProps = {
   label: string;
@@ -400,6 +455,27 @@ export const IamSettingsForm = ({ config }: IamSettingsFormProps) => {
                 )}
               />
             </SettingsFieldGrid>
+          </SettingsFormSection>
+
+          <SettingsFormSection title={t("IAM_SETTINGS_FORM.LANGUAGE")}>
+            <FormField
+              name="defaultLanguage"
+              control={form.control}
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t("IAM_SETTINGS_FORM.DEFAULT_LANGUAGE")}</FormLabel>
+                  <DefaultLanguageSelect
+                    value={field.value}
+                    onChange={field.onChange}
+                    placeholder={t("IAM_SETTINGS_FORM.DEFAULT_LANGUAGE_PLACEHOLDER")}
+                  />
+                  <FormDescription>
+                    {t("IAM_SETTINGS_FORM.DEFAULT_LANGUAGE_DESCRIPTION")}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
           </SettingsFormSection>
 
           <SettingsFormSection title={t("IAM_SETTINGS_FORM.SECURITY")}>

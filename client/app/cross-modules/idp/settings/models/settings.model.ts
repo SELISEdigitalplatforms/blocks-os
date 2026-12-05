@@ -22,6 +22,8 @@ export interface ISettingsAuthConfig {
   logoutOnPasswordChange: boolean;
   passwordStrengthCheckerRegex: string;
   collectPasswordOnActivation: boolean;
+  /** Project default language; empty when not set ("en-US" then applies). */
+  defaultLanguage: string;
 }
 
 export interface ISettingsOrganizationConfig {
@@ -77,6 +79,8 @@ export interface ISettingsSaveAuthConfigPayload {
   logoutOnPasswordChange: boolean;
   passwordStrengthCheckerRegex: string;
   collectPasswordOnActivation: boolean;
+  /** Empty keeps the stored value. */
+  defaultLanguage: string;
   allowedGrantTypes: string[];
 }
 

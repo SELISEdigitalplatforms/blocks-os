@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 /** The sections of a function's settings tab. */
-export type FunctionSettingsSection = "trigger" | "middleware" | "config" | "packages" | "danger";
+export type FunctionSettingsSection = "trigger" | "middleware" | "config" | "packages" | "logs" | "danger";
 
 interface ISettingsSectionState {
   /** The open section per function id; a function not listed shows "trigger". */
