@@ -11,16 +11,12 @@ workspace in Mongo), hands the pods tenant-scoped logins, stores monitor data an
   rollback to the old path; an old `Runtime` field in `FunctionAppTenants` is ignored.
 - Actions always go to the tenant inbox `fn:{<tenantId>}:in` (nothing deployed = dropped, logged).
 - `/api/fn/*` is served only by the cluster Gateway; OS has no `/api/fn` route any more.
-- The tenant logins (Redis ACL user, DB user) are issued on the first deploy or rollback (or by the move below).
+- The tenant logins (Redis ACL user, DB user) are issued on the first deploy or rollback.
 - The workflow "function" step calls the function over HTTP through the Gateway (see "Workflow function step").
 
-### One-time move of old functions
+### Writing and deploying functions
 
-1. `POST /api/logic/functionapp/settings/migrate { "dryRun": true }` — read the report (files, merged packages,
-   version conflicts, CommonJS warnings).
-2. `POST .../migrate { "dryRun": false }` — first commit of the workspace (only on an empty workspace);
-   `"switchRuntime": true` also issues the tenant logins.
-3. Fix the code (old code builds with `// @ts-nocheck`; change `module.exports` to `export default`), commit.
+1. Write the code (`export default`) and commit.
    Use the current ctx names (types: `import type { FnHandler } from "@seliseblocks/client/functions"`):
    `ctx.request`, `ctx.response.setStatus/setHeader/setCookie`, `ctx.throwError`, `ctx.auth.requirePermission`,
    `ctx.secrets.get`, `ctx.cache.get/set/delete/increment/setExpiry/getMany`, `ctx.db.collection/transaction/
@@ -28,7 +24,7 @@ workspace in Mongo), hands the pods tenant-scoped logins, stores monitor data an
    `ctx.state`, `ctx.log.debug/info/warn/error`, and `ctx.blocks` (a ready Blocks client, called as the caller).
    There is no `ctx.call` and no workflow start (`POST /fn/runtime/workflows/{id}/start` is removed); run another
    function in the background with `ctx.queue.add`.
-4. `POST /api/logic/functionapp/deploys { "commitId": "..." }` — the service builds and rolls out; its Gateway
+2. `POST /api/logic/functionapp/deploys { "commitId": "..." }` — the service builds and rolls out; its Gateway
    route (`/api/fn` + `x-blocks-key`) takes the tenant's traffic from then on.
 
 ## Ingress
@@ -189,5 +185,5 @@ stored on the build in `FunctionAppBuilds` (14 d) and returned by `GET monitor/b
 New workspaces start with the log-only default files `middleware/default.ts`, `lib/index.ts` and `init.ts`
 (`WorkspaceDefaults`); `functions/`, `middleware/` and `lib/` take up to 4 sub-folders and ids are file names. Runs, logs, builds and audit use their own names, not the old runner's
 collections (`FunctionRuns`, `FunctionRunLogs`, `FunctionBuilds`, `FunctionAuditEvents`, left in place, no longer
-written). The move reads only `Functions` and `FunctionEventSettings`. Login passwords: tenant secrets
+written). Login passwords: tenant secrets
 `fn-app-redis-password`, `fn-app-mongo-password` (type service).

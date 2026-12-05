@@ -20,7 +20,7 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
   /**
    * Types for Blocks function authors. Import them from \`@seliseblocks/client/functions\` (types only, no runtime code):
    *
-   * Function, middleware, lib and init files are TypeScript (\`.ts\`) and type checked strictly. Migrated code that is not
+   * Function, middleware, lib and init files are TypeScript (\`.ts\`) and type checked strictly. Code that is not
    * typed yet may start with \`// @ts-nocheck\` on its first line (no type errors, still scanned and bundled).
    *
    * \`\`\`ts

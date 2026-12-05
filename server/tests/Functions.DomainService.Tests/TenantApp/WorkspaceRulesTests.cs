@@ -1,13 +1,12 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Functions.DomainService.TenantApp;
-using Functions.DomainService.TenantApp.Migration;
 using Functions.DomainService.TenantApp.Service;
 using Functions.DomainService.TenantApp.Workspace;
 
 namespace Functions.DomainService.Tests.TenantApp
 {
-    /// <summary>Layout (TypeScript only), settings files passed through to the build, package versions and the migration plan.</summary>
+    /// <summary>Layout (TypeScript only), settings files passed through to the build and package versions.</summary>
     public sealed class WorkspaceRulesTests
     {
         private const string PackageJson = "package.json";
@@ -202,45 +201,6 @@ namespace Functions.DomainService.Tests.TenantApp
             WorkspaceAccessRules.Problem(new JsonObject { ["permissions"] = tooLong }).Should().NotBeNull();
         }
 
-        [Fact]
-        public void Migration_MapsOldRolesAndPermissions_ToAccess_ForSignedInFunctionsOnly()
-        {
-            var old = new OldAccess(["admin", " admin ", "editor"], ["orders::write"], AllRoles: true, AllPermissions: false, And: true);
-            var plan = MigrationPlanner.Plan(
-            [
-                new OldFunction("f1", "Orders", "export default async () => 1;", "", false, true, [], old),
-                new OldFunction("f2", "Open", "export default async () => 2;", "", true, true, [], old),
-                new OldFunction("f3", "Plain", "export default async () => 3;", "", false, true, [], new OldAccess([], [], false, false, false)),
-            ]);
-
-            var access = JsonNode.Parse(plan.Files[".blocks/functions/orders.json"])!["access"]!;
-            access["roles"]!.AsArray().Select(r => r!.GetValue<string>()).Should().Equal("admin", "editor");
-            access["roleMatch"]!.GetValue<string>().Should().Be("all");
-            access["permissionMatch"]!.GetValue<string>().Should().Be("any");
-            access["combine"]!.GetValue<string>().Should().Be("and");
-            JsonNode.Parse(plan.Files[".blocks/functions/open.json"])!.AsObject().ContainsKey("access").Should().BeFalse();
-            JsonNode.Parse(plan.Files[".blocks/functions/plain.json"])!.AsObject().ContainsKey("access").Should().BeFalse();
-            plan.Files.Where(f => f.Key.StartsWith(".blocks/functions/", StringComparison.Ordinal)).Should().OnlyContain(f => WorkspaceSettings.Problem(f.Key, f.Value) == null);
-        }
-
-        [Fact]
-        public void Migration_WritesTypeScriptWithNoCheck_MergesPackages_AndReportsVersionConflicts()
-        {
-            var plan = MigrationPlanner.Plan(
-            [
-                new OldFunction("f1", "Send Mail", "module.exports = async () => 1;", """{ "dependencies": { "dayjs": "1.11.9" } }""", false, true, []),
-                new OldFunction("f2", "send mail", "export default async () => 2;", """{ "dependencies": { "dayjs": "1.11.10", "zod": "3.22.4" } }""", true, true, ["order.created"]),
-            ]);
-
-            plan.Files.Keys.Should().Contain(["functions/send-mail.ts", "functions/send-mail-2.ts", PackageJson, ".blocks/functions/send-mail-2.json"]);
-            plan.Files.Where(f => f.Key.StartsWith("functions/", StringComparison.Ordinal)).Should().OnlyContain(f => f.Value.StartsWith(MigrationPlanner.NoCheckLine + "\n", StringComparison.Ordinal));
-            plan.Report.Conflicts.Should().ContainSingle(c => c.Package == "dayjs" && c.Chosen == "1.11.10");
-            plan.Report.Functions.Single(f => f.OldId == "f1").Warnings.Should().NotBeEmpty();
-            WorkspaceSettings.ActionsOf(plan.Files[".blocks/functions/send-mail-2.json"]).Should().Equal("order.created");
-            JsonNode.Parse(plan.Files[PackageJson])!["dependencies"]!["zod"]!.GetValue<string>().Should().Be("3.22.4");
-            plan.Files.Keys.Should().OnlyContain(p => WorkspacePathRules.Problem(p) == null);
-        }
-    
         [Fact]
         public void ActionsFile_MustBeAnArrayOfNamedActionsWithPayload()
         {

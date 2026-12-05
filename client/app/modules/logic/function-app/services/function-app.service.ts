@@ -18,7 +18,6 @@ import type {
   IDeployEntry,
   IDeployRecord,
   IFunctionAppSettings,
-  IMigrationReport,
   IMinutePoint,
   INpmPackageHit,
   INpmPackageVersions,
@@ -155,9 +154,6 @@ export class FunctionAppService {
 
   updateSettings = (payload: IUpdateSettingsPayload): Promise<IFunctionAppSettings> =>
     this.http.put(E.SETTINGS, payload);
-
-  migrate = (dryRun: boolean, switchRuntime = false): Promise<IMigrationReport> =>
-    this.http.post(E.SETTINGS_MIGRATE, { dryRun, switchRuntime });
 
   // Monitor
   getRuns = (functionId: string | null, page: number, size: number): Promise<IPage<IRunRecord>> =>

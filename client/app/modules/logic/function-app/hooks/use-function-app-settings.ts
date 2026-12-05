@@ -23,16 +23,3 @@ export const useUpdateFunctionAppSettings = () => {
     onSuccess: (settings) => queryClient.setQueryData(SETTINGS_QUERY_KEY, settings),
   });
 };
-
-/** Dry run (report only) or the real one-time move; `switchRuntime` also issues the tenant logins. */
-export const useMigrateFunctions = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ dryRun, switchRuntime }: { dryRun: boolean; switchRuntime?: boolean }) =>
-      functionAppService.migrate(dryRun, switchRuntime),
-    onSuccess: (report) => {
-      if (!report.dryRun) return queryClient.invalidateQueries({ queryKey: [FUNCTION_APP_QUERY_KEY] });
-      return undefined;
-    },
-  });
-};

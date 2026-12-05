@@ -17,9 +17,6 @@ namespace Functions.DomainService.TenantApp
         IReadOnlyDictionary<string, string>? Config, IReadOnlyList<string>? SecretNames, IReadOnlyList<string>? PausedFunctions,
         bool? WebSocketsEnabled = null, bool? WorkflowStepEnabled = null);
 
-    /// <summary>DryRun defaults to true; SwitchRuntime true also issues the tenant logins.</summary>
-    public sealed record MigrateFunctionsRequest(bool? DryRun, bool? SwitchRuntime);
-
     /// <summary>Reads a contract body (pods and service calls); a body of the wrong shape is a 400 (the sender drops it).</summary>
     public static class FunctionAppJson
     {
