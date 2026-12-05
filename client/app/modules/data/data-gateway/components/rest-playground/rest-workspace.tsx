@@ -121,7 +121,9 @@ export function RestWorkspace({ incoming }: RestWorkspaceProps) {
     if (isBatch) return batchBodyJsonSchema();
     if (!routeEntity || !routeId) return null;
     const schema = findSchema(entities, routeEntity);
-    return schema ? buildBodyJsonSchema(buildEntityShape(schema, allSchemas), routeId) : null;
+    return schema
+      ? buildBodyJsonSchema(buildEntityShape(schema, allSchemas, { fromSchemaList: true }), routeId)
+      : null;
   }, [isBatch, routeEntity, routeId, entities, allSchemas]);
 
   const dispatch = (req: RestRequest) =>

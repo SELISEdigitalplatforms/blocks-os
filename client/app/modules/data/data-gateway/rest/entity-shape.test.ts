@@ -77,6 +77,150 @@ describe("buildEntityShape", () => {
     ]);
   });
 
+  // #254 post-merge E2E on dev-os 33ed486a: the schema list sends the access lists' inner entries (Read.Roles, ...) as
+  // top-level Roles, UserIds and Permissions, which the gateway refuses with "Unknown field 'Roles'".
+  describe("inner entries the schema list sends at the top level", () => {
+    const fromList = (item: ReturnType<typeof schema>, all = [item]) =>
+      buildEntityShape(item, all, { fromSchemaList: true });
+    const baseOf = (s: ReturnType<typeof buildEntityShape>) =>
+      s.fields.map((f) => [f.name, f.isBase]);
+    const accessLists = ["Create", "Read", "Update", "Delete"].map((name) =>
+      field(name, "OperationAccess"),
+    );
+    const accessEntries = accessLists.flatMap(() => [
+      field("Roles", "String", { isArray: true }),
+      field("UserIds", "String", { isArray: true }),
+      field("Permissions", "String", { isArray: true }),
+    ]);
+
+    it("marks the access lists' Roles, UserIds and Permissions isBase", () => {
+      const shape = fromList(
+        schema("Item", [field("Name", "String"), ...accessLists, ...accessEntries]),
+      );
+
+      expect(shape.fields.filter((f) => !f.isBase).map((f) => f.name)).toEqual(["Name"]);
+    });
+
+    it("leaves the fields alone without fromSchemaList (the schema details nest the entries)", () => {
+      const item = schema("Item", [
+        field("Name", "String"),
+        ...accessLists,
+        field("Roles", "String", { isArray: true }),
+      ]);
+
+      const roles = buildEntityShape(item, [item]).fields.find((f) => f.name === "Roles");
+      expect(roles?.isBase).toBe(false);
+    });
+
+    it("counts access entries only under an OperationAccess", () => {
+      const item = schema("Item", [
+        field("Read", "String"),
+        field("Roles", "String", { isArray: true }),
+      ]);
+
+      expect(baseOf(fromList(item))).toEqual([
+        ["Read", true],
+        ["Roles", false],
+      ]);
+    });
+
+    it("marks each scalar leaf below a DTO field isBase, down to three levels, and keeps the DTO's own children", () => {
+      const l3 = schema("L3", [field("Deep", "String"), field("Below", "L4")]);
+      const l4 = schema("L4", [field("TooDeep", "String")]);
+      const geo = schema("Geo", [field("Lat", "Float"), field("Inner", "L3")]);
+      const address = schema("Address", [field("City", "String"), field("Spot", "Geo")]);
+      const item = schema("Item", [
+        field("Home", "Address"),
+        field("TooDeep", "String"),
+        field("City", "String"),
+        field("Lat", "Float"),
+        field("Deep", "String"),
+      ]);
+
+      const shape = fromList(item, [item, address, geo, l3, l4]);
+
+      expect(baseOf(shape)).toEqual([
+        ["Home", false],
+        ["TooDeep", false],
+        ["City", true],
+        ["Lat", true],
+        ["Deep", true],
+      ]);
+      expect(shape.fields[0].children?.map((c) => [c.name, c.isBase])).toEqual([
+        ["City", false],
+        ["Spot", false],
+      ]);
+    });
+
+    it("counts a self-referencing DTO's entries at each level, as the schema service stores them", () => {
+      const node = schema("Node", [field("Label", "String"), field("Next", "Node")]);
+      const item = schema("Item", [
+        field("Root", "Node"),
+        field("Label", "String"),
+        field("Label", "String"),
+        field("Label", "String"),
+      ]);
+
+      expect(baseOf(fromList(item, [item, node])).filter(([, isBase]) => !isBase)).toEqual([
+        ["Root", false],
+      ]);
+    });
+
+    it("counts an entity-typed field's entries without that entity's own flat entries", () => {
+      const address = schema("Address", [field("City", "String")]);
+      const person = {
+        ...schema("Person", [
+          field("Home", "Address"),
+          ...accessLists,
+          field("City", "String"),
+          ...accessEntries,
+        ]),
+        schemaType: 1,
+      };
+      const item = schema("Item", [
+        field("Owner", "Person"),
+        field("City", "String"),
+        field("City", "String"),
+      ]);
+
+      // The service stores Owner.Home.City only; Owner's access lists are not at the root, so they add nothing.
+      expect(baseOf(fromList(item, [item, person, address]))).toEqual([
+        ["Owner", false],
+        ["City", false],
+        ["City", true],
+      ]);
+    });
+
+    it("keeps a real field that shares its name with an inner entry", () => {
+      const contact = schema("Contact", [field("Name", "String")]);
+      const item = schema("Item", [
+        field("Name", "String"),
+        field("Owner", "Contact"),
+        field("Name", "String"),
+      ]);
+
+      expect(baseOf(fromList(item, [item, contact]))).toEqual([
+        ["Name", false],
+        ["Owner", false],
+        ["Name", true],
+      ]);
+    });
+
+    it("keeps top-level Roles, UserIds and Permissions when no access list holds them", () => {
+      const item = schema("Item", [
+        field("Roles", "String", { isArray: true }),
+        field("UserIds", "String", { isArray: true }),
+        field("Permissions", "String", { isArray: true }),
+      ]);
+
+      expect(baseOf(fromList(item))).toEqual([
+        ["Roles", false],
+        ["UserIds", false],
+        ["Permissions", false],
+      ]);
+    });
+  });
+
   it("marks the access lists isBase whatever their type", () => {
     const item = schema("Item", [
       field("Create", "OperationAccess"),
