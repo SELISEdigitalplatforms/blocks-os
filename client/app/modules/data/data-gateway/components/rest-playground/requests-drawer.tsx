@@ -39,7 +39,7 @@ type EntityOperationsProps = {
 function EntityOperations({ schema, allSchemas, onUse }: EntityOperationsProps) {
   const { t } = useT("data.gateway.schema");
   const templates = useMemo(
-    () => buildRestRequests(buildEntityShape(schema, allSchemas)),
+    () => buildRestRequests(buildEntityShape(schema, allSchemas, { fromSchemaList: true })),
     [schema, allSchemas],
   );
 
