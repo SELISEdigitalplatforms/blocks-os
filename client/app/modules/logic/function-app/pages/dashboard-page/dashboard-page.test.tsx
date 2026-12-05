@@ -122,7 +122,7 @@ describe("DashboardPage", () => {
     const pause = { by: "platform" as const, reason, at: "2026-12-02T09:30:00Z" };
     service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({ state: "paused", pods: [], traffic: null, backlog: 0, pause }) }]));
     renderPage();
-    expect(await screen.findByText(new RegExp(`Paused automatically: ${text}`))).toBeVisible();
+    expect(await screen.findByText((content) => content.includes(`Paused automatically: ${text}`))).toBeVisible();
   });
 
   it("an automatic pause with a reason this version does not know still says it was automatic", async () => {
