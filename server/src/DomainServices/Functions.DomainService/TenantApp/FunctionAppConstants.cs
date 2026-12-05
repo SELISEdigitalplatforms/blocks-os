@@ -11,10 +11,7 @@ namespace Functions.DomainService.TenantApp
         public const string ServiceBatchesCollection = "FunctionAppServiceBatches";
 
         // ---- tenant database ----
-        // Separate from the old runner's FunctionRuns / FunctionRunLogs / FunctionBuilds / FunctionAuditEvents (typed
-        // documents of the removed path, left in place).
-        public const string RunsCollection = "FunctionAppRuns";
-        public const string RunLogsCollection = "FunctionAppRunLogs";
+        // Runs and run logs are not stored by OS: the Function service owns them (FunctionRuns / FunctionRunLogs).
         public const string MinuteStatsCollection = "FunctionMinuteStats";
         public const string PodEventsCollection = "FunctionPodEvents";
         public const string BuildsCollection = "FunctionAppBuilds";
@@ -29,8 +26,6 @@ namespace Functions.DomainService.TenantApp
         public const string SavedRequestsCollection = "FunctionAppSavedRequests";
 
         // ---- retention (os-monitor.yaml; the old path's values are reused where they exist) ----
-        public static readonly TimeSpan RunRetention = FunctionsConstants.RunRetention;
-        public static readonly TimeSpan RunLogRetention = FunctionsConstants.RunLogRetention;
         public static readonly TimeSpan BuildRetention = FunctionsConstants.BuildRetention;
         public static readonly TimeSpan AuditRetention = FunctionsConstants.AuditRetention;
         public static readonly TimeSpan MinuteStatsRetention = TimeSpan.FromDays(7);

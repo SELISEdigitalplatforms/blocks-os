@@ -11,6 +11,7 @@ namespace Functions.DomainService.Tests.TenantApp
     public sealed class FunctionAppMonitorTests : IClassFixture<MongoIntegrationFixture>
     {
         private const string PodA = "pod-a";
+        private readonly MongoIntegrationFixture _mongo;
         private readonly FunctionAppMonitorIntakeService _intake;
         private readonly FunctionAppMonitorQueryService _query;
         private readonly Mock<IFunctionAppTenantRepository> _tenants = new();
@@ -19,12 +20,13 @@ namespace Functions.DomainService.Tests.TenantApp
 
         public FunctionAppMonitorTests(MongoIntegrationFixture mongo)
         {
+            _mongo = mongo;
             _intake = new FunctionAppMonitorIntakeService(new FunctionAppMonitorRepository(mongo.DbContextProvider), _tenants.Object, NullLogger<FunctionAppMonitorIntakeService>.Instance);
             _query = new FunctionAppMonitorQueryService(new FunctionAppMonitorQueryRepository(mongo.DbContextProvider));
             _tenants.Setup(t => t.GetAsync(_tenant, It.IsAny<CancellationToken>())).ReturnsAsync(new FunctionAppTenantEntity { TenantId = _tenant });
         }
 
-        private TenantMonitorBatch Batch(string pod, int runs = 1, string? batchId = null) => new()
+        private TenantMonitorBatch Batch(string pod, int runs = 1, string? batchId = null, int logs = 0) => new()
         {
             BatchId = batchId ?? Guid.NewGuid().ToString(),
             PodName = pod,
@@ -32,6 +34,10 @@ namespace Functions.DomainService.Tests.TenantApp
             Runs = [.. Enumerable.Range(0, runs).Select(i => new RunRecord
             {
                 RequestId = $"{pod}-r{i}", FunctionId = "orders", Trigger = "http", Outcome = "ok", DurationMs = 12, EndedAt = DateTime.UtcNow, PodName = pod,
+            })],
+            Logs = [.. Enumerable.Range(0, logs).Select(i => new RunLogRecord
+            {
+                RequestId = $"{pod}-r{i}", FunctionId = "orders", Level = "info", Message = "m", At = DateTime.UtcNow, PodName = pod,
             })],
             Minutes =
             [
@@ -64,6 +70,19 @@ namespace Functions.DomainService.Tests.TenantApp
             point.Count.Should().Be(20);
             point.Errors.Should().Be(2);
             point.P95Ms.Should().Be(25);
+        }
+
+        [Fact]
+        public async Task RunsAndLogsOfABatch_AreAcceptedButNotStored()
+        {
+            await _intake.StoreTenantBatchAsync(_tenant, Batch(PodA, runs: 3, logs: 2));
+
+            (await Stats()).Single().Count.Should().Be(10);
+            foreach (var name in new[] { "FunctionAppRuns", "FunctionAppRunLogs" })
+            {
+                (await _mongo.DbContextProvider.GetCollection<MongoDB.Bson.BsonDocument>(_tenant, name).CountDocumentsAsync(MongoDB.Driver.FilterDefinition<MongoDB.Bson.BsonDocument>.Empty))
+                    .Should().Be(0, name);
+            }
         }
 
         [Fact]

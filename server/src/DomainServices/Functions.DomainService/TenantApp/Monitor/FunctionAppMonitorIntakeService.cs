@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Functions.DomainService.TenantApp.Monitor
 {
-    /// <summary>Stores monitor batches (os-monitor.yaml rules: batch id dedupe, pod events upserted by event id, minute rows added).</summary>
+    /// <summary>Stores monitor batches (os-monitor.yaml rules: batch id dedupe, pod events upserted by event id, minute rows added; runs and run logs of a batch are read and ignored, the Function service stores them as FunctionRuns).</summary>
     public interface IFunctionAppMonitorIntakeService
     {
         /// <summary>A pod batch. The tenant is the session's, never a body field.</summary>
@@ -47,8 +47,6 @@ namespace Functions.DomainService.TenantApp.Monitor
             var now = _clock.GetUtcNow().UtcDateTime;
             try
             {
-                await _repository.InsertRunsAsync(tenantId, Keep(batch.Runs.Select((r, i) => MonitorRecordMapper.Run(tenantId, batch.BatchId, i, r, now))), cancellationToken);
-                await _repository.InsertLogsAsync(tenantId, Keep(batch.Logs.Select((l, i) => MonitorRecordMapper.Log(tenantId, batch.BatchId, i, l, now))), cancellationToken);
                 await _repository.AddMinuteStatsAsync(tenantId, Keep(batch.Minutes.Select(m => MonitorRecordMapper.Minute(tenantId, m, now))), cancellationToken);
             }
             catch

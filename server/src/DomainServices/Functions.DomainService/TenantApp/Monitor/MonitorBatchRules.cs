@@ -31,16 +31,14 @@ namespace Functions.DomainService.TenantApp.Monitor
         public static void WarnOnRetentionMismatch(MonitorRetention? retention, ILogger logger)
         {
             if (retention is null) return;
-            var same = retention.RunDays == (int)FunctionAppConstants.RunRetention.TotalDays
-                && retention.RunLogDays == (int)FunctionAppConstants.RunLogRetention.TotalDays
-                && retention.MinuteSummaryDays == (int)FunctionAppConstants.MinuteStatsRetention.TotalDays
+            var same = retention.MinuteSummaryDays == (int)FunctionAppConstants.MinuteStatsRetention.TotalDays
                 && retention.PodEventDays == (int)FunctionAppConstants.PodEventRetention.TotalDays
                 && retention.BuildDays == (int)FunctionAppConstants.BuildRetention.TotalDays
                 && retention.AuditEventDays == (int)FunctionAppConstants.AuditRetention.TotalDays;
             if (!same)
             {
-                logger.LogWarning("Function app monitor retention differs from OS (runs {Runs}, logs {Logs}, minutes {Minutes}, pod events {Events}, builds {Builds}, audit {Audit} days)",
-                    retention.RunDays, retention.RunLogDays, retention.MinuteSummaryDays, retention.PodEventDays, retention.BuildDays, retention.AuditEventDays);
+                logger.LogWarning("Function app monitor retention differs from OS (minutes {Minutes}, pod events {Events}, builds {Builds}, audit {Audit} days)",
+                    retention.MinuteSummaryDays, retention.PodEventDays, retention.BuildDays, retention.AuditEventDays);
             }
         }
     }

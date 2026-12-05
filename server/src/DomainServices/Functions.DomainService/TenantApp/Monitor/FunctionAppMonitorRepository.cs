@@ -12,9 +12,6 @@ namespace Functions.DomainService.TenantApp.Monitor
         /// <summary>Forgets a batch mark after a failed write, so the sender's retry is stored.</summary>
         Task ReleaseBatchAsync(string? tenantId, string batchId, CancellationToken cancellationToken = default);
 
-        Task InsertRunsAsync(string tenantId, IReadOnlyList<FunctionAppRunEntity> runs, CancellationToken cancellationToken = default);
-        Task InsertLogsAsync(string tenantId, IReadOnlyList<FunctionAppRunLogEntity> logs, CancellationToken cancellationToken = default);
-
         /// <summary>Adds rows to the stored minute rows of the same (minute, function, pod).</summary>
         Task AddMinuteStatsAsync(string tenantId, IReadOnlyList<FunctionMinuteStatEntity> rows, CancellationToken cancellationToken = default);
 
@@ -63,12 +60,6 @@ namespace Functions.DomainService.TenantApp.Monitor
 
         public Task ReleaseBatchAsync(string? tenantId, string batchId, CancellationToken cancellationToken = default)
             => Marks(tenantId).DeleteOneAsync(m => m.Id == batchId, cancellationToken);
-
-        public Task InsertRunsAsync(string tenantId, IReadOnlyList<FunctionAppRunEntity> runs, CancellationToken cancellationToken = default)
-            => InsertIgnoringRepeatsAsync(tenantId, Collection<FunctionAppRunEntity>(tenantId, FunctionAppConstants.RunsCollection), runs, cancellationToken);
-
-        public Task InsertLogsAsync(string tenantId, IReadOnlyList<FunctionAppRunLogEntity> logs, CancellationToken cancellationToken = default)
-            => InsertIgnoringRepeatsAsync(tenantId, Collection<FunctionAppRunLogEntity>(tenantId, FunctionAppConstants.RunLogsCollection), logs, cancellationToken);
 
         public Task InsertAuditAsync(string tenantId, IReadOnlyList<FunctionAppAuditEventEntity> events, CancellationToken cancellationToken = default)
             => InsertIgnoringRepeatsAsync(tenantId, Collection<FunctionAppAuditEventEntity>(tenantId, FunctionAppConstants.AuditEventsCollection), events, cancellationToken);

@@ -9,8 +9,6 @@ namespace Functions.DomainService.TenantApp.Monitor
     /// </summary>
     internal static class MonitorRecordMapper
     {
-        internal static readonly HashSet<string> Triggers = new(StringComparer.Ordinal) { "http", "action", "queue", "schedule" };
-        internal static readonly HashSet<string> Levels = new(StringComparer.Ordinal) { "info", "warn", "error" };
         private static readonly HashSet<string> PodEventKinds = new(StringComparer.Ordinal)
             { "oom-killed", "restart", "scale-up", "scale-down", "evicted", "image-pull-error", "probe-failed" };
 
@@ -21,49 +19,6 @@ namespace Functions.DomainService.TenantApp.Monitor
         }
 
         public static bool TimeOk(DateTime at, DateTime now) => (at.ToUniversalTime() - now).Duration() <= MonitorLimits.MaxClockSkew;
-
-        public static FunctionAppRunEntity? Run(string tenantId, string batchId, int index, RunRecord run, DateTime now)
-        {
-            if (string.IsNullOrEmpty(run.RequestId) || !Triggers.Contains(run.Trigger) || !TimeOk(run.EndedAt, now)) return null;
-            return new FunctionAppRunEntity
-            {
-                Id = $"{batchId}:r{index}",
-                TenantId = tenantId,
-                RequestId = Cut(run.RequestId, MonitorLimits.MaxIdChars),
-                FunctionId = Cut(run.FunctionId, MonitorLimits.MaxIdChars),
-                Trigger = run.Trigger,
-                Outcome = run.Outcome == "ok" ? "ok" : "error",
-                HttpStatus = run.HttpStatus is >= 100 and <= 599 ? run.HttpStatus : null,
-                ErrorCode = run.ErrorCode is null ? null : Cut(run.ErrorCode, MonitorLimits.MaxIdChars),
-                DurationMs = Math.Clamp(run.DurationMs, 0, MonitorLimits.MaxRunDurationMs),
-                ColdStart = run.ColdStart,
-                BytesIn = Math.Clamp(run.BytesIn, 0, MonitorLimits.MaxRunBytes),
-                BytesOut = Math.Clamp(run.BytesOut, 0, MonitorLimits.MaxRunBytes),
-                EndedAt = run.EndedAt.ToUniversalTime(),
-                PodName = Cut(run.PodName, MonitorLimits.MaxPodNameChars),
-                ReceivedAt = now,
-            };
-        }
-
-        public static FunctionAppRunLogEntity? Log(string tenantId, string batchId, int index, RunLogRecord log, DateTime now)
-        {
-            if (string.IsNullOrEmpty(log.RequestId) || !Levels.Contains(log.Level) || !TimeOk(log.At, now)) return null;
-            var data = log.Data is { ValueKind: not JsonValueKind.Undefined and not JsonValueKind.Null } element ? element.GetRawText() : null;
-            return new FunctionAppRunLogEntity
-            {
-                Id = $"{batchId}:l{index}",
-                TenantId = tenantId,
-                RequestId = Cut(log.RequestId, MonitorLimits.MaxIdChars),
-                FunctionId = Cut(log.FunctionId, MonitorLimits.MaxIdChars),
-                Level = log.Level,
-                Message = Cut(log.Message, MonitorLimits.MaxLogMessageChars),
-                DataJson = data is null || data.Length <= MonitorLimits.MaxLogDataChars ? data : null,
-                At = log.At.ToUniversalTime(),
-                Seq = log.Seq,
-                PodName = Cut(log.PodName, MonitorLimits.MaxPodNameChars),
-                ReceivedAt = now,
-            };
-        }
 
         public static FunctionMinuteStatEntity? Minute(string tenantId, MinuteSummary row, DateTime now)
         {

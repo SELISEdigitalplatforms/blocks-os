@@ -1009,13 +1009,6 @@
   },
   {
     "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/monitor/logs",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppMonitorController.cs (FunctionAppMonitorController) - Functions editor (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
     "method": "POST",
     "template": "api/functionapp/deploys",
     "anonymous": false,

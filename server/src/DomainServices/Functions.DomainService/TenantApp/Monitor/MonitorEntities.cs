@@ -6,43 +6,6 @@ namespace Functions.DomainService.TenantApp.Monitor
     // and ReceivedAt (OS clock): the TTL indexes use ReceivedAt, so a sender clock that is far off cannot make data
     // expire at once or never.
 
-    [BsonIgnoreExtraElements]
-    public sealed class FunctionAppRunEntity
-    {
-        [BsonId] public string Id { get; set; } = string.Empty;
-        public string TenantId { get; set; } = string.Empty;
-        public string RequestId { get; set; } = string.Empty;
-        public string FunctionId { get; set; } = string.Empty;
-        public string Trigger { get; set; } = string.Empty;
-        public string Outcome { get; set; } = string.Empty;
-        public int? HttpStatus { get; set; }
-        public string? ErrorCode { get; set; }
-        public long DurationMs { get; set; }
-        public bool ColdStart { get; set; }
-        public long BytesIn { get; set; }
-        public long BytesOut { get; set; }
-        public DateTime EndedAt { get; set; }
-        public string PodName { get; set; } = string.Empty;
-        public DateTime ReceivedAt { get; set; }
-    }
-
-    [BsonIgnoreExtraElements]
-    public sealed class FunctionAppRunLogEntity
-    {
-        [BsonId] public string Id { get; set; } = string.Empty;
-        public string TenantId { get; set; } = string.Empty;
-        public string RequestId { get; set; } = string.Empty;
-        public string FunctionId { get; set; } = string.Empty;
-        public string Level { get; set; } = string.Empty;
-        public string Message { get; set; } = string.Empty;
-        /// <summary>The line's data as JSON text (already redacted and capped by the pod).</summary>
-        public string? DataJson { get; set; }
-        public DateTime At { get; set; }
-        public long Seq { get; set; }
-        public string PodName { get; set; } = string.Empty;
-        public DateTime ReceivedAt { get; set; }
-    }
-
     /// <summary>One function, one minute, one pod. Rows of the same key add up ($inc); the pods of a minute add up to the tenant numbers.</summary>
     [BsonIgnoreExtraElements]
     public sealed class FunctionMinuteStatEntity
