@@ -44,7 +44,30 @@ async function keepSuiteSessionCurrent(page: Page) {
   await persistSuiteSession(page).catch(() => {});
 }
 
-export const test = base.extend<{ pauseAfterEachTest: void; refreshStaleSuiteSession: void }>({
+// Drift 70bcd8b6: the temporary merge announcement banner sits above the console until 2026-12-20 and
+// pushes the page content down, so it can shift or cover table rows, toolbars and dialogs. Store a fresh
+// dismissal before every page load (the app hides the banner for an hour after one), the same as a user
+// pressing its close button.
+const MERGE_BANNER_DISMISS_KEY = "blocks-merge-announcement-dismissed:after";
+
+export const test = base.extend<{
+  pauseAfterEachTest: void;
+  refreshStaleSuiteSession: void;
+  dismissMergeBanner: void;
+}>({
+  dismissMergeBanner: [
+    async ({ context }, use) => {
+      await context.addInitScript((key) => {
+        try {
+          localStorage.setItem(key, String(Date.now()));
+        } catch {
+          // Storage can be unavailable on about:blank; the banner only shows on the console.
+        }
+      }, MERGE_BANNER_DISMISS_KEY);
+      await use();
+    },
+    { auto: true },
+  ],
   // See session-lifecycle.ts: replace a saved session that is about to outlive its access token before the
   // test starts (as the os folder does). A failed refresh is logged, not thrown; the navigation helpers'
   // session-ended recovery stays the backstop.

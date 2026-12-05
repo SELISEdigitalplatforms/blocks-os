@@ -1,3 +1,4 @@
+import fs from "fs";
 import path from "path";
 import type { Page, Request, Route } from "@playwright/test";
 import { test, expect } from "../../support/test-base";
@@ -152,6 +153,61 @@ async function freezeKeyGets(page: Page) {
   };
   await page.route(keyGetUrl, handler);
   return () => page.unroute(keyGetUrl, handler);
+}
+
+const IMPORT_TEMPLATE = path.resolve(__dirname, "../../test-data/Uilm_template.json");
+
+type ImportTemplateKey = {
+  Module: string;
+  Resources: { Value: string; Culture: string; CharacterLength: number }[];
+};
+
+/**
+ * Keys are imported through the review wizard (SPEC21, 84741642), which refuses a file whose keys are
+ * all unchanged ("Nothing to import"). Writes the JSON template's keys into `moduleName` with
+ * `greeting` as the first key's value, so a re-import changes one value and adds no key.
+ */
+function writeImportFile(moduleName: string, greeting: string) {
+  const template = JSON.parse(fs.readFileSync(IMPORT_TEMPLATE, "utf8")) as ImportTemplateKey[];
+  const keys = template.map((key, index) => ({
+    ...key,
+    Module: moduleName,
+    Resources:
+      index === 0
+        ? key.Resources.map((resource) => ({
+            ...resource,
+            Value: greeting,
+            CharacterLength: greeting.length,
+          }))
+        : key.Resources,
+  }));
+  const file = test.info().outputPath(`${moduleName}-${Date.now()}.json`);
+  fs.writeFileSync(file, JSON.stringify(keys, null, 2));
+  return file;
+}
+
+/** Choose file → Review changes in the Import keys wizard (SPEC21). */
+async function reviewImport(page: Page, filePath: string) {
+  const translations = new TranslationsPage(page);
+  await translations.openImportExportMenu();
+  await translations.openImportKeysModal();
+  await translations.uploadJsonFile(filePath);
+  await translations.clickReviewChanges();
+  await translations.expectReviewLoaded();
+}
+
+/**
+ * Starts the reviewed import and closes the wizard; the page tracks the import from then on. Step 3
+ * shows "Import started", or the result when the notification came first.
+ */
+async function startReviewedImport(page: Page) {
+  const translations = new TranslationsPage(page);
+  await expect(translations.importSubmitButton()).toBeEnabled();
+  await translations.importSubmitButton().click();
+  await expect(
+    page.getByTestId("import-started").or(page.getByTestId("import-result")),
+  ).toBeVisible({ timeout: 60_000 });
+  await translations.closeImportDialogFooter();
 }
 
 /** The View Details card of one language: its name, Edit button and stored value. */
@@ -438,78 +494,73 @@ test.describe("SPEC11 translation polling", () => {
     page,
   }) => {
     test.setTimeout(1_800_000);
-    const translations = new TranslationsPage(page);
     const api = await BulkKeyApi.capture(page);
-    const jsonFile = path.resolve(__dirname, "../../test-data/Uilm_template.json");
-    const importFile = async () => {
-      await translations.openImportExportMenu();
-      await translations.openImportKeysModal();
-      await translations.selectFileType("JSON");
-      await translations.uploadJsonFile(jsonFile);
-    };
     const expectImportComplete = () =>
       expect(page.getByText("Import complete", { exact: true }).first()).toBeVisible({
         timeout: 300_000,
       });
+    // The imported keys go to a module of this run (removed at the end), not to a shared one.
+    const importModule = `poll-import-${Date.now()}`;
+    const importModuleId = await api.createModule(importModule);
+    try {
+      // The first import adds every key; the second one changes one value and adds none.
+      for (const run of ["seed", "re-import"]) {
+        await reviewImport(page, writeImportFile(importModule, `Hello ${run} ${Date.now()}`));
+        const counts = countKeyRequests(page);
+        await startReviewedImport(page);
+        await expectImportComplete();
+        if (run === "re-import") {
+          const afterComplete = counts.gets;
+          await page.waitForTimeout(6 * 60_000 - 1);
+          expect(counts.gets).toBe(afterComplete);
+        }
+      }
+      // The same re-import, with the All view of a 300-key module active and fully loaded.
+      const moduleName = `poll-all-${Date.now()}`;
+      const moduleId = await api.createModule(moduleName);
+      try {
+        await api.seedKeys(moduleId, moduleName, 300, await api.defaultCulture());
+        await expect.poll(() => api.countKeys(moduleId), { timeout: 120_000 }).toBe(300);
+        await page.reload();
+        await filterToModule(page, moduleName);
+        await switchToAllView(page, 300);
+        await expect
+          .poll(
+            async () => {
+              await viewport(page).evaluate((element) => {
+                element.scrollTop = element.scrollHeight;
+              });
+              return footer(page).textContent();
+            },
+            { timeout: 60_000 },
+          )
+          .toBe("Showing 300 of 300 keys");
+        // Back to the top without a reset, so the completion refetch does not also load the next chunk.
+        await viewport(page).evaluate((element) => {
+          element.scrollTop = 0;
+        });
 
-    // The first import makes sure every key exists; the second one adds none.
-    for (const run of ["seed", "re-import"]) {
-      await importFile();
-      const counts = countKeyRequests(page);
-      await translations.clickUploadButton();
-      await translations.expectUploadSuccessVisible();
-      await expectImportComplete();
-      if (run === "re-import") {
+        await reviewImport(page, writeImportFile(importModule, `Hello all view ${Date.now()}`));
+        const requests = logKeyGets(page);
+        const counts = countKeyRequests(page);
+        const started = Date.now();
+        await startReviewedImport(page);
+        await expectImportComplete();
+        const completedAt = Date.now();
+        // While processing, only probes; at completion, one first-chunk request (C17).
+        expect(requests.since(started, isAllViewChunk)).toBe(1);
+        expect(requests.since(started, isAllViewFirstChunk)).toBe(1);
+        expect(requests.since(started, isPagedListRequest)).toBe(0);
         const afterComplete = counts.gets;
         await page.waitForTimeout(6 * 60_000 - 1);
         expect(counts.gets).toBe(afterComplete);
+        expect(requests.since(completedAt, () => true)).toBe(0);
+        requests.stop();
+      } finally {
+        await api.removeModule(moduleId);
       }
-    }
-
-    // The same re-import, with the All view of a 300-key module active and fully loaded.
-    const moduleName = `poll-all-${Date.now()}`;
-    const moduleId = await api.createModule(moduleName);
-    try {
-      await api.seedKeys(moduleId, moduleName, 300, await api.defaultCulture());
-      await expect.poll(() => api.countKeys(moduleId), { timeout: 120_000 }).toBe(300);
-      await page.reload();
-      await filterToModule(page, moduleName);
-      await switchToAllView(page, 300);
-      await expect
-        .poll(
-          async () => {
-            await viewport(page).evaluate((element) => {
-              element.scrollTop = element.scrollHeight;
-            });
-            return footer(page).textContent();
-          },
-          { timeout: 60_000 },
-        )
-        .toBe("Showing 300 of 300 keys");
-      // Back to the top without a reset, so the completion refetch does not also load the next chunk.
-      await viewport(page).evaluate((element) => {
-        element.scrollTop = 0;
-      });
-
-      await importFile();
-      const requests = logKeyGets(page);
-      const counts = countKeyRequests(page);
-      const started = Date.now();
-      await translations.clickUploadButton();
-      await translations.expectUploadSuccessVisible();
-      await expectImportComplete();
-      const completedAt = Date.now();
-      // While processing, only probes; at completion, one first-chunk request (C17).
-      expect(requests.since(started, isAllViewChunk)).toBe(1);
-      expect(requests.since(started, isAllViewFirstChunk)).toBe(1);
-      expect(requests.since(started, isPagedListRequest)).toBe(0);
-      const afterComplete = counts.gets;
-      await page.waitForTimeout(6 * 60_000 - 1);
-      expect(counts.gets).toBe(afterComplete);
-      expect(requests.since(completedAt, () => true)).toBe(0);
-      requests.stop();
     } finally {
-      await api.removeModule(moduleId);
+      await api.removeModule(importModuleId);
     }
   });
 
@@ -523,7 +574,6 @@ test.describe("SPEC11 translation polling", () => {
         event.stopImmediatePropagation(),
       );
     });
-    const translations = new TranslationsPage(page);
     const api = await BulkKeyApi.capture(page);
     // The import progress state is the table's empty state, so the table shows an empty module.
     const moduleName = `poll-delayed-${Date.now()}`;
@@ -538,14 +588,9 @@ test.describe("SPEC11 translation polling", () => {
       });
       const counts = countKeyRequests(page);
 
-      await translations.openImportExportMenu();
-      await translations.openImportKeysModal();
-      await translations.selectFileType("JSON");
-      await translations.uploadJsonFile(
-        path.resolve(__dirname, "../../test-data/Uilm_template.json"),
-      );
-      await translations.clickUploadButton();
-      await translations.expectUploadSuccessVisible();
+      // The keys go to the empty module of this run, so the review has something to import.
+      await reviewImport(page, writeImportFile(moduleName, `Hello ${Date.now()}`));
+      await startReviewedImport(page);
       await expect(page.getByText("Importing translation keys", { exact: true })).toBeVisible();
 
       await expect.poll(() => counts.probes, { timeout: 360_000, intervals: [5_000] }).toBe(60);

@@ -55,7 +55,11 @@ test("UILM files are published to Storage and served with ETags (#348)", async (
         await expect
           .poll(async () => (await api.manifest({ moduleName, language })).files[0]?.url, { timeout: 30_000 })
           .toBe(before.url);
-        expect((await api.manifest({ moduleName, language })).files[0]).toEqual(before);
+        // c5b70e62 (SPEC6): an unchanged file confirms its pointer at the run's version, so only the
+        // version moves on; the pointer (file URL, hash, size) stays the same.
+        const kept = (await api.manifest({ moduleName, language })).files[0];
+        expect(kept).toEqual({ ...before, version: kept.version });
+        expect(kept.version ?? 0).toBeGreaterThanOrEqual(before.version ?? 0);
 
         const changed = `Changed text ${Date.now()}`;
         await api.saveKey(moduleId, keyName, language, changed);

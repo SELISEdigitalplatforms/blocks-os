@@ -1117,6 +1117,17 @@ export class TranslationsPage {
     await this.page.keyboard.press("Escape");
   }
 
+  /** Ticks a language in the View menu if it is not shown yet (the saved view keeps its own list). */
+  async showViewLanguage(languageName: string) {
+    await this.openViewDropdown();
+    const item = this.page.getByRole("menuitemcheckbox", { name: languageName, exact: true });
+    if ((await item.getAttribute("aria-checked")) !== "true") {
+      await item.click();
+      await expect(item).toHaveAttribute("aria-checked", "true");
+    }
+    await this.page.keyboard.press("Escape");
+  }
+
   async expectActionsColumnLeftOfKeyColumn() {
     // Skip the trailing aria-hidden filler header the table appends after the data columns.
     const headers = this.translationKeysTable()
