@@ -9,6 +9,7 @@ import {
   publishPendingSchemas,
 } from "../../support/schema-helpers";
 import { signedInConsoleApi, type ConsoleApi } from "../../support/console-api";
+import { readDataProject } from "../../support/data-project";
 
 /**
  * #271 (story #253): the Data Gateway refuses writes to a field whose own Create/Edit access is Custom and that
@@ -125,11 +126,15 @@ test.describe("feature: own-Custom field with no column rule refuses writes (#27
         await addStringField(page, "Title");
         await addStringField(page, "OwnerUserId");
         consoleHelper = await signedInConsoleApi(page);
-        const info = await consoleApi().get(
-          `/api/data/schemas/info-by-name?schemaName=${encodeURIComponent(schema)}`,
+        // info-by-name answers a CollectionDetailResponse, which has no id; the schema list carries it.
+        const list = await consoleApi().get(
+          `/api/data/schemas?Keyword=${encodeURIComponent(schema)}&PageSize=50&PageNo=1&SchemaType=1`,
         );
-        expect(info.status(), "schema info by name").toBe(200);
-        schemaId = ((await info.json()) as { data?: { id?: string } }).data?.id ?? "";
+        expect(list.status(), "schema list by keyword").toBe(200);
+        const items =
+          ((await list.json()) as { data?: { items?: { id?: string; schemaName?: string }[] } })
+            .data?.items ?? [];
+        schemaId = items.find((item) => item.schemaName === schema)?.id ?? "";
         expect(schemaId, "schema id").not.toBe("");
       });
 
@@ -154,14 +159,29 @@ test.describe("feature: own-Custom field with no column rule refuses writes (#27
 
       await test.step("Step 5: the caller under test is anonymous", async () => {
         const api = consoleApi();
+        // The console authenticates by cookie and takes its tenant from the token, so its x-blocks-key need
+        // not be the project's. An anonymous call takes the tenant from x-blocks-key alone, so use the
+        // project's key from the Overview's copy button (as graphql-column-guard-249.spec.ts does).
+        const dashboardUrl = readDataProject()?.dashboardUrl;
+        expect(dashboardUrl, "data project fixture").toBeTruthy();
+        await page.goto(dashboardUrl!, { waitUntil: "domcontentloaded" });
+        const keyRow = page
+          .getByRole("main")
+          .getByText("X-Blocks-Key:", { exact: true })
+          .locator("..");
+        await expect(keyRow).toBeVisible({ timeout: 30_000 });
+        await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+        await keyRow.getByRole("button").click();
+        await expect
+          .poll(() => page.evaluate(() => navigator.clipboard.readText()), { timeout: 10_000 })
+          .toMatch(/^[^*\s]{6,}$/);
+        const projectKey = await page.evaluate(() => navigator.clipboard.readText());
         anonymous = await playwright.request.newContext({
           baseURL: api.origin,
           storageState: { cookies: [], origins: [] },
-          extraHTTPHeaders: {
-            "x-blocks-key": api.blocksKey,
-            origin: api.origin,
-            referer: `${api.origin}/`,
-          },
+          // Only the key: with the project's key, an Origin/Referer outside the project's allowed domains is
+          // refused with 406 Invalid_Origin_Or_Referer before any rule runs.
+          extraHTTPHeaders: { "x-blocks-key": projectKey },
         });
         const probe = await caller().get("/api/data/schemas?PageNo=1&PageSize=1", {
           failOnStatusCode: false,
