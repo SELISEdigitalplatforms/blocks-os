@@ -94,6 +94,10 @@ function hostMatches(hosts, expectedHost) {
 
 /** True when the tenant's connection string names a host of the root's server. A missing string counts as another cluster. */
 function onRootCluster(rootUri, tenant) {
+  if (typeof tenant.DbConnectionString === 'string' && tenant.DbConnectionString.startsWith('enc:')) {
+    // Encrypted at rest (enc:v1:...); this script holds no key, so it cannot tell the cluster.
+    throw new Error('connection string is encrypted (enc:); this script cannot read it, list the tenant in SKIP_TENANTS');
+  }
   const root = hostsOf(rootUri);
   return hostsOf(tenant.DbConnectionString).some((h) => root.includes(h));
 }

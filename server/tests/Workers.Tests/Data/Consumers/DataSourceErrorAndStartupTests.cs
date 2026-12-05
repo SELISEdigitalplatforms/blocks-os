@@ -146,6 +146,7 @@ public class DataSourceErrorAndStartupTests
 
         using var worker = BuildHost(s =>
         {
+            s.AddSingleton(Blocks.TestSupport.TestTenantDbKeys.NoKey());
             s.AddSingleton<IDscMigrationDatabases, DscMigrationDatabases>();
             s.AddSingleton<IDscMigrationRedis, DscMigrationRedis>();
             s.AddSingleton<DataSourceSecretMigrationJob>();

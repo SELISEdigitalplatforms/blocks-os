@@ -47,15 +47,18 @@ namespace Configuration.DomainService.Notification.Propagation
         private readonly IDbContextProvider _dbContextProvider;
         private readonly IBlocksSecret _blocksSecret;
         private readonly ILogger<NotificationConfigurationPropagator> _logger;
+        private readonly ITenantDbConnectionProtector _connectionProtector;
 
         public NotificationConfigurationPropagator(
             IDbContextProvider dbContextProvider,
             IBlocksSecret blocksSecret,
-            ILogger<NotificationConfigurationPropagator> logger)
+            ILogger<NotificationConfigurationPropagator> logger,
+            ITenantDbConnectionProtector connectionProtector)
         {
             _dbContextProvider = dbContextProvider;
             _blocksSecret = blocksSecret;
             _logger = logger;
+            _connectionProtector = connectionProtector;
         }
 
         public static string KeyFor(string name) => KeyPrefix + (name ?? string.Empty).Trim();
@@ -165,7 +168,26 @@ namespace Configuration.DomainService.Notification.Propagation
                     StringOf(d, "DbConnectionString"),
                     d.TryGetValue("IsRootTenant", out var root) && root.IsBoolean && root.AsBoolean))
                 .Where(t => !string.IsNullOrWhiteSpace(t.TenantId))
+                .Select(WithPlainConnection)
                 .ToList();
+        }
+
+        /// <summary>
+        /// The registry holds the stored value, which may be encrypted (<c>enc:v1:...</c>). Targets are compared and
+        /// grouped by the plain string, so it is decrypted here. A value that cannot be decrypted leaves the entry
+        /// without a connection: that target fails on its own and the others still run.
+        /// </summary>
+        private TenantEntry WithPlainConnection(TenantEntry entry)
+        {
+            try
+            {
+                return entry with { DbConnectionString = _connectionProtector.Decrypt(entry.TenantId, entry.DbConnectionString) };
+            }
+            catch (TenantDbConnectionProtectionException ex)
+            {
+                _logger.LogWarning(ex, "Notification config propagation: tenant connection string cannot be decrypted. TenantId={TenantId}", entry.TenantId);
+                return entry with { DbConnectionString = string.Empty };
+            }
         }
 
         private static string StringOf(BsonDocument document, string field) =>

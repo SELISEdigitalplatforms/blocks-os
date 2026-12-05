@@ -71,6 +71,10 @@ function hostsOf(uri) {
 }
 
 function onRootCluster(rootUri, tenant) {
+  if (typeof tenant.DbConnectionString === 'string' && tenant.DbConnectionString.startsWith('enc:')) {
+    // Encrypted at rest (enc:v1:...); this script holds no key, so it cannot tell the cluster.
+    throw new Error('connection string is encrypted (enc:); this script cannot read it, leave the tenant out with TENANT_IDS');
+  }
   const root = hostsOf(rootUri);
   return hostsOf(tenant.DbConnectionString).some((h) => root.includes(h));
 }

@@ -38,7 +38,8 @@ namespace Identifier.DomainService.Tests.Services
             _projectRepo.Object,
             new HttpClient(),
             _tenants.Object,
-            _configuration);
+            _configuration,
+            Blocks.TestSupport.TestTenantDbKeys.NoKey());
 
         private void GivenApplications(params Applications[] applications)
         {

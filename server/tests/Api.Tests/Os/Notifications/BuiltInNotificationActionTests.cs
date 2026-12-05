@@ -53,7 +53,7 @@ namespace Api.Tests.Os.Notifications
 
         private PeopleService Service(IBuiltInNotificationSender? sender = null) => new(
             Mock.Of<ILogger<PeopleService>>(), _peopleRepo.Object, Mock.Of<IPeopleInvitationMessenger>(),
-            Mock.Of<ICacheClient>(), _projectRepo.Object, _tenants.Object,
+            Mock.Of<ICacheClient>(), _projectRepo.Object, _tenants.Object, Blocks.TestSupport.TestTenantDbKeys.NoKey(),
             sender ?? _sender);
 
         private void GivenRemovable(bool removed = true)
