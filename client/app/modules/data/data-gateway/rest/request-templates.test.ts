@@ -256,6 +256,49 @@ describe("buildRestRequests", () => {
   });
 });
 
+// #254 post-merge E2E: the Batch template was refused with "Unknown field 'Roles'" because the schema list also sends
+// the access lists' inner entries as top-level fields.
+describe("record bodies leave out the inner entries of the schema list", () => {
+  const listed = (name: string, type: string, isArray = false) => ({ name, type, isArray });
+  const entity = {
+    schemaName: "E2eBatchA",
+    fields: [
+      listed("Name", "String"),
+      listed("ItemId", "String"),
+      listed("Tags", "String", true),
+      ...["Create", "Read", "Update", "Delete"].map((name) => listed(name, "OperationAccess")),
+      ...["Create", "Read", "Update", "Delete"].flatMap(() => [
+        listed("Roles", "String", true),
+        listed("UserIds", "String", true),
+        listed("Permissions", "String", true),
+      ]),
+    ],
+  };
+  const shape = buildEntityShape(entity, [entity], { fromSchemaList: true });
+  const t = buildRestRequests(shape);
+  const body = (id: RestTemplateId) => t.find((x) => x.id === id)!.body;
+  const expected = { Name: "Sample text", Tags: [] };
+
+  it("insert, update, upsert, insertMany and updateMany", () => {
+    expect(body("insert")).toEqual(expected);
+    expect(body("update")).toEqual(expected);
+    expect(body("upsert")).toEqual(expected);
+    expect(body("insertMany")).toEqual([expected, expected]);
+    expect((body("updateMany") as { input: unknown }).input).toEqual(expected);
+  });
+
+  it("both batch operations", () => {
+    const { operations } = body("batch") as { operations: { input: unknown }[] };
+    expect(operations.map((o) => o.input)).toEqual([expected, expected]);
+  });
+
+  it("the record JSON Schema and the select list", () => {
+    const schema = buildBodyJsonSchema(shape, "insert") as Schema;
+    expect(Object.keys(schema.properties!)).toEqual(["Name", "Tags"]);
+    expect(t.find((x) => x.id === "getOne")!.query).toEqual([["select", "Name"]]);
+  });
+});
+
 describe("sampleValue", () => {
   it.each([
     [f("a", "String"), "Sample text"],
