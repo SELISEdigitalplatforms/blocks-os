@@ -75,9 +75,9 @@ export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId
   const { packages } = usePackageList();
   const code = snapshot.get(codePath) ?? "";
   const missing = missingPackages(code, packages).length;
-  const notSet = config.rows.filter((row) => row.isSet === false).length;
   const fn = toFunctionEntry(functionId, draft.value);
   const config = useConfigRows(codePath, sharedCodePaths(fn, activeMiddleware), snapshot);
+  const notSet = config.rows.filter((row) => row.isSet === false).length;
   const used = new Set(MIDDLEWARE_PHASES.flatMap((phase) => shownFor(activeMiddleware, fn, phase)).filter((entry) => !fn.skipMiddleware.includes(entry.name)).map((entry) => entry.name));
 
   const items: ISettingsMenuItem[] = [
