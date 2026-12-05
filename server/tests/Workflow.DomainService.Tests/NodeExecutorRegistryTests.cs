@@ -33,20 +33,39 @@ namespace Workflow.DomainService.Tests
                 .Select(t => (INodeExecutor)RuntimeHelpers.GetUninitializedObject(t))
                 .ToList();
 
+        /// <summary>The "function" type has two executors: v1/v2 (old steps) and v3 (the Function App call).</summary>
+        private static INodeExecutor Expected(List<INodeExecutor> executors, string type, string? version)
+        {
+            if (type != "function") return executors.First(e => e.NodeType == type);
+            return version == "v3"
+                ? executors.Single(e => e is ActionFunctionNode and not ActionFunctionLegacyNode)
+                : executors.Single(e => e is ActionFunctionLegacyNode);
+        }
+
         [Fact]
         public void ProductionExecutors_RegisterV1AndV2_ForAll13Types()
         {
             var executors = ProductionExecutors();
             var registry = new NodeExecutorRegistry(executors);
 
-            executors.Select(e => e.NodeType).Should().BeEquivalentTo(
+            executors.Select(e => e.NodeType).Distinct().Should().BeEquivalentTo(
                 "webhook", "email", "dataGateway", "schedule", "if", "setfield", "code",
                 "agent", "sendMail", "httpRequest", "dataAction", "proxy", "function");
-            foreach (var executor in executors)
+            foreach (var type in executors.Select(e => e.NodeType).Distinct())
             {
-                registry.Resolve(executor.NodeType, "v1").Should().Be(new NodeExecutorResolution(executor, false));
-                registry.Resolve(executor.NodeType, "v2").Should().Be(new NodeExecutorResolution(executor, false));
+                registry.Resolve(type, "v1").Should().Be(new NodeExecutorResolution(Expected(executors, type, "v1"), false));
+                registry.Resolve(type, "v2").Should().Be(new NodeExecutorResolution(Expected(executors, type, "v2"), false));
             }
+        }
+
+        [Fact]
+        public void Function_steps_v1_and_v2_run_the_old_step_and_v3_the_Function_App_call()
+        {
+            var registry = new NodeExecutorRegistry(ProductionExecutors());
+
+            registry.Resolve("function", "v1").Executor.Should().BeOfType<ActionFunctionLegacyNode>();
+            registry.Resolve("function", "v2").Executor.Should().BeOfType<ActionFunctionLegacyNode>();
+            registry.Resolve("function", "v3").Executor.Should().BeOfType<ActionFunctionNode>();
         }
 
         /// <summary>
@@ -60,12 +79,11 @@ namespace Workflow.DomainService.Tests
             var registry = new NodeExecutorRegistry(executors);
             string?[] storedVersions = ["v1", "v2", "1", "1.0", "V1", "v3", "", " ", null, "anything"];
 
-            foreach (var type in executors.Select(e => e.NodeType))
+            foreach (var type in executors.Select(e => e.NodeType).Distinct())
             {
-                var old = executors.First(e => e.NodeType == type);
                 foreach (var version in storedVersions)
                 {
-                    registry.Resolve(type, version).Executor.Should().BeSameAs(old, $"type {type}, version '{version}'");
+                    registry.Resolve(type, version).Executor.Should().BeSameAs(Expected(executors, type, version), $"type {type}, version '{version}'");
                 }
             }
         }
@@ -98,7 +116,7 @@ namespace Workflow.DomainService.Tests
             }
             foreach (var executor in all.Where(e => !IsV2Only(e)))
             {
-                registry.Resolve(executor.NodeType, "v1").Executor.Should().BeSameAs(executor);
+                registry.Resolve(executor.NodeType, "v1").Executor.Should().BeSameAs(Expected(all, executor.NodeType, "v1"));
             }
         }
 

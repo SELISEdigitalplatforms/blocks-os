@@ -111,6 +111,7 @@ public sealed class LogicWorkerPart : IWorkerPart
         services.AddFunctionsServices(areaConfiguration);
         services.AddFunctionsWorkerServices();
         services.AddSingleton<INodeExecutor, ActionFunctionNode>();
+        services.AddSingleton<INodeExecutor, ActionFunctionLegacyNode>();
         services.AddStorageDomainServices();
         services.RegisterBlocksStorageServices();
 

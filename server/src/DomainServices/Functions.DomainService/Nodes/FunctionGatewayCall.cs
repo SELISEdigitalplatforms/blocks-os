@@ -19,7 +19,11 @@ namespace Functions.DomainService.Nodes
     {
         public const string HttpClientName = "FunctionAppGateway";
 
-        public static async Task<FunctionCallAnswer> SendAsync(HttpClient client, FunctionCallRequest call, CancellationToken cancellationToken)
+        public static Task<FunctionCallAnswer> SendAsync(HttpClient client, FunctionCallRequest call, CancellationToken cancellationToken)
+            => SendAsync(client, call, WorkflowOutboundGuard.MaxResponseBytes, cancellationToken);
+
+        /// <summary>Like <see cref="SendAsync(HttpClient, FunctionCallRequest, CancellationToken)"/> with its own answer size cap.</summary>
+        public static async Task<FunctionCallAnswer> SendAsync(HttpClient client, FunctionCallRequest call, long maxResponseBytes, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(client);
             ArgumentNullException.ThrowIfNull(call);
@@ -29,7 +33,7 @@ namespace Functions.DomainService.Nodes
             try
             {
                 using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-                var body = await WorkflowHttpResponseReader.ReadAsStringCappedAsync(response.Content, WorkflowOutboundGuard.MaxResponseBytes, timeout.Token);
+                var body = await WorkflowHttpResponseReader.ReadAsStringCappedAsync(response.Content, maxResponseBytes, timeout.Token);
                 return new FunctionCallAnswer((int)response.StatusCode, HeadersOf(response), body);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
