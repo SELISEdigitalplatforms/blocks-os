@@ -28,7 +28,7 @@ export const createServiceMock = () => ({
   liveStreamPath: () => "/functionapp/live/stream",
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
-  getRuns: vi.fn().mockResolvedValue({ items: [], totalCount: 0 }),
+  getRuns: vi.fn().mockResolvedValue({ runs: [] }),
   getRun: vi.fn(),
   getStats: vi.fn().mockResolvedValue([]),
   getPodEvents: vi.fn().mockResolvedValue({ items: [], totalCount: 0 }),

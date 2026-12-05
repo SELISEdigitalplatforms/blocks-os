@@ -71,7 +71,7 @@ export const DashboardPage = () => {
   const perFunction = useFunctionStats(ids, WINDOW_MINUTES, { refetchInterval: REFRESH_MS });
   const podEvents = usePodEvents(8, { refetchInterval: REFRESH_MS });
   const audit = useAudit(8, { refetchInterval: REFRESH_MS });
-  const runs = useRuns(null, 0, 8, { autoRefresh: true });
+  const runs = useRuns({}, 8, { autoRefresh: true });
   const pauseResume = usePauseResume();
   const state = live?.state ?? status?.state;
   const usage = podUsage(live, status?.plan);
@@ -192,11 +192,11 @@ export const DashboardPage = () => {
             <Card>
               <CardContent className="flex flex-col gap-2 p-5">
                 <span className="text-base font-semibold">{t("DASHBOARD.RECENT_RUNS")}</span>
-                {(runs.data?.items ?? []).length === 0 && <p className="text-xs text-medium-emphasis">{t("DASHBOARD.NO_RUNS")}</p>}
+                {(runs.data?.runs ?? []).length === 0 && <p className="text-xs text-medium-emphasis">{t("DASHBOARD.NO_RUNS")}</p>}
                 <ul className="flex flex-col gap-1.5 text-sm">
-                  {(runs.data?.items ?? []).map((run) => (
-                    <li key={`${run.requestId}-${run.podName}`} className="flex items-center gap-3">
-                      <span className="shrink-0 font-mono text-xs text-low-emphasis">{formatTimeOfDay(run.endedAt).slice(0, 8)}</span>
+                  {(runs.data?.runs ?? []).map((run) => (
+                    <li key={run.requestId} className="flex items-center gap-3">
+                      <span className="shrink-0 font-mono text-xs text-low-emphasis">{formatTimeOfDay(run.at).slice(0, 8)}</span>
                       <Link
                         to={`${scoped(FUNCTION_APP_ROUTES.LIST)}?runId=${encodeURIComponent(run.requestId)}`}
                         className="min-w-0 flex-1 truncate font-mono text-xs hover:text-primary hover:underline"

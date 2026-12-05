@@ -1,25 +1,32 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
-import type { ILogFilters, IRunFilters } from "@/modules/logic/function-app/types/functions-editor.types";
+import { nextCursor } from "@/modules/logic/function-app/components/runs-panel/run-model";
+import type { IFunctionRunFilters } from "@/modules/logic/function-app/types/function-app.types";
 
 const MONITOR_KEY = [FUNCTION_APP_QUERY_KEY, "monitor"];
 
 /** Floors to the minute, so the time window is a stable query key (no request per render). */
 export const minuteFloor = (ms: number) => new Date(Math.floor(ms / 60_000) * 60_000).toISOString();
 
-export const useRuns = (functionId: string | null, page: number, size: number, options?: { autoRefresh?: boolean }) =>
+/** Key of every run query (list, pages, one run): invalidate this to read runs again. */
+export const RUNS_KEY = [...MONITOR_KEY, "runs"];
+
+/** The latest runs (one page, newest first) from the run history; the dashboard and the Runs side bar read this. */
+export const useRuns = (filters: Pick<IFunctionRunFilters, "functionId" | "status">, limit: number, options?: { autoRefresh?: boolean }) =>
   useQuery({
-    queryKey: [...MONITOR_KEY, "runs", functionId ?? "", page, size],
-    queryFn: () => functionAppService.getRuns(functionId, page, size),
+    queryKey: [...RUNS_KEY, "list", filters.functionId ?? "", filters.status ?? "", limit],
+    queryFn: () => functionAppService.getRuns({ ...filters, limit }),
     refetchInterval: options?.autoRefresh ? 5_000 : false,
   });
 
+/** One run with its error rows and stored log lines. 404 = unknown or older than 90 days (the screen says so). */
 export const useRun = (requestId: string | null | undefined) =>
   useQuery({
-    queryKey: [...MONITOR_KEY, "run", requestId],
+    queryKey: [...RUNS_KEY, "one", requestId],
     queryFn: () => functionAppService.getRun(requestId as string),
     enabled: !!requestId,
+    retry: false,
   });
 
 export const useStats = (minutes: number, functionId?: string | null, options?: { refetchInterval?: number | false; enabled?: boolean }) => {
@@ -34,17 +41,6 @@ export const useStats = (minutes: number, functionId?: string | null, options?: 
     enabled: options?.enabled ?? true,
     staleTime: 30_000,
   });
-};
-
-/** One list row: runs in the last 24 h and the newest run. */
-export const useFunctionRunSummary = (functionId: string) => {
-  const stats = useStats(24 * 60, functionId);
-  const last = useRuns(functionId, 0, 1);
-  return {
-    runs24h: stats.data ? stats.data.reduce((sum, point) => sum + point.count, 0) : null,
-    lastRunAt: last.data?.items[0]?.endedAt ?? null,
-    hasLoaded: stats.isFetched && last.isFetched,
-  };
 };
 
 export const usePodEvents = (size = 10, options?: { refetchInterval?: number | false }) =>
@@ -81,19 +77,23 @@ export const useFunctionStats = (functionIds: string[], minutes: number, options
 /** How often the Runs and Logs panels read again while they are live. */
 export const LIVE_REFRESH_MS = 3_000;
 
-/** Runs with the server-side filters (outcome, trigger, time window). Live = read again every few seconds. */
-export const useRunsFiltered = (filters: IRunFilters, page: number, size: number, options?: { live?: boolean }) =>
-  useQuery({
-    queryKey: [...MONITOR_KEY, "runs-filtered", filters, page, size],
-    queryFn: () => functionAppService.getRunsFiltered(filters, page, size),
+/** Runs of the run history, newest first, `pageSize` per page; the next page is the runs older than the last one shown. Live = read again every few seconds. */
+export const useRunPages = (status: "ok" | "error" | undefined, pageSize: number, options?: { live?: boolean }) =>
+  useInfiniteQuery({
+    queryKey: [...RUNS_KEY, "pages", status ?? "", pageSize],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) => functionAppService.getRuns({ status, limit: pageSize, before: pageParam }),
+    getNextPageParam: (last) => nextCursor(last.runs, pageSize),
     refetchInterval: options?.live ? LIVE_REFRESH_MS : false,
   });
 
-/** Log lines of all runs, newest first. The endpoint is new: an older server answers 404, which the panel shows as "not available". */
-export const useLogs = (filters: ILogFilters, page: number, size: number, options?: { live?: boolean }) =>
-  useQuery({
-    queryKey: [...MONITOR_KEY, "logs", filters, page, size],
-    queryFn: () => functionAppService.getLogs(filters, page, size),
-    refetchInterval: options?.live ? LIVE_REFRESH_MS : false,
-    retry: false,
+/** The stored lines of the latest failed runs (one request per run; lines are stored only for failed runs). */
+export const useFailedRunDetails = (requestIds: string[]) =>
+  useQueries({
+    queries: requestIds.map((requestId) => ({
+      queryKey: [...RUNS_KEY, "one", requestId],
+      queryFn: () => functionAppService.getRun(requestId),
+      retry: false,
+      staleTime: 30_000,
+    })),
   });

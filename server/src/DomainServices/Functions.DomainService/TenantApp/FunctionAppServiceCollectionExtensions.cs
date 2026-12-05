@@ -83,6 +83,7 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IFunctionAppLockfileRepository, FunctionAppLockfileRepository>();
             services.AddSingleton<IBuildRequestComposer, BuildRequestComposer>();
             services.AddSingleton<IFunctionAppDeployService, FunctionAppDeployService>();
+            services.AddSingleton<IFunctionAppRunsService, FunctionAppRunsService>();
             services.AddSingleton<IServiceCallerAuthenticator, ServiceCallerAuthenticator>();
             services.AddSingleton<DeployCallbackStores>();
             services.AddSingleton<IDeployCallbackService, DeployCallbackService>();

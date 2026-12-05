@@ -1,33 +1,25 @@
+using System.Text.Json;
 using Blocks.Genesis;
 using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Service;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Api.Controllers.Logic
 {
-    /// <summary>Stored monitor data of the project's Function App (<c>/api/logic/functionapp/monitor/...</c>).</summary>
+    /// <summary>Monitor data of the project's Function App (<c>/api/logic/functionapp/monitor/...</c>). Runs are relayed to the blocks-functions service (FunctionRuns); the rest is read from the stored monitor data.</summary>
     [ApiController]
     [Route("functionapp/monitor")]
-    public sealed class FunctionAppMonitorController(IFunctionAppMonitorQueryService monitor) : ControllerBase
+    public sealed class FunctionAppMonitorController(IFunctionAppMonitorQueryService monitor, IFunctionAppRunsService runs) : ControllerBase
     {
         private const string Read = "blocks-logic::function::read";
 
         [HttpGet("runs")]
         [ProtectedEndPoint(Read)]
-        public Task<FunctionAppPage<FunctionAppRunEntity>> Runs(
-            [FromQuery] string? functionId, [FromQuery] string? outcome, [FromQuery] string? trigger, [FromQuery] DateTime? from, [FromQuery] DateTime? to,
-            [FromQuery] int page = 0, [FromQuery] int size = 20)
-            => monitor.GetRunsAsync(TenantId(), new FunctionAppRunQuery(functionId, outcome, trigger, from, to), page, size, HttpContext.RequestAborted);
-
-        [HttpGet("logs")]
-        [ProtectedEndPoint(Read)]
-        public Task<FunctionAppPage<FunctionAppRunLogEntity>> Logs(
-            [FromQuery] string? functionId, [FromQuery] string? level, [FromQuery] DateTime? from, [FromQuery] DateTime? to,
-            [FromQuery] int page = 0, [FromQuery] int size = 20)
-            => monitor.GetLogsAsync(TenantId(), new FunctionAppLogQuery(functionId, level, from, to), page, size, HttpContext.RequestAborted);
+        public Task<JsonElement?> Runs([FromQuery] FunctionAppRunsQuery query) => runs.ListAsync(TenantId(), UserId(), query, HttpContext.RequestAborted);
 
         [HttpGet("runs/{requestId}")]
         [ProtectedEndPoint(Read)]
-        public Task<FunctionAppRunDetail> Run(string requestId) => monitor.GetRunAsync(TenantId(), requestId, HttpContext.RequestAborted);
+        public Task<JsonElement?> Run(string requestId) => runs.GetAsync(TenantId(), UserId(), requestId, HttpContext.RequestAborted);
 
         [HttpGet("stats")]
         [ProtectedEndPoint(Read)]
@@ -54,5 +46,6 @@ namespace Api.Controllers.Logic
             => monitor.GetAuditAsync(TenantId(), page, size, HttpContext.RequestAborted);
 
         private static string TenantId() => BlocksContext.GetContext()?.TenantId ?? string.Empty;
+        private static string? UserId() => BlocksContext.GetContext()?.UserId;
     }
 }

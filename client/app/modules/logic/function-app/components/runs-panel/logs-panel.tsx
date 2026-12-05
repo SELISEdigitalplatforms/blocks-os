@@ -1,62 +1,66 @@
-import { useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
-import { LevelPill } from "@/modules/logic/function-app/components/runs-panel/run-parts";
+import { RunLogLines } from "@/modules/logic/function-app/components/runs-panel/run-parts";
+import { errorsOf, linesOf, triggerName } from "@/modules/logic/function-app/components/runs-panel/run-model";
 import "@/modules/logic/function-app/components/runs-panel/features.css";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
-import { useLogs } from "@/modules/logic/function-app/hooks/use-monitor";
-import type { ILogFilters } from "@/modules/logic/function-app/types/functions-editor.types";
-import { formatTimeOfDay } from "@/modules/logic/functions/utils/format";
+import { useFailedRunDetails, useRuns } from "@/modules/logic/function-app/hooks/use-monitor";
+import { formatRelativeTime } from "@/modules/logic/functions/utils/format";
 
-const PAGE_SIZE = 100;
-type LevelFilter = "all" | "info" | "warn" | "error";
-const LEVELS: readonly LevelFilter[] = ["all", "info", "warn", "error"];
-const LEVEL_KEY: Readonly<Record<LevelFilter, string>> = {
-  all: "RUNS_PANEL.FILTER_ALL",
-  info: "RUNS_PANEL.LEVEL_INFO",
-  warn: "RUNS_PANEL.LEVEL_WARN",
-  error: "RUNS_PANEL.LEVEL_ERROR",
+const FAILED_RUNS = 10;
+
+/** One failed run: when, which function, and the errors and lines the history stored for it. */
+const FailedRunLogs = ({
+  requestId,
+  functionId,
+  trigger,
+  at,
+  rows,
+}: Readonly<{ requestId: string; functionId: string; trigger: string; at: string; rows: Parameters<typeof linesOf>[0] }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const errors = errorsOf(rows);
+  return (
+    <div className="wbx-detail" data-request-id={requestId}>
+      <p className="wbx-muted wbx-small" style={{ margin: "6px 0 2px" }}>
+        {formatRelativeTime(at)} · {functionId} · {triggerName(trigger)}
+      </p>
+      {errors.map((error) => (
+        <p key={`${error.code}-${error.op ?? ""}-${error.message}`} className="wbx-small" style={{ margin: "2px 0" }}>
+          <code className="wbx-mono">{error.code}</code> {error.message}
+        </p>
+      ))}
+      <RunLogLines lines={linesOf(rows)} emptyText={t("RUNS_PANEL.NO_LINES")} />
+    </div>
+  );
 };
 
-/** LOGS tab: what your functions wrote with ctx.log, newest first, as plain sentences with a level. */
+/** LOGS tab: the lines the run history kept. Lines are stored only for runs that failed, so this shows the latest failed runs. */
 export const LogsPanel = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
-  const [level, setLevel] = useState<LevelFilter>("all");
-  const [live, setLive] = useState(false);
-  const filters: ILogFilters = level === "all" ? {} : { level };
-  const { data, isLoading, isError } = useLogs(filters, 0, PAGE_SIZE, { live });
-  const lines = data?.items ?? [];
+  const failed = useRuns({ status: "error" }, FAILED_RUNS);
+  const runs = failed.data?.runs ?? [];
+  const details = useFailedRunDetails(runs.map((run) => run.requestId));
 
   const body = () => {
-    if (isLoading) return <p className="wbx-empty">{t("RUNS_PANEL.LOADING")}</p>;
-    if (isError) return <p className="wbx-empty">{t("RUNS_PANEL.LOGS_UNAVAILABLE")}</p>;
-    if (lines.length === 0) return <p className="wbx-empty">{t("RUNS_PANEL.LOGS_EMPTY")}</p>;
-    return lines.map((line) => (
-      <div key={`${line.requestId}-${line.podName}-${line.seq}`} className="wbx-row" style={{ cursor: "default" }}>
-        <span className="wbx-row-time" style={{ width: 96 }}>
-          {formatTimeOfDay(line.at)}
-        </span>
-        <LevelPill level={line.level} />
-        <span className="wbx-muted">{line.functionId}</span>
-        <span className="wbx-row-note" style={{ color: "var(--vs-ui)" }} title={line.message}>
-          {line.message}
-        </span>
-      </div>
-    ));
+    if (failed.isLoading) return <p className="wbx-empty">{t("RUNS_PANEL.LOADING")}</p>;
+    if (failed.isError) return <p className="wbx-empty">{t("RUNS_PANEL.LOAD_FAILED")}</p>;
+    if (runs.length === 0) return <p className="wbx-empty">{t("RUNS_PANEL.LOGS_EMPTY")}</p>;
+    return runs.map((run, index) => {
+      const rows = details[index]?.data?.rows;
+      return rows ? (
+        <FailedRunLogs key={run.requestId} requestId={run.requestId} functionId={run.functionId} trigger={run.trigger} at={run.at} rows={rows} />
+      ) : (
+        <p key={run.requestId} className="wbx-empty">
+          {details[index]?.isError ? t("RUNS_PANEL.DETAIL_FAILED") : t("RUNS_PANEL.LOADING")}
+        </p>
+      );
+    });
   };
 
   return (
     <div className="wbx-side" style={{ height: "100%" }}>
-      <div className="wbx-toolbar">
-        {LEVELS.map((item) => (
-          <button key={item} type="button" className="wbx-chip" aria-pressed={level === item} onClick={() => setLevel(item)}>
-            {t(LEVEL_KEY[item])}
-          </button>
-        ))}
-        <button type="button" className="wbx-live" aria-pressed={live} onClick={() => setLive(!live)}>
-          <span className="wbx-dot" aria-hidden="true" />
-          <span>{t("RUNS_PANEL.LIVE")}</span>
-        </button>
-      </div>
+      <p className="wbx-muted wbx-small" style={{ margin: "6px 8px" }}>
+        {t("RUNS_PANEL.LOGS_ONLY_FAILED")}
+      </p>
       <div className="wbx-scroll">{body()}</div>
     </div>
   );

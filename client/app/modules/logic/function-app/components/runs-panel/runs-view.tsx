@@ -5,7 +5,7 @@ import { useRunsUi } from "@/modules/logic/function-app/components/runs-panel/ru
 import "@/modules/logic/function-app/components/runs-panel/features.css";
 import { runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
-import { useRunsFiltered } from "@/modules/logic/function-app/hooks/use-monitor";
+import { useRuns } from "@/modules/logic/function-app/hooks/use-monitor";
 import { formatRelativeTime } from "@/modules/logic/functions/utils/format";
 
 const RUNS_TAB = "runs";
@@ -15,8 +15,8 @@ const RECENT = 30;
 export const RunsView = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const select = useRunsUi((state) => state.select);
-  const { data, isLoading, isError } = useRunsFiltered({}, 0, RECENT);
-  const rows = toRunRows(data?.items ?? []);
+  const { data, isLoading, isError } = useRuns({}, RECENT);
+  const rows = toRunRows(data?.runs ?? []);
 
   if (isLoading) return <p className="wbx-empty">{t("RUNS_PANEL.LOADING")}</p>;
   if (isError) return <p className="wbx-empty">{t("RUNS_PANEL.LOAD_FAILED")}</p>;

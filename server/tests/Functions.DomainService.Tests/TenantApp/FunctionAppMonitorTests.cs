@@ -51,7 +51,6 @@ namespace Functions.DomainService.Tests.TenantApp
             await _intake.StoreTenantBatchAsync(_tenant, batch);
             await _intake.StoreTenantBatchAsync(_tenant, batch);
 
-            (await _query.GetRunsAsync(_tenant, new FunctionAppRunQuery(), 0, 50)).TotalCount.Should().Be(1);
             (await Stats()).Single().Count.Should().Be(10);
         }
 
@@ -107,56 +106,5 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         private Task<IReadOnlyList<FunctionAppMinutePoint>> Stats() => _query.GetStatsAsync(_tenant, _minute.AddMinutes(-1), _minute.AddMinutes(1), null);
-
-        [Fact]
-        public async Task Runs_FilterByOutcomeTriggerAndTime()
-        {
-            var batch = new TenantMonitorBatch
-            {
-                BatchId = Guid.NewGuid().ToString(), PodName = PodA, SentAt = DateTime.UtcNow,
-                Runs =
-                [
-                    new RunRecord { RequestId = "ok", FunctionId = "orders", Trigger = "http", Outcome = "ok", DurationMs = 1, EndedAt = DateTime.UtcNow, PodName = PodA },
-                    new RunRecord { RequestId = "err", FunctionId = "orders", Trigger = "schedule", Outcome = "error", DurationMs = 1, EndedAt = DateTime.UtcNow, PodName = PodA },
-                ],
-            };
-            await _intake.StoreTenantBatchAsync(_tenant, batch);
-
-            (await _query.GetRunsAsync(_tenant, new FunctionAppRunQuery(Outcome: "error"), 0, 50)).Items.Should().ContainSingle(r => r.RequestId == "err");
-            (await _query.GetRunsAsync(_tenant, new FunctionAppRunQuery(Trigger: "http"), 0, 50)).Items.Should().ContainSingle(r => r.Trigger == "http");
-            (await _query.GetRunsAsync(_tenant, new FunctionAppRunQuery(From: DateTime.UtcNow.AddHours(1)), 0, 50)).TotalCount.Should().Be(0);
-        }
-
-        [Fact]
-        public async Task Logs_FilterByFunctionAndLevel_NewestFirst()
-        {
-            var batch = new TenantMonitorBatch
-            {
-                BatchId = Guid.NewGuid().ToString(), PodName = PodA, SentAt = DateTime.UtcNow,
-                Logs =
-            [
-                new RunLogRecord { RequestId = "r1", FunctionId = "orders", Level = "info", Message = "old", At = DateTime.UtcNow.AddSeconds(-5), Seq = 1 },
-                new RunLogRecord { RequestId = "r1", FunctionId = "orders", Level = "error", Message = "new", At = DateTime.UtcNow, Seq = 2 },
-                new RunLogRecord { RequestId = "r2", FunctionId = "billing", Level = "error", Message = "other", At = DateTime.UtcNow, Seq = 1 },
-            ],
-            };
-            await _intake.StoreTenantBatchAsync(_tenant, batch);
-
-            var orders = await _query.GetLogsAsync(_tenant, new FunctionAppLogQuery(FunctionId: "orders"), 0, 50);
-            var errors = await _query.GetLogsAsync(_tenant, new FunctionAppLogQuery(Level: "error"), 0, 50);
-
-            orders.Items.Select(l => l.Message).Should().Equal("new", "old");
-            errors.TotalCount.Should().Be(2);
-        }
-
-        [Theory]
-        [InlineData("maybe", null)]
-        [InlineData(null, "cron")]
-        public async Task Runs_UnknownOutcomeOrTrigger_Answers400(string? outcome, string? trigger)
-        {
-            var act = () => _query.GetRunsAsync(_tenant, new FunctionAppRunQuery(Outcome: outcome, Trigger: trigger), 0, 20);
-
-            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(400);
-        }
     }
 }

@@ -4,21 +4,20 @@ import { useT } from "@seliseblocks/genesis-os";
 import { RunDetail } from "@/modules/logic/function-app/components/runs-panel/run-detail";
 import { StatusPill } from "@/modules/logic/function-app/components/runs-panel/run-parts";
 import { useRunsUi } from "@/modules/logic/function-app/components/runs-panel/runs-store";
-import { filterRuns, outcomeParam, toRunRows, triggerName, type IRunRow, type RunFilter } from "@/modules/logic/function-app/components/runs-panel/run-model";
+import { filterRuns, statusParam, toRunRows, triggerName, type IRunRow, type RunFilter } from "@/modules/logic/function-app/components/runs-panel/run-model";
 import "@/modules/logic/function-app/components/runs-panel/features.css";
 import { Sash } from "@/modules/logic/function-app/components/workbench/parts/sash";
-import { FUNCTION_APP_MODULE, FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useLive } from "@/modules/logic/function-app/hooks/use-live";
-import { useRunsFiltered } from "@/modules/logic/function-app/hooks/use-monitor";
+import { RUNS_KEY, useRunPages } from "@/modules/logic/function-app/hooks/use-monitor";
 import { formatDuration, formatRelativeTime } from "@/modules/logic/functions/utils/format";
 
 const PAGE_SIZE = 50;
 const LIST_WIDTH = { DEFAULT: 360, MIN: 240, DETAIL_MIN: 260 } as const;
-const FILTERS: readonly RunFilter[] = ["all", "failed", "running"];
+const FILTERS: readonly RunFilter[] = ["all", "failed"];
 const FILTER_KEY: Readonly<Record<RunFilter, string>> = {
   all: "RUNS_PANEL.FILTER_ALL",
   failed: "RUNS_PANEL.FILTER_FAILED",
-  running: "RUNS_PANEL.FILTER_RUNNING",
 };
 
 /** While Live is on, a `live` event of the stream (every few seconds) reads the runs again at once. */
@@ -27,7 +26,7 @@ const LiveTicker = () => {
   const { live } = useLive();
   const at = live?.at;
   useEffect(() => {
-    if (at) queryClient.invalidateQueries({ queryKey: [FUNCTION_APP_QUERY_KEY, "monitor", "runs-filtered"] }).catch(() => undefined);
+    if (at) queryClient.invalidateQueries({ queryKey: RUNS_KEY }).catch(() => undefined);
   }, [at, queryClient]);
   return null;
 };
@@ -76,8 +75,8 @@ export const RunsPanel = () => {
   const dragStart = useRef<number>(LIST_WIDTH.DEFAULT);
   const root = useRef<HTMLDivElement>(null);
 
-  const { data, isLoading, isError } = useRunsFiltered({ outcome: outcomeParam(filter) }, 0, PAGE_SIZE, { live });
-  const rows = useMemo(() => filterRuns(toRunRows(data?.items ?? []), filter), [data, filter]);
+  const { data, isLoading, isError, hasNextPage, isFetchingNextPage, fetchNextPage } = useRunPages(statusParam(filter), PAGE_SIZE, { live });
+  const rows = useMemo(() => filterRuns(toRunRows(data?.pages.flatMap((page) => page.runs) ?? []), filter), [data, filter]);
   const selected = rows.find((row) => row.requestId === selectedRequestId) ?? rows[0] ?? null;
 
   const drag = (delta: number) => {
@@ -107,6 +106,11 @@ export const RunsPanel = () => {
         </div>
         <div className="wbx-scroll">
           <RunsList rows={rows} state={state} selectedKey={selected?.key ?? null} onSelect={(row) => select(row.requestId)} />
+          {hasNextPage && (
+            <button type="button" className="wbx-btn" disabled={isFetchingNextPage} onClick={() => fetchNextPage().catch(() => undefined)}>
+              {t("RUNS_PANEL.LOAD_MORE")}
+            </button>
+          )}
         </div>
       </div>
       <Sash

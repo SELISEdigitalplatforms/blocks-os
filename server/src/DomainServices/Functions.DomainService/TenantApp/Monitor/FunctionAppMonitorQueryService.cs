@@ -3,27 +3,13 @@ namespace Functions.DomainService.TenantApp.Monitor
     /// <summary>A page of items.</summary>
     public sealed record FunctionAppPage<T>(IReadOnlyList<T> Items, long TotalCount);
 
-    /// <summary>One run with its log lines.</summary>
-    public sealed record FunctionAppRunDetail(string RequestId, IReadOnlyList<FunctionAppRunEntity> Runs, IReadOnlyList<FunctionAppRunLogEntity> Logs);
-
-    /// <summary>Run list filters; all optional. Outcome ok | error; trigger http | action | queue | schedule; from/to on EndedAt.</summary>
-    public sealed record FunctionAppRunQuery(string? FunctionId = null, string? Outcome = null, string? Trigger = null, DateTime? From = null, DateTime? To = null);
-
-    /// <summary>Log line filters; all optional. Level info | warn | error; from/to on At.</summary>
-    public sealed record FunctionAppLogQuery(string? FunctionId = null, string? Level = null, DateTime? From = null, DateTime? To = null);
-
     /// <summary>One minute of a tenant (or one function), all pods added up.</summary>
     public sealed record FunctionAppMinutePoint(
         DateTime Minute, long Count, long Errors, long ColdStarts, long AvgMs, long MaxMs, long P50Ms, long P95Ms, long BytesIn, long BytesOut, long LogsDropped);
 
-    /// <summary>Monitor reads for the UI. Page size max 100; stats span max 7 days.</summary>
+    /// <summary>Monitor reads for the UI (stats, pod events, builds, audit; runs come from the Function BE service). Page size max 100; stats span max 7 days.</summary>
     public interface IFunctionAppMonitorQueryService
     {
-        Task<FunctionAppPage<FunctionAppRunEntity>> GetRunsAsync(string tenantId, FunctionAppRunQuery query, int page, int size, CancellationToken cancellationToken = default);
-
-        /// <summary>Log lines of all runs, newest first.</summary>
-        Task<FunctionAppPage<FunctionAppRunLogEntity>> GetLogsAsync(string tenantId, FunctionAppLogQuery query, int page, int size, CancellationToken cancellationToken = default);
-        Task<FunctionAppRunDetail> GetRunAsync(string tenantId, string requestId, CancellationToken cancellationToken = default);
         Task<IReadOnlyList<FunctionAppMinutePoint>> GetStatsAsync(string tenantId, DateTime from, DateTime to, string? functionId, CancellationToken cancellationToken = default);
         Task<FunctionAppPage<FunctionPodEventEntity>> GetPodEventsAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default);
         Task<FunctionAppPage<FunctionAppBuildEntity>> GetBuildsAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default);
@@ -35,7 +21,6 @@ namespace Functions.DomainService.TenantApp.Monitor
     public sealed class FunctionAppMonitorQueryService : IFunctionAppMonitorQueryService
     {
         private const int MaxPageSize = 100;
-        private const int MaxLogLines = 2000;
         private const int MaxStatRows = 50_000;
         private static readonly TimeSpan MaxSpan = TimeSpan.FromDays(7);
 
@@ -44,39 +29,6 @@ namespace Functions.DomainService.TenantApp.Monitor
         public FunctionAppMonitorQueryService(IFunctionAppMonitorQueryRepository repository)
         {
             _repository = repository;
-        }
-
-        public async Task<FunctionAppPage<FunctionAppRunEntity>> GetRunsAsync(string tenantId, FunctionAppRunQuery query, int page, int size, CancellationToken cancellationToken = default)
-        {
-            ArgumentNullException.ThrowIfNull(query);
-            if (query.Outcome is not (null or "" or "ok" or "error")) throw FunctionAppException.BadRequest("outcome is ok or error.");
-            if (!string.IsNullOrEmpty(query.Trigger) && !MonitorRecordMapper.Triggers.Contains(query.Trigger)) throw FunctionAppException.BadRequest("trigger is http, action, queue or schedule.");
-            RequireRange(query.From, query.To);
-            var (items, total) = await _repository.GetRunsAsync(tenantId, query with { From = query.From?.ToUniversalTime(), To = query.To?.ToUniversalTime() }, Math.Max(0, page), Size(size), cancellationToken);
-            return new(items, total);
-        }
-
-        public async Task<FunctionAppPage<FunctionAppRunLogEntity>> GetLogsAsync(string tenantId, FunctionAppLogQuery query, int page, int size, CancellationToken cancellationToken = default)
-        {
-            ArgumentNullException.ThrowIfNull(query);
-            if (!string.IsNullOrEmpty(query.Level) && !MonitorRecordMapper.Levels.Contains(query.Level)) throw FunctionAppException.BadRequest("level is info, warn or error.");
-            RequireRange(query.From, query.To);
-            var (items, total) = await _repository.GetLogPageAsync(tenantId, query with { From = query.From?.ToUniversalTime(), To = query.To?.ToUniversalTime() }, Math.Max(0, page), Size(size), cancellationToken);
-            return new(items, total);
-        }
-
-        private static void RequireRange(DateTime? from, DateTime? to)
-        {
-            if (from is not null && to is not null && to <= from) throw FunctionAppException.BadRequest("from is before to.");
-        }
-
-        public async Task<FunctionAppRunDetail> GetRunAsync(string tenantId, string requestId, CancellationToken cancellationToken = default)
-        {
-            if (string.IsNullOrEmpty(requestId) || requestId.Length > MonitorLimits.MaxIdChars) throw FunctionAppException.BadRequest("requestId is not valid.");
-            var runs = await _repository.GetRunsByRequestAsync(tenantId, requestId, cancellationToken);
-            var logs = await _repository.GetLogsAsync(tenantId, requestId, MaxLogLines, cancellationToken);
-            if (runs.Count == 0 && logs.Count == 0) throw FunctionAppException.NotFound("No such run.");
-            return new(requestId, runs, logs);
         }
 
         public async Task<IReadOnlyList<FunctionAppMinutePoint>> GetStatsAsync(string tenantId, DateTime from, DateTime to, string? functionId, CancellationToken cancellationToken = default)

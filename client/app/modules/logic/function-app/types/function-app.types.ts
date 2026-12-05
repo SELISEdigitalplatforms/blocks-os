@@ -260,10 +260,63 @@ export interface IRunLogLine {
   podName: string;
 }
 
-export interface IRunDetail {
+/** One error of a run: thrown, an unhandled rejection, or a failed platform call (`op`). */
+export interface IFunctionRunError {
+  code: string;
+  message: string;
+  stack?: string;
+  op?: string;
+}
+
+/** One stored log line of a failed run. */
+export interface IFunctionRunLog {
+  at: string;
+  level: "info" | "warn" | "error";
+  message: string;
+  data?: unknown;
+}
+
+/** One row of the run history (`FunctionRuns` of the Function BE). `kind: "error"` rows are errors that came after the run row. */
+export interface IFunctionRun {
+  kind: "run" | "error";
+  at: string;
+  functionId: string;
   requestId: string;
-  runs: IRunRecord[];
-  logs: IRunLogLine[];
+  trigger: string;
+  status: "ok" | "error";
+  httpStatus?: number;
+  errorCode?: string;
+  durationMs: number;
+  coldStart: boolean;
+  podName: string;
+  caller?: string;
+  traceId?: string;
+  failedCalls?: number;
+  hasErrorLog?: boolean;
+  errors?: IFunctionRunError[];
+  /** Stored only when the run had an error of any kind. */
+  logs?: IFunctionRunLog[];
+  /** Log lines that did not fit the per-run buffer. */
+  logsDropped?: number;
+}
+
+/** Answer of the run list: newest first, no log lines. */
+export interface IFunctionRunList {
+  runs: Omit<IFunctionRun, "logs">[];
+}
+
+/** Answer of one run: its rows, oldest first. */
+export interface IFunctionRunDetail {
+  requestId: string;
+  rows: IFunctionRun[];
+}
+
+/** Filters of the run list; `before` (ISO time) pages backwards. */
+export interface IFunctionRunFilters {
+  functionId?: string | null;
+  status?: "ok" | "error";
+  before?: string;
+  limit?: number;
 }
 
 export interface IRunLogTail {

@@ -5,9 +5,6 @@ import {
 } from "@/modules/logic/function-app/constants/function-app.constant";
 import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
 import {
-  MONITOR_LOGS_PATH,
-  type ILogFilters,
-  type IRunFilters,
   type IWorkspaceChangeOp,
   type IWorkspaceChangesResult,
 } from "@/modules/logic/function-app/types/functions-editor.types";
@@ -23,10 +20,10 @@ import type {
   INpmPackageVersions,
   IPage,
   IPodEvent,
-  IRunDetail,
-  IRunLogLine,
+  IFunctionRunDetail,
+  IFunctionRunFilters,
+  IFunctionRunList,
   IRunLogTail,
-  IRunRecord,
   ITenantLive,
   ITenantStatus,
   IUpdateSettingsPayload,
@@ -156,10 +153,11 @@ export class FunctionAppService {
     this.http.put(E.SETTINGS, payload);
 
   // Monitor
-  getRuns = (functionId: string | null, page: number, size: number): Promise<IPage<IRunRecord>> =>
-    this.http.get(`${E.MONITOR_RUNS}${query({ functionId, page, size })}`);
+  /** Run history from the Function BE (`FunctionRuns`), newest first; `before` pages backwards. */
+  getRuns = (filters: IFunctionRunFilters): Promise<IFunctionRunList> =>
+    this.http.get(`${E.MONITOR_RUNS}${query({ ...filters })}`);
 
-  getRun = (requestId: string): Promise<IRunDetail> =>
+  getRun = (requestId: string): Promise<IFunctionRunDetail> =>
     this.http.get(`${E.MONITOR_RUNS}/${encodeURIComponent(requestId)}`);
 
   getStats = (from: string, to: string, functionId?: string | null): Promise<IMinutePoint[]> =>
@@ -216,13 +214,7 @@ export class FunctionAppService {
     };
   };
 
-  // Functions editor: filtered runs, log lines, batch of workspace changes
-  getRunsFiltered = (filters: IRunFilters, page: number, size: number): Promise<IPage<IRunRecord>> =>
-    this.http.get(`${E.MONITOR_RUNS}${query({ ...filters, page, size })}`);
-
-  getLogs = (filters: ILogFilters, page: number, size: number): Promise<IPage<IRunLogLine>> =>
-    this.http.get(`${MONITOR_LOGS_PATH}${query({ ...filters, page, size })}`);
-
+  // Functions editor: batch of workspace changes
   /** All changes in one step (one version, one answer); a stale `expectedVersion` answers 409. */
   applyChanges = (ops: IWorkspaceChangeOp[], expectedVersion: number): Promise<IWorkspaceChangesResult> =>
     this.http.post(`${E.WORKSPACE}/changes`, { expectedVersion, ops });
