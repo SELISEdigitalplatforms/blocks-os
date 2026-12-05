@@ -50,6 +50,10 @@ export interface IFunctionSettings {
   triggers?: FunctionTrigger[];
   bodyLimitBytes?: number;
   rateLimitPerMinute?: number;
+  /** Public functions only: "anonymous" = a bad token makes the call anonymous instead of 401/403. */
+  invalidToken?: "refuse" | "anonymous";
+  /** Give the code a root admin's impersonation token too (ctx.token, ctx.blocks); default false. */
+  allowImpersonatedToken?: boolean;
   schedules?: IFunctionSchedule[];
   schema?: unknown;
   tags?: string[];

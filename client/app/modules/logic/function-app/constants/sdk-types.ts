@@ -138,9 +138,20 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     readonly params: Readonly<Record<string, string>>;
     readonly query: Readonly<Record<string, string>>;
     readonly headers: Readonly<Record<string, string>>;
+    /**
+     * The header lines in the order they arrived (names lower case, a repeated header once per line), without the same
+     * platform headers. A call that came straight through the platform gateway also keeps the gateway's
+     * \`x-forwarded-for\`, \`x-forwarded-proto\`, \`x-forwarded-host\` and \`x-request-id\` lines here (never a caller's own copy
+     * on a call between functions).
+     */
+    readonly headerLines: ReadonlyArray<readonly [string, string]>;
+    /** The query string as sent, without \`?\` (\`''\` for none): repeated keys and the exact encoding are kept. */
+    readonly rawQuery: string;
     readonly ip: string;
     json<T = unknown>(): Promise<T>;
     text(): Promise<string>;
+    /** The body bytes exactly as sent (for signatures over binary bodies). */
+    arrayBuffer(): Promise<ArrayBuffer>;
     formData(): Promise<FormData>;
   }
 
@@ -317,6 +328,21 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     messageId?: string;
     /** 0 on the first run, +1 per retry. */
     attempt?: number;
+    /** Who sent the Action (Actions from Blocks only; not for \`ctx.send\` or queue items). Identity facts, no token. */
+    sender?: FnActionSender;
+  }
+
+  /** The Blocks context of an Action's sender, as Blocks received it. Strings are empty when not known. */
+  export interface FnActionSender {
+    readonly tenantId: string;
+    readonly userId: string;
+    readonly organizationId: string;
+    readonly roles: readonly string[];
+    readonly permissions: readonly string[];
+    readonly email: string;
+    readonly isAuthenticated: boolean;
+    readonly impersonated: boolean;
+    readonly applicationDomain: string;
   }
 
   /** Permission checks against the caller's token. */

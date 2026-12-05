@@ -48,6 +48,9 @@ namespace Functions.DomainService.TenantApp.Service
     {
         Task<string?> GetAsync(string tenantId, CancellationToken cancellationToken = default);
         Task SetAsync(string tenantId, string lockfile, string? buildId, CancellationToken cancellationToken = default);
+
+        /// <summary>Stores <paramref name="lockfile"/> only while the stored one is still <paramref name="expected"/> (null: none stored); false otherwise.</summary>
+        Task<bool> ReplaceAsync(string tenantId, string? expected, string lockfile, CancellationToken cancellationToken = default);
     }
 
     /// <inheritdoc cref="IFunctionAppDeployRepository"/>
@@ -101,5 +104,25 @@ namespace Functions.DomainService.TenantApp.Service
             => Collection(tenantId).ReplaceOneAsync(l => l.TenantId == tenantId,
                 new FunctionAppLockfileEntity { TenantId = tenantId, Lockfile = lockfile, BuildId = buildId, UpdatedAt = DateTime.UtcNow },
                 new ReplaceOptions { IsUpsert = true }, cancellationToken);
+
+        public async Task<bool> ReplaceAsync(string tenantId, string? expected, string lockfile, CancellationToken cancellationToken = default)
+        {
+            var entity = new FunctionAppLockfileEntity { TenantId = tenantId, Lockfile = lockfile, BuildId = null, UpdatedAt = DateTime.UtcNow };
+            if (expected is null)
+            {
+                try
+                {
+                    await Collection(tenantId).InsertOneAsync(entity, cancellationToken: cancellationToken);
+                    return true;
+                }
+                catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+                {
+                    // Another writer stored a lockfile first: the caller's view is stale.
+                    return false;
+                }
+            }
+            var replaced = await Collection(tenantId).ReplaceOneAsync(l => l.TenantId == tenantId && l.Lockfile == expected, entity, cancellationToken: cancellationToken);
+            return replaced.MatchedCount == 1;
+        }
     }
 }

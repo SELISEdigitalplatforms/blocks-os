@@ -67,6 +67,8 @@ namespace Functions.DomainService.Tests.TenantApp
         [InlineData("""{ "tags": ["a-tag-that-is-much-longer-than-sixty-four-characters-so-the-builder-would-refuse-it"] }""", "tags")]
         [InlineData("""{ "bodyLimitBytes": 0 }""", "bodyLimitBytes")]
         [InlineData("""{ "rateLimitPerMinute": 1.5 }""", "rateLimitPerMinute")]
+        [InlineData("""{ "visibility": "public", "invalidToken": "ignore" }""", "invalidToken")]
+        [InlineData("""{ "allowImpersonatedToken": "yes" }""", "allowImpersonatedToken")]
         public void FunctionSettings_UnknownFieldsAndBadValues_AreRefusedAtSave(string settings, string field)
             => WorkspaceSettings.Problem(OrdersSettings, settings).Should().Contain(field);
 
@@ -176,6 +178,28 @@ namespace Functions.DomainService.Tests.TenantApp
 
             WorkspaceSettings.FunctionEntry("orders", OrdersFile, settings)["access"]!["combine"]!.GetValue<string>().Should().Be("and");
         }
+
+        [Fact]
+        public void AllowImpersonatedToken_IsAccepted_AndPassedToTheBuild()
+        {
+            const string settings = """{ "allowImpersonatedToken": true }""";
+            WorkspaceSettings.Problem(OrdersSettings, settings).Should().BeNull();
+            WorkspaceSettings.FunctionEntry("orders", OrdersFile, settings)["allowImpersonatedToken"]!.GetValue<bool>().Should().BeTrue();
+        }
+
+        [Fact]
+        public void InvalidTokenAnonymous_IsAcceptedOnAPublicFunction_AndPassedToTheBuild()
+        {
+            const string settings = """{ "visibility": "public", "invalidToken": "anonymous" }""";
+            WorkspaceSettings.Problem(OrdersSettings, settings).Should().BeNull();
+            WorkspaceSettings.FunctionEntry("orders", OrdersFile, settings)["invalidToken"]!.GetValue<string>().Should().Be("anonymous");
+        }
+
+        [Theory]
+        [InlineData("""{ "visibility": "private", "invalidToken": "anonymous" }""")]
+        [InlineData("""{ "invalidToken": "anonymous" }""")]
+        public void InvalidTokenAnonymous_OnAPrivateFunction_IsRefusedWithTheFix(string settings)
+            => WorkspaceSettings.Problem(OrdersSettings, settings).Should().Be(WorkspaceSettingsRules.AnonymousNeedsPublicProblem);
 
         [Fact]
         public void AccessRules_OnAPublicFunction_AreRefusedWithTheFix()

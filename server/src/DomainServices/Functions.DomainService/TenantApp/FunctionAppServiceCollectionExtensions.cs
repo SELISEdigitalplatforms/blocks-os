@@ -81,6 +81,7 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IFunctionsServiceClient, FunctionsServiceClient>();
             services.AddSingleton<IFunctionAppDeployRepository, FunctionAppDeployRepository>();
             services.AddSingleton<IFunctionAppLockfileRepository, FunctionAppLockfileRepository>();
+            services.AddSingleton<IFunctionAppLockfileService, FunctionAppLockfileService>();
             services.AddSingleton<IBuildRequestComposer, BuildRequestComposer>();
             services.AddSingleton<IFunctionAppDeployService, FunctionAppDeployService>();
             services.AddSingleton<IFunctionAppRunsService, FunctionAppRunsService>();

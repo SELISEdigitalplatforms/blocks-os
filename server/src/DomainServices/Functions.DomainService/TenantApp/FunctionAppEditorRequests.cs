@@ -16,4 +16,7 @@ namespace Functions.DomainService.TenantApp
 
     /// <summary>A null value is stored as an empty text; ExpectedVersion is the settings version (409 when it moved).</summary>
     public sealed record SetConfigValueRequest(string? Value, long? ExpectedVersion);
+
+    /// <summary>A package lockfile for the next build; <c>ExpectedSha256</c> is the stored one's hash (null when none is stored).</summary>
+    public sealed record SetLockfileRequest(string? Lockfile, string? ExpectedSha256);
 }

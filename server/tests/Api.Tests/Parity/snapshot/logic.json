@@ -1017,6 +1017,27 @@
   {
     "area": "logic",
     "method": "POST",
+    "template": "api/functionapp/caller/role-permissions",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppCallerController.cs (FunctionAppCallerController) - old-function migration: role grants of the caller's own roles for old permission rules"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/settings/lockfile",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppLockfileController.cs (FunctionAppLockfileController) - the package lockfile of the next build: set or not, SHA-256"
+  },
+  {
+    "area": "logic",
+    "method": "PUT",
+    "template": "api/functionapp/settings/lockfile",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppLockfileController.cs (FunctionAppLockfileController) - old-function migration: carry an old lockfile so the build pins transitive versions"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
     "template": "api/functionapp/deploys",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"

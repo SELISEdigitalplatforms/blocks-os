@@ -21,6 +21,15 @@ namespace Functions.DomainService.TenantApp.Workspace
         private static readonly HashSet<string> Triggers = new(StringComparer.Ordinal) { "http", "action", "schedule", "websocket" };
         private static readonly HashSet<string> Methods = new(StringComparer.Ordinal) { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD" };
         private static readonly HashSet<string> Phases = new(StringComparer.Ordinal) { "before", "after", "error" };
+        private static readonly HashSet<string> InvalidTokenModes = new(StringComparer.Ordinal) { "refuse", AnonymousMode };
+        private const string InvalidTokenField = "invalidToken";
+        private const string AnonymousMode = "anonymous";
+
+        /// <summary>
+        /// Why <c>invalidToken: "anonymous"</c> is refused off a public function (blocks-functions contracts
+        /// <c>ANONYMOUS_NEEDS_PUBLIC</c>): a private function always needs a valid token.
+        /// </summary>
+        public const string AnonymousNeedsPublicProblem = "invalidToken anonymous needs visibility public. Fix: set visibility to public, or remove invalidToken.";
 
         /// <summary>Old middleware match keys (before 2026-12): refused with how to fix.</summary>
         private static readonly HashSet<string> LegacyMatchKeys = new(StringComparer.Ordinal) { "triggers", "access", "environments", "roles", "routes", "methods" };
@@ -47,6 +56,8 @@ namespace Functions.DomainService.TenantApp.Workspace
             [WorkspaceSettings.ActionsField] = n => IsList(n, 100, v => IsText(v, MaxNameChars)) ? null : "actions is a list of at most 100 Action names.",
             ["bodyLimitBytes"] = n => IsInt(n, 1, int.MaxValue) ? null : "bodyLimitBytes is a positive whole number.",
             ["rateLimitPerMinute"] = n => IsInt(n, 1, int.MaxValue) ? null : "rateLimitPerMinute is a positive whole number.",
+            [InvalidTokenField] = n => IsOneOf(n, InvalidTokenModes) ? null : "invalidToken is refuse or anonymous.",
+            ["allowImpersonatedToken"] = n => IsBool(n) ? null : "allowImpersonatedToken is true or false.",
             ["schema"] = _ => null,
         };
 
@@ -63,8 +74,18 @@ namespace Functions.DomainService.TenantApp.Workspace
         public static string? FunctionProblem(JsonObject settings)
         {
             ArgumentNullException.ThrowIfNull(settings);
-            return FieldsProblem(settings, FunctionFields, "function") ?? WorkspaceAccessRules.VisibilityProblem(settings);
+            return FieldsProblem(settings, FunctionFields, "function") ?? WorkspaceAccessRules.VisibilityProblem(settings) ?? InvalidTokenProblem(settings);
         }
+
+        /// <summary>A bad token may make a call anonymous only on a public function (visibility defaults to private).</summary>
+        private static string? InvalidTokenProblem(JsonObject settings)
+            => IsValue(settings[InvalidTokenField], AnonymousMode) && !IsValue(settings["visibility"], "public") ? AnonymousNeedsPublicProblem : null;
+
+        private static bool IsBool(JsonNode? node)
+            => node is JsonValue value && value.GetValueKind() is JsonValueKind.True or JsonValueKind.False;
+
+        private static bool IsValue(JsonNode? node, string expected)
+            => node is JsonValue value && value.GetValueKind() == JsonValueKind.String && value.GetValue<string>() == expected;
 
         /// <summary>Why a middleware settings object cannot be saved, or null. order and phases are required.</summary>
         public static string? MiddlewareProblem(JsonObject settings)

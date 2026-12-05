@@ -146,5 +146,35 @@ namespace Functions.DomainService.Tests.TenantApp
             inbox.Verify(i => i.WriteAsync(Tenant, It.Is<InboxItem>(item => item.FunctionId == "notify" && item.IdempotencyKey.EndsWith(".notify", StringComparison.Ordinal) && item.RequestId == "evt-1"), It.IsAny<CancellationToken>()), Times.Once);
             inbox.VerifyNoOtherCalls();
         }
+
+        [Fact]
+        public async Task TheInboxItemCarriesTheSenderOfTheMessage_ButNeverItsToken()
+        {
+            var router = Router(out var inbox);
+            InboxItem? written = null;
+            inbox.Setup(i => i.WriteAsync(Tenant, It.IsAny<InboxItem>(), It.IsAny<CancellationToken>())).Callback<string, InboxItem, CancellationToken>((_, item, _) => written = item).Returns(Task.CompletedTask);
+            BlocksContext.SetContext(BlocksContext.Create(Tenant, ["admin"], "u-1", true, string.Empty, "o-1", DateTime.MinValue, "user@example.com", ["orders::read"], "user", string.Empty, string.Empty, "secret-oauth-token", Tenant, "app.example.com"), true);
+            try
+            {
+                await router.RouteAsync(Tenant, Action());
+            }
+            finally
+            {
+                BlocksContext.SetContext(null, false);
+            }
+
+            written!.Sender.Should().Be("""{"tenantId":"TENANTA","userId":"u-1","organizationId":"o-1","roles":["admin"],"permissions":["orders::read"],"email":"user@example.com","isAuthenticated":true,"impersonated":false,"applicationDomain":"app.example.com"}""");
+            written.Sender.Should().NotContain("secret-oauth-token");
+        }
+
+        [Fact]
+        public void ASenderOverThePodLimits_IsLeftOut_SoThePodDoesNotRefuseTheItem()
+        {
+            var longEmail = new string('e', ActionSenderJson.MaxTextChars + 1);
+            ActionSenderJson.Of(BlocksContext.Create(Tenant, [], "u", true, null, null, DateTime.MinValue, longEmail, [], null, null, null, null, Tenant)).Should().BeNull();
+            var manyRoles = Enumerable.Range(0, ActionSenderJson.MaxListItems + 1).Select(i => $"r{i}");
+            ActionSenderJson.Of(BlocksContext.Create(Tenant, manyRoles, "u", true, null, null, DateTime.MinValue, null, [], null, null, null, null, Tenant)).Should().BeNull();
+            ActionSenderJson.Of(null).Should().BeNull();
+        }
     }
 }

@@ -143,7 +143,12 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
   (`http`, `action`, `schedule`, `websocket`), `routes` (≤50 × `{ method: GET|POST|PUT|PATCH|DELETE|HEAD, path ≤256 }`),
   `schedules` (≤5 × `{ cron: 5 fields, payload? }`), `tags` (≤20 × ≤64 chars), `skipMiddleware` (≤100 names),
   `bodyLimitBytes` and `rateLimitPerMinute` (positive whole numbers), `schema` (any), `actions` (OS-only, ≤100
-  Action names). Any other key (for example `timeoutMs`) is refused at save.
+  Action names), `allowImpersonatedToken` (true|false), `invalidToken` (`refuse`|`anonymous`; `anonymous` only with
+  visibility `public`: a malformed, expired or other-project token makes the call anonymous instead of 401/403).
+  Any other key (for example `timeoutMs`) is refused at save.
+- `POST functionapp/caller/role-permissions` `{ permissions: [≤50] }` → `{ granted }`: any signed-in user; which of
+  the asked permissions the caller's own roles grant in its organization (Permissions collection). Used by migrated
+  old functions, whose permission rules counted role grants.
 - `.blocks/middleware/<name>.json` takes only `order` (whole number, required), `phases` (`before`, `after`,
   `error`; required), `name`, `match`.
 - **Middleware match rule:** `match` takes only `functions: { include?, exclude? }` and `tags: { any?, all?, none? }`
@@ -168,6 +173,10 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
   and a `PUT settings` config holding one answer 400, and a `PUT settings` config save keeps the stored ones
   (compare-and-swap). `POST settings/classic-workflow-key` (function::manage) makes the workflow step key once
   (random, 32 bytes; a valid stored key is kept) and never returns it; check it with `config-status?names=classic.workflowKey`.
+- `GET settings/lockfile` (function::read) → `{ set, sha256 }`; `PUT settings/lockfile` (function::manage) with
+  `{ lockfile, expectedSha256 }` (null when none is stored) sets the package-lock.json the next build installs from
+  (npm v7+, at most 5 MB; 409 when the stored one changed; audited `lockfile.set`). The builder still allows only
+  registry sources and scans the packages; each deploy stores the build's own lockfile. Used by the migration tool.
 
 ### Monitor and deploys
 

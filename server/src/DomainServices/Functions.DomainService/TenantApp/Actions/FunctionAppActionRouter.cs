@@ -19,8 +19,11 @@ namespace Functions.DomainService.TenantApp.Actions
         public const string Schedule = "schedule";
     }
 
-    /// <summary>One inbox item (contract inbox.ts; every stream field is text). <paramref name="Type"/> defaults to an action.</summary>
-    public sealed record InboxItem(string FunctionId, string Payload, string IdempotencyKey, string RequestId, string Type = InboxItemTypes.Action);
+    /// <summary>
+    /// One inbox item (contract inbox.ts; every stream field is text). <paramref name="Type"/> defaults to an action.
+    /// <paramref name="Sender"/>: who sent an Action (<see cref="ActionSenderJson"/>), else null.
+    /// </summary>
+    public sealed record InboxItem(string FunctionId, string Payload, string IdempotencyKey, string RequestId, string Type = InboxItemTypes.Action, string? Sender = null);
 
     /// <summary>Writes Actions to the tenant inbox stream <c>fn:{t}:in</c> (the pods read it with group fn-workers).</summary>
     public interface ITenantInboxWriter
@@ -45,7 +48,7 @@ namespace Functions.DomainService.TenantApp.Actions
         public Task WriteAsync(string tenantId, InboxItem item, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(item);
-            NameValueEntry[] fields =
+            List<NameValueEntry> fields =
             [
                 new("type", item.Type),
                 new("functionId", item.FunctionId),
@@ -55,7 +58,8 @@ namespace Functions.DomainService.TenantApp.Actions
                 new("idempotencyKey", item.IdempotencyKey),
                 new("requestId", item.RequestId),
             ];
-            return redis.Database().StreamAddAsync(FunctionAppConstants.InboxStream(tenantId), fields);
+            if (item.Sender is not null) fields.Add(new("sender", item.Sender));
+            return redis.Database().StreamAddAsync(FunctionAppConstants.InboxStream(tenantId), [.. fields]);
         }
     }
 
@@ -97,9 +101,11 @@ namespace Functions.DomainService.TenantApp.Actions
             var functions = subscribers.TryGetValue(action.Action, out var list) ? list : [];
             var payload = ActionTriggerData.ToJson(action);
             var eventKey = Hash(action.Id);
+            // The message's Blocks context (Genesis rebuilt it from the message) is the sender.
+            var sender = ActionSenderJson.Of(BlocksContext.GetContext());
             foreach (var functionId in functions)
             {
-                await _inbox.WriteAsync(tenantId, new InboxItem(functionId, payload, $"action.{eventKey}.{functionId}", RequestIdOf(action.Id, eventKey)), cancellationToken);
+                await _inbox.WriteAsync(tenantId, new InboxItem(functionId, payload, $"action.{eventKey}.{functionId}", RequestIdOf(action.Id, eventKey), Sender: sender), cancellationToken);
             }
             _logger.LogInformation("Action {Action} ({EventId}) put in the inbox of tenant {TenantId} for {Count} functions", action.Action, action.Id, tenantId, functions.Count);
         }

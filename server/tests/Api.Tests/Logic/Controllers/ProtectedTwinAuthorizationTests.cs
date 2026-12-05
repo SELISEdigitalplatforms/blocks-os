@@ -167,6 +167,8 @@ namespace Api.Tests.Logic.Controllers
             Row(typeof(FunctionAppConfigController), "Set", FunctionManage),
             Row(typeof(FunctionAppConfigController), "Remove", FunctionManage),
             Row(typeof(FunctionAppConfigController), "EnsureWorkflowKey", FunctionManage),
+            Row(typeof(FunctionAppLockfileController), "Get", FunctionRead),
+            Row(typeof(FunctionAppLockfileController), "Set", FunctionManage),
             Row(typeof(FunctionAppConfigController), "Status", FunctionRead),
             Row(typeof(FunctionAppMonitorController), "Runs", FunctionRead),
             Row(typeof(FunctionAppMonitorController), "Run", FunctionRead),
@@ -185,6 +187,16 @@ namespace Api.Tests.Logic.Controllers
         {
             NewLogicPermissions().Should().HaveCount(61, "the Blocks Event Trigger catalog endpoints (5) were replaced by the two Actions reads, 2026-11-04, and Workflow/ManualRun was added (#164)");
             NewLogicPermissions().Select(r => (string)r[2]).Distinct().Should().HaveCount(16, "Actions/GetForFunction uses the seeded function::read, 2026-11-04");
+        }
+
+        [Fact]
+        public void CallerRolePermissions_NeedsASignedInCaller_ButNoNamedPermission()
+        {
+            // Asked by function code with its caller's token: the callers of a function are the project's users.
+            var method = typeof(global::Api.Controllers.Logic.FunctionAppCallerController).GetMethod("RolePermissions", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)!;
+            method.GetCustomAttribute<ProtectedEndPointAttribute>().Should().BeNull();
+            method.GetCustomAttributes<AuthorizeAttribute>().Should().ContainSingle();
+            method.GetCustomAttribute<Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute>().Should().BeNull();
         }
 
         // Open by design (data plane with its own check, or a public callback): no named permission, no [Authorize].
