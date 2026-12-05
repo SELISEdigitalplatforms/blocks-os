@@ -80,6 +80,10 @@ export interface IFunctionAppSettings {
   config: Record<string, string>;
   secretNames: string[];
   pausedFunctions: string[];
+  /** WebSocket connections of the functions are allowed (off: refused, open ones closed). */
+  webSocketsEnabled: boolean;
+  /** Workflow function steps may call the functions (off: the step fails without a call). */
+  workflowStepEnabled: boolean;
   deployedCommitId: string | null;
   previousCommitId: string | null;
   loginsIssuedAt: string | null;
@@ -89,6 +93,9 @@ export interface IUpdateSettingsPayload {
   config?: Record<string, string>;
   secretNames?: string[];
   pausedFunctions?: string[];
+  /** Left out = unchanged. */
+  webSocketsEnabled?: boolean;
+  workflowStepEnabled?: boolean;
 }
 
 export interface IMigratedFunction {
@@ -128,6 +135,8 @@ export interface IDeployEntry {
   stage: string;
   errorCode: string | null;
   finishedAt: string | null;
+  /** Node.js version of the build, e.g. "26.1.0"; none for older deploys. A rollback holds the version it returned to. */
+  nodeVersion?: string | null;
 }
 
 export type BuildStage = "validate" | "hash" | "sast" | "packages" | "typecheck" | "bundle" | "sca" | "start" | "image";
@@ -183,11 +192,21 @@ export interface ITenantPlan {
   size: { cpuRequest: string; cpuLimit: string; memoryRequest: string; memoryLimit: string };
 }
 
+export type PauseReason = "ipc_violation" | "fetch_blocked_repeat" | "monitor_forged";
+
+/** Who paused the app and when; sent only while it is paused (older pauses have none). */
+export interface ITenantPause {
+  at?: string;
+  by: "owner" | "platform";
+  reason?: PauseReason;
+}
+
 export interface ITenantStatus {
   tenantId: string;
   state: TenantState;
   pods: { desired: number; ready: number };
   currentBuildId?: string;
+  pause?: ITenantPause;
   plan: ITenantPlan;
   lastDeploy?: { deployId: string; status: DeployStatusValue };
 }
@@ -222,6 +241,7 @@ export interface ITenantLive {
   backlog: number | null;
   lastDeploy?: { deployId: string; status: DeployStatusValue };
   currentBuildId?: string;
+  pause?: ITenantPause;
 }
 
 export interface IRunRecord {

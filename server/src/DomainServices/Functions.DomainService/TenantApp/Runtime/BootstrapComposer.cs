@@ -97,6 +97,7 @@ namespace Functions.DomainService.TenantApp.Runtime
                 Jwt = jwt,
                 RootJwt = await RootJwtAsync(tenant.TenantId, cancellationToken),
                 PausedFunctions = [.. tenant.PausedFunctions],
+                WebSocketsEnabled = tenant.WebSocketsEnabled,
             };
         }
 

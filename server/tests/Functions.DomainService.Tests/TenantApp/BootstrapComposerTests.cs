@@ -61,6 +61,18 @@ namespace Functions.DomainService.Tests.TenantApp
             blocks.TryGetProperty("endpoints", out _).Should().BeFalse();
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task Tenant_SendsTheWebSocketSwitchNextToThePausedFunctions(bool enabled)
+        {
+            _tenant.WebSocketsEnabled = enabled;
+
+            var json = Json(await Composer().ComposeAsync(_tenant, _session));
+
+            json.GetProperty("tenant").GetProperty("websocketsEnabled").GetBoolean().Should().Be(enabled);
+        }
+
         [Fact]
         public async Task Auth_HasTheCookieKeyAndTheAppDomains_WithoutStar()
         {

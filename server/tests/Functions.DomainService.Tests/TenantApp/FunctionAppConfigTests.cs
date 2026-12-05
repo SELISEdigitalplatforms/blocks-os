@@ -141,5 +141,12 @@ namespace Functions.DomainService.Tests.TenantApp
             FunctionAppDeployListItem.Of(deploy, new FunctionAppBuildEntity { ReportJson = "{ broken" }).Findings.Should().BeEmpty();
             FunctionAppDeployListItem.Of(deploy, null).BuildStatus.Should().BeNull();
         }
+
+        [Fact]
+        public void DeployListItem_ShowsTheNodeVersion_AndOldDeploysHaveNone()
+        {
+            FunctionAppDeployListItem.Of(new FunctionAppDeployEntity { DeployId = "d1", NodeVersion = "26.1.0" }, null).NodeVersion.Should().Be("26.1.0");
+            FunctionAppDeployListItem.Of(new FunctionAppDeployEntity { DeployId = "d0" }, null).NodeVersion.Should().BeNull();
+        }
     }
 }

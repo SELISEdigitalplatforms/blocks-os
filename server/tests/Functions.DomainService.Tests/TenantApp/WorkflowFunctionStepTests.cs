@@ -4,6 +4,7 @@ using Blocks.Genesis.Entities.Logic;
 using FluentAssertions;
 using Functions.DomainService.Nodes;
 using Functions.DomainService.TenantApp;
+using Functions.DomainService.TenantApp.Tenants;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using Moq;
@@ -29,6 +30,7 @@ namespace Functions.DomainService.Tests.TenantApp
 
         private readonly FakeHandler _handler = new();
         private readonly Mock<IWorkflowAuthService> _auth = new();
+        private readonly Mock<IFunctionAppTenantRepository> _tenants = new();
         private string _gateway = Gateway;
 
         private ActionFunctionNode Node()
@@ -36,7 +38,7 @@ namespace Functions.DomainService.Tests.TenantApp
             var factory = new Mock<IHttpClientFactory>();
             factory.Setup(f => f.CreateClient(FunctionGatewayCall.HttpClientName)).Returns(() => new HttpClient(_handler));
             var options = Options.Create(new FunctionAppOptions { Gateway = { BaseUrl = _gateway } });
-            return new ActionFunctionNode(factory.Object, _auth.Object, options);
+            return new ActionFunctionNode(factory.Object, _auth.Object, options, _tenants.Object);
         }
 
         private void SignedIn(string? token) =>
@@ -61,6 +63,49 @@ namespace Functions.DomainService.Tests.TenantApp
         };
 
         private static BsonDocument ById(string body = "item") => new() { { "functionId", FunctionId }, { "inputMode", body } };
+
+        // ---- project switch ----
+
+        [Fact]
+        public async Task A_step_fails_without_calling_the_function_when_the_project_turned_function_steps_off()
+        {
+            SignedIn(null);
+            _tenants.Setup(t => t.GetAsync(Tenant, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new FunctionAppTenantEntity { TenantId = Tenant, WorkflowStepEnabled = false });
+
+            var result = await Node().RunAsync(Context(ById()));
+
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Be(ActionFunctionNode.StepsOffMessage);
+            _handler.Requests.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task A_step_runs_when_the_switch_is_on_or_the_project_has_no_record_yet()
+        {
+            SignedIn(null);
+            _handler.Answer(HttpStatusCode.OK, "{}");
+            _tenants.Setup(t => t.GetAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync((FunctionAppTenantEntity?)null);
+
+            (await Node().RunAsync(Context(ById()))).IsSuccess.Should().BeTrue();
+            _tenants.Setup(t => t.GetAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(new FunctionAppTenantEntity { TenantId = Tenant });
+            (await Node().RunAsync(Context(ById()))).IsSuccess.Should().BeTrue();
+
+            _handler.Requests.Should().HaveCount(2);
+        }
+
+        [Fact]
+        public async Task A_step_fails_closed_when_the_switch_cannot_be_read()
+        {
+            SignedIn(null);
+            _tenants.Setup(t => t.GetAsync(Tenant, It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException("db down at secret-host"));
+
+            var result = await Node().RunAsync(Context(ById()));
+
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Be(ActionFunctionNode.StepSwitchUnreadableMessage).And.NotContain("secret-host");
+            _handler.Requests.Should().BeEmpty();
+        }
 
         // ---- request building ----
 

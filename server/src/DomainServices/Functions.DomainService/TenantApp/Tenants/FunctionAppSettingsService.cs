@@ -8,7 +8,8 @@ namespace Functions.DomainService.TenantApp.Tenants
     public sealed record FunctionAppSettingsView(
         string TenantId, string Namespace, long Version,
         IReadOnlyDictionary<string, string> Config, IReadOnlyList<string> SecretNames, IReadOnlyList<string> PausedFunctions,
-        string? DeployedCommitId, string? PreviousCommitId, DateTime? LoginsIssuedAt);
+        string? DeployedCommitId, string? PreviousCommitId, DateTime? LoginsIssuedAt,
+        bool WebSocketsEnabled = true, bool WorkflowStepEnabled = true);
 
     /// <summary>
     /// ctx.config, the secrets functions may read, paused functions and login rotation. Every change raises the version and sends a change signal, so running pods fetch bootstrap again.
@@ -66,6 +67,8 @@ namespace Functions.DomainService.TenantApp.Tenants
                 ["config"] = (change.Config is not null).ToString(),
                 ["secretNames"] = (change.SecretNames is not null).ToString(),
                 ["pausedFunctions"] = (change.PausedFunctions is not null).ToString(),
+                ["webSocketsEnabled"] = change.WebSocketsEnabled?.ToString() ?? string.Empty,
+                ["workflowStepEnabled"] = change.WorkflowStepEnabled?.ToString() ?? string.Empty,
             }, cancellationToken);
             return View(tenant);
         }
@@ -107,6 +110,7 @@ namespace Functions.DomainService.TenantApp.Tenants
         }
 
         internal static FunctionAppSettingsView View(FunctionAppTenantEntity t) => new(
-            t.TenantId, t.Namespace, t.Version, t.Config, t.SecretNames, t.PausedFunctions, t.DeployedCommitId, t.PreviousCommitId, t.LoginsIssuedAt);
+            t.TenantId, t.Namespace, t.Version, t.Config, t.SecretNames, t.PausedFunctions, t.DeployedCommitId, t.PreviousCommitId, t.LoginsIssuedAt,
+            t.WebSocketsEnabled, t.WorkflowStepEnabled);
     }
 }

@@ -28,6 +28,12 @@ namespace Functions.DomainService.TenantApp.Tenants
         /// <summary>Functions the owner paused (503 FN_FUNCTION_PAUSED in the pods).</summary>
         public List<string> PausedFunctions { get; set; } = [];
 
+        /// <summary>WebSocket connections of the functions are allowed. A record written before this field existed reads as on.</summary>
+        public bool WebSocketsEnabled { get; set; } = true;
+
+        /// <summary>Workflow function steps may call the functions. A record written before this field existed reads as on.</summary>
+        public bool WorkflowStepEnabled { get; set; } = true;
+
         public string? RedisUser { get; set; }
         public string? MongoUser { get; set; }
         public string? MongoDatabase { get; set; }

@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from "react";
-import { KeyRound, Layers, Package, ScrollText, Trash2, Zap } from "lucide-react";
+import { KeyRound, Layers, Package, Pause, ScrollText, Trash2, Zap } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE, WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
 import { missingPackages } from "@/modules/logic/function-app/components/detail/packages-panel";
@@ -11,11 +11,13 @@ import { ConfigSection, type IConfigRow } from "@/modules/logic/function-app/com
 import { DangerSection } from "@/modules/logic/function-app/components/settings-editor/sections/danger-section";
 import { LiveLogsSection } from "@/modules/logic/function-app/components/settings-editor/sections/live-logs-section";
 import { MiddlewareSection, shownFor } from "@/modules/logic/function-app/components/settings-editor/sections/middleware-section";
+import { PauseSection } from "@/modules/logic/function-app/components/settings-editor/sections/pause-section";
 import { PackagesSection } from "@/modules/logic/function-app/components/settings-editor/sections/packages-section";
 import { TriggerSection } from "@/modules/logic/function-app/components/settings-editor/sections/trigger-section";
 import { useSettingsSection, type FunctionSettingsSection } from "@/modules/logic/function-app/components/settings-editor/settings-section-store";
 import { SettingsLayout, type ISettingsMenuItem } from "@/modules/logic/function-app/components/settings-editor/settings-layout";
 import { useAppModel } from "@/modules/logic/function-app/hooks/use-app-model";
+import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { usePackageList } from "@/modules/logic/function-app/hooks/use-package-list";
 import { MIDDLEWARE_PHASES, type IFunctionEntry, type IFunctionSettings, type IMiddlewareEntry } from "@/modules/logic/function-app/types/settings.types";
 import { runsFor, sortMiddleware } from "@/modules/logic/function-app/utils/middleware-match";
@@ -64,7 +66,7 @@ const triggerStatus = (settings: IFunctionSettings, t: Translate) => {
   return t("SETTINGS_TAB.OFF");
 };
 
-/** The settings tab of one function: Trigger, Middleware, Config & secrets, Packages, Live logs, Danger zone. */
+/** The settings tab of one function: Trigger, Middleware, Config & secrets, Packages, Live logs, Pause, Danger zone. */
 export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId: string; codePath: string }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const section = useSettingsSection((state) => state.sections[functionId] ?? "trigger");
@@ -73,6 +75,8 @@ export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId
   const settingsPath = functionSettingsFile(functionId);
   const draft = useAutoSavedSettings<IFunctionSettings>(settingsPath, snapshot.get(settingsPath), parse, serializeSettings);
   const { packages } = usePackageList();
+  const { data: appSettings } = useFunctionAppSettings();
+  const paused = appSettings?.pausedFunctions.includes(functionId) ?? false;
   const code = snapshot.get(codePath) ?? "";
   const missing = missingPackages(code, packages).length;
   const fn = toFunctionEntry(functionId, draft.value);
@@ -98,6 +102,13 @@ export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId
       keywords: ["npm", "import", "version"],
     },
     { id: "logs", label: t("LIVE_LOGS.TITLE"), icon: ScrollText, keywords: ["logs", "live", "stream", "console", "output"] },
+    {
+      id: "pause",
+      label: t("SETTINGS_TAB.PAUSE"),
+      icon: Pause,
+      status: paused ? { text: t("SETTINGS_TAB.PAUSED_SHORT"), tone: "warn" } : undefined,
+      keywords: ["pause", "resume", "stop", "503"],
+    },
     { id: "danger", label: t("SETTINGS_TAB.DANGER"), icon: Trash2, danger: true, keywords: ["delete", "remove"] },
   ];
 
@@ -108,6 +119,7 @@ export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId
     config: () => <ConfigSection rows={config.rows} isError={config.isError} />,
     packages: () => <PackagesSection code={code} />,
     logs: () => <LiveLogsSection key={functionId} functionId={functionId} />,
+    pause: () => <PauseSection functionId={functionId} />,
     danger: () => <DangerSection functionId={functionId} codePath={codePath} settingsPath={settingsPath} workspace={workspace} />,
   };
 

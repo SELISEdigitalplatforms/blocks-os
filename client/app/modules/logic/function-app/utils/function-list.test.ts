@@ -13,6 +13,8 @@ const settings = (patch: Partial<IFunctionAppSettings> = {}): IFunctionAppSettin
   config: {},
   secretNames: ["MONGO_URL"],
   pausedFunctions: [],
+  webSocketsEnabled: true,
+  workflowStepEnabled: true,
   deployedCommitId: "c1",
   previousCommitId: null,
   loginsIssuedAt: null,
