@@ -1010,6 +1010,13 @@
   {
     "area": "logic",
     "method": "POST",
+    "template": "api/functionapp/settings/classic-workflow-key",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppConfigController.cs (FunctionAppConfigController) - old-function migration: the reserved workflow step key, made by the server"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
     "template": "api/functionapp/deploys",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"

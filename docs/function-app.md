@@ -163,6 +163,11 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
 - `GET config-status?names=a,b&secrets=x,y` → `{ config: { a: { set } }, secrets: { x: { set } } }`, at most 100
   names each. Config: the key exists. Secret: it is in `secretNames` and exactly one vault secret has that name
   (same rule as `ctx.secrets.get`). Never returns values.
+- Reserved keys `classic.*` (any case; kept by Blocks, e.g. `classic.workflowKey` for migrated old functions):
+  functions read them as `ctx.config`, but every settings view leaves them out, `PUT`/`DELETE settings/config/{key}`
+  and a `PUT settings` config holding one answer 400, and a `PUT settings` config save keeps the stored ones
+  (compare-and-swap). `POST settings/classic-workflow-key` (function::manage) makes the workflow step key once
+  (random, 32 bytes; a valid stored key is kept) and never returns it; check it with `config-status?names=classic.workflowKey`.
 
 ### Monitor and deploys
 

@@ -93,6 +93,11 @@ describe("configNamesIn", () => {
     expect(configNamesIn(`const { config: cfg, secrets } = ctx;\ncfg.A;`)).toEqual(["A"]);
   });
 
+  it("ReservedBlocksKeys_AreNeverListed_SoNoScreenOffersToSetThem", () => {
+    const code = `ctx.config["classic.workflowKey"];\nctx.config["Classic.other"];\nctx.config.classicMode;\nctx.config["region"];`;
+    expect(configNamesIn(code)).toEqual(["classicMode", "region"]);
+  });
+
   it("OtherObjects_AreNotCtxConfig", () => {
     const code = `const other = { x: 1 };\nother.A;\nconst { B } = other;\nctx.configs.C;\nconst { D } = ctx.config.nested;\nmyconfig.E;`;
     expect(configNamesIn(code)).toEqual(["nested"]);

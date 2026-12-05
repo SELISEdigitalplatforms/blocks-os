@@ -1,3 +1,4 @@
+using Functions.DomainService.Nodes;
 using Functions.DomainService.Services;
 using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Monitor;
@@ -27,6 +28,13 @@ namespace Functions.DomainService.TenantApp.Tenants
     {
         Task<FunctionAppSettingsView> SetAsync(string tenantId, string key, string? value, long? expectedVersion, string? actor, CancellationToken cancellationToken = default);
         Task<FunctionAppSettingsView> RemoveAsync(string tenantId, string key, long? expectedVersion, string? actor, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Gives the project its old-function workflow step key (<see cref="ClassicWorkflowSignature.KeyConfig"/>, reserved)
+        /// once: a new random key when none or no valid one is stored, else nothing changes. The value never leaves the
+        /// server (functions read it as ctx.config); the answer leaves it out like every settings view.
+        /// </summary>
+        Task<FunctionAppSettingsView> EnsureWorkflowKeyAsync(string tenantId, string? actor, CancellationToken cancellationToken = default);
 
         /// <summary>Comma lists of names. A secret counts as set only when it is readable (in secretNames) and exactly one vault secret has that name; its reason tells which rule failed.</summary>
         Task<FunctionAppConfigStatus> GetStatusAsync(string tenantId, string? configNames, string? secretNames, CancellationToken cancellationToken = default);
@@ -72,6 +80,19 @@ namespace Functions.DomainService.TenantApp.Tenants
             FunctionAppTenantIds.Require(tenantId);
             RequireKey(key);
             return ChangeAsync(tenantId, key, expectedVersion, actor, config => config.Remove(key), cancellationToken);
+        }
+
+        public Task<FunctionAppSettingsView> EnsureWorkflowKeyAsync(string tenantId, string? actor, CancellationToken cancellationToken = default)
+        {
+            FunctionAppTenantIds.Require(tenantId);
+            return ChangeAsync(tenantId, ClassicWorkflowSignature.KeyConfig, null, actor, config =>
+            {
+                if (ClassicWorkflowSignature.KeyOf(config) is not null) return false;
+                if (!config.ContainsKey(ClassicWorkflowSignature.KeyConfig) && config.Count >= FunctionAppSettingsService.MaxConfigEntries)
+                    throw FunctionAppException.BadRequest($"At most {FunctionAppSettingsService.MaxConfigEntries} config entries.");
+                config[ClassicWorkflowSignature.KeyConfig] = ClassicWorkflowSignature.NewKeyText();
+                return true;
+            }, cancellationToken);
         }
 
         public async Task<FunctionAppConfigStatus> GetStatusAsync(string tenantId, string? configNames, string? secretNames, CancellationToken cancellationToken = default)
@@ -124,9 +145,11 @@ namespace Functions.DomainService.TenantApp.Tenants
             throw Stale();
         }
 
+        /// <summary>A key a user may set or remove: valid and not reserved for Blocks.</summary>
         private static void RequireKey(string key)
         {
             if (!FunctionAppSettingsService.IsName(key)) throw FunctionAppException.BadRequest($"Config key '{key}' is not valid (letters, digits, . _ -; max 128).");
+            if (ReservedConfigKeys.IsReserved(key)) throw ReservedConfigKeys.NotChangeable(key);
         }
 
         private static List<string> NamesOf(string? list, string field)

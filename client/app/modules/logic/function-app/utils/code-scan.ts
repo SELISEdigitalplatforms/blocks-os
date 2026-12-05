@@ -4,6 +4,7 @@
  * and the npm packages it imports. A hint for the screens, not a parser: the build is the real check.
  */
 import { isBlockedModule } from "@/modules/logic/function-app/constants/blocked-modules";
+import { isReservedConfigName } from "@/modules/logic/function-app/constants/function-app.constant";
 
 const IDENT = "[A-Za-z_$][\\w$]*";
 const QUOTED_NAME = "\\[\\s*[\"'`]([^\"'`]+)[\"'`]\\s*\\]";
@@ -81,7 +82,7 @@ export const configNamesIn = (code: string) => {
   const found = new Set(collect(code, [CONFIG_DOT, CONFIG_INDEX]));
   for (const match of code.matchAll(CONFIG_DESTRUCTURE)) destructured(match[1]).forEach((item) => found.add(item.key));
   aliasesOf(code, "config").forEach((alias) => configReadsVia(code, alias).forEach((name) => found.add(name)));
-  return sortedNames(found);
+  return sortedNames([...found].filter((name) => !isReservedConfigName(name)));
 };
 
 export const secretNamesIn = (code: string) => {

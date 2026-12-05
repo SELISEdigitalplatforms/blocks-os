@@ -23,6 +23,12 @@ namespace Api.Controllers.Logic
         public Task<FunctionAppSettingsView> Remove(string key, [FromQuery] long? expectedVersion)
             => config.RemoveAsync(TenantId(), key, expectedVersion, UserId(), HttpContext.RequestAborted);
 
+        /// <summary>Makes the project's old-function workflow step key once (idempotent); the value is never returned.</summary>
+        [HttpPost("settings/classic-workflow-key")]
+        [ProtectedEndPoint(Manage)]
+        public Task<FunctionAppSettingsView> EnsureWorkflowKey()
+            => config.EnsureWorkflowKeyAsync(TenantId(), UserId(), HttpContext.RequestAborted);
+
         /// <summary><c>?names=a,b&amp;secrets=x,y</c> → <c>{ config: { a: { set } }, secrets: { x: { set, reason } } }</c> (reason: ok, missing, notAllowed, duplicate; secrets only).</summary>
         [HttpGet("config-status")]
         [ProtectedEndPoint(Read)]

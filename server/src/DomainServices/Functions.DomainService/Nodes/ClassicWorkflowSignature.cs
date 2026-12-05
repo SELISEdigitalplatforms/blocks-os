@@ -6,8 +6,8 @@ namespace Functions.DomainService.Nodes
 {
     /// <summary>
     /// The signature between an old (v1/v2) workflow function step and a migrated old function (the migration shim,
-    /// <c>lib/migrated/classic.ts</c>). The key is per project: tenant config <see cref="KeyConfig"/>, written once by the
-    /// migration tool. The call is signed over version, project, function, time, nonce, execution and the body hash, so
+    /// <c>lib/migrated/classic.ts</c>). The key is per project: tenant config <see cref="KeyConfig"/>, a reserved key users
+    /// never see or change, made once by the server when the migration tool asks (<c>POST settings/classic-workflow-key</c>). The call is signed over version, project, function, time, nonce, execution and the body hash, so
     /// an outside caller cannot make a plain HTTP call look like a workflow step; the answer is signed over the nonce and
     /// its body hash, so the step knows it is the shim answering. The key is never logged.
     /// </summary>
@@ -37,6 +37,9 @@ namespace Functions.DomainService.Nodes
                 return null;
             }
         }
+
+        /// <summary>A new random key as stored in the config (base64url, 32 bytes).</summary>
+        public static string NewKeyText() => ToBase64Url(RandomNumberGenerator.GetBytes(MinKeyBytes));
 
         /// <summary>The headers of one signed call.</summary>
         public static Dictionary<string, string> CallHeaders(byte[] key, string tenantId, string functionId, string executionId, string body, DateTimeOffset now, string nonce)
