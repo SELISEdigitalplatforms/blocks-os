@@ -10,13 +10,16 @@ import { showErrorToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_CRUMBS, FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { LoadError } from "@/modules/logic/function-app/components/os-pages/load-error";
+import { DeploysCard } from "@/modules/logic/function-app/pages/dashboard-page/deploys-card";
+import { PauseNotice } from "@/modules/logic/function-app/pages/dashboard-page/pause-notice";
+import { ProjectSwitchesCard } from "@/modules/logic/function-app/pages/dashboard-page/project-switches-card";
 import { DASH, PodsCard, RequestsChart, RunOutcome, StatGrid } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
 import { usePauseResume, useTenantStatus } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useLive } from "@/modules/logic/function-app/hooks/use-live";
 import { useAudit, useFunctionStats, usePodEvents, useRuns, useStats } from "@/modules/logic/function-app/hooks/use-monitor";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
-import type { TenantState } from "@/modules/logic/function-app/types/function-app.types";
+import type { ITenantPause, TenantState } from "@/modules/logic/function-app/types/function-app.types";
 import { functionLoad, podUsage, timeline } from "@/modules/logic/function-app/utils/dashboard";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { functionIds } from "@/modules/logic/function-app/utils/workspace";
@@ -25,13 +28,17 @@ import { formatTimeOfDay } from "@/modules/logic/functions/utils/format";
 const WINDOW_MINUTES = 30;
 const REFRESH_MS = 30_000;
 
-const StateBanner = ({ state }: Readonly<{ state: TenantState | undefined }>) => {
+const StateBanner = ({ state, pause }: Readonly<{ state: TenantState | undefined; pause: ITenantPause | undefined }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   if (state === "sleeping") {
     return <p className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">{t("DASHBOARD.SLEEPING_BANNER")}</p>;
   }
   if (state !== "paused") return null;
-  return <p className="rounded-md border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800">{t("DASHBOARD.PAUSED_BANNER")}</p>;
+  return (
+    <div className="rounded-md border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800">
+      <PauseNotice pause={pause} />
+    </div>
+  );
 };
 
 /** Pause while the functions run, Resume while paused; nothing in the other states. */
@@ -120,13 +127,18 @@ export const DashboardPage = () => {
           }
         />
 
-        <StateBanner state={state} />
+        <StateBanner state={state} pause={live?.pause ?? status?.pause} />
 
         <StatGrid state={state} live={live} usage={usage} deployedCommit={settings?.deployedCommitId} planLabel={planLabel} />
 
         <RequestsChart points={stats.data ?? []} />
 
         <PodsCard pods={live?.pods ?? []} />
+
+        <div className="grid items-start gap-4 xl:grid-cols-2">
+          <ProjectSwitchesCard />
+          <DeploysCard />
+        </div>
 
         <div className="grid items-start gap-4 xl:grid-cols-2">
           <Card>

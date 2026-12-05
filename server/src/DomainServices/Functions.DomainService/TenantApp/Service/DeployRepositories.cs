@@ -20,6 +20,8 @@ namespace Functions.DomainService.TenantApp.Service
         public string Stage { get; set; } = "queued";
         public string? ErrorCode { get; set; }
         public DateTime? FinishedAt { get; set; }
+        /// <summary>Node.js version of the build (from the service's callback); null for older deploys. A rollback holds the version of the build it returned to.</summary>
+        public string? NodeVersion { get; set; }
     }
 
     /// <summary>The package-lock.json of the tenant's last build (sent with the next build).</summary>
@@ -39,7 +41,7 @@ namespace Functions.DomainService.TenantApp.Service
         Task<(IReadOnlyList<FunctionAppDeployEntity> Items, long Total)> GetPageAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default);
 
         /// <summary>Records the end of a deploy; false when it was already recorded (a repeated callback).</summary>
-        Task<bool> FinishAsync(string deployId, string status, string stage, string? errorCode, CancellationToken cancellationToken = default);
+        Task<bool> FinishAsync(string deployId, string status, string stage, string? errorCode, string? nodeVersion, CancellationToken cancellationToken = default);
     }
 
     public interface IFunctionAppLockfileRepository
@@ -76,12 +78,12 @@ namespace Functions.DomainService.TenantApp.Service
             return (items, total);
         }
 
-        public async Task<bool> FinishAsync(string deployId, string status, string stage, string? errorCode, CancellationToken cancellationToken = default)
+        public async Task<bool> FinishAsync(string deployId, string status, string stage, string? errorCode, string? nodeVersion, CancellationToken cancellationToken = default)
         {
             var result = await Collection().UpdateOneAsync(
                 d => d.DeployId == deployId && d.FinishedAt == null,
                 Builders<FunctionAppDeployEntity>.Update
-                    .Set(d => d.Status, status).Set(d => d.Stage, stage).Set(d => d.ErrorCode, errorCode).Set(d => d.FinishedAt, DateTime.UtcNow),
+                    .Set(d => d.Status, status).Set(d => d.Stage, stage).Set(d => d.ErrorCode, errorCode).Set(d => d.NodeVersion, nodeVersion).Set(d => d.FinishedAt, DateTime.UtcNow),
                 cancellationToken: cancellationToken);
             return result.ModifiedCount == 1;
         }

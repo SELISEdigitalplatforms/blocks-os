@@ -24,7 +24,7 @@ namespace Api.Controllers.Logic
         [HttpPut]
         [ProtectedEndPoint(Manage)]
         public Task<FunctionAppSettingsView> Update([FromBody] UpdateFunctionAppSettingsRequest request)
-            => settings.UpdateAsync(TenantId(), new FunctionAppSettingsChange(request.Config, request.SecretNames, request.PausedFunctions), UserId(), HttpContext.RequestAborted);
+            => settings.UpdateAsync(TenantId(), new FunctionAppSettingsChange(request.Config, request.SecretNames, request.PausedFunctions, request.WebSocketsEnabled, request.WorkflowStepEnabled), UserId(), HttpContext.RequestAborted);
 
         [HttpPost("logins/rotate")]
         [ProtectedEndPoint(Manage)]

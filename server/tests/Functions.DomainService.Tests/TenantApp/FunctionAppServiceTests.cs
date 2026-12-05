@@ -165,7 +165,7 @@ namespace Functions.DomainService.Tests.TenantApp
         {
             _deploys.Setup(d => d.GetAsync(DeployId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new FunctionAppDeployEntity { DeployId = DeployId, TenantId = Tenant, CommitId = "c9", BuildId = "b1" });
-            _deploys.SetupSequence(d => d.FinishAsync(DeployId, "succeeded", "done", null, It.IsAny<CancellationToken>())).ReturnsAsync(true).ReturnsAsync(false);
+            _deploys.SetupSequence(d => d.FinishAsync(DeployId, "succeeded", "done", null, It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(true).ReturnsAsync(false);
             var lockfiles = new Mock<IFunctionAppLockfileRepository>();
             var callbacks = Callbacks(lockfiles);
 
@@ -176,12 +176,29 @@ namespace Functions.DomainService.Tests.TenantApp
             lockfiles.Verify(l => l.SetAsync(Tenant, "{}", "b1", It.IsAny<CancellationToken>()), Times.Once);
         }
 
+        [Theory]
+        [InlineData("26.1.0", "26.1.0")]
+        [InlineData(" 22.4.1-rc.1 ", "22.4.1-rc.1")]
+        [InlineData("26.1.0; rm -rf", null)]
+        [InlineData("1111111111111111111111111111111111111", null)]
+        public async Task Callback_KeepsTheNodeVersionOfTheBuild_AndDropsAnythingThatIsNotAVersion(string sent, string? stored)
+        {
+            _deploys.Setup(d => d.GetAsync(DeployId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new FunctionAppDeployEntity { DeployId = DeployId, TenantId = Tenant, Kind = "rollback" });
+            _deploys.Setup(d => d.FinishAsync(DeployId, "failed", "done", null, stored, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            var body = JsonDocument.Parse($$$"""{"deployId":"d1","tenantId":"{{{Tenant}}}","status":"failed","stage":"done","nodeVersion":"{{{sent}}}"}""").RootElement;
+
+            await Callbacks(new()).HandleAsync(CallbackToken, body);
+
+            _deploys.Verify(d => d.FinishAsync(DeployId, "failed", "done", null, stored, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
         [Fact]
         public async Task Callback_KeepsTheBuildLogAndSbom_ForTheDeployDetail()
         {
             _deploys.Setup(d => d.GetAsync(DeployId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new FunctionAppDeployEntity { DeployId = DeployId, TenantId = Tenant, CommitId = "c9", BuildId = "b1" });
-            _deploys.Setup(d => d.FinishAsync(DeployId, "failed", "done", null, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            _deploys.Setup(d => d.FinishAsync(DeployId, "failed", "done", null, It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
             var monitor = new Mock<IFunctionAppMonitorRepository>();
             FunctionAppBuildEntity? stored = null;
             monitor.Setup(m => m.UpsertBuildAsync(Tenant, It.IsAny<FunctionAppBuildEntity>(), It.IsAny<CancellationToken>()))

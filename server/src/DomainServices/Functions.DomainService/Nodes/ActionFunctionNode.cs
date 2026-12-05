@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Functions.DomainService.TenantApp;
+using Functions.DomainService.TenantApp.Tenants;
 using Microsoft.Extensions.Options;
 using Blocks.Genesis.Entities.Logic;
 using Workflow.DomainService.Nodes.ActionHttpRequestV1;
@@ -19,6 +20,8 @@ namespace Functions.DomainService.Nodes
     /// <item>Output per item: <c>{ status, headers, body }</c>. A non-2xx answer, a timeout or no answer fails the item,
     /// and a step with a failed item fails (the message names the first failure).</item>
     /// </list>
+    /// The step fails without calling the function when the project turned workflow function steps off, or when that
+    /// setting cannot be read (never fail open).
     /// v1/v2 steps (saved before the Function App) run here too, as a POST by id with their body setting.
     /// Registered as <c>INodeExecutor</c> by the Api and Worker composition roots.
     /// </summary>
@@ -26,12 +29,18 @@ namespace Functions.DomainService.Nodes
     {
         private static readonly IReadOnlyCollection<string> SupportedVersions = ["v1", "v2", "v3"];
 
+        internal const string StepsOffMessage = "Workflow function steps are turned off for this project.";
+        internal const string StepSwitchUnreadableMessage = "The function step setting of this project could not be read. Try again later.";
+
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IWorkflowAuthService _auth;
         private readonly IOptions<FunctionAppOptions> _options;
+        private readonly IFunctionAppTenantRepository _tenants;
 
-        public ActionFunctionNode(IHttpClientFactory httpClientFactory, IWorkflowAuthService auth, IOptions<FunctionAppOptions> options)
+        public ActionFunctionNode(IHttpClientFactory httpClientFactory, IWorkflowAuthService auth, IOptions<FunctionAppOptions> options,
+            IFunctionAppTenantRepository tenants)
         {
+            _tenants = tenants;
             _httpClientFactory = httpClientFactory;
             _auth = auth;
             _options = options;
@@ -45,6 +54,7 @@ namespace Functions.DomainService.Nodes
         protected override async Task<NodeExecutionResult> ExecuteAsync(NodeExecutionContext context, ActionFunctionParameters? nodeParameters)
         {
             var parameters = nodeParameters ?? new ActionFunctionParameters();
+            if (await StepSwitchFailureAsync(context) is { } switchFailure) return switchFailure;
             int timeoutSeconds;
             try
             {
@@ -79,6 +89,22 @@ namespace Functions.DomainService.Nodes
                 await CallAsync(client, call, item, context, i, requestLog, outputItems);
             }
             return FailIfAnyItemFailed(NodeExecutionResult.Successful(outputItems));
+        }
+
+        /// <summary>A failed result when function steps are off for the project or the setting cannot be read; null when the step may run. One read per step run (a project without a record is on).</summary>
+        private async Task<NodeExecutionResult?> StepSwitchFailureAsync(NodeExecutionContext context)
+        {
+            try
+            {
+                var tenant = await _tenants.GetAsync(context.TenantId, context.CancellationToken);
+                return tenant is { WorkflowStepEnabled: false } ? NodeExecutionResult.Failed(StepsOffMessage) : null;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The type only: the message can carry connection details.
+                context.Log.Info(ExecutionLogStages.NodeExecuting, "The function step switch could not be read ({ErrorKind:l}).", ex.GetType().Name);
+                return NodeExecutionResult.Failed(StepSwitchUnreadableMessage);
+            }
         }
 
         private static async Task CallAsync(HttpClient client, FunctionCallRequest call, WorkflowItemExecutionEntity item, NodeExecutionContext context,

@@ -32,7 +32,9 @@ namespace Functions.DomainService.TenantApp.Tenants
     public sealed record FunctionAppSettingsChange(
         IReadOnlyDictionary<string, string>? Config = null,
         IReadOnlyList<string>? SecretNames = null,
-        IReadOnlyList<string>? PausedFunctions = null);
+        IReadOnlyList<string>? PausedFunctions = null,
+        bool? WebSocketsEnabled = null,
+        bool? WorkflowStepEnabled = null);
 
     /// <inheritdoc cref="IFunctionAppTenantRepository"/>
     public sealed class FunctionAppTenantRepository : IFunctionAppTenantRepository
@@ -71,6 +73,8 @@ namespace Functions.DomainService.TenantApp.Tenants
             if (change.Config is not null) update = update.Set(t => t.Config, new Dictionary<string, string>(change.Config, StringComparer.Ordinal));
             if (change.SecretNames is not null) update = update.Set(t => t.SecretNames, [.. change.SecretNames]);
             if (change.PausedFunctions is not null) update = update.Set(t => t.PausedFunctions, [.. change.PausedFunctions]);
+            if (change.WebSocketsEnabled is { } webSockets) update = update.Set(t => t.WebSocketsEnabled, webSockets);
+            if (change.WorkflowStepEnabled is { } workflowStep) update = update.Set(t => t.WorkflowStepEnabled, workflowStep);
             return UpsertAsync(tenantId, update, cancellationToken);
         }
 

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 import { createServiceMock, settingsFixture, sseBody, workspaceFixture } from "@/modules/logic/function-app/test-utils/function-app-fixtures";
-import type { ITenantLive } from "@/modules/logic/function-app/types/function-app.types";
+import type { IDeployEntry, ITenantLive } from "@/modules/logic/function-app/types/function-app.types";
 import { functionLoad, podUsage } from "@/modules/logic/function-app/utils/dashboard";
 
 const service = vi.hoisted(() => ({ current: {} as ReturnType<typeof createServiceMock> }));
@@ -25,6 +25,22 @@ const live = (patch: Partial<ITenantLive>): ITenantLive => ({
   pods: [{ name: "p1", phase: "Running", ready: true, restarts: 1, cpuMillis: 120, memoryMi: 212, startedAt: "2026-12-02T04:00:00Z", nodeVersion: "26.14.0" }],
   traffic: { requestsPerSecond: 38, p50Ms: 12, p95Ms: 44, errorPercent: 0.4, coldStarts: 0, windowSeconds: 60 },
   backlog: 3,
+  ...patch,
+});
+
+const deploy = (patch: Partial<IDeployEntry>): IDeployEntry => ({
+  deployId: "d1",
+  tenantId: "t1",
+  kind: "deploy",
+  commitId: "a41f9c2bbb",
+  buildId: "b1",
+  requestedBy: "u1",
+  requestedAt: "2026-12-02T08:00:00Z",
+  status: "succeeded",
+  stage: "done",
+  errorCode: null,
+  finishedAt: "2026-12-02T08:02:00Z",
+  nodeVersion: "26.1.0",
   ...patch,
 });
 
@@ -88,6 +104,81 @@ describe("DashboardPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     await waitFor(() => expect(service.current.resume).toHaveBeenCalled());
     expect(screen.getByText("Updates paused")).toBeVisible();
+  });
+
+  it("a pause by an admin says so, with the time", async () => {
+    const pause = { by: "owner" as const, at: "2026-12-02T09:30:00Z" };
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({ state: "paused", pods: [], traffic: null, backlog: 0, pause }) }]));
+    renderPage();
+    expect(await screen.findByText(/Paused by an admin · /)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Resume" })).toBeVisible();
+  });
+
+  it.each([
+    ["ipc_violation", "the code broke a platform rule"],
+    ["fetch_blocked_repeat", "repeated calls to blocked addresses"],
+    ["monitor_forged", "the app sent false monitoring data"],
+  ] as const)("an automatic pause for %s names the reason in plain words", async (reason, text) => {
+    const pause = { by: "platform" as const, reason, at: "2026-12-02T09:30:00Z" };
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({ state: "paused", pods: [], traffic: null, backlog: 0, pause }) }]));
+    renderPage();
+    expect(await screen.findByText(new RegExp(`Paused automatically: ${text}`))).toBeVisible();
+  });
+
+  it("an automatic pause with a reason this version does not know still says it was automatic", async () => {
+    const pause = { by: "platform" as const, reason: "something_new" as never };
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({ state: "paused", pods: [], traffic: null, backlog: 0, pause }) }]));
+    renderPage();
+    expect(await screen.findByText("Paused automatically")).toBeVisible();
+  });
+
+  it("a switch sends only its own field, so the other switch is not overwritten", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    service.current.updateSettings.mockResolvedValue(settingsFixture({ webSocketsEnabled: false }));
+    renderPage();
+    fireEvent.click(await screen.findByRole("switch", { name: "WebSockets" }));
+    await waitFor(() => expect(service.current.updateSettings).toHaveBeenCalledWith({ webSocketsEnabled: false }));
+    expect(screen.getByText("Off: WebSocket connections are refused and open ones are closed.")).toBeVisible();
+    expect(await screen.findByRole("switch", { name: "WebSockets" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Workflow function steps" })).toBeChecked();
+  });
+
+  it("shows the Node version of each deploy", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    service.current.getDeploys.mockResolvedValue({ items: [deploy({ nodeVersion: "26.1.0" }), deploy({ deployId: "d0", nodeVersion: null })], totalCount: 2 });
+    renderPage();
+    const row = (await screen.findAllByText("Node 26.1.0")).find((node) => node.closest("li")?.textContent?.includes("succeeded")) as HTMLElement;
+    expect(row).toBeVisible();
+  });
+
+  it("Roll back asks first, then starts the rollback", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    service.current.getSettings.mockResolvedValue(settingsFixture({ deployedCommitId: "a41f9c2bbb", previousCommitId: "b52e0d3ccc" }));
+    service.current.getDeploys.mockResolvedValue({ items: [deploy({})], totalCount: 1 });
+    service.current.rollback.mockResolvedValue(deploy({ kind: "rollback" }));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Roll back" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(service.current.rollback).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Roll back" }));
+    await waitFor(() => expect(service.current.rollback).toHaveBeenCalledTimes(1));
+  });
+
+  it("Roll back is not offered without a previous version", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    service.current.getDeploys.mockResolvedValue({ items: [deploy({})], totalCount: 1 });
+    renderPage();
+    expect(await screen.findByText("Node 26.1.0")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Roll back" })).toBeNull();
+  });
+
+  it("Roll back is not offered while a deploy is running", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    service.current.getSettings.mockResolvedValue(settingsFixture({ previousCommitId: "b52e0d3ccc" }));
+    service.current.getDeploys.mockResolvedValue({ items: [deploy({ deployId: "d2", status: "running", nodeVersion: null }), deploy({})], totalCount: 2 });
+    renderPage();
+    expect(await screen.findByText("running")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Roll back" })).toBeNull();
   });
 
   it("falls back to reading the live view when the stream cannot be opened", async () => {
