@@ -60,6 +60,13 @@ describe("normalizeAuthConfigResponse", () => {
     expect(normalizeAuthConfigResponse({}).defaultLanguage).toBe("");
   });
 
+  it("reads confirmSsoSignUp in either casing and treats absent as ask first", () => {
+    expect(normalizeAuthConfigResponse({ confirmSsoSignUp: false }).confirmSsoSignUp).toBe(false);
+    expect(normalizeAuthConfigResponse({ ConfirmSsoSignUp: false }).confirmSsoSignUp).toBe(false);
+    expect(normalizeAuthConfigResponse({ confirmSsoSignUp: true }).confirmSsoSignUp).toBe(true);
+    expect(normalizeAuthConfigResponse({}).confirmSsoSignUp).toBe(true);
+  });
+
   it("defaults collectPasswordOnActivation to true when the server omits it", () => {
     expect(normalizeAuthConfigResponse({}).collectPasswordOnActivation).toBe(true);
   });

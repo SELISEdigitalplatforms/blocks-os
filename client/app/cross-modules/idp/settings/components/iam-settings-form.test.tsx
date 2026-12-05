@@ -264,6 +264,42 @@ describe("IamSettingsForm", () => {
     expect(h.mutateAsync.mock.calls[0][0].collectPasswordOnActivation).toBe(false);
   });
 
+  it("asks first when the project never chose, and explains where the choice applies", () => {
+    renderForm();
+
+    const askFirst = screen.getByRole("radio", { name: /Ask first/ });
+    const automatic = screen.getByRole("radio", { name: /Create the account automatically/ });
+    expect(askFirst.getAttribute("aria-checked")).toBe("true");
+    expect(automatic.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("SSO sign-in when no account exists")).toBeTruthy();
+    expect(screen.getByText("Recommended")).toBeTruthy();
+    expect(screen.getByText("Only applies while SSO sign-up is on (Signup Configuration tab).")).toBeTruthy();
+    expect(screen.getByText("People who start from the Sign up page are never asked.")).toBeTruthy();
+    expect(
+      screen.getByText("Apps with their own login form keep creating accounts automatically for now."),
+    ).toBeTruthy();
+  });
+
+  it("shows a stored 'create automatically' choice", () => {
+    renderForm({ ...baseConfig, confirmSsoSignUp: false });
+
+    expect(
+      screen.getByRole("radio", { name: /Create the account automatically/ }).getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it("saves the chosen SSO sign-up behaviour", async () => {
+    const user = userEvent.setup();
+    renderForm({ ...baseConfig, confirmSsoSignUp: true });
+
+    await user.click(screen.getByRole("radio", { name: /Create the account automatically/ }));
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    await user.click(saveButton());
+
+    await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(h.mutateAsync.mock.calls[0][0].confirmSsoSignUp).toBe(false);
+  });
+
   it("disables the action buttons while a save is pending", () => {
     h.isPending = true;
     renderForm();

@@ -33,7 +33,7 @@
  * - `os.idp.roles` (102 keys): idp/iam/modules/role-management
  * - `os.idp.rules` (192 keys): idp/data-access/rules
  * - `os.idp.security` (53 keys): idp/iam/security
- * - `os.idp.settings` (192 keys): idp/settings
+ * - `os.idp.settings` (208 keys): idp/settings
  * - `os.idp.signup-links` (136 keys): idp/iam/modules/signup-link-management
  * - `os.idp.users` (326 keys): cross-modules/idp/iam/modules/user-management
  * - `os.import-review` (15 keys): components/import-review (shared by the Function, Proxy and Data import dialogs)
