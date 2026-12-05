@@ -66,10 +66,10 @@ const configReadsVia = (code: string, alias: string) => {
   // The aliases are JavaScript identifiers read from the user's own code and escaped by escapeIdent (the only
   // regexp character an identifier can hold is "$"), so these patterns cannot be widened or made to backtrack.
   const names = collect(code, [
-    new RegExp(`(?<![\\w$.])${name}\\??\\.(${IDENT})`, "g"), // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
-    new RegExp(`(?<![\\w$.])${name}(?:\\?\\.)?${QUOTED_NAME}`, "g"), // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+    new RegExp(String.raw`(?<![\w$.])${name}\??\.(${IDENT})`, "g"), // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+    new RegExp(String.raw`(?<![\w$.])${name}(?:\?\.)?${QUOTED_NAME}`, "g"), // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   ]);
-  const body = new RegExp(`\\b(?:const|let)\\s*\\{([^}]*)\\}\\s*=\\s*${name}${WHOLE}`, "g"); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+  const body = new RegExp(String.raw`\b(?:const|let)\s*\{([^}]*)\}\s*=\s*${name}${WHOLE}`, "g"); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   return [...names, ...[...code.matchAll(body)].flatMap((match) => destructured(match[1]).map((item) => item.key))];
 };
 
