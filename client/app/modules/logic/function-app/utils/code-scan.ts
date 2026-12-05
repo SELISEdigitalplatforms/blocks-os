@@ -63,11 +63,13 @@ const aliasesOf = (code: string, property: "config" | "secrets") => {
 /** The config names read through one local name: `cfg.NAME`, `cfg?.NAME`, `cfg["NAME"]`, `const { NAME } = cfg`. */
 const configReadsVia = (code: string, alias: string) => {
   const name = escapeIdent(alias);
+  // The aliases are JavaScript identifiers read from the user's own code and escaped by escapeIdent (the only
+  // regexp character an identifier can hold is "$"), so these patterns cannot be widened or made to backtrack.
   const names = collect(code, [
-    new RegExp(`(?<![\\w$.])${name}\\??\\.(${IDENT})`, "g"),
-    new RegExp(`(?<![\\w$.])${name}(?:\\?\\.)?${QUOTED_NAME}`, "g"),
+    new RegExp(`(?<![\\w$.])${name}\\??\\.(${IDENT})`, "g"), // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+    new RegExp(`(?<![\\w$.])${name}(?:\\?\\.)?${QUOTED_NAME}`, "g"), // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   ]);
-  const body = new RegExp(`\\b(?:const|let)\\s*\\{([^}]*)\\}\\s*=\\s*${name}${WHOLE}`, "g");
+  const body = new RegExp(`\\b(?:const|let)\\s*\\{([^}]*)\\}\\s*=\\s*${name}${WHOLE}`, "g"); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   return [...names, ...[...code.matchAll(body)].flatMap((match) => destructured(match[1]).map((item) => item.key))];
 };
 
@@ -81,7 +83,8 @@ export const configNamesIn = (code: string) => {
 export const secretNamesIn = (code: string) => {
   const found = new Set(collect(code, [SECRET_CALL]));
   aliasesOf(code, "secrets").forEach((alias) => {
-    const call = new RegExp(`(?<![\\w$.])${escapeIdent(alias)}\\??\\.get\\(\\s*["'\`]([^"'\`]+)["'\`]\\s*\\)`, "g");
+    // Same as configReadsVia: the alias is an identifier escaped by escapeIdent.
+    const call = new RegExp(`(?<![\\w$.])${escapeIdent(alias)}\\??\\.get\\(\\s*["'\`]([^"'\`]+)["'\`]\\s*\\)`, "g"); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     collect(code, [call]).forEach((name) => found.add(name));
   });
   return sortedNames(found);
