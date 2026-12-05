@@ -63,13 +63,16 @@ const aliasesOf = (code: string, property: "config" | "secrets") => {
 /** The config names read through one local name: `cfg.NAME`, `cfg?.NAME`, `cfg["NAME"]`, `const { NAME } = cfg`. */
 const configReadsVia = (code: string, alias: string) => {
   const name = escapeIdent(alias);
-  // The aliases are JavaScript identifiers read from the user's own code and escaped by escapeIdent (the only
-  // regexp character an identifier can hold is "$"), so these patterns cannot be widened or made to backtrack.
+  // `name` is an identifier the IDENT pattern matched ([A-Za-z_$][\w$]*) with `$` escaped, so it adds only literal
+  // characters, no regex syntax, and the pattern's shape stays fixed. A regex keeps the lookbehind and alternatives.
   const names = collect(code, [
-    new RegExp(String.raw`(?<![\w$.])${name}\??\.(${IDENT})`, "g"), // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
-    new RegExp(String.raw`(?<![\w$.])${name}(?:\?\.)?${QUOTED_NAME}`, "g"), // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+    new RegExp(`(?<![\\w$.])${name}\\??\\.(${IDENT})`, "g"),
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+    new RegExp(`(?<![\\w$.])${name}(?:\\?\\.)?${QUOTED_NAME}`, "g"),
   ]);
-  const body = new RegExp(String.raw`\b(?:const|let)\s*\{([^}]*)\}\s*=\s*${name}${WHOLE}`, "g"); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+  const body = new RegExp(`\\b(?:const|let)\\s*\\{([^}]*)\\}\\s*=\\s*${name}${WHOLE}`, "g");
   return [...names, ...[...code.matchAll(body)].flatMap((match) => destructured(match[1]).map((item) => item.key))];
 };
 
@@ -83,8 +86,9 @@ export const configNamesIn = (code: string) => {
 export const secretNamesIn = (code: string) => {
   const found = new Set(collect(code, [SECRET_CALL]));
   aliasesOf(code, "secrets").forEach((alias) => {
-    // Same as configReadsVia: the alias is an identifier escaped by escapeIdent.
-    const call = new RegExp(`(?<![\\w$.])${escapeIdent(alias)}\\??\\.get\\(\\s*["'\`]([^"'\`]+)["'\`]\\s*\\)`, "g"); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+    // The alias is an escaped identifier, as in configReadsVia above.
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+    const call = new RegExp(`(?<![\\w$.])${escapeIdent(alias)}\\??\\.get\\(\\s*["'\`]([^"'\`]+)["'\`]\\s*\\)`, "g");
     collect(code, [call]).forEach((name) => found.add(name));
   });
   return sortedNames(found);
