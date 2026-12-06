@@ -157,7 +157,7 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     readonly tenantId: string;
     /** The \`user_id\` claim. */
     readonly userId: string;
-    /** Roles of the roles claim: a JSON array, or one string split on spaces and commas. */
+    /** Roles of the roles claim: one value per item of a JSON array; a single string is one role (not split). */
     readonly roles: readonly string[];
     /** Permissions of the permissions claim, read like \`roles\`. */
     readonly permissions: readonly string[];
