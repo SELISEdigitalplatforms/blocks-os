@@ -34,7 +34,7 @@ export const useDeployPage = (page: number, size: number) =>
       query.state.data?.items.some((item) => item.status === "queued" || item.status === "running") ? 5_000 : false,
   });
 
-/** Builds (without log and SBOM), to show the failed step of each deploy. */
+/** Builds (without their report), to show the failed step of each deploy. */
 export const useBuilds = (size = 50) =>
   useQuery({
     queryKey: [...DEPLOYS_QUERY_KEY, "builds", size],
@@ -42,7 +42,7 @@ export const useBuilds = (size = 50) =>
     staleTime: 10_000,
   });
 
-/** One build with its log and SBOM; a build older than 14 days is gone (404). */
+/** One build with its report; a build older than 14 days is gone (404). */
 export const useBuild = (buildId: string | null | undefined) =>
   useQuery({
     queryKey: [...DEPLOYS_QUERY_KEY, "build", buildId],
