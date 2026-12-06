@@ -21,7 +21,6 @@ namespace Functions.DomainService.Tests.TenantApp
         private const string User = "u-1";
         private const string Run = "8b6f3c1e-2d4a-4f7b-9c1d-0e5a6b7c8d9e";
         private const string Function = "orders";
-        private const string Service = "service-callback";
         private const string GrantId = "dg_0000000000000000000000000000000000000000000000000000000000000001";
         private const string MintedToken = "minted.access.token";
 
@@ -29,14 +28,12 @@ namespace Functions.DomainService.Tests.TenantApp
         private readonly Mock<IDelegationGrantStore> _grants = new();
         private readonly Mock<IRunGrantRedeemer> _redeemer = new();
         private readonly Mock<IFunctionAppAuditWriter> _audit = new();
-        private readonly Mock<IServiceCallerAuthenticator> _auth = new();
         private readonly FunctionAppOptions _options = new() { RunGrants = { Enabled = true } };
         private readonly DateTimeOffset _now = new(2026, 12, 6, 10, 0, 0, TimeSpan.Zero);
 
         public RunGrantServiceTests()
         {
             _grants.Setup(g => g.CreateAsync(It.IsAny<BlocksContext>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>())).ReturnsAsync(GrantId);
-            _auth.Setup(a => a.RequireCallback(It.Is<string?>(t => t != Service))).Throws(FunctionAppException.Unauthorized());
         }
 
         private RunGrantService Grants()
@@ -44,7 +41,7 @@ namespace Functions.DomainService.Tests.TenantApp
             var clock = new Mock<TimeProvider>();
             clock.Setup(c => c.GetUtcNow()).Returns(_now);
             return new RunGrantService(Options.Create(_options), new RunGrantParts(_store.Object, _grants.Object, _redeemer.Object, _audit.Object),
-                _auth.Object, NullLogger<RunGrantService>.Instance, clock.Object);
+                NullLogger<RunGrantService>.Instance, clock.Object);
         }
 
         private static BlocksContext Caller(string userId = User) => TestBlocksContext.Create(Tenant, userId)!;
@@ -53,7 +50,7 @@ namespace Functions.DomainService.Tests.TenantApp
 
         private static RunGrantHoldRequest Hold(int? maxAttempts = 3) => new(Run, Function, maxAttempts);
 
-        private static RunGrantTokenRequest TokenAsk(int attempt = 2) => new(Tenant, Run, Function, attempt, "fn-pod-1");
+        private static RunGrantTokenRequest TokenAsk(int attempt = 2) => new(Tenant, Run, Function, attempt);
 
         private static async Task<int> StatusOf(Func<Task> act) => (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode;
 
@@ -154,18 +151,11 @@ namespace Functions.DomainService.Tests.TenantApp
         // ---- token ------------------------------------------------------------------------------------------------
 
         [Fact]
-        public async Task Token_WithoutTheServiceToken_Is401_AndTouchesNoGrant()
-        {
-            (await StatusOf(() => Grants().TokenAsync("pod-made-up", TokenAsk()))).Should().Be(401);
-            _store.Verify(s => s.TakeAttemptAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>()), Times.Never);
-        }
-
-        [Fact]
         public async Task Token_WhenSwitchedOff_503()
         {
             _options.RunGrants = new FunctionAppOptions.RunGrantOptions { Enabled = false };
 
-            (await StatusOf(() => Grants().TokenAsync(Service, TokenAsk()))).Should().Be(503);
+            (await StatusOf(() => Grants().TokenAsync(TokenAsk()))).Should().Be(503);
         }
 
         [Theory]
@@ -173,7 +163,7 @@ namespace Functions.DomainService.Tests.TenantApp
         [InlineData(11)]
         public async Task Token_ForAnAttemptOutsideOneToTen_Is400(int attempt)
         {
-            (await StatusOf(() => Grants().TokenAsync(Service, TokenAsk(attempt)))).Should().Be(400);
+            (await StatusOf(() => Grants().TokenAsync(TokenAsk(attempt)))).Should().Be(400);
             _store.Verify(s => s.TakeAttemptAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>()), Times.Never);
         }
 
@@ -182,7 +172,7 @@ namespace Functions.DomainService.Tests.TenantApp
         {
             _store.Setup(s => s.TakeAttemptAsync(Tenant, Run, Function, 1, _now)).ReturnsAsync(new RunGrantTake(RunGrantTakeOutcome.AttemptUsed, null));
 
-            (await StatusOf(() => Grants().TokenAsync(Service, TokenAsk(attempt: 1)))).Should().Be(409, "an HTTP run's grant counts attempt 1 as served");
+            (await StatusOf(() => Grants().TokenAsync(TokenAsk(attempt: 1)))).Should().Be(409, "an HTTP run's grant counts attempt 1 as served");
             _redeemer.VerifyNoOtherCalls();
         }
 
@@ -213,9 +203,9 @@ namespace Functions.DomainService.Tests.TenantApp
             _store.Setup(s => s.TakeAttemptAsync(Tenant, Run, Function, 2, _now)).ReturnsAsync(new RunGrantTake(RunGrantTakeOutcome.Taken, GrantId));
             _redeemer.Setup(r => r.RedeemAsync(Tenant, GrantId, It.IsAny<CancellationToken>())).ReturnsAsync(MintedToken);
 
-            (await Grants().TokenAsync(Service, TokenAsk())).Should().Be(new RunGrantTokenView(MintedToken));
+            (await Grants().TokenAsync(TokenAsk())).Should().Be(new RunGrantTokenView(MintedToken));
             _audit.Verify(a => a.WriteAsync(Tenant, "runGrant.token", "service", It.Is<IReadOnlyDictionary<string, string>>(d =>
-                d["issued"] == "true" && d["attempt"] == "2" && d["pod"] == "fn-pod-1" && !d.Values.Contains(MintedToken) && !d.Values.Contains(GrantId)), It.IsAny<CancellationToken>()), Times.Once);
+                d["issued"] == "true" && d["attempt"] == "2" && !d.Values.Contains(MintedToken) && !d.Values.Contains(GrantId)), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Theory]
@@ -226,7 +216,7 @@ namespace Functions.DomainService.Tests.TenantApp
         {
             _store.Setup(s => s.TakeAttemptAsync(Tenant, Run, Function, 2, _now)).ReturnsAsync(new RunGrantTake(outcome, null));
 
-            (await StatusOf(() => Grants().TokenAsync(Service, TokenAsk()))).Should().Be(status);
+            (await StatusOf(() => Grants().TokenAsync(TokenAsk()))).Should().Be(status);
             _redeemer.Verify(r => r.RedeemAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
             _audit.Verify(a => a.WriteAsync(Tenant, "runGrant.token", "service", It.Is<IReadOnlyDictionary<string, string>>(d => d["refused"] == outcome.ToString()), It.IsAny<CancellationToken>()), Times.Once);
         }
@@ -238,14 +228,14 @@ namespace Functions.DomainService.Tests.TenantApp
             _store.Setup(s => s.TakeAttemptAsync(Tenant, Run, Function, 2, _now)).ReturnsAsync(new RunGrantTake(RunGrantTakeOutcome.Taken, GrantId));
             _redeemer.Setup(r => r.RedeemAsync(Tenant, GrantId, It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
 
-            (await StatusOf(() => Grants().TokenAsync(Service, TokenAsk()))).Should().Be(503);
+            (await StatusOf(() => Grants().TokenAsync(TokenAsk()))).Should().Be(503);
             _audit.Verify(a => a.WriteAsync(Tenant, "runGrant.token", "service", It.Is<IReadOnlyDictionary<string, string>>(d => d["issued"] == "false"), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
         public async Task Token_WithABadTenantId_Is400()
         {
-            (await StatusOf(() => Grants().TokenAsync(Service, TokenAsk() with { TenantId = "a:b" }))).Should().Be(400);
+            (await StatusOf(() => Grants().TokenAsync(TokenAsk() with { TenantId = "a:b" }))).Should().Be(400);
         }
 
         // ---- release ----------------------------------------------------------------------------------------------
@@ -256,7 +246,7 @@ namespace Functions.DomainService.Tests.TenantApp
             _options.RunGrants = new FunctionAppOptions.RunGrantOptions { Enabled = false };
             _store.Setup(s => s.ReleaseAsync(Tenant, Run, Function)).ReturnsAsync(GrantId);
 
-            await Grants().ReleaseAsync(Service, new RunGrantReleaseRequest(Tenant, Run, Function, "fn-pod-1"));
+            await Grants().ReleaseAsync(new RunGrantReleaseRequest(Tenant, Run, Function));
 
             _grants.Verify(g => g.DeleteAsync(GrantId), Times.Once);
             _audit.Verify(a => a.WriteAsync(Tenant, "runGrant.release", "service", It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -265,16 +255,9 @@ namespace Functions.DomainService.Tests.TenantApp
         [Fact]
         public async Task Release_OfARunWithoutGrant_DoesNothing()
         {
-            await Grants().ReleaseAsync(Service, new RunGrantReleaseRequest(Tenant, Run, Function, null));
+            await Grants().ReleaseAsync(new RunGrantReleaseRequest(Tenant, Run, Function));
 
             _grants.Verify(g => g.DeleteAsync(It.IsAny<string>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task Release_WithoutTheServiceToken_Is401()
-        {
-            (await StatusOf(() => Grants().ReleaseAsync(null, new RunGrantReleaseRequest(Tenant, Run, Function, null)))).Should().Be(401);
-            _store.Verify(s => s.ReleaseAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
         // ---- caller version ---------------------------------------------------------------------------------------

@@ -21,14 +21,14 @@ namespace Functions.DomainService.TenantApp.RunGrants
     /// </summary>
     public sealed record RunGrantStatusView(bool Enabled, int Minutes, int MaxAttempts, bool ActionGrants);
 
-    /// <summary>One attempt's token (from the blocks-functions service; the tenant is the one its door read).</summary>
-    public sealed record RunGrantTokenRequest(string? TenantId, string? RunId, string? FunctionId, int? Attempt, string? Pod);
+    /// <summary>One attempt's token (from the blocks-functions service door over Redis; the tenant is the one the door verified).</summary>
+    public sealed record RunGrantTokenRequest(string? TenantId, string? RunId, string? FunctionId, int? Attempt);
 
     /// <summary>The fresh token of one attempt.</summary>
     public sealed record RunGrantTokenView(string AccessToken);
 
     /// <summary>The run ended: its grant goes (from the blocks-functions service).</summary>
-    public sealed record RunGrantReleaseRequest(string? TenantId, string? RunId, string? FunctionId, string? Pod);
+    public sealed record RunGrantReleaseRequest(string? TenantId, string? RunId, string? FunctionId);
 
     /// <summary>The version material of the validated caller token IAM checks on every exchange.</summary>
     public sealed record RunGrantCallerVersion(string? TokenVersion, string? SecurityStamp)
@@ -55,7 +55,7 @@ namespace Functions.DomainService.TenantApp.RunGrants
     /// <summary>
     /// Run grants: the old platform's delegated retries. When an async run of a token function is accepted, its code
     /// holds a grant with the caller's own (still valid) token; each later attempt asks for a fresh token of that
-    /// caller through the blocks-functions service door, once per attempt. The grant lives at most 2 hours and goes
+    /// caller through the blocks-functions service door (Redis request and reply, no HTTP), once per attempt. The grant lives at most 2 hours and goes
     /// when the run ends.
     /// </summary>
     public interface IRunGrantService
@@ -64,16 +64,15 @@ namespace Functions.DomainService.TenantApp.RunGrants
 
         Task<RunGrantHeldView> HoldAsync(BlocksContext? caller, RunGrantCallerVersion version, RunGrantHoldRequest? request, CancellationToken cancellationToken = default);
 
-        Task<RunGrantTokenView> TokenAsync(string? bearerToken, RunGrantTokenRequest? request, CancellationToken cancellationToken = default);
+        Task<RunGrantTokenView> TokenAsync(RunGrantTokenRequest? request, CancellationToken cancellationToken = default);
 
-        Task ReleaseAsync(string? bearerToken, RunGrantReleaseRequest? request, CancellationToken cancellationToken = default);
+        Task ReleaseAsync(RunGrantReleaseRequest? request, CancellationToken cancellationToken = default);
     }
 
     /// <inheritdoc cref="IRunGrantService"/>
     public sealed partial class RunGrantService(
         IOptions<FunctionAppOptions> options,
         RunGrantParts parts,
-        IServiceCallerAuthenticator auth,
         ILogger<RunGrantService> logger,
         TimeProvider? clock = null) : IRunGrantService
     {
@@ -127,9 +126,8 @@ namespace Functions.DomainService.TenantApp.RunGrants
             return new RunGrantHeldView(runId, expiresAt);
         }
 
-        public async Task<RunGrantTokenView> TokenAsync(string? bearerToken, RunGrantTokenRequest? request, CancellationToken cancellationToken = default)
+        public async Task<RunGrantTokenView> TokenAsync(RunGrantTokenRequest? request, CancellationToken cancellationToken = default)
         {
-            auth.RequireCallback(bearerToken);
             RequireOn();
             FunctionAppTenantIds.Require(request?.TenantId);
             var tenantId = request!.TenantId!;
@@ -142,7 +140,7 @@ namespace Functions.DomainService.TenantApp.RunGrants
             }
 
             var take = await parts.Store.TakeAttemptAsync(tenantId, runId, functionId, attempt, _clock.GetUtcNow());
-            var details = AuditDetails(runId, functionId, request.Pod);
+            var details = AuditDetails(runId, functionId);
             details["attempt"] = attempt.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (take.Outcome != RunGrantTakeOutcome.Taken)
             {
@@ -159,9 +157,8 @@ namespace Functions.DomainService.TenantApp.RunGrants
                 : new RunGrantTokenView(token);
         }
 
-        public async Task ReleaseAsync(string? bearerToken, RunGrantReleaseRequest? request, CancellationToken cancellationToken = default)
+        public async Task ReleaseAsync(RunGrantReleaseRequest? request, CancellationToken cancellationToken = default)
         {
-            auth.RequireCallback(bearerToken);
             FunctionAppTenantIds.Require(request?.TenantId);
             var tenantId = request!.TenantId!;
             var (runId, functionId) = RequireRun(request.RunId, request.FunctionId);
@@ -169,7 +166,7 @@ namespace Functions.DomainService.TenantApp.RunGrants
             var grantId = await parts.Store.ReleaseAsync(tenantId, runId, functionId);
             if (grantId is null) return;
             await parts.Grants.DeleteAsync(grantId);
-            await parts.Audit.WriteAsync(tenantId, "runGrant.release", "service", AuditDetails(runId, functionId, request.Pod), cancellationToken);
+            await parts.Audit.WriteAsync(tenantId, "runGrant.release", "service", AuditDetails(runId, functionId), cancellationToken);
         }
 
         private void RequireOn()
@@ -197,12 +194,8 @@ namespace Functions.DomainService.TenantApp.RunGrants
             }
         }
 
-        private static Dictionary<string, string> AuditDetails(string runId, string functionId, string? pod)
-        {
-            var details = new Dictionary<string, string> { [RunIdKey] = runId, [FunctionIdKey] = functionId };
-            if (!string.IsNullOrEmpty(pod) && pod.Length <= 253) details["pod"] = pod;
-            return details;
-        }
+        private static Dictionary<string, string> AuditDetails(string runId, string functionId)
+            => new() { [RunIdKey] = runId, [FunctionIdKey] = functionId };
 
         private FunctionAppException HoldRefusal(RunGrantHoldOutcome outcome, string tenantId)
         {
