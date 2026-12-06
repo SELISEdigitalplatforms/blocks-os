@@ -170,7 +170,6 @@ namespace Api.Tests.Logic.Controllers
             Row(typeof(FunctionAppLockfileController), "Get", FunctionRead),
             Row(typeof(FunctionAppLockfileController), "Set", FunctionManage),
             Row(typeof(FunctionAppConfigController), "Status", FunctionRead),
-            Row(typeof(FunctionAppDeployController), "Prepare", FunctionManage),
             Row(typeof(FunctionAppDeployController), "GetPlan", FunctionRead),
             Row(typeof(FunctionAppDeployController), "SetPlan", FunctionManage),
         };
@@ -189,8 +188,6 @@ namespace Api.Tests.Logic.Controllers
 
         [Theory]
         [InlineData(typeof(global::Api.Controllers.Logic.FunctionAppCallerController), "RolePermissions")]
-        [InlineData(typeof(global::Api.Controllers.Logic.FunctionAppCallerRunGrantController), "Hold")]
-        [InlineData(typeof(global::Api.Controllers.Logic.FunctionAppCallerRunGrantController), "Status")]
         public void CallerRoutes_NeedASignedInCaller_ButNoNamedPermission(Type controller, string action)
         {
             // Asked by function code with its caller's token: the callers of a function are the project's users.

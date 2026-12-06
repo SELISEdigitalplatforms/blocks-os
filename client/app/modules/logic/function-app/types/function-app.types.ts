@@ -87,7 +87,6 @@ export interface IFunctionAppSettings {
   workflowStepEnabled: boolean;
   deployedCommitId: string | null;
   previousCommitId: string | null;
-  loginsIssuedAt: string | null;
 }
 
 export interface IUpdateSettingsPayload {

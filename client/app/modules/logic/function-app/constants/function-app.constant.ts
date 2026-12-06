@@ -13,9 +13,7 @@ export const FUNCTION_APP_ENDPOINTS = {
   WORKSPACE_HISTORY: `${BASE}/workspace/history`,
   WORKSPACE_COMMITS: `${BASE}/workspace/commits`,
   WORKSPACE_RESTORE: `${BASE}/workspace/restore`,
-  /** OS: tenant logins and snapshot, asked before every deploy or rollback (the service itself is called directly). */
-  PREPARE: `${BASE}/prepare`,
-  /** OS: the plan it keeps and writes into the tenant snapshot. */
+  /** OS: the plan it keeps (the Function BE reads it from the OS data). */
   PLAN: `${BASE}/plan`,
   SETTINGS: `${BASE}/settings`,
   /** Deployed functions with visibility, access rules and routes (workflow function step). */

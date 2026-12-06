@@ -8,55 +8,14 @@ namespace Functions.DomainService.TenantApp
     {
         public const string SectionName = "Functions:App";
 
-        public MongoLoginOptions Mongo { get; set; } = new();
-        public BlocksApiOptions Blocks { get; set; } = new();
         public NpmOptions Npm { get; set; } = new();
         public GatewayOptions Gateway { get; set; } = new();
-        public RunGrantOptions RunGrants { get; set; } = new();
-
-        /// <summary>The pods' DB login (ctx.db). It is on the tenant's own database (<c>Tenants.DBName</c>); there is no separate function database.</summary>
-        public sealed class MongoLoginOptions
-        {
-            /// <summary>mongodb:// URL the pods connect to, without user and password. Empty = no DB login (ctx.db unavailable).</summary>
-            public string Url { get; set; } = string.Empty;
-        }
-
-        /// <summary>The project's Blocks API functions call with <c>ctx.blocks</c>. Empty base URL = not offered.</summary>
-        public sealed class BlocksApiOptions
-        {
-            public string BaseUrl { get; set; } = string.Empty;
-        }
 
         /// <summary>The cluster Gateway that serves <c>/api/fn</c> (the workflow "function" step calls it). Not a secret.</summary>
         public sealed class GatewayOptions
         {
             /// <summary>Base URL inside the cluster, e.g. <c>http://fn-gateway-envoy.envoy-gateway-system.svc</c>. Empty = the step fails with "not set up".</summary>
             public string BaseUrl { get; set; } = string.Empty;
-        }
-
-        /// <summary>
-        /// Run grants: a later attempt of a function run gets a fresh token of the caller who started it (the old
-        /// platform's delegated retries). On by default; set false as the off switch. The limits below apply when it is on.
-        /// </summary>
-        public sealed class RunGrantOptions
-        {
-            /// <summary>The longest a grant may live (also its fixed life).</summary>
-            public const int MaxMinutes = 120;
-
-            /// <summary>The most attempts one grant may get a token for (old retry policies allowed 5).</summary>
-            public const int MaxAttemptsLimit = 10;
-
-            /// <summary>Off = holding answers 503 and no token is issued.</summary>
-            public bool Enabled { get; set; } = true;
-
-            /// <summary>Life of a grant in minutes; at most <see cref="MaxMinutes"/>.</summary>
-            public int Minutes { get; set; } = MaxMinutes;
-
-            /// <summary>Live grants per project; more are refused (429).</summary>
-            public int MaxPerTenant { get; set; } = 2000;
-
-            /// <summary>Live grants per user in a project, so one user cannot use up the project's share.</summary>
-            public int MaxPerUser { get; set; } = 200;
         }
 
         /// <summary>npm registry search (package list in the editor).</summary>

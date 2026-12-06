@@ -1023,20 +1023,6 @@
   },
   {
     "area": "logic",
-    "method": "POST",
-    "template": "api/functionapp/caller/run-grants",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppCallerRunGrantController.cs (FunctionAppCallerRunGrantController) - old-function migration: hold a run grant with the caller's own token (delegated retries)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/caller/run-grants",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppCallerRunGrantController.cs (FunctionAppCallerRunGrantController) - old-function migration: whether run grants are on"
-  },
-  {
-    "area": "logic",
     "method": "GET",
     "template": "api/functionapp/settings/lockfile",
     "anonymous": false,
@@ -1048,13 +1034,6 @@
     "template": "api/functionapp/settings/lockfile",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppLockfileController.cs (FunctionAppLockfileController) - old-function migration: carry an old lockfile so the build pins transitive versions"
-  },
-  {
-    "area": "logic",
-    "method": "POST",
-    "template": "api/functionapp/prepare",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App: what OS owns around a deploy (the console calls the blocks-functions service directly)"
   },
   {
     "area": "logic",
@@ -1104,13 +1083,6 @@
     "template": "api/functionapp/functions/{functionId}/access/users",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppAccessController.cs (FunctionAppAccessController) - function access.resource Who can call panel (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "POST",
-    "template": "api/functionapp/settings/logins/rotate",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppSettingsController.cs (FunctionAppSettingsController) - Tenant Function App, added on branch function (docs/function-app.md)"
   },
   {
     "area": "logic",

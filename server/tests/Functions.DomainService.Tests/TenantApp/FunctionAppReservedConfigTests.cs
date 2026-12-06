@@ -2,7 +2,6 @@ using FluentAssertions;
 using Functions.DomainService.Nodes;
 using Functions.DomainService.Services;
 using Functions.DomainService.TenantApp;
-using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Tenants;
 using Moq;
@@ -24,7 +23,7 @@ namespace Functions.DomainService.Tests.TenantApp
         private readonly Mock<IFunctionAppChangeSignals> _signals = new();
 
         private FunctionAppSettingsService Settings()
-            => new(_tenants.Object, Mock.Of<ITenantLoginService>(), _signals.Object, Mock.Of<IFunctionAppAuditWriter>());
+            => new(_tenants.Object, _signals.Object, Mock.Of<IFunctionAppAuditWriter>());
 
         private FunctionAppConfigService Config()
             => new(_tenants.Object, Mock.Of<ISecretResolver>(), _signals.Object, Mock.Of<IFunctionAppAuditWriter>());

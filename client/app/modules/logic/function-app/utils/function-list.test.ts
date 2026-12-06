@@ -17,7 +17,6 @@ const settings = (patch: Partial<IFunctionAppSettings> = {}): IFunctionAppSettin
   workflowStepEnabled: true,
   deployedCommitId: "c1",
   previousCommitId: null,
-  loginsIssuedAt: null,
   ...patch,
 });
 

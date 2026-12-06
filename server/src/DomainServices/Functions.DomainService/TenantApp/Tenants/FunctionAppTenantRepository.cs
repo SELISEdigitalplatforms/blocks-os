@@ -8,12 +8,6 @@ namespace Functions.DomainService.TenantApp.Tenants
     {
         Task<FunctionAppTenantEntity?> GetAsync(string tenantId, CancellationToken cancellationToken = default);
 
-        /// <summary>Raises the version with nothing else changed (a project change that shows in the snapshot).</summary>
-        Task<FunctionAppTenantEntity> BumpVersionAsync(string tenantId, CancellationToken cancellationToken = default);
-
-        /// <summary>The ids of every tenant with a function app record (the snapshot backfill).</summary>
-        Task<IReadOnlyList<string>> ListTenantIdsAsync(CancellationToken cancellationToken = default);
-
         /// <summary>Applies the given settings (null = unchanged) and raises the version.</summary>
         Task<FunctionAppTenantEntity> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default);
 
@@ -23,10 +17,7 @@ namespace Functions.DomainService.TenantApp.Tenants
         /// </summary>
         Task<FunctionAppTenantEntity?> ReplaceConfigAsync(string tenantId, Dictionary<string, string> config, long expectedVersion, string? actor, CancellationToken cancellationToken = default);
 
-        /// <summary>Records the login names and raises the version (a rotation must look newer to the pods).</summary>
-        Task<FunctionAppTenantEntity> SetLoginsAsync(string tenantId, string redisUser, string? mongoUser, string? mongoDatabase, CancellationToken cancellationToken = default);
-
-        /// <summary>Stores the plan and raises the version (the snapshot must look newer to the service).</summary>
+        /// <summary>Stores the plan and raises the version.</summary>
         Task<FunctionAppTenantEntity> SetPlanAsync(string tenantId, FunctionAppPlan plan, string? actor, CancellationToken cancellationToken = default);
 
         /// <summary>Records the commit now live; the one live before becomes the previous commit.</summary>
@@ -71,13 +62,6 @@ namespace Functions.DomainService.TenantApp.Tenants
         public async Task<FunctionAppTenantEntity?> GetAsync(string tenantId, CancellationToken cancellationToken = default)
             => await Collection().Find(t => t.TenantId == tenantId).FirstOrDefaultAsync(cancellationToken);
 
-        public async Task<IReadOnlyList<string>> ListTenantIdsAsync(CancellationToken cancellationToken = default)
-            => await Collection().Find(Builders<FunctionAppTenantEntity>.Filter.Empty)
-                .Project(t => t.TenantId).ToListAsync(cancellationToken);
-
-        public Task<FunctionAppTenantEntity> BumpVersionAsync(string tenantId, CancellationToken cancellationToken = default)
-            => UpsertAsync(tenantId, Builders<FunctionAppTenantEntity>.Update.Set(t => t.UpdatedBy, "project-change"), cancellationToken);
-
         public Task<FunctionAppTenantEntity> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(change);
@@ -111,13 +95,6 @@ namespace Functions.DomainService.TenantApp.Tenants
                 return null;
             }
         }
-
-        public Task<FunctionAppTenantEntity> SetLoginsAsync(string tenantId, string redisUser, string? mongoUser, string? mongoDatabase, CancellationToken cancellationToken = default)
-            => UpsertAsync(tenantId, Builders<FunctionAppTenantEntity>.Update
-                .Set(t => t.RedisUser, redisUser)
-                .Set(t => t.MongoUser, mongoUser)
-                .Set(t => t.MongoDatabase, mongoDatabase)
-                .Set(t => t.LoginsIssuedAt, DateTime.UtcNow), cancellationToken);
 
         public Task<FunctionAppTenantEntity> SetPlanAsync(string tenantId, FunctionAppPlan plan, string? actor, CancellationToken cancellationToken = default)
             => UpsertAsync(tenantId, Builders<FunctionAppTenantEntity>.Update.Set(t => t.Plan, plan).Set(t => t.UpdatedBy, actor), cancellationToken);

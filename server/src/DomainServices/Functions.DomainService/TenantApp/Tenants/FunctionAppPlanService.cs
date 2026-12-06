@@ -1,8 +1,6 @@
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Monitor;
-using Functions.DomainService.TenantApp.Runtime;
 using MongoDB.Bson.Serialization.Attributes;
 
 namespace Functions.DomainService.TenantApp.Tenants
@@ -18,8 +16,8 @@ namespace Functions.DomainService.TenantApp.Tenants
     }
 
     /// <summary>
-    /// The plan of a tenant's function app (blocks-functions service-api.yaml <c>Plan</c>). OS owns it and writes it into
-    /// the tenant snapshot (<c>fnsys:snapshot:{t}</c>, field <c>plan</c>); the service reads it only from there.
+    /// The plan of a tenant's function app (blocks-functions service-api.yaml <c>Plan</c>). OS owns it and stores it on
+    /// <c>FunctionAppTenants.Plan</c>; the Function BE reads it from there (read-only).
     /// </summary>
     [BsonIgnoreExtraElements]
     public sealed class FunctionAppPlan
@@ -39,13 +37,13 @@ namespace Functions.DomainService.TenantApp.Tenants
     {
         Task<FunctionAppPlan?> GetAsync(string tenantId, CancellationToken cancellationToken = default);
 
-        /// <summary>Checks and stores the plan, then writes the tenant snapshot. 400 for a plan that is not valid.</summary>
+        /// <summary>Checks and stores the plan. 400 for a plan that is not valid.</summary>
         Task<FunctionAppPlan> SetAsync(string tenantId, string? actor, FunctionAppPlan? plan, CancellationToken cancellationToken = default);
     }
 
     /// <inheritdoc cref="IFunctionAppPlanService"/>
     public sealed partial class FunctionAppPlanService(
-        IFunctionAppTenantRepository tenants, ITenantSnapshotPublisher snapshots, IFunctionAppAuditWriter audit) : IFunctionAppPlanService
+        IFunctionAppTenantRepository tenants, IFunctionAppAuditWriter audit) : IFunctionAppPlanService
     {
         public const string Free = "free";
         public const string Subscribed = "subscribed";
@@ -68,7 +66,6 @@ namespace Functions.DomainService.TenantApp.Tenants
             FunctionAppTenantIds.Require(tenantId);
             var clean = Clean(plan);
             await tenants.SetPlanAsync(tenantId, clean, actor, cancellationToken);
-            await snapshots.PublishAsync(tenantId, cancellationToken);
             await audit.WriteAsync(tenantId, "plan.changed", actor, new Dictionary<string, string>
             {
                 ["plan"] = clean.Plan,

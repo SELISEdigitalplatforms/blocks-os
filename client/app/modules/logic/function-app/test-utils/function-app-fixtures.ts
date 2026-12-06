@@ -51,7 +51,6 @@ export const settingsFixture = (patch: Partial<IFunctionAppSettings> = {}): IFun
   workflowStepEnabled: true,
   deployedCommitId: null,
   previousCommitId: null,
-  loginsIssuedAt: null,
   ...patch,
 });
 

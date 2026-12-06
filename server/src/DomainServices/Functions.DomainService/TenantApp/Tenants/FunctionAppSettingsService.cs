@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Monitor;
 
 namespace Functions.DomainService.TenantApp.Tenants
@@ -8,17 +7,16 @@ namespace Functions.DomainService.TenantApp.Tenants
     public sealed record FunctionAppSettingsView(
         string TenantId, string Namespace, long Version,
         IReadOnlyDictionary<string, string> Config, IReadOnlyList<string> SecretNames, IReadOnlyList<string> PausedFunctions,
-        string? DeployedCommitId, string? PreviousCommitId, DateTime? LoginsIssuedAt,
+        string? DeployedCommitId, string? PreviousCommitId,
         bool WebSocketsEnabled = true, bool WorkflowStepEnabled = true);
 
     /// <summary>
-    /// ctx.config, the secrets functions may read, paused functions and login rotation. Every change raises the version and sends a change signal, so running pods fetch bootstrap again.
+    /// ctx.config, the secrets functions may read, paused functions and the project switches. Every change raises the version and sends a change signal, so running pods read their settings again.
     /// </summary>
     public interface IFunctionAppSettingsService
     {
         Task<FunctionAppSettingsView> GetAsync(string tenantId, CancellationToken cancellationToken = default);
         Task<FunctionAppSettingsView> UpdateAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default);
-        Task RotateLoginsAsync(string tenantId, string? actor, CancellationToken cancellationToken = default);
     }
 
     /// <inheritdoc cref="IFunctionAppSettingsService"/>
@@ -30,15 +28,12 @@ namespace Functions.DomainService.TenantApp.Tenants
         private const int MaxConfigTries = 3;
 
         private readonly IFunctionAppTenantRepository _tenants;
-        private readonly ITenantLoginService _logins;
         private readonly IFunctionAppChangeSignals _signals;
         private readonly IFunctionAppAuditWriter _audit;
 
-        public FunctionAppSettingsService(IFunctionAppTenantRepository tenants, ITenantLoginService logins,
-            IFunctionAppChangeSignals signals, IFunctionAppAuditWriter audit)
+        public FunctionAppSettingsService(IFunctionAppTenantRepository tenants, IFunctionAppChangeSignals signals, IFunctionAppAuditWriter audit)
         {
             _tenants = tenants;
-            _logins = logins;
             _signals = signals;
             _audit = audit;
         }
@@ -74,12 +69,6 @@ namespace Functions.DomainService.TenantApp.Tenants
                 ["workflowStepEnabled"] = change.WorkflowStepEnabled?.ToString() ?? string.Empty,
             }, cancellationToken);
             return View(tenant);
-        }
-
-        public async Task RotateLoginsAsync(string tenantId, string? actor, CancellationToken cancellationToken = default)
-        {
-            await _logins.RotateAsync(tenantId, actor, cancellationToken);
-            await _audit.WriteAsync(tenantId, "logins.rotated", actor, null, cancellationToken);
         }
 
         /// <summary>The whole config by compare-and-swap, keeping the stored reserved keys (also one Blocks writes meanwhile); then the other fields.</summary>
@@ -136,7 +125,7 @@ namespace Functions.DomainService.TenantApp.Tenants
 
         /// <summary>What users see: the reserved config keys (<see cref="ReservedConfigKeys"/>) are left out.</summary>
         internal static FunctionAppSettingsView View(FunctionAppTenantEntity t) => new(
-            t.TenantId, t.Namespace, t.Version, ReservedConfigKeys.Visible(t.Config), t.SecretNames, t.PausedFunctions, t.DeployedCommitId, t.PreviousCommitId, t.LoginsIssuedAt,
+            t.TenantId, t.Namespace, t.Version, ReservedConfigKeys.Visible(t.Config), t.SecretNames, t.PausedFunctions, t.DeployedCommitId, t.PreviousCommitId,
             t.WebSocketsEnabled, t.WorkflowStepEnabled);
     }
 }

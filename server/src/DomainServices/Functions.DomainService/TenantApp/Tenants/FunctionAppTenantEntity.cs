@@ -16,7 +16,7 @@ namespace Functions.DomainService.TenantApp.Tenants
         /// <summary>Kubernetes namespace of the tenant pods (<c>fn-&lt;id lowercased&gt;</c>); maps a start token to this tenant.</summary>
         public string Namespace { get; set; } = string.Empty;
 
-        /// <summary>Change version: grows with every change pods must see (bootstrap tenant.version, change signals).</summary>
+        /// <summary>Change version: grows with every change pods must see.</summary>
         public long Version { get; set; }
 
         /// <summary>Non-secret settings given to functions as ctx.config.</summary>
@@ -34,15 +34,10 @@ namespace Functions.DomainService.TenantApp.Tenants
         /// <summary>Workflow function steps may call the functions. A record written before this field existed reads as on.</summary>
         public bool WorkflowStepEnabled { get; set; } = true;
 
-        /// <summary>The plan OS keeps for the project (written into the tenant snapshot); null = the service defaults.</summary>
+        /// <summary>The plan OS keeps for the project (the Function BE reads it from here); null = the service defaults.</summary>
         public FunctionAppPlan? Plan { get; set; }
 
-        public string? RedisUser { get; set; }
-        public string? MongoUser { get; set; }
-        public string? MongoDatabase { get; set; }
-        public DateTime? LoginsIssuedAt { get; set; }
-
-        /// <summary>The commit live in the pods (set by a successful deploy callback); Actions route by its settings.</summary>
+        /// <summary>The commit live in the pods (recorded by the console when its deploy succeeded); Actions route by its settings.</summary>
         public string? DeployedCommitId { get; set; }
 
         /// <summary>The commit live before <see cref="DeployedCommitId"/> (what a rollback goes back to).</summary>

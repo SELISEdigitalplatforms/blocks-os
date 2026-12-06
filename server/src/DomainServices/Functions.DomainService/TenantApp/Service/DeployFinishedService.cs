@@ -1,6 +1,5 @@
 using Functions.DomainService.TenantApp.Access;
 using Functions.DomainService.TenantApp.Events;
-using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Tenants;
 using Microsoft.Extensions.Logging;

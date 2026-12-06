@@ -1,5 +1,4 @@
 using Functions.DomainService.TenantApp.Events;
-using Functions.DomainService.TenantApp.Logins;
 
 namespace Functions.DomainService.TenantApp.Monitor
 {

@@ -69,9 +69,7 @@ namespace Functions.DomainService.Tests.TenantApp
         [InlineData("""{ "rateLimitPerMinute": 1.5 }""", "rateLimitPerMinute")]
         [InlineData("""{ "visibility": "public", "invalidToken": "ignore" }""", "invalidToken")]
         [InlineData("""{ "allowImpersonatedToken": "yes" }""", "allowImpersonatedToken")]
-        [InlineData("""{ "actionGrantAttempts": 0 }""", "actionGrantAttempts")]
-        [InlineData("""{ "actionGrantAttempts": 11 }""", "actionGrantAttempts")]
-        [InlineData("""{ "actionGrantAttempts": "3" }""", "actionGrantAttempts")]
+        [InlineData("""{ "actionGrantAttempts": 3 }""", "actionGrantAttempts")]
         public void FunctionSettings_UnknownFieldsAndBadValues_AreRefusedAtSave(string settings, string field)
             => WorkspaceSettings.Problem(OrdersSettings, settings).Should().Contain(field);
 
@@ -171,15 +169,6 @@ namespace Functions.DomainService.Tests.TenantApp
             WorkspaceSettings.Problem(OrdersSettings, """{ "access": { "roles": ["admin"] } }""").Should().BeNull("visibility defaults to private");
 
             WorkspaceSettings.FunctionEntry("orders", OrdersFile, settings)["access"]!["combine"]!.GetValue<string>().Should().Be("and");
-        }
-
-        [Fact]
-        public void ActionGrantAttempts_IsAccepted_ButKeptFromTheBuild_ItIsAnOsSetting()
-        {
-            const string settings = """{ "triggers": ["action"], "actions": ["order.created"], "actionGrantAttempts": 3 }""";
-            WorkspaceSettings.Problem(OrdersSettings, settings).Should().BeNull();
-            WorkspaceSettings.FunctionEntry("orders", OrdersFile, settings).ContainsKey("actionGrantAttempts").Should().BeFalse();
-            WorkspaceSettings.ActionGrantAttemptsOf(settings).Should().Be(3);
         }
 
         [Fact]

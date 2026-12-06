@@ -1,11 +1,7 @@
-using System.Text.Json;
 using FluentAssertions;
 using Functions.DomainService.TenantApp;
-using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Packages;
-using Functions.DomainService.TenantApp.Runtime;
-using Functions.DomainService.TenantApp.Service;
 using Functions.DomainService.TenantApp.Tenants;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -13,47 +9,19 @@ using Moq;
 
 namespace Functions.DomainService.Tests.TenantApp
 {
-    /// <summary>What OS keeps around a deploy (preparation, plan; OS never calls the service) and the npm search when the registry is down.</summary>
+    /// <summary>The plan OS keeps (OS never calls the service) and the npm search when the registry is down.</summary>
     public sealed class FunctionAppServiceTests
     {
         private const string Tenant = "TENANTA";
         private const string User = "u1";
         private const string Dayjs = "dayjs";
         private readonly Mock<IFunctionAppTenantRepository> _tenants = new();
-        private readonly Mock<ITenantLoginService> _logins = new();
-        private readonly Mock<ITenantSnapshotPublisher> _snapshots = new();
         private readonly Mock<IFunctionAppAuditWriter> _audit = new();
 
-        private DeployPreparation Preparation() => new(_logins.Object, _snapshots.Object);
-
-        private FunctionAppPlanService Plans() => new(_tenants.Object, _snapshots.Object, _audit.Object);
+        private FunctionAppPlanService Plans() => new(_tenants.Object, _audit.Object);
 
         [Fact]
-        public async Task Prepare_IssuesTheLoginsThenWritesTheSnapshot()
-        {
-            var order = new List<string>();
-            _logins.Setup(l => l.GetOrIssueAsync(Tenant, It.IsAny<CancellationToken>())).Callback(() => order.Add("logins")).ReturnsAsync(new TenantLogins("r", "x", null, null, null));
-            _snapshots.Setup(s => s.PublishAsync(Tenant, It.IsAny<CancellationToken>())).Callback(() => order.Add("snapshot")).ReturnsAsync(true);
-
-            await Preparation().PrepareAsync(Tenant);
-
-            order.Should().Equal("logins", "snapshot");
-        }
-
-        [Fact]
-        public async Task Prepare_WhenTheLoginsCannotBeIssued_WritesNoSnapshot_AndAnswers503()
-        {
-            _logins.Setup(l => l.GetOrIssueAsync(Tenant, It.IsAny<CancellationToken>()))
-                .ThrowsAsync(FunctionAppException.Unavailable("The project logins are being issued; try again shortly."));
-
-            var act = () => Preparation().PrepareAsync(Tenant);
-
-            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(503);
-            _snapshots.Verify(s => s.PublishAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task Plan_IsStored_AndWrittenIntoTheSnapshot_FreeAlwaysOnePod()
+        public async Task Plan_IsStored_AndAudited_FreeAlwaysOnePod()
         {
             FunctionAppPlan? stored = null;
             _tenants.Setup(t => t.SetPlanAsync(Tenant, It.IsAny<FunctionAppPlan>(), User, It.IsAny<CancellationToken>()))
@@ -64,7 +32,7 @@ namespace Functions.DomainService.Tests.TenantApp
 
             answer.MaxPods.Should().Be(1);
             stored!.MaxPods.Should().Be(1);
-            _snapshots.Verify(s => s.PublishAsync(Tenant, It.IsAny<CancellationToken>()), Times.Once);
+            _audit.Verify(a => a.WriteAsync(Tenant, "plan.changed", User, It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Theory]
@@ -81,14 +49,6 @@ namespace Functions.DomainService.Tests.TenantApp
 
             (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(400);
             _tenants.Verify(t => t.SetPlanAsync(It.IsAny<string>(), It.IsAny<FunctionAppPlan>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
-        }
-
-        [Fact]
-        public void Snapshot_CarriesThePlanInTheServiceShape_AndLeavesItOutWhenNotSet()
-        {
-            var withPlan = JsonSerializer.Serialize(new TenantSnapshot { Plan = new FunctionAppPlan { Plan = "subscribed", MaxPods = 3, Size = new FunctionAppPlanSize { CpuRequest = "150m", CpuLimit = "200m", MemoryRequest = "300Mi", MemoryLimit = "400Mi" } } });
-            withPlan.Should().Contain("\"plan\":{\"plan\":\"subscribed\",\"maxPods\":3,\"size\":{\"cpuRequest\":\"150m\",\"cpuLimit\":\"200m\",\"memoryRequest\":\"300Mi\",\"memoryLimit\":\"400Mi\"}}");
-            JsonSerializer.Serialize(new TenantSnapshot()).Should().NotContain("\"plan\"");
         }
 
         // ---------------------------------------------------------------- npm

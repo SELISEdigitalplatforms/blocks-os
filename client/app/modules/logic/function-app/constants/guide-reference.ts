@@ -240,31 +240,6 @@ return { orders: isAdmin ? all : mine };`,
     errors: ["FN_FORBIDDEN", "FN_NO_TOKEN"],
   },
   {
-    id: "ctx.runGrant",
-    covers: ["runGrant"],
-    sdkTypes: ["FnRunGrant"],
-    name: "ctx.runGrant",
-    group: G.caller,
-    tag: "Caller",
-    meaning: "A fresh caller token for later tries of a job, for migrated functions that retry as the caller. hold keeps a grant while the caller is signed in, token gives a new token once per try, release ends it. Grants end after 2 hours. Never log or store the token.",
-    signature: [
-      "ctx.runGrant.hold(runId: string, options: { maxAttempts: number }): Promise<{ expiresAt: string }>",
-      "ctx.runGrant.token(runId: string, attempt: number): Promise<string>",
-      "ctx.runGrant.release(runId: string): Promise<void>",
-    ],
-    members: ["hold", "token", "release"],
-    limits: [
-      { label: "maxAttempts", value: "2 to 10" },
-      { label: "Grant lifetime", value: "2 hours" },
-    ],
-    example: `await ctx.runGrant.hold(input.jobId, { maxAttempts: 3 });
-// later, in the retry:
-const token = await ctx.runGrant.token(input.jobId, 2);
-// when the job is done:
-await ctx.runGrant.release(input.jobId);`,
-    errors: ["FN_RUN_GRANT_INVALID", "FN_RUN_GRANT_REFUSED", "FN_RUN_GRANT_UNAVAILABLE"],
-  },
-  {
     id: "ctx.requestId",
     covers: ["requestId"],
     name: "ctx.requestId",

@@ -1,6 +1,5 @@
 using Functions.DomainService.Nodes;
 using Functions.DomainService.Services;
-using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Monitor;
 
 namespace Functions.DomainService.TenantApp.Tenants

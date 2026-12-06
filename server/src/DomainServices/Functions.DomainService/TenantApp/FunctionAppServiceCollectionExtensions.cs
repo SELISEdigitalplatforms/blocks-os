@@ -1,12 +1,9 @@
 using Functions.DomainService.TenantApp.Access;
 using Functions.DomainService.TenantApp.Actions;
 using Functions.DomainService.TenantApp.Catalog;
-using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Packages;
 using Functions.DomainService.TenantApp.Playground;
-using Functions.DomainService.TenantApp.RunGrants;
-using Functions.DomainService.TenantApp.Runtime;
 using Functions.DomainService.TenantApp.Service;
 using Functions.DomainService.TenantApp.Tenants;
 using Functions.DomainService.TenantApp.Workspace;
@@ -31,29 +28,9 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IFunctionAppSettingsService, FunctionAppSettingsService>();
             services.AddSingleton<IFunctionAppConfigService, FunctionAppConfigService>();
 
-            // Tenant-scoped logins.
-            services.AddSingleton<ITenantRedisLoginIssuer, RedisAclLoginIssuer>();
-            services.AddSingleton<ITenantMongoLoginIssuer, MongoTenantLoginIssuer>();
-            services.TryAddSingleton<ITenantBusRuleIssuer, NoBusRuleIssuer>();
-            services.AddSingleton<ITenantLoginSecretStore, TenantLoginSecretStore>();
+            // The tenant pods' Redis (Actions into the inbox, change signals).
             services.AddSingleton<ITenantRedis, TenantRedis>();
             services.AddSingleton<IFunctionAppChangeSignals, FunctionAppChangeSignals>();
-            services.AddSingleton<TenantLoginParts>();
-            services.AddSingleton<ITenantLoginService, TenantLoginService>();
-
-            // The tenant snapshot the service door starts pods from (Blocks Redis, written by OS).
-            services.AddSingleton<ITenantJwtReader, TenantJwtReader>();
-            services.AddSingleton<IBootstrapComposer, BootstrapComposer>();
-            services.AddSingleton<ITenantSnapshotPublisher, TenantSnapshotPublisher>();
-            services.AddSingleton<ITenantSnapshotRefresher, TenantSnapshotRefresher>();
-
-            // Run grants: a retry's fresh caller token (old delegated retries), held by function code, issued through the service door (Redis request and reply).
-            services.AddSingleton<IRunGrantStore, RedisRunGrantStore>();
-            services.AddSingleton<IRunGrantRedeemer, GenesisRunGrantRedeemer>();
-            services.AddSingleton<RunGrantParts>();
-            services.AddSingleton<IRunGrantService, RunGrantService>();
-            services.AddSingleton<RunGrantBusHandler>();
-            services.AddSingleton<IActionRunGrantService, ActionRunGrantService>();
 
             // Monitor intake and reads.
             services.AddSingleton<IFunctionAppMonitorRepository, FunctionAppMonitorRepository>();
@@ -87,7 +64,6 @@ namespace Functions.DomainService.TenantApp
             // What OS owns around a deploy (the console calls the blocks-functions service itself; OS never does):
             // the preparation (logins, snapshot), the plan, the lockfile and the deploy result from the bus.
             services.AddSingleton<IFunctionAppDeployRepository, FunctionAppDeployRepository>();
-            services.AddSingleton<IDeployPreparation, DeployPreparation>();
             services.AddSingleton<IFunctionAppPlanService, FunctionAppPlanService>();
             services.AddSingleton<IFunctionAppLockfileRepository, FunctionAppLockfileRepository>();
             services.AddSingleton<IFunctionAppLockfileService, FunctionAppLockfileService>();
@@ -108,19 +84,6 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<ISavedRequestRepository, SavedRequestRepository>();
             services.AddSingleton<ISavedRequestService, SavedRequestService>();
             services.AddSingleton<IPlaygroundRunService, PlaygroundRunService>();
-            return services;
-        }
-
-        /// <summary>
-        /// Worker only: what the service sends or asks over the bus and the Blocks Redis (no HTTP to OS) — the service events
-        /// (<c>FunctionDeployFinished</c>, <c>FunctionServiceMonitor</c>, <c>FunctionTenantMinutes</c>), the run grant request
-        /// consumer and the snapshot backfill.
-        /// </summary>
-        public static IServiceCollection AddFunctionAppWorkerServices(this IServiceCollection services)
-        {
-            services.AddHostedService<RunGrantBusConsumer>();
-            services.AddHostedService<TenantSnapshotBackfillService>();
-            services.AddHostedService<TenantUpdateSubscriber>();
             return services;
         }
     }

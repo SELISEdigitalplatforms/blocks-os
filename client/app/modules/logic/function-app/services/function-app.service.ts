@@ -107,9 +107,7 @@ export class FunctionAppService {
 
   // Deploy and control: the blocks-functions user API, called from here (OS BE never calls it). Long operations answer
   // 202 at once; their progress comes from the deploy's event stream.
-  /** OS issues the tenant logins and writes the snapshot the pods start from; then the service is asked. */
   deploy = async (commitId: string): Promise<IDeployEntry> => {
-    await this.http.post(E.PREPARE, {});
     const accepted = await fnRequest<{ deployId: string }>("/deploys", { method: "POST", body: { commitId } });
     return acceptedEntry(accepted.deployId, "deploy", commitId);
   };
@@ -123,7 +121,6 @@ export class FunctionAppService {
   getDeploy = (deployId: string): Promise<IDeployRecord | null> => fnRequest(`/deploys/${encodeURIComponent(deployId)}`);
 
   rollback = async (): Promise<IDeployEntry> => {
-    await this.http.post(E.PREPARE, {});
     const accepted = await fnRequest<{ deployId: string }>("/rollback", { method: "POST" });
     return acceptedEntry(accepted.deployId, "rollback", null);
   };
