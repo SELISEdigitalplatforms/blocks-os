@@ -64,6 +64,29 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
+        public async Task AnActionRunsGrant_ServesAttemptOneToo_OnceEach_InRisingOrder()
+        {
+            var store = Store();
+            (await store.HoldAsync(Record("a1", maxAttempts: 2) with { FirstAttempt = 1 }, Wide, Now)).Should().Be(RunGrantHoldOutcome.Held);
+
+            (await store.TakeAttemptAsync(_tenant, "a1", Function, 1, Now)).Should().Be(new RunGrantTake(RunGrantTakeOutcome.Taken, "dg_a1"));
+            (await store.TakeAttemptAsync(_tenant, "a1", Function, 1, Now)).Outcome.Should().Be(RunGrantTakeOutcome.AttemptUsed, "a replay of attempt 1");
+            (await store.TakeAttemptAsync(_tenant, "a1", Function, 2, Now)).Outcome.Should().Be(RunGrantTakeOutcome.Taken);
+            (await store.TakeAttemptAsync(_tenant, "a1", Function, 3, Now)).Outcome.Should().Be(RunGrantTakeOutcome.OverMaxAttempts);
+        }
+
+        [Fact]
+        public async Task ConcurrentFirstAttemptsOfAnActionRun_OnlyOneWins()
+        {
+            var store = Store();
+            await store.HoldAsync(Record("a1") with { FirstAttempt = 1 }, Wide, Now);
+
+            var takes = await Task.WhenAll(Enumerable.Range(0, 25).Select(_ => store.TakeAttemptAsync(_tenant, "a1", Function, 1, Now)));
+
+            takes.Count(t => t.Outcome == RunGrantTakeOutcome.Taken).Should().Be(1);
+        }
+
+        [Fact]
         public async Task ConcurrentRetriesOfOneAttempt_OnlyOneWins()
         {
             var store = Store();

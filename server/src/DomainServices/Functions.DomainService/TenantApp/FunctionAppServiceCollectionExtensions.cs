@@ -60,6 +60,7 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IRunGrantRedeemer, GenesisRunGrantRedeemer>();
             services.AddSingleton<RunGrantParts>();
             services.AddSingleton<IRunGrantService, RunGrantService>();
+            services.AddSingleton<IActionRunGrantService, ActionRunGrantService>();
 
             // Monitor intake and reads.
             services.AddSingleton<IFunctionAppMonitorRepository, FunctionAppMonitorRepository>();

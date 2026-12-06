@@ -351,12 +351,14 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
   /**
    * Run grants: a later attempt of a long-running job gets a fresh token of the caller who started it, for up to
    * 2 hours. Hold one while the caller's token is still valid; ask once per later attempt; release it when the job
-   * ends. Off unless the platform turned it on (FN_RUN_GRANT_UNAVAILABLE).
+   * ends. Off unless the platform turned it on (FN_RUN_GRANT_UNAVAILABLE). An Action run of a function with the setting
+   * \`actionGrantAttempts\` needs no hold: the platform holds the grant of the Action's sender for run id
+   * GUID-of(event id, function id), and attempt 1 gets its token from it too.
    */
   export interface FnRunGrant {
-    /** Holds a grant for \`runId\` (unique per job) with this run's caller token, for attempts 2 to \`maxAttempts\` (2 to 10). */
+    /** Holds a grant for \`runId\` (unique per job; not a version 5 GUID, kept for Action runs) with this run's caller token, for attempts 2 to \`maxAttempts\` (2 to 10). */
     hold(runId: string, options: { maxAttempts: number }): Promise<{ expiresAt: string }>;
-    /** A fresh caller token for attempt \`attempt\` (2 or more), once per attempt, in rising order. Never log or store it. */
+    /** A fresh caller token for attempt \`attempt\` (1 to 10; 1 only for an Action run's grant), once per attempt, in rising order. Never log or store it. */
     token(runId: string, attempt: number): Promise<string>;
     /** Ends the grant of \`runId\` (no error when there is none). */
     release(runId: string): Promise<void>;

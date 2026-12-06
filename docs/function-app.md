@@ -143,7 +143,8 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
   (`http`, `action`, `schedule`, `websocket`), `routes` (≤50 × `{ method: GET|POST|PUT|PATCH|DELETE|HEAD, path ≤256 }`),
   `schedules` (≤5 × `{ cron: 5 fields, payload? }`), `tags` (≤20 × ≤64 chars), `skipMiddleware` (≤100 names),
   `bodyLimitBytes` and `rateLimitPerMinute` (positive whole numbers), `schema` (any), `actions` (OS-only, ≤100
-  Action names), `allowImpersonatedToken` (true|false), `invalidToken` (`refuse`|`anonymous`; `anonymous` only with
+  Action names), `actionGrantAttempts` (OS-only, 1–10: Action runs get a run grant of the sender),
+  `allowImpersonatedToken` (true|false), `invalidToken` (`refuse`|`anonymous`; `anonymous` only with
   visibility `public`: a malformed, expired or other-project token makes the call anonymous instead of 401/403).
   Any other key (for example `timeoutMs`) is refused at save.
 - `POST functionapp/caller/role-permissions` `{ permissions: [≤50] }` → `{ granted }`: any signed-in user; which of
@@ -153,8 +154,16 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
   `MaxPerTenant` 2000, `MaxPerUser` 200). `POST functionapp/caller/run-grants` `{ runId, functionId, maxAttempts 2–10 }`
   (any signed-in user, with the caller's own token) writes a Genesis delegation grant (user, org, token_version,
   security_stamp, impersonation session) keyed by tenant + run id; 409 when the run already has one, 429 over a cap.
-  `GET functionapp/caller/run-grants` → `{ enabled, minutes, maxAttempts }`. Only the service gets tokens:
-  `POST ~/fn/service/runtime/run-grants/token` `{ tenantId, runId, functionId, attempt ≥2, pod }` (callback token;
+  `GET functionapp/caller/run-grants` → `{ enabled, minutes, maxAttempts, actionGrants }`.
+  **Action runs** (old event runs' token): when OS routes an Action to a function with `actionGrantAttempts`, it holds
+  the grant itself from the message's own delegation grant (only an authenticated user of the routed tenant whose held
+  grant names the same tenant, user and organization; impersonation session from the held grant; client grants get
+  none), run id = GUID of `"event\n<eventId>\n<functionId>"` (the migrated run id), serving attempts 1 to the setting;
+  same caps, audit (`source: action`), release and 2 h end. Any failure routes the Action without a grant. Code holds
+  (`POST functionapp/caller/run-grants`) refuse run ids of that shape (version 5 GUID), so code cannot take an Action
+  run's id and give the run another user's token.
+  Only the service gets tokens:
+  `POST ~/fn/service/runtime/run-grants/token` `{ tenantId, runId, functionId, attempt 1–10, pod }` (callback token;
   the tenant is the one the door read) → one IAM token exchange per attempt, rising attempts only (409 replay, 404 no
   live grant / other function / ended); `.../release` deletes it. Every hold, issue, refusal and release is audited
   (`runGrant.*`); the grant id and the token are never logged or returned (except the token to the service).

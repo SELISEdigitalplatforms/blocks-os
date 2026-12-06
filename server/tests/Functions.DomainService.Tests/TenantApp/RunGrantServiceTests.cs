@@ -162,10 +162,43 @@ namespace Functions.DomainService.Tests.TenantApp
             (await StatusOf(() => Grants().TokenAsync(Service, TokenAsk()))).Should().Be(503);
         }
 
-        [Fact]
-        public async Task Token_ForAttemptOne_Is400_TheFirstAttemptRunsWithTheCallersOwnToken()
+        [Theory]
+        [InlineData(0)]
+        [InlineData(11)]
+        public async Task Token_ForAnAttemptOutsideOneToTen_Is400(int attempt)
         {
-            (await StatusOf(() => Grants().TokenAsync(Service, TokenAsk(attempt: 1)))).Should().Be(400);
+            (await StatusOf(() => Grants().TokenAsync(Service, TokenAsk(attempt)))).Should().Be(400);
+            _store.Verify(s => s.TakeAttemptAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Token_ForAttemptOne_IsAskedOfTheStore_WhichServesItOnlyForAnActionRunsGrant()
+        {
+            _store.Setup(s => s.TakeAttemptAsync(Tenant, Run, Function, 1, _now)).ReturnsAsync(new RunGrantTake(RunGrantTakeOutcome.AttemptUsed, null));
+
+            (await StatusOf(() => Grants().TokenAsync(Service, TokenAsk(attempt: 1)))).Should().Be(409, "an HTTP run's grant counts attempt 1 as served");
+            _redeemer.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task Hold_OfAnActionRunsId_Is400_SoCodeCannotTakeTheRunAndGiveItAnotherUsersToken()
+        {
+            var actionRunId = ActionRunIds.Of("evt-1", Function);
+
+            (await StatusOf(() => Grants().HoldAsync(Caller(), Version, new RunGrantHoldRequest(actionRunId, Function, 3)))).Should().Be(400);
+            (await StatusOf(() => Grants().HoldAsync(Caller(), Version, new RunGrantHoldRequest(actionRunId.ToUpperInvariant(), Function, 3)))).Should().Be(400);
+            _grants.Verify(g => g.CreateAsync(It.IsAny<BlocksContext>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Hold_ByAnHttpRun_StoresAGrantThatServesAttemptTwoOn()
+        {
+            RunGrantRecord? stored = null;
+            _store.Setup(s => s.HoldAsync(It.IsAny<RunGrantRecord>(), It.IsAny<RunGrantCaps>(), _now)).Callback<RunGrantRecord, RunGrantCaps, DateTimeOffset>((r, _, _) => stored = r).ReturnsAsync(RunGrantHoldOutcome.Held);
+
+            await Grants().HoldAsync(Caller(), Version, Hold());
+
+            stored!.FirstAttempt.Should().Be(2);
         }
 
         [Fact]

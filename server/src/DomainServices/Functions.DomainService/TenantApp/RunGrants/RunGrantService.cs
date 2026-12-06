@@ -15,8 +15,11 @@ namespace Functions.DomainService.TenantApp.RunGrants
     /// <summary>A held grant: when it ends. Never the grant id.</summary>
     public sealed record RunGrantHeldView(string RunId, DateTimeOffset ExpiresAt);
 
-    /// <summary>Whether run grants are on, and their limits (the migration tool reads it).</summary>
-    public sealed record RunGrantStatusView(bool Enabled, int Minutes, int MaxAttempts);
+    /// <summary>
+    /// Whether run grants are on, and their limits (the migration tool reads it). <paramref name="ActionGrants"/>: this OS
+    /// also holds grants for Action runs of functions with the setting <c>actionGrantAttempts</c>.
+    /// </summary>
+    public sealed record RunGrantStatusView(bool Enabled, int Minutes, int MaxAttempts, bool ActionGrants);
 
     /// <summary>One attempt's token (from the blocks-functions service; the tenant is the one its door read).</summary>
     public sealed record RunGrantTokenRequest(string? TenantId, string? RunId, string? FunctionId, int? Attempt, string? Pod);
@@ -77,6 +80,9 @@ namespace Functions.DomainService.TenantApp.RunGrants
         private const string Off = "Run grants are off.";
         private const string RunIdKey = "runId";
         private const string FunctionIdKey = "functionId";
+
+        /// <summary>Attempt 1 of an HTTP run runs with the caller's own token.</summary>
+        private const int FirstHttpAttempt = 2;
         private readonly FunctionAppOptions.RunGrantOptions _options = options.Value.RunGrants;
         private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
@@ -86,9 +92,8 @@ namespace Functions.DomainService.TenantApp.RunGrants
         [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,62}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
         private static partial Regex FunctionIdPattern();
 
-        private int Minutes => Math.Clamp(_options.Minutes, 1, FunctionAppOptions.RunGrantOptions.MaxMinutes);
-
-        public RunGrantStatusView Status() => new(_options.Enabled, Minutes, FunctionAppOptions.RunGrantOptions.MaxAttemptsLimit);
+        public RunGrantStatusView Status()
+            => new(_options.Enabled, (int)RunGrantHolds.LifeOf(_options).TotalMinutes, FunctionAppOptions.RunGrantOptions.MaxAttemptsLimit, ActionGrants: true);
 
         public async Task<RunGrantHeldView> HoldAsync(BlocksContext? caller, RunGrantCallerVersion version, RunGrantHoldRequest? request, CancellationToken cancellationToken = default)
         {
@@ -99,6 +104,7 @@ namespace Functions.DomainService.TenantApp.RunGrants
             }
 
             var (runId, functionId) = RequireRun(request?.RunId, request?.FunctionId);
+            if (ActionRunIds.IsReserved(runId)) throw FunctionAppException.BadRequest("Run ids of the version 5 GUID shape are kept for Action runs; use another run id.");
             var maxAttempts = request?.MaxAttempts ?? 0;
             if (maxAttempts < 2 || maxAttempts > FunctionAppOptions.RunGrantOptions.MaxAttemptsLimit)
             {
@@ -111,31 +117,14 @@ namespace Functions.DomainService.TenantApp.RunGrants
                 throw FunctionAppException.BadRequest("The caller token has no version material; it cannot be delegated.");
             }
 
-            var now = _clock.GetUtcNow();
-            var life = TimeSpan.FromMinutes(Minutes);
-            var grantId = await parts.Grants.CreateAsync(caller, version.TokenVersion, version.SecurityStamp, life);
-            var record = new RunGrantRecord(caller.TenantId, runId, functionId, caller.UserId, grantId, maxAttempts, now + life);
-            RunGrantHoldOutcome outcome;
-            try
-            {
-                outcome = await parts.Store.HoldAsync(record, new RunGrantCaps(Math.Max(1, _options.MaxPerTenant), Math.Max(1, _options.MaxPerUser)), now);
-            }
-            catch
-            {
-                await parts.Grants.DeleteAsync(grantId);
-                throw;
-            }
-
-            if (outcome != RunGrantHoldOutcome.Held)
-            {
-                await parts.Grants.DeleteAsync(grantId);
-                throw HoldRefusal(outcome, caller.TenantId);
-            }
+            var plan = new RunGrantHoldPlan(caller, version.TokenVersion, version.SecurityStamp, runId, functionId, maxAttempts, FirstHttpAttempt);
+            var (outcome, expiresAt) = await RunGrantHolds.HoldAsync(parts, plan, _options, _clock.GetUtcNow());
+            if (outcome != RunGrantHoldOutcome.Held) throw HoldRefusal(outcome, caller.TenantId);
 
             await parts.Audit.WriteAsync(caller.TenantId, "runGrant.hold", caller.UserId,
                 new Dictionary<string, string> { [RunIdKey] = runId, [FunctionIdKey] = functionId, ["maxAttempts"] = maxAttempts.ToString(System.Globalization.CultureInfo.InvariantCulture) },
                 cancellationToken);
-            return new RunGrantHeldView(runId, record.ExpiresAt);
+            return new RunGrantHeldView(runId, expiresAt);
         }
 
         public async Task<RunGrantTokenView> TokenAsync(string? bearerToken, RunGrantTokenRequest? request, CancellationToken cancellationToken = default)
@@ -146,9 +135,10 @@ namespace Functions.DomainService.TenantApp.RunGrants
             var tenantId = request!.TenantId!;
             var (runId, functionId) = RequireRun(request.RunId, request.FunctionId);
             var attempt = request.Attempt ?? 0;
-            if (attempt < 2 || attempt > FunctionAppOptions.RunGrantOptions.MaxAttemptsLimit)
+            // Attempt 1 is served only by an Action run's grant; an HTTP run's grant answers it as already used (409).
+            if (attempt < 1 || attempt > FunctionAppOptions.RunGrantOptions.MaxAttemptsLimit)
             {
-                throw FunctionAppException.BadRequest("Only a retry (attempt 2 or later) gets a token from a run grant.");
+                throw FunctionAppException.BadRequest($"attempt must be 1 to {FunctionAppOptions.RunGrantOptions.MaxAttemptsLimit}.");
             }
 
             var take = await parts.Store.TakeAttemptAsync(tenantId, runId, functionId, attempt, _clock.GetUtcNow());

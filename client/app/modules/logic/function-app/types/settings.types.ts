@@ -59,6 +59,8 @@ export interface IFunctionSettings {
   tags?: string[];
   skipMiddleware?: string[];
   actions?: string[];
+  /** OS-only: Action runs get a fresh token of the Action's sender for attempts 1 to this (1–10; run grants on). */
+  actionGrantAttempts?: number;
 }
 
 export interface INameRule {

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Blocks.Genesis;
+using Functions.DomainService.TenantApp.RunGrants;
 using Functions.DomainService.TenantApp.Tenants;
 using Functions.DomainService.TenantApp.Workspace;
 using Microsoft.Extensions.Logging;
@@ -33,7 +34,8 @@ namespace Functions.DomainService.TenantApp.Actions
 
     /// <summary>
     /// An Action goes to the tenant inbox: one item per subscribed function of the live commit. Nothing deployed =
-    /// dropped (logged).
+    /// dropped (logged). Functions with <c>actionGrantAttempts</c> get a run grant of the sender first (when run grants
+    /// are on), so their run can get a fresh token of the sender (<see cref="IActionRunGrantService"/>).
     /// </summary>
     public interface IFunctionAppActionRouter
     {
@@ -71,17 +73,19 @@ namespace Functions.DomainService.TenantApp.Actions
         private readonly IWorkspaceCommitRepository _commits;
         private readonly IWorkspaceBlobRepository _blobs;
         private readonly ITenantInboxWriter _inbox;
+        private readonly IActionRunGrantService _grants;
         private readonly ILogger<FunctionAppActionRouter> _logger;
         // A commit never changes, so its subscriptions are cached by commit id.
-        private readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>> _subscriptions = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<ActionGrantTarget>>> _subscriptions = new(StringComparer.Ordinal);
 
         public FunctionAppActionRouter(IFunctionAppTenantRepository tenants, IWorkspaceCommitRepository commits,
-            IWorkspaceBlobRepository blobs, ITenantInboxWriter inbox, ILogger<FunctionAppActionRouter> logger)
+            IWorkspaceBlobRepository blobs, ITenantInboxWriter inbox, IActionRunGrantService grants, ILogger<FunctionAppActionRouter> logger)
         {
             _tenants = tenants;
             _commits = commits;
             _blobs = blobs;
             _inbox = inbox;
+            _grants = grants;
             _logger = logger;
         }
 
@@ -102,16 +106,26 @@ namespace Functions.DomainService.TenantApp.Actions
             var payload = ActionTriggerData.ToJson(action);
             var eventKey = Hash(action.Id);
             // The message's Blocks context (Genesis rebuilt it from the message) is the sender.
-            var sender = ActionSenderJson.Of(BlocksContext.GetContext());
-            foreach (var functionId in functions)
+            var context = BlocksContext.GetContext();
+            var sender = ActionSenderJson.Of(context);
+            // Before the items: a run reads its grant on attempt 1. The id goes to OS only, never into an item.
+            var grantTargets = functions.Where(f => f.MaxAttempts > 0).ToList();
+            if (grantTargets.Count > 0)
+            {
+                await _grants.HoldAsync(tenantId, action.Id, grantTargets, new ActionGrantSender(context, DelegatedTokenContext.Current), cancellationToken);
+            }
+            foreach (var functionId in functions.Select(f => f.FunctionId))
             {
                 await _inbox.WriteAsync(tenantId, new InboxItem(functionId, payload, $"action.{eventKey}.{functionId}", RequestIdOf(action.Id, eventKey), Sender: sender), cancellationToken);
             }
             _logger.LogInformation("Action {Action} ({EventId}) put in the inbox of tenant {TenantId} for {Count} functions", action.Action, action.Id, tenantId, functions.Count);
         }
 
-        /// <summary>Action name → function ids with the action trigger that list it (settings files of the commit).</summary>
-        private async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> SubscribersAsync(string tenantId, string commitId, CancellationToken cancellationToken)
+        /// <summary>
+        /// Action name → functions with the action trigger that list it, each with its <c>actionGrantAttempts</c> (0 = no
+        /// grant), from the settings files of the commit.
+        /// </summary>
+        private async Task<IReadOnlyDictionary<string, IReadOnlyList<ActionGrantTarget>>> SubscribersAsync(string tenantId, string commitId, CancellationToken cancellationToken)
         {
             var key = tenantId + ":" + commitId;
             if (_subscriptions.TryGetValue(key, out var cached)) return cached;
@@ -127,9 +141,13 @@ namespace Functions.DomainService.TenantApp.Actions
             var contents = await _blobs.GetManyAsync(tenantId, settings.Select(s => s.Hash), cancellationToken);
 
             var map = settings
-                .SelectMany(s => WorkspaceSettings.ActionsOf(contents.GetValueOrDefault(s.Hash)).Select(action => (Action: action, s.Id)))
+                .Select(s => (s.Id, Content: contents.GetValueOrDefault(s.Hash)))
+                .SelectMany(s => WorkspaceSettings.ActionsOf(s.Content).Select(action => (Action: action, Target: new ActionGrantTarget(s.Id, WorkspaceSettings.ActionGrantAttemptsOf(s.Content)))))
                 .GroupBy(p => p.Action, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(p => p.Id).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)], StringComparer.Ordinal);
+                .ToDictionary(
+                    g => g.Key,
+                    g => (IReadOnlyList<ActionGrantTarget>)[.. g.Select(p => p.Target).DistinctBy(t => t.FunctionId, StringComparer.Ordinal).OrderBy(t => t.FunctionId, StringComparer.Ordinal)],
+                    StringComparer.Ordinal);
             if (_subscriptions.Count >= MaxCachedCommits) _subscriptions.Clear();
             _subscriptions[key] = map;
             return map;

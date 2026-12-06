@@ -3,8 +3,12 @@ using StackExchange.Redis;
 
 namespace Functions.DomainService.TenantApp.RunGrants
 {
-    /// <summary>What a new run grant records (the Genesis grant id is a bearer credential: never logged or returned).</summary>
-    public sealed record RunGrantRecord(string TenantId, string RunId, string FunctionId, string UserId, string GrantId, int MaxAttempts, DateTimeOffset ExpiresAt);
+    /// <summary>
+    /// What a new run grant records (the Genesis grant id is a bearer credential: never logged or returned).
+    /// <paramref name="FirstAttempt"/>: the first attempt it serves. 2 for an HTTP run (attempt 1 runs with the caller's
+    /// own token); 1 for an Action run (it has no caller token, so every attempt gets one from the grant).
+    /// </summary>
+    public sealed record RunGrantRecord(string TenantId, string RunId, string FunctionId, string UserId, string GrantId, int MaxAttempts, DateTimeOffset ExpiresAt, int FirstAttempt = 2);
 
     /// <summary>The limits a hold is checked against.</summary>
     public sealed record RunGrantCaps(int MaxPerTenant, int MaxPerUser);
@@ -56,14 +60,14 @@ namespace Functions.DomainService.TenantApp.RunGrants
         private const string FieldUser = "u";
 
         // KEYS: run, project index, user index. ARGV: grant, function, user, max attempts, end ms, now ms, max per
-        // project, max per user, life ms, run id. Attempt 1 runs with the caller's own token, so 1 counts as served.
+        // project, max per user, life ms, run id, last attempt already served (first attempt it serves - 1).
         private const string HoldScript = """
             redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', ARGV[6])
             redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', ARGV[6])
             if redis.call('EXISTS', KEYS[1]) == 1 then return 1 end
             if redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[7]) then return 2 end
             if redis.call('ZCARD', KEYS[3]) >= tonumber(ARGV[8]) then return 3 end
-            redis.call('HSET', KEYS[1], 'g', ARGV[1], 'f', ARGV[2], 'u', ARGV[3], 'm', ARGV[4], 'a', '1', 'x', ARGV[5])
+            redis.call('HSET', KEYS[1], 'g', ARGV[1], 'f', ARGV[2], 'u', ARGV[3], 'm', ARGV[4], 'a', ARGV[11], 'x', ARGV[5])
             redis.call('PEXPIRE', KEYS[1], ARGV[9])
             redis.call('ZADD', KEYS[2], ARGV[5], ARGV[10])
             redis.call('PEXPIRE', KEYS[2], ARGV[9])
@@ -109,7 +113,7 @@ namespace Functions.DomainService.TenantApp.RunGrants
                 [RunKey(record.TenantId, record.RunId), TenantIndexKey(record.TenantId), UserIndexKey(record.TenantId, record.UserId)],
                 [
                     record.GrantId, record.FunctionId, record.UserId, record.MaxAttempts, record.ExpiresAt.ToUnixTimeMilliseconds(),
-                    now.ToUnixTimeMilliseconds(), caps.MaxPerTenant, caps.MaxPerUser, lifeMs, record.RunId,
+                    now.ToUnixTimeMilliseconds(), caps.MaxPerTenant, caps.MaxPerUser, lifeMs, record.RunId, record.FirstAttempt - 1,
                 ]);
             return (RunGrantHoldOutcome)(int)result;
         }
