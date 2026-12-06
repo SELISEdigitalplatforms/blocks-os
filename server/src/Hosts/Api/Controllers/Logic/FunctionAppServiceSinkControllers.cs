@@ -2,6 +2,7 @@ using System.Text.Json;
 using Api.Composition.Logic;
 using Functions.DomainService.TenantApp;
 using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.RunGrants;
 using Functions.DomainService.TenantApp.Runtime;
 using Functions.DomainService.TenantApp.Service;
 using Microsoft.AspNetCore.Authorization;
@@ -69,6 +70,27 @@ namespace Api.Controllers.Logic
         {
             var request = FunctionAppJson.Read<TenantMonitorForward>(body);
             await runtime.StoreMonitorAsync(BearerToken.From(Request), request?.TenantId, request?.Batch, HttpContext.RequestAborted);
+            return NoContent();
+        }
+    }
+
+    /// <summary>
+    /// Run grants through the service door (FN_OS_RUN_GRANT_URL): a retry's fresh caller token, and the release when
+    /// the run ends. Only the service calls these (callback token); the tenant is the one the door read.
+    /// </summary>
+    [ApiController]
+    [AllowAnonymous]
+    [ApiExplorerSettings(IgnoreApi = true)]
+    public sealed class FunctionAppServiceRunGrantController(IRunGrantService runGrants) : ControllerBase // NOSONAR S6931 — fixed contract path outside /api
+    {
+        [HttpPost("~/fn/service/runtime/run-grants/token")]
+        public Task<RunGrantTokenView> Token([FromBody] RunGrantTokenRequest body)
+            => runGrants.TokenAsync(BearerToken.From(Request), body, HttpContext.RequestAborted);
+
+        [HttpPost("~/fn/service/runtime/run-grants/release")]
+        public async Task<IActionResult> Release([FromBody] RunGrantReleaseRequest body)
+        {
+            await runGrants.ReleaseAsync(BearerToken.From(Request), body, HttpContext.RequestAborted);
             return NoContent();
         }
     }

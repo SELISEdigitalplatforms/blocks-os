@@ -149,6 +149,15 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
 - `POST functionapp/caller/role-permissions` `{ permissions: [≤50] }` → `{ granted }`: any signed-in user; which of
   the asked permissions the caller's own roles grant in its organization (Permissions collection). Used by migrated
   old functions, whose permission rules counted role grants.
+- **Run grants** (old delegated retries; `Functions:App:RunGrants`: `Enabled` false by default, `Minutes` ≤120,
+  `MaxPerTenant` 2000, `MaxPerUser` 200). `POST functionapp/caller/run-grants` `{ runId, functionId, maxAttempts 2–10 }`
+  (any signed-in user, with the caller's own token) writes a Genesis delegation grant (user, org, token_version,
+  security_stamp, impersonation session) keyed by tenant + run id; 409 when the run already has one, 429 over a cap.
+  `GET functionapp/caller/run-grants` → `{ enabled, minutes, maxAttempts }`. Only the service gets tokens:
+  `POST ~/fn/service/runtime/run-grants/token` `{ tenantId, runId, functionId, attempt ≥2, pod }` (callback token;
+  the tenant is the one the door read) → one IAM token exchange per attempt, rising attempts only (409 replay, 404 no
+  live grant / other function / ended); `.../release` deletes it. Every hold, issue, refusal and release is audited
+  (`runGrant.*`); the grant id and the token are never logged or returned (except the token to the service).
 - `.blocks/middleware/<name>.json` takes only `order` (whole number, required), `phases` (`before`, `after`,
   `error`; required), `name`, `match`.
 - **Middleware match rule:** `match` takes only `functions: { include?, exclude? }` and `tags: { any?, all?, none? }`

@@ -1023,6 +1023,20 @@
   },
   {
     "area": "logic",
+    "method": "POST",
+    "template": "api/functionapp/caller/run-grants",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppCallerRunGrantController.cs (FunctionAppCallerRunGrantController) - old-function migration: hold a run grant with the caller's own token (delegated retries)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/caller/run-grants",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppCallerRunGrantController.cs (FunctionAppCallerRunGrantController) - old-function migration: whether run grants are on"
+  },
+  {
+    "area": "logic",
     "method": "GET",
     "template": "api/functionapp/settings/lockfile",
     "anonymous": false,
@@ -1356,6 +1370,20 @@
     "template": "fn/service/runtime/monitor",
     "anonymous": true,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppServiceSinkControllers.cs (FunctionAppServiceRuntimeController) - Tenant Function App Redis door (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "fn/service/runtime/run-grants/token",
+    "anonymous": true,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppServiceSinkControllers.cs (FunctionAppServiceRunGrantController) - run grants through the Redis door (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "fn/service/runtime/run-grants/release",
+    "anonymous": true,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppServiceSinkControllers.cs (FunctionAppServiceRunGrantController) - run grants through the Redis door (docs/function-app.md)"
   },
   {
     "area": "logic",

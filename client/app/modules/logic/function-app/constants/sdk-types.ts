@@ -96,6 +96,9 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     | 'FN_FETCH_LOOP'
     | 'FN_SEND_INVALID'
     | 'FN_SEND_LIMIT'
+    | 'FN_RUN_GRANT_INVALID'
+    | 'FN_RUN_GRANT_REFUSED'
+    | 'FN_RUN_GRANT_UNAVAILABLE'
     | 'FN_ERROR';
 
   /** Body of every error answer. */
@@ -345,6 +348,20 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     readonly applicationDomain: string;
   }
 
+  /**
+   * Run grants: a later attempt of a long-running job gets a fresh token of the caller who started it, for up to
+   * 2 hours. Hold one while the caller's token is still valid; ask once per later attempt; release it when the job
+   * ends. Off unless the platform turned it on (FN_RUN_GRANT_UNAVAILABLE).
+   */
+  export interface FnRunGrant {
+    /** Holds a grant for \`runId\` (unique per job) with this run's caller token, for attempts 2 to \`maxAttempts\` (2 to 10). */
+    hold(runId: string, options: { maxAttempts: number }): Promise<{ expiresAt: string }>;
+    /** A fresh caller token for attempt \`attempt\` (2 or more), once per attempt, in rising order. Never log or store it. */
+    token(runId: string, attempt: number): Promise<string>;
+    /** Ends the grant of \`runId\` (no error when there is none). */
+    release(runId: string): Promise<void>;
+  }
+
   /** Permission checks against the caller's token. */
   export interface FnAuth {
     /** Throws 403 FN_FORBIDDEN when the token lacks the permission or role (401 FN_NO_TOKEN without token). */
@@ -431,6 +448,8 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     readonly state: Record<string, unknown>;
     /** Starts workflows (declared actions) and functions (with the \`action\` trigger) in the background. */
     readonly send: FnSend;
+    /** Fresh caller tokens for later attempts of a job (see FnRunGrant). */
+    readonly runGrant: FnRunGrant;
     /** Ends the run with an error answer \`{ code, message, fix, requestId }\`. */
     throwError(status: number, code: string, message: string, fix?: string): never;
   }

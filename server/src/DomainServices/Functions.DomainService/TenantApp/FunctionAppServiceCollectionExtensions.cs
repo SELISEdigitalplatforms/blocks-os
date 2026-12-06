@@ -4,6 +4,7 @@ using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Packages;
 using Functions.DomainService.TenantApp.Playground;
+using Functions.DomainService.TenantApp.RunGrants;
 using Functions.DomainService.TenantApp.Runtime;
 using Functions.DomainService.TenantApp.Scans;
 using Functions.DomainService.TenantApp.Service;
@@ -53,6 +54,12 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IServiceRuntimeService, ServiceRuntimeService>();
             services.AddSingleton<FunctionRuntimeParts>();
             services.AddSingleton<IFunctionRuntimeService, FunctionRuntimeService>();
+
+            // Run grants: a retry's fresh caller token (old delegated retries), held by function code, issued through the service door.
+            services.AddSingleton<IRunGrantStore, RedisRunGrantStore>();
+            services.AddSingleton<IRunGrantRedeemer, GenesisRunGrantRedeemer>();
+            services.AddSingleton<RunGrantParts>();
+            services.AddSingleton<IRunGrantService, RunGrantService>();
 
             // Monitor intake and reads.
             services.AddSingleton<IFunctionAppMonitorRepository, FunctionAppMonitorRepository>();

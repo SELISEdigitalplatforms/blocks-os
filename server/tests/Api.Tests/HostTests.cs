@@ -80,6 +80,8 @@ public sealed class HostTests(ApiFactory api)
         ["fn/service/deploys/callback"] = FunctionAppOwnToken,
         ["fn/service/runtime/snapshot"] = FunctionAppOwnToken,
         ["fn/service/runtime/monitor"] = FunctionAppOwnToken,
+        ["fn/service/runtime/run-grants/token"] = FunctionAppOwnToken,
+        ["fn/service/runtime/run-grants/release"] = FunctionAppOwnToken,
         ["fn/.well-known/jwks.json"] = FunctionAppOwnToken,
     };
 

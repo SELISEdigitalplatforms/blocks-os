@@ -189,11 +189,14 @@ namespace Api.Tests.Logic.Controllers
             NewLogicPermissions().Select(r => (string)r[2]).Distinct().Should().HaveCount(16, "Actions/GetForFunction uses the seeded function::read, 2026-11-04");
         }
 
-        [Fact]
-        public void CallerRolePermissions_NeedsASignedInCaller_ButNoNamedPermission()
+        [Theory]
+        [InlineData(typeof(global::Api.Controllers.Logic.FunctionAppCallerController), "RolePermissions")]
+        [InlineData(typeof(global::Api.Controllers.Logic.FunctionAppCallerRunGrantController), "Hold")]
+        [InlineData(typeof(global::Api.Controllers.Logic.FunctionAppCallerRunGrantController), "Status")]
+        public void CallerRoutes_NeedASignedInCaller_ButNoNamedPermission(Type controller, string action)
         {
             // Asked by function code with its caller's token: the callers of a function are the project's users.
-            var method = typeof(global::Api.Controllers.Logic.FunctionAppCallerController).GetMethod("RolePermissions", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)!;
+            var method = controller.GetMethod(action, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)!;
             method.GetCustomAttribute<ProtectedEndPointAttribute>().Should().BeNull();
             method.GetCustomAttributes<AuthorizeAttribute>().Should().ContainSingle();
             method.GetCustomAttribute<Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute>().Should().BeNull();

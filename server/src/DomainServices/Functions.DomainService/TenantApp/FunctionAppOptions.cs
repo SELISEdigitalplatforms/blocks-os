@@ -15,6 +15,7 @@ namespace Functions.DomainService.TenantApp
         public ServiceOptions Service { get; set; } = new();
         public NpmOptions Npm { get; set; } = new();
         public GatewayOptions Gateway { get; set; } = new();
+        public RunGrantOptions RunGrants { get; set; } = new();
 
         /// <summary>How the pods of a tenant reach OS (runtime API).</summary>
         public sealed class RuntimeOptions
@@ -97,6 +98,31 @@ namespace Functions.DomainService.TenantApp
         {
             /// <summary>Base URL inside the cluster, e.g. <c>http://fn-gateway-envoy.envoy-gateway-system.svc</c>. Empty = the step fails with "not set up".</summary>
             public string BaseUrl { get; set; } = string.Empty;
+        }
+
+        /// <summary>
+        /// Run grants: a later attempt of a function run gets a fresh token of the caller who started it (the old
+        /// platform's delegated retries). Off by default; the limits below apply when it is on.
+        /// </summary>
+        public sealed class RunGrantOptions
+        {
+            /// <summary>The longest a grant may live (also its fixed life).</summary>
+            public const int MaxMinutes = 120;
+
+            /// <summary>The most attempts one grant may get a token for (old retry policies allowed 5).</summary>
+            public const int MaxAttemptsLimit = 10;
+
+            /// <summary>Off = holding answers 503 and no token is issued.</summary>
+            public bool Enabled { get; set; }
+
+            /// <summary>Life of a grant in minutes; at most <see cref="MaxMinutes"/>.</summary>
+            public int Minutes { get; set; } = MaxMinutes;
+
+            /// <summary>Live grants per project; more are refused (429).</summary>
+            public int MaxPerTenant { get; set; } = 2000;
+
+            /// <summary>Live grants per user in a project, so one user cannot use up the project's share.</summary>
+            public int MaxPerUser { get; set; } = 200;
         }
 
         /// <summary>npm registry search (package list in the editor).</summary>
