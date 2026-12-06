@@ -5,12 +5,12 @@ using Microsoft.Extensions.Logging;
 namespace Functions.DomainService.TenantApp.Runtime
 {
     /// <summary>
-    /// Worker only: at start, writes the snapshot of every Function App tenant (<see cref="ITenantSnapshotPublisher"/>), so a
+    /// Worker only: at start, brings the snapshot of every Function App tenant up to date (<see cref="ITenantSnapshotRefresher"/>: a missing one is written, one whose content differs from the project now gets a raised version), so a
     /// tenant that was set up before snapshots moved to Redis, or whose key was lost, has one. Safe to run on every replica
-    /// and every start: a snapshot is only written when it is newer than the stored one. A pass that left tenants out is
+    /// and every start. A pass that left tenants out is
     /// repeated a few times (Redis or the database may still be coming up); it never stops the host.
     /// </summary>
-    public sealed class TenantSnapshotBackfillService(IFunctionAppTenantRepository tenants, ITenantSnapshotPublisher publisher, ILogger<TenantSnapshotBackfillService> logger) : BackgroundService
+    public sealed class TenantSnapshotBackfillService(IFunctionAppTenantRepository tenants, ITenantSnapshotRefresher refresher, ILogger<TenantSnapshotBackfillService> logger) : BackgroundService
     {
         private const int MaxPasses = 8;
         private static readonly TimeSpan PassGap = TimeSpan.FromSeconds(15);
@@ -62,7 +62,7 @@ namespace Functions.DomainService.TenantApp.Runtime
             {
                 try
                 {
-                    if (await publisher.PublishAsync(tenantId, cancellationToken)) written++;
+                    if (await refresher.RefreshAsync(tenantId, null, cancellationToken)) written++;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

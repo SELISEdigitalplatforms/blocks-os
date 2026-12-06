@@ -47,6 +47,7 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<ITenantJwtReader, TenantJwtReader>();
             services.AddSingleton<IBootstrapComposer, BootstrapComposer>();
             services.AddSingleton<ITenantSnapshotPublisher, TenantSnapshotPublisher>();
+            services.AddSingleton<ITenantSnapshotRefresher, TenantSnapshotRefresher>();
 
             // Run grants: a retry's fresh caller token (old delegated retries), held by function code, issued through the service door (Redis request and reply).
             services.AddSingleton<IRunGrantStore, RedisRunGrantStore>();
@@ -88,6 +89,8 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IBuildRequestComposer, BuildRequestComposer>();
             services.AddSingleton<IFunctionAppDeployService, FunctionAppDeployService>();
             services.AddSingleton<IFunctionAppRunsService, FunctionAppRunsService>();
+            services.AddSingleton<IDeployLockfileService, DeployLockfileService>();
+            services.AddSingleton<IPendingLockfileRepository, PendingLockfileRepository>();
             services.AddSingleton<DeployFinishedParts>();
             services.AddSingleton<IDeployFinishedService, DeployFinishedService>();
 
@@ -132,6 +135,8 @@ namespace Functions.DomainService.TenantApp
         {
             services.AddHostedService<RunGrantBusConsumer>();
             services.AddHostedService<TenantSnapshotBackfillService>();
+            services.AddHostedService<TenantUpdateSubscriber>();
+            services.AddHostedService<PendingLockfileRetryService>();
             services.AddHostedService<OsJwksPublisher>();
             return services;
         }

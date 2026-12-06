@@ -8,6 +8,9 @@ namespace Functions.DomainService.TenantApp.Tenants
     {
         Task<FunctionAppTenantEntity?> GetAsync(string tenantId, CancellationToken cancellationToken = default);
 
+        /// <summary>Raises the version with nothing else changed (a project change that shows in the snapshot).</summary>
+        Task<FunctionAppTenantEntity> BumpVersionAsync(string tenantId, CancellationToken cancellationToken = default);
+
         /// <summary>The ids of every tenant with a function app record (the snapshot backfill).</summary>
         Task<IReadOnlyList<string>> ListTenantIdsAsync(CancellationToken cancellationToken = default);
 
@@ -68,6 +71,9 @@ namespace Functions.DomainService.TenantApp.Tenants
         public async Task<IReadOnlyList<string>> ListTenantIdsAsync(CancellationToken cancellationToken = default)
             => await Collection().Find(Builders<FunctionAppTenantEntity>.Filter.Empty)
                 .Project(t => t.TenantId).ToListAsync(cancellationToken);
+
+        public Task<FunctionAppTenantEntity> BumpVersionAsync(string tenantId, CancellationToken cancellationToken = default)
+            => UpsertAsync(tenantId, Builders<FunctionAppTenantEntity>.Update.Set(t => t.UpdatedBy, "project-change"), cancellationToken);
 
         public Task<FunctionAppTenantEntity> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default)
         {

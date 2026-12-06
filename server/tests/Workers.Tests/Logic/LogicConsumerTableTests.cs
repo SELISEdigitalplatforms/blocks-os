@@ -162,8 +162,10 @@ public class LogicConsumerTableTests
             "Functions.DomainService.TenantApp.RunGrants.RunGrantBusConsumer",
             "Functions.DomainService.TenantApp.Runtime.TenantSnapshotBackfillService",
             "Functions.DomainService.TenantApp.Service.OsJwksPublisher",
+            "Functions.DomainService.TenantApp.Runtime.TenantUpdateSubscriber",
+            "Functions.DomainService.TenantApp.Service.PendingLockfileRetryService",
         ]);
-        built.HostedServiceTypes.Should().HaveCount(6, "each hosted service once");
+        built.HostedServiceTypes.Should().HaveCount(8, "each hosted service once");
     }
 
     [Fact]

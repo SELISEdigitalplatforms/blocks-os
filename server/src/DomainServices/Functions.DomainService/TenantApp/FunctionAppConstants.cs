@@ -9,6 +9,7 @@ namespace Functions.DomainService.TenantApp
         public const string TenantsCollection = "FunctionAppTenants";
         public const string DeploysCollection = "FunctionAppDeploys";
         public const string ServiceBatchesCollection = "FunctionAppServiceBatches";
+        public const string PendingLockfilesCollection = "FunctionAppPendingLockfiles";
 
         // ---- tenant database ----
         // Runs and run logs are not stored by OS: the Function service owns them (FunctionRuns / FunctionRunLogs).

@@ -26,13 +26,17 @@ namespace Functions.DomainService.Tests.TenantApp
         private readonly Mock<IFunctionAppLockfileRepository> _lockfiles = new();
         private readonly Mock<IFunctionAppAuditWriter> _audit = new();
         private readonly Mock<IFunctionsServiceClient> _service = new();
+        private readonly Mock<IPendingLockfileRepository> _pending = new();
         private readonly List<TimeSpan> _pauses = [];
 
         private DeployFinishedService Service() => new(_deploys.Object, _tenants.Object,
-            new DeployFinishedParts(_monitor.Object, _lockfiles.Object, _audit.Object, _service.Object), NullLogger<DeployFinishedService>.Instance)
+            new DeployFinishedParts(_monitor.Object, new DeployLockfileService(_lockfiles.Object, _service.Object) { Pause = (_, _) => Task.CompletedTask }, _pending.Object, _audit.Object),
+            NullLogger<DeployFinishedService>.Instance)
         {
             Pause = (time, _) => { _pauses.Add(time); return Task.CompletedTask; },
         };
+
+        private void PendingSavedFor(string sha) => _pending.Verify(p => p.SetAsync(It.Is<FunctionAppPendingLockfileEntity>(e => e.TenantId == Tenant && e.DeployId == DeployId && e.Sha256 == sha && e.BuildId == "b1"), It.IsAny<CancellationToken>()), Times.Once);
 
         private void Record(string kind = "deploy")
             => _deploys.Setup(d => d.GetAsync(DeployId, It.IsAny<CancellationToken>()))
@@ -126,35 +130,35 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public async Task Lockfile_WhoseHashDiffers_IsNotStored_AndTheMessageFails()
+        public async Task Lockfile_WhoseHashDiffers_IsNotStored_ButKeptAsPending()
         {
             Record();
             FinishedFirstTime();
             LockfileFetch(() => Lockfile + " ");
 
-            var act = () => Service().HandleAsync(Message(lockfileSha256: LockfileHash));
+            await Service().HandleAsync(Message(lockfileSha256: LockfileHash));
 
-            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(409);
             _lockfiles.Verify(l => l.SetAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            PendingSavedFor(LockfileHash);
         }
 
         [Fact]
-        public async Task Lockfile_WhenTheServiceIsDown_IsTriedThreeTimes_ThenTheMessageFails_ButTheDeployIsRecorded()
+        public async Task Lockfile_WhenTheServiceIsDown_IsTriedThreeTimes_ThenKeptAsPending_AndTheDeployIsRecorded()
         {
             Record();
             FinishedFirstTime();
             _service.Setup(s => s.GetTextAsync(It.IsAny<string>(), null, It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new FunctionAppException(503, FunctionAppCodes.ServiceError, "down"));
 
-            var act = () => Service().HandleAsync(Message(lockfileSha256: LockfileHash));
+            await Service().HandleAsync(Message(lockfileSha256: LockfileHash));
 
-            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(503);
             _service.Verify(s => s.GetTextAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
             _tenants.Verify(t => t.SetDeployedAsync(Tenant, "c9", It.IsAny<CancellationToken>()), Times.Once);
+            PendingSavedFor(LockfileHash);
         }
 
         [Fact]
-        public async Task RedeliveryAfterAFailedLockfileFetch_FetchesItAgain_WithoutRepeatingTheOtherSteps()
+        public async Task RedeliveryAfterAFailedLockfileFetch_FetchesItAgain_StoresIt_AndClearsThePending_WithoutRepeatingTheOtherSteps()
         {
             Record();
             _deploys.SetupSequence(d => d.FinishAsync(DeployId, "succeeded", "done", null, null, It.IsAny<CancellationToken>())).ReturnsAsync(true).ReturnsAsync(false);
@@ -162,12 +166,25 @@ namespace Functions.DomainService.Tests.TenantApp
             LockfileFetch(() => answers.Dequeue()());
             var service = Service();
 
-            var first = () => service.HandleAsync(Message(lockfileSha256: LockfileHash));
-            await first.Should().ThrowAsync<FunctionAppException>();
+            await service.HandleAsync(Message(lockfileSha256: LockfileHash));
+            PendingSavedFor(LockfileHash);
             await service.HandleAsync(Message(lockfileSha256: LockfileHash));
 
             _lockfiles.Verify(l => l.SetAsync(Tenant, Lockfile, "b1", It.IsAny<CancellationToken>()), Times.Once);
+            _pending.Verify(p => p.DeleteAsync(Tenant, null, It.IsAny<CancellationToken>()), Times.Once);
             _tenants.Verify(t => t.SetDeployedAsync(Tenant, "c9", It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task ANewerDeploysStoredLockfile_ClearsThePendingOneOfTheTenant()
+        {
+            Record();
+            FinishedFirstTime();
+            LockfileFetch(() => Lockfile);
+
+            await Service().HandleAsync(Message(lockfileSha256: LockfileHash));
+
+            _pending.Verify(p => p.DeleteAsync(Tenant, null, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -224,8 +241,8 @@ namespace Functions.DomainService.Tests.TenantApp
         {
             var spaced = "{ \"lockfileVersion\": 3,\n  \"packages\": {} }\n";
 
-            DeployFinishedService.LockfileText(spaced).Should().Be(spaced, "its hash is of the exact text");
-            DeployFinishedService.LockfileText(JsonSerializer.Serialize(new { lockfile = spaced })).Should().Be(spaced);
+            DeployLockfileService.LockfileText(spaced).Should().Be(spaced, "its hash is of the exact text");
+            DeployLockfileService.LockfileText(JsonSerializer.Serialize(new { lockfile = spaced })).Should().Be(spaced);
         }
 
         [Fact]

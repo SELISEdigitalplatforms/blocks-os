@@ -1,6 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using Functions.DomainService.TenantApp.Events;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Tenants;
@@ -20,7 +17,7 @@ namespace Functions.DomainService.TenantApp.Service
 
     /// <summary>The stores and the service client the deploy result uses besides the deploy and tenant records.</summary>
     public sealed record DeployFinishedParts(
-        IFunctionAppMonitorRepository Monitor, IFunctionAppLockfileRepository Lockfiles, IFunctionAppAuditWriter Audit, IFunctionsServiceClient Service);
+        IFunctionAppMonitorRepository Monitor, IDeployLockfileService Lockfile, IPendingLockfileRepository Pending, IFunctionAppAuditWriter Audit);
 
     /// <inheritdoc cref="IDeployFinishedService"/>
     public sealed class DeployFinishedService : IDeployFinishedService
@@ -119,7 +116,10 @@ namespace Functions.DomainService.TenantApp.Service
             }, cancellationToken);
         }
 
-        /// <summary>Fetches the lockfile the message names when it differs from the stored one, checks its SHA-256 and stores it.</summary>
+        /// <summary>
+        /// Fetches the lockfile the message names (when it differs from the stored one). A lockfile that cannot be fetched or
+        /// checked now is kept as pending: a Worker timer tries again for 24 hours, so it is not lost. A newer deploy replaces it.
+        /// </summary>
         private async Task StoreLockfileAsync(FunctionAppDeployEntity record, FunctionDeployFinished message, CancellationToken cancellationToken)
         {
             var expected = message.LockfileSha256?.Trim();
@@ -130,61 +130,20 @@ namespace Functions.DomainService.TenantApp.Service
                 return;
             }
 
-            var stored = await _parts.Lockfiles.GetAsync(record.TenantId, cancellationToken);
-            if (stored is not null && string.Equals(Sha256Of(stored), expected, StringComparison.OrdinalIgnoreCase)) return;
-
-            var text = await FetchLockfileAsync(record.DeployId, cancellationToken);
-            if (!string.Equals(Sha256Of(text), expected, StringComparison.OrdinalIgnoreCase))
+            try
             {
-                _logger.LogError("The lockfile of deploy {DeployId} does not match the hash the service announced; it is not stored", record.DeployId);
-                throw FunctionAppException.Conflict("The lockfile does not match its hash.");
+                await _parts.Lockfile.StoreAsync(record.TenantId, record.DeployId, record.BuildId, expected, LockfileTries, cancellationToken);
+                await _parts.Pending.DeleteAsync(record.TenantId, null, cancellationToken);
             }
-            if (text.Length > MaxLockfileChars) throw FunctionAppException.BadRequest("The lockfile is over the size limit.");
-            await _parts.Lockfiles.SetAsync(record.TenantId, text, record.BuildId, cancellationToken);
-        }
-
-        /// <summary>The service answers 503 while it is down or restarting: tried a few times; any other refusal (a 404) will not heal.</summary>
-        private async Task<string> FetchLockfileAsync(string deployId, CancellationToken cancellationToken)
-        {
-            var path = $"/v1/deploys/{Uri.EscapeDataString(deployId)}/lockfile";
-            for (var attempt = 1; attempt < LockfileTries; attempt++)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                try
+                _logger.LogWarning(ex, "The lockfile of deploy {DeployId} could not be stored now; kept as pending", record.DeployId);
+                await _parts.Pending.SetAsync(new FunctionAppPendingLockfileEntity
                 {
-                    return LockfileText(await _parts.Service.GetTextAsync(path, null, cancellationToken));
-                }
-                catch (FunctionAppException ex) when (ex.StatusCode == 503)
-                {
-                    await Pause(RetryGap * attempt, cancellationToken);
-                }
+                    TenantId = record.TenantId, DeployId = record.DeployId, BuildId = record.BuildId, Sha256 = expected, CreatedAt = DateTime.UtcNow,
+                }, cancellationToken);
             }
-
-            // The last try: its failure goes to the caller.
-            return LockfileText(await _parts.Service.GetTextAsync(path, null, cancellationToken));
         }
-
-        /// <summary>The lockfile as the service holds it: its raw text, or the <c>lockfile</c> text of a small JSON wrapper.</summary>
-        internal static string LockfileText(string body)
-        {
-            if (body.AsSpan().TrimStart().StartsWith("{"))
-            {
-                try
-                {
-                    using var document = JsonDocument.Parse(body);
-                    var root = document.RootElement;
-                    if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("lockfileVersion", out _)
-                        && root.TryGetProperty("lockfile", out var wrapped) && wrapped.ValueKind == JsonValueKind.String)
-                        return wrapped.GetString() ?? string.Empty;
-                }
-                catch (JsonException)
-                {
-                    // Not JSON: hashed as it is, and refused by the hash check.
-                }
-            }
-            return body;
-        }
-
-        private static string Sha256Of(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
         /// <summary>The Node.js version the service reports (e.g. "26.1.0"); anything that does not look like a version is dropped.</summary>
         internal static string? NodeVersionOf(FunctionDeployFinished message)

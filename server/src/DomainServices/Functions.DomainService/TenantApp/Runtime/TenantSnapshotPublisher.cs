@@ -20,6 +20,12 @@ namespace Functions.DomainService.TenantApp.Runtime
         /// record, or the stored snapshot is as new. Throws when Redis or the project settings cannot be read.
         /// </summary>
         Task<bool> PublishAsync(string tenantId, CancellationToken cancellationToken = default);
+
+        /// <summary>Stores a composed snapshot with the same version rule as <see cref="PublishAsync"/>. True when it was written.</summary>
+        Task<bool> WriteAsync(TenantSnapshot snapshot, CancellationToken cancellationToken = default);
+
+        /// <summary>The stored snapshot; null when there is none or it cannot be read.</summary>
+        Task<TenantSnapshot?> ReadAsync(string tenantId, CancellationToken cancellationToken = default);
     }
 
     /// <inheritdoc cref="ITenantSnapshotPublisher"/>
@@ -47,11 +53,30 @@ namespace Functions.DomainService.TenantApp.Runtime
             var tenant = await tenants.GetAsync(tenantId, cancellationToken);
             if (tenant is null) return false;
 
-            var snapshot = await composer.ComposeSnapshotAsync(tenant, cancellationToken);
+            return await WriteAsync(await composer.ComposeSnapshotAsync(tenant, cancellationToken), cancellationToken);
+        }
+
+        public async Task<bool> WriteAsync(TenantSnapshot snapshot, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(snapshot);
             var written = await cache.CacheDatabase().ScriptEvaluateAsync(
-                WriteIfNewerScript, [Key(tenantId)],
+                WriteIfNewerScript, [Key(snapshot.Tenant.TenantId)],
                 [JsonSerializer.Serialize(snapshot), snapshot.Tenant.Version.ToString(CultureInfo.InvariantCulture)]);
             return (int)written == 1;
+        }
+
+        public async Task<TenantSnapshot?> ReadAsync(string tenantId, CancellationToken cancellationToken = default)
+        {
+            var stored = await cache.CacheDatabase().StringGetAsync(Key(tenantId));
+            if (stored.IsNullOrEmpty) return null;
+            try
+            {
+                return JsonSerializer.Deserialize<TenantSnapshot>((string)stored);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
         }
     }
 }

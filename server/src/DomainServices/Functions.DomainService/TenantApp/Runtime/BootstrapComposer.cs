@@ -12,6 +12,9 @@ namespace Functions.DomainService.TenantApp.Runtime
     {
         /// <summary>The tenant's snapshot: its data, config, the Blocks API and cookie sign-in settings and the allowed secret names. No logins, no private keys.</summary>
         Task<TenantSnapshot> ComposeSnapshotAsync(FunctionAppTenantEntity tenant, CancellationToken cancellationToken = default);
+
+        /// <summary>Same, from <paramref name="project"/> (a project document just announced on the tenant update channel) instead of the tenant cache, which may not have it yet. Null = the cache.</summary>
+        Task<TenantSnapshot> ComposeSnapshotAsync(FunctionAppTenantEntity tenant, Tenant? project, CancellationToken cancellationToken = default);
     }
 
     /// <inheritdoc cref="IBootstrapComposer"/>
@@ -36,16 +39,19 @@ namespace Functions.DomainService.TenantApp.Runtime
         [GeneratedRegex("^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
         private static partial Regex CookieNamePattern();
 
-        public async Task<TenantSnapshot> ComposeSnapshotAsync(FunctionAppTenantEntity tenant, CancellationToken cancellationToken = default)
+        public Task<TenantSnapshot> ComposeSnapshotAsync(FunctionAppTenantEntity tenant, CancellationToken cancellationToken = default)
+            => ComposeSnapshotAsync(tenant, null, cancellationToken);
+
+        public async Task<TenantSnapshot> ComposeSnapshotAsync(FunctionAppTenantEntity tenant, Tenant? project, CancellationToken cancellationToken = default)
         {
-            var project = _tenants.GetTenantByID(tenant.TenantId)
+            var current = project ?? _tenants.GetTenantByID(tenant.TenantId)
                 ?? throw FunctionAppException.NotFound("No such project.");
             return new TenantSnapshot
             {
-                Tenant = await TenantInfoAsync(tenant, project, cancellationToken),
+                Tenant = await TenantInfoAsync(tenant, current, cancellationToken),
                 Config = new Dictionary<string, string>(tenant.Config, StringComparer.Ordinal),
                 Blocks = BlocksOf(),
-                Auth = AuthOf(project),
+                Auth = AuthOf(current),
                 SecretNames = [.. tenant.SecretNames],
             };
         }
