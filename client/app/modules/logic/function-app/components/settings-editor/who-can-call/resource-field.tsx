@@ -11,7 +11,11 @@ interface IResourceFieldProps {
   onCommit: (resource: string) => void;
 }
 
-const PROBLEM_KEYS = { blank: "WHO_CAN_CALL.RESOURCE_BLANK", long: "WHO_CAN_CALL.RESOURCE_LONG" } as const;
+const PROBLEM_KEYS = {
+  blank: "WHO_CAN_CALL.RESOURCE_BLANK",
+  long: "WHO_CAN_CALL.RESOURCE_LONG",
+  upper: "WHO_CAN_CALL.RESOURCE_LOWERCASE",
+} as const;
 
 /**
  * The IAM resource of the function. Written to the settings only when the field is left or Enter is pressed (not on each

@@ -1072,5 +1072,6 @@
   "WHO_CAN_CALL.TITLE": "Users with a permission",
   "WHO_CAN_CALL.TOKEN_NOTE": "Direct access starts or stops after the user signs in again (it comes from their token). Role access changes on the next call.",
   "WHO_CAN_CALL.USERS_COUNT": "{{count}} users have it directly (no role). Read-only here.",
-  "WHO_CAN_CALL.USERS_TITLE": "Users with direct access"
+  "WHO_CAN_CALL.USERS_TITLE": "Users with direct access",
+  "WHO_CAN_CALL.RESOURCE_LOWERCASE": "access.resource must be lower case (IAM stores resources in lower case). Fix: use fn::orders::create, not fn::Orders::Create."
 }

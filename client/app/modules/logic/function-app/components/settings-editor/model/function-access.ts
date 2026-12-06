@@ -90,9 +90,11 @@ export const setCallerMode = (settings: IFunctionSettings, mode: CallerMode, fun
 };
 
 /** Why a resource cannot be saved (same rule as the save check), or null. */
-export const resourceProblem = (value: string): "blank" | "long" | null => {
+export const resourceProblem = (value: string): "blank" | "long" | "upper" | null => {
   if (value.trim().length === 0) return "blank";
-  return value.length > MAX_RESOURCE_CHARS ? "long" : null;
+  if (value.length > MAX_RESOURCE_CHARS) return "long";
+  // IAM lowercases resources on edit and the door matches exactly.
+  return value === value.toLowerCase() ? null : "upper";
 };
 
 type Translate = (key: string, options?: Record<string, string | number>) => string;

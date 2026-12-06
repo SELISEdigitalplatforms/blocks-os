@@ -76,6 +76,7 @@ describe("function access rules", () => {
     it("refuses a blank or over-long resource like the save check", () => {
       expect(resourceProblem("   ")).toBe("blank");
       expect(resourceProblem("r".repeat(257))).toBe("long");
+      expect(resourceProblem("fn::Orders::Create")).toBe("upper");
       expect(resourceProblem("fn::a::b")).toBeNull();
     });
   });

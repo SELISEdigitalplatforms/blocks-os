@@ -103,6 +103,11 @@ namespace Functions.DomainService.Tests.TenantApp
             => WorkspaceSettings.Problem(".blocks/functions/orders.json", $$"""{ "access": { "resource": {{value}} } }""").Should().StartWith("access.resource is a text");
 
         [Fact]
+        public void UpperCaseResource_IsRefused_BecauseIamStoresItLowerCase()
+            => WorkspaceSettings.Problem(".blocks/functions/orders.json", Settings("fn::Orders::Create"))
+                .Should().Be("access.resource must be lower case (IAM stores resources in lower case). Fix: use fn::orders::create, not fn::Orders::Create.");
+
+        [Fact]
         public void ResourceLongerThan256_IsRefused()
             => WorkspaceSettings.Problem(".blocks/functions/orders.json", Settings(new string('r', 257))).Should().StartWith("access.resource is a text");
 

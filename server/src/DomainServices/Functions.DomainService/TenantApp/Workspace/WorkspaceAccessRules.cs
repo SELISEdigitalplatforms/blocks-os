@@ -27,6 +27,10 @@ namespace Functions.DomainService.TenantApp.Workspace
 
         private const string Shape = "access is { resource?, roles?, permissions?, roleMatch?: any|all, permissionMatch?: any|all, combine?: or|and }.";
 
+        /// <summary>Same text as blocks-functions contracts <c>ACCESS_RESOURCE_LOWERCASE</c>: IAM lowercases resources on edit, the door matches exactly.</summary>
+        public const string ResourceLowercaseProblem =
+            "access.resource must be lower case (IAM stores resources in lower case). Fix: use fn::orders::create, not fn::Orders::Create.";
+
         /// <summary>Same text as blocks-functions contracts <c>ACCESS_RESOURCE_EXCLUSIVE</c>.</summary>
         public const string ResourceExclusiveProblem =
             "access.resource cannot be combined with roles, permissions, roleMatch, permissionMatch or combine. Fix: keep only access.resource, or remove it and keep the role / permission lists.";
@@ -53,6 +57,8 @@ namespace Functions.DomainService.TenantApp.Workspace
                 if (!Parts.TryGetValue(key, out var check)) return $"access.{key} is not known. {Shape}";
                 if (!check(value)) return PartProblem(key);
             }
+            if (access[ResourceField] is JsonValue resource && resource.GetValue<string>() is var text && text != text.ToLowerInvariant())
+                return ResourceLowercaseProblem;
             return access.ContainsKey(ResourceField) && access.Count > 1 ? ResourceExclusiveProblem : null;
         }
 
