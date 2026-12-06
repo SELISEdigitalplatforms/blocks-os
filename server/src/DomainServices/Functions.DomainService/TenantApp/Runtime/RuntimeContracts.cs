@@ -2,25 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Functions.DomainService.TenantApp.Runtime
 {
-    // Shapes of blocks-functions packages/contracts/openapi/os-runtime.yaml. Optional fields are left out when null.
-
-    public sealed class BootstrapResponse
-    {
-        [JsonPropertyName("sessionToken")] public string SessionToken { get; init; } = string.Empty;
-        [JsonPropertyName("expiresAt")] public DateTimeOffset ExpiresAt { get; init; }
-        [JsonPropertyName("tenant")] public TenantInfo Tenant { get; init; } = new();
-        [JsonPropertyName("config")] public IReadOnlyDictionary<string, string> Config { get; init; } = new Dictionary<string, string>();
-        [JsonPropertyName("redis")] public RedisLogin Redis { get; init; } = new();
-
-        [JsonPropertyName("mongo"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public MongoLogin? Mongo { get; init; }
-
-        [JsonPropertyName("blocks"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public BlocksApiConfig? Blocks { get; init; }
-
-        [JsonPropertyName("auth"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public BootstrapAuth? Auth { get; init; }
-    }
+    // The tenant snapshot (blocks-functions packages/contracts os-runtime.ts TenantSnapshot). Optional fields are left out when null.
 
     /// <summary>Cookie sign-in of browser callers (os-runtime.yaml BootstrapAuth).</summary>
     public sealed class BootstrapAuth
@@ -87,54 +69,9 @@ namespace Functions.DomainService.TenantApp.Runtime
         [JsonPropertyName("publicKeyPem")] public string PublicKeyPem { get; init; } = string.Empty;
     }
 
-    public sealed class RedisLogin
-    {
-        [JsonPropertyName("url")] public string Url { get; init; } = string.Empty;
-        [JsonPropertyName("username")] public string Username { get; init; } = string.Empty;
-        [JsonPropertyName("password")] public string Password { get; init; } = string.Empty;
-        [JsonPropertyName("keyPrefix")] public string KeyPrefix { get; init; } = string.Empty;
-    }
-
-    public sealed class MongoLogin
-    {
-        [JsonPropertyName("url")] public string Url { get; init; } = string.Empty;
-        [JsonPropertyName("username")] public string Username { get; init; } = string.Empty;
-        [JsonPropertyName("password")] public string Password { get; init; } = string.Empty;
-        [JsonPropertyName("database")] public string Database { get; init; } = string.Empty;
-    }
-
     /// <summary>The project's Blocks API for <c>ctx.blocks</c> (a ready @seliseblocks/client with this base URL).</summary>
     public sealed class BlocksApiConfig
     {
         [JsonPropertyName("baseUrl")] public string BaseUrl { get; init; } = string.Empty;
     }
-
-    public sealed class SessionRefreshResponse
-    {
-        [JsonPropertyName("sessionToken")] public string SessionToken { get; init; } = string.Empty;
-        [JsonPropertyName("expiresAt")] public DateTimeOffset ExpiresAt { get; init; }
-    }
-
-    public sealed class SecretResponse
-    {
-        [JsonPropertyName("value")] public string Value { get; init; } = string.Empty;
-    }
-
-    /// <summary>Body of the service's snapshot call.</summary>
-    public sealed class TenantSnapshotRequest
-    {
-        [JsonPropertyName("tenantId")] public string? TenantId { get; init; }
-    }
-
-    /// <summary>Body of the service's monitor forward: the tenant (from its request stream) and the pod's batch.</summary>
-    public sealed class TenantMonitorForward
-    {
-        [JsonPropertyName("tenantId")] public string? TenantId { get; init; }
-        [JsonPropertyName("batch")] public Monitor.TenantMonitorBatch? Batch { get; init; }
-    }
-
-    /// <summary>Error body of every non-2xx runtime answer.</summary>
-    public sealed record RuntimeErrorBody(
-        [property: JsonPropertyName("code")] string Code,
-        [property: JsonPropertyName("message")] string Message);
 }

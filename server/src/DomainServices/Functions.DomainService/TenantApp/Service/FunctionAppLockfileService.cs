@@ -51,8 +51,8 @@ namespace Functions.DomainService.TenantApp.Service
         /// <summary>Why a lockfile text is refused: empty, over the size limit, or not an npm v7+ lockfile object.</summary>
         internal static string? LockfileProblem(string? lockfile)
         {
-            if (string.IsNullOrEmpty(lockfile) || lockfile.Length > DeployCallbackService.MaxLockfileChars)
-                return $"lockfile is a text of 1 to {DeployCallbackService.MaxLockfileChars} characters.";
+            if (string.IsNullOrEmpty(lockfile) || lockfile.Length > DeployFinishedService.MaxLockfileChars)
+                return $"lockfile is a text of 1 to {DeployFinishedService.MaxLockfileChars} characters.";
             try
             {
                 using var document = JsonDocument.Parse(lockfile);

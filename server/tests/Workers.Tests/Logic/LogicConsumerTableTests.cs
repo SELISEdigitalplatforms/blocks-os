@@ -27,6 +27,10 @@ public class LogicConsumerTableTests
         ["PublishScheduleCommand"] = "Logic.Worker.Consumers.Workflow.SchedulerTriggerConsumer",
         ["ErrorTriggerEvent"] = "Logic.Worker.Consumers.Workflow.ErrorTriggerConsumer",
         ["PushRequested"] = "DomainService.Notification.Push.PushRequestedConsumer",
+        // The blocks-functions service's events (queue blocks_logic_function_service_events).
+        ["FunctionDeployFinished"] = "Logic.Worker.Consumers.Functions.FunctionDeployFinishedConsumer",
+        ["FunctionServiceMonitor"] = "Logic.Worker.Consumers.Functions.FunctionServiceMonitorConsumer",
+        ["FunctionTenantMinutes"] = "Logic.Worker.Consumers.Functions.FunctionTenantMinutesConsumer",
     };
 
     private const string NodeQueue = "blocks_logic_workflow_node_execute_listener";
@@ -53,6 +57,7 @@ public class LogicConsumerTableTests
         ("blocks_logic_workflow_data_trigger_listener", 10, false),
         ("blocks_logic_action_workflow_listener", 10, false),
         ("blocks_logic_action_function_listener", 10, false),
+        ("blocks_logic_function_service_events", 10, false),
         ("blocks_logic_workflow_scheduler_trigger_listener", 10, false),
         ("blocks_logic_workflow_error_trigger_listener", 10, false),
         ("blocks_logic_workflow_import_listener", 5, false),
@@ -71,6 +76,7 @@ public class LogicConsumerTableTests
         "blocks_logic_workflow_data_trigger_listener",
         "blocks_logic_action_workflow_listener",
         "blocks_logic_action_function_listener",
+        "blocks_logic_function_service_events",
         "blocks_logic_workflow_scheduler_trigger_listener",
         "blocks_logic_workflow_error_trigger_listener",
         "blocks_logic_workflow_import_listener",
@@ -90,18 +96,18 @@ public class LogicConsumerTableTests
     }
 
     [Fact]
-    public void Consumer_table_is_the_9_consumers_of_the_old_worker()
+    public void Consumer_table_is_the_9_consumers_of_the_old_worker_and_the_3_service_events()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "logic");
 
         var routes = new RoutingTable(built.Services).Routes;
         routes.Keys.Should().BeEquivalentTo(Consumers.Keys);
-        routes.Should().HaveCount(9);
+        routes.Should().HaveCount(12);
 
         var registered = built.Services
             .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
             .ToList();
-        registered.Should().HaveCount(9, "one consumer per message type, as in the old worker");
+        registered.Should().HaveCount(12, "one consumer per message type: the old worker's 9 and the 3 service events");
         // Logic alone is the only consuming part: each type goes straight to the old worker's consumer (no router).
         built.RoutedHandlers.Should().BeEmpty();
         registered.ToDictionary(d => d.ServiceType.GetGenericArguments()[0].Name, d => d.ImplementationType!.FullName)
@@ -118,7 +124,7 @@ public class LogicConsumerTableTests
         config.RabbitMqConfiguration!.ConsumerSubscriptions
             .Select(s => (s.QueueName, s.PrefetchCount, s.ParallelProcessing))
             .Should().Equal(RabbitMq);
-        config.RabbitMqConfiguration.ConsumerSubscriptions.Should().HaveCount(28);
+        config.RabbitMqConfiguration.ConsumerSubscriptions.Should().HaveCount(29);
         config.RabbitMqConfiguration.ConsumerSubscriptions.Select(s => s.QueueName)
             .Where(q => q.StartsWith(NodeQueue, StringComparison.Ordinal)).Should().HaveCount(17);
         config.RabbitMqConfiguration.ConsumerSubscriptions.Select(s => s.QueueName)
@@ -133,27 +139,31 @@ public class LogicConsumerTableTests
 
         config.RabbitMqConfiguration.Should().BeNull();
         config.AzureServiceBusConfiguration!.Queues.Should().Equal(AzureQueues);
-        config.AzureServiceBusConfiguration.Queues.Should().HaveCount(27);
+        config.AzureServiceBusConfiguration.Queues.Should().HaveCount(28);
         config.AzureServiceBusConfiguration.Topics.Should().Equal(Topic);
         config.AzureServiceBusConfiguration.QueuePrefetchCount.Should().Be(40);
         config.AzureServiceBusConfiguration.MaxConcurrentCalls.Should().Be(40);
     }
 
     [Fact]
-    public void Hosted_services_are_the_ping_the_proxy_stats_flush_and_the_notification_worker()
+    public void Hosted_services_are_the_ping_the_proxy_stats_flush_the_notification_worker_and_the_function_service_work()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "logic");
 
         // The periodic ping, ProxyStatsFlushService (AddProxyServices: the proxy node's traffic counters, flushed with an
         // atomic $inc) and NotificationWorker (AddBlocksNotifications, Genesis). The old runner's 9 Functions services
-        // are gone with the runner (2026-12-02).
+        // are gone with the runner (2026-12-02). The Function App's Worker work: the run grant request consumer, the
+        // snapshot backfill and the OS JWKS publisher (no HTTP from the Function side to OS).
         built.HostedServiceTypes.Select(t => t!.FullName).Should().BeEquivalentTo(
         [
             typeof(PeriodicPingBackgroundService).FullName,
             "Proxy.DomainService.Services.ProxyStatsFlushService",
             "Blocks.Genesis.Notifications.NotificationWorker",
+            "Functions.DomainService.TenantApp.RunGrants.RunGrantBusConsumer",
+            "Functions.DomainService.TenantApp.Runtime.TenantSnapshotBackfillService",
+            "Functions.DomainService.TenantApp.Service.OsJwksPublisher",
         ]);
-        built.HostedServiceTypes.Should().HaveCount(3, "each hosted service once");
+        built.HostedServiceTypes.Should().HaveCount(6, "each hosted service once");
     }
 
     [Fact]
@@ -176,7 +186,7 @@ public class LogicConsumerTableTests
             .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
             .Select(d => d.ServiceType)
             .ToList();
-        consumerTypes.Should().HaveCount(9);
+        consumerTypes.Should().HaveCount(12);
 
         var faked = new List<Type>();
         // Each type's router, and behind it the handler of every queue it routes.

@@ -62,12 +62,11 @@ namespace Functions.DomainService.TenantApp.Monitor
         public int ErrorCount { get; set; }
         public int WarningCount { get; set; }
         public List<string> Codes { get; set; } = [];
-        /// <summary>The builder report without the lockfile (JSON), from the deploy callback; findings for the UI.</summary>
+        /// <summary>
+        /// The builder report without the lockfile (JSON). No longer stored: the one-build read fills it from the service
+        /// (<c>GET /v1/deploys/{deployId}</c>); only builds stored before 2026-12 still carry it.
+        /// </summary>
         public string? ReportJson { get; set; }
-        /// <summary>The build log the service sends with the callback (its last 1 MiB), for the deploy detail and download.</summary>
-        public string? Log { get; set; }
-        /// <summary>The CycloneDX SBOM of the image (JSON, at most 2 MiB), from the callback.</summary>
-        public string? SbomJson { get; set; }
         public DateTime? StartedAt { get; set; }
         public DateTime? FinishedAt { get; set; }
         public DateTime ReceivedAt { get; set; }

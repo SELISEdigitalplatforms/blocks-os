@@ -1,3 +1,7 @@
+using System.Text.Json;
+using Functions.DomainService.TenantApp.Service;
+using Microsoft.Extensions.Logging;
+
 namespace Functions.DomainService.TenantApp.Monitor
 {
     /// <summary>A page of items.</summary>
@@ -13,7 +17,10 @@ namespace Functions.DomainService.TenantApp.Monitor
         Task<IReadOnlyList<FunctionAppMinutePoint>> GetStatsAsync(string tenantId, DateTime from, DateTime to, string? functionId, CancellationToken cancellationToken = default);
         Task<FunctionAppPage<FunctionPodEventEntity>> GetPodEventsAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default);
         Task<FunctionAppPage<FunctionAppBuildEntity>> GetBuildsAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default);
-        Task<FunctionAppBuildEntity> GetBuildAsync(string tenantId, string buildId, CancellationToken cancellationToken = default);
+
+        /// <summary>One build. Its report (the findings) is read from the service when asked: OS does not store it.</summary>
+        Task<FunctionAppBuildEntity> GetBuildAsync(string tenantId, string? userId, string buildId, CancellationToken cancellationToken = default);
+
         Task<FunctionAppPage<FunctionAppAuditEventEntity>> GetAuditAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default);
     }
 
@@ -25,10 +32,14 @@ namespace Functions.DomainService.TenantApp.Monitor
         private static readonly TimeSpan MaxSpan = TimeSpan.FromDays(7);
 
         private readonly IFunctionAppMonitorQueryRepository _repository;
+        private readonly IFunctionsServiceClient _service;
+        private readonly ILogger<FunctionAppMonitorQueryService> _logger;
 
-        public FunctionAppMonitorQueryService(IFunctionAppMonitorQueryRepository repository)
+        public FunctionAppMonitorQueryService(IFunctionAppMonitorQueryRepository repository, IFunctionsServiceClient service, ILogger<FunctionAppMonitorQueryService> logger)
         {
             _repository = repository;
+            _service = service;
+            _logger = logger;
         }
 
         public async Task<IReadOnlyList<FunctionAppMinutePoint>> GetStatsAsync(string tenantId, DateTime from, DateTime to, string? functionId, CancellationToken cancellationToken = default)
@@ -50,8 +61,29 @@ namespace Functions.DomainService.TenantApp.Monitor
             return new(items, total);
         }
 
-        public async Task<FunctionAppBuildEntity> GetBuildAsync(string tenantId, string buildId, CancellationToken cancellationToken = default)
-            => await _repository.GetBuildAsync(tenantId, buildId, cancellationToken) ?? throw FunctionAppException.NotFound("No such build.");
+        public async Task<FunctionAppBuildEntity> GetBuildAsync(string tenantId, string? userId, string buildId, CancellationToken cancellationToken = default)
+        {
+            var build = await _repository.GetBuildAsync(tenantId, buildId, cancellationToken) ?? throw FunctionAppException.NotFound("No such build.");
+            if (build.ReportJson is null && !string.IsNullOrEmpty(build.DeployId)) build.ReportJson = await ReportOfAsync(build.DeployId, userId, cancellationToken);
+            return build;
+        }
+
+        /// <summary>The report of the service's deploy record; null when the service has none (kept for its own retention) or cannot be reached: the build is still shown.</summary>
+        private async Task<string?> ReportOfAsync(string deployId, string? userId, CancellationToken cancellationToken)
+        {
+            try
+            {
+                var deploy = await _service.SendAsync(HttpMethod.Get, $"/v1/deploys/{Uri.EscapeDataString(deployId)}", null, userId, cancellationToken);
+                return deploy is { ValueKind: JsonValueKind.Object } record && record.TryGetProperty("report", out var report) && report.ValueKind == JsonValueKind.Object
+                    ? report.GetRawText()
+                    : null;
+            }
+            catch (FunctionAppException ex)
+            {
+                _logger.LogWarning(ex, "The build report of deploy {DeployId} could not be read from the service", deployId);
+                return null;
+            }
+        }
 
         public async Task<FunctionAppPage<FunctionAppAuditEventEntity>> GetAuditAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default)
         {

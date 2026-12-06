@@ -17,7 +17,7 @@ namespace Functions.DomainService.Utils
             // ISecretService (DECISIONS D6): the tenant login passwords live in the secret store.
             services.AddBlocksSecrets();
 
-            // ctx.secrets.get of the pods (FunctionRuntimeService).
+            // The secret names a tenant may allow for its functions (FunctionAppConfigService).
             services.AddSingleton<ISecretResolver>(sp => SelectSecretResolver(sp));
             services.AddHttpClient(nameof(BlocksOsHttpSecretResolver));
 
@@ -26,10 +26,11 @@ namespace Functions.DomainService.Utils
             return services;
         }
 
-        /// <summary>Worker only: the Action trigger, which puts received actions in the tenant inbox.</summary>
+        /// <summary>Worker only: the Action trigger (puts received actions in the tenant inbox) and the service's bus and Redis work.</summary>
         public static IServiceCollection AddFunctionsWorkerServices(this IServiceCollection services)
         {
             services.AddSingleton<IFunctionActionTriggerService, FunctionAppActionTrigger>();
+            services.AddFunctionAppWorkerServices();
             return services;
         }
 

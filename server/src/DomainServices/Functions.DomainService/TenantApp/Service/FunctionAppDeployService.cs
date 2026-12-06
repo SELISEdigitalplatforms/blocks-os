@@ -37,16 +37,16 @@ namespace Functions.DomainService.TenantApp.Service
         private readonly IFunctionsServiceClient _service;
         private readonly IBuildRequestComposer _composer;
         private readonly IFunctionAppDeployRepository _deploys;
-        private readonly ITenantLoginService _logins;
+        private readonly IDeployPreparation _preparation;
         private readonly IFunctionAppMonitorQueryRepository _builds;
 
-        public FunctionAppDeployService(IFunctionsServiceClient service, IBuildRequestComposer composer, IFunctionAppDeployRepository deploys, ITenantLoginService logins, IFunctionAppMonitorQueryRepository builds)
+        public FunctionAppDeployService(IFunctionsServiceClient service, IBuildRequestComposer composer, IFunctionAppDeployRepository deploys, IDeployPreparation preparation, IFunctionAppMonitorQueryRepository builds)
         {
             _builds = builds;
             _service = service;
             _composer = composer;
             _deploys = deploys;
-            _logins = logins;
+            _preparation = preparation;
         }
 
         [GeneratedRegex("^[\\w.-]{1,128}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
@@ -136,12 +136,8 @@ namespace Functions.DomainService.TenantApp.Service
             return record;
         }
 
-        /// <summary>The pods cannot start without the tenant logins, so they are issued (once) before a deploy or rollback.</summary>
-        private async Task RequireLoginsAsync(string tenantId, CancellationToken cancellationToken)
-        {
-            FunctionAppTenantIds.Require(tenantId);
-            await _logins.GetOrIssueAsync(tenantId, cancellationToken);
-        }
+        /// <summary>The pods cannot start without the tenant logins and the tenant snapshot, so both are in place before a deploy or rollback.</summary>
+        private Task RequireLoginsAsync(string tenantId, CancellationToken cancellationToken) => _preparation.PrepareAsync(tenantId, cancellationToken);
 
         private async Task RequireOwnDeployAsync(string tenantId, string deployId, CancellationToken cancellationToken)
         {

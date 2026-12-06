@@ -90,7 +90,7 @@ namespace Functions.DomainService.Tests.TenantApp
         [Fact]
         public async Task Set_OverTheLockfileLimitOrWithABadExpectedHash_Is400()
         {
-            var big = "{\"lockfileVersion\":3,\"packages\":{},\"x\":\"" + new string('a', DeployCallbackService.MaxLockfileChars) + "\"}";
+            var big = "{\"lockfileVersion\":3,\"packages\":{},\"x\":\"" + new string('a', DeployFinishedService.MaxLockfileChars) + "\"}";
             (await ((Func<Task>)(() => Service().SetAsync(Tenant, big, null, Actor))).Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(400);
             (await ((Func<Task>)(() => Service().SetAsync(Tenant, Lock, "abc", Actor))).Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(400);
         }

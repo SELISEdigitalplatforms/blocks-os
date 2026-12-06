@@ -1,5 +1,4 @@
 using Blocks.Genesis;
-using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Tenants;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
@@ -8,12 +7,10 @@ using Microsoft.Extensions.Options;
 
 namespace Functions.DomainService.TenantApp.Runtime
 {
-    /// <summary>Builds the bootstrap answer of one tenant: its data, config, tenant-scoped logins, the Blocks API and cookie sign-in settings.</summary>
+    /// <summary>Builds the tenant snapshot OS writes to the Blocks Redis for the blocks-functions service door.</summary>
     public interface IBootstrapComposer
     {
-        Task<BootstrapResponse> ComposeAsync(FunctionAppTenantEntity tenant, RuntimeSession session, CancellationToken cancellationToken = default);
-
-        /// <summary>The tenant's snapshot for the blocks-functions service: no logins, no session, plus the allowed secret names.</summary>
+        /// <summary>The tenant's snapshot: its data, config, the Blocks API and cookie sign-in settings and the allowed secret names. No logins, no private keys.</summary>
         Task<TenantSnapshot> ComposeSnapshotAsync(FunctionAppTenantEntity tenant, CancellationToken cancellationToken = default);
     }
 
@@ -22,16 +19,14 @@ namespace Functions.DomainService.TenantApp.Runtime
     {
         private readonly ITenants _tenants;
         private readonly ITenantJwtReader _jwt;
-        private readonly ITenantLoginService _logins;
         private readonly FunctionAppOptions _options;
         private readonly ILogger<BootstrapComposer> _logger;
         private readonly string? _rootTenantId;
 
-        public BootstrapComposer(ITenants tenants, ITenantJwtReader jwt, ITenantLoginService logins, IOptions<FunctionAppOptions> options, ILogger<BootstrapComposer> logger, IConfiguration configuration)
+        public BootstrapComposer(ITenants tenants, ITenantJwtReader jwt, IOptions<FunctionAppOptions> options, ILogger<BootstrapComposer> logger, IConfiguration configuration)
         {
             _tenants = tenants;
             _jwt = jwt;
-            _logins = logins;
             _options = options.Value;
             _logger = logger;
             _rootTenantId = configuration["RootTenantId"];
@@ -40,35 +35,6 @@ namespace Functions.DomainService.TenantApp.Runtime
         /// <summary>A cookie name (RFC 6265 token), at most 128 characters.</summary>
         [GeneratedRegex("^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
         private static partial Regex CookieNamePattern();
-
-        public async Task<BootstrapResponse> ComposeAsync(FunctionAppTenantEntity tenant, RuntimeSession session, CancellationToken cancellationToken = default)
-        {
-            if (string.IsNullOrWhiteSpace(_options.Redis.Url))
-                throw FunctionAppException.Unavailable("The function app Redis is not configured.");
-
-            var project = _tenants.GetTenantByID(tenant.TenantId)
-                ?? throw FunctionAppException.Unauthorized();
-            var info = await TenantInfoAsync(tenant, project, cancellationToken);
-            var logins = await _logins.GetOrIssueAsync(tenant.TenantId, cancellationToken);
-
-            return new BootstrapResponse
-            {
-                SessionToken = session.Token,
-                ExpiresAt = session.ExpiresAt,
-                Tenant = info,
-                Config = new Dictionary<string, string>(tenant.Config, StringComparer.Ordinal),
-                Redis = new RedisLogin
-                {
-                    Url = _options.Redis.Url,
-                    Username = logins.RedisUser,
-                    Password = logins.RedisPassword,
-                    KeyPrefix = FunctionAppConstants.TenantKeyPrefix(tenant.TenantId),
-                },
-                Mongo = MongoOf(logins),
-                Blocks = BlocksOf(),
-                Auth = AuthOf(project),
-            };
-        }
 
         public async Task<TenantSnapshot> ComposeSnapshotAsync(FunctionAppTenantEntity tenant, CancellationToken cancellationToken = default)
         {
@@ -148,13 +114,6 @@ namespace Functions.DomainService.TenantApp.Runtime
                 .Where(a => !string.IsNullOrWhiteSpace(a.Domain))
                 .Select(a => a.Domain.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? a.Domain : "https://" + a.Domain)
                 .Distinct(StringComparer.OrdinalIgnoreCase)];
-
-        private MongoLogin? MongoOf(TenantLogins logins)
-        {
-            if (string.IsNullOrWhiteSpace(_options.Mongo.Url) || logins.MongoUser is null || logins.MongoPassword is null || logins.MongoDatabase is null)
-                return null;
-            return new MongoLogin { Url = _options.Mongo.Url, Username = logins.MongoUser, Password = logins.MongoPassword, Database = logins.MongoDatabase };
-        }
 
         private BlocksApiConfig? BlocksOf()
         {

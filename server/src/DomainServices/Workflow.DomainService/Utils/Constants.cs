@@ -51,6 +51,11 @@ namespace Workflow.DomainService.Utils
         /// <summary>Actions with the Function switch on (Genesis <see cref="ActionConstants"/>).</summary>
         public const string ActionFunctionQueue = ActionConstants.FunctionQueue;
         /// <summary>
+        /// Everything the blocks-functions service tells OS (deploy results, monitor data, pod minutes) as Genesis messages
+        /// <c>FunctionDeployFinished</c>, <c>FunctionServiceMonitor</c> and <c>FunctionTenantMinutes</c>: the service never calls OS over HTTP.
+        /// </summary>
+        public const string FunctionServiceEventsQueue = "blocks_logic_function_service_events";
+        /// <summary>
         /// Node type of the Action trigger, on the client and in <c>PublishedMeta.TriggerNodes</c>. The value is the old
         /// Blocks Event node's, kept so saved workflows still load.
         /// </summary>
@@ -117,6 +122,8 @@ namespace Workflow.DomainService.Utils
                                              // Both action queues carry BlocksAction; the Worker's one BlocksActionConsumer takes both.
                                              ConsumerSubscription.BindToQueue(ActionWorkflowQueue,10),
                                              ConsumerSubscription.BindToQueue(ActionFunctionQueue,10),
+                                             // The blocks-functions service's results and monitor data (deploy, pod events, minutes).
+                                             ConsumerSubscription.BindToQueue(FunctionServiceEventsQueue,10),
                                              ConsumerSubscription.BindToQueue(SchedulerTriggerQueue,10),
                                              ConsumerSubscription.BindToQueue(ErrorTriggerQueue,10),
                                              ConsumerSubscription.BindToQueue(WorkflowImportQueue),
@@ -142,7 +149,7 @@ namespace Workflow.DomainService.Utils
             {
                 AzureServiceBusConfiguration = new AzureServiceBusConfiguration
                 {
-                    Queues = [.. AllNodeQueues, EmailTriggerQueue, DataTriggerQueue, ActionWorkflowQueue, ActionFunctionQueue, SchedulerTriggerQueue, ErrorTriggerQueue, WorkflowImportQueue, LogicMailQueueName, CommunicationConstants.MailStatusQueueName, NotificationQueues.Push, .. registry],
+                    Queues = [.. AllNodeQueues, EmailTriggerQueue, DataTriggerQueue, ActionWorkflowQueue, ActionFunctionQueue, FunctionServiceEventsQueue, SchedulerTriggerQueue, ErrorTriggerQueue, WorkflowImportQueue, LogicMailQueueName, CommunicationConstants.MailStatusQueueName, NotificationQueues.Push, .. registry],
                     Topics = [MigrationCompletionTopic],
                     QueuePrefetchCount = 40,
                     MaxConcurrentCalls = 40

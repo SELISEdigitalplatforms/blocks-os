@@ -7,7 +7,9 @@ namespace Functions.DomainService.TenantApp.Tenants
     public interface IFunctionAppTenantRepository
     {
         Task<FunctionAppTenantEntity?> GetAsync(string tenantId, CancellationToken cancellationToken = default);
-        Task<FunctionAppTenantEntity?> GetByNamespaceAsync(string kubernetesNamespace, CancellationToken cancellationToken = default);
+
+        /// <summary>The ids of every tenant with a function app record (the snapshot backfill).</summary>
+        Task<IReadOnlyList<string>> ListTenantIdsAsync(CancellationToken cancellationToken = default);
 
         /// <summary>Applies the given settings (null = unchanged) and raises the version.</summary>
         Task<FunctionAppTenantEntity> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default);
@@ -63,8 +65,9 @@ namespace Functions.DomainService.TenantApp.Tenants
         public async Task<FunctionAppTenantEntity?> GetAsync(string tenantId, CancellationToken cancellationToken = default)
             => await Collection().Find(t => t.TenantId == tenantId).FirstOrDefaultAsync(cancellationToken);
 
-        public async Task<FunctionAppTenantEntity?> GetByNamespaceAsync(string kubernetesNamespace, CancellationToken cancellationToken = default)
-            => await Collection().Find(t => t.Namespace == kubernetesNamespace).FirstOrDefaultAsync(cancellationToken);
+        public async Task<IReadOnlyList<string>> ListTenantIdsAsync(CancellationToken cancellationToken = default)
+            => await Collection().Find(Builders<FunctionAppTenantEntity>.Filter.Empty)
+                .Project(t => t.TenantId).ToListAsync(cancellationToken);
 
         public Task<FunctionAppTenantEntity> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default)
         {

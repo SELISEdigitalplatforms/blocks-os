@@ -124,9 +124,6 @@ namespace Functions.DomainService.TenantApp.Monitor
                 .Set(b => b.StartedAt, build.StartedAt)
                 .Set(b => b.FinishedAt, build.FinishedAt)
                 .Set(b => b.ReceivedAt, build.ReceivedAt);
-            if (build.ReportJson is not null) update = update.Set(b => b.ReportJson, build.ReportJson);
-            if (build.Log is not null) update = update.Set(b => b.Log, build.Log);
-            if (build.SbomJson is not null) update = update.Set(b => b.SbomJson, build.SbomJson);
             await _indexes.EnsureAsync(tenantId, cancellationToken);
             await Collection<FunctionAppBuildEntity>(tenantId, FunctionAppConstants.BuildsCollection)
                 .UpdateOneAsync(b => b.Id == build.Id && b.TenantId == build.TenantId, update, new UpdateOptions { IsUpsert = true }, cancellationToken);

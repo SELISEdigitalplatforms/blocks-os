@@ -24,7 +24,6 @@ namespace Functions.DomainService.TenantApp
             var options = services.AddOptions<FunctionAppOptions>();
             if (configuration is not null) options.Bind(configuration.GetSection(FunctionAppOptions.SectionName));
 
-            services.AddHttpClient(ClusterKeySource.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(10));
             services.AddHttpClient(NpmRegistryClient.HttpClientName);
             // No client timeout: calls set their own, and SSE relays stay open.
             services.AddHttpClient(FunctionsServiceClient.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan);
@@ -44,22 +43,17 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<TenantLoginParts>();
             services.AddSingleton<ITenantLoginService, TenantLoginService>();
 
-            // Runtime API for the pods.
-            services.AddSingleton<IClusterKeySource, ClusterKeySource>();
-            services.AddSingleton<IStartTokenValidator, StartTokenValidator>();
-            services.AddSingleton<IRuntimeSessionStore, RuntimeSessionStore>();
-            services.AddSingleton<IRuntimeRateLimiter, RuntimeRateLimiter>();
+            // The tenant snapshot the service door starts pods from (Blocks Redis, written by OS).
             services.AddSingleton<ITenantJwtReader, TenantJwtReader>();
             services.AddSingleton<IBootstrapComposer, BootstrapComposer>();
-            services.AddSingleton<IServiceRuntimeService, ServiceRuntimeService>();
-            services.AddSingleton<FunctionRuntimeParts>();
-            services.AddSingleton<IFunctionRuntimeService, FunctionRuntimeService>();
+            services.AddSingleton<ITenantSnapshotPublisher, TenantSnapshotPublisher>();
 
-            // Run grants: a retry's fresh caller token (old delegated retries), held by function code, issued through the service door.
+            // Run grants: a retry's fresh caller token (old delegated retries), held by function code, issued through the service door (Redis request and reply).
             services.AddSingleton<IRunGrantStore, RedisRunGrantStore>();
             services.AddSingleton<IRunGrantRedeemer, GenesisRunGrantRedeemer>();
             services.AddSingleton<RunGrantParts>();
             services.AddSingleton<IRunGrantService, RunGrantService>();
+            services.AddSingleton<RunGrantBusHandler>();
             services.AddSingleton<IActionRunGrantService, ActionRunGrantService>();
 
             // Monitor intake and reads.
@@ -88,14 +82,14 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IOsServiceTokenIssuer, OsServiceTokenIssuer>();
             services.AddSingleton<IFunctionsServiceClient, FunctionsServiceClient>();
             services.AddSingleton<IFunctionAppDeployRepository, FunctionAppDeployRepository>();
+            services.AddSingleton<IDeployPreparation, DeployPreparation>();
             services.AddSingleton<IFunctionAppLockfileRepository, FunctionAppLockfileRepository>();
             services.AddSingleton<IFunctionAppLockfileService, FunctionAppLockfileService>();
             services.AddSingleton<IBuildRequestComposer, BuildRequestComposer>();
             services.AddSingleton<IFunctionAppDeployService, FunctionAppDeployService>();
             services.AddSingleton<IFunctionAppRunsService, FunctionAppRunsService>();
-            services.AddSingleton<IServiceCallerAuthenticator, ServiceCallerAuthenticator>();
-            services.AddSingleton<DeployCallbackStores>();
-            services.AddSingleton<IDeployCallbackService, DeployCallbackService>();
+            services.AddSingleton<DeployFinishedParts>();
+            services.AddSingleton<IDeployFinishedService, DeployFinishedService>();
 
             // Early security checks of the editor (warn only; the deploy scan is the gate).
             services.AddSingleton<IFunctionAppScanClient, FunctionAppScanClient>();
@@ -125,6 +119,20 @@ namespace Functions.DomainService.TenantApp
         public static IServiceCollection AddFunctionAppApiServices(this IServiceCollection services)
         {
             services.AddHostedService(sp => sp.GetRequiredService<CodeScanQueue>());
+            services.AddHostedService<OsJwksPublisher>();
+            return services;
+        }
+
+        /// <summary>
+        /// Worker only: what the service sends or asks over the bus and the Blocks Redis (no HTTP to OS) — the service events
+        /// (<c>FunctionDeployFinished</c>, <c>FunctionServiceMonitor</c>, <c>FunctionTenantMinutes</c>), the run grant request
+        /// consumer, the snapshot backfill and the JWKS the service checks OS tokens with.
+        /// </summary>
+        public static IServiceCollection AddFunctionAppWorkerServices(this IServiceCollection services)
+        {
+            services.AddHostedService<RunGrantBusConsumer>();
+            services.AddHostedService<TenantSnapshotBackfillService>();
+            services.AddHostedService<OsJwksPublisher>();
             return services;
         }
     }

@@ -29,6 +29,9 @@ namespace Functions.DomainService.TenantApp.Service
         /// <summary>Same as the other overload with its own time limit (the scans take longer than a control call).</summary>
         Task<JsonElement?> SendAsync(HttpMethod method, string path, object? body, string? subject, TimeSpan timeout, CancellationToken cancellationToken = default);
         Task<FunctionsServiceStream> OpenStreamAsync(string path, string? subject, CancellationToken cancellationToken = default);
+
+        /// <summary>A GET whose answer is read as text, byte for byte (a lockfile is hashed, so it must not be parsed and written again).</summary>
+        Task<string> GetTextAsync(string path, string? subject, CancellationToken cancellationToken = default);
     }
 
     /// <inheritdoc cref="IFunctionsServiceClient"/>
@@ -64,6 +67,16 @@ namespace Functions.DomainService.TenantApp.Service
             if (response.Content.Headers.ContentLength == 0 || response.StatusCode == System.Net.HttpStatusCode.NoContent) return null;
             var text = await response.Content.ReadAsStringAsync(limit.Token);
             return string.IsNullOrWhiteSpace(text) ? null : JsonDocument.Parse(text).RootElement.Clone();
+        }
+
+        public async Task<string> GetTextAsync(string path, string? subject, CancellationToken cancellationToken = default)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_options.TimeoutSeconds, 1, 120)));
+            using var request = Request(HttpMethod.Get, path, subject);
+            using var response = await CallAsync(request, HttpCompletionOption.ResponseContentRead, limit.Token, cancellationToken);
+            await ThrowOnErrorAsync(response, path, limit.Token);
+            return await response.Content.ReadAsStringAsync(limit.Token);
         }
 
         public async Task<FunctionsServiceStream> OpenStreamAsync(string path, string? subject, CancellationToken cancellationToken = default)

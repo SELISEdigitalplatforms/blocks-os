@@ -515,11 +515,15 @@ OS talks to the blocks-functions service. Setup order and the full key table: `d
 repo (step 10, section `Functions:App`).
 
 - In git (appsettings of Api and Worker, per env): `Service:BaseUrl`, `Service:Issuer`, `Service:Audience`,
-  `Runtime:Audience`, `Runtime:ServiceAccountName`, `Mongo:DatabaseFormat`, `Gateway:BaseUrl` (the cluster Gateway
+  `Mongo:DatabaseFormat`, `Gateway:BaseUrl` (the cluster Gateway
   that serves `/api/fn`, internal service DNS `http://fn-gateway-envoy.envoy-gateway-system.svc`; the workflow
   "function" step calls it from the Api and the worker, so both must reach it; empty = the step fails with "not set up").
-- From the vault or environment (never in git): `Service:SigningKeyPem`, `Service:CallbackToken`, `Service:MonitorToken`,
-  `Runtime:ClusterIssuer`, `Redis:Url`, `Mongo:Url`, `Blocks:BaseUrl`, `Npm:RegistryUrl`.
+- From the vault or environment (never in git): `Service:SigningKeyPem`, `Mongo:Url`, `Blocks:BaseUrl`, `Npm:RegistryUrl`.
+  The vault fields `FunctionsOsCallbackToken` and `FunctionsOsMonitorToken` and the service env `FN_OS_CALLBACK_URL`,
+  `FN_OS_MONITOR_URL`, `FN_OS_SNAPSHOT_URL`, `FN_OS_TENANT_MONITOR_URL`, `FN_OS_RUN_GRANT_URL`, `FN_OS_JWKS_URL` are no
+  longer used: the service and the pods never call OS. OS and the service share the Blocks Redis (`CacheConnectionString`)
+  and the Blocks bus; the Worker must be able to consume the queue `blocks_logic_function_service_events`, and the
+  service must be able to send to it.
 - A missing value does not stop startup. The feature that needs it answers 503 (or a clear error) when used.
 - Restart the Api and the worker after a change.
 

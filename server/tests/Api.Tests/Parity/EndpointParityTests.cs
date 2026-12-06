@@ -169,18 +169,6 @@ public sealed class EndpointParityTests(ApiFactory api)
         [(Areas.Monitor, "health/databases")] = "api/monitor/health/databases",
         // MailBoxSyncService's SES receiver: outside /api, under the area name (SNS sends no tenant).
         [(Areas.Logic, "sesevents/receive")] = "logic/SesEvents/Receive",
-        // The Tenant Function App's pod and service calls: outside /api, no tenant key (docs/function-app.md).
-        [(Areas.Logic, "fn/runtime/bootstrap")] = "fn/runtime/bootstrap",
-        [(Areas.Logic, "fn/runtime/session/refresh")] = "fn/runtime/session/refresh",
-        [(Areas.Logic, "fn/runtime/secrets/{name}")] = "fn/runtime/secrets/{name}",
-        [(Areas.Logic, "fn/runtime/monitor/batch")] = "fn/runtime/monitor/batch",
-        [(Areas.Logic, "fn/monitor/service-batches")] = "fn/monitor/service-batches",
-        [(Areas.Logic, "fn/service/deploys/callback")] = "fn/service/deploys/callback",
-        [(Areas.Logic, "fn/service/runtime/snapshot")] = "fn/service/runtime/snapshot",
-        [(Areas.Logic, "fn/service/runtime/monitor")] = "fn/service/runtime/monitor",
-        [(Areas.Logic, "fn/service/runtime/run-grants/token")] = "fn/service/runtime/run-grants/token",
-        [(Areas.Logic, "fn/service/runtime/run-grants/release")] = "fn/service/runtime/run-grants/release",
-        [(Areas.Logic, "fn/.well-known/jwks.json")] = "fn/.well-known/jwks.json",
     };
 
     /// <summary>

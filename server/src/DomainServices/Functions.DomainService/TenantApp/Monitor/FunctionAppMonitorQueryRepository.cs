@@ -42,14 +42,18 @@ namespace Functions.DomainService.TenantApp.Monitor
                 Builders<FunctionPodEventEntity>.Filter.Eq(e => e.TenantId, tenantId),
                 Builders<FunctionPodEventEntity>.Sort.Descending(e => e.At), page, size, cancellationToken);
 
-        /// <summary>A page of builds without their log and SBOM (those are read with one build).</summary>
+        /// <summary>The build log and SBOM that older builds still carry in their documents: never read into a list.</summary>
+        private static readonly ProjectionDefinition<FunctionAppBuildEntity> LegacyBulk =
+            Builders<FunctionAppBuildEntity>.Projection.Exclude("Log").Exclude("SbomJson");
+
+        /// <summary>A page of builds.</summary>
         public async Task<(IReadOnlyList<FunctionAppBuildEntity> Items, long Total)> GetBuildsAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default)
         {
             var collection = Collection<FunctionAppBuildEntity>(tenantId, FunctionAppConstants.BuildsCollection);
             var filter = Builders<FunctionAppBuildEntity>.Filter.Eq(b => b.TenantId, tenantId);
             var total = await collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
             var items = await collection.Find(filter)
-                .Project<FunctionAppBuildEntity>(Builders<FunctionAppBuildEntity>.Projection.Exclude(b => b.Log).Exclude(b => b.SbomJson))
+                .Project<FunctionAppBuildEntity>(LegacyBulk)
                 .Sort(Builders<FunctionAppBuildEntity>.Sort.Descending(b => b.ReceivedAt)).Skip(page * size).Limit(size).ToListAsync(cancellationToken);
             return (items, total);
         }
@@ -64,7 +68,7 @@ namespace Functions.DomainService.TenantApp.Monitor
             var f = Builders<FunctionAppBuildEntity>.Filter;
             return await Collection<FunctionAppBuildEntity>(tenantId, FunctionAppConstants.BuildsCollection)
                 .Find(f.Eq(b => b.TenantId, tenantId) & f.In(b => b.DeployId, deployIds))
-                .Project<FunctionAppBuildEntity>(Builders<FunctionAppBuildEntity>.Projection.Exclude(b => b.Log).Exclude(b => b.SbomJson))
+                .Project<FunctionAppBuildEntity>(LegacyBulk)
                 .ToListAsync(cancellationToken);
         }
 

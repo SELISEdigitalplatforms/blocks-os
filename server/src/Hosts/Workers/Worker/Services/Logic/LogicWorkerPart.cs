@@ -10,7 +10,9 @@ using DomainService.Notification.Push;
 using Functions.DomainService.Nodes;
 using Functions.DomainService.Utils;
 using Identifier.DomainService.Shared;
+using Functions.DomainService.TenantApp.Events;
 using Logic.Worker.Consumers.Actions;
+using Logic.Worker.Consumers.Functions;
 using Logic.Worker.Consumers.Mail;
 using Logic.Worker.Consumers.Workflow;
 using Mail.DomainService.Mails;
@@ -34,7 +36,7 @@ namespace Logic.Worker;
 /// <summary>
 /// The logic worker's share of a worker process: workflow node execution (17 node queues) and the workflow triggers
 /// (email, data, action, schedule, error), workflow import, queued mail and mail status, mobile push, and the Functions
-/// result, retry and sweep services. The registrations are the old logic worker's (import/blocks-logic/server/Worker at
+/// services: the blocks-functions service events (deploy result, monitor data), the run grant request consumer, the snapshot backfill. The registrations are the old logic worker's (import/blocks-logic/server/Worker at
 /// the cut-off), moved onto the merged domain services: logic's Identifier and DataAccess copies are os's Identifier and
 /// Blocks.DataAccess now (Task 19). <c>BlocksAction</c> is handled by <see cref="BlocksActionConsumer"/> and
 /// <c>PublishScheduleCommand</c> by <see cref="SchedulerTriggerConsumer"/>; both type names are shared with other
@@ -110,6 +112,10 @@ public sealed class LogicWorkerPart : IWorkerPart
         services.AddSchedulerServices();
         services.AddFunctionsServices(areaConfiguration);
         services.AddFunctionsWorkerServices();
+        // The blocks-functions service's events (queue blocks_logic_function_service_events).
+        services.AddSingleton<IConsumer<FunctionDeployFinished>, FunctionDeployFinishedConsumer>();
+        services.AddSingleton<IConsumer<FunctionServiceMonitor>, FunctionServiceMonitorConsumer>();
+        services.AddSingleton<IConsumer<FunctionTenantMinutes>, FunctionTenantMinutesConsumer>();
         services.AddSingleton<INodeExecutor, ActionFunctionNode>();
         services.AddSingleton<INodeExecutor, ActionFunctionLegacyNode>();
         services.AddStorageDomainServices();

@@ -5,6 +5,7 @@ using Functions.DomainService.TenantApp;
 using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Packages;
+using Functions.DomainService.TenantApp.Runtime;
 using Functions.DomainService.TenantApp.Service;
 using Functions.DomainService.TenantApp.Tenants;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -13,17 +14,17 @@ using Moq;
 
 namespace Functions.DomainService.Tests.TenantApp
 {
-    /// <summary>Deploy/control proxy, the service's deploy callback, and the npm search when the far side is down.</summary>
+    /// <summary>Deploy/control proxy and the npm search when the far side is down.</summary>
     public sealed class FunctionAppServiceTests
     {
         private const string Tenant = "TENANTA";
-        private const string CallbackToken = "callback-token-for-tests";
         private const string DeployId = "d1";
         private const string User = "u1";
         private const string Dayjs = "dayjs";
         private readonly Mock<IFunctionAppDeployRepository> _deploys = new();
         private readonly Mock<IFunctionAppTenantRepository> _tenants = new();
         private readonly Mock<ITenantLoginService> _logins = new();
+        private readonly Mock<ITenantSnapshotPublisher> _snapshots = new();
 
         private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
         {
@@ -40,7 +41,7 @@ namespace Functions.DomainService.Tests.TenantApp
             return new FunctionsServiceClient(factory.Object, tokens.Object, options, NullLogger<FunctionsServiceClient>.Instance);
         }
 
-        private FunctionAppDeployService Deploys(FunctionsServiceClient client) => new(client, Mock.Of<IBuildRequestComposer>(), _deploys.Object, _logins.Object, Mock.Of<IFunctionAppMonitorQueryRepository>());
+        private FunctionAppDeployService Deploys(FunctionsServiceClient client) => new(client, Mock.Of<IBuildRequestComposer>(), _deploys.Object, new DeployPreparation(_logins.Object, _snapshots.Object), Mock.Of<IFunctionAppMonitorQueryRepository>());
 
         [Fact]
         public async Task ServiceDown_Answers503()
@@ -130,100 +131,20 @@ namespace Functions.DomainService.Tests.TenantApp
             _deploys.Verify(d => d.InsertAsync(It.IsAny<FunctionAppDeployEntity>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
-        // ---------------------------------------------------------------- deploy callback
-
-        private DeployCallbackService Callbacks(Mock<IFunctionAppLockfileRepository> lockfiles)
-        {
-            var auth = new ServiceCallerAuthenticator(Options.Create(new FunctionAppOptions { Service = new FunctionAppOptions.ServiceOptions { CallbackToken = CallbackToken } }));
-            var stores = new DeployCallbackStores(Mock.Of<IFunctionAppMonitorRepository>(), lockfiles.Object, Mock.Of<IFunctionAppAuditWriter>());
-            return new DeployCallbackService(auth, _deploys.Object, _tenants.Object, stores, NullLogger<DeployCallbackService>.Instance);
-        }
-
-        private static JsonElement Body(string tenantId = Tenant)
-            => JsonDocument.Parse($$$"""{"deployId":"d1","tenantId":"{{{tenantId}}}","kind":"deploy","status":"succeeded","stage":"done","lockfile":"{}","report":{"status":"succeeded","errors":[],"warnings":[]}}""").RootElement;
-
-        [Fact]
-        public async Task Callback_WithAWrongToken_IsRefused()
-        {
-            var act = () => Callbacks(new()).HandleAsync("wrong", Body());
-
-            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(401);
-        }
-
-        [Fact]
-        public async Task Callback_NamingAnotherTenant_IsRefused()
-        {
-            _deploys.Setup(d => d.GetAsync(DeployId, It.IsAny<CancellationToken>())).ReturnsAsync(new FunctionAppDeployEntity { DeployId = DeployId, TenantId = Tenant });
-
-            var act = () => Callbacks(new()).HandleAsync(CallbackToken, Body("OTHER"));
-
-            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(400);
-        }
-
-        [Fact]
-        public async Task SuccessfulCallback_SetsTheLiveCommitAndLockfile_AndARepeatChangesNothing()
-        {
-            _deploys.Setup(d => d.GetAsync(DeployId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new FunctionAppDeployEntity { DeployId = DeployId, TenantId = Tenant, CommitId = "c9", BuildId = "b1" });
-            _deploys.SetupSequence(d => d.FinishAsync(DeployId, "succeeded", "done", null, It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(true).ReturnsAsync(false);
-            var lockfiles = new Mock<IFunctionAppLockfileRepository>();
-            var callbacks = Callbacks(lockfiles);
-
-            await callbacks.HandleAsync(CallbackToken, Body());
-            await callbacks.HandleAsync(CallbackToken, Body());
-
-            _tenants.Verify(t => t.SetDeployedAsync(Tenant, "c9", It.IsAny<CancellationToken>()), Times.Once);
-            lockfiles.Verify(l => l.SetAsync(Tenant, "{}", "b1", It.IsAny<CancellationToken>()), Times.Once);
-        }
-
         [Theory]
-        [InlineData("26.1.0", "26.1.0")]
-        [InlineData(" 22.4.1-rc.1 ", "22.4.1-rc.1")]
-        [InlineData("26.1.0; rm -rf", null)]
-        [InlineData("1111111111111111111111111111111111111", null)]
-        public async Task Callback_KeepsTheNodeVersionOfTheBuild_AndDropsAnythingThatIsNotAVersion(string sent, string? stored)
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task DeployAndRollback_WriteTheSnapshotFirst_AndSendNothingWhenItCannotBeWritten(bool rollback)
         {
-            _deploys.Setup(d => d.GetAsync(DeployId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new FunctionAppDeployEntity { DeployId = DeployId, TenantId = Tenant, Kind = "rollback" });
-            _deploys.Setup(d => d.FinishAsync(DeployId, "failed", "done", null, stored, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            var body = JsonDocument.Parse($$$"""{"deployId":"d1","tenantId":"{{{Tenant}}}","status":"failed","stage":"done","nodeVersion":"{{{sent}}}"}""").RootElement;
+            _snapshots.Setup(s => s.PublishAsync(Tenant, It.IsAny<CancellationToken>())).ThrowsAsync(FunctionAppException.Unavailable("Redis is down."));
+            var called = false;
+            var service = Deploys(Client(_ => { called = true; return new HttpResponseMessage(HttpStatusCode.Accepted); }));
 
-            await Callbacks(new()).HandleAsync(CallbackToken, body);
+            var act = () => rollback ? service.RollbackAsync(Tenant, User) : service.DeployAsync(Tenant, User, "c1", null);
 
-            _deploys.Verify(d => d.FinishAsync(DeployId, "failed", "done", null, stored, It.IsAny<CancellationToken>()), Times.Once);
-        }
-
-        [Fact]
-        public async Task Callback_KeepsTheBuildLogAndSbom_ForTheDeployDetail()
-        {
-            _deploys.Setup(d => d.GetAsync(DeployId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new FunctionAppDeployEntity { DeployId = DeployId, TenantId = Tenant, CommitId = "c9", BuildId = "b1" });
-            _deploys.Setup(d => d.FinishAsync(DeployId, "failed", "done", null, It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            var monitor = new Mock<IFunctionAppMonitorRepository>();
-            FunctionAppBuildEntity? stored = null;
-            monitor.Setup(m => m.UpsertBuildAsync(Tenant, It.IsAny<FunctionAppBuildEntity>(), It.IsAny<CancellationToken>()))
-                .Callback<string, FunctionAppBuildEntity, CancellationToken>((_, build, _) => stored = build);
-            var auth = new ServiceCallerAuthenticator(Options.Create(new FunctionAppOptions { Service = new FunctionAppOptions.ServiceOptions { CallbackToken = CallbackToken } }));
-            var callbacks = new DeployCallbackService(auth, _deploys.Object, _tenants.Object,
-                new DeployCallbackStores(monitor.Object, Mock.Of<IFunctionAppLockfileRepository>(), Mock.Of<IFunctionAppAuditWriter>()), NullLogger<DeployCallbackService>.Instance);
-            var body = JsonDocument.Parse($$$"""{"deployId":"d1","tenantId":"{{{Tenant}}}","status":"failed","stage":"done","log":"#1 started\n#5 package check failed","sbom":{"bomFormat":"CycloneDX","components":[{"name":"axios","version":"1.6.0"}]},"report":{"status":"failed","errors":[],"warnings":[]}}""").RootElement;
-
-            await callbacks.HandleAsync(CallbackToken, body);
-
-            stored!.Log.Should().Contain("#5 package check failed");
-            stored.SbomJson.Should().Contain("CycloneDX");
-        }
-
-        [Fact]
-        public void LongBuildLog_KeepsItsEnd()
-        {
-            var log = new string('a', DeployCallbackService.MaxLogChars) + "END";
-            var body = JsonDocument.Parse(JsonSerializer.Serialize(new { log })).RootElement;
-
-            var kept = DeployCallbackService.LogOf(body)!;
-
-            kept.Length.Should().Be(DeployCallbackService.MaxLogChars);
-            kept.Should().EndWith("END");
+            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(503);
+            called.Should().BeFalse("the pods start from the snapshot, so a deploy without one would leave them unable to start");
+            _deploys.Verify(d => d.InsertAsync(It.IsAny<FunctionAppDeployEntity>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         // ---------------------------------------------------------------- npm

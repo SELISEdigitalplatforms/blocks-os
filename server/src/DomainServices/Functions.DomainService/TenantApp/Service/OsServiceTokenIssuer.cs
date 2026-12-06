@@ -9,7 +9,7 @@ namespace Functions.DomainService.TenantApp.Service
     /// <summary>One public key of the JWKS (RSA, public parameters only).</summary>
     public sealed record OsJsonWebKey(string Kty, string Use, string Alg, string Kid, string N, string E);
 
-    /// <summary>The key set the blocks-functions service reads (FN_OS_JWKS_URL).</summary>
+    /// <summary>The key set the blocks-functions service reads (read from the Blocks Redis key fnsys:os-jwks).</summary>
     public sealed record OsJsonWebKeySet(IReadOnlyList<OsJsonWebKey> Keys);
 
     /// <summary>Signs the bearer JWTs OS sends to the blocks-functions service and publishes the public key.</summary>

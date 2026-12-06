@@ -1,16 +1,17 @@
+using Functions.DomainService.TenantApp.Events;
 using Functions.DomainService.TenantApp.Tenants;
 using Microsoft.Extensions.Logging;
 
 namespace Functions.DomainService.TenantApp.Monitor
 {
-    /// <summary>Stores monitor batches (os-monitor.yaml rules: batch id dedupe, pod events upserted by event id, minute rows added; runs and run logs of a batch are read and ignored, the Function service stores them as FunctionRuns).</summary>
+    /// <summary>Stores the service's monitor messages (batch id dedupe, pod events upserted by event id, minute rows added; runs and run logs live in the Function service).</summary>
     public interface IFunctionAppMonitorIntakeService
     {
-        /// <summary>A pod batch. The tenant is the session's, never a body field.</summary>
-        Task StoreTenantBatchAsync(string tenantId, TenantMonitorBatch batch, CancellationToken cancellationToken = default);
+        /// <summary>The minute summaries of one pod (<c>FunctionTenantMinutes</c>); the tenant is the one the service door verified.</summary>
+        Task StoreTenantMinutesAsync(FunctionTenantMinutes message, CancellationToken cancellationToken = default);
 
-        /// <summary>A service batch (pod events, audit, builds of many tenants). Records of tenants not on pods are dropped.</summary>
-        Task StoreServiceBatchAsync(ServiceMonitorBatch batch, CancellationToken cancellationToken = default);
+        /// <summary>A service message (pod events, audit, builds of many tenants). Records of tenants not on pods are dropped.</summary>
+        Task StoreServiceBatchAsync(FunctionServiceMonitor batch, CancellationToken cancellationToken = default);
     }
 
     /// <summary>OS-side audit entries (bootstrap, login rotation, runtime switch, deploy requests).</summary>
@@ -38,35 +39,40 @@ namespace Functions.DomainService.TenantApp.Monitor
             _clock = clock ?? TimeProvider.System;
         }
 
-        public async Task StoreTenantBatchAsync(string tenantId, TenantMonitorBatch batch, CancellationToken cancellationToken = default)
+        public async Task StoreTenantMinutesAsync(FunctionTenantMinutes message, CancellationToken cancellationToken = default)
         {
-            MonitorBatchRules.CheckTenantBatch(batch);
-            MonitorBatchRules.WarnOnRetentionMismatch(batch.Retention, _logger);
-            if (!await _repository.ClaimBatchAsync(tenantId, batch.BatchId, cancellationToken)) return;
+            MonitorBatchRules.CheckTenantMinutes(message);
+            var tenantId = message.TenantId;
+            if (await _tenants.GetAsync(tenantId, cancellationToken) is null)
+            {
+                _logger.LogWarning("Minutes message {BatchId} names unknown function app tenant {TenantId}; dropped", message.BatchId, tenantId);
+                return;
+            }
+            if (!await _repository.ClaimBatchAsync(tenantId, message.BatchId, cancellationToken)) return;
 
             var now = _clock.GetUtcNow().UtcDateTime;
             try
             {
-                await _repository.AddMinuteStatsAsync(tenantId, Keep(batch.Minutes.Select(m => MonitorRecordMapper.Minute(tenantId, m, now))), cancellationToken);
+                await _repository.AddMinuteStatsAsync(tenantId, Keep(message.Minutes.Select(m => MonitorRecordMapper.Minute(tenantId, m, now))), cancellationToken);
             }
             catch
             {
-                // The mark goes, so the pod's retry is stored (minute rows written before the failure may then count twice).
-                await _repository.ReleaseBatchAsync(tenantId, batch.BatchId, CancellationToken.None);
+                // The mark goes, so the redelivery is stored (minute rows written before the failure may then count twice).
+                await _repository.ReleaseBatchAsync(tenantId, message.BatchId, CancellationToken.None);
                 throw;
             }
 
-            if (batch.Health is { DroppedItems: > 0 } or { ForgedEvents: > 0 })
+            if (message is { DroppedItems: > 0 } or { ForgedEvents: > 0 })
             {
                 _logger.LogWarning("Function app pod {Pod} of tenant {TenantId} reports {Dropped} dropped items and {Forged} forged events",
-                    MonitorRecordMapper.Cut(batch.PodName, MonitorLimits.MaxPodNameChars), tenantId, batch.Health.DroppedItems, batch.Health.ForgedEvents);
+                    MonitorRecordMapper.Cut(message.PodName, MonitorLimits.MaxPodNameChars), tenantId, message.DroppedItems, message.ForgedEvents);
             }
         }
 
-        public async Task StoreServiceBatchAsync(ServiceMonitorBatch batch, CancellationToken cancellationToken = default)
+        public async Task StoreServiceBatchAsync(FunctionServiceMonitor batch, CancellationToken cancellationToken = default)
         {
             MonitorBatchRules.CheckServiceBatch(batch);
-            MonitorBatchRules.WarnOnRetentionMismatch(batch.Retention, _logger);
+            if (batch.DroppedItems > 0) _logger.LogWarning("Function service dropped {Dropped} monitor items before message {BatchId}", batch.DroppedItems, batch.BatchId);
             if (!await _repository.ClaimBatchAsync(null, batch.BatchId, cancellationToken)) return;
 
             var now = _clock.GetUtcNow().UtcDateTime;
@@ -104,7 +110,7 @@ namespace Functions.DomainService.TenantApp.Monitor
             }
         }
 
-        private async Task StoreServiceRecordsAsync(string tenantId, ServiceMonitorBatch batch, DateTime now, CancellationToken cancellationToken)
+        private async Task StoreServiceRecordsAsync(string tenantId, FunctionServiceMonitor batch, DateTime now, CancellationToken cancellationToken)
         {
             await _repository.UpsertPodEventsAsync(tenantId,
                 Keep(batch.PodEvents.Where(e => e.TenantId == tenantId).Select(e => MonitorRecordMapper.PodEvent(e, now))), cancellationToken);
@@ -117,7 +123,7 @@ namespace Functions.DomainService.TenantApp.Monitor
         }
 
         /// <summary>The tenants named in the batch that run on pods; records of others are dropped (logged).</summary>
-        private async Task<List<string>> PodsTenantsAsync(ServiceMonitorBatch batch, CancellationToken cancellationToken)
+        private async Task<List<string>> PodsTenantsAsync(FunctionServiceMonitor batch, CancellationToken cancellationToken)
         {
             var named = batch.PodEvents.Select(e => e.TenantId)
                 .Concat(batch.AuditEvents.Select(e => e.TenantId))

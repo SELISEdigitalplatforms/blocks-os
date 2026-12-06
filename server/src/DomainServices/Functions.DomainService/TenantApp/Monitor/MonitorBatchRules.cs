@@ -1,45 +1,35 @@
-using Microsoft.Extensions.Logging;
+using Functions.DomainService.TenantApp.Events;
+using Functions.DomainService.TenantApp.Logins;
 
 namespace Functions.DomainService.TenantApp.Monitor
 {
-    /// <summary>Shape rules of a batch. A refusal is a 400: the sender drops the batch and never sends it again.</summary>
+    /// <summary>Shape rules of a service monitor message. A refusal is a 400/413: the message is never accepted later, so it is dropped.</summary>
     internal static class MonitorBatchRules
     {
-        public static void CheckTenantBatch(TenantMonitorBatch? batch)
+        public static void CheckTenantMinutes(FunctionTenantMinutes? message)
         {
-            if (batch is null) throw FunctionAppException.BadRequest("The batch is missing.");
-            CheckBatchId(batch.BatchId);
-            if (batch.Runs.Count > MonitorLimits.MaxBatchItems || batch.Logs.Count > MonitorLimits.MaxBatchItems || batch.Minutes.Count > MonitorLimits.MaxBatchItems)
-                throw new FunctionAppException(413, FunctionAppCodes.TooLarge, $"A batch holds at most {MonitorLimits.MaxBatchItems} items per list.");
+            if (message is null) throw FunctionAppException.BadRequest("The message is missing.");
+            CheckBatchId(message.BatchId);
+            FunctionAppTenantIds.Require(message.TenantId);
+            if (message.Minutes.Count > MonitorLimits.MaxBatchItems)
+                throw new FunctionAppException(413, FunctionAppCodes.TooLarge, $"A message holds at most {MonitorLimits.MaxBatchItems} minute rows.");
         }
 
-        public static void CheckServiceBatch(ServiceMonitorBatch? batch)
+        public static void CheckServiceBatch(FunctionServiceMonitor? batch)
         {
-            if (batch is null) throw FunctionAppException.BadRequest("The batch is missing.");
+            if (batch is null) throw FunctionAppException.BadRequest("The message is missing.");
             CheckBatchId(batch.BatchId);
             if (batch.PodEvents.Count + batch.AuditEvents.Count + batch.Builds.Count > MonitorLimits.MaxServiceBatchItems)
-                throw new FunctionAppException(413, FunctionAppCodes.TooLarge, $"A service batch holds at most {MonitorLimits.MaxServiceBatchItems} items.");
+                throw new FunctionAppException(413, FunctionAppCodes.TooLarge, $"A service message holds at most {MonitorLimits.MaxServiceBatchItems} items.");
         }
 
         private static void CheckBatchId(string? batchId)
         {
-            if (string.IsNullOrEmpty(batchId) || batchId.Length > 64 || !Guid.TryParse(batchId, out _))
-                throw FunctionAppException.BadRequest("batchId must be a UUID.");
-        }
-
-        /// <summary>The sender and OS must agree on retention; a difference is logged (OS keeps its own TTL indexes).</summary>
-        public static void WarnOnRetentionMismatch(MonitorRetention? retention, ILogger logger)
-        {
-            if (retention is null) return;
-            var same = retention.MinuteSummaryDays == (int)FunctionAppConstants.MinuteStatsRetention.TotalDays
-                && retention.PodEventDays == (int)FunctionAppConstants.PodEventRetention.TotalDays
-                && retention.BuildDays == (int)FunctionAppConstants.BuildRetention.TotalDays
-                && retention.AuditEventDays == (int)FunctionAppConstants.AuditRetention.TotalDays;
-            if (!same)
-            {
-                logger.LogWarning("Function app monitor retention differs from OS (minutes {Minutes}, pod events {Events}, builds {Builds}, audit {Audit} days)",
-                    retention.MinuteSummaryDays, retention.PodEventDays, retention.BuildDays, retention.AuditEventDays);
-            }
+            // A batch the service split carries the part number after the id ("<uuid>:1"); de-dup is by the full id.
+            var parts = (batchId ?? string.Empty).Split(':');
+            var partOk = parts.Length == 1 || (parts.Length == 2 && parts[1].Length is > 0 and <= 4 && parts[1].All(char.IsAsciiDigit));
+            if (string.IsNullOrEmpty(batchId) || batchId.Length > 64 || !partOk || !Guid.TryParse(parts[0], out _))
+                throw FunctionAppException.BadRequest("batchId must be a UUID, with an optional :part number.");
         }
     }
 }

@@ -12,3 +12,8 @@ Genesis's message clients serialize a payload. The files are its output, unedite
 They live in their own folder because PublishScheduleCommand and BlocksAction already have os/localization fixtures of the
 same name in messages/ (localization's PublishScheduleCommand is a different type). LogicHost/LogicMessageCompatTests
 reads them.
+
+Three more files are NOT from the cut-off types: FunctionDeployFinished.json, FunctionServiceMonitor.json and
+FunctionTenantMinutes.json are the bodies the blocks-functions service sends on the queue
+blocks_logic_function_service_events (contract: blocks-functions packages/contracts/src/fnsys.ts, written 2026-12-06),
+with every optional field set. They keep the contract's JSON and the Genesis type names honest.

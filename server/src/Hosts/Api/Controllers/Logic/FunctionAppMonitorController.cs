@@ -38,7 +38,7 @@ namespace Api.Controllers.Logic
 
         [HttpGet("builds/{buildId}")]
         [ProtectedEndPoint(Read)]
-        public Task<FunctionAppBuildEntity> Build(string buildId) => monitor.GetBuildAsync(TenantId(), buildId, HttpContext.RequestAborted);
+        public Task<FunctionAppBuildEntity> Build(string buildId) => monitor.GetBuildAsync(TenantId(), UserId(), buildId, HttpContext.RequestAborted);
 
         [HttpGet("audit")]
         [ProtectedEndPoint(Read)]
