@@ -14,14 +14,11 @@ namespace Functions.DomainService.TenantApp
         public GatewayOptions Gateway { get; set; } = new();
         public RunGrantOptions RunGrants { get; set; } = new();
 
-        /// <summary>The tenant function database (ctx.db).</summary>
+        /// <summary>The pods' DB login (ctx.db). It is on the tenant's own database (<c>Tenants.DBName</c>); there is no separate function database.</summary>
         public sealed class MongoLoginOptions
         {
             /// <summary>mongodb:// URL the pods connect to, without user and password. Empty = no DB login (ctx.db unavailable).</summary>
             public string Url { get; set; } = string.Empty;
-
-            /// <summary>Database name; <c>{0}</c> is the tenant id in lower case.</summary>
-            public string DatabaseFormat { get; set; } = "fn_{0}";
         }
 
         /// <summary>The project's Blocks API functions call with <c>ctx.blocks</c>. Empty base URL = not offered.</summary>

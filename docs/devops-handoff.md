@@ -519,8 +519,9 @@ blocks-functions repo (step 10, section `Functions:App`).
 
 - Removed (2026-12-06): `Functions:App:Service:BaseUrl`, `:Issuer`, `:Audience` and the secret `:SigningKeyPem`
   (delete it from the vault), and the Redis key `fnsys:os-jwks`.
-- In git (appsettings of Api and Worker, per env):
-  `Mongo:DatabaseFormat`, `Gateway:BaseUrl` (the cluster Gateway
+- Removed (2026-12-06): `Functions:App:Mongo:DatabaseFormat` — the pods' DB login is on the tenant's own database
+  (`Tenants.DBName`); there is no separate `fn_<tenant>` database.
+- In git (appsettings of Api and Worker, per env): `Gateway:BaseUrl` (the cluster Gateway
   that serves `/api/fn`, internal service DNS `http://fn-gateway-envoy.envoy-gateway-system.svc`; the workflow
   "function" step calls it from the Api and the worker, so both must reach it; empty = the step fails with "not set up").
 - From the vault or environment (never in git): `Mongo:Url`, `Blocks:BaseUrl`, `Npm:RegistryUrl`.
