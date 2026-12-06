@@ -163,8 +163,10 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
   `bodyLimitBytes` and `rateLimitPerMinute` (positive whole numbers), `schema` (any), `actions` (OS-only, ≤100
   Action names), `actionGrantAttempts` (OS-only, 1–10: Action runs get a run grant of the sender),
   `allowImpersonatedToken` (true|false), `invalidToken` (`refuse`|`anonymous`; `anonymous` only with
-  visibility `public`: a malformed, expired or other-project token makes the call anonymous instead of 401/403).
-  Any other key (for example `timeoutMs`) is refused at save.
+  visibility `public`: a malformed, expired or other-project token makes the call anonymous instead of 401/403),
+  `access` (private only: `{ roles?, permissions?, roleMatch?, permissionMatch?, combine? }`, or
+  `{ resource }` alone: 1–256 characters, not blank; combined with the others it is refused with the build's
+  `ACCESS_RESOURCE_EXCLUSIVE` text). Any other key (for example `timeoutMs`) is refused at save.
 - `POST functionapp/caller/role-permissions` `{ permissions: [≤50] }` → `{ granted }`: any signed-in user; which of
   the asked permissions the caller's own roles grant in its organization (Permissions collection). Used by migrated
   old functions, whose permission rules counted role grants.
@@ -192,6 +194,44 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
   `environments`, `roles`, `routes`, `methods` (in `match` or at the top) are refused with a fix text: tag the
   functions and match by tags.
 - Same shape as the build contract (`blocks-functions/packages/contracts/src/build.ts`).
+
+### Function permissions (`access.resource`) and "Who can call"
+
+- `access.resource` runs the Blocks `[ProtectedEndPoint]` check in the door (blocks-functions); the pod checks the
+  resource of the **deployed** version. A call that cannot be checked answers 503 `FN_ACCESS_UNAVAILABLE`.
+- **On Save** of `.blocks/functions/<id>.json` (working copy, before the file is stored; a failure refuses the save
+  with 503 so a retry does both): when no permission has that `Resource`, OS writes one into the project's IAM
+  `Permissions` for `default` and every `Organizations` entry (match `Resource` + `OrganizationId`, never a second
+  copy). Same document as IAM's own create: `Name` = settings name or function id, `Type` Endpoint
+  (`a::b::c`, else FrontendAction, as IAM's validator demands), `ResourceGroup` `functions`, `Tags`
+  `function-app` + `function:<id>`, `Roles` empty (nobody can call until an admin gives a role or the permission),
+  `PermissionSeverity` None, `IsBuiltIn` false, UTC dates, `CreatedBy`/`LastUpdatedBy` = the user. The copy id is a
+  GUID made from organization + resource, so parallel saves insert the same id and Mongo refuses the second one.
+  A permission that already exists (also one made in IAM) is left as it is.
+- **Rename** (old → new resource on Save): the new copies get the old resource's `Roles` per organization; the old
+  permission is not touched (the deployed version still checks it).
+- **After a successful deploy or rollback** (`FunctionDeployFinished`, also on a repeat delivery): resources of the live
+  functions get their missing copies; function-app permissions (tag `function-app` only) that neither the live
+  commit, the head nor any working copy names are archived like IAM archives (`IsArchived`, every copy, `Roles` kept,
+  role `Count` recounted). Never deleted. Saving a resource that is archived restores it with its roles; a resource a
+  save named while the archive ran is restored at once.
+- **New organizations:** IAM copies the active `default` permissions into a new organization
+  (`ExecuteOrganizationProvisioningAsync` → `CopyPermissionsFromDefault`), so function permissions appear there; an
+  organization added while a permission was archived gets its copy on the next save or deploy.
+- Every create, restore and archive is audited (`access.permission.created|restored|archived`).
+- **Panel reads** (function::read; the resource comes from the caller's working copy, never from the request; only the
+  request's project is read): `GET functions/{id}/access?organizationId=` → `{ resource, organizationId, registered,
+  archived, permissionId, rolesWithAccess (≤100), rolesWithAccessTotal, roleTotal, directUserTotal }`;
+  `GET functions/{id}/access/roles?organizationId=&search=&page=&pageSize=` (≤50; roles of the organization with
+  `hasAccess`) and `GET .../access/users?...` (users whose `Permissions.<org>` hold the resource; id, name, email only).
+  Unknown or unsafe organization id → 404; bad function id, page or page size → 400.
+- **Role changes** are made from the browser with IAM's own `POST iam/roles/assign-permissions` (IAM checks
+  `blocks-iam::iam::mutate-roles` and the grant scope); OS never writes `Roles`. A caller without the right sees the
+  roles read-only.
+- The IAM role page shows resource group `functions` as "Functions · from function app", each row with a link to the
+  function.
+- Not done by OS: IAM's archive also removes the resource from the sign-up default permissions; OS never adds it there
+  and does not touch that tenant setting.
 
 ### Config and secret status
 
@@ -224,6 +264,7 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
 ## Stores
 
 Root DB: `FunctionAppTenants`, `FunctionAppDeploys`, `FunctionAppServiceBatches` (batch ids, TTL 2 days).
+Project's IAM (written by OS only for function permissions, see above): `Permissions`, role `Count` in `Roles`.
 Tenant DB: `FunctionWorkspaceBlobs`, `FunctionWorkspaceCommits`, `FunctionWorkspaceHeads`, `FunctionWorkingCopies`,
 `FunctionAppLockfiles`, `FunctionAppScanResults` (code check per commit, index on `CommitId`, TTL 30 d on `CreatedAt`), and monitor data with TTL on `ReceivedAt`:
 `FunctionMinuteStats` (7 d), `FunctionPodEvents` (30 d), `FunctionAppBuilds` (14 d), `FunctionAppAuditEvents` (365 d),

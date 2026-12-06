@@ -1,3 +1,4 @@
+using Functions.DomainService.TenantApp.Access;
 using Functions.DomainService.TenantApp.Actions;
 using Functions.DomainService.TenantApp.Catalog;
 using Functions.DomainService.TenantApp.Logins;
@@ -71,6 +72,13 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IWorkingCopyRepository, WorkingCopyRepository>();
             services.TryAddSingleton<IWorkspaceFileChecker, NoWorkspaceFileChecker>();
             services.AddSingleton<IWorkspaceService, WorkspaceService>();
+
+            // Function permissions (access.resource) in the project's IAM and the "Who can call" panel.
+            services.AddSingleton<IFunctionPermissionRepository, FunctionPermissionRepository>();
+            services.AddSingleton<IFunctionResourceUsage, FunctionResourceUsage>();
+            services.AddSingleton<IFunctionPermissionService, FunctionPermissionService>();
+            services.AddSingleton<IFunctionAccessQueryRepository, FunctionAccessQueryRepository>();
+            services.AddSingleton<IFunctionAccessQueryService, FunctionAccessQueryService>();
             services.AddSingleton<IWorkspaceCommitService, WorkspaceCommitService>();
             services.AddSingleton<IWorkspaceBatchService, WorkspaceBatchService>();
             services.AddSingleton<IWorkspaceSyncService, WorkspaceSyncService>();

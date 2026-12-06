@@ -1,3 +1,4 @@
+using Functions.DomainService.TenantApp.Access;
 using Functions.DomainService.TenantApp.Events;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Tenants;
@@ -16,8 +17,10 @@ namespace Functions.DomainService.TenantApp.Service
     }
 
     /// <summary>The stores and the service client the deploy result uses besides the deploy and tenant records.</summary>
+    /// <param name="Permissions">Archives function permissions the live version no longer uses; null = none (tests).</param>
     public sealed record DeployFinishedParts(
-        IFunctionAppMonitorRepository Monitor, IDeployLockfileService Lockfile, IPendingLockfileRepository Pending, IFunctionAppAuditWriter Audit);
+        IFunctionAppMonitorRepository Monitor, IDeployLockfileService Lockfile, IPendingLockfileRepository Pending, IFunctionAppAuditWriter Audit,
+        IFunctionPermissionService? Permissions = null);
 
     /// <inheritdoc cref="IDeployFinishedService"/>
     public sealed class DeployFinishedService : IDeployFinishedService
@@ -69,6 +72,9 @@ namespace Functions.DomainService.TenantApp.Service
 
             // Also on a repeat: a lockfile whose fetch failed the first time is fetched now.
             if (status == "succeeded" && record.Kind != "rollback") await StoreLockfileAsync(record, message, cancellationToken);
+
+            // Also on a repeat (idempotent): a failure here throws, so the bus redelivers and this runs again.
+            if (status == "succeeded" && _parts.Permissions is not null) await _parts.Permissions.ReconcileAsync(record.TenantId, record.RequestedBy, cancellationToken);
         }
 
         /// <summary>The deploy record. OS inserts it after the service accepted the deploy, so a very fast result can come first: wait a little.</summary>

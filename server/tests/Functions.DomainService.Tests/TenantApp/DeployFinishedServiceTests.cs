@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Functions.DomainService.TenantApp;
+using Functions.DomainService.TenantApp.Access;
 using Functions.DomainService.TenantApp.Events;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Service;
@@ -27,10 +28,11 @@ namespace Functions.DomainService.Tests.TenantApp
         private readonly Mock<IFunctionAppAuditWriter> _audit = new();
         private readonly Mock<IFunctionsServiceClient> _service = new();
         private readonly Mock<IPendingLockfileRepository> _pending = new();
+        private readonly Mock<IFunctionPermissionService> _permissions = new();
         private readonly List<TimeSpan> _pauses = [];
 
         private DeployFinishedService Service() => new(_deploys.Object, _tenants.Object,
-            new DeployFinishedParts(_monitor.Object, new DeployLockfileService(_lockfiles.Object, _service.Object) { Pause = (_, _) => Task.CompletedTask }, _pending.Object, _audit.Object),
+            new DeployFinishedParts(_monitor.Object, new DeployLockfileService(_lockfiles.Object, _service.Object) { Pause = (_, _) => Task.CompletedTask }, _pending.Object, _audit.Object, _permissions.Object),
             NullLogger<DeployFinishedService>.Instance)
         {
             Pause = (time, _) => { _pauses.Add(time); return Task.CompletedTask; },
@@ -85,6 +87,30 @@ namespace Functions.DomainService.Tests.TenantApp
             (stored!.Status, stored.ErrorCount, stored.WarningCount, stored.Hash).Should().Be(("succeeded", 2, 1, "h"));
             stored.ReportJson.Should().BeNull("the report is read from the service when asked, never stored");
             _service.Verify(s => s.GetTextAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Theory]
+        [InlineData("deploy")]
+        [InlineData("rollback")]
+        public async Task Success_ArchivesTheFunctionPermissionsTheLiveVersionNoLongerUses(string kind)
+        {
+            Record(kind);
+            FinishedFirstTime();
+
+            await Service().HandleAsync(Message());
+
+            _permissions.Verify(p => p.ReconcileAsync(Tenant, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task FailedDeploy_TouchesNoFunctionPermission()
+        {
+            Record();
+            FinishedFirstTime();
+
+            await Service().HandleAsync(Message(status: "failed"));
+
+            _permissions.Verify(p => p.ReconcileAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]

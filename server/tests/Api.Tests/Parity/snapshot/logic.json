@@ -1156,6 +1156,27 @@
   },
   {
     "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/functions/{functionId}/access",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppAccessController.cs (FunctionAppAccessController) - function access.resource Who can call panel (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/functions/{functionId}/access/roles",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppAccessController.cs (FunctionAppAccessController) - function access.resource Who can call panel (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/functions/{functionId}/access/users",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppAccessController.cs (FunctionAppAccessController) - function access.resource Who can call panel (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
     "method": "POST",
     "template": "api/functionapp/settings/logins/rotate",
     "anonymous": false,

@@ -37,6 +37,9 @@ namespace Functions.DomainService.TenantApp.Workspace
     {
         Task<WorkingCopyEntity?> GetAsync(string tenantId, string userId, CancellationToken cancellationToken = default);
 
+        /// <summary>The files of every user's working copy of the tenant (paths and hashes only).</summary>
+        Task<IReadOnlyList<IReadOnlyList<WorkspaceFileRef>>> GetAllFilesAsync(string tenantId, CancellationToken cancellationToken = default);
+
         /// <summary>Saves when the stored version is still <paramref name="expectedVersion"/> (0 = none stored); false when another save won.</summary>
         Task<bool> SaveAsync(WorkingCopyEntity copy, long expectedVersion, CancellationToken cancellationToken = default);
 
@@ -159,6 +162,13 @@ namespace Functions.DomainService.TenantApp.Workspace
         {
             var id = WorkspaceIds.WorkingCopy(tenantId, userId);
             return await Collection(tenantId).Find(w => w.Id == id).FirstOrDefaultAsync(cancellationToken);
+        }
+
+        public async Task<IReadOnlyList<IReadOnlyList<WorkspaceFileRef>>> GetAllFilesAsync(string tenantId, CancellationToken cancellationToken = default)
+        {
+            var copies = await Collection(tenantId).Find(w => w.TenantId == tenantId)
+                .Project(w => w.Files).ToListAsync(cancellationToken);
+            return [.. copies.Select(files => (IReadOnlyList<WorkspaceFileRef>)files)];
         }
 
         public async Task<bool> SaveAsync(WorkingCopyEntity copy, long expectedVersion, CancellationToken cancellationToken = default)
