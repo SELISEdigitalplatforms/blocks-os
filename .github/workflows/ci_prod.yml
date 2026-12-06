@@ -221,7 +221,7 @@ jobs:
       SKIP_QUALITY_GATE: false
       # Optional: Custom NuGet sources (defaults to NuGet.org + nuget.seliseblocks.com)
       # Only specify if you need additional sources (comma-separated)
-      # NUGET_SOURCES: "https://api.nuget.org/v3/index.json,https://nuget.seliseblocks.com/nuget,https://custom-feed.com"
+      # NUGET_SOURCES: "https://api.nuget.org/v3/index.json,https://nuget.seliseblocks.com/v3/index.json,https://custom-feed.com"
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_GLOBAL }}
       SELISE_GITHUB_PAT: ${{ secrets.SELISE_GITHUB_PAT }}
