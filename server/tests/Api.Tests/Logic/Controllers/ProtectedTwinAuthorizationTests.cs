@@ -166,7 +166,6 @@ namespace Api.Tests.Logic.Controllers
             Row(typeof(FunctionAppCommitsController), "RestoreVersion", FunctionManage),
             Row(typeof(FunctionAppConfigController), "Set", FunctionManage),
             Row(typeof(FunctionAppConfigController), "Remove", FunctionManage),
-            Row(typeof(FunctionAppConfigController), "EnsureWorkflowKey", FunctionManage),
             Row(typeof(FunctionAppLockfileController), "Get", FunctionRead),
             Row(typeof(FunctionAppLockfileController), "Set", FunctionManage),
             Row(typeof(FunctionAppConfigController), "Status", FunctionRead),

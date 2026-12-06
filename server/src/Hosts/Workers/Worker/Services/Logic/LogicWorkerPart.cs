@@ -117,7 +117,6 @@ public sealed class LogicWorkerPart : IWorkerPart
         services.AddSingleton<IConsumer<FunctionServiceMonitor>, FunctionServiceMonitorConsumer>();
         services.AddSingleton<IConsumer<FunctionTenantMinutes>, FunctionTenantMinutesConsumer>();
         services.AddSingleton<INodeExecutor, ActionFunctionNode>();
-        services.AddSingleton<INodeExecutor, ActionFunctionLegacyNode>();
         services.AddStorageDomainServices();
         services.RegisterBlocksStorageServices();
 

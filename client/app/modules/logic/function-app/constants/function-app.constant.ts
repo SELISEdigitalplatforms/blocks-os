@@ -63,13 +63,6 @@ export const FUNCTION_APP_QUERY_KEY = "function-app";
 /** Breadcrumb titles of the Function App pages: the `-` route segment is hidden. */
 export const FUNCTION_APP_CRUMBS: Record<string, string | null> = { "/app/functions/-": null };
 
-/**
- * ctx.config keys Blocks keeps for itself (server `ReservedConfigKeys`, e.g. the migrated old functions' workflow key):
- * functions read them, but users never see or set them, so the screens never list them.
- */
-const RESERVED_CONFIG_PREFIX = "classic.";
-export const isReservedConfigName = (name: string) => name.toLowerCase().startsWith(RESERVED_CONFIG_PREFIX);
-
 /** OS pages the screens link to (relative to the environment route). */
 export const OS_SECRETS_PATH = "secret-management/secret";
 export const OS_ACTIONS_PATH = "secret-management/actions";

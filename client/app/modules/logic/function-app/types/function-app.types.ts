@@ -77,7 +77,7 @@ export interface IFunctionAppSettings {
   tenantId: string;
   namespace: string;
   version: number;
-  /** ctx.config without the keys Blocks keeps for itself (`classic.*`): the server leaves them out. */
+  /** ctx.config of the project (names and values; secrets are never here). */
   config: Record<string, string>;
   secretNames: string[];
   pausedFunctions: string[];

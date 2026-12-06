@@ -1010,13 +1010,6 @@
   {
     "area": "logic",
     "method": "POST",
-    "template": "api/functionapp/settings/classic-workflow-key",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppConfigController.cs (FunctionAppConfigController) - old-function migration: the reserved workflow step key, made by the server"
-  },
-  {
-    "area": "logic",
-    "method": "POST",
     "template": "api/functionapp/caller/role-permissions",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppCallerController.cs (FunctionAppCallerController) - old-function migration: role grants of the caller's own roles for old permission rules"
