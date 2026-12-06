@@ -53,6 +53,7 @@ namespace Functions.DomainService.TenantApp.Runtime
                 Blocks = BlocksOf(),
                 Auth = AuthOf(current),
                 SecretNames = [.. tenant.SecretNames],
+                Plan = tenant.Plan,
             };
         }
 

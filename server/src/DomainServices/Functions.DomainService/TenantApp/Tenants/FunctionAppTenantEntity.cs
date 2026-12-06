@@ -34,6 +34,9 @@ namespace Functions.DomainService.TenantApp.Tenants
         /// <summary>Workflow function steps may call the functions. A record written before this field existed reads as on.</summary>
         public bool WorkflowStepEnabled { get; set; } = true;
 
+        /// <summary>The plan OS keeps for the project (written into the tenant snapshot); null = the service defaults.</summary>
+        public FunctionAppPlan? Plan { get; set; }
+
         public string? RedisUser { get; set; }
         public string? MongoUser { get; set; }
         public string? MongoDatabase { get; set; }

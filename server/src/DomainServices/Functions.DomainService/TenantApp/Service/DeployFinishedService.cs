@@ -1,5 +1,6 @@
 using Functions.DomainService.TenantApp.Access;
 using Functions.DomainService.TenantApp.Events;
+using Functions.DomainService.TenantApp.Logins;
 using Functions.DomainService.TenantApp.Monitor;
 using Functions.DomainService.TenantApp.Tenants;
 using Microsoft.Extensions.Logging;
@@ -10,16 +11,18 @@ namespace Functions.DomainService.TenantApp.Service
     public interface IDeployFinishedService
     {
         /// <summary>
-        /// Idempotent: a repeated delivery changes nothing again, except that a lockfile still missing (its fetch failed
-        /// before) is fetched. Throws when the message is refused or the lockfile cannot be fetched, so the bus can redeliver.
+        /// Works from the message alone (the deploy may have started from the console or a database request) and is
+        /// idempotent by deploy id: a repeated delivery changes nothing again, except that a lockfile still missing is read
+        /// again. Genesis does not redeliver a message whose consumer threw (it dead-letters it), so a message that can never
+        /// be applied is logged and dropped, and a lockfile row that is late is waited for here (about 15 s).
         /// </summary>
         Task HandleAsync(FunctionDeployFinished message, CancellationToken cancellationToken = default);
     }
 
-    /// <summary>The stores and the service client the deploy result uses besides the deploy and tenant records.</summary>
+    /// <summary>The stores the deploy result uses besides the deploy and tenant records.</summary>
     /// <param name="Permissions">Archives function permissions the live version no longer uses; null = none (tests).</param>
     public sealed record DeployFinishedParts(
-        IFunctionAppMonitorRepository Monitor, IDeployLockfileService Lockfile, IPendingLockfileRepository Pending, IFunctionAppAuditWriter Audit,
+        IFunctionAppMonitorRepository Monitor, IDeployLockfileService Lockfile, IFunctionAppAuditWriter Audit,
         IFunctionPermissionService? Permissions = null);
 
     /// <inheritdoc cref="IDeployFinishedService"/>
@@ -27,11 +30,11 @@ namespace Functions.DomainService.TenantApp.Service
     {
         public const int MaxLockfileChars = 5 * 1024 * 1024;
         private const int MaxNodeVersionChars = 32;
+        private const int MaxIdChars = 128;
         private const int Sha256HexChars = 64;
-        private const int LockfileTries = 3;
-        private const int RecordTries = 5;
+        private const int LockfileTries = 6;
         private const string ErrorStatus = "error";
-        private static readonly TimeSpan RetryGap = TimeSpan.FromSeconds(2);
+        private const string Rollback = "rollback";
 
         private readonly IFunctionAppDeployRepository _deploys;
         private readonly IFunctionAppTenantRepository _tenants;
@@ -46,18 +49,18 @@ namespace Functions.DomainService.TenantApp.Service
             _logger = logger;
         }
 
-        /// <summary>Waits between tries; tests set it to return at once.</summary>
-        internal Func<TimeSpan, CancellationToken, Task> Pause { get; set; } = Task.Delay;
-
         public async Task HandleAsync(FunctionDeployFinished message, CancellationToken cancellationToken = default)
         {
-            if (message is null || string.IsNullOrEmpty(message.DeployId) || message.DeployId.Length > 64)
-                throw FunctionAppException.BadRequest("deployId is missing.");
-            var record = await FindRecordAsync(message.DeployId, cancellationToken);
-            if (!string.IsNullOrEmpty(message.TenantId) && message.TenantId != record.TenantId)
+            if (message is null || !IsId(message.DeployId, 64) || !FunctionAppTenantIds.IsValid(message.TenantId))
             {
-                _logger.LogWarning("Deploy result {DeployId} names tenant {Named}, recorded {Recorded}; refused", message.DeployId, message.TenantId, record.TenantId);
-                throw FunctionAppException.BadRequest("The tenant does not match the deploy.");
+                _logger.LogWarning("Deploy result without a valid deploy id or tenant; dropped");
+                return;
+            }
+            var record = await _deploys.EnsureAsync(RecordOf(message), cancellationToken);
+            if (record.TenantId != message.TenantId)
+            {
+                _logger.LogWarning("Deploy result {DeployId} names tenant {Named}, recorded {Recorded}; dropped", message.DeployId, message.TenantId, record.TenantId);
+                return;
             }
 
             var status = string.IsNullOrEmpty(message.Status) ? "failed" : message.Status;
@@ -70,24 +73,26 @@ namespace Functions.DomainService.TenantApp.Service
                     new Dictionary<string, string> { ["deployId"] = message.DeployId, ["status"] = status, [ErrorStatus] = message.ErrorCode ?? string.Empty }, cancellationToken);
             }
 
-            // Also on a repeat: a lockfile whose fetch failed the first time is fetched now.
-            if (status == "succeeded" && record.Kind != "rollback") await StoreLockfileAsync(record, message, cancellationToken);
-
             // Also on a repeat (idempotent): a failure here throws, so the bus redelivers and this runs again.
             if (status == "succeeded" && _parts.Permissions is not null) await _parts.Permissions.ReconcileAsync(record.TenantId, record.RequestedBy, cancellationToken);
+
+            // Also on a repeat: a lockfile whose row was not there the first time is read now.
+            if (status == "succeeded" && record.Kind != Rollback) await StoreLockfileAsync(record, message, cancellationToken);
         }
 
-        /// <summary>The deploy record. OS inserts it after the service accepted the deploy, so a very fast result can come first: wait a little.</summary>
-        private async Task<FunctionAppDeployEntity> FindRecordAsync(string deployId, CancellationToken cancellationToken)
+        /// <summary>The OS record of the deploy (idempotency and the audit actor), made from the message when OS has none.</summary>
+        private static FunctionAppDeployEntity RecordOf(FunctionDeployFinished message) => new()
         {
-            for (var attempt = 1; attempt <= RecordTries; attempt++)
-            {
-                var record = await _deploys.GetAsync(deployId, cancellationToken);
-                if (record is not null) return record;
-                if (attempt < RecordTries) await Pause(RetryGap, cancellationToken);
-            }
-            throw FunctionAppException.NotFound("No such deploy.");
-        }
+            DeployId = message.DeployId,
+            TenantId = message.TenantId,
+            Kind = message.Kind == Rollback ? Rollback : "deploy",
+            CommitId = message.Kind == Rollback || !IsId(message.CommitId, MaxIdChars) ? null : message.CommitId,
+            BuildId = IsId(message.Build?.BuildId, MaxIdChars) ? message.Build!.BuildId : null,
+            RequestedBy = IsId(message.RequestedBy, 256) ? message.RequestedBy : null,
+            RequestedAt = message.RequestedAt?.ToUniversalTime() ?? DateTime.UtcNow,
+        };
+
+        private static bool IsId(string? value, int max) => !string.IsNullOrEmpty(value) && value.Length <= max;
 
         private async Task ApplySuccessAsync(FunctionAppDeployEntity record, CancellationToken cancellationToken)
         {
@@ -123,8 +128,9 @@ namespace Functions.DomainService.TenantApp.Service
         }
 
         /// <summary>
-        /// Fetches the lockfile the message names (when it differs from the stored one). A lockfile that cannot be fetched or
-        /// checked now is kept as pending: a Worker timer tries again for 24 hours, so it is not lost. A newer deploy replaces it.
+        /// Reads the lockfile the message names (when it differs from the stored one) from the Function BE's row, waiting a
+        /// little for a late row. A row still missing, one that does not match or one that is not a lockfile is logged and
+        /// skipped: the deploy stands, the next build installs without that pin, and the next deploy stores a newer lockfile.
         /// </summary>
         private async Task StoreLockfileAsync(FunctionAppDeployEntity record, FunctionDeployFinished message, CancellationToken cancellationToken)
         {
@@ -132,22 +138,17 @@ namespace Functions.DomainService.TenantApp.Service
             if (string.IsNullOrEmpty(expected)) return;
             if (expected.Length != Sha256HexChars || !expected.All(Uri.IsHexDigit))
             {
-                _logger.LogWarning("Deploy result {DeployId} has a lockfile hash that is not SHA-256 hex; the lockfile is not fetched", record.DeployId);
+                _logger.LogWarning("Deploy result {DeployId} has a lockfile hash that is not SHA-256 hex; the lockfile is not read", record.DeployId);
                 return;
             }
 
             try
             {
                 await _parts.Lockfile.StoreAsync(record.TenantId, record.DeployId, record.BuildId, expected, LockfileTries, cancellationToken);
-                await _parts.Pending.DeleteAsync(record.TenantId, null, cancellationToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (FunctionAppException ex) when (ex.StatusCode is 400 or 404 or 409)
             {
-                _logger.LogWarning(ex, "The lockfile of deploy {DeployId} could not be stored now; kept as pending", record.DeployId);
-                await _parts.Pending.SetAsync(new FunctionAppPendingLockfileEntity
-                {
-                    TenantId = record.TenantId, DeployId = record.DeployId, BuildId = record.BuildId, Sha256 = expected, CreatedAt = DateTime.UtcNow,
-                }, cancellationToken);
+                _logger.LogWarning("The lockfile of deploy {DeployId} was not stored: {Reason}", record.DeployId, ex.Message);
             }
         }
 

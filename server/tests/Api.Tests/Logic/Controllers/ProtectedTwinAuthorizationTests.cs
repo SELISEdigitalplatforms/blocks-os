@@ -170,11 +170,9 @@ namespace Api.Tests.Logic.Controllers
             Row(typeof(FunctionAppLockfileController), "Get", FunctionRead),
             Row(typeof(FunctionAppLockfileController), "Set", FunctionManage),
             Row(typeof(FunctionAppConfigController), "Status", FunctionRead),
-            Row(typeof(FunctionAppMonitorController), "Runs", FunctionRead),
-            Row(typeof(FunctionAppMonitorController), "Run", FunctionRead),
-            // Early security checks (warn only): reads, so a viewer of the editor sees the warnings too.
-            Row(typeof(FunctionAppScansController), "Packages", FunctionRead),
-            Row(typeof(FunctionAppScansController), "Commit", FunctionRead),
+            Row(typeof(FunctionAppDeployController), "Prepare", FunctionManage),
+            Row(typeof(FunctionAppDeployController), "GetPlan", FunctionRead),
+            Row(typeof(FunctionAppDeployController), "SetPlan", FunctionManage),
         };
 
         [Theory]

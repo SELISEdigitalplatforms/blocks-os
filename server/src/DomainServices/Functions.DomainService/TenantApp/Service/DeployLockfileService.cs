@@ -1,24 +1,58 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
+using Blocks.Genesis;
+using MongoDB.Bson.Serialization.Attributes;
+using MongoDB.Driver;
 
 namespace Functions.DomainService.TenantApp.Service
 {
-    /// <summary>Fetches a build's lockfile from the blocks-functions service, checks its SHA-256 and stores it as the one the next build installs from.</summary>
+    /// <summary>
+    /// The built lockfile of one deploy, written by the Function BE into its own collection <c>FunctionDeployLockfiles</c>
+    /// of the tenant's database before it sends <c>FunctionDeployFinished</c>. OS only reads it.
+    /// </summary>
+    [BsonIgnoreExtraElements]
+    public sealed class FunctionDeployLockfileEntity
+    {
+        /// <summary>The deploy id.</summary>
+        [BsonId] public string Id { get; set; } = string.Empty;
+        [BsonElement("tenantId")] public string TenantId { get; set; } = string.Empty;
+        /// <summary>SHA-256 (lower-case hex) of <see cref="Lockfile"/> as UTF-8.</summary>
+        [BsonElement("sha256")] public string Sha256 { get; set; } = string.Empty;
+        /// <summary>The package-lock.json text, byte for byte as built.</summary>
+        [BsonElement("lockfile")] public string Lockfile { get; set; } = string.Empty;
+        [BsonElement("at")] public DateTime At { get; set; }
+    }
+
+    /// <summary>Read-only access to the Function BE's <c>FunctionDeployLockfiles</c>.</summary>
+    public interface IDeployLockfileRepository
+    {
+        Task<FunctionDeployLockfileEntity?> GetAsync(string tenantId, string deployId, CancellationToken cancellationToken = default);
+    }
+
+    /// <inheritdoc cref="IDeployLockfileRepository"/>
+    public sealed class DeployLockfileRepository(IDbContextProvider db) : IDeployLockfileRepository
+    {
+        public async Task<FunctionDeployLockfileEntity?> GetAsync(string tenantId, string deployId, CancellationToken cancellationToken = default)
+            => await db.GetCollection<FunctionDeployLockfileEntity>(tenantId, FunctionAppConstants.DeployLockfilesCollection)
+                .Find(l => l.Id == deployId && l.TenantId == tenantId).FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>Takes a build's lockfile from the Function BE's row, checks its SHA-256 and stores it as the one the next build installs from.</summary>
     public interface IDeployLockfileService
     {
         /// <summary>
-        /// Nothing happens when the stored lockfile already has <paramref name="sha256"/>. Otherwise the lockfile is fetched
-        /// (<paramref name="tries"/> times while the service answers 503), must hash to <paramref name="sha256"/>, and is stored.
-        /// Throws when it cannot be fetched, does not match, or is not a lockfile.
+        /// Nothing happens when the stored lockfile already has <paramref name="sha256"/>. Otherwise the row is read
+        /// (<paramref name="tries"/> times while it is not there yet), must hash to <paramref name="sha256"/>, and is stored.
+        /// Throws <see cref="FunctionAppException"/> 404 when the row is still missing, 409 when it does not match and 400 when
+        /// it is not a lockfile.
         /// </summary>
         Task StoreAsync(string tenantId, string deployId, string? buildId, string sha256, int tries, CancellationToken cancellationToken = default);
     }
 
     /// <inheritdoc cref="IDeployLockfileService"/>
-    public sealed class DeployLockfileService(IFunctionAppLockfileRepository lockfiles, IFunctionsServiceClient service) : IDeployLockfileService
+    public sealed class DeployLockfileService(IFunctionAppLockfileRepository lockfiles, IDeployLockfileRepository built) : IDeployLockfileService
     {
-        private static readonly TimeSpan RetryGap = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan RetryGap = TimeSpan.FromSeconds(1);
 
         /// <summary>Waits between tries; tests set it to return at once.</summary>
         internal Func<TimeSpan, CancellationToken, Task> Pause { get; set; } = Task.Delay;
@@ -30,52 +64,23 @@ namespace Functions.DomainService.TenantApp.Service
             var stored = await lockfiles.GetAsync(tenantId, cancellationToken);
             if (stored is not null && string.Equals(Sha256Of(stored), sha256, StringComparison.OrdinalIgnoreCase)) return;
 
-            var text = await FetchAsync(deployId, tries, cancellationToken);
-            if (!string.Equals(Sha256Of(text), sha256, StringComparison.OrdinalIgnoreCase))
+            var row = await ReadAsync(tenantId, deployId, Math.Max(1, tries), cancellationToken)
+                ?? throw FunctionAppException.NotFound("The lockfile of the deploy is not there yet.");
+            if (!string.Equals(row.Sha256, sha256, StringComparison.OrdinalIgnoreCase) || !string.Equals(Sha256Of(row.Lockfile), sha256, StringComparison.OrdinalIgnoreCase))
                 throw FunctionAppException.Conflict("The lockfile does not match its hash.");
-            if (FunctionAppLockfileService.LockfileProblem(text) is { } problem) throw FunctionAppException.BadRequest(problem);
-            await lockfiles.SetAsync(tenantId, text, buildId, cancellationToken);
+            if (FunctionAppLockfileService.LockfileProblem(row.Lockfile) is { } problem) throw FunctionAppException.BadRequest(problem);
+            await lockfiles.SetAsync(tenantId, row.Lockfile, buildId, cancellationToken);
         }
 
-        /// <summary>The service answers 503 while it is down or restarting: tried a few times; any other refusal (a 404) will not heal.</summary>
-        private async Task<string> FetchAsync(string deployId, int tries, CancellationToken cancellationToken)
+        /// <summary>The Function BE writes the row before the message; a short wait covers a slow replica.</summary>
+        private async Task<FunctionDeployLockfileEntity?> ReadAsync(string tenantId, string deployId, int tries, CancellationToken cancellationToken)
         {
-            var path = $"/v1/deploys/{Uri.EscapeDataString(deployId)}/lockfile";
-            for (var attempt = 1; attempt < tries; attempt++)
+            for (var attempt = 1; ; attempt++)
             {
-                try
-                {
-                    return LockfileText(await service.GetTextAsync(path, null, cancellationToken));
-                }
-                catch (FunctionAppException ex) when (ex.StatusCode == 503)
-                {
-                    await Pause(RetryGap * attempt, cancellationToken);
-                }
+                var row = await built.GetAsync(tenantId, deployId, cancellationToken);
+                if (row is not null || attempt >= tries) return row;
+                await Pause(RetryGap * attempt, cancellationToken);
             }
-
-            // The last try: its failure goes to the caller.
-            return LockfileText(await service.GetTextAsync(path, null, cancellationToken));
-        }
-
-        /// <summary>The lockfile as the service holds it: its raw text, or the <c>lockfile</c> text of a small JSON wrapper.</summary>
-        internal static string LockfileText(string body)
-        {
-            if (body.AsSpan().TrimStart().StartsWith("{"))
-            {
-                try
-                {
-                    using var document = JsonDocument.Parse(body);
-                    var root = document.RootElement;
-                    if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("lockfileVersion", out _)
-                        && root.TryGetProperty("lockfile", out var wrapped) && wrapped.ValueKind == JsonValueKind.String)
-                        return wrapped.GetString() ?? string.Empty;
-                }
-                catch (JsonException)
-                {
-                    // Not JSON: hashed as it is, and refused by the hash check.
-                }
-            }
-            return body;
         }
     }
 }

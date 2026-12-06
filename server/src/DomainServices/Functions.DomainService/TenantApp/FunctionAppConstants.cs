@@ -9,7 +9,6 @@ namespace Functions.DomainService.TenantApp
         public const string TenantsCollection = "FunctionAppTenants";
         public const string DeploysCollection = "FunctionAppDeploys";
         public const string ServiceBatchesCollection = "FunctionAppServiceBatches";
-        public const string PendingLockfilesCollection = "FunctionAppPendingLockfiles";
 
         // ---- tenant database ----
         // Runs and run logs are not stored by OS: the Function service owns them (FunctionRuns / FunctionRunLogs).
@@ -23,7 +22,9 @@ namespace Functions.DomainService.TenantApp
         public const string HeadsCollection = "FunctionWorkspaceHeads";
         public const string WorkingCopiesCollection = "FunctionWorkingCopies";
         public const string LockfilesCollection = "FunctionAppLockfiles";
-        public const string ScanResultsCollection = "FunctionAppScanResults";
+
+        /// <summary>Written by the Function BE (its own collection): the built lockfile of a deploy, read here read-only.</summary>
+        public const string DeployLockfilesCollection = "FunctionDeployLockfiles";
         public const string SavedRequestsCollection = "FunctionAppSavedRequests";
 
         // ---- retention (os-monitor.yaml; the old path's values are reused where they exist) ----

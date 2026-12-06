@@ -1,12 +1,14 @@
 # Tenant Function App (OS server side)
 
 The functions of one tenant run as one Node app in pods (repo `blocks-functions`). OS keeps the source (a git-like
-workspace in Mongo), issues the tenant-scoped logins, stores monitor data and relays deploy/control calls to the
-`blocks-functions` service. Code: `server/src/DomainServices/Functions.DomainService/TenantApp/`.
+workspace in Mongo), settings, config, lockfile, plan and permissions, issues the tenant-scoped logins and stores
+monitor data. Code: `server/src/DomainServices/Functions.DomainService/TenantApp/`.
 
-**The Function side never calls OS** (user decision 2026-12-03; build 2026-12-06). OS calls the service over HTTP
-(`FunctionsServiceClient`, OS-signed JWT). The service and the tenant pods talk back through the Blocks bus and the
-Blocks Redis (`CacheConnectionString`), both of which they already hold. See "System traffic" below.
+**OS BE and the Function BE never call each other** (user decisions 2026-12-03 and 2026-12-06). The OS console calls
+the Function BE user API directly (`<Blocks host>/api/fn-service/v1/tenants/{tenantId}/...`, header `x-blocks-key` =
+the project, the console's sign-in) for deploy, rollback, pause/resume, status, live, runs, logs and the early scans.
+OS BE has no HTTP client, signing key or relay route for the service. The service and the tenant pods reach OS only
+through the Blocks bus and the Blocks Redis (`CacheConnectionString`). See "System traffic" below.
 
 ## The only runtime
 
@@ -27,8 +29,10 @@ Blocks Redis (`CacheConnectionString`), both of which they already hold. See "Sy
    toObjectId/newObjectId`, `ctx.queue.add`, `ctx.schedule.runAt`, `ctx.channels.publish/subscribe`, `ctx.websocket`,
    `ctx.state`, `ctx.log.debug/info/warn/error`, and `ctx.blocks` (a ready Blocks client, called as the caller).
    There is no `ctx.call` and no workflow start; run another function in the background with `ctx.queue.add`.
-2. `POST /api/logic/functionapp/deploys { "commitId": "..." }` — the service builds and rolls out; its Gateway
-   route (`/api/fn` + `x-blocks-key`) takes the tenant's traffic from then on.
+2. Deploy (the console does it): `POST /api/logic/functionapp/prepare` (OS: logins and snapshot), then
+   `POST <Blocks host>/api/fn-service/v1/tenants/{t}/deploys { "commitId": "..." }` → 202 `{ deployId }`; the console
+   follows `.../deploys/{deployId}/events` (SSE). The service reads the commit from the project database, builds and
+   rolls out; its Gateway route (`/api/fn` + `x-blocks-key`) takes the tenant's traffic from then on.
 
 ## Ingress
 
@@ -44,18 +48,15 @@ Every Redis key starts with `fnsys:`. Tenant pods cannot reach `fnsys:*`: the te
 
 | What | How | OS side |
 |---|---|---|
-| Tenant snapshot | Redis key `fnsys:snapshot:{tenantId}` (JSON: tenant, config, blocks, auth, secretNames; no logins, no private keys; no TTL) | `TenantSnapshotPublisher` writes it with one Lua script, only when `tenant.version` is higher than the stored one (missing or unreadable counts as older). Written on every config, login-rotation and secret change signal (before the signal) and before every deploy or rollback is sent. **Project changes** (disabled, environment, allowed origins and application domains, cookie key, JWT key, root key) reach it too: `TenantUpdateSubscriber` (Worker) listens to the Blocks channel `tenant::updates` (every project change publishes there) and `TenantSnapshotRefresher` composes the snapshot from the announced project; if the content differs from the stored one (version left out) it raises the tenant version, writes the snapshot and sends the change signal. A root project change refreshes every tenant (they carry the root key). `TenantSnapshotBackfillService` does the same for every tenant with a function app record at Worker start (a missing snapshot is written; content that differs gets a raised version, an equal version is never rewritten in place) |
-| OS JWKS | Redis key `fnsys:os-jwks` (public keys only) | `OsJwksPublisher` (Api and Worker): at start, then checked every 10 minutes, written again when missing or different. No signing key: nothing written |
+| Tenant snapshot | Redis key `fnsys:snapshot:{tenantId}` (JSON: tenant, config, blocks, auth, secretNames; no logins, no private keys; no TTL) | `TenantSnapshotPublisher` writes it with one Lua script, only when `tenant.version` is higher than the stored one (missing or unreadable counts as older). Written on every config, login-rotation, secret and plan change (before the signal) and by `POST functionapp/prepare`, which the console calls before every deploy or rollback. It carries `plan` (`{ plan, maxPods?, size? }`, the only source of the plan for the service; left out = service defaults). **Project changes** (disabled, environment, allowed origins and application domains, cookie key, JWT key, root key) reach it too: `TenantUpdateSubscriber` (Worker) listens to the Blocks channel `tenant::updates` (every project change publishes there) and `TenantSnapshotRefresher` composes the snapshot from the announced project; if the content differs from the stored one (version left out) it raises the tenant version, writes the snapshot and sends the change signal. A root project change refreshes every tenant (they carry the root key). `TenantSnapshotBackfillService` does the same for every tenant with a function app record at Worker start (a missing snapshot is written; content that differs gets a raised version, an equal version is never rewritten in place) |
 | Run grants | request `XADD fnsys:rungrant:req` field `d` = `{ requestId, op token or release, tenantId, runId, functionId, attempt (token), expiresAt }`; reply `RPUSH fnsys:rungrant:rep:{requestId}` `{ status 200/404/409/503/500, token? }`, expiry 30 s | `RunGrantBusConsumer` (Worker): consumer group `os`, polls every 100 ms, takes over entries pending more than 30 s (`XAUTOCLAIM`); `RunGrantBusHandler` skips expired requests (no reply), de-duplicates with `SET fnsys:rungrant:seen:{requestId} NX EX 120` (a request id is served at most once, so an attempt's token is issued once), then runs `RunGrantService`, replies, then acknowledges. 400/429 become 500 |
-| Deploy result | bus queue `blocks_logic_function_service_events`, message `FunctionDeployFinished` `{ deployId, tenantId, kind, status, stage, errorCode?, nodeVersion?, build?, lockfileSha256? }` | `FunctionDeployFinishedConsumer` → `DeployFinishedService`: tenant must match the deploy record; the deploy end is recorded once (repeats change nothing); on success with a new `lockfileSha256` it fetches `GET /v1/deploys/{deployId}/lockfile` from the service, checks the SHA-256 and stores it (503 tried 3 times; a hash mismatch is refused). A lockfile that cannot be fetched or checked is kept as pending (`FunctionAppPendingLockfiles`, one per tenant; a newer deploy replaces it) and `PendingLockfileRetryService` (Worker) tries again every minute, giving up after 24 hours with a warning |
+| Deploy result | bus queue `blocks_logic_function_service_events`, message `FunctionDeployFinished` `{ deployId, tenantId, kind, commitId?, requestedBy?, requestedAt?, status, stage, errorCode?, nodeVersion?, build?, lockfileSha256? }` | `FunctionDeployFinishedConsumer` → `DeployFinishedService`: works from the message alone (the deploy started in the console or from a `FunctionDeployRequests` row); the `FunctionAppDeploys` row is made from it (idempotency by deploy id, audit actor); a stored row of another tenant drops the message; the end is recorded once (repeats change nothing); success sets the live commit (`commitId`) or swaps back (rollback) and reconciles function permissions; with a new `lockfileSha256` it reads the Function BE row `FunctionDeployLockfiles { _id: deployId, tenantId, sha256, lockfile, at }` of the tenant's database read-only (waits up to about 15 s for a late row), checks the SHA-256 and stores it in `FunctionAppLockfiles`. A row still missing, a mismatch or an invalid lockfile is logged and skipped (Genesis dead-letters a message whose consumer threw, so nothing here throws for those) |
 | Monitor | same queue: `FunctionServiceMonitor` `{ batchId, podEvents, auditEvents, builds, droppedItems }` and `FunctionTenantMinutes` `{ batchId, tenantId, podName, minutes, droppedItems, forgedEvents }` | `FunctionAppMonitorIntakeService`: batch id de-dup stays; records of unknown tenants are dropped |
 
-- The build report is not stored. `GET monitor/builds/{buildId}` reads it from the service (`GET /v1/deploys/{deployId}`)
-  when asked; the build is still shown (without `reportJson`) when the service cannot answer. Build log and SBOM are gone
-  (the service never sent them). Builds stored before 2026-12 may still hold a `reportJson`.
-- Genesis does not redeliver a message whose consumer threw (it logs the error and completes the message), so the
-  consumers retry in the process where it helps (a deploy record that is not stored yet), the lockfile has its pending
-  retry, and every handler is safe to run twice.
+- The build report is not stored. `GET monitor/builds/{buildId}` answers the build without it; the console reads the
+  report from the Function BE (`GET .../deploys/{deployId}`). Builds stored before 2026-12 may still hold a `reportJson`.
+- Genesis does not redeliver a message whose consumer threw (it dead-letters it), so the consumers retry in the process
+  where it helps (a late lockfile row) and every handler is safe to run twice.
 
 ## Settings (`Functions:App`, logic area view)
 
@@ -63,14 +64,12 @@ Names only; values come from the environment or the vault.
 
 | Key | Meaning |
 |---|---|
-| `Mongo:Url` / `Mongo:DatabaseFormat` | DB URL for the pods (no user) / `fn_{0}` (tenant id lower case). Empty URL = no ctx.db |
+| `Mongo:Url` | DB URL for the pods (no user). Empty = no ctx.db. The pod login is on the tenant's own database (`Tenants.DBName`, readWrite there only); there is no separate function database. ctx.db refuses protected system collections (IAM, secrets, Data rules, `Function*`, `system.*`) |
 | `Blocks:BaseUrl` | the project's Blocks API for `ctx.blocks` (a ready `@seliseblocks/client`); the snapshot has only `blocks: { baseUrl }`, no endpoint list. Empty = not offered |
 
 The snapshot also carries `auth` (cookie sign-in of browser callers, blocks-functions docs/security.md "Cookie sign-in"):
 `thirdPartyCookieKey` = the tenant's `ThirdPartyJwtTokenParameters.CookieKey` (left out and logged when it is not a
 valid cookie name) and `allowedOrigins` = the tenant's `Applications[].Domain` (`*` skipped). No `auth` when both are empty.
-| `Service:BaseUrl`, `Service:Issuer`, `Service:Audience` | blocks-functions service and the JWT OS signs for it |
-| `Service:SigningKeyPem` | RSA private key (secret) |
 | `RunGrants:Enabled`, `Minutes`, `MaxPerTenant`, `MaxPerUser` | run grants (see below); `Enabled` true by default |
 | `Npm:RegistryUrl`, `Npm:TimeoutSeconds`, `Npm:CacheMinutes` | package search |
 | `Gateway:BaseUrl` | the cluster Gateway that serves `/api/fn` (internal DNS, not a secret; default `http://fn-gateway-envoy.envoy-gateway-system.svc`). Empty = the workflow function step fails with "not set up" |
@@ -139,21 +138,14 @@ user; every change names the draft version it was made on and a stale version an
 ### Early security checks (warn only)
 
 The deploy scan of the blocks-functions service stays the hard gate. These checks only warn; they never block a save,
-a version or an add. Both go to the service with the same OS-signed JWT as deploys, 20 s per call.
+a version or an add. The console runs them against the Function BE (OS BE stores nothing and calls nothing):
 
-- `POST scans/packages` `{ packages: [{ name, version }] }` (1 to 50, npm names; `function::read`) →
-  `{ status, results: [{ name, version, risk, issueCount, fixedVersion?, license, licenseAllowed, blocked, reason }] }`.
-  `risk` is `none`|`low`|`medium`|`high`|`critical`. `status` is `done`, or `unavailable`/`failed` when the service is
-  down, slow, not configured or has no scan API yet (then `results` holds only cached verdicts). Each verdict is
-  cached 6 h per project and `name@version` (in memory, per OS instance). Service call: `POST /v1/tenants/{id}/scans/packages`.
-- Code check of a saved version: after each new commit (`workspace/commit`, `versions/{id}/restore`) OS marks it
-  `pending` and queues it (in-process queue, one background reader; best effort, lost on restart). The job sends the
-  `.ts` files added or changed against the parent commit (not `.d.ts`, settings or `package.json`; at most 50 files
-  and 2 MiB) to `POST /v1/tenants/{id}/scans/code` and stores `{ CommitId, Status, Findings[], CreatedAt, DurationMs }`.
-  Status `pending` | `done` | `unavailable` | `failed`; no changed code = `done` without a call.
-- `GET scans/commits/{commitId}` (`function::read`) → `{ commitId, status, findings: [{ ruleId, severity, path, line,
-  message, fix }], durationMs }`; `none` when no check was asked (or it expired).
-- Commit answers and `history` / `commits/{id}` items carry `scanStatus` (null when none was asked).
+- Packages: `POST .../scans/packages { packages: [{ name, version }] }` → 202 `{ scanId }`, then
+  `GET .../scans/{scanId}` until `done` (result `{ results: [...] }`) or `failed`.
+- Code check of a saved version: after a commit or restore the console takes the `.ts` files added or changed against
+  the parent commit (`workspace/diff?from=<parent>&to=<commit>`; not `.d.ts` or settings; at most 50 files and 2 MiB),
+  sends `POST .../scans/code { files }` → 202 `{ scanId }` and polls `GET .../scans/{scanId}` (2 minutes at most) for the
+  PROBLEMS panel. Results are kept by the service for 1 hour; nothing is stored per commit.
 
 ### Settings files (strict at save)
 
@@ -256,20 +248,23 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
 
 ### Monitor and deploys
 
-- `GET monitor/runs` and `GET monitor/runs/{requestId}`: relayed to the blocks-functions service
-  (`GET /v1/tenants/{t}/runs`, `/runs/{requestId}`); runs and their logs live there (`FunctionRuns`), not in OS.
-- `GET deploys` items now carry `buildStatus` (null until the build reported), `errorCount`, `warningCount` and
-  `findings` (first 5 build errors `{ code, where, message, fix }`; only for builds stored before 2026-12, which still hold their report). Full report: `GET monitor/builds/{buildId}`, read from the service.
+- Runs, run logs, live view, status and the deploy list come from the Function BE (the console calls it); runs and
+  their logs live there (`FunctionRuns`), not in OS.
+- `POST functionapp/prepare` (function::manage): logins and snapshot, called by the console before a deploy or rollback.
+- `GET functionapp/plan` (function::read) and `PUT functionapp/plan` (function::manage) `{ plan: free|subscribed,
+  maxPods? (1..50, free = 1), size? { cpuRequest, cpuLimit, memoryRequest, memoryLimit } }`: stored on
+  `FunctionAppTenants.Plan` and written into the tenant snapshot; never sent to the service by a browser.
 
 ## Stores
 
 Root DB: `FunctionAppTenants`, `FunctionAppDeploys`, `FunctionAppServiceBatches` (batch ids, TTL 2 days).
 Project's IAM (written by OS only for function permissions, see above): `Permissions`, role `Count` in `Roles`.
 Tenant DB: `FunctionWorkspaceBlobs`, `FunctionWorkspaceCommits`, `FunctionWorkspaceHeads`, `FunctionWorkingCopies`,
-`FunctionAppLockfiles`, `FunctionAppScanResults` (code check per commit, index on `CommitId`, TTL 30 d on `CreatedAt`), and monitor data with TTL on `ReceivedAt`:
+`FunctionAppLockfiles`, `FunctionDeployLockfiles` (written by the Function BE, read only by OS), and monitor data with TTL on `ReceivedAt`:
 `FunctionMinuteStats` (7 d), `FunctionPodEvents` (30 d), `FunctionAppBuilds` (14 d), `FunctionAppAuditEvents` (365 d),
 `FunctionAppMonitorBatches` (2 d).
-`FunctionAppBuilds` rows hold the status, counts and hash of a build; the report text is read from the service when asked.
+`FunctionAppBuilds` rows hold the status, counts and hash of a build; the console reads the report from the Function BE.
+`FunctionAppScanResults` and `FunctionAppPendingLockfiles` are no longer written (left in place).
 New workspaces start with the log-only default files `middleware/default.ts`, `lib/index.ts` and `init.ts`
 (`WorkspaceDefaults`); `functions/`, `middleware/` and `lib/` take up to 4 sub-folders and ids are file names. Runs, logs, builds and audit use their own names, not the old runner's
 collections (`FunctionRuns`, `FunctionRunLogs`, `FunctionBuilds`, `FunctionAuditEvents`, left in place, no longer

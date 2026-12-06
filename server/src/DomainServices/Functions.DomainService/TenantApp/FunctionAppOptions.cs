@@ -1,8 +1,8 @@
 namespace Functions.DomainService.TenantApp
 {
     /// <summary>
-    /// Settings of the Tenant Function App (section <c>Functions:App</c>). Secret values (the signing key) come from
-    /// the environment or the vault under these names; they are never written in a file.
+    /// Settings of the Tenant Function App (section <c>Functions:App</c>). OS never calls the blocks-functions service:
+    /// the console calls it directly, and its results come on the bus.
     /// </summary>
     public sealed class FunctionAppOptions
     {
@@ -10,7 +10,6 @@ namespace Functions.DomainService.TenantApp
 
         public MongoLoginOptions Mongo { get; set; } = new();
         public BlocksApiOptions Blocks { get; set; } = new();
-        public ServiceOptions Service { get; set; } = new();
         public NpmOptions Npm { get; set; } = new();
         public GatewayOptions Gateway { get; set; } = new();
         public RunGrantOptions RunGrants { get; set; } = new();
@@ -29,25 +28,6 @@ namespace Functions.DomainService.TenantApp
         public sealed class BlocksApiOptions
         {
             public string BaseUrl { get; set; } = string.Empty;
-        }
-
-        /// <summary>The blocks-functions service (deploys, control, live view). It never calls OS: its results come on the bus.</summary>
-        public sealed class ServiceOptions
-        {
-            /// <summary>Base URL of the service. Empty = deploy and control answer 503.</summary>
-            public string BaseUrl { get; set; } = string.Empty;
-
-            /// <summary>Issuer of the tokens OS signs for the service (FN_OS_JWT_ISSUER).</summary>
-            public string Issuer { get; set; } = "blocks-os";
-
-            /// <summary>Audience of the tokens OS signs for the service (FN_OS_JWT_AUDIENCE).</summary>
-            public string Audience { get; set; } = "blocks-functions";
-
-            /// <summary>RSA private key (PEM) that signs service tokens. Set from the environment or vault only.</summary>
-            public string SigningKeyPem { get; set; } = string.Empty;
-
-            /// <summary>Time limit of one call (not of SSE streams).</summary>
-            public int TimeoutSeconds { get; set; } = 15;
         }
 
         /// <summary>The cluster Gateway that serves <c>/api/fn</c> (the workflow "function" step calls it). Not a secret.</summary>

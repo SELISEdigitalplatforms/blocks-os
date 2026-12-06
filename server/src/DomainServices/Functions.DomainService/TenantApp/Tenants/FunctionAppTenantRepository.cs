@@ -26,6 +26,9 @@ namespace Functions.DomainService.TenantApp.Tenants
         /// <summary>Records the login names and raises the version (a rotation must look newer to the pods).</summary>
         Task<FunctionAppTenantEntity> SetLoginsAsync(string tenantId, string redisUser, string? mongoUser, string? mongoDatabase, CancellationToken cancellationToken = default);
 
+        /// <summary>Stores the plan and raises the version (the snapshot must look newer to the service).</summary>
+        Task<FunctionAppTenantEntity> SetPlanAsync(string tenantId, FunctionAppPlan plan, string? actor, CancellationToken cancellationToken = default);
+
         /// <summary>Records the commit now live; the one live before becomes the previous commit.</summary>
         Task SetDeployedAsync(string tenantId, string commitId, CancellationToken cancellationToken = default);
 
@@ -115,6 +118,9 @@ namespace Functions.DomainService.TenantApp.Tenants
                 .Set(t => t.MongoUser, mongoUser)
                 .Set(t => t.MongoDatabase, mongoDatabase)
                 .Set(t => t.LoginsIssuedAt, DateTime.UtcNow), cancellationToken);
+
+        public Task<FunctionAppTenantEntity> SetPlanAsync(string tenantId, FunctionAppPlan plan, string? actor, CancellationToken cancellationToken = default)
+            => UpsertAsync(tenantId, Builders<FunctionAppTenantEntity>.Update.Set(t => t.Plan, plan).Set(t => t.UpdatedBy, actor), cancellationToken);
 
         public async Task SetDeployedAsync(string tenantId, string commitId, CancellationToken cancellationToken = default)
         {

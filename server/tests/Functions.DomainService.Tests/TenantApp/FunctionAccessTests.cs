@@ -4,7 +4,6 @@ using FluentAssertions;
 using Functions.DomainService.TenantApp;
 using Functions.DomainService.TenantApp.Access;
 using Functions.DomainService.TenantApp.Monitor;
-using Functions.DomainService.TenantApp.Scans;
 using Functions.DomainService.TenantApp.Tenants;
 using Functions.DomainService.TenantApp.Workspace;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -293,7 +292,7 @@ namespace Functions.DomainService.Tests.TenantApp
             var commits = new WorkspaceCommitRepository(_db);
             var copies = new WorkingCopyRepository(_db);
             var workspace = new WorkspaceService(blobs, commits, copies, new NoWorkspaceFileChecker());
-            var committer = new WorkspaceCommitService(blobs, commits, copies, new NoCodeScans(), NullLogger<WorkspaceCommitService>.Instance);
+            var committer = new WorkspaceCommitService(blobs, commits, copies, NullLogger<WorkspaceCommitService>.Instance);
             var path = ".blocks/functions/orders.json";
             await workspace.SaveFileAsync(_tenant, User, path, Settings(Create), (await workspace.GetWorkingCopyAsync(_tenant, User)).Version);
             var commit = await committer.CommitAsync(_tenant, User, null, "c1", (await workspace.GetWorkingCopyAsync(_tenant, User)).Version);

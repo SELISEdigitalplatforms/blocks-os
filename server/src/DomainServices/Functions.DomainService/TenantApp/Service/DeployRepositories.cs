@@ -4,7 +4,7 @@ using MongoDB.Driver;
 
 namespace Functions.DomainService.TenantApp.Service
 {
-    /// <summary>A deploy or rollback OS asked the service for (root database: the callback finds the tenant by deploy id).</summary>
+    /// <summary>A deploy or rollback the service reported (root database), made from <c>FunctionDeployFinished</c>: idempotency and audit actor.</summary>
     [BsonIgnoreExtraElements]
     public sealed class FunctionAppDeployEntity
     {
@@ -36,9 +36,9 @@ namespace Functions.DomainService.TenantApp.Service
 
     public interface IFunctionAppDeployRepository
     {
-        Task InsertAsync(FunctionAppDeployEntity deploy, CancellationToken cancellationToken = default);
+        /// <summary>The stored record of <paramref name="deploy"/>'s id; <paramref name="deploy"/> is stored first when there is none.</summary>
+        Task<FunctionAppDeployEntity> EnsureAsync(FunctionAppDeployEntity deploy, CancellationToken cancellationToken = default);
         Task<FunctionAppDeployEntity?> GetAsync(string deployId, CancellationToken cancellationToken = default);
-        Task<(IReadOnlyList<FunctionAppDeployEntity> Items, long Total)> GetPageAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default);
 
         /// <summary>Records the end of a deploy; false when it was already recorded (a repeated callback).</summary>
         Task<bool> FinishAsync(string deployId, string status, string stage, string? errorCode, string? nodeVersion, CancellationToken cancellationToken = default);
@@ -56,30 +56,36 @@ namespace Functions.DomainService.TenantApp.Service
     /// <inheritdoc cref="IFunctionAppDeployRepository"/>
     public sealed class FunctionAppDeployRepository(IDbContextProvider db) : IFunctionAppDeployRepository
     {
-        private int _indexed;
-
         private IMongoCollection<FunctionAppDeployEntity> Collection() => db.GetCollection<FunctionAppDeployEntity>(FunctionAppConstants.DeploysCollection);
 
-        public async Task InsertAsync(FunctionAppDeployEntity deploy, CancellationToken cancellationToken = default)
+        public async Task<FunctionAppDeployEntity> EnsureAsync(FunctionAppDeployEntity deploy, CancellationToken cancellationToken = default)
         {
-            if (Interlocked.Exchange(ref _indexed, 1) == 0)
+            ArgumentNullException.ThrowIfNull(deploy);
+            var update = Builders<FunctionAppDeployEntity>.Update
+                .SetOnInsert(d => d.TenantId, deploy.TenantId)
+                .SetOnInsert(d => d.Kind, deploy.Kind)
+                .SetOnInsert(d => d.CommitId, deploy.CommitId)
+                .SetOnInsert(d => d.BuildId, deploy.BuildId)
+                .SetOnInsert(d => d.RequestedBy, deploy.RequestedBy)
+                .SetOnInsert(d => d.RequestedAt, deploy.RequestedAt)
+                .SetOnInsert(d => d.Status, deploy.Status)
+                .SetOnInsert(d => d.Stage, deploy.Stage);
+            var options = new FindOneAndUpdateOptions<FunctionAppDeployEntity> { IsUpsert = true, ReturnDocument = ReturnDocument.After };
+            try
             {
-                await Collection().Indexes.CreateOneAsync(new CreateIndexModel<FunctionAppDeployEntity>(
-                    Builders<FunctionAppDeployEntity>.IndexKeys.Ascending(d => d.TenantId).Descending(d => d.RequestedAt)), cancellationToken: cancellationToken);
+                return await Collection().FindOneAndUpdateAsync<FunctionAppDeployEntity>(d => d.DeployId == deploy.DeployId, update, options, cancellationToken);
             }
-            await Collection().InsertOneAsync(deploy, cancellationToken: cancellationToken);
+            catch (MongoCommandException ex) when (ex.Code == 11000)
+            {
+                // Two deliveries at once: the other one inserted it.
+                var existing = await GetAsync(deploy.DeployId, cancellationToken);
+                if (existing is not null) return existing;
+                throw;
+            }
         }
 
         public async Task<FunctionAppDeployEntity?> GetAsync(string deployId, CancellationToken cancellationToken = default)
             => await Collection().Find(d => d.DeployId == deployId).FirstOrDefaultAsync(cancellationToken);
-
-        public async Task<(IReadOnlyList<FunctionAppDeployEntity> Items, long Total)> GetPageAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default)
-        {
-            var filter = Builders<FunctionAppDeployEntity>.Filter.Eq(d => d.TenantId, tenantId);
-            var total = await Collection().CountDocumentsAsync(filter, cancellationToken: cancellationToken);
-            var items = await Collection().Find(filter).SortByDescending(d => d.RequestedAt).Skip(page * size).Limit(size).ToListAsync(cancellationToken);
-            return (items, total);
-        }
 
         public async Task<bool> FinishAsync(string deployId, string status, string stage, string? errorCode, string? nodeVersion, CancellationToken cancellationToken = default)
         {

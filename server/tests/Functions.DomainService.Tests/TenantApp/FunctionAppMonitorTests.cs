@@ -10,7 +10,7 @@ using Moq;
 
 namespace Functions.DomainService.Tests.TenantApp
 {
-    /// <summary>Monitor intake of the service events on a real Mongo: batch dedupe, size limit, minute rows of several pods, pod event upsert, the build report read on demand.</summary>
+    /// <summary>Monitor intake of the service events on a real Mongo: batch dedupe, size limit, minute rows of several pods, pod event upsert, builds without a stored report.</summary>
     public sealed class FunctionAppMonitorTests : IClassFixture<MongoIntegrationFixture>
     {
         private const string PodA = "pod-a";
@@ -18,7 +18,6 @@ namespace Functions.DomainService.Tests.TenantApp
         private readonly FunctionAppMonitorIntakeService _intake;
         private readonly FunctionAppMonitorQueryService _query;
         private readonly Mock<IFunctionAppTenantRepository> _tenants = new();
-        private readonly Mock<IFunctionsServiceClient> _service = new();
         private readonly string _tenant = "T" + Guid.NewGuid().ToString("N")[..10];
         private readonly DateTime _minute = new(DateTime.UtcNow.Year, DateTime.UtcNow.Month, DateTime.UtcNow.Day, DateTime.UtcNow.Hour, DateTime.UtcNow.Minute, 0, DateTimeKind.Utc);
 
@@ -26,7 +25,7 @@ namespace Functions.DomainService.Tests.TenantApp
         {
             _mongo = mongo;
             _intake = new FunctionAppMonitorIntakeService(new FunctionAppMonitorRepository(mongo.DbContextProvider), _tenants.Object, NullLogger<FunctionAppMonitorIntakeService>.Instance);
-            _query = new FunctionAppMonitorQueryService(new FunctionAppMonitorQueryRepository(mongo.DbContextProvider), _service.Object, NullLogger<FunctionAppMonitorQueryService>.Instance);
+            _query = new FunctionAppMonitorQueryService(new FunctionAppMonitorQueryRepository(mongo.DbContextProvider));
             _tenants.Setup(t => t.GetAsync(_tenant, It.IsAny<CancellationToken>())).ReturnsAsync(new FunctionAppTenantEntity { TenantId = _tenant });
         }
 
@@ -137,31 +136,17 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public async Task Build_ReadsItsReportFromTheService_WhenAsked_AndOsStoresNone()
-        {
-            await _mongo.DbContextProvider.GetCollection<FunctionAppBuildEntity>(_tenant, "FunctionAppBuilds")
-                .InsertOneAsync(new FunctionAppBuildEntity { Id = "b1", TenantId = _tenant, DeployId = "d1", Status = "failed", ErrorCount = 1, ReceivedAt = DateTime.UtcNow });
-            _service.Setup(s => s.SendAsync(HttpMethod.Get, "/v1/deploys/d1", null, "u1", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(JsonDocument.Parse("""{"deployId":"d1","report":{"status":"failed","errors":[{"code":"FN_X"}]}}""").RootElement);
-
-            var build = await _query.GetBuildAsync(_tenant, "u1", "b1");
-
-            build.ReportJson.Should().Contain("FN_X");
-            (await _query.GetBuildsAsync(_tenant, 0, 20)).Items.Single(b => b.Id == "b1").ReportJson.Should().BeNull("the list never reads reports and nothing was stored");
-        }
-
-        [Fact]
-        public async Task Build_WhenTheServiceCannotAnswer_IsStillShown_WithoutAReport()
+        public async Task Build_IsShownWithoutAReport_TheConsoleReadsItFromTheFunctionBe()
         {
             await _mongo.DbContextProvider.GetCollection<FunctionAppBuildEntity>(_tenant, "FunctionAppBuilds")
                 .InsertOneAsync(new FunctionAppBuildEntity { Id = "b2", TenantId = _tenant, DeployId = "d2", Status = "failed", ReceivedAt = DateTime.UtcNow });
-            _service.Setup(s => s.SendAsync(HttpMethod.Get, "/v1/deploys/d2", null, null, It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new FunctionAppException(503, FunctionAppCodes.ServiceError, "down"));
 
-            var build = await _query.GetBuildAsync(_tenant, null, "b2");
+            var build = await _query.GetBuildAsync(_tenant, "b2");
 
-            build.Status.Should().Be("failed");
+            (build.Status, build.DeployId).Should().Be(("failed", "d2"));
             build.ReportJson.Should().BeNull();
+            var missing = () => _query.GetBuildAsync(_tenant, "nope");
+            (await missing.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(404);
         }
 
         private Task<IReadOnlyList<FunctionAppMinutePoint>> Stats() => _query.GetStatsAsync(_tenant, _minute.AddMinutes(-1), _minute.AddMinutes(1), null);

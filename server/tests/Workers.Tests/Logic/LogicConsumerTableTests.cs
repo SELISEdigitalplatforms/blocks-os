@@ -153,7 +153,7 @@ public class LogicConsumerTableTests
         // The periodic ping, ProxyStatsFlushService (AddProxyServices: the proxy node's traffic counters, flushed with an
         // atomic $inc) and NotificationWorker (AddBlocksNotifications, Genesis). The old runner's 9 Functions services
         // are gone with the runner (2026-12-02). The Function App's Worker work: the run grant request consumer, the
-        // snapshot backfill and the OS JWKS publisher (no HTTP from the Function side to OS).
+        // snapshot backfill and the tenant update subscriber (no HTTP between OS and the Function side).
         built.HostedServiceTypes.Select(t => t!.FullName).Should().BeEquivalentTo(
         [
             typeof(PeriodicPingBackgroundService).FullName,
@@ -161,11 +161,9 @@ public class LogicConsumerTableTests
             "Blocks.Genesis.Notifications.NotificationWorker",
             "Functions.DomainService.TenantApp.RunGrants.RunGrantBusConsumer",
             "Functions.DomainService.TenantApp.Runtime.TenantSnapshotBackfillService",
-            "Functions.DomainService.TenantApp.Service.OsJwksPublisher",
             "Functions.DomainService.TenantApp.Runtime.TenantUpdateSubscriber",
-            "Functions.DomainService.TenantApp.Service.PendingLockfileRetryService",
         ]);
-        built.HostedServiceTypes.Should().HaveCount(8, "each hosted service once");
+        built.HostedServiceTypes.Should().HaveCount(6, "each hosted service once");
     }
 
     [Fact]

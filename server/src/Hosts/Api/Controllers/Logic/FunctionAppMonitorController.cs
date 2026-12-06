@@ -1,25 +1,15 @@
-using System.Text.Json;
 using Blocks.Genesis;
 using Functions.DomainService.TenantApp.Monitor;
-using Functions.DomainService.TenantApp.Service;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Api.Controllers.Logic
 {
-    /// <summary>Monitor data of the project's Function App (<c>/api/logic/functionapp/monitor/...</c>). Runs are relayed to the blocks-functions service (FunctionRuns); the rest is read from the stored monitor data.</summary>
+    /// <summary>Monitor data of the project's Function App (<c>/api/logic/functionapp/monitor/...</c>), read from the stored monitor data. Runs are not here: the console reads them from the Function BE.</summary>
     [ApiController]
     [Route("functionapp/monitor")]
-    public sealed class FunctionAppMonitorController(IFunctionAppMonitorQueryService monitor, IFunctionAppRunsService runs) : ControllerBase
+    public sealed class FunctionAppMonitorController(IFunctionAppMonitorQueryService monitor) : ControllerBase
     {
         private const string Read = "blocks-logic::function::read";
-
-        [HttpGet("runs")]
-        [ProtectedEndPoint(Read)]
-        public Task<JsonElement?> Runs([FromQuery] FunctionAppRunsQuery query) => runs.ListAsync(TenantId(), UserId(), query, HttpContext.RequestAborted);
-
-        [HttpGet("runs/{requestId}")]
-        [ProtectedEndPoint(Read)]
-        public Task<JsonElement?> Run(string requestId) => runs.GetAsync(TenantId(), UserId(), requestId, HttpContext.RequestAborted);
 
         [HttpGet("stats")]
         [ProtectedEndPoint(Read)]
@@ -38,7 +28,7 @@ namespace Api.Controllers.Logic
 
         [HttpGet("builds/{buildId}")]
         [ProtectedEndPoint(Read)]
-        public Task<FunctionAppBuildEntity> Build(string buildId) => monitor.GetBuildAsync(TenantId(), UserId(), buildId, HttpContext.RequestAborted);
+        public Task<FunctionAppBuildEntity> Build(string buildId) => monitor.GetBuildAsync(TenantId(), buildId, HttpContext.RequestAborted);
 
         [HttpGet("audit")]
         [ProtectedEndPoint(Read)]
@@ -46,6 +36,5 @@ namespace Api.Controllers.Logic
             => monitor.GetAuditAsync(TenantId(), page, size, HttpContext.RequestAborted);
 
         private static string TenantId() => BlocksContext.GetContext()?.TenantId ?? string.Empty;
-        private static string? UserId() => BlocksContext.GetContext()?.UserId;
     }
 }

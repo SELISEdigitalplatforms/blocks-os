@@ -26,12 +26,25 @@ namespace Functions.DomainService.TenantApp.Events
         [JsonPropertyName("warningCount")] public int WarningCount { get; init; }
     }
 
-    /// <summary>A deploy or rollback ended. OS fetches the lockfile with <c>GET /v1/deploys/{deployId}/lockfile</c> when <see cref="LockfileSha256"/> is new.</summary>
+    /// <summary>
+    /// A deploy or rollback ended. The deploy may have started from the console or from a <c>FunctionDeployRequests</c> row,
+    /// so OS works from this message alone. When <see cref="LockfileSha256"/> is new, OS reads the lockfile read-only from
+    /// the Function BE collection <c>FunctionDeployLockfiles</c> of the tenant's database (no call to the service).
+    /// </summary>
     public sealed class FunctionDeployFinished
     {
         [JsonPropertyName("deployId")] public string DeployId { get; init; } = string.Empty;
         [JsonPropertyName("tenantId")] public string TenantId { get; init; } = string.Empty;
         [JsonPropertyName("kind")] public string Kind { get; init; } = string.Empty;
+
+        /// <summary>The commit a deploy built (kind <c>deploy</c>); absent for a rollback.</summary>
+        [JsonPropertyName("commitId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? CommitId { get; init; }
+
+        /// <summary>Token <c>sub</c> of who asked (audit actor); absent for a deploy request from the database.</summary>
+        [JsonPropertyName("requestedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? RequestedBy { get; init; }
+
+        /// <summary>When the deploy was asked (the service's record <c>createdAt</c>).</summary>
+        [JsonPropertyName("requestedAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DateTime? RequestedAt { get; init; }
         [JsonPropertyName("status")] public string Status { get; init; } = string.Empty;
         [JsonPropertyName("stage"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Stage { get; init; }
         [JsonPropertyName("errorCode"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ErrorCode { get; init; }

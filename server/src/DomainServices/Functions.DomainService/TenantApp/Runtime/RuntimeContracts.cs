@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Functions.DomainService.TenantApp.Tenants;
 
 namespace Functions.DomainService.TenantApp.Runtime
 {
@@ -60,6 +61,10 @@ namespace Functions.DomainService.TenantApp.Runtime
         public BootstrapAuth? Auth { get; init; }
 
         [JsonPropertyName("secretNames")] public IReadOnlyList<string> SecretNames { get; init; } = [];
+
+        /// <summary>The plan OS keeps for the tenant (the only source of the plan for the service). Left out = the service defaults.</summary>
+        [JsonPropertyName("plan"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public FunctionAppPlan? Plan { get; init; }
     }
 
     public sealed class TenantJwt

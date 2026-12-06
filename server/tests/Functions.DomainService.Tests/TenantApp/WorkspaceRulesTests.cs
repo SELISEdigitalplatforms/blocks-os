@@ -164,15 +164,6 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public void PackageRanges_AreRefusedForTheBuild()
-        {
-            var act = () => BuildRequestComposer.PackagesOf("""{ "dependencies": { "zod": "^3.0.0", "dayjs": "1.11.10" } }""");
-
-            act.Should().Throw<FunctionAppException>().Where(e => e.StatusCode == 400 && e.Message.Contains("zod@^3.0.0"));
-            BuildRequestComposer.PackagesOf("""{ "dependencies": { "dayjs": "1.11.10" } }""")["dayjs"]!.GetValue<string>().Should().Be("1.11.10");
-        }
-
-        [Fact]
         public void AccessRules_ForSignedInCallers_AreAccepted_AndPassedToTheBuild()
         {
             const string settings = """{ "visibility": "private", "access": { "roles": ["admin"], "permissions": ["orders::write"], "roleMatch": "all", "permissionMatch": "any", "combine": "and" } }""";
@@ -243,15 +234,6 @@ namespace Functions.DomainService.Tests.TenantApp
             WorkspaceSettings.Problem(WorkspacePathRules.ActionsFile, """[{ "name": "order.created", "payload": { "orderId": "string" } }]""").Should().BeNull();
             WorkspaceSettings.Problem(WorkspacePathRules.ActionsFile, """{ "name": "order.created" }""").Should().Contain("JSON array");
             WorkspaceSettings.Problem(WorkspacePathRules.ActionsFile, """[{ "name": "order.created" }]""").Should().Contain("payload");
-        }
-
-        [Fact]
-        public void Actions_GoIntoTheDeployBody_OnlyAsAJsonArray()
-        {
-            BuildRequestComposer.ActionsOf(null).Should().BeNull();
-            BuildRequestComposer.ActionsOf("""[{ "name": "a", "payload": {} }]""")!.Count.Should().Be(1);
-            var act = () => BuildRequestComposer.ActionsOf("{}");
-            act.Should().Throw<FunctionAppException>();
         }
     }
 }

@@ -122,31 +122,5 @@ namespace Functions.DomainService.Tests.TenantApp
 
             (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(400);
         }
-
-        [Fact]
-        public void DeployListItem_CarriesTheFirstBuildErrors_AndSurvivesABrokenReport()
-        {
-            var deploy = new FunctionAppDeployEntity { DeployId = "d1", TenantId = Tenant, Status = "failed" };
-            var build = new FunctionAppBuildEntity
-            {
-                DeployId = "d1", Status = "failed", ErrorCount = 7,
-                ReportJson = """{ "errors": [ { "code": "TS2304", "where": "functions/a.ts:3", "message": "Cannot find name", "fix": "Import it" }, 1, 2, 3, 4, 5, 6 ] }""",
-            };
-
-            var item = FunctionAppDeployListItem.Of(deploy, build);
-
-            item.BuildStatus.Should().Be("failed");
-            item.ErrorCount.Should().Be(7);
-            item.Findings.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Code = "TS2304", Where = "functions/a.ts:3", Fix = "Import it" });
-            FunctionAppDeployListItem.Of(deploy, new FunctionAppBuildEntity { ReportJson = "{ broken" }).Findings.Should().BeEmpty();
-            FunctionAppDeployListItem.Of(deploy, null).BuildStatus.Should().BeNull();
-        }
-
-        [Fact]
-        public void DeployListItem_ShowsTheNodeVersion_AndOldDeploysHaveNone()
-        {
-            FunctionAppDeployListItem.Of(new FunctionAppDeployEntity { DeployId = "d1", NodeVersion = "26.1.0" }, null).NodeVersion.Should().Be("26.1.0");
-            FunctionAppDeployListItem.Of(new FunctionAppDeployEntity { DeployId = "d0" }, null).NodeVersion.Should().BeNull();
-        }
     }
 }

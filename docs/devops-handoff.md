@@ -511,14 +511,19 @@ The old function runner (`sandbox/`, its own VM) was removed on 2026-12-02: ever
 
 ## Function App
 
-OS talks to the blocks-functions service. Setup order and the full key table: `deploy/DEVOPS.md` in the blocks-functions
-repo (step 10, section `Functions:App`).
+OS BE never calls the blocks-functions service: the console calls its user API directly at
+`<Blocks host>/api/fn-service/...` (the ingress forwards that prefix to the service unchanged; see the service's
+`service-api.yaml`). `FrontendRuntime:BLOCKS_FUNCTIONS_BASE_URL` is that host (no path; empty = the console's own
+origin) and is added to the console's `connect-src`. Setup order and the full key table: `deploy/DEVOPS.md` in the
+blocks-functions repo (step 10, section `Functions:App`).
 
-- In git (appsettings of Api and Worker, per env): `Service:BaseUrl`, `Service:Issuer`, `Service:Audience`,
+- Removed (2026-12-06): `Functions:App:Service:BaseUrl`, `:Issuer`, `:Audience` and the secret `:SigningKeyPem`
+  (delete it from the vault), and the Redis key `fnsys:os-jwks`.
+- In git (appsettings of Api and Worker, per env):
   `Mongo:DatabaseFormat`, `Gateway:BaseUrl` (the cluster Gateway
   that serves `/api/fn`, internal service DNS `http://fn-gateway-envoy.envoy-gateway-system.svc`; the workflow
   "function" step calls it from the Api and the worker, so both must reach it; empty = the step fails with "not set up").
-- From the vault or environment (never in git): `Service:SigningKeyPem`, `Mongo:Url`, `Blocks:BaseUrl`, `Npm:RegistryUrl`.
+- From the vault or environment (never in git): `Mongo:Url`, `Blocks:BaseUrl`, `Npm:RegistryUrl`.
   The vault fields `FunctionsOsCallbackToken` and `FunctionsOsMonitorToken` and the service env `FN_OS_CALLBACK_URL`,
   `FN_OS_MONITOR_URL`, `FN_OS_SNAPSHOT_URL`, `FN_OS_TENANT_MONITOR_URL`, `FN_OS_RUN_GRANT_URL`, `FN_OS_JWKS_URL` are no
   longer used: the service and the pods never call OS. OS and the service share the Blocks Redis (`CacheConnectionString`)

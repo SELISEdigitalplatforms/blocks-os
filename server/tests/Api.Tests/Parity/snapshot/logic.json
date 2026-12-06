@@ -235,28 +235,28 @@
     "method": "DELETE",
     "template": "api/notificationHub",
     "anonymous": false,
-    "source": "blocks-logic/server/Api/Program.cs: app.MapHub\u003CNotificationHub\u003E(\u0022/api/notificationHub\u0022); Genesis NotificationHub is [Authorize] (long polling)"
+    "source": "blocks-logic/server/Api/Program.cs: app.MapHub<NotificationHub>(\"/api/notificationHub\"); Genesis NotificationHub is [Authorize] (long polling)"
   },
   {
     "area": "logic",
     "method": "GET",
     "template": "api/notificationHub",
     "anonymous": false,
-    "source": "blocks-logic/server/Api/Program.cs: app.MapHub\u003CNotificationHub\u003E(\u0022/api/notificationHub\u0022); Genesis NotificationHub is [Authorize]"
+    "source": "blocks-logic/server/Api/Program.cs: app.MapHub<NotificationHub>(\"/api/notificationHub\"); Genesis NotificationHub is [Authorize]"
   },
   {
     "area": "logic",
     "method": "POST",
     "template": "api/notificationHub",
     "anonymous": false,
-    "source": "blocks-logic/server/Api/Program.cs: app.MapHub\u003CNotificationHub\u003E(\u0022/api/notificationHub\u0022); Genesis NotificationHub is [Authorize] (long polling)"
+    "source": "blocks-logic/server/Api/Program.cs: app.MapHub<NotificationHub>(\"/api/notificationHub\"); Genesis NotificationHub is [Authorize] (long polling)"
   },
   {
     "area": "logic",
     "method": "POST",
     "template": "api/notificationHub/negotiate",
     "anonymous": false,
-    "source": "blocks-logic/server/Api/Program.cs: app.MapHub\u003CNotificationHub\u003E(\u0022/api/notificationHub\u0022); Genesis NotificationHub is [Authorize]"
+    "source": "blocks-logic/server/Api/Program.cs: app.MapHub<NotificationHub>(\"/api/notificationHub\"); Genesis NotificationHub is [Authorize]"
   },
   {
     "area": "logic",
@@ -1052,93 +1052,23 @@
   {
     "area": "logic",
     "method": "POST",
-    "template": "api/functionapp/deploys",
+    "template": "api/functionapp/prepare",
     "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App: what OS owns around a deploy (the console calls the blocks-functions service directly)"
   },
   {
     "area": "logic",
     "method": "GET",
-    "template": "api/functionapp/deploys",
+    "template": "api/functionapp/plan",
     "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/deploys/{deployId}",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/deploys/{deployId}/events",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "POST",
-    "template": "api/functionapp/rollback",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "POST",
-    "template": "api/functionapp/pause",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "POST",
-    "template": "api/functionapp/resume",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App: what OS owns around a deploy (the console calls the blocks-functions service directly)"
   },
   {
     "area": "logic",
     "method": "PUT",
     "template": "api/functionapp/plan",
     "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/status",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/live",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/live/stream",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/functions/{functionId}/logs/stream",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/runs/{requestId}/tail",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App, added on branch function (docs/function-app.md)"
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App: what OS owns around a deploy (the console calls the blocks-functions service directly)"
   },
   {
     "area": "logic",
@@ -1181,20 +1111,6 @@
     "template": "api/functionapp/settings/logins/rotate",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppSettingsController.cs (FunctionAppSettingsController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/monitor/runs",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppMonitorController.cs (FunctionAppMonitorController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/monitor/runs/{requestId}",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppMonitorController.cs (FunctionAppMonitorController) - Tenant Function App, added on branch function (docs/function-app.md)"
   },
   {
     "area": "logic",
@@ -1247,24 +1163,10 @@
   },
   {
     "area": "logic",
-    "method": "POST",
-    "template": "api/functionapp/scans/packages",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppScansController.cs (FunctionAppScansController) - early security checks of the editor (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
     "method": "GET",
     "template": "api/functionapp/functions",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppFunctionsController.cs (FunctionAppFunctionsController) - deployed functions for the workflow function step (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/scans/commits/{commitId}",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppScansController.cs (FunctionAppScansController) - early security checks of the editor (docs/function-app.md)"
   },
   {
     "area": "logic",
