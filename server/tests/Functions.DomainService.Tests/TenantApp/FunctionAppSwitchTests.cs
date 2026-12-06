@@ -1,6 +1,6 @@
 using FluentAssertions;
 using Functions.DomainService.TenantApp;
-using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Tenants;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;

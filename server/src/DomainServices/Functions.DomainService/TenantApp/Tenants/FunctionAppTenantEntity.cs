@@ -43,6 +43,9 @@ namespace Functions.DomainService.TenantApp.Tenants
         /// <summary>The commit live before <see cref="DeployedCommitId"/> (what a rollback goes back to).</summary>
         public string? PreviousCommitId { get; set; }
 
+        /// <summary>The last deploys whose result was recorded (newest last, at most 20): a repeated record changes nothing.</summary>
+        public List<string> LiveDeployIds { get; set; } = [];
+
         public DateTime UpdatedAt { get; set; }
         public string? UpdatedBy { get; set; }
     }

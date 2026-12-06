@@ -1,7 +1,7 @@
 using Functions.DomainService.TenantApp.Access;
 using Functions.DomainService.TenantApp.Actions;
 using Functions.DomainService.TenantApp.Catalog;
-using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Packages;
 using Functions.DomainService.TenantApp.Playground;
 using Functions.DomainService.TenantApp.Service;
@@ -32,13 +32,11 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<ITenantRedis, TenantRedis>();
             services.AddSingleton<IFunctionAppChangeSignals, FunctionAppChangeSignals>();
 
-            // Monitor intake and reads.
-            services.AddSingleton<IFunctionAppMonitorRepository, FunctionAppMonitorRepository>();
-            services.AddSingleton<IFunctionAppMonitorQueryRepository, FunctionAppMonitorQueryRepository>();
-            services.AddSingleton<FunctionAppMonitorIntakeService>();
-            services.AddSingleton<IFunctionAppMonitorIntakeService>(sp => sp.GetRequiredService<FunctionAppMonitorIntakeService>());
-            services.AddSingleton<IFunctionAppAuditWriter>(sp => sp.GetRequiredService<FunctionAppMonitorIntakeService>());
-            services.AddSingleton<IFunctionAppMonitorQueryService, FunctionAppMonitorQueryService>();
+            // OS audit (writes and the console's read).
+            services.AddSingleton<IFunctionAppAuditRepository, FunctionAppAuditRepository>();
+            services.AddSingleton<FunctionAppAuditService>();
+            services.AddSingleton<IFunctionAppAuditWriter>(sp => sp.GetRequiredService<FunctionAppAuditService>());
+            services.AddSingleton<IFunctionAppAuditQueryService>(sp => sp.GetRequiredService<FunctionAppAuditService>());
 
             // Workspace.
             services.AddSingleton<IWorkspaceBlobRepository, WorkspaceBlobRepository>();
@@ -61,16 +59,12 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<INpmRegistryClient, NpmRegistryClient>();
             services.AddSingleton<INpmPackageService, NpmPackageService>();
 
-            // What OS owns around a deploy (the console calls the blocks-functions service itself; OS never does):
-            // the preparation (logins, snapshot), the plan, the lockfile and the deploy result from the bus.
-            services.AddSingleton<IFunctionAppDeployRepository, FunctionAppDeployRepository>();
+            // What OS owns around a deploy (the console calls the blocks-functions service itself; OS never does): the plan,
+            // the lockfile and the result the console records when its deploy succeeded.
             services.AddSingleton<IFunctionAppPlanService, FunctionAppPlanService>();
             services.AddSingleton<IFunctionAppLockfileRepository, FunctionAppLockfileRepository>();
             services.AddSingleton<IFunctionAppLockfileService, FunctionAppLockfileService>();
-            services.AddSingleton<IDeployLockfileRepository, DeployLockfileRepository>();
-            services.AddSingleton<IDeployLockfileService, DeployLockfileService>();
-            services.AddSingleton<DeployFinishedParts>();
-            services.AddSingleton<IDeployFinishedService, DeployFinishedService>();
+            services.AddSingleton<IDeployResultService, DeployResultService>();
 
             // Deployed functions (workflow editor) and the workflow "function" step's calls to the Gateway.
             services.AddSingleton<IDeployedFunctionCatalog, DeployedFunctionCatalog>();

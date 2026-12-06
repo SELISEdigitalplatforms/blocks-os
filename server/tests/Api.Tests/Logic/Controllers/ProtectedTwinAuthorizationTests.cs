@@ -171,6 +171,8 @@ namespace Api.Tests.Logic.Controllers
             Row(typeof(FunctionAppConfigController), "Status", FunctionRead),
             Row(typeof(FunctionAppDeployController), "GetPlan", FunctionRead),
             Row(typeof(FunctionAppDeployController), "SetPlan", FunctionManage),
+            Row(typeof(FunctionAppDeployController), "RecordLive", FunctionManage),
+            Row(typeof(FunctionAppAuditController), "Audit", FunctionRead),
         };
 
         [Theory]

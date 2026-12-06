@@ -3,7 +3,7 @@ using Blocks.Genesis.Entities.Iam;
 using FluentAssertions;
 using Functions.DomainService.TenantApp;
 using Functions.DomainService.TenantApp.Access;
-using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Tenants;
 using Functions.DomainService.TenantApp.Workspace;
 using Microsoft.Extensions.Logging.Abstractions;

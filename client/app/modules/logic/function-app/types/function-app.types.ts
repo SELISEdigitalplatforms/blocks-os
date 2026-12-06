@@ -87,6 +87,8 @@ export interface IFunctionAppSettings {
   workflowStepEnabled: boolean;
   deployedCommitId: string | null;
   previousCommitId: string | null;
+  /** The last deploy whose result the console recorded (`POST functionapp/live`); null before the first. */
+  liveDeployId?: string | null;
 }
 
 export interface IUpdateSettingsPayload {
@@ -374,8 +376,46 @@ export interface IAuditEvent {
   at: string;
   actor: string | null;
   deployId: string | null;
+  /** `os` (settings, config, plan, lockfile, live commit) or `service` (the Function BE: deploys, pauses, scans). */
   source: string;
   details: Record<string, string>;
+}
+
+/** What the console sends OS when a deploy or rollback succeeded (`POST functionapp/live`). */
+export interface IRecordLivePayload {
+  deployId: string;
+  kind: "deploy" | "rollback";
+  /** The commit now live (a rollback: the commit of the build it returned to). */
+  commitId: string;
+  /** Deploy only: the build's package-lock.json text exactly as the Function BE returned it; null when it has none. */
+  lockfile: string | null;
+}
+
+/** A page of the Function BE (`{ items, total }`). */
+export interface IFnPage<T> {
+  items: T[];
+  total: number;
+}
+
+/** `GET .../pod-events` of the Function BE (os-monitor.yaml PodEventRecord without tenantId). */
+export interface IFnPodEvent {
+  eventId: string;
+  kind: string;
+  pod?: string;
+  reason: string;
+  message: string;
+  count: number;
+  at: string;
+}
+
+/** `GET .../audit` of the Function BE (os-monitor.yaml AuditEventRecord without tenantId). */
+export interface IFnAuditEvent {
+  eventId: string;
+  type: string;
+  at: string;
+  actor?: string;
+  deployId?: string;
+  details: Record<string, string | number | boolean>;
 }
 
 export interface INpmPackageHit {
@@ -391,23 +431,6 @@ export interface INpmPackageVersions {
   name: string;
   latest: string | null;
   versions: string[];
-}
-
-/** A build as OS stores it (FunctionAppBuilds, 14 days). `reportJson` comes only with one build (OS reads it from the service when asked). */
-export interface IBuildEntry {
-  id: string;
-  deployId: string;
-  commitId: string | null;
-  status: string;
-  stage: string | null;
-  durationsMs: Record<string, number>;
-  errorCount: number;
-  warningCount: number;
-  codes: string[];
-  reportJson: string | null;
-  startedAt: string | null;
-  finishedAt: string | null;
-  receivedAt: string;
 }
 
 /** The `{ code, message }` body of a refused Function App call. */

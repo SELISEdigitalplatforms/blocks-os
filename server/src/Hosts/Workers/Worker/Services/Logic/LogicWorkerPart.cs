@@ -10,9 +10,7 @@ using DomainService.Notification.Push;
 using Functions.DomainService.Nodes;
 using Functions.DomainService.Utils;
 using Identifier.DomainService.Shared;
-using Functions.DomainService.TenantApp.Events;
 using Logic.Worker.Consumers.Actions;
-using Logic.Worker.Consumers.Functions;
 using Logic.Worker.Consumers.Mail;
 using Logic.Worker.Consumers.Workflow;
 using Mail.DomainService.Mails;
@@ -112,10 +110,6 @@ public sealed class LogicWorkerPart : IWorkerPart
         services.AddSchedulerServices();
         services.AddFunctionsServices(areaConfiguration);
         services.AddFunctionsWorkerServices();
-        // The blocks-functions service's events (queue blocks_logic_function_service_events).
-        services.AddSingleton<IConsumer<FunctionDeployFinished>, FunctionDeployFinishedConsumer>();
-        services.AddSingleton<IConsumer<FunctionServiceMonitor>, FunctionServiceMonitorConsumer>();
-        services.AddSingleton<IConsumer<FunctionTenantMinutes>, FunctionTenantMinutesConsumer>();
         services.AddSingleton<INodeExecutor, ActionFunctionNode>();
         services.AddStorageDomainServices();
         services.RegisterBlocksStorageServices();

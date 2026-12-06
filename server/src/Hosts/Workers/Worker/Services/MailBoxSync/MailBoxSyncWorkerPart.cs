@@ -42,7 +42,6 @@ public sealed class MailBoxSyncWorkerPart : IWorkerPart
         LogicConstants.DataTriggerQueue,
         LogicConstants.ActionWorkflowQueue,
         LogicConstants.ActionFunctionQueue,
-        LogicConstants.FunctionServiceEventsQueue,
         LogicConstants.SchedulerTriggerQueue,
         LogicConstants.ErrorTriggerQueue,
         LogicConstants.WorkflowImportQueue,

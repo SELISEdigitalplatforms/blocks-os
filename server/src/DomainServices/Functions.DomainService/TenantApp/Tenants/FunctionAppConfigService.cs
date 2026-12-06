@@ -1,5 +1,5 @@
 using Functions.DomainService.Services;
-using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Audit;
 
 namespace Functions.DomainService.TenantApp.Tenants
 {

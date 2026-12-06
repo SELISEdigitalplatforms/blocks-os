@@ -1,1 +1,0 @@
-{"deployId":"d-1","tenantId":"TENANTA","kind":"deploy","status":"succeeded","stage":"done","errorCode":"FN_X","nodeVersion":"26.1.0","build":{"buildId":"20261206100000-ab12cd","status":"succeeded","stage":"image","hash":"h1","imageDigest":"sha256:abc","errorCount":0,"warningCount":2},"lockfileSha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}

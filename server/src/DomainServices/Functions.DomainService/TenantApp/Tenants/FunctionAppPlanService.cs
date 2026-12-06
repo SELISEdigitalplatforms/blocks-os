@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Audit;
 using MongoDB.Bson.Serialization.Attributes;
 
 namespace Functions.DomainService.TenantApp.Tenants

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Blocks.Genesis.Entities.Iam;
-using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Workspace;
 using Microsoft.Extensions.Logging;
 using MongoDB.Driver;

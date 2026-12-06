@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Audit;
 
 namespace Functions.DomainService.TenantApp.Tenants
 {
@@ -8,7 +8,7 @@ namespace Functions.DomainService.TenantApp.Tenants
         string TenantId, string Namespace, long Version,
         IReadOnlyDictionary<string, string> Config, IReadOnlyList<string> SecretNames, IReadOnlyList<string> PausedFunctions,
         string? DeployedCommitId, string? PreviousCommitId,
-        bool WebSocketsEnabled = true, bool WorkflowStepEnabled = true);
+        bool WebSocketsEnabled = true, bool WorkflowStepEnabled = true, string? LiveDeployId = null);
 
     /// <summary>
     /// ctx.config, the secrets functions may read, paused functions and the project switches. Every change raises the version and sends a change signal, so running pods read their settings again.
@@ -101,6 +101,6 @@ namespace Functions.DomainService.TenantApp.Tenants
         /// <summary>What users see (names and config, never secret values).</summary>
         internal static FunctionAppSettingsView View(FunctionAppTenantEntity t) => new(
             t.TenantId, t.Namespace, t.Version, t.Config, t.SecretNames, t.PausedFunctions, t.DeployedCommitId, t.PreviousCommitId,
-            t.WebSocketsEnabled, t.WorkflowStepEnabled);
+            t.WebSocketsEnabled, t.WorkflowStepEnabled, t.LiveDeployIds.LastOrDefault());
     }
 }

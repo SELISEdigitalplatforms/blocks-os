@@ -1085,5 +1085,6 @@
   "FN_SERVICE.FN_TOO_MANY_STREAMS": "Too many live views are open for this project. Close one and try again.",
   "FN_SERVICE.FN_UNAUTHORIZED": "Your sign-in was not accepted by the function service. Sign in again and retry.",
   "FN_SERVICE.NO_PROJECT": "Select a project first.",
-  "FN_SERVICE.UNREACHABLE": "The function service cannot be reached. Check your connection and try again."
+  "FN_SERVICE.UNREACHABLE": "The function service cannot be reached. Check your connection and try again.",
+  "DEPLOY.RECORD_FAILED": "The new version is live, but it could not be saved as the live version. Open the dashboard to try again."
 }

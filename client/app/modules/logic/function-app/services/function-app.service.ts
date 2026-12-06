@@ -4,24 +4,27 @@ import {
   FUNCTION_CALL_PREFIX,
 } from "@/modules/logic/function-app/constants/function-app.constant";
 import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
-import { currentTenant, fnOpenStream, fnRequest } from "@/modules/logic/function-app/services/fn-service.client";
+import { currentTenant, fnFetch, FnServiceError, fnOpenStream, fnRequest } from "@/modules/logic/function-app/services/fn-service.client";
 import {
   type IWorkspaceChangeOp,
   type IWorkspaceChangesResult,
 } from "@/modules/logic/function-app/types/functions-editor.types";
 import type {
   IAuditEvent,
-  IBuildEntry,
   ICommitResult,
   IDeployEntry,
   IDeployRecord,
+  IFnAuditEvent,
   IFnDeployList,
+  IFnPage,
+  IFnPodEvent,
   IFunctionAppSettings,
   IMinutePoint,
   INpmPackageHit,
   INpmPackageVersions,
   IPage,
   IPodEvent,
+  IRecordLivePayload,
   IFunctionRunDetail,
   IFunctionRunFilters,
   IFunctionRunList,
@@ -120,6 +123,21 @@ export class FunctionAppService {
 
   getDeploy = (deployId: string): Promise<IDeployRecord | null> => fnRequest(`/deploys/${encodeURIComponent(deployId)}`);
 
+  /** The package-lock.json of a deploy's build, as text exactly as the service stored it; null when it has none (404). */
+  getDeployLockfile = async (deployId: string): Promise<string | null> => {
+    try {
+      const response = await fnFetch(`/deploys/${encodeURIComponent(deployId)}/lockfile`);
+      const text = await response.text();
+      return text.trim() ? text : null;
+    } catch (error) {
+      if (error instanceof FnServiceError && error.status === 404) return null;
+      throw error;
+    }
+  };
+
+  /** OS records what a deploy or rollback that succeeded made live (OS BE never asks the service). */
+  recordLive = (payload: IRecordLivePayload): Promise<IFunctionAppSettings> => this.http.post(E.LIVE, payload);
+
   rollback = async (): Promise<IDeployEntry> => {
     const accepted = await fnRequest<{ deployId: string }>("/rollback", { method: "POST" });
     return acceptedEntry(accepted.deployId, "rollback", null);
@@ -160,30 +178,29 @@ export class FunctionAppService {
 
   getRun = (requestId: string): Promise<IFunctionRunDetail> => fnRequest(`/runs/${encodeURIComponent(requestId)}`);
 
-  getStats = (from: string, to: string, functionId?: string | null): Promise<IMinutePoint[]> =>
-    this.http.get(`${E.MONITOR_STATS}${query({ from, to, functionId })}`);
-
-  getPodEvents = (page: number, size: number): Promise<IPage<IPodEvent>> =>
-    this.http.get(`${E.MONITOR_POD_EVENTS}${query({ page, size })}`);
-
-  getBuilds = (page: number, size: number): Promise<IPage<IBuildEntry>> =>
-    this.http.get(`${E.MONITOR_BUILDS}${query({ page, size })}`);
-
-  /** One build (OS record) with its report, which OS does not store: read from the service's deploy record. */
-  getBuild = async (buildId: string): Promise<IBuildEntry> => {
-    const build = await this.http.get<IBuildEntry>(`${E.MONITOR_BUILDS}/${encodeURIComponent(buildId)}`);
-    if (build.reportJson || !build.deployId) return build;
-    try {
-      const record = await this.getDeploy(build.deployId);
-      return record?.report ? { ...build, reportJson: JSON.stringify(record.report) } : build;
-    } catch {
-      // The service keeps deploys for its own retention or cannot answer: the build is shown without its report.
-      return build;
-    }
+  /** Minute stats of the project (or one function) from the Function BE; the range is at most 7 days. */
+  getStats = async (from: string, to: string, functionId?: string | null): Promise<IMinutePoint[]> => {
+    const answer = await fnRequest<{ items?: IMinutePoint[] } | null>(`/stats${query({ from, to, functionId })}`);
+    return answer?.items ?? [];
   };
 
-  getAudit = (page: number, size: number): Promise<IPage<IAuditEvent>> =>
-    this.http.get(`${E.MONITOR_AUDIT}${query({ page, size })}`);
+  /** Pod events (restarts, OOM kills, scaling) from the Function BE, newest first. */
+  getPodEvents = async (page: number, size: number): Promise<IPage<IPodEvent>> => {
+    const answer = await fnRequest<IFnPage<IFnPodEvent> | null>(`/pod-events${query({ page, size })}`);
+    return { items: (answer?.items ?? []).map(podEventOf), totalCount: answer?.total ?? 0 };
+  };
+
+  /**
+   * The newest audit entries of both owners, newest first: OS (settings, config, plan, lockfile, live commit) and the
+   * Function BE (deploys, pauses, scans). One side that cannot answer leaves its entries out; both failing is an error.
+   */
+  getAudit = async (page: number, size: number): Promise<IPage<IAuditEvent>> => {
+    const [os, service] = await Promise.allSettled([
+      this.http.get<IPage<IAuditEvent>>(`${E.MONITOR_AUDIT}${query({ page, size })}`),
+      fnRequest<IFnPage<IFnAuditEvent> | null>(`/audit${query({ page, size })}`),
+    ]);
+    return mergeAudit(os, service, size);
+  };
 
   // Packages
   searchPackages = (q: string, size = 20): Promise<INpmPackageHit[]> =>
@@ -246,6 +263,41 @@ export interface IConfigStatus {
   config: Record<string, { set: boolean }>;
   secrets: Record<string, { set: boolean; reason?: SecretReason | null }>;
 }
+
+/** A pod event of the service as the console shows it. */
+const podEventOf = (event: IFnPodEvent): IPodEvent => ({
+  id: event.eventId,
+  kind: event.kind,
+  pod: event.pod ?? null,
+  reason: event.reason,
+  message: event.message,
+  count: event.count,
+  at: event.at,
+});
+
+/** An audit entry of the service as the console shows it (detail values as text). */
+const auditEventOf = (event: IFnAuditEvent): IAuditEvent => ({
+  id: event.eventId,
+  type: event.type,
+  at: event.at,
+  actor: event.actor ?? null,
+  deployId: event.deployId ?? null,
+  source: "service",
+  details: Object.fromEntries(Object.entries(event.details ?? {}).map(([key, value]) => [key, String(value)])),
+});
+
+/** Both audit sides, newest first, at most `size`; one failed side is left out, both failed throws the OS error. */
+export const mergeAudit = (
+  os: PromiseSettledResult<IPage<IAuditEvent>>,
+  service: PromiseSettledResult<IFnPage<IFnAuditEvent> | null>,
+  size: number,
+): IPage<IAuditEvent> => {
+  if (os.status === "rejected" && service.status === "rejected") throw os.reason;
+  const osPage = os.status === "fulfilled" ? os.value : { items: [], totalCount: 0 };
+  const servicePage = service.status === "fulfilled" ? service.value : null;
+  const items = [...osPage.items, ...(servicePage?.items ?? []).map(auditEventOf)].sort((a, b) => b.at.localeCompare(a.at)).slice(0, size);
+  return { items, totalCount: osPage.totalCount + (servicePage?.total ?? 0) };
+};
 
 /** A deploy the service just accepted, until the list shows it. */
 const acceptedEntry = (deployId: string, kind: "deploy" | "rollback", commitId: string | null): IDeployEntry => ({

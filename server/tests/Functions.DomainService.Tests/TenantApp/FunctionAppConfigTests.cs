@@ -1,7 +1,7 @@
 using FluentAssertions;
 using Functions.DomainService.Services;
 using Functions.DomainService.TenantApp;
-using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Service;
 using Functions.DomainService.TenantApp.Tenants;
 using Moq;

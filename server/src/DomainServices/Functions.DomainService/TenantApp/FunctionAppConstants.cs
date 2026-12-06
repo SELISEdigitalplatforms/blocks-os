@@ -1,40 +1,24 @@
-using Functions.DomainService.Utils;
-
 namespace Functions.DomainService.TenantApp
 {
     /// <summary>Names shared by the Tenant Function App parts (collections, Redis keys).</summary>
     public static class FunctionAppConstants
     {
-        // ---- root database (one document per tenant / deploy) ----
+        // ---- root database (one document per tenant) ----
         public const string TenantsCollection = "FunctionAppTenants";
-        public const string DeploysCollection = "FunctionAppDeploys";
-        public const string ServiceBatchesCollection = "FunctionAppServiceBatches";
 
         // ---- tenant database ----
-        // Runs and run logs are not stored by OS: the Function service owns them (FunctionRuns / FunctionRunLogs).
-        public const string MinuteStatsCollection = "FunctionMinuteStats";
-        public const string PodEventsCollection = "FunctionPodEvents";
-        public const string BuildsCollection = "FunctionAppBuilds";
+        // Runs, run logs, builds, pod events, minute stats and deploy history are not stored by OS: the Function BE owns
+        // them and the console reads them from its user API.
         public const string AuditEventsCollection = "FunctionAppAuditEvents";
-        public const string MonitorBatchesCollection = "FunctionAppMonitorBatches";
         public const string BlobsCollection = "FunctionWorkspaceBlobs";
         public const string CommitsCollection = "FunctionWorkspaceCommits";
         public const string HeadsCollection = "FunctionWorkspaceHeads";
         public const string WorkingCopiesCollection = "FunctionWorkingCopies";
         public const string LockfilesCollection = "FunctionAppLockfiles";
-
-        /// <summary>Written by the Function BE (its own collection): the built lockfile of a deploy, read here read-only.</summary>
-        public const string DeployLockfilesCollection = "FunctionDeployLockfiles";
         public const string SavedRequestsCollection = "FunctionAppSavedRequests";
 
-        // ---- retention (os-monitor.yaml; the old path's values are reused where they exist) ----
-        public static readonly TimeSpan BuildRetention = FunctionsConstants.BuildRetention;
-        public static readonly TimeSpan AuditRetention = FunctionsConstants.AuditRetention;
-        public static readonly TimeSpan MinuteStatsRetention = TimeSpan.FromDays(7);
-        public static readonly TimeSpan PodEventRetention = TimeSpan.FromDays(30);
-
-        /// <summary>Seen batch ids are kept this long (longer than any sender retry).</summary>
-        public static readonly TimeSpan BatchIdRetention = TimeSpan.FromDays(2);
+        /// <summary>OS audit entries are kept this long (TTL on ReceivedAt).</summary>
+        public static readonly TimeSpan AuditRetention = TimeSpan.FromDays(365);
 
         /// <summary>Change stream length kept (approximate).</summary>
         public const int ChangeStreamMaxLength = 1000;

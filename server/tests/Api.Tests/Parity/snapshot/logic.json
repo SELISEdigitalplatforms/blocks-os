@@ -1033,14 +1033,21 @@
     "method": "GET",
     "template": "api/functionapp/plan",
     "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App: what OS owns around a deploy (the console calls the blocks-functions service directly)"
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App: the plan and the deploy result the console records (the console calls the blocks-functions service directly)"
   },
   {
     "area": "logic",
     "method": "PUT",
     "template": "api/functionapp/plan",
     "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App: what OS owns around a deploy (the console calls the blocks-functions service directly)"
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App: the plan and the deploy result the console records (the console calls the blocks-functions service directly)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/functionapp/live",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppDeployController.cs (FunctionAppDeployController) - Tenant Function App: the plan and the deploy result the console records (the console calls the blocks-functions service directly)"
   },
   {
     "area": "logic",
@@ -1080,37 +1087,9 @@
   {
     "area": "logic",
     "method": "GET",
-    "template": "api/functionapp/monitor/stats",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppMonitorController.cs (FunctionAppMonitorController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/monitor/pod-events",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppMonitorController.cs (FunctionAppMonitorController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/monitor/builds",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppMonitorController.cs (FunctionAppMonitorController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/monitor/builds/{buildId}",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppMonitorController.cs (FunctionAppMonitorController) - Tenant Function App, added on branch function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
     "template": "api/functionapp/monitor/audit",
     "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppMonitorController.cs (FunctionAppMonitorController) - Tenant Function App, added on branch function (docs/function-app.md)"
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppAuditController.cs (FunctionAppAuditController) - Tenant Function App: the OS audit (builds, pod events, stats and runs come from the Function BE)"
   },
   {
     "area": "logic",

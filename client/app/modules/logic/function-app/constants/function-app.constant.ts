@@ -1,7 +1,10 @@
 /** i18n namespace of the Tenant Function App screens (`modules/logic/i18n/logic.function-app.en.json`). */
 export const FUNCTION_APP_MODULE = "logic.function-app";
 
-/** Paths under `api.logic` (base `/api/logic`). Deploy, status, live, runs, logs and scans go to the Function BE (`fn-service.client`). */
+/**
+ * Paths under `api.logic` (base `/api/logic`). Deploy, status, live, runs, logs, scans, stats, pod events, the service
+ * audit and the deploy history go to the Function BE (`fn-service.client`).
+ */
 const BASE = "/functionapp";
 
 export const FUNCTION_APP_ENDPOINTS = {
@@ -15,13 +18,13 @@ export const FUNCTION_APP_ENDPOINTS = {
   WORKSPACE_RESTORE: `${BASE}/workspace/restore`,
   /** OS: the plan it keeps (the Function BE reads it from the OS data). */
   PLAN: `${BASE}/plan`,
+  /** OS: the console records what a deploy or rollback that succeeded made live (commit, lockfile). */
+  LIVE: `${BASE}/live`,
   SETTINGS: `${BASE}/settings`,
   /** Deployed functions with visibility, access rules and routes (workflow function step). */
   FUNCTIONS: `${BASE}/functions`,
-  MONITOR_STATS: `${BASE}/monitor/stats`,
-  MONITOR_POD_EVENTS: `${BASE}/monitor/pod-events`,
+  /** OS: its own audit (settings, config, plan, lockfile, live commit); the service's audit comes from the Function BE. */
   MONITOR_AUDIT: `${BASE}/monitor/audit`,
-  MONITOR_BUILDS: `${BASE}/monitor/builds`,
   PACKAGES_SEARCH: `${BASE}/packages/search`,
   PACKAGES_VERSIONS: `${BASE}/packages/versions`,
   PLAYGROUND_SAVED: `${BASE}/playground/saved`,
