@@ -55,7 +55,9 @@ export const functionStepWarnings = (
   const warnings: FunctionStepWarning[] = [];
   if (fn.needsSignedInCaller && canRunWithoutSignedInUser(nodes)) warnings.push({ kind: "needsSignedInCaller" });
   if (fn.hasAccessRules && canRunAsSignedInUser(nodes)) {
-    warnings.push({ kind: "accessRules", roles: fn.access?.roles ?? [], permissions: fn.access?.permissions ?? [] });
+    const resource = fn.access?.resource;
+    const permissions = resource ? [resource] : (fn.access?.permissions ?? []);
+    warnings.push({ kind: "accessRules", roles: fn.access?.roles ?? [], permissions });
   }
   return warnings;
 };

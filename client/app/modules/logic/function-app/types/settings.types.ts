@@ -24,6 +24,11 @@ export type AccessCombine = "or" | "and";
  * when both are set. Left out when both lists are empty.
  */
 export interface IFunctionAccessRules {
+  /**
+   * The Blocks protected-endpoint check: an IAM permission (e.g. `fn::orders::create`, 1 to 256 characters). Cannot be
+   * combined with the other fields. OS creates the permission in IAM on Save (no roles: nobody can call yet).
+   */
+  resource?: string;
   roles?: string[];
   permissions?: string[];
   roleMatch?: AccessMatch;

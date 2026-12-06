@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   accessOf,
+  callerModeOf,
   describeAccess,
+  resourceProblem,
   setAccess,
+  setCallerMode,
   setVisibility,
 } from "@/modules/logic/function-app/components/settings-editor/model/function-access";
 import { serializeSettings } from "@/modules/logic/function-app/utils/settings-files";
@@ -46,5 +49,34 @@ describe("function access rules", () => {
     const roles = accessOf({ access: { roles: ["a", "b"], roleMatch: "all" } });
     expect(describeAccess(roles, (value) => value, t)).toBe('ACCESS.MUST_HOLD{"clause":"ACCESS.ALL_ROLES{\\"values\\":\\"a, b\\"}"}');
     expect(describeAccess(accessOf({}), (value) => value, t)).toBe("ACCESS.NO_LIMIT");
+  });
+
+  describe("users with a permission (access.resource)", () => {
+    it("replaces the role and permission rules with a resource, since the build refuses both together", () => {
+      const patch = setCallerMode(WITH_RULES, "permission", "orders");
+      expect(fileOf(WITH_RULES, patch)).toEqual({ visibility: "private", access: { resource: "fn::orders::call" } });
+      expect(callerModeOf({ ...WITH_RULES, ...patch })).toBe("permission");
+    });
+
+    it("keeps an existing resource when the mode is chosen again", () => {
+      const settings: IFunctionSettings = { visibility: "private", access: { resource: "fn::a::b" } };
+      expect(setCallerMode(settings, "permission", "orders").access).toEqual({ resource: "fn::a::b" });
+    });
+
+    it("drops the resource when going back to any signed-in user or to anyone", () => {
+      const settings: IFunctionSettings = { visibility: "private", access: { resource: "fn::a::b" } };
+      expect(fileOf(settings, setCallerMode(settings, "signed-in", "orders"))).toEqual({ visibility: "private" });
+      expect(fileOf(settings, setCallerMode(settings, "public", "orders"))).toEqual({ visibility: "public" });
+    });
+
+    it("keeps role rules when switching between signed-in modes without a resource", () => {
+      expect(setCallerMode(WITH_RULES, "signed-in", "orders")).toEqual({ visibility: "private" });
+    });
+
+    it("refuses a blank or over-long resource like the save check", () => {
+      expect(resourceProblem("   ")).toBe("blank");
+      expect(resourceProblem("r".repeat(257))).toBe("long");
+      expect(resourceProblem("fn::a::b")).toBeNull();
+    });
   });
 });

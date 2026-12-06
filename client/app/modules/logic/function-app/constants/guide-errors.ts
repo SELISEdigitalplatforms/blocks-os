@@ -52,6 +52,7 @@ export const ERROR_HELP: Readonly<Record<string, IErrorHelp>> = {
   FN_RUN_GRANT_INVALID: { plain: "The ctx.runGrant call was not valid.", fix: "Use a run id of 1 to 64 letters, digits or -, maxAttempts from 2 to 10 and a token attempt from 1 to 10." },
   FN_RUN_GRANT_REFUSED: { plain: "The run grant gave no token.", fix: "Hold the grant while the caller is signed in; ask once per attempt, within 2 hours." },
   FN_RUN_GRANT_UNAVAILABLE: { plain: "Run grants are not available now.", fix: "Try again later, or ask the platform team whether run grants are on." },
+  FN_ACCESS_UNAVAILABLE: { plain: "The access check is not available now.", fix: "Try again later. The function did not run." },
   FN_FETCH_INVALID: { plain: "The fetch call was not valid.", fix: "Use an http or https address without a user name or password." },
   FN_FETCH_BLOCKED: { plain: "Functions may not call this address.", fix: "Call public addresses only; call Blocks APIs with ctx.blocks." },
   FN_FETCH_TOO_LARGE: { plain: "The fetch body or answer was larger than 100 MB.", fix: "Send and fetch smaller bodies." },

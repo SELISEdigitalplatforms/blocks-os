@@ -99,6 +99,7 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     | 'FN_RUN_GRANT_INVALID'
     | 'FN_RUN_GRANT_REFUSED'
     | 'FN_RUN_GRANT_UNAVAILABLE'
+    | 'FN_ACCESS_UNAVAILABLE'
     | 'FN_ERROR';
 
   /** Body of every error answer. */
@@ -118,6 +119,15 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
    * or one string split on spaces and commas); values match exactly.
    */
   export interface FnAccessRules {
+    /**
+     * The Blocks \`[ProtectedEndPoint]\` check, same logic as Blocks services (e.g. \`fn::orders::create\`, 1 to 256
+     * characters). Cannot be combined with the other fields. Order: 1. a signed-in caller (401); 2. quota: a
+     * \`ResourceLimits\` row of this resource with \`Limit - Usage <= 0\` answers 429; 3. a \`Permissions\` row (same
+     * resource, the token's \`org_id\`, "default" when empty) that lists one of the token's \`roles\`, or whose resource
+     * is in the token's \`permissions\` (403 otherwise). Read on every call (no cache). When the check cannot be made the
+     * call answers 503 \`FN_ACCESS_UNAVAILABLE\` and the function does not run. OS creates the IAM permission on Save.
+     */
+    readonly resource?: string;
     /** Max 50, each max 128 characters. */
     readonly roles?: readonly string[];
     /** Max 50, each max 128 characters. */

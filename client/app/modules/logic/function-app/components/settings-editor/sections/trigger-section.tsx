@@ -6,7 +6,11 @@ import {
   FUNCTION_CALL_PREFIX,
 } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useCallAddress } from "@/modules/logic/function-app/components/detail/trigger-cards";
-import { setVisibility } from "@/modules/logic/function-app/components/settings-editor/model/function-access";
+import {
+  callerModeOf,
+  setCallerMode,
+  type CallerMode,
+} from "@/modules/logic/function-app/components/settings-editor/model/function-access";
 import {
   routeMethodsOf,
   routePathOf,
@@ -15,6 +19,7 @@ import {
 import { AccessRules } from "@/modules/logic/function-app/components/settings-editor/sections/access-rules";
 import { EventTrigger } from "@/modules/logic/function-app/components/settings-editor/sections/event-trigger";
 import { TriggerCard } from "@/modules/logic/function-app/components/settings-editor/sections/trigger-card";
+import { WhoCanCallPanel } from "@/modules/logic/function-app/components/settings-editor/who-can-call/who-can-call-panel";
 import { ScheduleList } from "@/modules/logic/function-app/components/settings-editor/sections/schedule-list";
 import {
   ROUTE_METHODS,
@@ -42,7 +47,7 @@ const WebAddressFields = ({ functionId, settings, onChange }: Readonly<ISettings
   const path = routePathOf(settings);
   const methods = routeMethodsOf(settings);
   const address = useCallAddress(path || `/${functionId}`);
-  const isPublic = settings.visibility === "public";
+  const mode = callerModeOf(settings);
   const toggleMethod = (method: RouteMethod) =>
     onChange(
       setWebRoute(
@@ -101,17 +106,17 @@ const WebAddressFields = ({ functionId, settings, onChange }: Readonly<ISettings
         <select
           id="se-visibility"
           className="se-select"
-          value={isPublic ? "public" : "private"}
-          onChange={(event) =>
-            onChange(setVisibility(event.target.value === "public" ? "public" : "private"))
-          }
+          value={mode}
+          onChange={(event) => onChange(setCallerMode(settings, event.target.value as CallerMode, functionId))}
         >
-          <option value="private">{t("TRIGGER.SIGNED_IN")}</option>
+          <option value="signed-in">{t("TRIGGER.SIGNED_IN")}</option>
+          <option value="permission">{t("WHO_CAN_CALL.MODE_PERMISSION")}</option>
           <option value="public">{t("TRIGGER.ANYONE")}</option>
         </select>
-        {isPublic && <span className="se-hint">{t("ACCESS.PUBLIC_NOTE")}</span>}
+        {mode === "public" && <span className="se-hint">{t("ACCESS.PUBLIC_NOTE")}</span>}
       </div>
-      {!isPublic && <AccessRules settings={settings} onChange={onChange} />}
+      {mode === "signed-in" && <AccessRules settings={settings} onChange={onChange} />}
+      {mode === "permission" && <WhoCanCallPanel functionId={functionId} settings={settings} onChange={onChange} />}
     </>
   );
 };
