@@ -86,6 +86,7 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     | 'FN_IPC_BAD_MESSAGE'
     | 'FN_DB_INVALID'
     | 'FN_DB_FORBIDDEN'
+    | 'FN_DB_SYSTEM_COLLECTION'
     | 'FN_DB_UNAVAILABLE'
     | 'FN_DB_TOO_LARGE'
     | 'FN_DB_TX_EXPIRED'
@@ -318,11 +319,15 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
 
   /** Collections, inside or outside a transaction. */
   export interface FnDbScope {
-    /** Names: letters, digits, \`_ . -\`, max 120; not \`system.*\`, no \`$\`. */
+    /**
+     * Names: letters, digits, \`_ . -\`, max 120, no \`$\`. Protected system collections of the project database (IAM such as
+     * Users/Roles/Permissions, Secrets, Data schemas and policies, every \`Function*\` name, \`system.*\`; any case) answer
+     * FN_DB_SYSTEM_COLLECTION.
+     */
     collection<T extends FnDocument = FnDocument>(name: string): FnCollection<T>;
   }
 
-  /** The tenant database. */
+  /** The tenant's database (the project environment's one database; every function can read and write). */
   export interface FnDb extends FnDbScope {
     /**
      * Runs \`work\` in a transaction: committed when it resolves, aborted when it throws or takes longer than

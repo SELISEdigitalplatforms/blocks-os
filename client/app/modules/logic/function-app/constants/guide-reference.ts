@@ -340,7 +340,7 @@ const response = await fetch("https://api.example.com", { headers: { authorizati
     name: "ctx.db",
     group: G.data,
     tag: "Data",
-    meaning: "Your project database. Read and write documents in collections, and group changes in a transaction so they all happen or none do.",
+    meaning: "Your tenant's database (the one database of this project environment). Read and write documents in your own collections, and group changes in a transaction so they all happen or none do. Protected system collections (users, roles, permissions, secrets, data schemas and policies, Function* collections, system.*) are refused.",
     signature: [
       "ctx.db.collection<T>(name: string): FnCollection<T>",
       "ctx.db.transaction<R>(work: (tx) => Promise<R>): Promise<R>",
@@ -349,7 +349,8 @@ const response = await fetch("https://api.example.com", { headers: { authorizati
     ],
     members: ["find", "findOne", "insertOne", "insertMany", "updateOne", "updateMany", "deleteOne", "deleteMany", "countDocuments", "aggregate", "createIndex", "collection", "transaction", "toObjectId", "newObjectId"],
     limits: [
-      { label: "Collection names", value: "letters, digits, _ . - and up to 120 characters; not system.*, no $" },
+      { label: "Collection names", value: "letters, digits, _ . - and up to 120 characters; no $" },
+      { label: "Protected collections", value: "IAM (Users, Roles, Permissions, Organizations, ...), Secrets, Data schemas/policies/validations, any Function* name and system.* are refused, in any case" },
       { label: "find", value: "100 documents by default, at most 1000; skip up to 100 000" },
       { label: "Answer size", value: "at most 900 KB or 1000 documents" },
       { label: "Query time", value: "5 seconds per query" },
@@ -366,7 +367,7 @@ const id = await ctx.db.transaction(async (tx) => {
   const { insertedId } = await tx.collection("orders").insertOne({ sku, at: new Date() });
   return insertedId;
 });`,
-    errors: ["FN_DB_INVALID", "FN_DB_FORBIDDEN", "FN_DB_UNAVAILABLE", "FN_DB_TOO_LARGE", "FN_DB_TX_EXPIRED", "FN_DB_DUPLICATE_KEY"],
+    errors: ["FN_DB_INVALID", "FN_DB_FORBIDDEN", "FN_DB_SYSTEM_COLLECTION", "FN_DB_UNAVAILABLE", "FN_DB_TOO_LARGE", "FN_DB_TX_EXPIRED", "FN_DB_DUPLICATE_KEY"],
   },
   {
     id: "ctx.cache",

@@ -12,12 +12,16 @@ namespace Functions.DomainService.TenantApp.Logins
         Task ApplyAsync(string tenantId, string username, string password, CancellationToken cancellationToken = default);
     }
 
-    /// <summary>Creates or updates the tenant's DB user (readWrite on the tenant function database only). Idempotent.</summary>
+    /// <summary>
+    /// Creates or updates the tenant's DB user: readWrite on the tenant database (its one <c>Tenants.DBName</c>) only,
+    /// nothing else. One tenant = one database; there is no separate function database. Idempotent.
+    /// </summary>
     public interface ITenantMongoLoginIssuer
     {
         /// <summary>False when no tenant database is configured (pods then get no DB login).</summary>
         bool IsConfigured { get; }
 
+        /// <summary>The tenant database name (<c>Tenants.DBName</c>).</summary>
         string DatabaseOf(string tenantId);
 
         Task ApplyAsync(string tenantId, string username, string password, CancellationToken cancellationToken = default);
@@ -113,7 +117,13 @@ namespace Functions.DomainService.TenantApp.Logins
 
         public string DatabaseOf(string tenantId)
         {
-            var name = string.Format(System.Globalization.CultureInfo.InvariantCulture, _options.Mongo.DatabaseFormat, tenantId.ToLowerInvariant());
+            var (name, _) = _tenants.GetTenantDatabaseConnectionString(tenantId);
+            return Checked(name);
+        }
+
+        private static string Checked(string? name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) throw FunctionAppException.Unavailable("The project has no database.");
             if (Reserved.Contains(name)) throw FunctionAppException.BadRequest("The tenant database name is reserved.");
             return name;
         }
@@ -121,10 +131,10 @@ namespace Functions.DomainService.TenantApp.Logins
         public async Task ApplyAsync(string tenantId, string username, string password, CancellationToken cancellationToken = default)
         {
             FunctionAppTenantIds.Require(tenantId);
-            var (_, connection) = _tenants.GetTenantDatabaseConnectionString(tenantId);
+            var (name, connection) = _tenants.GetTenantDatabaseConnectionString(tenantId);
             if (string.IsNullOrEmpty(connection)) throw FunctionAppException.Unavailable("The project has no database connection.");
 
-            var databaseName = DatabaseOf(tenantId);
+            var databaseName = Checked(name);
             var database = _db.GetDatabase(connection, databaseName);
             var roles = new BsonArray { new BsonDocument { { "role", "readWrite" }, { "db", databaseName } } };
             var info = await database.RunCommandAsync<BsonDocument>(new BsonDocument("usersInfo", username), cancellationToken: cancellationToken);

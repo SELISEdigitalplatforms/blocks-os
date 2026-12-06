@@ -39,6 +39,7 @@ export const ERROR_HELP: Readonly<Record<string, IErrorHelp>> = {
   FN_IPC_BAD_MESSAGE: { plain: "A message to the platform was malformed.", fix: "Check the values you pass to ctx." },
   FN_DB_INVALID: { plain: "The database call was not valid.", fix: "Check the collection name and the filter or update." },
   FN_DB_FORBIDDEN: { plain: "The database call used something that is not allowed.", fix: "Avoid $where, $function, $out and $merge." },
+  FN_DB_SYSTEM_COLLECTION: { plain: "The database call used a protected system collection (users, roles, permissions, secrets, data rules or Function* collections).", fix: "Use your own collection names." },
   FN_DB_UNAVAILABLE: { plain: "The database could not be reached.", fix: "Retry in a moment." },
   FN_DB_TOO_LARGE: { plain: "The database answer was too big (over 900 KB).", fix: "Add a limit or a projection." },
   FN_DB_TX_EXPIRED: { plain: "The transaction took longer than 10 seconds.", fix: "Do less inside the transaction." },
