@@ -521,15 +521,20 @@ blocks-functions repo (step 10, section `Functions:App`).
   (delete it from the vault), and the Redis key `fnsys:os-jwks`.
 - Removed (2026-12-06): `Functions:App:Mongo:DatabaseFormat` — the pods' DB login is on the tenant's own database
   (`Tenants.DBName`); there is no separate `fn_<tenant>` database.
+- Removed (2026-12-06): `Functions:App:Mongo:Url`, `Functions:App:Blocks:BaseUrl` and `Functions:App:RunGrants:*` (OS no
+  longer issues pod logins, writes no tenant snapshot and holds no run grants), the Blocks Redis keys `fnsys:*` (OS
+  writes none; delete leftovers), the tenant secrets `fn-app-redis-password` / `fn-app-mongo-password`, and the bus
+  queue `blocks_logic_function_service_events` (OS consumes nothing from the Function BE; the queue can be deleted
+  once the Function BE stops sending).
 - In git (appsettings of Api and Worker, per env): `Gateway:BaseUrl` (the cluster Gateway
   that serves `/api/fn`, internal service DNS `http://fn-gateway-envoy.envoy-gateway-system.svc`; the workflow
   "function" step calls it from the Api and the worker, so both must reach it; empty = the step fails with "not set up").
-- From the vault or environment (never in git): `Mongo:Url`, `Blocks:BaseUrl`, `Npm:RegistryUrl`.
-  The vault fields `FunctionsOsCallbackToken` and `FunctionsOsMonitorToken` and the service env `FN_OS_CALLBACK_URL`,
-  `FN_OS_MONITOR_URL`, `FN_OS_SNAPSHOT_URL`, `FN_OS_TENANT_MONITOR_URL`, `FN_OS_RUN_GRANT_URL`, `FN_OS_JWKS_URL` are no
-  longer used: the service and the pods never call OS. OS and the service share the Blocks Redis (`CacheConnectionString`)
-  and the Blocks bus; the Worker must be able to consume the queue `blocks_logic_function_service_events`, and the
-  service must be able to send to it.
+- From the vault or environment (never in git): `Functions:App:Redis:WriterConnectionString` (the tenant pods' Redis,
+  a login that may only add to `fn:{t}:in` and `fn:{t}:changes`; required by Api and worker: there is no fallback to the
+  Blocks Redis; empty = Actions and playground sends fail with 503, change signals are skipped and logged), `Npm:RegistryUrl`.
+- OS BE and the Function BE share nothing at run time: no HTTP, no bus, no Redis keys. The Function BE reads the OS
+  data (root `FunctionAppTenants`, the tenant workspace collections) read-only from Mongo (`docs/function-app.md`
+  "What the Function BE reads").
 - A missing value does not stop startup. The feature that needs it answers 503 (or a clear error) when used.
 - Restart the Api and the worker after a change.
 
