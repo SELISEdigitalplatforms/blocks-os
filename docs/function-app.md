@@ -198,10 +198,8 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
 
 ### Monitor and deploys
 
-- `GET monitor/runs?functionId&outcome&trigger&from&to&page&size`: outcome `ok`|`error`, trigger
-  `http`|`action`|`queue`|`schedule`, from/to on `EndedAt` (UTC, from ≤ x < to).
-- `GET monitor/logs?functionId&level&from&to&page&size` → `{ items, totalCount }` of `FunctionAppRunLogs`, newest
-  first; level `info`|`warn`|`error`. Indexes `(TenantId, FunctionId, At)` and `(TenantId, At)`.
+- `GET monitor/runs` and `GET monitor/runs/{requestId}`: relayed to the blocks-functions service
+  (`GET /v1/tenants/{t}/runs`, `/runs/{requestId}`); runs and their logs live there (`FunctionRuns`), not in OS.
 - `GET deploys` items now carry `buildStatus` (null until the build reported), `errorCount`, `warningCount` and
   `findings` (first 5 build errors `{ code, where, message, fix }`). Full report: `GET monitor/builds/{buildId}`.
 
@@ -209,7 +207,7 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
 
 Root DB: `FunctionAppTenants`, `FunctionAppDeploys`, `FunctionAppServiceBatches` (batch ids, TTL 2 days).
 Tenant DB: `FunctionWorkspaceBlobs`, `FunctionWorkspaceCommits`, `FunctionWorkspaceHeads`, `FunctionWorkingCopies`,
-`FunctionAppLockfiles`, `FunctionAppScanResults` (code check per commit, index on `CommitId`, TTL 30 d on `CreatedAt`), and monitor data with TTL on `ReceivedAt`: `FunctionAppRuns` / `FunctionAppRunLogs` (30 d),
+`FunctionAppLockfiles`, `FunctionAppScanResults` (code check per commit, index on `CommitId`, TTL 30 d on `CreatedAt`), and monitor data with TTL on `ReceivedAt`:
 `FunctionMinuteStats` (7 d), `FunctionPodEvents` (30 d), `FunctionAppBuilds` (14 d), `FunctionAppAuditEvents` (365 d),
 `FunctionAppMonitorBatches` (2 d).
 The deploy callback may carry `log` (build log text, last 1 MiB kept) and `sbom` (CycloneDX JSON, max 2 MiB); both are
