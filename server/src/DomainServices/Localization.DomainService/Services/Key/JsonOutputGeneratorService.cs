@@ -2,11 +2,18 @@ using Localization.DomainService.Repositories;
 using Localization.DomainService.Shared.Entities;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
+using System.Text;
 
 namespace Localization.DomainService.Services
 {
+    /// <summary>
+    /// The JSON export: an indented bare array of <see cref="LanguageJsonModel"/>, one per key in the shared order,
+    /// with only the exported languages' non-empty values. UTF-8 without a byte-order mark.
+    /// </summary>
     public class JsonOutputGeneratorService : OutputGenerator
     {
+        private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
         private readonly ILogger<XlsxOutputGeneratorService> _logger;
 
         public JsonOutputGeneratorService()
@@ -18,47 +25,65 @@ namespace Localization.DomainService.Services
             _logger = logger;
         }
 
+        /// <summary>Returns the file as a <see cref="MemoryStream"/> (positioned at 0) or a <see cref="string"/>, by <typeparamref name="T"/>; null on an error.</summary>
         public override Task<T> GenerateAsync<T>(List<BlocksLanguage> languageSettings, List<BlocksLanguageModule> applications,
             List<BlocksLanguageKey> resourceKeys, string defaultLanguage)
         {
+            MemoryStream? stream = null;
             try
             {
-                // Use all language codes from BlocksLanguage collection
-                var jsonOutputModels = new List<LanguageJsonModel>();
+                var cultures = new HashSet<string>(UilmExportRows.LanguageCodes(languageSettings), StringComparer.Ordinal);
 
-                foreach (BlocksLanguageKey resourceKey in resourceKeys)
+                stream = new MemoryStream();
+                using (var streamWriter = new StreamWriter(stream, Utf8NoBom, bufferSize: 64 * 1024, leaveOpen: true))
+                using (var jsonWriter = new JsonTextWriter(streamWriter) { Formatting = Formatting.Indented })
                 {
-                    BlocksLanguageModule app = applications.FirstOrDefault(x => x.ItemId == resourceKey.ModuleId);
-
-                    // Filter out "type" culture and empty values from resources
-                    var filteredResources = resourceKey.Resources?
-                        .Where(r => !string.IsNullOrEmpty(r.Culture) && 
-                                   r.Culture.ToLower() != "type" && 
-                                   !string.IsNullOrEmpty(r.Value))
-                        .ToArray();
-
-                    var model = new LanguageJsonModel
+                    var serializer = JsonSerializer.CreateDefault();
+                    jsonWriter.WriteStartArray();
+                    foreach (var row in UilmExportRows.Order(resourceKeys, applications))
                     {
-                        _id = resourceKey.ItemId,
-                        ModuleId = resourceKey.ModuleId,
-                        Module = app?.ModuleName,
-                        KeyName = resourceKey.KeyName,
-                        Resources = filteredResources, // Use filtered resources
-                        TenantId = resourceKey.TenantId,
-                        IsPartiallyTranslated = resourceKey.IsPartiallyTranslated,
-                        Routes = resourceKey.Routes
-                    };
-
-                    jsonOutputModels.Add(model);
+                        serializer.Serialize(jsonWriter, ToModel(row, cultures));
+                    }
+                    jsonWriter.WriteEndArray();
                 }
-                string jsonString = JsonConvert.SerializeObject(jsonOutputModels, Formatting.Indented);
-                return Task.FromResult((T)(object)jsonString);
+                stream.Position = 0;
+
+                if (typeof(T) == typeof(string))
+                {
+                    var json = Utf8NoBom.GetString(stream.GetBuffer(), 0, (int)stream.Length);
+                    stream.Dispose();
+                    return Task.FromResult((T)(object)json);
+                }
+                return Task.FromResult((T)(object)stream);
             }
             catch (Exception ex)
             {
-                _logger.LogError("JsonOutputGeneratorService: GenerateAsync: Error: {ExMessage}", ex.Message);
+                stream?.Dispose();
+                _logger?.LogError("JsonOutputGeneratorService: GenerateAsync: Error: {ExMessage}", ex.Message);
                 return Task.FromResult((T)(object)null);
             }
+        }
+
+        private static LanguageJsonModel ToModel(UilmExportRow row, HashSet<string> cultures)
+        {
+            var key = row.Key;
+            return new LanguageJsonModel
+            {
+                _id = key.ItemId,
+                ModuleId = key.ModuleId,
+                Module = row.ModuleName,
+                KeyName = key.KeyName,
+                // Only the exported languages, without the "type" culture or empty values; a key without values has [].
+                Resources = (key.Resources ?? [])
+                    .Where(r => r != null
+                        && !string.IsNullOrEmpty(r.Culture)
+                        && cultures.Contains(r.Culture)
+                        && !string.IsNullOrEmpty(r.Value))
+                    .ToArray(),
+                TenantId = key.TenantId,
+                IsPartiallyTranslated = key.IsPartiallyTranslated,
+                Routes = key.Routes
+            };
         }
     }
 }

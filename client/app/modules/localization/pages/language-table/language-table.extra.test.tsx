@@ -60,8 +60,12 @@ vi.mock("@/modules/localization/components/modals/auto-translate/auto-translate"
 vi.mock("@/modules/localization/components/modals/export-key/export-key", () => ({
   default: () => null,
 }));
+const importDialogProps = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
 vi.mock("../../components/import-language-file/import-file-modal", () => ({
-  default: () => null,
+  default: (props: Record<string, unknown>) => {
+    importDialogProps.current = props;
+    return null;
+  },
 }));
 vi.mock("../localization-timeline/localization-timeline", () => ({
   default: () => null,
@@ -117,7 +121,6 @@ const setPublishStatus = (status: ReturnType<typeof usePublishStatus>["status"])
     onPublishStarted,
     refresh: refreshPublishStatus,
   });
-const REMINDER = "Publish changes to update the language files.";
 const successToasts = () =>
   vi
     .mocked(toast)
@@ -484,13 +487,6 @@ describe("language-table (extra coverage)", () => {
           }),
         ),
       );
-      // SPEC19: the editor footer carries the hint, and the success toast the reminder (H1, H3).
-      expect(
-        within(screen.getByRole("button", { name: "Save changes" }).parentElement!).getByText(
-          "Needs publish",
-        ),
-      ).toBeInTheDocument();
-      await waitFor(() => expect(successToasts().at(-1)?.description).toMatch(new RegExp(`${REMINDER}$`)));
     });
 
     it("puts an auto-translated value directly into its language field", async () => {
@@ -826,42 +822,9 @@ describe("language-table (extra coverage)", () => {
       const confirm = screen.getAllByRole("button", { name: "Delete" }).at(-1)!;
       await user.click(confirm);
       await waitFor(() => expect(deleteAsync).toHaveBeenCalled());
-      // H3: the success toast ends with the publish reminder.
       await waitFor(() =>
-        expect(successToasts().at(-1)?.description).toBe(`Deleted successfully. ${REMINDER}`),
+        expect(successToasts().at(-1)?.description).toBe("Deleted successfully"),
       );
-    });
-
-    it("marks Translate and Delete in the row menu, and both confirmations, as needing a publish (H1)", async () => {
-      const user = userEvent.setup();
-      primeStore([], []);
-      setKeys(oneKey());
-      renderWithProviders(<LanguageTable />);
-      await openExpandedRowActions(user);
-      for (const name of ["Translate", "Delete"]) {
-        const item = await screen.findByRole("menuitem", { name });
-        expect(within(item).getByText("Needs publish")).toBeInTheDocument();
-      }
-      await user.click(screen.getByRole("menuitem", { name: "Delete" }));
-      const dialog = await screen.findByRole("dialog");
-      expect(within(dialog).getByText("Needs publish")).toHaveAttribute("tabindex", "0");
-    });
-
-    it("adds no reminder when a key action fails (C14)", async () => {
-      const user = userEvent.setup();
-      deleteAsync.mockResolvedValue({ isSuccess: false, errors: ["nope"] });
-      primeStore([], []);
-      setKeys(oneKey());
-      renderWithProviders(<LanguageTable />);
-      await openExpandedRowActions(user);
-      await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
-      await user.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
-      await waitFor(() =>
-        expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" })),
-      );
-      for (const [props] of vi.mocked(toast).mock.calls) {
-        expect(String(props.description)).not.toContain(REMINDER);
-      }
     });
 
     it("surfaces an array error message on single delete", async () => {
@@ -983,7 +946,16 @@ describe("language-table (extra coverage)", () => {
       const { container } = renderWithProviders(<LanguageTable />);
       await user.click(openTopMenu(container));
       await user.click(await screen.findByText("Import keys"));
-      // The import dialog state flips without crashing.
+      // The import wizard mounts with the page's import progress callbacks and no `data` prop (SPEC21 §6).
+      await waitFor(() => expect(importDialogProps.current).not.toBeNull());
+      expect(importDialogProps.current).toEqual(
+        expect.objectContaining({
+          dialogTitle: "Import Keys",
+          onImportStarted: expect.any(Function),
+          onImportRequestFailed: expect.any(Function),
+        }),
+      );
+      expect(importDialogProps.current).not.toHaveProperty("data");
       expect(screen.getByText("Translations")).toBeTruthy();
     });
 

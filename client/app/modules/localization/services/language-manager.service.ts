@@ -30,11 +30,16 @@ import {
   IGetTimelineByOperationIdResponse,
   IGetTimelineResponse,
   IImportFile,
-  IBaseMutationResponse,
+  ILanguageImportReview,
+  ILanguageImportReviewKeysRequest,
+  ILanguageImportReviewKeysResponse,
   IBulkKeyActionResponse,
   IDeleteKeysPayload,
   IKeyListFilter,
   IKeyUilmExport,
+  IUilmExportResponse,
+  IExportFileDetails,
+  ExportStatus,
   ITranslateKeysPayload,
   ILanguageConfig,
   IDeleteModuleRequest,
@@ -81,6 +86,9 @@ const toBulkKeyBody = <T extends object>(payload: T): T =>
   "filter" in payload
     ? { ...payload, filter: toKeyListFilterBody(payload.filter as IKeyListFilter) }
     : payload;
+
+
+export const EXPORT_HISTORY_STATUSES: readonly ExportStatus[] = ["InProgress", "Ready", "Failed"];
 
 export class LanguageManagerService {
   private readonly httpClient = api.localization;
@@ -341,9 +349,28 @@ export class LanguageManagerService {
     return this.httpClient.post(url, payload);
   };
 
-  saveLanguageKeyUilmExport = (payload: IKeyUilmExport): Promise<IBaseMutationResponse> => {
+  /** Reviews an uploaded file without writing anything (SPEC20 §6.2). */
+  previewLanguageImport = (payload: { fileId: string }): Promise<ILanguageImportReview> =>
+    this.httpClient.post(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_PREVIEW, payload);
+
+  /** One page of a review's key rows (SPEC20 §6.3). */
+  getLanguageImportReviewKeys = (
+    payload: ILanguageImportReviewKeysRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ILanguageImportReviewKeysResponse> =>
+    this.httpClient.post(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_REVIEW_KEYS, payload, undefined, {
+      signal: options?.signal,
+    });
+
+  saveLanguageKeyUilmExport = (payload: IKeyUilmExport): Promise<IUilmExportResponse> => {
     const url = LANGUAGE_KEY_ENDPOINTS.UILM_EXPORT;
-    return this.httpClient.post<IBaseMutationResponse>(url, payload);
+    return this.httpClient.post<IUilmExportResponse>(url, payload);
+  };
+
+  /** One export with its status (GET Key/GetUilmExport); a 404 means the project has no such export. */
+  getUilmExport = (fileId: string): Promise<IExportFileDetails> => {
+    const url = `${LANGUAGE_KEY_ENDPOINTS.GET_EXPORT}?fileId=${encodeURIComponent(fileId)}`;
+    return this.httpClient.get<IExportFileDetails>(url);
   };
 
   getKeysTimeline = (payload: {
@@ -376,6 +403,11 @@ export class LanguageManagerService {
     }
     if (filters?.endDate) {
       params.append("CreateDateRange.EndDate", filters.endDate);
+    }
+
+    // Every status: Export History shows exports in progress and failed ones too (the server default is Ready only).
+    for (const status of EXPORT_HISTORY_STATUSES) {
+      params.append("Statuses", status);
     }
 
     const url = `${LANGUAGE_KEY_ENDPOINTS.GET_EXPORT_HISTORY}?${params.toString()}`;

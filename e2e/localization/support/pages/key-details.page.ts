@@ -1,6 +1,5 @@
 import { type Page, type Locator, expect } from "@playwright/test";
 import { readLocalizationProject } from "../localization-project";
-import { withPublishReminder } from "../publish-status";
 
 export class KeyDetailsPage {
   readonly page: Page;
@@ -72,7 +71,7 @@ export class KeyDetailsPage {
   }
 
   async expectDeleteSuccess() {
-    await expect(this.page.getByText(withPublishReminder("Key deleted successfully."), { exact: true })).toBeVisible({
+    await expect(this.page.getByText("Key deleted successfully.", { exact: true })).toBeVisible({
       timeout: 20_000,
     });
   }

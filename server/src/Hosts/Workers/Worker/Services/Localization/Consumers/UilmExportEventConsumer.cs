@@ -1,4 +1,4 @@
-﻿using System.Runtime.ExceptionServices;
+using System.Runtime.ExceptionServices;
 using Blocks.Genesis;
 using Localization.DomainService.Services;
 using Localization.DomainService.Shared.Events;
@@ -25,39 +25,51 @@ namespace Localization.Worker.Consumers
         }
 
         /// <summary>
-        /// Every export ends with exactly one notification, so the console never waits forever. A throw is
-        /// reported as a failed export and then rethrown; the dispatcher logs it and does not redeliver.
+        /// Every export ends with exactly one notification, so the console never waits forever; a redelivered export
+        /// that already finished sends none. An unexpected failure is reported as a failed export and then rethrown;
+        /// the dispatcher logs it and does not redeliver. Expected failures (a reason code) are not rethrown.
         /// </summary>
         public async Task Consume(UilmExportEvent @event)
         {
-            bool isSuccess;
+            UilmExportOutcome outcome;
             ExceptionDispatchInfo? failure = null;
             try
             {
-                isSuccess = await _keyManagementService.ExportUilmFile(@event);
+                outcome = await _keyManagementService.RunUilmExportAsync(@event);
+                if (outcome.Unexpected is not null)
+                {
+                    failure = ExceptionDispatchInfo.Capture(outcome.Unexpected);
+                }
             }
 #pragma warning disable CA1031 // any failure is reported to the console as a failed export, then rethrown.
             catch (Exception ex)
 #pragma warning restore CA1031
             {
                 _logExportFailed(_logger, @event.FileId, @event.MessageCoRelationId, ex);
-                isSuccess = false;
+                outcome = new UilmExportOutcome
+                {
+                    FileId = @event.FileId,
+                    FileName = @event.FileName,
+                    MessageCoRelationId = @event.MessageCoRelationId,
+                    Status = UilmExportStatus.Failed,
+                    ErrorCode = UilmExportErrorCodes.InternalError,
+                    ErrorMessage = UilmExportErrorCodes.MessageFor(UilmExportErrorCodes.InternalError),
+                };
                 failure = ExceptionDispatchInfo.Capture(ex);
             }
 
-            try
+            if (outcome.ShouldNotify)
             {
-                await _keyManagementService.PublishUilmExportNotification(
-                        response: isSuccess,
-                        fileId: @event.FileId,
-                        messageCoRelationId: @event.MessageCoRelationId,
-                        tenantId: @event.CallerTenantId);
-            }
+                try
+                {
+                    await _keyManagementService.PublishUilmExportNotification(outcome);
+                }
 #pragma warning disable CA1031 // C2: a failed notification is logged, never sent twice.
-            catch (Exception ex)
+                catch (Exception ex)
 #pragma warning restore CA1031
-            {
-                _logNotificationFailed(_logger, @event.FileId, @event.MessageCoRelationId, isSuccess, ex);
+                {
+                    _logNotificationFailed(_logger, @event.FileId, @event.MessageCoRelationId, outcome.IsSuccess, ex);
+                }
             }
 
             failure?.Throw();

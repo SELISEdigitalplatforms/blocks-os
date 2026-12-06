@@ -945,7 +945,7 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
-        public async Task GenerateAsync_NullResources_ReturnsNullFromCatch()
+        public async Task GenerateAsync_NullResources_WritesTheKeyWithEmptyCells()
         {
             var loggerMock = new Mock<ILogger<CsvOutputGeneratorService>>();
             var service = new CsvOutputGeneratorService(loggerMock.Object);
@@ -970,9 +970,13 @@ namespace Localization.DomainService.Tests
                 }
             };
 
-            // Null resources will cause NullReferenceException in the foreach, caught and returns null
+            // SPEC23 C5 (replaces the old pin that the whole export failed): the key is written with empty cells.
             var result = await service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US");
-            result.Should().BeNull();
+            result.Should().NotBeNull();
+            var text = new StreamReader(result!, detectEncodingFromByteOrderMarks: true).ReadToEnd();
+            text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Should().Equal(
+                "ItemId,ModuleId,Module,KeyName,en-US,fr-FR,fr-FR_CharacterLength",
+                "k1,mod-1,auth,null.res,,,");
         }
 
         [Fact]

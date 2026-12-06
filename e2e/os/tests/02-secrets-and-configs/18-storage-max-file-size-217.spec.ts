@@ -11,6 +11,7 @@ import {
   selectProviderFlow,
   setMaxFileSizeFlow,
   storageDialogSaveButton,
+  trackStorageConfigurationsForCleanup,
 } from "../../pages/secrets-and-configs/storage";
 
 // #217 / spec blocks-os-net-react#221 §10: the Maximum File Size ceiling of a storage configuration
@@ -31,12 +32,21 @@ type SaveResponse = {
 };
 
 test.describe("flows", () => {
+  // Teardown: delete the configuration this run saved, so it no longer piles up in the shared project.
+  let storageCleanup: ReturnType<typeof trackStorageConfigurationsForCleanup> | undefined;
+  test.afterEach(async () => {
+    await storageCleanup?.remove();
+    storageCleanup = undefined;
+  });
+
   test("#217 Storage Maximum File Size: 101 and 100.000001 MB are refused in the form, 100 MB saves on add and edit", async ({
     page,
   }) => {
     test.setTimeout(180_000);
     const saveRequests = recordStorageSaveRequests(page);
     const name = `E2E Max Size ${Date.now()}`;
+    storageCleanup = trackStorageConfigurationsForCleanup(page);
+    storageCleanup.add(name);
     const maxFileSize = page.getByRole("dialog").getByLabel(MAX_FILE_SIZE_LABEL);
     let createdItemId: string | undefined;
 

@@ -19,8 +19,10 @@ export type CopyFixtures = {
   ids: { ready?: string; empty?: string; organizationTemplate?: string };
 };
 
-const COPY_URL = /\/api\/Mail\/CopyTemplateToOrganizations\/?(\?.*)?$/i;
-const COPIES_URL = /\/api\/Mail\/GetTemplateOrganizationCopies\/?(\?.*)?$/i;
+// Drift f681ad26 (2026-11-30): the console calls the mail API on the os host as /api/os/Mail/...
+// (it was /api/Mail/...), so the URL patterns accept both.
+const COPY_URL = /\/api\/(?:os\/)?Mail\/CopyTemplateToOrganizations\/?(\?.*)?$/i;
+const COPIES_URL = /\/api\/(?:os\/)?Mail\/GetTemplateOrganizationCopies\/?(\?.*)?$/i;
 const STARTED = "Copying started. You'll get a notification when it's done.";
 
 export function copyFixtureNames(stamp = Date.now()): CopyFixtures {

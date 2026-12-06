@@ -48,10 +48,13 @@ namespace Localization.DomainService.Shared
             services.AddSingleton<IValidator<Language>, LanguageValidator>();
 
             services.AddSingleton<StorageHelper>();
+            services.AddHttpClient(StorageHelper.HttpClientName);
 
             services.AddSingleton<IKeyManagementService, KeyManagementService>();
             services.AddSingleton<IKeyRepository, KeyRepository>();
             services.AddSingleton<ILocalizationUniquenessRepository, LocalizationUniquenessRepository>();
+            services.AddSingleton<Repositories.Import.IUilmImportReviewRepository, Repositories.Import.UilmImportReviewRepository>();
+            services.AddSingleton<Services.Import.IUilmImportReviewService, Services.Import.UilmImportReviewService>();
             services.AddSingleton<IKeyTimelineRepository, KeyTimelineRepository>();
             services.AddSingleton<ILanguageFileGenerationHistoryRepository, LanguageFileGenerationHistoryRepository>();
             services.AddSingleton<IEnvironmentDataMigrationRepository, EnvironmentDataMigrationRepository>();

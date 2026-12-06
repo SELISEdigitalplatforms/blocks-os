@@ -15,7 +15,7 @@ namespace DataGateway.DomainService.Gateway;
 /// Failures are classified by server code and error label, never by message: <c>TransientTransactionError</c> (and
 /// <c>WriteConflict</c>, 112) retries the whole attempt; <c>UnknownTransactionCommitResult</c> retries the commit only;
 /// <c>NoSuchTransaction</c> (251) and <c>TransactionExceededLifetimeLimitSeconds</c> (290) are a timeout;
-/// <c>TransactionTooLarge</c> (257) and <c>TransactionTooLargeForCache</c> too large; <c>IllegalOperation</c> (20) on a
+/// <c>TransactionTooLarge</c> (257) and <c>TransactionTooLargeForCache</c> (388, also matched by name) too large; <c>IllegalOperation</c> (20) on a
 /// transaction command, or the driver refusing to start one (a standalone server), not supported.
 /// </para>
 /// </summary>
@@ -35,6 +35,7 @@ public sealed class MongoGatewayTransactions : IGatewayTransactions
     private const int NoSuchTransactionCode = 251;
     private const int TransactionTooLargeCode = 257;
     private const int TransactionExceededLifetimeLimitSecondsCode = 290;
+    private const int TransactionTooLargeForCacheCode = 388;
     private const string TransactionTooLargeForCacheCodeName = "TransactionTooLargeForCache";
 
     private static readonly TransactionOptions AttemptOptions = new(
@@ -260,7 +261,7 @@ public sealed class MongoGatewayTransactions : IGatewayTransactions
         var (code, codeName) = ServerError(mongo);
         if (code is NoSuchTransactionCode or TransactionExceededLifetimeLimitSecondsCode)
             return GatewayTransactionFailure.Timeout;
-        if (code is TransactionTooLargeCode || codeName == TransactionTooLargeForCacheCodeName)
+        if (code is TransactionTooLargeCode or TransactionTooLargeForCacheCode || codeName == TransactionTooLargeForCacheCodeName)
             return GatewayTransactionFailure.TooLarge;
         // A refusal of the first transaction command is the source refusing transactions; later, it is an operation's error.
         if (code is IllegalOperationCode && firstTransactionCommand)

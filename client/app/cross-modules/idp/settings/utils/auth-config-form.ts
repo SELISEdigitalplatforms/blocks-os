@@ -53,6 +53,8 @@ export const iamConfigFormSchema = z
     isOidcEnabled: z.boolean(),
     passwordStrengthCheckerRegex: z.string(),
     collectPasswordOnActivation: z.boolean(),
+    defaultLanguage: z.string(),
+    confirmSsoSignUp: z.boolean(),
   })
   .superRefine((values, ctx) => {
     if (values.isOidcEnabled || values.accountActionBaseUrl.trim()) return;
@@ -100,6 +102,8 @@ export const toIamConfigFormValues = (config: {
   isOidcEnabled: boolean;
   passwordStrengthCheckerRegex: string;
   collectPasswordOnActivation: boolean;
+  defaultLanguage?: string;
+  confirmSsoSignUp?: boolean;
 }): IamConfigFormValues => ({
   accountActivationPath: config.accountActivationPath,
   accountVerificationPath: config.accountVerificationPath,
@@ -114,6 +118,10 @@ export const toIamConfigFormValues = (config: {
   isOidcEnabled: config.isOidcEnabled,
   passwordStrengthCheckerRegex: config.passwordStrengthCheckerRegex,
   collectPasswordOnActivation: config.collectPasswordOnActivation,
+  // Absent on servers predating the setting.
+  defaultLanguage: config.defaultLanguage ?? "",
+  // Absent on servers predating the setting; never saved means ask first.
+  confirmSsoSignUp: config.confirmSsoSignUp ?? true,
 });
 
 /** Under OIDC the server builds action links from its own host, so the stored base URL is the
@@ -148,6 +156,8 @@ export const buildSavePayload = (
     logoutOnPasswordChange: boolean;
     passwordStrengthCheckerRegex: string;
     collectPasswordOnActivation: boolean;
+    defaultLanguage: string;
+    confirmSsoSignUp?: boolean;
     allowedGrantTypes: string[];
   },
   overrides: Partial<{
@@ -170,6 +180,8 @@ export const buildSavePayload = (
     logoutOnPasswordChange: boolean;
     passwordStrengthCheckerRegex: string;
     collectPasswordOnActivation: boolean;
+    defaultLanguage: string;
+    confirmSsoSignUp: boolean;
     allowedGrantTypes: string[];
   }>,
 ) => ({
@@ -206,5 +218,7 @@ export const buildSavePayload = (
     overrides.passwordStrengthCheckerRegex ?? config.passwordStrengthCheckerRegex,
   collectPasswordOnActivation:
     overrides.collectPasswordOnActivation ?? config.collectPasswordOnActivation,
+  defaultLanguage: overrides.defaultLanguage ?? config.defaultLanguage,
+  confirmSsoSignUp: overrides.confirmSsoSignUp ?? config.confirmSsoSignUp ?? true,
   allowedGrantTypes: overrides.allowedGrantTypes ?? config.allowedGrantTypes,
 });

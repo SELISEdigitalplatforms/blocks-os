@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import en from "@/modules/data/i18n/data.gateway.schema.en.json";
-import type { EntityShape, ShapeField } from "@/modules/data/data-gateway/rest/entity-shape";
+import {
+  buildEntityShape,
+  type EntityShape,
+  type ShapeField,
+} from "@/modules/data/data-gateway/rest/entity-shape";
 import {
   buildBodyJsonSchema,
   buildRestRequests,
@@ -211,6 +215,87 @@ describe("buildRestRequests", () => {
     expect(Object.keys(t.find((x) => x.id === "listByBody")!.body as object)).not.toContain(
       "order",
     );
+  });
+
+  // #288: the server refuses every base-entity field except Tags, OrganizationId, Language and (on insert) ItemId,
+  // so a template carrying the access lists answered 400 "Field 'Create' cannot be set on insert".
+  describe("record bodies leave out the base entity's access lists", () => {
+    const accessLists = ["Create", "Read", "Update", "Delete"];
+    const fields = [
+      { name: "Title", type: "String", isArray: false },
+      ...accessLists.map((name) => ({ name, type: "OperationAccess", isArray: false })),
+    ];
+    const entity = { schemaName: "RT_Note", fields };
+    const t = buildRestRequests(buildEntityShape(entity, [entity]));
+    const body = (id: RestTemplateId) => t.find((x) => x.id === id)!.body;
+    const expected = {
+      Title: sampleValue({ name: "Title", type: "String", isArray: false, isBase: false }),
+      Tags: [],
+    };
+
+    it("insert, update and upsert", () => {
+      expect(body("insert")).toEqual(expected);
+      expect(body("update")).toEqual(expected);
+      expect(body("upsert")).toEqual(expected);
+    });
+
+    it("insertMany and updateMany", () => {
+      expect(body("insertMany")).toEqual([expected, expected]);
+      expect((body("updateMany") as { input: unknown }).input).toEqual(expected);
+    });
+
+    it("both batch operations", () => {
+      const { operations } = body("batch") as { operations: { input: unknown }[] };
+      expect(operations.map((o) => o.input)).toEqual([expected, expected]);
+    });
+
+    it("the record JSON Schema", () => {
+      const schema = buildBodyJsonSchema(buildEntityShape(entity, [entity]), "insert") as Schema;
+      expect(Object.keys(schema.properties!)).toEqual(["Title", "Tags"]);
+    });
+  });
+});
+
+// #254 post-merge E2E: the Batch template was refused with "Unknown field 'Roles'" because the schema list also sends
+// the access lists' inner entries as top-level fields.
+describe("record bodies leave out the inner entries of the schema list", () => {
+  const listed = (name: string, type: string, isArray = false) => ({ name, type, isArray });
+  const entity = {
+    schemaName: "E2eBatchA",
+    fields: [
+      listed("Name", "String"),
+      listed("ItemId", "String"),
+      listed("Tags", "String", true),
+      ...["Create", "Read", "Update", "Delete"].map((name) => listed(name, "OperationAccess")),
+      ...["Create", "Read", "Update", "Delete"].flatMap(() => [
+        listed("Roles", "String", true),
+        listed("UserIds", "String", true),
+        listed("Permissions", "String", true),
+      ]),
+    ],
+  };
+  const shape = buildEntityShape(entity, [entity], { fromSchemaList: true });
+  const t = buildRestRequests(shape);
+  const body = (id: RestTemplateId) => t.find((x) => x.id === id)!.body;
+  const expected = { Name: "Sample text", Tags: [] };
+
+  it("insert, update, upsert, insertMany and updateMany", () => {
+    expect(body("insert")).toEqual(expected);
+    expect(body("update")).toEqual(expected);
+    expect(body("upsert")).toEqual(expected);
+    expect(body("insertMany")).toEqual([expected, expected]);
+    expect((body("updateMany") as { input: unknown }).input).toEqual(expected);
+  });
+
+  it("both batch operations", () => {
+    const { operations } = body("batch") as { operations: { input: unknown }[] };
+    expect(operations.map((o) => o.input)).toEqual([expected, expected]);
+  });
+
+  it("the record JSON Schema and the select list", () => {
+    const schema = buildBodyJsonSchema(shape, "insert") as Schema;
+    expect(Object.keys(schema.properties!)).toEqual(["Name", "Tags"]);
+    expect(t.find((x) => x.id === "getOne")!.query).toEqual([["select", "Name"]]);
   });
 });
 

@@ -1,3 +1,82 @@
+import { http, HttpResponse, type JsonBodyType } from "msw";
+import { LANGUAGE_KEY_ENDPOINTS } from "@/modules/localization/constants/endpoint.constant";
+import type {
+  IImportFile,
+  ILanguageImportReviewKeysRequest,
+} from "@/modules/localization/models/language";
+import {
+  exampleReview,
+  exampleReviewKeysPage,
+} from "@/modules/localization/test-utils/helpers/import-result";
+
+// ─── Step-wise key import (SPEC20 §6.2–§6.6) ─────────────────────────────────────
+
+const ESCAPED_SLASH = String.raw`\/`;
+
+// The patterns are built only from the endpoint constants, never from input. Replacing the RegExp
+// with an MSW path string would change which request URLs match, so the rule is suppressed here.
+const endsWith = (path: string) => {
+  const escapedPath = path.replaceAll("/", ESCAPED_SLASH);
+  return new RegExp(`${escapedPath}$`); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+};
+
+export const UILM_IMPORT_PREVIEW_PATTERN = endsWith(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_PREVIEW);
+export const UILM_IMPORT_REVIEW_KEYS_PATTERN = endsWith(
+  LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_REVIEW_KEYS,
+);
+export const UILM_IMPORT_PATTERN = endsWith(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT);
+
+type Reply = { status?: number; body: JsonBodyType };
+
+/** The `{ isSuccess:false, errors:{ <field>: <CODE> } }` body of a refused import request. */
+export const importErrorBody = (
+  code: string,
+  field = "FileId",
+  problems?: { row: number | null; message: string }[],
+): JsonBodyType => ({
+  isSuccess: false,
+  errors: problems ? { [field]: code, problems } : { [field]: code },
+});
+
+/** `POST /Key/UilmImportPreview`; records each request body in `calls`. */
+export const uilmImportPreviewHandler = (
+  reply: (body: { fileId: string }) => Reply = () => ({ body: exampleReview() }),
+  calls: { fileId: string }[] = [],
+) =>
+  http.post(UILM_IMPORT_PREVIEW_PATTERN, async ({ request }) => {
+    const body = (await request.json()) as { fileId: string };
+    calls.push(body);
+    const { status = 200, body: response } = reply(body);
+    return HttpResponse.json(response, { status });
+  });
+
+/** `POST /Key/UilmImportReviewKeys`; records each request body in `calls`. */
+export const uilmImportReviewKeysHandler = (
+  reply: (body: ILanguageImportReviewKeysRequest) => Reply = (body) => ({
+    body: exampleReviewKeysPage(body),
+  }),
+  calls: ILanguageImportReviewKeysRequest[] = [],
+) =>
+  http.post(UILM_IMPORT_REVIEW_KEYS_PATTERN, async ({ request }) => {
+    const body = (await request.json()) as ILanguageImportReviewKeysRequest;
+    calls.push(body);
+    const { status = 200, body: response } = reply(body);
+    return HttpResponse.json(response, { status });
+  });
+
+/** `POST /Key/UilmImport`; records each request body in `calls`. */
+export const uilmImportHandler = (
+  reply: (body: IImportFile) => Reply = () => ({ body: { isSuccess: true, errors: null } }),
+  calls: IImportFile[] = [],
+) =>
+  http.post(UILM_IMPORT_PATTERN, async ({ request }) => {
+    const body = (await request.json()) as IImportFile;
+    calls.push(body);
+    const { status = 200, body: response } = reply(body);
+    return HttpResponse.json(response, { status });
+  });
+
+// ─── Older handlers below: unreferenced, kept commented pending review ──────────
 // DEADCODE 2026-07-29: unreferenced by any test, setup file, or vitest alias; whole file commented pending review
 // import { http, HttpResponse, type JsonBodyType } from "msw";
 // import {

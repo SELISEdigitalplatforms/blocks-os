@@ -538,6 +538,41 @@ namespace Mail.DomainService.Tests
             mail.MailServerConfiguration.AccountPassword.Should().Be("old-pass");
         }
 
+        [Fact]
+        public async Task ReportRejected_PublishesTheFailedStatusEvent_AndNotifiesTheAdmins_WithoutSending()
+        {
+            using var _ = InTenant();
+            var mail = AMail();
+            mail.Language = "en-CH";
+
+            await CreateSecretAwareService().ReportRejectedAsync(mail, "The purpose and language combination does not exist.");
+
+            var published = PublishedEvent();
+            published.Should().NotBeNull();
+            published!.IsSuccess.Should().BeFalse();
+            published.ItemId.Should().Be(mail.ItemId);
+            published.CorrelationId.Should().Be(mail.CorrelationId);
+            published.Error.Should().Be("The mail was rejected: The purpose and language combination does not exist.");
+            _builtIn.Verify(b => b.SendToTenantAdminsAsync(TenantId, It.IsAny<string>(),
+                It.Is<BuiltInNotificationPayload>(p => p.Ids!["language"] == "en-CH" && p.Ids["mailId"] == mail.ItemId),
+                It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+            SmtpConnections.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task ReportRejected_TestMail_PublishesTheStatusEvent_ButNotifiesNoOne()
+        {
+            using var _ = InTenant();
+            var mail = AMail();
+            mail.IsTestMail = true;
+
+            await CreateSecretAwareService().ReportRejectedAsync(mail, "bad");
+
+            PublishedEvent()!.IsSuccess.Should().BeFalse();
+            _builtIn.Verify(b => b.SendToTenantAdminsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<BuiltInNotificationPayload>(),
+                It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
         [Theory]
         [InlineData(nameof(Blocks.Secrets.SecretNotFoundException), "credential")]
         [InlineData(nameof(Blocks.Secrets.SecretStateException), "credential")]

@@ -567,3 +567,38 @@ export const navigationMenus: Menu[] = [
     },
   },
 ];
+
+/**
+ * The platform admin's menus. Kept out of {@link navigationMenus} on purpose: only the
+ * environment sidebar (`ScopedDashboardRoute`) adds them, and only after the server has said the
+ * caller is a platform admin, so no other consumer of the menu list can ever show them.
+ */
+export const platformAdminMenus: Menu[] = [
+  { type: "separator", id: "separator-platform-admin" },
+  {
+    id: "platform-admin",
+    type: "menu",
+    get name() {
+      return navText("NAVIGATION_MENUS.PLATFORM_ADMIN");
+    },
+    path: "/app/platform-admin",
+    icon: ShieldCheck,
+    get desc() {
+      return navText("NAVIGATION_MENUS.MANAGE_THE_WHOLE_PLATFORM");
+    },
+    children: [
+      {
+        id: "platform-admin-tenants",
+        type: "menu",
+        get name() {
+          return navText("NAVIGATION_MENUS.ALL_TENANTS");
+        },
+        path: "/app/platform-admin/tenants",
+        icon: Building2,
+        get desc() {
+          return navText("NAVIGATION_MENUS.EVERY_TENANT_ON_THE_PLATFORM");
+        },
+      },
+    ],
+  },
+];

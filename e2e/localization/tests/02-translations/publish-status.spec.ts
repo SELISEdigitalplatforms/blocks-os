@@ -13,13 +13,7 @@ import {
   openTranslations,
 } from "../../support/localization-helpers";
 import { ConfigurationPage } from "../../support/pages/configuration.page";
-import { ModulesPage } from "../../support/pages/modules.page";
 import { TranslationsPage } from "../../support/pages/translations.page";
-import {
-  NEEDS_PUBLISH,
-  NEEDS_PUBLISH_TOOLTIP,
-  withPublishReminder,
-} from "../../support/publish-status";
 
 // SPEC19 §10: which Localization actions need "Publish Changes", and the pending indicator on the
 // button. Runs in the suite's project against the deployed API, its worker and its real timeline.
@@ -134,10 +128,9 @@ async function countTimelineRequests(page: Page, action: () => Promise<void>) {
 
 test.describe.configure({ mode: "serial" });
 
-test("Publish status and needs-publish hints (SPEC19)", async ({ page, browser }) => {
+test("Publish status (SPEC19)", async ({ page, browser }) => {
   test.setTimeout(900_000);
   const translations = new TranslationsPage(page);
-  const modules = new ModulesPage(page);
   const config = new ConfigurationPage(page);
 
   const api = new PublishApi(await BulkKeyApi.capture(page));
@@ -167,47 +160,16 @@ test("Publish status and needs-publish hints (SPEC19)", async ({ page, browser }
       await expect(page.getByRole("button", { name: "Publish Changes" })).toBeVisible();
     });
 
-    await test.step("2: an inline edit reminds to publish and shows 'pending' without a reload (H3, H4, H7)", async () => {
+    await test.step("2: an inline edit shows 'pending' without a reload (H4, H7)", async () => {
       await translations.expandKey(keyA);
-      await expect(page.getByText(NEEDS_PUBLISH, { exact: true }).first()).toBeVisible();
       await translations.inlineTranslation(defaultLanguage.languageName).fill("Alpha edited");
       await page.getByRole("button", { name: "Save changes" }).click();
       await expect(
-        page.getByText(withPublishReminder("Language key updated successfully"), { exact: true }),
+        page.getByText("Language key updated successfully", { exact: true }),
       ).toBeVisible({ timeout: 15_000 });
       await translations.expectPublishStatus("pending", STATUS_REFRESH_MS);
       await expect(translations.publishStatusDot).toBeVisible();
       await translations.expectPublishStatusDescription(/^Unpublished changes\. /);
-    });
-
-    await test.step("3: the row menu marks Delete and Translate; Edit Routes has no hint (H1, H2, H13)", async () => {
-      await translations.expandKey(keyB);
-      await page.getByRole("button", { name: `Actions for ${keyB}` }).click();
-      for (const name of ["Translate", "Delete"]) {
-        const item = page.getByRole("menuitem", { name, exact: true });
-        await expect(item.getByText(NEEDS_PUBLISH, { exact: true })).toBeVisible();
-      }
-      await page
-        .getByRole("menuitem", { name: "Delete", exact: true })
-        .getByText(NEEDS_PUBLISH)
-        .hover();
-      await expect(page.getByRole("tooltip").getByText(NEEDS_PUBLISH_TOOLTIP)).toBeVisible();
-      await page.keyboard.press("Escape");
-
-      // The confirmation dialog carries the focusable hint.
-      await page.getByRole("button", { name: `Actions for ${keyB}` }).click();
-      await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Delete language key?" });
-      await dialog.getByText(NEEDS_PUBLISH, { exact: true }).focus();
-      await expect(page.getByRole("tooltip").getByText(NEEDS_PUBLISH_TOOLTIP)).toBeVisible();
-      await dialog.getByRole("button", { name: "Cancel" }).click();
-
-      await page.getByText(keyB, { exact: true }).first().click();
-      await page.getByRole("button", { name: "Edit Routes" }).click();
-      const routes = page.getByRole("dialog", { name: "Edit Routes" });
-      await expect(routes).toBeVisible();
-      await expect(routes.getByText(NEEDS_PUBLISH, { exact: true })).toHaveCount(0);
-      await page.keyboard.press("Escape");
     });
 
     await test.step("4: a teammate sees the pending change in another browser (H6)", async () => {
@@ -248,14 +210,12 @@ test("Publish status and needs-publish hints (SPEC19)", async ({ page, browser }
       await translations.expectPublishStatus("clean");
     });
 
-    await test.step("7: adding a language needs a publish; the marker shows 'pending' (H1, H8, H10)", async () => {
+    await test.step("7: adding a language shows 'pending' (H8, H10)", async () => {
       if (languages.some((language) => language.languageCode === "fr-FR")) {
         return skipStep("fr-FR is already a language of this project.");
       }
       await openConfiguration(page);
       await config.openNewLanguageDialog();
-      const dialog = page.getByRole("dialog", { name: "New Language" });
-      await expect(dialog.getByText(NEEDS_PUBLISH, { exact: true })).toBeVisible();
       await config.selectLanguage("French");
       await config.saveNewLanguage();
       await config.waitForLanguageResult("French");
@@ -344,23 +304,6 @@ test("Publish status and needs-publish hints (SPEC19)", async ({ page, browser }
       await page.screenshot({ path: test.info().outputPath("spec19-header-rtl.png") });
     });
 
-    await test.step("modules: the row menu marks Edit and Delete, and the delete dialog (H1)", async () => {
-      await openModules(page);
-      await modules.searchModules(moduleName);
-      await modules.openRowMenu(moduleName);
-      for (const name of ["Edit", "Delete"] as const) {
-        await expect(
-          modules.rowMenuItem(name).getByText(NEEDS_PUBLISH, { exact: true }),
-        ).toBeVisible();
-      }
-      await expect(modules.rowMenuItem("Tag glossary").getByText(NEEDS_PUBLISH)).toHaveCount(0);
-      await page.keyboard.press("Escape");
-      await modules.openDeleteModuleDialog(moduleName);
-      await expect(
-        modules.deleteModuleDialog.getByText(NEEDS_PUBLISH, { exact: true }),
-      ).toBeVisible();
-      await page.keyboard.press("Escape");
-    });
   } finally {
     await api.keys.removeModule(moduleId).catch(() => {});
     if (addedFrench) {

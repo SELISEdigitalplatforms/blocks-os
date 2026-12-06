@@ -84,7 +84,7 @@ import {
   updateLanguageViewTenantId,
 } from "@/modules/localization/store/use-language-view-store";
 import { shortGuidGenerator } from "@/components/create-project/utils";
-import ImportFileModal from "../../components/import-language-file/import-file-modal";
+import ImportKeysDialog from "../../components/import-language-file/import-file-modal";
 import LocalizationTimeline from "../localization-timeline/localization-timeline";
 import { Pagination } from "@/modules/localization/components/shared/pagination/pagination";
 import ConfirmationModal from "@/modules/localization/components/shared/confirmation-modal/confirmation-modal";
@@ -101,8 +101,6 @@ import { DuplicateKeysChips } from "./components/duplicate-keys-chips";
 import { BulkEditKeysDialog } from "./components/bulk-edit-keys-dialog";
 import { PublishChangesButton } from "./components/publish-changes-button";
 import { usePublishStatus } from "@/modules/localization/hooks/use-publish-status";
-import { WithNeedsPublishHint } from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
-import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 import { useLanguageTableColumns } from "./hooks/use-language-table-columns";
 import { useLanguageKeysQueries } from "./hooks/use-language-keys-queries";
 import { useTranslationJobs } from "./hooks/use-translation-jobs";
@@ -918,9 +916,7 @@ export function LanguageTable() {
 
   const deleteLanguageKeyModalData = {
     dialogTitle: t("LANGUAGE_TABLE.DELETE_KEY_TITLE"),
-    dialogSubtitle: (
-      <WithNeedsPublishHint>{t("LANGUAGE_TABLE.DELETE_KEY_SUBTITLE")}</WithNeedsPublishHint>
-    ),
+    dialogSubtitle: t("LANGUAGE_TABLE.DELETE_KEY_SUBTITLE"),
     confirmButton: t(COMMON_DELETE),
     cancelButton: t(COMMON_CANCEL),
   };
@@ -934,9 +930,7 @@ export function LanguageTable() {
 
   const translateKeyModalData = {
     dialogTitle: t("LANGUAGE_TABLE.TRANSLATE_KEY_TITLE"),
-    dialogSubtitle: (
-      <WithNeedsPublishHint>{t("LANGUAGE_TABLE.TRANSLATE_KEY_SUBTITLE")}</WithNeedsPublishHint>
-    ),
+    dialogSubtitle: t("LANGUAGE_TABLE.TRANSLATE_KEY_SUBTITLE"),
     confirmButton: t(LANGUAGE_TABLE_TRANSLATE),
     cancelButton: t(COMMON_CANCEL),
   };
@@ -970,7 +964,7 @@ export function LanguageTable() {
       request: () => translateKeyAsync(payload),
       success: {
         title: t("LANGUAGE_TABLE.PROCESSING_TRANSLATION"),
-        description: withPublishReminder(t("LANGUAGE_TABLE.TRANSLATION_IN_PROGRESS")),
+        description: t("LANGUAGE_TABLE.TRANSLATION_IN_PROGRESS"),
       },
       onSuccess: () => {
         registerKeyJob();
@@ -995,7 +989,7 @@ export function LanguageTable() {
       },
       success: {
         title: t(COMMON_SUCCESS),
-        description: withPublishReminder(t("LANGUAGE_TABLE.DELETED_SUCCESSFULLY")),
+        description: t("LANGUAGE_TABLE.DELETED_SUCCESSFULLY"),
       },
       onSuccess: () => {
         setIsDeleteDialogOpen(false);
@@ -1266,32 +1260,24 @@ export function LanguageTable() {
 
   const bulkDeleteModalData = {
     dialogTitle: t("LANGUAGE_TABLE.BULK_DELETE_TITLE"),
-    dialogSubtitle: (
-      <WithNeedsPublishHint>
-        {isAllMatchingSelected
-          ? t("LANGUAGE_TABLE.BULK_DELETE_MATCHING_SUBTITLE", {
-              count: selectedCount,
-              formatted: selectedCount.toLocaleString(),
-            })
-          : t("LANGUAGE_TABLE.BULK_DELETE_SUBTITLE", { count: selectedCount })}
-      </WithNeedsPublishHint>
-    ),
+    dialogSubtitle: isAllMatchingSelected
+      ? t("LANGUAGE_TABLE.BULK_DELETE_MATCHING_SUBTITLE", {
+          count: selectedCount,
+          formatted: selectedCount.toLocaleString(),
+        })
+      : t("LANGUAGE_TABLE.BULK_DELETE_SUBTITLE", { count: selectedCount }),
     confirmButton: t(COMMON_DELETE),
     cancelButton: t(COMMON_CANCEL),
   };
 
   const bulkTranslateModalData = {
     dialogTitle: t("LANGUAGE_TABLE.BULK_TRANSLATE_TITLE"),
-    dialogSubtitle: (
-      <WithNeedsPublishHint>
-        {isAllMatchingSelected
-          ? t("LANGUAGE_TABLE.BULK_TRANSLATE_MATCHING_SUBTITLE", {
-              count: selectedCount,
-              formatted: selectedCount.toLocaleString(),
-            })
-          : t("LANGUAGE_TABLE.BULK_TRANSLATE_SUBTITLE", { count: selectedCount })}
-      </WithNeedsPublishHint>
-    ),
+    dialogSubtitle: isAllMatchingSelected
+      ? t("LANGUAGE_TABLE.BULK_TRANSLATE_MATCHING_SUBTITLE", {
+          count: selectedCount,
+          formatted: selectedCount.toLocaleString(),
+        })
+      : t("LANGUAGE_TABLE.BULK_TRANSLATE_SUBTITLE", { count: selectedCount }),
     confirmButton: t(LANGUAGE_TABLE_TRANSLATE),
     cancelButton: t(COMMON_CANCEL),
   };
@@ -1317,7 +1303,7 @@ export function LanguageTable() {
       },
       success: {
         title: t(COMMON_SUCCESS),
-        description: withPublishReminder(t("LANGUAGE_TABLE.KEYS_DELETED_SUCCESSFULLY")),
+        description: t("LANGUAGE_TABLE.KEYS_DELETED_SUCCESSFULLY"),
       },
       onSuccess: () => {
         setIsBulkDeleteDialogOpen(false);
@@ -1363,7 +1349,7 @@ export function LanguageTable() {
       request: () => bulkTranslateAsync(payload),
       success: {
         title: t("LANGUAGE_TABLE.PROCESSING_TRANSLATION"),
-        description: withPublishReminder(t("LANGUAGE_TABLE.BULK_TRANSLATION_IN_PROGRESS")),
+        description: t("LANGUAGE_TABLE.BULK_TRANSLATION_IN_PROGRESS"),
       },
       onSuccess: () => {
         // Markers clear after 60 s; the lists refresh on the job's completion event.
@@ -1563,9 +1549,8 @@ export function LanguageTable() {
                 </DropdownMenu>
                 <Dialog open={isImportDialogOpen} onOpenChange={setIsImportDialogOpen}>
                   {isImportDialogOpen && (
-                    <ImportFileModal
+                    <ImportKeysDialog
                       dialogTitle={t("LANGUAGE_TABLE.IMPORT_KEYS_TITLE")}
-                      data={[]}
                       projectKey={tenantId}
                       onClose={() => setIsImportDialogOpen(false)}
                       onImportStarted={onImportStarted}
@@ -1574,10 +1559,13 @@ export function LanguageTable() {
                   )}
                 </Dialog>
                 <Dialog open={isExportDialogOpen} onOpenChange={setIsExportDialogOpen}>
-                  <ExportKey
-                    open={isExportDialogOpen}
-                    onClose={() => setIsExportDialogOpen(false)}
-                  />
+                  {/* Mounted only while open: each open starts from the defaults; results are tracked by ExportTracker. */}
+                  {isExportDialogOpen && (
+                    <ExportKey
+                      open={isExportDialogOpen}
+                      onClose={() => setIsExportDialogOpen(false)}
+                    />
+                  )}
                 </Dialog>
                 <PublishChangesButton
                   status={publishStatus.status}

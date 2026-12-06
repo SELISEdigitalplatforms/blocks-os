@@ -19,6 +19,7 @@ import {
   IKeyListFilter,
   IModuleGets,
   IKeyUilmExport,
+  ILanguageImportReviewKeysRequest,
 } from "@/modules/localization/models/language";
 import { languageManagerService } from "@/modules/localization/services/language-manager.service";
 import { useCallback, useEffect, useEffectEvent, useRef } from "react";
@@ -358,12 +359,13 @@ export const useGetLanguageModules = () => {
   });
 };
 
-export const useGetLanguages = () => {
+/** The project's languages; `enabled: false` defers the request (the export dialog asks only on step 2). */
+export const useGetLanguages = (options: { enabled?: boolean } = {}) => {
   const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
   return useQuery({
     queryKey: localizationQueryKeys.languages.list(tenantId),
     queryFn: () => languageManagerService.fetchBlocksLanguages(),
-    enabled: !!tenantId,
+    enabled: !!tenantId && options.enabled !== false,
   });
 };
 
@@ -524,11 +526,12 @@ export const useTagGlossary = () => {
   });
 };
 
-export function useGetLanguageModule(projectKey: string) {
+/** The project's modules; `enabled: false` defers the request (the export dialog asks only for "Selected modules"). */
+export function useGetLanguageModule(projectKey: string, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: localizationQueryKeys.modules.list(projectKey),
     queryFn: () => languageManagerService.fetchBlocksLanguageModules(),
-    enabled: !!projectKey,
+    enabled: !!projectKey && options.enabled !== false,
   });
 }
 
@@ -876,6 +879,38 @@ export const useImportLanguageFile = () => {
   });
 };
 
+/** Reviews an uploaded import file; writes nothing (SPEC20 §6.2). */
+export const usePreviewLanguageImport = () =>
+  useMutation({
+    mutationKey: ["preview-language-import"],
+    mutationFn: languageManagerService.previewLanguageImport,
+  });
+
+/**
+ * One page of a review's key rows. A review never changes, so a page is never refetched; the previous
+ * page stays on screen while the next one loads.
+ */
+export const useLanguageImportReviewKeys = (
+  request: ILanguageImportReviewKeysRequest,
+  { enabled }: { enabled: boolean },
+) =>
+  useQuery({
+    queryKey: [
+      "language-import-review-keys",
+      request.reviewId,
+      request.page,
+      request.pageSize,
+      request.status,
+      request.moduleName,
+      request.search,
+    ],
+    queryFn: ({ signal }) => languageManagerService.getLanguageImportReviewKeys(request, { signal }),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    retry: false,
+  });
+
 export const useSaveLanguageKeyUilmExport = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -926,8 +961,17 @@ export const useGetExportHistory = (
         pageSize,
         filters,
       }),
+    // Refreshes only while a shown export is still running, and never while the tab is hidden (SPEC24 C12).
+    refetchInterval: (query) =>
+      query.state.data?.uilmExportedFiles?.some((file) => file.status === "InProgress")
+        ? EXPORT_HISTORY_REFRESH_MS
+        : false,
+    refetchIntervalInBackground: false,
   });
 };
+
+/** How often Export History refreshes while an export on the page is in progress. */
+export const EXPORT_HISTORY_REFRESH_MS = 5_000;
 
 export const useRevertKeyTimeline = () => {
   const queryClient = useQueryClient();

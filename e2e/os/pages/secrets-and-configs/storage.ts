@@ -374,3 +374,63 @@ export async function openEditStorageConfigurationFlow(page: Page, name: string)
   await page.getByRole("menuitem", { name: "Edit" }).click();
   await expect(page.getByRole("heading", { name: "Edit Storage Configuration" })).toBeVisible();
 }
+
+const STORAGE_GETS_URL = /\/Storage\/Gets(?:[?#]|$)/i;
+const DROPPED_HEADERS = /^(cookie|host|content-length|accept-encoding|connection|sec-.*|:.*)$/i;
+
+/**
+ * Teardown for the storage specs (they used to leave every configuration they saved behind in the
+ * shared project). The Storage page has no delete action, so this replays the auth headers of the
+ * page's own Storage/Gets call against Storage/Delete, which deletes by configuration name.
+ * Call it before the page opens Storage. `remove` never throws and logs no header values.
+ */
+export function trackStorageConfigurationsForCleanup(page: Page) {
+  const names = new Set<string>();
+  let getsUrl: string | undefined;
+  let getsHeaders: Record<string, string> | undefined;
+
+  page.on("request", (request) => {
+    if (request.method() !== "GET" || !STORAGE_GETS_URL.test(request.url())) return;
+    getsUrl = request.url();
+    void request
+      .allHeaders()
+      .then((all) => {
+        const headers: Record<string, string> = {};
+        for (const [key, value] of Object.entries(all)) {
+          if (!DROPPED_HEADERS.test(key)) headers[key] = value;
+        }
+        getsHeaders = headers;
+      })
+      .catch(() => undefined);
+  });
+
+  return {
+    add(...configurationNames: string[]) {
+      for (const name of configurationNames) names.add(name);
+    },
+    async remove() {
+      if (names.size === 0) return;
+      if (!getsUrl || !getsHeaders || page.isClosed()) {
+        e2eDebugLog(`[storage-cleanup] no Storage/Gets call captured; ${names.size} left behind`);
+        return;
+      }
+      const url = new URL(getsUrl);
+      const deleteBase = `${url.origin}${url.pathname.replace(/\/Gets$/i, "/Delete")}`;
+      const projectKey = url.searchParams.get("ProjectKey");
+      for (const name of [...names]) {
+        const query = new URLSearchParams({ ConfigurationName: name });
+        if (projectKey) query.set("ProjectKey", projectKey);
+        try {
+          const res = await page.request.post(`${deleteBase}?${query.toString()}`, {
+            headers: getsHeaders,
+            data: {},
+          });
+          if (res.ok()) names.delete(name);
+          else e2eDebugLog(`[storage-cleanup] Delete answered HTTP ${res.status()}`);
+        } catch (error) {
+          e2eDebugLog(`[storage-cleanup] Delete failed: ${String(error)}`);
+        }
+      }
+    },
+  };
+}

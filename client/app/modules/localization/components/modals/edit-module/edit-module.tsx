@@ -27,11 +27,6 @@ import {
   ModuleDescriptionField,
   moduleDescriptionSchema,
 } from "@/modules/localization/components/modals/module-description-field/module-description-field";
-import {
-  NEEDS_PUBLISH_FOOTER_CLASS,
-  NeedsPublishHint,
-} from "@/modules/localization/components/shared/needs-publish-hint/needs-publish-hint";
-import { withPublishReminder } from "@/modules/localization/constants/publish-impact";
 
 interface EditModuleProps {
   module: IModuleGets;
@@ -75,11 +70,7 @@ const EditModule: React.FC<EditModuleProps> = ({ module, onClose }) => {
         toast({
           variant: "success",
           title: t("common:SUCCESS"),
-          // Only a new name changes the language files; a description edit does not.
-          description:
-            data.moduleName === module.moduleName
-              ? t("EDIT_MODULE.UPDATED")
-              : withPublishReminder(t("EDIT_MODULE.UPDATED")),
+          description: t("EDIT_MODULE.UPDATED"),
         });
         form.reset();
         onClose(false);
@@ -131,7 +122,6 @@ const EditModule: React.FC<EditModuleProps> = ({ module, onClose }) => {
             <ModuleDescriptionField control={form.control} name="description" />
           </div>
           <DialogFooter className="mt-6">
-            <NeedsPublishHint className={NEEDS_PUBLISH_FOOTER_CLASS} />
             <Button
               type="button"
               disabled={isPending}

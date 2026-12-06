@@ -84,6 +84,14 @@ namespace Mail.DomainService.Mails
             return sent;
         }
 
+        public async Task ReportRejectedAsync(MailToBeSent mailToBeSent, string reason)
+        {
+            ArgumentNullException.ThrowIfNull(mailToBeSent);
+
+            await PublishStatusAsync(mailToBeSent.ItemId, mailToBeSent.CorrelationId, mailToBeSent, 0, $"The mail was rejected: {reason}");
+            await NotifyAdminsAsync(mailToBeSent);
+        }
+
         /// <summary>
         /// A mail was not sent: tell the tenant admins (built-in <c>logic-mail-send-failed</c>). This path only
         /// posts to the Notifier; it never sends a mail, so a failing mail cannot start a mail loop. Test mails
@@ -106,7 +114,7 @@ namespace Mail.DomainService.Mails
                         "Mail not sent",
                         "An outgoing mail was not sent. Check the mail template and the mail server settings.",
                         IsSuccess: false,
-                        Ids: new Dictionary<string, string?> { ["mailId"] = mail.ItemId, ["purpose"] = mail.Name }),
+                        Ids: new Dictionary<string, string?> { ["mailId"] = mail.ItemId, ["purpose"] = mail.Name, ["language"] = mail.Language }),
                     throttleKey: mail.Name);
             }
             catch (Exception ex)

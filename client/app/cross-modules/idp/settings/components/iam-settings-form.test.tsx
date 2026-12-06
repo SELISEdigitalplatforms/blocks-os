@@ -8,6 +8,11 @@ const h = vi.hoisted(() => ({
   isPending: false,
   showErrorToast: vi.fn(),
   showSuccessToast: vi.fn(),
+  languages: [] as { languageCode: string; languageName: string }[],
+}));
+
+vi.mock("@blocks-localization/hooks/use-language-manager", () => ({
+  useGetLanguages: () => ({ data: h.languages, isLoading: false }),
 }));
 
 vi.mock("@blocks-idp/settings/hooks/use-settings-config", () => ({
@@ -62,6 +67,37 @@ describe("IamSettingsForm", () => {
     vi.clearAllMocks();
     h.isPending = false;
     h.mutateAsync.mockResolvedValue({ isSuccess: true });
+    h.languages = [
+      { languageCode: "en-US", languageName: "English" },
+      { languageCode: "de-CH", languageName: "German (Switzerland)" },
+      { languageCode: "de-CH", languageName: "German (Switzerland) duplicate" },
+    ];
+  });
+
+  it("shows the not-set placeholder when no default language is stored", () => {
+    renderForm();
+    expect(screen.getByText("Not set (en-US is used)")).toBeTruthy();
+  });
+
+  it("shows the stored default language, even when it is no longer a project language", () => {
+    renderForm({ ...baseConfig, defaultLanguage: "fr-CH" });
+    expect(screen.getByRole("combobox", { name: "Default Language" }).textContent).toContain("fr-CH");
+  });
+
+  it("saves the chosen default language", async () => {
+    const user = userEvent.setup();
+    renderForm();
+
+    await user.click(screen.getByRole("combobox", { name: "Default Language" }));
+    const options = screen.getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(["English", "German (Switzerland)"]);
+    await user.click(screen.getByRole("option", { name: "German (Switzerland)" }));
+
+    expect(saveButton().disabled).toBe(false);
+    await user.click(saveButton());
+
+    await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(h.mutateAsync.mock.calls[0][0].defaultLanguage).toBe("de-CH");
   });
 
   it("shows the activation and recovery path fields while OIDC is off", () => {
@@ -226,6 +262,42 @@ describe("IamSettingsForm", () => {
 
     await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
     expect(h.mutateAsync.mock.calls[0][0].collectPasswordOnActivation).toBe(false);
+  });
+
+  it("asks first when the project never chose, and explains where the choice applies", () => {
+    renderForm();
+
+    const askFirst = screen.getByRole("radio", { name: /Ask first/ });
+    const automatic = screen.getByRole("radio", { name: /Create the account automatically/ });
+    expect(askFirst.getAttribute("aria-checked")).toBe("true");
+    expect(automatic.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("SSO sign-in when no account exists")).toBeTruthy();
+    expect(screen.getByText("Recommended")).toBeTruthy();
+    expect(screen.getByText("Only applies while SSO sign-up is on (Signup Configuration tab).")).toBeTruthy();
+    expect(screen.getByText("People who start from the Sign up page are never asked.")).toBeTruthy();
+    expect(
+      screen.getByText("Apps with their own login form keep creating accounts automatically for now."),
+    ).toBeTruthy();
+  });
+
+  it("shows a stored 'create automatically' choice", () => {
+    renderForm({ ...baseConfig, confirmSsoSignUp: false });
+
+    expect(
+      screen.getByRole("radio", { name: /Create the account automatically/ }).getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it("saves the chosen SSO sign-up behaviour", async () => {
+    const user = userEvent.setup();
+    renderForm({ ...baseConfig, confirmSsoSignUp: true });
+
+    await user.click(screen.getByRole("radio", { name: /Create the account automatically/ }));
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    await user.click(saveButton());
+
+    await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(h.mutateAsync.mock.calls[0][0].confirmSsoSignUp).toBe(false);
   });
 
   it("disables the action buttons while a save is pending", () => {

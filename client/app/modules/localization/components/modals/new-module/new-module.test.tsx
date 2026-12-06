@@ -7,7 +7,6 @@ import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { useSaveLanguageModule } from "@/modules/localization/hooks/use-language-manager";
 import { showErrorToast, toast } from "@/hooks/use-toast";
 import NewModule from "./new-module";
-import EditModule from "../edit-module/edit-module";
 
 const saveModuleAsync = vi.fn();
 
@@ -36,11 +35,6 @@ describe("components/modals/new-module", () => {
       isPending: false,
       mutateAsync: saveModuleAsync,
     } as never);
-  });
-
-  it("shows the 'Needs publish' hint in the footer (SPEC19 H1)", () => {
-    render(withDialog(<NewModule onClose={vi.fn()} />));
-    expect(screen.getByText("Needs publish")).toHaveAttribute("tabindex", "0");
   });
 
   it("renders the new module dialog", () => {
@@ -291,37 +285,5 @@ describe("components/modals/new-module", () => {
       expect((createBtn as HTMLButtonElement).disabled).toBe(true);
       expect(saveModuleAsync).not.toHaveBeenCalled();
     });
-  });
-});
-
-describe("components/modals/edit-module (SPEC19)", () => {
-  const module = { itemId: "m1", moduleName: "common", description: "" } as never;
-  const REMINDER = "Publish changes to update the language files.";
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(useSaveLanguageModule).mockReturnValue({
-      isPending: false,
-      mutateAsync: saveModuleAsync,
-    } as never);
-    saveModuleAsync.mockResolvedValue({ success: true });
-  });
-
-  it("shows the 'Needs publish' hint and reminds only after a rename (SPEC19 H1, H3)", async () => {
-    render(withDialog(<EditModule module={module} onClose={vi.fn()} />));
-    expect(screen.getByText("Needs publish")).toHaveAttribute("tabindex", "0");
-
-    fireEvent.change(screen.getByDisplayValue("common"), { target: { value: "shared" } });
-    await waitFor(() =>
-      expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false),
-    );
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    });
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(
-        expect.objectContaining({ description: expect.stringContaining(REMINDER) }),
-      ),
-    );
   });
 });

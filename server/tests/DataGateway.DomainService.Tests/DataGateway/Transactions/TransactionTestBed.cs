@@ -126,6 +126,16 @@ internal sealed class TransactionTestBed
             error.AddErrorLabel(label);
         return error;
     }
+
+    /// <summary>A write error as the driver raises it (a <see cref="WriteError"/> carries a code but no code name).</summary>
+    public static MongoWriteException WriteFailure(int code, string message = "Write failed (test).")
+    {
+        var connection = new ConnectionId(new ServerId(new ClusterId(1), new DnsEndPoint("localhost", 27017)));
+        var writeError = (WriteError)Activator.CreateInstance(
+            typeof(WriteError), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, null,
+            [ServerErrorCategory.Uncategorized, code, message, null], null)!;
+        return new MongoWriteException(connection, writeError, null, null);
+    }
 }
 
 /// <summary>Records the after-write work instead of running it; <see cref="RunAllAsync"/> runs it in order.</summary>

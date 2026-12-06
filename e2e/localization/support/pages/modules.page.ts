@@ -1,6 +1,5 @@
 import { type Page, type Locator, expect } from "@playwright/test";
 import { expectActionsColumnIsLast } from "../table-helpers";
-import { withPublishReminder } from "../publish-status";
 
 export class ModulesPage {
   readonly page: Page;
@@ -26,7 +25,7 @@ export class ModulesPage {
     this.createButton = page.getByRole("button", { name: "Create" });
     this.moduleNameError = page.getByText("Module name is required", { exact: true });
     this.newModuleHeading = page.getByRole("heading", { name: "New module" });
-    this.moduleAddedMessage = page.getByText(withPublishReminder("New module added"), { exact: true });
+    this.moduleAddedMessage = page.getByText("New module added", { exact: true });
   }
 
   async expectPageLoaded() {
@@ -112,10 +111,6 @@ export class ModulesPage {
     await expect(this.page.getByRole("menuitem", { name: "Edit" })).toBeVisible();
   }
 
-  rowMenuItem(name: "Edit" | "Tag glossary" | "Delete") {
-    return this.page.getByRole("menuitem", { name, exact: true });
-  }
-
   async openEditModuleDialog(moduleName: string) {
     await this.waitForRowMenuButton(moduleName);
     const menuButton = this.getRowMenuButton(moduleName);
@@ -192,7 +187,7 @@ export class ModulesPage {
   }
 
   async expectModuleDeleted(moduleName: string) {
-    await expect(this.page.getByText(withPublishReminder("Module deleted"), { exact: true })).toBeVisible({
+    await expect(this.page.getByText("Module deleted", { exact: true })).toBeVisible({
       timeout: 20_000,
     });
     await expect(this.deleteModuleDialog).toBeHidden();

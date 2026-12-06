@@ -1,0 +1,31 @@
+[
+  {
+    "Module": "e2e-import-wizard",
+    "KeyName": "btn.save",
+    "Resources": [
+      {
+        "Culture": "de-DE",
+        "Value": "Sichern"
+      },
+      {
+        "Culture": "it-IT",
+        "Value": "Salva"
+      }
+    ]
+  },
+  {
+    "Module": "e2e-import-wizard-app",
+    "KeyName": "title",
+    "Resources": [
+      {
+        "Culture": "en-US",
+        "Value": "Home"
+      }
+    ]
+  },
+  {
+    "Module": "e2e-import-wizard",
+    "KeyName": " ",
+    "Resources": []
+  }
+]

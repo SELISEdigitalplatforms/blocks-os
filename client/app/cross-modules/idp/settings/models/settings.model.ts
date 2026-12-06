@@ -22,6 +22,13 @@ export interface ISettingsAuthConfig {
   logoutOnPasswordChange: boolean;
   passwordStrengthCheckerRegex: string;
   collectPasswordOnActivation: boolean;
+  /** Project default language; empty when not set ("en-US" then applies). */
+  defaultLanguage: string;
+  /**
+   * Whether a hosted SSO sign-in from the log in page that finds no account asks before one is created
+   * ("No account for this email yet"). True when the project never saved it.
+   */
+  confirmSsoSignUp: boolean;
 }
 
 export interface ISettingsOrganizationConfig {
@@ -77,6 +84,10 @@ export interface ISettingsSaveAuthConfigPayload {
   logoutOnPasswordChange: boolean;
   passwordStrengthCheckerRegex: string;
   collectPasswordOnActivation: boolean;
+  /** Empty keeps the stored value. */
+  defaultLanguage: string;
+  /** True: ask before creating an account on a hosted SSO sign-in. False: create it automatically. */
+  confirmSsoSignUp: boolean;
   allowedGrantTypes: string[];
 }
 

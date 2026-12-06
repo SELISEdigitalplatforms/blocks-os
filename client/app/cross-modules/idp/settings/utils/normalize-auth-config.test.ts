@@ -53,6 +53,20 @@ describe("normalizeAuthConfigResponse", () => {
     ).toBe(false);
   });
 
+  it("reads defaultLanguage in either casing and treats null or absent as empty", () => {
+    expect(normalizeAuthConfigResponse({ defaultLanguage: "de-CH" }).defaultLanguage).toBe("de-CH");
+    expect(normalizeAuthConfigResponse({ DefaultLanguage: "fr-FR" }).defaultLanguage).toBe("fr-FR");
+    expect(normalizeAuthConfigResponse({ defaultLanguage: null }).defaultLanguage).toBe("");
+    expect(normalizeAuthConfigResponse({}).defaultLanguage).toBe("");
+  });
+
+  it("reads confirmSsoSignUp in either casing and treats absent as ask first", () => {
+    expect(normalizeAuthConfigResponse({ confirmSsoSignUp: false }).confirmSsoSignUp).toBe(false);
+    expect(normalizeAuthConfigResponse({ ConfirmSsoSignUp: false }).confirmSsoSignUp).toBe(false);
+    expect(normalizeAuthConfigResponse({ confirmSsoSignUp: true }).confirmSsoSignUp).toBe(true);
+    expect(normalizeAuthConfigResponse({}).confirmSsoSignUp).toBe(true);
+  });
+
   it("defaults collectPasswordOnActivation to true when the server omits it", () => {
     expect(normalizeAuthConfigResponse({}).collectPasswordOnActivation).toBe(true);
   });

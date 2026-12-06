@@ -1,13 +1,12 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.DataAccess.Evaluation;
 using Blocks.Genesis.Entities.Data;
 using DataGateway.DomainService.Gateway;
-using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Models.Constants;
-using DataGateway.Rest.Parsing;
 
-namespace DataGateway.Rest.Access;
+namespace DataGateway.DomainService.Helpers;
 
 /// <summary>
 /// Refuses (403) a <c>where</c> or <c>order</c> on a field a read column rule covers (spec delta 4), or on a DTO with
@@ -27,12 +26,26 @@ namespace DataGateway.Rest.Access;
 /// Fields the masker hides without any policy are refused too (<see cref="MaskedPaths"/>): Custom-level fields no
 /// column policy covers, every field of a Custom-read entity with no column policy at all, and User-level fields for
 /// an anonymous caller.
+///
+/// Shared by both transports: the engine runs it for every <c>where</c> / <c>order</c> before its first repository
+/// call, and REST also runs it in its own request steps. The raw-JSON legacy arguments, which the guard cannot walk,
+/// are checked by <see cref="CheckLegacyArguments"/>.
 /// </summary>
-internal static class ColumnRuleGuard
+public static class ColumnRuleGuard
 {
     private const string And = "and";
     private const string Or = "or";
     private const string ItemIdField = "ItemId";
+    private const string IdField = "_id";
+
+    /// <summary>The name a list query's legacy filter argument has in a refusal.</summary>
+    public const string ListFilterArgument = "input.filter";
+
+    /// <summary>The name a list query's legacy sort argument has in a refusal.</summary>
+    public const string ListSortArgument = "input.sort";
+
+    /// <summary>The name a mutation's legacy filter argument has in a refusal.</summary>
+    public const string MutationFilterArgument = "filter";
 
     public static void Check(
         IDataAccessPolicyResolutionService resolver,
@@ -130,7 +143,7 @@ internal static class ColumnRuleGuard
         FieldDefinitionResponse? field = null;
         foreach (var segment in fieldPath.Split('.'))
         {
-            field = fields is null ? null : FieldPaths.Find(fields, segment);
+            field = fields is null ? null : Find(fields, segment);
             if (field is null)
                 return false;
             fields = field.Fields;
@@ -163,6 +176,11 @@ internal static class ColumnRuleGuard
     {
         foreach (var (key, value) in filter)
         {
+            // A field left out of a GraphQL filter arrives as a null member, which the filter converter skips: it
+            // filters on nothing. (REST refuses null filter shapes before this point.)
+            if (value is null)
+                continue;
+
             if (prefix.Length == 0 && key is And or Or)
             {
                 foreach (var item in value as IEnumerable<object?> ?? [])
@@ -173,8 +191,8 @@ internal static class ColumnRuleGuard
                 continue;
             }
 
-            var path = FieldPaths.Join(prefix, key);
-            var field = fields is null ? null : FieldPaths.Find(fields, key);
+            var path = Join(prefix, key);
+            var field = fields is null ? null : Find(fields, key);
             // A DTO's filter holds its fields; a scalar's holds operators.
             if (field is not null && !SchemaTypeHelper.IsScalar(field.Type) && value is IReadOnlyDictionary<string, object?> dtoFilter)
                 CollectFilter(dtoFilter, field.Fields, path, paths);
@@ -188,4 +206,101 @@ internal static class ColumnRuleGuard
         if (!paths.Contains(path, StringComparer.Ordinal))
             paths.Add(path);
     }
+
+    private static FieldDefinitionResponse? Find(IEnumerable<FieldDefinitionResponse> fields, string name) =>
+        fields.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.Ordinal));
+
+    private static string Join(string prefix, string name) => prefix.Length == 0 ? name : $"{prefix}.{name}";
+
+    /// <summary>
+    /// Refuses (FORBIDDEN) a legacy raw-JSON <paramref name="filter"/> or <paramref name="sort"/> from a caller that is
+    /// not the root tenant when the entity has any field a column rule or the masker could hide from them. The raw JSON
+    /// is not parsed into field paths, so the whole argument is refused rather than the fields it names. Allowed:
+    /// an argument that is not supplied (null, blank, or <c>{}</c> once trimmed), a filter that is exactly
+    /// <c>{"ItemId":"&lt;id&gt;"}</c> or <c>{"_id":"&lt;id&gt;"}</c> in strict JSON (what the client SDK sends to get,
+    /// update and delete by id), and any argument on an entity that protects nothing. The refusal names the first
+    /// refused argument, the filter before the sort, and never its value.
+    /// </summary>
+    public static void CheckLegacyArguments(
+        IDataAccessPolicyResolutionService resolver,
+        AccessPrincipal principal,
+        EntityModel entity,
+        (string Name, string? Json) filter,
+        (string Name, string? Json)? sort = null)
+    {
+        // The masker leaves the root tenant's rows untouched.
+        if (principal.IsRootTenant)
+            return;
+
+        string? argument = null;
+        if (IsSupplied(filter.Json) && !IsByIdFilter(filter.Json!))
+            argument = filter.Name;
+        else if (sort is { } sortArgument && IsSupplied(sortArgument.Json))
+            argument = sortArgument.Name;
+        if (argument is null || !HidesAnyField(resolver, principal, entity.Schema))
+            return;
+
+        var message = $"Argument '{argument}' cannot be used on this entity: a column access rule protects some of its fields. Use 'where' and 'order' instead.";
+        GatewayOperationActivity.MarkFailed(
+            Activity.Current, GatewayFailureKind.Authorization, message, GraphQlConstant.ForbiddenErrorCode);
+        throw new GatewayException(GraphQlConstant.ForbiddenErrorCode, message);
+    }
+
+    /// <summary>Whether a legacy argument counts as sent: not null, blank, or <c>{}</c> once trimmed.</summary>
+    private static bool IsSupplied(string? json) =>
+        !string.IsNullOrWhiteSpace(json) && json.Trim() != "{}";
+
+    /// <summary>
+    /// A filter that only selects one record by id: strict JSON (no comments, trailing commas or relaxed names), an
+    /// object with exactly one member, named <c>ItemId</c> or <c>_id</c>, whose value is a string.
+    /// </summary>
+    private static bool IsByIdFilter(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return false;
+
+            // Duplicate names are separate members, so {"ItemId":"a","ItemId":"b"} has two.
+            using var members = document.RootElement.EnumerateObject();
+            if (!members.MoveNext())
+                return false;
+            var member = members.Current;
+            return !members.MoveNext()
+                   && member.Name is ItemIdField or IdField
+                   && member.Value.ValueKind == JsonValueKind.String;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether a column rule or the masker could hide any field of <paramref name="schema"/> from
+    /// <paramref name="principal"/>: a field has its own Custom read level, a read column policy names a field that
+    /// is not a row-rule copy (see the class remarks), or the masker hides some path (<see cref="MaskedPaths"/>).
+    /// </summary>
+    private static bool HidesAnyField(
+        IDataAccessPolicyResolutionService resolver, AccessPrincipal principal, SchemaDefinitionExtended schema)
+    {
+        if (HasOwnCustomReadLevel(schema.Fields))
+            return true;
+
+        var paths = QueryClsRowMaskingHelper.GetPathsWithEffectiveReadAccessLevel(schema).Select(t => t.Path).ToList();
+        var request = new SchemaAccessRequest(principal, schema, PolicyOperation.READ);
+        var policies = resolver.BuildReadProjection(request, paths).ClsReadPolicies;
+        if (policies.Any(policy => policy.FieldNames.Any(name =>
+                !string.IsNullOrEmpty(name) && !IsRowRuleCopyTarget(schema, name))))
+            return true;
+
+        var masked = MaskedPaths(principal, schema, policies);
+        return masked.All || masked.Paths.Count > 0;
+    }
+
+    /// <summary>A field at any depth (through <c>field.Fields</c>) whose own read level is Custom; an inherited Custom level does not count.</summary>
+    private static bool HasOwnCustomReadLevel(IList<FieldDefinitionResponse>? fields) =>
+        fields is not null && fields.Any(field =>
+            field.ReadAccessLevel == SchemaAccessLevel.Custom || HasOwnCustomReadLevel(field.Fields));
 }

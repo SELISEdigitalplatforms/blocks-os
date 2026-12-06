@@ -30,6 +30,8 @@ const iamConfigFormValues = (
   isOidcEnabled: false,
   passwordStrengthCheckerRegex: "",
   collectPasswordOnActivation: true,
+  defaultLanguage: "",
+  confirmSsoSignUp: true,
   ...overrides,
 });
 
@@ -54,6 +56,7 @@ const savedConfig = {
   logoutOnPasswordChange: true,
   passwordStrengthCheckerRegex: "",
   collectPasswordOnActivation: true,
+  defaultLanguage: "",
   allowedGrantTypes: ["password"],
 };
 
@@ -116,6 +119,38 @@ describe("collectPasswordOnActivation", () => {
     const payload = buildSavePayload({ ...savedConfig, collectPasswordOnActivation: false }, {});
 
     expect(payload.collectPasswordOnActivation).toBe(false);
+  });
+});
+
+describe("defaultLanguage", () => {
+  it("is empty in the form when the server sends none", () => {
+    const { defaultLanguage: _omitted, ...legacyConfig } = savedConfig;
+    expect(toIamConfigFormValues(legacyConfig).defaultLanguage).toBe("");
+  });
+
+  it("carries the stored value into the form and the save payload", () => {
+    const config = { ...savedConfig, defaultLanguage: "de-CH" };
+    expect(toIamConfigFormValues(config).defaultLanguage).toBe("de-CH");
+    expect(buildSavePayload(config, {}).defaultLanguage).toBe("de-CH");
+    expect(buildSavePayload(config, { defaultLanguage: "fr-FR" }).defaultLanguage).toBe("fr-FR");
+  });
+});
+
+describe("confirmSsoSignUp", () => {
+  it("asks first in the form when the server sends nothing (never saved)", () => {
+    expect(toIamConfigFormValues(savedConfig).confirmSsoSignUp).toBe(true);
+    expect(buildSavePayload(savedConfig, {}).confirmSsoSignUp).toBe(true);
+  });
+
+  it("carries a stored choice into the form and the save payload", () => {
+    const config = { ...savedConfig, confirmSsoSignUp: false };
+    expect(toIamConfigFormValues(config).confirmSsoSignUp).toBe(false);
+    expect(buildSavePayload(config, {}).confirmSsoSignUp).toBe(false);
+  });
+
+  it("saves the form's choice over the stored one", () => {
+    const config = { ...savedConfig, confirmSsoSignUp: true };
+    expect(buildSavePayload(config, { confirmSsoSignUp: false }).confirmSsoSignUp).toBe(false);
   });
 });
 

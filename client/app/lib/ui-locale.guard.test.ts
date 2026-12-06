@@ -51,6 +51,20 @@ const walk = (dir: string): string[] =>
 
 const countMatches = (pattern: RegExp, line: string) => line.match(pattern)?.length ?? 0;
 
+// A character that makes `name(` part of a longer name or a member call (`x.format(`, e.g. Intl).
+const NAME_OR_MEMBER_CHAR = /[\w$.]/;
+
+/** Calls of the imported `formatters` in `line`: `name(` not preceded by a name character or a dot. */
+const countFormatterCalls = (formatters: string[], line: string) =>
+  formatters.reduce((total, name) => {
+    const call = `${name}(`;
+    let count = 0;
+    for (let at = line.indexOf(call); at >= 0; at = line.indexOf(call, at + call.length)) {
+      if (at === 0 || !NAME_OR_MEMBER_CHAR.test(line[at - 1])) count++;
+    }
+    return total + count;
+  }, 0);
+
 /** Names imported from "date-fns" (without aliases: an aliased import is not detected, reviewers catch those). */
 const dateFnsFormatters = (source: string): string[] => {
   const names: string[] = [];
@@ -65,8 +79,6 @@ const dateFnsFormatters = (source: string): string[] => {
 
 const scanFile = (source: string): Hit[] => {
   const formatters = dateFnsFormatters(source);
-  // A call to an imported formatter; `.format(` (a method, e.g. Intl) does not count.
-  const p3 = formatters.length > 0 ? new RegExp(`(?<![\\w$.])(${formatters.join("|")})\\(`, "g") : null;
   // Blank out the import statements, keeping line numbers, so an import line is never counted.
   const body = source.replace(DATE_FNS_IMPORT, (statement) => statement.replace(/[^\n]/g, ""));
 
@@ -78,7 +90,8 @@ const scanFile = (source: string): Hit[] => {
     };
     add("p1", countMatches(P1, line));
     add("p2", countMatches(P2, line));
-    if (p3) add("p3", countMatches(p3, line));
+    // A call to an imported formatter; `.format(` (a method, e.g. Intl) does not count.
+    if (formatters.length > 0) add("p3", countFormatterCalls(formatters, line));
     return hits;
   });
 };
@@ -132,7 +145,6 @@ const BASELINE: Record<string, Counts> = {
   "modules/data/storage/pages/storage-detail/storage-detail.tsx": { p1: 2, p2: 0, p3: 0 },
   "modules/localization/components/glossary/glossary-details.tsx": { p1: 1, p2: 0, p3: 0 },
   "modules/localization/components/glossary/glossary-table.tsx": { p1: 1, p2: 0, p3: 0 },
-  "modules/localization/components/modals/export-key/export-key.tsx": { p1: 2, p2: 0, p3: 0 },
   "modules/localization/components/modals/glossary/glossary-editor-sheet.tsx": { p1: 2, p2: 0, p3: 0 },
   "modules/localization/components/shared/pagination/pagination.tsx": { p1: 2, p2: 0, p3: 0 },
   "modules/localization/pages/export-history/export-history.tsx": { p1: 1, p2: 0, p3: 0 },

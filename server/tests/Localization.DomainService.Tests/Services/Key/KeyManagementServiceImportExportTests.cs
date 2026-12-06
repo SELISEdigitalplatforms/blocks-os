@@ -229,15 +229,15 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task ImportExcelFile_ExistingKey_UpdatesAndReturnsTrue()
         {
-            _moduleServiceMock.Setup(m => m.GetModulesAsync())
+            _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(
+                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
                 .ReturnsAsync(new List<BlocksLanguageModule>
                 {
                     new() { ItemId = "module-1", ModuleName = "auth" }
                 });
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(
-                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(),
-                    It.IsAny<string>()))
-                .ReturnsAsync(new BlocksLanguageKey { ItemId = "existing-id", KeyName = "welcome", ModuleId = "module-1" });
+            // SPEC20: the stored keys of a file are read in one batch.
+            _keyRepositoryMock.Setup(r => r.GetKeysForImportAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<IReadOnlyCollection<string>>()))
+                .ReturnsAsync(new List<BlocksLanguageKey> { new() { ItemId = "existing-id", KeyName = "welcome", ModuleId = "module-1" } });
             _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
                 .ReturnsAsync(1L);
 
@@ -557,7 +557,9 @@ namespace Localization.DomainService.Tests
                 .ReturnsAsync(new List<Language>
                 {
                     new() { LanguageCode = "en-US", LanguageName = "English", IsDefault = true },
-                    new() { LanguageCode = "de-DE", LanguageName = "German" }
+                    new() { LanguageCode = "de-DE", LanguageName = "German" },
+                    // SPEC20: only the project's languages are imported.
+                    new() { LanguageCode = "fr-FR", LanguageName = "French" }
                 });
         }
 
@@ -613,7 +615,9 @@ namespace Localization.DomainService.Tests
 
             result.Should().BeTrue();
             inserted.Should().ContainSingle().Which.KeyName.Should().Be("welcome");
-            _moduleServiceMock.Verify(m => m.GetModulesAsync(), Times.Once, "the Excel parser reads modules through the module service");
+            // SPEC20: every format goes through one analyzer, which reads the modules from the key repository.
+            _keyRepositoryMock.Verify(r => r.GetUilmApplications<BlocksLanguageModule>(
+                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()), Times.Once);
         }
 
         [Fact]
@@ -706,17 +710,17 @@ namespace Localization.DomainService.Tests
             _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(
                     It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
                 .ReturnsAsync(new List<BlocksLanguageModule>());
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(
-                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>());
+            _keyRepositoryMock.Setup(r => r.GetAllLanguagesAsync(It.IsAny<string>()))
+                .ReturnsAsync(new List<BlocksLanguage> { new() { LanguageCode = "en-US", IsDefault = true }, new() { LanguageCode = "de-DE" } });
             ArrangeDownload("messages.xlf", "gone", HttpStatusCode.NotFound);
 
-            var result = await _service.ExportUilmFile(new UilmExportEvent
+            var result = await _service.RunUilmExportAsync(new UilmExportEvent
             {
                 FileId = "export-1", ProjectKey = "proj", OutputType = OutputType.Xlf, ReferenceFileId = "file-1", Languages = new List<string> { "de-DE" }
             });
 
-            result.Should().BeFalse();
+            result.Status.Should().Be(UilmExportStatus.Failed);
+            result.ErrorCode.Should().Be(UilmExportErrorCodes.ReferenceFileNotFound);
             Logs().Should().Contain(l => l.Level == LogLevel.Error && l.Message.Contains("404"));
             _storageDriverServiceMock.Verify(s => s.GetPerSignedUrlForUploadAsync(It.IsAny<GetPreSignedUrlForUploadRequest>()), Times.Never);
         }
@@ -961,6 +965,74 @@ namespace Localization.DomainService.Tests
             ShouldMatchExport(inserted, characterLengths: true);
         }
 
+        // ---- SPEC23 H9, C17: the fixed exports still import unchanged ----
+
+        private static List<BlocksLanguageKey> PartiallyTranslatedExportKeys()
+        {
+            var keys = ExportKeys();
+            keys[0].IsPartiallyTranslated = true;
+            keys.Add(new BlocksLanguageKey { ItemId = "k3", ModuleId = "module-1", KeyName = "empty", Resources = null });
+            return keys;
+        }
+
+        // The export writes the lengths (UilmExportGeneratorTests); today's Excel importer ignores <culture>_CharacterLength
+        // columns. SPEC20's import (UilmImportAnalyzer) reads them; SPEC23 H9 relies on it, so this is enabled once SPEC20 is merged.
+        [Fact(Skip = "Needs SPEC20's import, which reads <culture>_CharacterLength from XLSX; enable after SPEC20 merges into dev.")]
+        public async Task Spec23_H9_an_exported_xlsx_imports_with_its_character_lengths()
+        {
+            ArrangeExistingModule();
+            var inserted = CaptureInsertedKeys();
+            using var workbook = await new XlsxOutputGeneratorService(NullLogger<XlsxOutputGeneratorService>.Instance).GenerateAsync<XLWorkbook>(ExportLanguages, ExportModules, ExportKeys(), "en-US");
+            var stream = new MemoryStream();
+            workbook.SaveAs(stream);
+            stream.Position = 0;
+
+            (await InvokeImport("ImportExcelFile", stream, File("export.xlsx"))).Should().BeTrue();
+
+            ShouldMatchExport(inserted, characterLengths: true);
+        }
+
+        [Fact]
+        public async Task Spec23_C5_C17_an_exported_csv_with_a_bom_and_a_key_without_values_imports()
+        {
+            ArrangeExistingModule();
+            var inserted = CaptureInsertedKeys();
+            using var csv = await new CsvOutputGeneratorService(NullLogger<CsvOutputGeneratorService>.Instance).GenerateAsync<MemoryStream>(ExportLanguages, ExportModules, PartiallyTranslatedExportKeys(), "en-US");
+            var bytes = csv.ToArray();
+            bytes.Take(3).Should().Equal(new byte[] { 0xEF, 0xBB, 0xBF });
+
+            (await InvokeImport("ImportCsvFile", new MemoryStream(bytes), File("export.csv"))).Should().BeTrue();
+
+            inserted.Where(k => k.KeyName != "empty").Should().HaveCount(2);
+            ShouldMatchExport(inserted.Where(k => k.KeyName != "empty").ToList(), characterLengths: true);
+        }
+
+        [Fact]
+        public async Task Spec23_C17_a_csv_exported_before_the_bom_still_imports()
+        {
+            ArrangeExistingModule();
+            var inserted = CaptureInsertedKeys();
+            using var csv = await new CsvOutputGeneratorService(NullLogger<CsvOutputGeneratorService>.Instance).GenerateAsync<MemoryStream>(ExportLanguages, ExportModules, ExportKeys(), "en-US");
+            var withoutBom = csv.ToArray().Skip(3).ToArray();
+
+            (await InvokeImport("ImportCsvFile", new MemoryStream(withoutBom), File("export.csv"))).Should().BeTrue();
+
+            ShouldMatchExport(inserted, characterLengths: true);
+        }
+
+        [Fact]
+        public async Task Spec23_H9_an_exported_json_keeps_partially_translated_and_imports()
+        {
+            ArrangeExistingModule();
+            var inserted = CaptureInsertedKeys();
+            var json = await new JsonOutputGeneratorService(NullLogger<XlsxOutputGeneratorService>.Instance).GenerateAsync<string>(ExportLanguages, ExportModules, PartiallyTranslatedExportKeys(), "en-US");
+
+            (await InvokeImport("ImportJsonFile", new MemoryStream(Encoding.UTF8.GetBytes(json)), File("export.json"))).Should().BeTrue();
+
+            ShouldMatchExport(inserted.Where(k => k.KeyName != "empty").ToList(), characterLengths: true);
+            inserted.Single(k => k.KeyName == "welcome").IsPartiallyTranslated.Should().BeTrue();
+        }
+
         // ---- GetLanguageStreamMapFromTemplate (private) ----
 
         [Fact]
@@ -1009,18 +1081,21 @@ namespace Localization.DomainService.Tests
         [InlineData(OutputType.Json)]
         [InlineData(OutputType.Csv)]
         [InlineData(OutputType.Xlf)]
-        public async Task ExportUilmFile_TenantWithoutDefaultLanguage_ReturnsFalseBeforeReadingKeys(OutputType outputType)
+        public async Task RunUilmExportAsync_TenantWithoutDefaultLanguage_FailsBeforeReadingKeys(OutputType outputType)
         {
             _keyRepositoryMock.Setup(r => r.GetLanguageSettingAsync(It.IsAny<string>())).ReturnsAsync((BlocksLanguage)null!);
             var request = new UilmExportEvent { FileId = "file-1", ProjectKey = "proj", OutputType = outputType };
 
-            var act = () => _service.ExportUilmFile(request);
+            var act = () => _service.RunUilmExportAsync(request);
 
-            (await act.Should().NotThrowAsync()).Which.Should().BeFalse();
+            var outcome = (await act.Should().NotThrowAsync()).Which;
+            outcome.Status.Should().Be(UilmExportStatus.Failed);
+            outcome.ErrorCode.Should().Be(UilmExportErrorCodes.NoDefaultLanguage);
+            outcome.Unexpected.Should().BeNull();
             _keyRepositoryMock.Verify(r => r.GetUilmApplications<BlocksLanguageModule>(
                 It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()), Times.Never);
-            _keyRepositoryMock.Verify(r => r.GetUilmResourceKeys(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.GetUilmResourceKeysForExportAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>()), Times.Never);
         }
 
         [Fact]
@@ -1031,20 +1106,17 @@ namespace Localization.DomainService.Tests
             _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(
                 It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
                 .ReturnsAsync(new List<BlocksLanguageModule>());
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>());
             _keyRepositoryMock.Setup(r => r.GetAllLanguagesAsync(It.IsAny<string>()))
                 .ReturnsAsync(new List<BlocksLanguage> { new() { LanguageCode = "de-DE" } });
             var jsonGen = new Mock<JsonOutputGeneratorService>();
             _serviceProviderMock.Setup(s => s.GetService(typeof(JsonOutputGeneratorService))).Returns(jsonGen.Object);
             string? defaultCode = null;
-            jsonGen.Setup(x => x.GenerateAsync<string>(It.IsAny<List<BlocksLanguage>>(), It.IsAny<List<BlocksLanguageModule>>(),
+            jsonGen.Setup(x => x.GenerateAsync<MemoryStream>(It.IsAny<List<BlocksLanguage>>(), It.IsAny<List<BlocksLanguageModule>>(),
                     It.IsAny<List<BlocksLanguageKey>>(), It.IsAny<string>()))
                 .Callback<List<BlocksLanguage>, List<BlocksLanguageModule>, List<BlocksLanguageKey>, string>((_, _, _, code) => defaultCode = code)
-                .ReturnsAsync((string?)null);
+                .ReturnsAsync((MemoryStream?)null);
 
-            await _service.ExportUilmFile(new UilmExportEvent { FileId = "file-1", ProjectKey = "proj", OutputType = OutputType.Json });
+            await _service.RunUilmExportAsync(new UilmExportEvent { FileId = "file-1", ProjectKey = "proj", OutputType = OutputType.Json });
 
             defaultCode.Should().Be("de-DE");
         }
@@ -1116,9 +1188,12 @@ namespace Localization.DomainService.Tests
             var provider = new Mock<IServiceProvider>();
             provider.Setup(p => p.GetService(typeof(ILocalizationUniquenessRepository))).Returns(_uniqueness);
             var storageDriver = new Mock<IStorageDriverService>();
+            // SPEC20: only the project's languages are imported.
+            var languages = new Mock<ILanguageManagementService>();
+            languages.Setup(l => l.GetLanguagesAsync()).ReturnsAsync(new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English" }, new() { LanguageCode = "de-DE", LanguageName = "German" } });
             return new KeyManagementService(keyRepository,
                 new Mock<IKeyTimelineRepository>().Object, new Mock<ILanguageFileGenerationHistoryRepository>().Object,
-                new Mock<IValidator<KeyModel>>().Object, NullLogger<KeyManagementService>.Instance, new Mock<ILanguageManagementService>().Object,
+                new Mock<IValidator<KeyModel>>().Object, NullLogger<KeyManagementService>.Instance, languages.Object,
                 new Mock<IModuleManagementService>().Object, new Mock<IMessageClient>().Object, new Mock<IAssistantService>().Object,
                 storageDriver.Object, new StorageHelper(NullLogger<StorageHelper>.Instance, storageDriver.Object), provider.Object,
                 new Mock<INotificationService>().Object, new Mock<IGlossaryRepository>().Object);

@@ -234,7 +234,9 @@ describe("ExtensionGuides setup-step screenshots (SPEC22)", () => {
 
   // The trigger's accessible name starts with the step number ("2Open Manage Instances").
   const stepTrigger = (title: string) =>
-    screen.getByRole("button", { name: new RegExp(`^\\d+\\s*${title}$`) });
+    screen.getByRole("button", {
+      name: (name) => /^\d+/.test(name) && name.replace(/^\d+\s*/, "") === title,
+    });
 
   it("renders no screenshot while every step is collapsed (C2)", () => {
     render(<ExtensionGuides />);

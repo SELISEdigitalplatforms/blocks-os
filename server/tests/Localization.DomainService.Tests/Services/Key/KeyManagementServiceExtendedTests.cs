@@ -486,73 +486,6 @@ namespace Localization.DomainService.Tests
 
         #endregion
 
-        #region ExtractModelsFromCsv additional tests
-
-        [Fact]
-        public void ExtractModelsFromCsv_MultipleLanguages_ParsesAll()
-        {
-            var csv = "ItemId,ModuleId,Module,KeyName,en-US,en-US_CharacterLength,de-DE,de-DE_CharacterLength\n" +
-                      "1,m1,auth,hello,Hello,5,Hallo,5\n" +
-                      "2,m1,auth,bye,Bye,3,Tschuss,7\n";
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
-            var method = GetStaticMethod("ExtractModelsFromCsv");
-            var result = method.Invoke(null, new object[] { stream }) as List<LanguageJsonModel>;
-            result.Should().HaveCount(2);
-            result![0].Resources.Should().HaveCount(2);
-            result[1].Resources.Should().HaveCount(2);
-        }
-
-        [Fact]
-        public void ExtractModelsFromCsv_EmptyCharacterLength_DefaultsToZero()
-        {
-            var csv = "ItemId,ModuleId,Module,KeyName,bn-BD,bn-BD_CharacterLength,de-DE,de-DE_CharacterLength,en-US\n" +
-                      "1,m1,app-pricing,ADMIN_APPROVAL_NEEDED,,,Freigabe benötigt,0,Admin approval needed\n";
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
-            var method = GetStaticMethod("ExtractModelsFromCsv");
-            var result = method.Invoke(null, new object[] { stream }) as List<LanguageJsonModel>;
-            result.Should().HaveCount(1);
-            result![0].Resources.Should().HaveCount(3);
-            result[0].Resources.Should().OnlyContain(r => r.CharacterLength == 0);
-        }
-
-        [Fact]
-        public void ExtractModelsFromCsv_EmptyStream_ReturnsEmpty()
-        {
-            var csv = "ItemId,ModuleId,Module,KeyName\n";
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
-            var method = GetStaticMethod("ExtractModelsFromCsv");
-            var result = method.Invoke(null, new object[] { stream }) as List<LanguageJsonModel>;
-            result.Should().BeEmpty();
-        }
-
-        #endregion
-
-        #region ExtractModelsFromJson additional tests
-
-        [Fact]
-        public void ExtractModelsFromJson_MultipleModels_ParsesAll()
-        {
-            var json = @"[
-                {""_id"":""1"",""Module"":""auth"",""KeyName"":""hello"",""Resources"":[{""Culture"":""en"",""Value"":""Hello""}]},
-                {""_id"":""2"",""Module"":""auth"",""KeyName"":""bye"",""Resources"":[{""Culture"":""en"",""Value"":""Bye""}]}
-            ]";
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
-            var method = GetStaticMethod("ExtractModelsFromJson");
-            var result = method.Invoke(null, new object[] { stream }) as List<LanguageJsonModel>;
-            result.Should().HaveCount(2);
-        }
-
-        [Fact]
-        public void ExtractModelsFromJson_EmptyArray_ReturnsEmpty()
-        {
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes("[]"));
-            var method = GetStaticMethod("ExtractModelsFromJson");
-            var result = method.Invoke(null, new object[] { stream }) as List<LanguageJsonModel>;
-            result.Should().BeEmpty();
-        }
-
-        #endregion
-
         #region SendTranslateAllEvent
 
         [Fact]
@@ -577,10 +510,10 @@ namespace Localization.DomainService.Tests
 
         #endregion
 
-        #region SendUilmExportEvent
+        #region QueueUilmExportAsync
 
         [Fact]
-        public async Task SendUilmExportEvent_PublishesToQueueWithNewFileId()
+        public async Task QueueUilmExportAsync_PublishesToQueueWithNewFileId()
         {
             var request = new UilmExportRequest
             {
@@ -595,12 +528,19 @@ namespace Localization.DomainService.Tests
                 ReferenceFileId = "ref-1"
             };
 
-            await _service.SendUilmExportEvent(request);
+            _keyRepositoryMock.Setup(r => r.GetAllLanguagesAsync(It.IsAny<string>()))
+                .ReturnsAsync(new List<BlocksLanguage> { new() { LanguageCode = "en", IsDefault = true } });
+            _keyRepositoryMock.Setup(r => r.GetLanguageSettingAsync(It.IsAny<string>()))
+                .ReturnsAsync(new BlocksLanguage { LanguageCode = "en", IsDefault = true });
 
+            var response = await _service.QueueUilmExportAsync(request);
+
+            response.IsSuccess.Should().BeTrue();
             _messageClientMock.Verify(m => m.SendToConsumerAsync(
                 It.Is<ConsumerMessage<UilmExportEvent>>(msg =>
                     msg.Payload.ProjectKey == "proj" &&
-                    !string.IsNullOrEmpty(msg.Payload.FileId) &&
+                    msg.Payload.FileId == response.FileId &&
+                    msg.Payload.FileName == response.FileName &&
                     msg.Payload.OutputType == OutputType.Json)),
                 Times.Once);
         }
@@ -835,9 +775,10 @@ namespace Localization.DomainService.Tests
                 .ReturnsAsync((ClosedXML.Excel.XLWorkbook?)null);
 
             var request = CreateExportRequest(OutputType.Xlsx);
-            var result = await _service.ExportUilmFile(request);
+            var result = await _service.RunUilmExportAsync(request);
 
-            result.Should().BeFalse(); // workbook is null
+            result.Status.Should().Be(UilmExportStatus.Failed); // workbook is null
+            result.ErrorCode.Should().Be(UilmExportErrorCodes.InternalError);
         }
 
         [Fact]
@@ -855,9 +796,10 @@ namespace Localization.DomainService.Tests
                 .ReturnsAsync((string?)null);
 
             var request = CreateExportRequest(OutputType.Json);
-            var result = await _service.ExportUilmFile(request);
+            var result = await _service.RunUilmExportAsync(request);
 
-            result.Should().BeFalse();
+            result.Status.Should().Be(UilmExportStatus.Failed);
+            result.ErrorCode.Should().Be(UilmExportErrorCodes.InternalError);
         }
 
         [Fact]
@@ -875,9 +817,10 @@ namespace Localization.DomainService.Tests
                 .ReturnsAsync((string?)null);
 
             var request = CreateExportRequest(OutputType.Csv);
-            var result = await _service.ExportUilmFile(request);
+            var result = await _service.RunUilmExportAsync(request);
 
-            result.Should().BeFalse();
+            result.Status.Should().Be(UilmExportStatus.Failed);
+            result.ErrorCode.Should().Be(UilmExportErrorCodes.InternalError);
         }
 
         private void SetupExportMocks()
@@ -887,8 +830,8 @@ namespace Localization.DomainService.Tests
             _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(
                 It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
                 .ReturnsAsync(new List<BlocksLanguageModule>());
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
+            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeysForExportAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>()))
                 .ReturnsAsync(new List<BlocksLanguageKey>());
         }
 
@@ -1091,13 +1034,15 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
-        public void WriteToXlf_InvalidXml_ReturnsEmptyStream()
+        public void WriteToXlf_InvalidXml_FailsAsAnInvalidReferenceFile()
         {
+            // SPEC23 C6: an unreadable template no longer becomes an empty file reported as a success.
             using var badStream = new MemoryStream(Encoding.UTF8.GetBytes("not xml"));
             var method = GetInstanceMethod("WriteToXlf");
-            var result = method.Invoke(_service, new object[] { badStream, new Dictionary<string, string>(), "de" }) as MemoryStream;
-            result.Should().NotBeNull();
-            result!.Length.Should().Be(0);
+            var act = () => method.Invoke(_service, new object[] { badStream, new Dictionary<string, string>(), "de" });
+            act.Should().Throw<TargetInvocationException>()
+                .WithInnerException<UilmExportException>()
+                .Which.Code.Should().Be(UilmExportErrorCodes.ReferenceFileInvalid);
         }
 
         [Fact]
@@ -1124,43 +1069,6 @@ namespace Localization.DomainService.Tests
         #endregion
 
         #region GetLanguageResourceKeys (private)
-
-        [Fact]
-        public async Task GetLanguageResourceKeys_WithAppIds_FiltersKeys()
-        {
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>
-                {
-                    new() { ItemId = "k1", ModuleId = "app1" }
-                });
-
-            var method = GetInstanceMethod("GetLanguageResourceKeys");
-            var task = method.Invoke(_service, new object?[] { new List<string> { "app1" }, null, null })
-                as Task<List<BlocksLanguageKey>>;
-            
-            var result = await task!;
-            result.Should().HaveCount(1);
-        }
-
-        [Fact]
-        public async Task GetLanguageResourceKeys_WithoutAppIds_GetsAll()
-        {
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>
-                {
-                    new() { ItemId = "k1" },
-                    new() { ItemId = "k2" }
-                });
-
-            var method = GetInstanceMethod("GetLanguageResourceKeys");
-            var task = method.Invoke(_service, new object?[] { null, null, null })
-                as Task<List<BlocksLanguageKey>>;
-            
-            var result = await task!;
-            result.Should().HaveCount(2);
-        }
 
         #endregion
 
@@ -1801,39 +1709,6 @@ namespace Localization.DomainService.Tests
 
         #endregion
 
-        #region CreateUilmExportedFileEntryAsync (private)
-
-        [Fact]
-        public async Task CreateUilmExportedFileEntryAsync_SavesEntry()
-        {
-            _keyRepositoryMock.Setup(r => r.SaveUilmExportedFileAsync(It.IsAny<UilmExportedFile>()))
-                .Returns(Task.CompletedTask);
-
-            var method = typeof(KeyManagementService).GetMethod("CreateUilmExportedFileEntryAsync",
-                BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-            var task = method.Invoke(_service, new object[] { "file-1", "export.xlsx" }) as Task;
-            await task!;
-
-            _keyRepositoryMock.Verify(r => r.SaveUilmExportedFileAsync(It.IsAny<UilmExportedFile>()), Times.Once);
-        }
-
-        [Fact]
-        public async Task CreateUilmExportedFileEntryAsync_ExceptionSwallowed()
-        {
-            _keyRepositoryMock.Setup(r => r.SaveUilmExportedFileAsync(It.IsAny<UilmExportedFile>()))
-                .ThrowsAsync(new Exception("db error"));
-
-            var method = typeof(KeyManagementService).GetMethod("CreateUilmExportedFileEntryAsync",
-                BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-            var task = method.Invoke(_service, new object[] { "file-1", "export.xlsx" }) as Task;
-            // Should not throw
-            await task!;
-        }
-
-        #endregion
-
         #region CompareAndAddResources edge case
         
         [Fact]
@@ -2113,21 +1988,20 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task PublishUilmExportNotification_Success_LogsInfo()
         {
-            _notificationServiceMock.Setup(n => n.NotifyExportEvent(true, "f1", "msg1", "t1"))
-                .ReturnsAsync(true);
+            var outcome = new UilmExportOutcome { FileId = "f1", MessageCoRelationId = "msg1", Status = UilmExportStatus.Ready };
+            _notificationServiceMock.Setup(n => n.NotifyExportEvent(outcome)).ReturnsAsync(true);
 
-            await _service.PublishUilmExportNotification(true, "f1", "msg1", "t1");
+            await _service.PublishUilmExportNotification(outcome);
 
-            _notificationServiceMock.Verify(n => n.NotifyExportEvent(true, "f1", "msg1", "t1"), Times.Once);
+            _notificationServiceMock.Verify(n => n.NotifyExportEvent(outcome), Times.Once);
         }
 
         [Fact]
         public async Task PublishUilmExportNotification_Failure_LogsError()
         {
-            _notificationServiceMock.Setup(n => n.NotifyExportEvent(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
-                .ReturnsAsync(false);
+            _notificationServiceMock.Setup(n => n.NotifyExportEvent(It.IsAny<UilmExportOutcome>())).ReturnsAsync(false);
 
-            await _service.PublishUilmExportNotification(false, "f1", "msg1", "t1");
+            await _service.PublishUilmExportNotification(new UilmExportOutcome { FileId = "f1", MessageCoRelationId = "msg1", Status = UilmExportStatus.Failed });
         }
 
         [Fact]
@@ -2374,176 +2248,6 @@ namespace Localization.DomainService.Tests
             var result = await _service.GetUilmFile(new GetUilmFileRequest());
 
             result.Should().BeNull();
-        }
-
-        #endregion
-
-        #region ProcessJsonFile Tests - Using Individual Lookups and Separate Update/Insert
-
-        [Fact]
-        public async Task ProcessJsonFile_CallsGetUilmResourceKeyForEachKey()
-        {
-            // ProcessJsonFile uses GetUilmResourceKey individually (not batch)
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
-                .ReturnsAsync((BlocksLanguageKey?)null);
-
-            _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>());
-
-            _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
-                .ReturnsAsync(new List<BlocksLanguageModule>
-                {
-                    new() { ItemId = "m1", ModuleName = "auth" }
-                });
-
-            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
-                .Returns(Task.CompletedTask);
-
-            var method = typeof(KeyManagementService).GetMethod("ProcessJsonFile",
-                BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-            var dbApplications = new List<BlocksLanguageModule>
-            {
-                new() { ItemId = "m1", ModuleName = "auth" }
-            };
-            var languageJsonModels = new List<LanguageJsonModel>
-            {
-                new() { _id = "1", ModuleId = "m1", Module = "auth", KeyName = "key1", 
-                    Resources = new[] { new Resource { Culture = "en", Value = "Hello" } } },
-                new() { _id = "2", ModuleId = "m1", Module = "auth", KeyName = "key2", 
-                    Resources = new[] { new Resource { Culture = "en", Value = "World" } } }
-            };
-
-            var task = method.Invoke(_service, new object[] { dbApplications, languageJsonModels }) as Task;
-            await task!;
-
-            // Verify GetUilmResourceKey was called for each key individually
-            _keyRepositoryMock.Verify(r => r.GetUilmResourceKey(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()), Times.Exactly(2));
-        }
-
-        [Fact]
-        public async Task ProcessJsonFile_UsesExistingItemIdForUpdates()
-        {
-            var existingKey = new BlocksLanguageKey 
-            { 
-                ItemId = "existing-db-id", 
-                KeyName = "key1", 
-                ModuleId = "m1",
-                Resources = new[] { new Resource { Culture = "en", Value = "Old Value" } }
-            };
-
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
-                .ReturnsAsync(existingKey);
-
-            List<BlocksLanguageKey>? capturedKeys = null;
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
-                .Callback<List<BlocksLanguageKey>>(keys => capturedKeys = keys)
-                .ReturnsAsync(1L);
-
-            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
-                .Returns(Task.CompletedTask);
-
-            var method = typeof(KeyManagementService).GetMethod("ProcessJsonFile",
-                BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-            var dbApplications = new List<BlocksLanguageModule>
-            {
-                new() { ItemId = "m1", ModuleName = "auth" }
-            };
-            var languageJsonModels = new List<LanguageJsonModel>
-            {
-                new() { _id = "import-id", ModuleId = "m1", Module = "auth", KeyName = "key1", 
-                    Resources = new[] { new Resource { Culture = "de", Value = "Hallo" } } }
-            };
-
-            var task = method.Invoke(_service, new object[] { dbApplications, languageJsonModels }) as Task;
-            await task!;
-
-            // The key should use the existing DB ItemId, not the import ID
-            capturedKeys.Should().NotBeNull();
-            capturedKeys!.First().ItemId.Should().Be("existing-db-id");
-        }
-
-        [Fact]
-        public async Task ProcessJsonFile_GeneratesNewItemIdForInserts()
-        {
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
-                .ReturnsAsync((BlocksLanguageKey?)null); // No existing keys
-
-            List<BlocksLanguageKey>? capturedKeys = null;
-            _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
-                .Callback((List<BlocksLanguageKey> keys) => capturedKeys = keys.ToList())
-                .ReturnsAsync(new List<BlocksLanguageKey>());
-
-            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
-                .Returns(Task.CompletedTask);
-
-            var method = typeof(KeyManagementService).GetMethod("ProcessJsonFile",
-                BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-            var dbApplications = new List<BlocksLanguageModule>
-            {
-                new() { ItemId = "m1", ModuleName = "auth" }
-            };
-            var languageJsonModels = new List<LanguageJsonModel>
-            {
-                new() { _id = null, ModuleId = "m1", Module = "auth", KeyName = "newKey", 
-                    Resources = new[] { new Resource { Culture = "en", Value = "New" } } }
-            };
-
-            var task = method.Invoke(_service, new object[] { dbApplications, languageJsonModels }) as Task;
-            await task!;
-
-            capturedKeys.Should().NotBeNull();
-            capturedKeys!.First().ItemId.Should().NotBeNullOrEmpty();
-        }
-
-        [Fact]
-        public async Task ProcessJsonFile_MergesResourcesAndSavesCorrectly()
-        {
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(
-                It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
-                .ReturnsAsync((BlocksLanguageKey?)null);
-
-            List<BlocksLanguageKey>? capturedKeys = null;
-            _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
-                .Callback((List<BlocksLanguageKey> keys) => capturedKeys = keys.ToList())
-                .ReturnsAsync(new List<BlocksLanguageKey>());
-
-            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
-                .Returns(Task.CompletedTask);
-
-            var method = typeof(KeyManagementService).GetMethod("ProcessJsonFile",
-                BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-            var resources = new[] 
-            { 
-                new Resource { Culture = "en", Value = "Hello" },
-                new Resource { Culture = "de", Value = "Hallo" }
-            };
-
-            var dbApplications = new List<BlocksLanguageModule>
-            {
-                new() { ItemId = "m1", ModuleName = "auth" }
-            };
-            var languageJsonModels = new List<LanguageJsonModel>
-            {
-                new() { _id = "1", ModuleId = "m1", Module = "auth", KeyName = "key1", Resources = resources }
-            };
-
-            var task = method.Invoke(_service, new object[] { dbApplications, languageJsonModels }) as Task;
-            await task!;
-
-            capturedKeys.Should().NotBeNull();
-            var key = capturedKeys!.First();
-            key.Resources.Should().HaveCount(2);
-            key.Resources.Should().Contain(r => r.Culture == "en" && r.Value == "Hello");
-            key.Resources.Should().Contain(r => r.Culture == "de" && r.Value == "Hallo");
         }
 
         #endregion

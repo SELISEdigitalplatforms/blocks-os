@@ -687,9 +687,11 @@ export async function outgoingMailsFlow(page: Page) {
 // The E2E project has no mail and the runner has no inbound mailbox, so the details data is
 // stubbed with page.route; the file endpoints are hit for real where the spec asks for real 404s.
 // Regexes keep GetMailBoxMail? from matching GetMailBoxMails, ...Source or ...AttachmentFile.
-const MAIL_DETAILS_ROUTE = /\/api\/Mail\/GetMailBoxMail\?/;
-const MAIL_SOURCE_ROUTE = /\/api\/Mail\/GetMailBoxMailSource\?/;
-const MAIL_ATTACHMENT_FILE_ROUTE = /\/api\/Mail\/GetMailBoxMailAttachmentFile\?/;
+// Drift f681ad26 (2026-11-30): the console calls the mail API on the os host as /api/os/Mail/...
+// (it was /api/Mail/...), so the URL patterns accept both.
+const MAIL_DETAILS_ROUTE = /\/api\/(?:os\/)?Mail\/GetMailBoxMail\?/;
+const MAIL_SOURCE_ROUTE = /\/api\/(?:os\/)?Mail\/GetMailBoxMailSource\?/;
+const MAIL_ATTACHMENT_FILE_ROUTE = /\/api\/(?:os\/)?Mail\/GetMailBoxMailAttachmentFile\?/;
 
 const MAIL_SOURCE_BODY = "Subject: e2e\r\n\r\nE2E body";
 const SOURCE_FAILED = "The original message could not be loaded. Try again later.";

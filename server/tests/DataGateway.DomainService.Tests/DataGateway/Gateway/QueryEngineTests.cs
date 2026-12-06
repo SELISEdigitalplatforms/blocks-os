@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.DataAccess.Evaluation;
 using Blocks.Genesis.Entities.Data;
+using DataGateway.DomainService.Conversion;
 using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Models;
@@ -20,6 +21,7 @@ using MongoDB.Driver;
 using Moq;
 using DataGateway.DomainService.Tests.Infrastructure;
 using static DataGateway.DomainService.Tests.TestSupport;
+using SortDirection = DataGateway.DomainService.Models.SortDirection;
 
 namespace DataGateway.DomainService.Tests.Gateway;
 
@@ -380,5 +382,233 @@ public class QueryEngineTests : IDisposable
         _repo.Verify(r => r.GetItemsAsync(
             It.IsAny<string>(), It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<BsonDocument>(),
             It.IsAny<BsonDocument>(), It.IsAny<int>(), It.IsAny<int>()), Times.Once);
+    }
+
+    // ---- column rules on where / order and the legacy arguments (spec #270) ----
+
+    private const string BruttoRefusal = "Field 'brutto' cannot be used in 'where' or 'order': a column access rule protects it.";
+
+    /// <summary>
+    /// Product: <c>brutto</c> (Float) has its own Custom read level and a read column rule for admins only; Title and
+    /// the DTO <c>Supplier</c> (with a Custom-level, admins-only <c>Rating</c>) are otherwise left at Inherited.
+    /// </summary>
+    private static EntityModel Product()
+    {
+        var adminOnly = Group(PolicyLogicalOperator.AND, Rule(ConditionSource.AUTH, "roles", PolicyOperator.CONTAIN, staticValue: "admin"));
+        return new EntityModel(Schema(
+            schemaName: "Product",
+            collectionName: "Products",
+            fields: new()
+            {
+                Field("ItemId"),
+                Field("Title"),
+                Field("brutto", "Float", read: SchemaAccessLevel.Custom),
+                Field("Supplier", "Supplier", children: [Field("Name"), Field("Rating", "Int", read: SchemaAccessLevel.Custom)]),
+            },
+            policies: new()
+            {
+                Policy(PolicyType.CLS, PolicyOperation.READ, ["brutto"], adminOnly, priority: 1, name: "brutto-read"),
+                Policy(PolicyType.CLS, PolicyOperation.READ, ["Supplier.Rating"], adminOnly, priority: 1, name: "rating-read"),
+            }),
+            null);
+    }
+
+    private static Dictionary<string, object?> Op(string op, object value) => new() { [op] = value };
+
+    private static QueryCommand ProductQuery(
+        WhereNode? where = null, IReadOnlyList<OrderItem>? order = null, string? legacyFilter = null, string? legacySort = null,
+        int? pageNo = null) =>
+        new("getProducts", where, order, pageNo, null, ["ItemId", "Title"], legacyFilter, legacySort);
+
+    private void VerifyNoRead()
+    {
+        _repo.Verify(r => r.GetItemsAsync(
+            It.IsAny<string>(), It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<BsonDocument>(),
+            It.IsAny<BsonDocument>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+        _repo.Verify(r => r.CountAsync(It.IsAny<string>(), It.IsAny<FilterDefinition<BsonDocument>>()), Times.Never);
+        _repo.VerifyNoOtherCalls();
+    }
+
+    /// <summary>A signed-in caller who is not the root tenant; <paramref name="roles"/> decide the column rules.</summary>
+    private void NonRootCaller(params string[] roles)
+    {
+        ClearContext();
+        SetBlocksCloud(false);
+        SetContext(roles: roles);
+        SetupRepo([Doc("Alice")]);
+    }
+
+    /// <summary>E1 (C1, C2): a where on a protected number gives the same refusal whatever the probe, and reads nothing.</summary>
+    [Theory]
+    [InlineData("user")]
+    [InlineData("admin")]
+    public async Task WhereOnProtectedField_SameRefusalForEveryProbe_NoRead(string role)
+    {
+        NonRootCaller(role);
+        var probes = new List<WhereNode> { new(new Dictionary<string, object?> { ["brutto"] = Op("gt", 4000.0) }) };
+        foreach (var n in new[] { 1.0, 2500.0, 4000.0, 4001.0, 1_000_000.0 })
+            probes.Add(new(new Dictionary<string, object?> { ["ItemId"] = Op("eq", "p1"), ["brutto"] = Op("gte", n) }));
+
+        var messages = new List<string>();
+        foreach (var where in probes)
+        {
+            using var activity = new System.Diagnostics.Activity("request").Start();
+            var act = () => Engine().QueryAsync(Product(), ProductQuery(where));
+
+            var ex = (await act.Should().ThrowAsync<GatewayException>()).Which;
+            ex.Code.Should().Be(GraphQlConstant.ForbiddenErrorCode);
+            messages.Add(ex.Message);
+            // H13: logged as an authorization failure, before any query was built.
+            var operation = GatewayOperationActivity.GetOrCreate(activity);
+            operation.FailureKind.Should().Be(GatewayFailureKind.Authorization);
+            operation.FailureCode.Should().Be(GraphQlConstant.ForbiddenErrorCode);
+            operation.MongoQuery.Should().BeEmpty();
+        }
+
+        messages.Should().AllBe(BruttoRefusal);
+        VerifyNoRead();
+    }
+
+    /// <summary>E2 (H2): an order on a protected field.</summary>
+    [Fact]
+    public async Task OrderOnProtectedField_Refused_NoRead()
+    {
+        NonRootCaller();
+
+        var act = () => Engine().QueryAsync(Product(), ProductQuery(order: [new OrderItem("Title", SortDirection.ASC), new OrderItem("brutto", SortDirection.DESC)]));
+
+        (await act.Should().ThrowAsync<GatewayException>()).Which.Message.Should().Be(BruttoRefusal);
+        VerifyNoRead();
+    }
+
+    /// <summary>E3 (H3): inside nested and / or, and inside a DTO filter (named Dto.Field).</summary>
+    [Fact]
+    public async Task WhereOnProtectedField_InsideAndOrAndDto_Refused()
+    {
+        NonRootCaller();
+        var nested = new WhereNode(new Dictionary<string, object?>
+        {
+            ["and"] = new List<object?>
+            {
+                new Dictionary<string, object?> { ["Title"] = Op("eq", "a") },
+                new Dictionary<string, object?>
+                {
+                    ["or"] = new List<object?> { new Dictionary<string, object?> { ["brutto"] = Op("lt", 10.0) } },
+                },
+            },
+        });
+        var dto = new WhereNode(new Dictionary<string, object?>
+        {
+            ["Supplier"] = new Dictionary<string, object?> { ["Rating"] = Op("gte", 4) },
+        });
+
+        var byNested = () => Engine().QueryAsync(Product(), ProductQuery(nested));
+        var byDto = () => Engine().QueryAsync(Product(), ProductQuery(dto));
+
+        (await byNested.Should().ThrowAsync<GatewayException>()).Which.Message.Should().Be(BruttoRefusal);
+        (await byDto.Should().ThrowAsync<GatewayException>()).Which.Message.Should()
+            .Be("Field 'Supplier.Rating' cannot be used in 'where' or 'order': a column access rule protects it.");
+        VerifyNoRead();
+    }
+
+    /// <summary>E5 (C9): a legacy filter or sort on a protecting entity, even next to a valid typed where.</summary>
+    [Theory]
+    [InlineData("""{"brutto":{"$gt":4000}}""", null, "input.filter")]
+    [InlineData("""{"Title":"a"}""", """{"Title":1}""", "input.filter")]
+    [InlineData(null, """{"ItemId":1}""", "input.sort")]
+    [InlineData("""{"ItemId":"p1"}""", """{"Title":-1}""", "input.sort")]
+    public async Task LegacyArguments_OnAProtectingEntity_Refused_EvenWithATypedWhere(string? filter, string? sort, string argument)
+    {
+        NonRootCaller();
+        var typed = new WhereNode(new Dictionary<string, object?> { ["Title"] = Op("eq", "a") });
+
+        var alone = () => Engine().QueryAsync(Product(), ProductQuery(legacyFilter: filter, legacySort: sort));
+        var withTyped = () => Engine().QueryAsync(Product(), ProductQuery(typed, legacyFilter: filter, legacySort: sort));
+
+        var expected = $"Argument '{argument}' cannot be used on this entity: a column access rule protects some of its fields. Use 'where' and 'order' instead.";
+        (await alone.Should().ThrowAsync<GatewayException>()).Which.Message.Should().Be(expected);
+        (await withTyped.Should().ThrowAsync<GatewayException>()).Which.Message.Should().Be(expected);
+        VerifyNoRead();
+    }
+
+    /// <summary>H7, H8: the by-id legacy filter and not-supplied legacy values read as before.</summary>
+    [Theory]
+    [InlineData("""{"ItemId":"p1"}""", null)]
+    [InlineData("""{"_id":"p1"}""", "{}")]
+    [InlineData("{}", "{}")]
+    [InlineData(" {} ", null)]
+    [InlineData(null, null)]
+    [InlineData("  ", "  ")]
+    [InlineData("", "")]
+    public async Task LegacyByIdOrNotSupplied_ReadsAsBefore(string? filter, string? sort)
+    {
+        NonRootCaller();
+
+        var result = await Engine().QueryAsync(Product(), ProductQuery(legacyFilter: filter, legacySort: sort));
+
+        result.Items.Should().HaveCount(1);
+    }
+
+    /// <summary>E6 (C10): an unknown field, invalid paging and a row-rule refusal keep their own errors.</summary>
+    [Fact]
+    public async Task ExistingErrors_KeepPriorityOverTheColumnGuard()
+    {
+        NonRootCaller();
+        var protectedWhere = new WhereNode(new Dictionary<string, object?> { ["brutto"] = Op("gt", 1.0) });
+        var unknown = new WhereNode(new Dictionary<string, object?> { ["brutto"] = Op("gt", 1.0), ["Nope"] = Op("eq", "x") });
+
+        var byUnknown = () => Engine().QueryAsync(Product(), ProductQuery(unknown));
+        var byPaging = () => Engine().QueryAsync(Product(), ProductQuery(protectedWhere, pageNo: 0));
+        // The converter's own error, which the transports answer as VALIDATION_ERROR.
+        await byUnknown.Should().ThrowAsync<InvalidWhereFilterException>().WithMessage("*'Nope'*");
+        var pagingError = (await byPaging.Should().ThrowAsync<GatewayException>()).Which;
+
+        pagingError.Message.Should().NotBe(BruttoRefusal);
+        pagingError.Message.Should().Contain("pageNo");
+
+        // Read Custom with no row rule: the row rules refuse first, with their own message.
+        var denied = Product();
+        denied.Schema.ReadAccessLevel = SchemaAccessLevel.Custom;
+        var byRowRules = () => Engine().QueryAsync(denied, ProductQuery(protectedWhere, legacyFilter: """{"brutto":1}"""));
+        var rowRuleError = (await byRowRules.Should().ThrowAsync<GatewayException>()).Which;
+        rowRuleError.Code.Should().Be(GraphQlConstant.ForbiddenErrorCode);
+        rowRuleError.Message.Should().NotContain("column access rule");
+        VerifyNoRead();
+    }
+
+    /// <summary>E7 (H6): the root tenant (an impersonated token) filters and sorts on the protected field as before.</summary>
+    [Fact]
+    public async Task RootTenant_FiltersAndSortsOnTheProtectedField()
+    {
+        ClearContext();
+        SetBlocksCloud(false);
+        SetContext(impersonated: true);
+        SetupRepo([Doc("Alice"), Doc("Bob")]);
+        var where = new WhereNode(new Dictionary<string, object?> { ["brutto"] = Op("gt", 4000.0) });
+
+        var typed = await Engine().QueryAsync(Product(), ProductQuery(where, [new OrderItem("brutto", SortDirection.DESC)]));
+        var legacy = await Engine().QueryAsync(Product(), ProductQuery(legacyFilter: """{"brutto":{"$gt":4000}}""", legacySort: """{"brutto":-1}"""));
+
+        typed.Items.Should().HaveCount(2);
+        legacy.Items.Should().HaveCount(2);
+        (await typed.GetTotalCountAsync()).Should().Be(2);
+    }
+
+    /// <summary>E8 (H5): the id and unprotected fields filter and sort as before, totalCount included.</summary>
+    [Fact]
+    public async Task IdAndUnprotectedFields_ReadAsBefore()
+    {
+        NonRootCaller();
+        var where = new WhereNode(new Dictionary<string, object?>
+        {
+            ["ItemId"] = Op("eq", "p1"),
+            ["Title"] = Op("startsWith", "A"),
+            ["Supplier"] = new Dictionary<string, object?> { ["Name"] = Op("eq", "Acme") },
+        });
+
+        var result = await Engine().QueryAsync(Product(), ProductQuery(where, [new OrderItem("Title", SortDirection.ASC), new OrderItem("ItemId", SortDirection.DESC)]));
+
+        result.Items.Should().HaveCount(1);
+        (await result.GetTotalCountAsync()).Should().Be(1);
     }
 }

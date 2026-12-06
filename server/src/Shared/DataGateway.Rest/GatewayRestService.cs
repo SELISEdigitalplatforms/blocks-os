@@ -11,7 +11,6 @@ using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Models.Constants;
 using DataGateway.DomainService.Validators;
-using DataGateway.Rest.Access;
 using DataGateway.Rest.Entities;
 using DataGateway.Rest.Errors;
 using DataGateway.Rest.Logging;

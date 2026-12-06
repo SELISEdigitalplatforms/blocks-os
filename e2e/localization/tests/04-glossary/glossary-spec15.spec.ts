@@ -20,7 +20,6 @@ import {
   missingIdentityReason,
   openProjectRouteAs,
 } from "../../support/identities";
-import { withPublishReminder } from "../../support/publish-status";
 
 const FORBIDDEN_USAGE = { status: 403, json: {} };
 const COUNT_UNAVAILABLE =
@@ -468,7 +467,7 @@ test.describe("Glossary — SPEC15 edge cases", () => {
         bodies.length = 0;
         await yes.dblclick();
         await expect(dialog).toHaveCount(0, { timeout: 15_000 });
-        await expect(page.getByText(withPublishReminder("Keys translation in progress."), { exact: true })).toBeVisible();
+        await expect(page.getByText("Keys translation in progress.", { exact: true })).toBeVisible();
         expect(bodies).toHaveLength(1);
         expect(bodies[0]).not.toHaveProperty("moduleId");
       });

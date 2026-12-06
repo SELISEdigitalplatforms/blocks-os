@@ -33,7 +33,7 @@
  * - `os.idp.roles` (102 keys): idp/iam/modules/role-management
  * - `os.idp.rules` (192 keys): idp/data-access/rules
  * - `os.idp.security` (53 keys): idp/iam/security
- * - `os.idp.settings` (192 keys): idp/settings
+ * - `os.idp.settings` (208 keys): idp/settings
  * - `os.idp.signup-links` (136 keys): idp/iam/modules/signup-link-management
  * - `os.idp.users` (326 keys): cross-modules/idp/iam/modules/user-management
  * - `os.import-review` (15 keys): components/import-review (shared by the Function, Proxy and Data import dialogs)
@@ -42,11 +42,12 @@
  * - `os.invitation` (16 keys): pages/invitation
  * - `os.lmt` (403 keys): cross-modules/lmt, pages/lmt
  * - `os.people` (111 keys): pages/people, components/people
+ * - `os.platform-admin` (32 keys): pages/platform-admin
  * - `os.repositories` (26 keys): pages/repositories
  * - `os.secret-management` (8 keys): pages/secret-management
  * - `os.secrets` (203 keys): cross-modules/secrets
  * - `os.settings` (24 keys): pages/settings
- * - `os.shared` (250 keys): components (except those listed under feature modules), hooks, layouts, lib, routes, constants (navigation, breadcrumb, environment options, lmt/secret/auth nav)
+ * - `os.shared` (260 keys): components (except those listed under feature modules), hooks, layouts, lib, routes, constants (navigation, breadcrumb, environment options, lmt/secret/auth nav)
  * - `os.storage` (84 keys): cross-modules/storage
  * - `os.subscription-usage` (41 keys): pages/subscription-usage
  * - `os.utilities` (58 keys): cross-modules/utilities
@@ -94,6 +95,7 @@ import osIntegrationPage from "./os.integration-page.en.json";
 import osInvitation from "./os.invitation.en.json";
 import osLmt from "./os.lmt.en.json";
 import osPeople from "./os.people.en.json";
+import osPlatformAdmin from "./os.platform-admin.en.json";
 import osRepositories from "./os.repositories.en.json";
 import osSecretManagement from "./os.secret-management.en.json";
 import osSecrets from "./os.secrets.en.json";
@@ -144,6 +146,7 @@ registerTranslations("os.integration-page", osIntegrationPage);
 registerTranslations("os.invitation", osInvitation);
 registerTranslations("os.lmt", osLmt);
 registerTranslations("os.people", osPeople);
+registerTranslations("os.platform-admin", osPlatformAdmin);
 registerTranslations("os.repositories", osRepositories);
 registerTranslations("os.secret-management", osSecretManagement);
 registerTranslations("os.secrets", osSecrets);
