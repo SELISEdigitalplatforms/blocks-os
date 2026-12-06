@@ -10,8 +10,6 @@ namespace Functions.DomainService.TenantApp.Workspace
         public const string LibPath = "lib/index.ts";
 
         public const string Middleware =
-            "import type { FnMiddleware } from '@seliseblocks/client/functions';\n" +
-            "\n" +
             "/** Runs before every function. It only logs. Change it, or add more files in middleware/ (sub folders are fine). */\n" +
             "export default {\n" +
             "  async before(_input, ctx, next) {\n" +
@@ -21,16 +19,12 @@ namespace Functions.DomainService.TenantApp.Workspace
             "} satisfies FnMiddleware;\n";
 
         public const string Lib =
-            "import type { FnLog } from '@seliseblocks/client/functions';\n" +
-            "\n" +
             "/** Shared code lives in lib/. Import it from any file with `@lib/index`. */\n" +
             "export function logInfo(log: FnLog, message: string, data?: Record<string, unknown>): void {\n" +
             "  log.info(message, data);\n" +
             "}\n";
 
         public const string Init =
-            "import type { InitHooks } from '@seliseblocks/client/functions';\n" +
-            "\n" +
             "/** onStart runs once before the app is ready; onStop runs on shutdown after the last request. They only log. */\n" +
             "export default {\n" +
             "  async onStart(ctx) {\n" +

@@ -149,7 +149,7 @@
   "GUIDE.FACT_SECRETS": "Secrets and config",
   "GUIDE.FACT_STARTS": "How it starts",
   "GUIDE.FACT_WHO": "Who can call it",
-  "GUIDE.FROM_SDK": "From @seliseblocks/client/functions",
+  "GUIDE.FROM_SDK": "Types are built in, no import needed",
   "GUIDE.GET_STARTED": "Get started",
   "GUIDE.GROUPS": "{{count}} groups",
   "GUIDE.INSERT": "Insert at cursor",

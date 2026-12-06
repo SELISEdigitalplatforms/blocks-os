@@ -27,7 +27,7 @@ const configureTypeScript = (monaco: Monaco) => {
     // 2307 / 7016 / 2792: imports of `@lib/…` and npm packages resolve in the build, not in the browser.
     diagnosticCodesToIgnore: [2307, 7016, 2792],
   });
-  // The typed SDK, so `import type { FnContext } from "@seliseblocks/client/functions"` works in the editor; the build checks the real one.
+  // The typed SDK, so `FnContext` and the other author types are global in the editor; the build checks the real one.
   installSdkTypes(monaco);
 };
 

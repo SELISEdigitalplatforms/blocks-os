@@ -21,7 +21,7 @@ Blocks Redis (`CacheConnectionString`), both of which they already hold. See "Sy
 ### Writing and deploying functions
 
 1. Write the code (`export default`) and commit.
-   Use the current ctx names (types: `import type { FnHandler } from "@seliseblocks/client/functions"`):
+   Use the current ctx names (the types such as `FnHandler` are global: no import line):
    `ctx.request`, `ctx.response.setStatus/setHeader/setCookie`, `ctx.throwError`, `ctx.auth.requirePermission`,
    `ctx.secrets.get`, `ctx.cache.get/set/delete/increment/setExpiry/getMany`, `ctx.db.collection/transaction/
    toObjectId/newObjectId`, `ctx.queue.add`, `ctx.schedule.runAt`, `ctx.channels.publish/subscribe`, `ctx.websocket`,

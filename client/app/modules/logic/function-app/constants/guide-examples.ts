@@ -42,9 +42,7 @@ export const EXAMPLES: readonly IExample[] = [
     summary: "Create and read orders over HTTP, and answer clearly when the input is wrong.",
     category: "web",
     notes: ["Checks the input by hand, so it needs no package.", "Answers 400 with a code and a fix when something is missing."],
-    code: `import type { FnHandler } from "@seliseblocks/client/functions";
-
-interface NewOrder {
+    code: `interface NewOrder {
   sku?: string;
   qty?: number;
 }
@@ -76,8 +74,7 @@ export default orders;
     category: "web",
     notes: ["Public, because the other service has no sign-in. The signature is the check.", "Set the secret WEBHOOK_SECRET first."],
     needs: [{ kind: "secret", name: "WEBHOOK_SECRET" }],
-    code: `import type { FnHandler } from "@seliseblocks/client/functions";
-import { createHmac, timingSafeEqual } from "node:crypto";
+    code: `import { createHmac, timingSafeEqual } from "node:crypto";
 
 const webhook: FnHandler = async (_input, ctx) => {
   const secret = await ctx.secrets.get("WEBHOOK_SECRET");
@@ -102,9 +99,7 @@ export default webhook;
     summary: "Count yesterday's orders every morning and keep the result.",
     category: "schedule",
     notes: ["Runs every day at 06:00 UTC.", "On the free plan, schedules run when the app is awake.", "Change the time in the settings (cron: minute hour day month weekday)."],
-    code: `import type { FnHandler } from "@seliseblocks/client/functions";
-
-const dailyReport: FnHandler = async (_input, ctx) => {
+    code: `const dailyReport: FnHandler = async (_input, ctx) => {
   const end = new Date();
   end.setUTCHours(0, 0, 0, 0);
   const start = new Date(end.getTime() - 24 * 60 * 60_000);
@@ -125,9 +120,7 @@ export default dailyReport;
     summary: "Run your code when something happens in Blocks, such as a new user signing up.",
     category: "event",
     notes: ["Connect the action name in the settings to the event you want.", "The event arrives as the first argument."],
-    code: `import type { FnHandler } from "@seliseblocks/client/functions";
-
-interface SignupEvent {
+    code: `interface SignupEvent {
   userId: string;
   email?: string;
 }
@@ -151,9 +144,7 @@ export default onSignup;
     summary: "Answer the caller fast and do the slow work later, safely, even if it is tried twice.",
     category: "queue",
     notes: ["The first function queues the job; the job function has the action trigger.", "The idempotency key stops a second job for the same order.", "This example makes the job function; queue it from another function with ctx.queue.add."],
-    code: `import type { FnHandler } from "@seliseblocks/client/functions";
-
-interface MailJob {
+    code: `interface MailJob {
   orderId: string;
 }
 
@@ -180,9 +171,7 @@ export default sendMailJob;
     summary: "Let each caller make a few calls a minute, and answer politely after that.",
     category: "web",
     notes: ["Counts calls per caller address in the cache for 60 seconds.", "Change the number in LIMIT_PER_MINUTE."],
-    code: `import type { FnHandler } from "@seliseblocks/client/functions";
-
-const LIMIT_PER_MINUTE = 30;
+    code: `const LIMIT_PER_MINUTE = 30;
 
 const limitedSearch: FnHandler = async (_input, ctx) => {
   const calls = await ctx.cache.increment(\`search:\${ctx.request.ip}\`, 1, 60);
@@ -204,9 +193,7 @@ export default limitedSearch;
     summary: "A chat room: everyone in the room sees each message at once.",
     category: "websocket",
     notes: ["Each browser opens a socket; the function joins it to a channel.", "Messages go to the channel, and the platform relays them to every socket."],
-    code: `import type { FnHandler, FnWebSocketEvent } from "@seliseblocks/client/functions";
-
-const chatRoom: FnHandler<FnWebSocketEvent> = async (event, ctx) => {
+    code: `const chatRoom: FnHandler<FnWebSocketEvent> = async (event, ctx) => {
   const channel = \`room.\${ctx.request.params.room ?? "main"}\`;
   if (event.type === "open") {
     await ctx.websocket!.subscribe(channel);
@@ -230,9 +217,7 @@ export default chatRoom;
     summary: "Stop calls that have no signed-in user, for every function with the tag secured.",
     category: "middleware",
     notes: ["Runs before your functions, so they can trust ctx.user.", "Give a function the tag secured to include it."],
-    code: `import type { FnMiddleware } from "@seliseblocks/client/functions";
-
-const requireSignIn: FnMiddleware = {
+    code: `const requireSignIn: FnMiddleware = {
   before: (_input, ctx, next) => {
     if (!ctx.user) {
       ctx.throwError(401, "SIGN_IN_REQUIRED", "Sign in to use this.", "Send your sign-in token.");
@@ -252,9 +237,7 @@ export default requireSignIn;
     summary: "Read the signed-in person's profile with their own token, and use it in your answer.",
     category: "web",
     notes: ["ctx.blocks is a ready Blocks client: iam, data, mail, notifier, logic and more.", "It calls as the caller, with their token, so the caller must be signed in."],
-    code: `import type { FnHandler } from "@seliseblocks/client/functions";
-
-const whoAmI: FnHandler = async (_input, ctx) => {
+    code: `const whoAmI: FnHandler = async (_input, ctx) => {
   ctx.auth.requirePermission("profile::read");
   try {
     const me = await ctx.blocks.iam.me();
@@ -275,9 +258,7 @@ export default whoAmI;
     summary: "Move stock between two places so both changes happen, or neither does.",
     category: "web",
     notes: ["Inside the transaction use only tx, never ctx.db.", "A transaction is cancelled after 10 seconds."],
-    code: `import type { FnHandler } from "@seliseblocks/client/functions";
-
-interface Transfer {
+    code: `interface Transfer {
   sku: string;
   from: string;
   to: string;

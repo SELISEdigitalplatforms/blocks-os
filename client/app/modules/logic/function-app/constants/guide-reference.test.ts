@@ -7,8 +7,9 @@ import {
   itemById,
   type ICtxItem,
 } from "@/modules/logic/function-app/constants/guide-reference";
+import { CLIENT_TYPE_FILES } from "@/modules/logic/function-app/constants/client-types";
 import { EXAMPLES } from "@/modules/logic/function-app/constants/guide-examples";
-import { CLIENT_DECLARATIONS, SDK_DECLARATIONS } from "@/modules/logic/function-app/constants/sdk-types";
+import { GLOBAL_DECLARATIONS, SDK_DECLARATIONS } from "@/modules/logic/function-app/constants/sdk-types";
 import { DEFAULT_FILES, FUNCTION_TEMPLATES, middlewareTemplate } from "@/modules/logic/function-app/constants/templates";
 
 /** Member names of one interface (or object type) of the declarations (the lines at the member indent). */
@@ -29,6 +30,16 @@ const membersOf = (name: string, declarations = SDK_DECLARATIONS): string[] => {
 
 const mentions = (item: ICtxItem, member: string) => [item.signature.join("\n"), (item.members ?? []).join(" ")].join("\n").includes(member);
 
+describe("global author types", () => {
+  it("EveryTypeOfTheSdkModule_IsAlsoGlobal_WithItsGenerics", () => {
+    const exported = [...SDK_DECLARATIONS.matchAll(/^ {2}export (?:type|interface) (\w+)/gm)].map((match) => match[1]);
+    expect(exported).toContain("FnHandler");
+    expect(exported.filter((name) => !GLOBAL_DECLARATIONS.includes(`type ${name}`))).toEqual([]);
+    expect(GLOBAL_DECLARATIONS).toContain('type FnHandler<I = unknown, O = unknown> = import("@seliseblocks/client/functions").FnHandler<I, O>;');
+    expect(GLOBAL_DECLARATIONS).toContain("type FnUser = ");
+  });
+});
+
 describe("ctx reference", () => {
   it("EveryMemberOfFnContextAndFnResources_HasAnItem", () => {
     const members = [...membersOf("FnContext"), ...membersOf("FnResources")];
@@ -47,7 +58,8 @@ describe("ctx reference", () => {
   });
 
   it("EveryClientOfBlocksClient_IsNamedInTheCtxBlocksItem", () => {
-    const clients = membersOf("BlocksClient", CLIENT_DECLARATIONS);
+    const text = CLIENT_TYPE_FILES["client.d.ts"] ?? "";
+    const clients = [...(/export type BlocksClient = \{([^}]*)\}/.exec(text)?.[1] ?? "").matchAll(/^ {4}(\w+):/gm)].map((match) => match[1]);
     expect(clients).toContain("iam");
     const item = itemById(ITEM_OF_CONTEXT_MEMBER.blocks ?? "");
     expect(item).toBeDefined();
@@ -64,7 +76,7 @@ describe("ctx reference", () => {
     ].join("\n");
     const removed = /ctx\.(?:req|res|fail|secret|call|locals|socket|pubsub)\b|ctx\.blocks\.call\b|@blocks\/functions|wf:/g;
     expect(code.match(removed) ?? []).toEqual([]);
-    expect(code).toContain("@seliseblocks/client/functions");
+    expect(code).not.toContain("@seliseblocks/client/functions");
   });
 
   it("MiddlewareHooksAndNext_AreCovered", () => {
