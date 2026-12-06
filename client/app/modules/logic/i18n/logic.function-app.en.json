@@ -1073,5 +1073,17 @@
   "WHO_CAN_CALL.TOKEN_NOTE": "Direct access starts or stops after the user signs in again (it comes from their token). Role access changes on the next call.",
   "WHO_CAN_CALL.USERS_COUNT": "{{count}} users have it directly (no role). Read-only here.",
   "WHO_CAN_CALL.USERS_TITLE": "Users with direct access",
-  "WHO_CAN_CALL.RESOURCE_LOWERCASE": "access.resource must be lower case (IAM stores resources in lower case). Fix: use fn::orders::create, not fn::Orders::Create."
+  "WHO_CAN_CALL.RESOURCE_LOWERCASE": "access.resource must be lower case (IAM stores resources in lower case). Fix: use fn::orders::create, not fn::Orders::Create.",
+  "FN_SERVICE.FAILED": "The function service refused the request.",
+  "FN_SERVICE.FN_ACCESS_UNAVAILABLE": "Your permission could not be checked right now. Try again shortly.",
+  "FN_SERVICE.FN_COMMIT_INCOMPLETE": "A file of this version is missing, so it cannot be deployed. Save a new version and deploy that.",
+  "FN_SERVICE.FN_FORBIDDEN": "You do not have the permission for this function app action.",
+  "FN_SERVICE.FN_NO_PREVIOUS_VERSION": "There is no previous version to roll back to.",
+  "FN_SERVICE.FN_PROJECT_NOT_READY": "The project is not set up for functions yet. Try again in a minute.",
+  "FN_SERVICE.FN_RATE_LIMITED": "Too many requests right now. Wait a moment and try again.",
+  "FN_SERVICE.FN_TENANT_BUSY": "Another deploy is running. Wait for it to finish.",
+  "FN_SERVICE.FN_TOO_MANY_STREAMS": "Too many live views are open for this project. Close one and try again.",
+  "FN_SERVICE.FN_UNAUTHORIZED": "Your sign-in was not accepted by the function service. Sign in again and retry.",
+  "FN_SERVICE.NO_PROJECT": "Select a project first.",
+  "FN_SERVICE.UNREACHABLE": "The function service cannot be reached. Check your connection and try again."
 }

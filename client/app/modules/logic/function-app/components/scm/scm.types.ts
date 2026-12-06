@@ -1,4 +1,4 @@
-import type { IBuildFinding, IDeployEntry, IWorkspaceCommit, WorkspaceFileStatus } from "@/modules/logic/function-app/types/function-app.types";
+import type { IWorkspaceCommit, WorkspaceFileStatus } from "@/modules/logic/function-app/types/function-app.types";
 
 /** `to` value that means the working copy (the person's unsaved changes). */
 export const DRAFT = "draft";
@@ -39,14 +39,6 @@ export interface ISaveVersionResult {
   commit: IWorkspaceCommit | null;
   conflicts: string[];
   version: number;
-}
-
-/** A deploy of the list with its build result. */
-export interface IDeployListItem extends IDeployEntry {
-  buildStatus: string | null;
-  errorCount: number;
-  warningCount: number;
-  findings: IBuildFinding[];
 }
 
 /** `GET config-status`: which config values and secrets have a value (never the value). */

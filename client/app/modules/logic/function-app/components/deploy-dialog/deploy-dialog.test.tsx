@@ -175,6 +175,6 @@ describe("DeployDialog", () => {
 
     expect(await screen.findByText("v13 is live")).toBeVisible();
     expect(service.current.deploy).not.toHaveBeenCalled();
-    expect(service.current.openStream).toHaveBeenCalledWith("/functionapp/deploys/d9/events", expect.anything());
+    expect(service.current.openStream).toHaveBeenCalledWith("/deploys/d9/events", expect.anything(), null);
   });
 });

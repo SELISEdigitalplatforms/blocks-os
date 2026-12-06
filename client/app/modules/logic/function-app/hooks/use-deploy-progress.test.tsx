@@ -44,3 +44,40 @@ describe("useDeployProgress", () => {
     unmount();
   });
 });
+
+describe("useDeployProgress reconnect", () => {
+  const stageEvent = (id: string, status: string, stage: string) =>
+    `id: ${id}\nevent: stage\ndata: ${JSON.stringify({ deployId: "d1", tenantId: "T", kind: "deploy", status, stage, createdAt: "x", updatedAt: "x", warnings: [] })}\n\n`;
+  const body = (text: string) =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(text));
+        controller.close();
+      },
+    });
+
+  beforeEach(() => {
+    service.current = createServiceMock();
+  });
+
+  it("OpensTheStreamAgainWithLastEventId_WhenItEndsBeforeTheDeployIsOver", async () => {
+    service.current.openStream
+      .mockResolvedValueOnce(body(stageEvent("t1/running/building", "running", "building")))
+      .mockResolvedValueOnce(body(stageEvent("t2/succeeded/done", "succeeded", "done")));
+    const { result } = renderHook(() => useDeployProgress("d1"));
+
+    await waitFor(() => expect(result.current.outcome).toBe("succeeded"), { timeout: 4000 });
+    expect(service.current.openStream).toHaveBeenNthCalledWith(1, "/deploys/d1/events", expect.anything(), null);
+    expect(service.current.openStream).toHaveBeenNthCalledWith(2, "/deploys/d1/events", expect.anything(), "t1/running/building");
+    expect(service.current.getDeploy).not.toHaveBeenCalled();
+  });
+
+  it("ReadsTheRecordInstead_WhenTheStreamIsRefusedForGood", async () => {
+    service.current.openStream.mockResolvedValueOnce(body(stageEvent("t1", "running", "building"))).mockRejectedValue(Object.assign(new Error("no"), { status: 403 }));
+    service.current.getDeploy.mockResolvedValue({ deployId: "d1", tenantId: "T", kind: "deploy", status: "succeeded", stage: "done", createdAt: "x", updatedAt: "x", warnings: [] });
+    const { result } = renderHook(() => useDeployProgress("d1"));
+
+    await waitFor(() => expect(result.current.outcome).toBe("succeeded"), { timeout: 4000 });
+    expect(service.current.openStream).toHaveBeenCalledTimes(2);
+  });
+});

@@ -1,7 +1,7 @@
 /** i18n namespace of the Tenant Function App screens (`modules/logic/i18n/logic.function-app.en.json`). */
 export const FUNCTION_APP_MODULE = "logic.function-app";
 
-/** Paths under `api.logic` (base `/api/logic`). */
+/** Paths under `api.logic` (base `/api/logic`). Deploy, status, live, runs, logs and scans go to the Function BE (`fn-service.client`). */
 const BASE = "/functionapp";
 
 export const FUNCTION_APP_ENDPOINTS = {
@@ -13,28 +13,19 @@ export const FUNCTION_APP_ENDPOINTS = {
   WORKSPACE_HISTORY: `${BASE}/workspace/history`,
   WORKSPACE_COMMITS: `${BASE}/workspace/commits`,
   WORKSPACE_RESTORE: `${BASE}/workspace/restore`,
-  DEPLOYS: `${BASE}/deploys`,
-  ROLLBACK: `${BASE}/rollback`,
-  PAUSE: `${BASE}/pause`,
-  RESUME: `${BASE}/resume`,
-  STATUS: `${BASE}/status`,
-  LIVE: `${BASE}/live`,
-  LIVE_STREAM: `${BASE}/live/stream`,
-  /** Appended to `FUNCTIONS/<id>`: the live log lines of one function (Server-Sent Events). */
-  FUNCTION_LOGS_STREAM_SUFFIX: "/logs/stream",
-  RUNS: `${BASE}/runs`,
+  /** OS: tenant logins and snapshot, asked before every deploy or rollback (the service itself is called directly). */
+  PREPARE: `${BASE}/prepare`,
+  /** OS: the plan it keeps and writes into the tenant snapshot. */
+  PLAN: `${BASE}/plan`,
   SETTINGS: `${BASE}/settings`,
   /** Deployed functions with visibility, access rules and routes (workflow function step). */
   FUNCTIONS: `${BASE}/functions`,
-  MONITOR_RUNS: `${BASE}/monitor/runs`,
   MONITOR_STATS: `${BASE}/monitor/stats`,
   MONITOR_POD_EVENTS: `${BASE}/monitor/pod-events`,
   MONITOR_AUDIT: `${BASE}/monitor/audit`,
   MONITOR_BUILDS: `${BASE}/monitor/builds`,
   PACKAGES_SEARCH: `${BASE}/packages/search`,
   PACKAGES_VERSIONS: `${BASE}/packages/versions`,
-  SCANS_PACKAGES: `${BASE}/scans/packages`,
-  SCANS_COMMITS: `${BASE}/scans/commits`,
   PLAYGROUND_SAVED: `${BASE}/playground/saved`,
   PLAYGROUND_ACTION: `${BASE}/playground/action`,
   PLAYGROUND_SCHEDULE: `${BASE}/playground/schedule`,

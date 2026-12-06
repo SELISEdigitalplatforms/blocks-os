@@ -116,6 +116,24 @@ export interface IDeployEntry {
   nodeVersion?: string | null;
 }
 
+/** `GET .../deploys` of the Function BE. */
+export interface IFnDeployList {
+  total: number;
+  items: {
+    deployId: string;
+    kind: "deploy" | "rollback";
+    buildId?: string;
+    commitId?: string;
+    requestedBy?: string;
+    nodeVersion?: string;
+    status: string;
+    stage: string;
+    createdAt: string;
+    updatedAt: string;
+    errorCode?: string;
+  }[];
+}
+
 export type BuildStage = "validate" | "hash" | "sast" | "packages" | "typecheck" | "lint" | "bundle" | "sca" | "start" | "image";
 
 export interface IBuildFinding {

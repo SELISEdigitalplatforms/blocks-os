@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-const scan = vi.hoisted(() => ({ scanPackages: vi.fn(), getCommitScan: vi.fn() }));
+const scan = vi.hoisted(() => ({ scanPackages: vi.fn(), scanCommit: vi.fn() }));
 vi.mock("@/modules/logic/function-app/services/security-scan.service", () => ({ securityScanService: scan }));
 const toasts = vi.hoisted(() => ({ showErrorToast: vi.fn(), showInfoToast: vi.fn(), showSuccessToast: vi.fn() }));
 vi.mock("@/hooks/use-toast", () => toasts);

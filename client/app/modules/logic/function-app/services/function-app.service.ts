@@ -1,9 +1,10 @@
-import { api, getRuntimeEnv } from "@/lib/http-client";
+import { api } from "@/lib/http-client";
 import {
   FUNCTION_APP_ENDPOINTS as E,
   FUNCTION_CALL_PREFIX,
 } from "@/modules/logic/function-app/constants/function-app.constant";
 import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
+import { currentTenant, fnOpenStream, fnRequest } from "@/modules/logic/function-app/services/fn-service.client";
 import {
   type IWorkspaceChangeOp,
   type IWorkspaceChangesResult,
@@ -14,6 +15,7 @@ import type {
   ICommitResult,
   IDeployEntry,
   IDeployRecord,
+  IFnDeployList,
   IFunctionAppSettings,
   IMinutePoint,
   INpmPackageHit,
@@ -103,48 +105,51 @@ export class FunctionAppService {
   restore = (commitId: string, path: string | null, expectedVersion: number): Promise<{ version: number }> =>
     this.http.post(E.WORKSPACE_RESTORE, { commitId, path, expectedVersion });
 
-  // Deploy and control
-  deploy = (commitId: string): Promise<IDeployEntry> => this.http.post(E.DEPLOYS, { commitId });
-
-  getDeploys = (page: number, size: number): Promise<IPage<IDeployEntry>> =>
-    this.http.get(`${E.DEPLOYS}${query({ page, size })}`);
-
-  getDeploy = (deployId: string): Promise<IDeployRecord | null> =>
-    this.http.get(`${E.DEPLOYS}/${encodeURIComponent(deployId)}`);
-
-  rollback = (): Promise<IDeployEntry> => this.http.post(E.ROLLBACK, {});
-
-  pause = (): Promise<void> => this.http.post(E.PAUSE, {});
-
-  resume = (): Promise<void> => this.http.post(E.RESUME, {});
-
-  getStatus = (): Promise<ITenantStatus | null> => this.http.get(E.STATUS);
-
-  getLive = (): Promise<ITenantLive | null> => this.http.get(E.LIVE);
-
-  getRunTail = (requestId: string, after = 0): Promise<IRunLogTail | null> =>
-    this.http.get(`${E.RUNS}/${encodeURIComponent(requestId)}/tail${query({ after })}`);
-
-  /**
-   * A GET Server-Sent Events stream (deploy events, live view). The shared client streams only with POST, so this is
-   * a plain fetch with the console's cookie session and `x-blocks-key`, like every other call of the client.
-   */
-  openStream = async (path: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> => {
-    const headers: Record<string, string> = { Accept: "text/event-stream" };
-    const key = getRuntimeEnv("BLOCKS_X_BLOCKS_KEY");
-    if (key) headers["X-Blocks-Key"] = key;
-    const response = await fetch(`${sameOrigin()}/api/logic${path}`, { headers, credentials: "include", signal });
-    if (!response.ok || !response.body) throw Object.assign(new Error(`stream ${response.status}`), { status: response.status });
-    return response.body;
+  // Deploy and control: the blocks-functions user API, called from here (OS BE never calls it). Long operations answer
+  // 202 at once; their progress comes from the deploy's event stream.
+  /** OS issues the tenant logins and writes the snapshot the pods start from; then the service is asked. */
+  deploy = async (commitId: string): Promise<IDeployEntry> => {
+    await this.http.post(E.PREPARE, {});
+    const accepted = await fnRequest<{ deployId: string }>("/deploys", { method: "POST", body: { commitId } });
+    return acceptedEntry(accepted.deployId, "deploy", commitId);
   };
 
-  deployEventsPath = (deployId: string) => `${E.DEPLOYS}/${encodeURIComponent(deployId)}/events`;
+  /** Newest first, as the service keeps them (`{ items, total }` mapped to the console's page). */
+  getDeploys = async (page: number, size: number): Promise<IPage<IDeployEntry>> => {
+    const list = await fnRequest<IFnDeployList>(`/deploys${query({ page, size })}`);
+    return { items: (list?.items ?? []).map(deployEntryOf), totalCount: list?.total ?? 0 };
+  };
 
-  liveStreamPath = () => E.LIVE_STREAM;
+  getDeploy = (deployId: string): Promise<IDeployRecord | null> => fnRequest(`/deploys/${encodeURIComponent(deployId)}`);
+
+  rollback = async (): Promise<IDeployEntry> => {
+    await this.http.post(E.PREPARE, {});
+    const accepted = await fnRequest<{ deployId: string }>("/rollback", { method: "POST" });
+    return acceptedEntry(accepted.deployId, "rollback", null);
+  };
+
+  pause = (): Promise<void> => fnRequest("/pause", { method: "POST" });
+
+  resume = (): Promise<void> => fnRequest("/resume", { method: "POST" });
+
+  getStatus = (): Promise<ITenantStatus | null> => fnRequest("/status");
+
+  getLive = (): Promise<ITenantLive | null> => fnRequest("/live");
+
+  getRunTail = (requestId: string, after = 0): Promise<IRunLogTail | null> =>
+    fnRequest(`/runs/${encodeURIComponent(requestId)}/logs${query({ after })}`);
+
+  /** A Server-Sent Events stream of the service; `lastEventId` resumes after that event. */
+  openStream = (path: string, signal: AbortSignal, lastEventId?: string | null): Promise<ReadableStream<Uint8Array>> =>
+    fnOpenStream(path, signal, lastEventId);
+
+  deployEventsPath = (deployId: string) => `/deploys/${encodeURIComponent(deployId)}/events`;
+
+  liveStreamPath = () => "/live/stream";
 
   /** The live log stream of one function; the service ends it after a few minutes, the caller opens it again. */
   openFunctionLogs = (functionId: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> =>
-    this.openStream(`${E.FUNCTIONS}/${encodeURIComponent(functionId)}${E.FUNCTION_LOGS_STREAM_SUFFIX}`, signal);
+    fnOpenStream(`/functions/${encodeURIComponent(functionId)}/logs/stream`, signal);
 
   // Settings
   getSettings = (): Promise<IFunctionAppSettings> => this.http.get(E.SETTINGS);
@@ -154,11 +159,9 @@ export class FunctionAppService {
 
   // Monitor
   /** Run history from the Function BE (`FunctionRuns`), newest first; `before` pages backwards. */
-  getRuns = (filters: IFunctionRunFilters): Promise<IFunctionRunList> =>
-    this.http.get(`${E.MONITOR_RUNS}${query({ ...filters })}`);
+  getRuns = (filters: IFunctionRunFilters): Promise<IFunctionRunList> => fnRequest(`/runs${query({ ...filters })}`);
 
-  getRun = (requestId: string): Promise<IFunctionRunDetail> =>
-    this.http.get(`${E.MONITOR_RUNS}/${encodeURIComponent(requestId)}`);
+  getRun = (requestId: string): Promise<IFunctionRunDetail> => fnRequest(`/runs/${encodeURIComponent(requestId)}`);
 
   getStats = (from: string, to: string, functionId?: string | null): Promise<IMinutePoint[]> =>
     this.http.get(`${E.MONITOR_STATS}${query({ from, to, functionId })}`);
@@ -169,7 +172,18 @@ export class FunctionAppService {
   getBuilds = (page: number, size: number): Promise<IPage<IBuildEntry>> =>
     this.http.get(`${E.MONITOR_BUILDS}${query({ page, size })}`);
 
-  getBuild = (buildId: string): Promise<IBuildEntry> => this.http.get(`${E.MONITOR_BUILDS}/${encodeURIComponent(buildId)}`);
+  /** One build (OS record) with its report, which OS does not store: read from the service's deploy record. */
+  getBuild = async (buildId: string): Promise<IBuildEntry> => {
+    const build = await this.http.get<IBuildEntry>(`${E.MONITOR_BUILDS}/${encodeURIComponent(buildId)}`);
+    if (build.reportJson || !build.deployId) return build;
+    try {
+      const record = await this.getDeploy(build.deployId);
+      return record?.report ? { ...build, reportJson: JSON.stringify(record.report) } : build;
+    } catch {
+      // The service keeps deploys for its own retention or cannot answer: the build is shown without its report.
+      return build;
+    }
+  };
 
   getAudit = (page: number, size: number): Promise<IPage<IAuditEvent>> =>
     this.http.get(`${E.MONITOR_AUDIT}${query({ page, size })}`);
@@ -235,5 +249,36 @@ export interface IConfigStatus {
   config: Record<string, { set: boolean }>;
   secrets: Record<string, { set: boolean; reason?: SecretReason | null }>;
 }
+
+/** A deploy the service just accepted, until the list shows it. */
+const acceptedEntry = (deployId: string, kind: "deploy" | "rollback", commitId: string | null): IDeployEntry => ({
+  deployId,
+  tenantId: currentTenant(),
+  kind,
+  commitId,
+  buildId: null,
+  requestedBy: null,
+  requestedAt: new Date().toISOString(),
+  status: "queued",
+  stage: "queued",
+  errorCode: null,
+  finishedAt: null,
+});
+
+/** A deploy of the service's list as the console shows it. */
+export const deployEntryOf = (item: IFnDeployList["items"][number]): IDeployEntry => ({
+  deployId: item.deployId,
+  tenantId: currentTenant(),
+  kind: item.kind,
+  commitId: item.commitId ?? null,
+  buildId: item.buildId ?? null,
+  requestedBy: item.requestedBy ?? null,
+  requestedAt: item.createdAt,
+  status: item.status,
+  stage: item.stage,
+  errorCode: item.errorCode ?? null,
+  finishedAt: item.stage === "done" ? item.updatedAt : null,
+  nodeVersion: item.nodeVersion ?? null,
+});
 
 export const functionAppService = new FunctionAppService();

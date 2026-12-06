@@ -15,7 +15,6 @@ const scm = vi.hoisted(() => ({
   getDiff: vi.fn(),
   getConflict: vi.fn(),
   getConfigStatus: vi.fn(),
-  getDeploys: vi.fn(),
 }));
 vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
   get functionAppService() {
