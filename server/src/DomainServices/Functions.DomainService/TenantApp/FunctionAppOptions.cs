@@ -102,7 +102,7 @@ namespace Functions.DomainService.TenantApp
 
         /// <summary>
         /// Run grants: a later attempt of a function run gets a fresh token of the caller who started it (the old
-        /// platform's delegated retries). Off by default; the limits below apply when it is on.
+        /// platform's delegated retries). On by default; set false as the off switch. The limits below apply when it is on.
         /// </summary>
         public sealed class RunGrantOptions
         {
@@ -113,7 +113,7 @@ namespace Functions.DomainService.TenantApp
             public const int MaxAttemptsLimit = 10;
 
             /// <summary>Off = holding answers 503 and no token is issued.</summary>
-            public bool Enabled { get; set; }
+            public bool Enabled { get; set; } = true;
 
             /// <summary>Life of a grant in minutes; at most <see cref="MaxMinutes"/>.</summary>
             public int Minutes { get; set; } = MaxMinutes;

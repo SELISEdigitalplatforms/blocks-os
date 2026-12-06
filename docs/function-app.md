@@ -150,7 +150,7 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
 - `POST functionapp/caller/role-permissions` `{ permissions: [≤50] }` → `{ granted }`: any signed-in user; which of
   the asked permissions the caller's own roles grant in its organization (Permissions collection). Used by migrated
   old functions, whose permission rules counted role grants.
-- **Run grants** (old delegated retries; `Functions:App:RunGrants`: `Enabled` false by default, `Minutes` ≤120,
+- **Run grants** (old delegated retries; `Functions:App:RunGrants`: `Enabled` true by default (false = off switch), `Minutes` ≤120,
   `MaxPerTenant` 2000, `MaxPerUser` 200). `POST functionapp/caller/run-grants` `{ runId, functionId, maxAttempts 2–10 }`
   (any signed-in user, with the caller's own token) writes a Genesis delegation grant (user, org, token_version,
   security_stamp, impersonation session) keyed by tenant + run id; 409 when the run already has one, 429 over a cap.

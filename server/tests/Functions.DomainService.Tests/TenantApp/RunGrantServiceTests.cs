@@ -60,9 +60,15 @@ namespace Functions.DomainService.Tests.TenantApp
         // ---- hold -------------------------------------------------------------------------------------------------
 
         [Fact]
-        public async Task Hold_IsOffByDefault_503_AndMakesNoGrant()
+        public void RunGrants_AreOnByDefault()
         {
-            _options.RunGrants = new FunctionAppOptions.RunGrantOptions();
+            Assert.True(new FunctionAppOptions.RunGrantOptions().Enabled);
+        }
+
+        [Fact]
+        public async Task Hold_WhenSwitchedOff_503_AndMakesNoGrant()
+        {
+            _options.RunGrants = new FunctionAppOptions.RunGrantOptions { Enabled = false };
 
             (await StatusOf(() => Grants().HoldAsync(Caller(), Version, Hold()))).Should().Be(503);
             _grants.Verify(g => g.CreateAsync(It.IsAny<BlocksContext>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>()), Times.Never);
@@ -155,9 +161,9 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public async Task Token_IsOffByDefault_503()
+        public async Task Token_WhenSwitchedOff_503()
         {
-            _options.RunGrants = new FunctionAppOptions.RunGrantOptions();
+            _options.RunGrants = new FunctionAppOptions.RunGrantOptions { Enabled = false };
 
             (await StatusOf(() => Grants().TokenAsync(Service, TokenAsk()))).Should().Be(503);
         }
@@ -247,7 +253,7 @@ namespace Functions.DomainService.Tests.TenantApp
         [Fact]
         public async Task Release_DeletesTheGenesisGrant_AndAudits_EvenWhenSwitchedOff()
         {
-            _options.RunGrants = new FunctionAppOptions.RunGrantOptions();
+            _options.RunGrants = new FunctionAppOptions.RunGrantOptions { Enabled = false };
             _store.Setup(s => s.ReleaseAsync(Tenant, Run, Function)).ReturnsAsync(GrantId);
 
             await Grants().ReleaseAsync(Service, new RunGrantReleaseRequest(Tenant, Run, Function, "fn-pod-1"));

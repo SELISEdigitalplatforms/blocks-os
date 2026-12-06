@@ -66,9 +66,9 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public async Task IsOffByDefault_AndMakesNoGrant()
+        public async Task WhenSwitchedOff_MakesNoGrant()
         {
-            _options.RunGrants = new FunctionAppOptions.RunGrantOptions();
+            _options.RunGrants = new FunctionAppOptions.RunGrantOptions { Enabled = false };
 
             await Hold(new ActionGrantSender(Sender(), HeldId));
 
