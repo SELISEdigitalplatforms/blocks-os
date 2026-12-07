@@ -31,7 +31,7 @@ namespace Localization.DomainService.Services.Import
                 file,
                 languages.Select(l => l?.LanguageCode),
                 modules,
-                async (moduleIds, keyNames) => await keyRepository.GetKeysForImportAsync(moduleIds, keyNames).ConfigureAwait(false) ?? new List<BlocksLanguageKey>()).ConfigureAwait(false);
+                async pairs => await keyRepository.GetKeysForImportAsync(pairs).ConfigureAwait(false) ?? new List<BlocksLanguageKey>()).ConfigureAwait(false);
         }
     }
 

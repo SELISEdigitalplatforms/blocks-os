@@ -2309,7 +2309,7 @@ namespace Localization.DomainService.Services
                 return UilmImportResult.Failed(UilmImportErrorCodes.FileChanged);
             }
 
-            return await ImportAnalyzedFileAsync(ImportMethodName(format), download.Bytes!, fileData).ConfigureAwait(false);
+            return await ImportAnalyzedFileAsync(ImportMethodName(format), download.Bytes!, fileData, request.ProjectKey).ConfigureAwait(false);
         }
 
         private static string ImportMethodName(string format) => format switch
@@ -2319,17 +2319,27 @@ namespace Localization.DomainService.Services
             _ => nameof(ImportExcelFile),
         };
 
-        /// <summary>Parses, compares and writes one JSON, CSV or XLSX file. <paramref name="method"/> names the import in the logs.</summary>
-        private async Task<UilmImportResult> ImportAnalyzedFileAsync(string method, byte[] bytes, FileResponse fileData)
+        /// <summary>
+        /// Parses, compares and writes one JSON, CSV or XLSX file. <paramref name="method"/> names the import in the logs;
+        /// its timeline rows go to <paramref name="projectKey"/> (else the context tenant) under one operation id. An
+        /// import that succeeds and writes no key leaves one <see cref="LogFromConstants.UilmImportNoChange"/> row.
+        /// </summary>
+        private async Task<UilmImportResult> ImportAnalyzedFileAsync(string method, byte[] bytes, FileResponse fileData, string? projectKey = null)
         {
             var progress = BeginImport();
+            var timelineProjectKey = string.IsNullOrWhiteSpace(projectKey) ? BlocksContext.GetContext()?.TenantId ?? string.Empty : projectKey;
+            var operationId = Guid.NewGuid().ToString();
             try
             {
                 var parsed = UilmImportAnalyzer.Parse(bytes, fileData.Name);
                 var analysis = await UilmImportProject.AnalyzeAsync(parsed, _keyRepository, _languageManagementService).ConfigureAwait(false);
-                await WriteImportAsync(analysis).ConfigureAwait(false);
+                var written = await WriteImportAsync(analysis, timelineProjectKey, operationId).ConfigureAwait(false);
 
                 LogImportSucceeded(method, fileData.ItemId, fileData.Name, analysis.Summary.NewKeys, analysis.Summary.ChangedKeys, analysis.Summary.UnchangedKeys, analysis.Summary.BlockedKeys);
+                if (written == 0)
+                {
+                    await CreateImportNoChangeTimelineEntryAsync(timelineProjectKey, operationId).ConfigureAwait(false);
+                }
                 return analysis.ToResult();
             }
             catch (UilmImportException ex)
@@ -2342,7 +2352,7 @@ namespace Localization.DomainService.Services
             catch (Exception ex)
 #pragma warning restore CA1031
             {
-                await ReportImportFailureAsync(method, fileData, progress, ex).ConfigureAwait(false);
+                await ReportImportFailureAsync(method, fileData, progress, ex, recountInOneAggregate: true).ConfigureAwait(false);
                 return UilmImportResult.Failed(progress.Stage == ImportStage.Write ? UilmImportErrorCodes.PartiallyApplied : UilmImportErrorCodes.ImportFailed);
             }
         }
@@ -2359,10 +2369,12 @@ namespace Localization.DomainService.Services
         }
 
         /// <summary>
-        /// Writes an analysed file: new modules before keys, then every non-blocked key (unchanged ones too, so the
-        /// timeline gets an entry per saved key as before). Existing keys merge (§6.1); new keys get a new ItemId.
+        /// Writes an analysed file: new modules before keys, then only the <c>new</c> and <c>changed</c> keys, in chunks
+        /// with their timeline rows; unchanged keys are not written and keep their LastUpdateDate. Existing keys merge
+        /// (§6.1); new keys get a new ItemId. Only the modules a written key belongs to are saved and recounted.
+        /// Returns how many keys were sent to the store (0: the import changed nothing).
         /// </summary>
-        private async Task WriteImportAsync(UilmImportAnalysis analysis)
+        private async Task<int> WriteImportAsync(UilmImportAnalysis analysis, string projectKey, string operationId)
         {
             var now = DateTime.UtcNow;
             var keysToUpdate = new List<BlocksLanguageKey>();
@@ -2390,6 +2402,11 @@ namespace Localization.DomainService.Services
                     continue;
                 }
 
+                if (identity.Status != UilmImportKeyStatus.Changed)
+                {
+                    continue;
+                }
+
                 storedKeys.Add(stored);
                 keysToUpdate.Add(new BlocksLanguageKey
                 {
@@ -2405,10 +2422,17 @@ namespace Localization.DomainService.Services
                 });
             }
 
+            if (keysToUpdate.Count == 0 && keysToInsert.Count == 0)
+            {
+                // Nothing to write: a new module only exists with a new key, and no existing module is touched.
+                return 0;
+            }
+
             // Save modules before keys so imported keys never reference a module that isn't stored yet.
             // A module whose name another import already took is reused, and its keys move to it.
             var modulesToInsert = analysis.NewModules.ToList();
-            var modulesToUpdate = analysis.ExistingModules.ToList();
+            var writtenModuleIds = keysToUpdate.Concat(keysToInsert).Select(k => k.ModuleId).ToHashSet(StringComparer.Ordinal);
+            var modulesToUpdate = analysis.ExistingModules.Where(m => writtenModuleIds.Contains(m.ItemId)).ToList();
             var progress = _importProgress.Value;
             progress?.StartWriting(modulesToInsert.Concat(modulesToUpdate), keysToUpdate, keysToInsert);
             await InsertNewModulesBeforeKeysAsync(modulesToInsert, keysToUpdate, keysToInsert).ConfigureAwait(false);
@@ -2416,8 +2440,12 @@ namespace Localization.DomainService.Services
             progress?.Touch(modulesToInsert, keysToUpdate, keysToInsert);
             await SaveUilmApplication(modulesToInsert, modulesToUpdate, newModulesAlreadyInserted: true).ConfigureAwait(false);
 
-            await SaveUilmResourceKey(keysToUpdate, keysToInsert, storedKeys).ConfigureAwait(false);
-            await UpdateUilmApplicationKeyCounts(modulesToInsert, modulesToUpdate).ConfigureAwait(false);
+            var written = await SaveUilmResourceKey(keysToUpdate, keysToInsert, storedKeys, projectKey, operationId).ConfigureAwait(false);
+            // One recount for all written modules; must run after the keys are saved, as it counts the stored keys.
+            await _keyRepository.UpdateKeysCountOfAppsAsync(
+                modulesToUpdate.Concat(modulesToInsert).Select(m => m.ItemId).ToList(),
+                _blocksBaseCommand?.IsExternal ?? false, _blocksBaseCommand?.ClientTenantId!, _blocksBaseCommand?.OrganizationId!).ConfigureAwait(false);
+            return written;
         }
 
         /// <summary>The import step a failure happened in: <c>Parse</c> writes nothing, <c>Write</c> may have written some data.</summary>
@@ -2489,9 +2517,10 @@ namespace Localization.DomainService.Services
 
         /// <summary>
         /// Logs a failed import with its stage. After a write-stage failure the import is partially applied: the touched
-        /// modules' key counts are recomputed (best effort), and re-importing the same file completes it.
+        /// modules' key counts are recomputed (best effort), and re-importing the same file completes it. The JSON, CSV
+        /// and XLSX import recounts them in one aggregate (<paramref name="recountInOneAggregate"/>); XLF per module.
         /// </summary>
-        private async Task ReportImportFailureAsync(string method, FileResponse fileData, ImportProgress progress, Exception ex)
+        private async Task ReportImportFailureAsync(string method, FileResponse fileData, ImportProgress progress, Exception ex, bool recountInOneAggregate = false)
         {
             if (progress.Stage == ImportStage.Parse)
             {
@@ -2500,6 +2529,21 @@ namespace Localization.DomainService.Services
             }
 
             LogImportFailedPartiallyApplied(_logger, ex, method, fileData.ItemId, fileData.Name, progress.Stage);
+
+            if (recountInOneAggregate)
+            {
+                try
+                {
+                    await _keyRepository.UpdateKeysCountOfAppsAsync(progress.TouchedModuleIds.ToList(), _blocksBaseCommand?.IsExternal ?? false, _blocksBaseCommand?.ClientTenantId!, _blocksBaseCommand?.OrganizationId!).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // best effort: a failed recount is logged; the import result is already decided.
+                catch (Exception countEx)
+#pragma warning restore CA1031
+                {
+                    LogImportRecountFailed(_logger, countEx, method, $"{progress.TouchedModuleIds.Count} modules: {string.Join(",", progress.TouchedModuleIds.Take(UilmImportLimits.MaxWarningSamples))}", fileData.ItemId);
+                }
+                return;
+            }
 
             foreach (var moduleId in progress.TouchedModuleIds)
             {
@@ -3157,57 +3201,89 @@ namespace Localization.DomainService.Services
             return await _keyRepository.GetUilmResourceKey(x => x.ModuleId == appId && x.KeyName == keyName, _blocksBaseCommand?.ClientTenantId);
         }
 
-        private async Task SaveUilmResourceKey(List<BlocksLanguageKey> uilmResourceKeys, List<BlocksLanguageKey> resourceKeysWithoutId, List<BlocksLanguageKey> oldUilmResourceKeys = null)
+        /// <summary>
+        /// Writes an import's keys <see cref="UilmImportLimits.WriteChunkSize"/> at a time: each chunk of updates in one
+        /// unordered bulk write, each chunk of new keys through <see cref="IKeyRepository.InsertOrMergeResourceKeysAsync"/>,
+        /// and each chunk's timeline rows right after it, under <paramref name="operationId"/>. Keys merged into a row
+        /// another writer created get no Insert row. Returns how many keys were sent (updated, inserted or merged).
+        /// </summary>
+        private async Task<int> SaveUilmResourceKey(List<BlocksLanguageKey> uilmResourceKeys, List<BlocksLanguageKey> resourceKeysWithoutId, List<BlocksLanguageKey> oldUilmResourceKeys, string projectKey, string operationId)
         {
-            var importOperationId = Guid.NewGuid().ToString();
-
-            if (uilmResourceKeys.Any())
+            var written = 0;
+            if (uilmResourceKeys.Count > 0)
             {
-                long? updateCount = 0;
-
-                updateCount = await _keyRepository.UpdateUilmResourceKeysForChangeAll(uilmResourceKeys);
-
-                // Create timeline entries for updated keys
-                foreach (var resourceKey in uilmResourceKeys)
+                var previousById = new Dictionary<string, BlocksLanguageKey>(StringComparer.Ordinal);
+                foreach (var previous in oldUilmResourceKeys)
                 {
-                    try
-                    {
-                        await CreateKeyTimelineEntryAsync(oldUilmResourceKeys.FirstOrDefault(x => x.ItemId == resourceKey.ItemId), resourceKey, LogFromConstants.UilmImportUpdate, importOperationId);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Failed to create timeline entry for updated Key {KeyId} during UilmImport: {Error}", resourceKey.ItemId, ex.Message);
-                    }
+                    previousById.TryAdd(previous.ItemId, previous);
+                }
+
+                long updateCount = 0;
+                foreach (var chunk in uilmResourceKeys.Chunk(UilmImportLimits.WriteChunkSize))
+                {
+                    updateCount += await _keyRepository.UpdateImportedKeysAsync(chunk).ConfigureAwait(false);
+                    written += chunk.Length;
+                    var previousKeys = chunk.Select(k => previousById.GetValueOrDefault(k.ItemId)).OfType<BlocksLanguageKey>().ToList();
+                    await CreateBulkKeyTimelineEntriesAsync(chunk, previousKeys, LogFromConstants.UilmImportUpdate, projectKey, operationId).ConfigureAwait(false);
                 }
 
                 _logger.LogInformation("SaveUilmResourceKey: Updated UilmResourceKeys:{Count}", updateCount);
             }
-            if (resourceKeysWithoutId.Any())
+            if (resourceKeysWithoutId.Count > 0)
             {
                 // One row per ModuleId + KeyName even if the file repeats a key; with the unique key index
                 // a repeat would otherwise fail the import partway.
                 var newKeys = MergeRepeatedNewKeys(resourceKeysWithoutId);
-                var mergedIntoExisting = await _keyRepository.InsertOrMergeResourceKeysAsync(newKeys) ?? new List<BlocksLanguageKey>();
-                if (mergedIntoExisting.Count > 0)
+                var merged = 0;
+                var inserted = 0;
+                foreach (var chunk in newKeys.Chunk(UilmImportLimits.WriteChunkSize))
                 {
-                    _logger.LogInformation("SaveUilmResourceKey: {Count} new keys were created meanwhile by another writer and were merged into it", mergedIntoExisting.Count);
-                }
-                var insertedKeys = newKeys.Except(mergedIntoExisting).ToList();
-
-                // Create timeline entries for inserted keys
-                foreach (var resourceKey in insertedKeys)
-                {
-                    try
-                    {
-                        await CreateKeyTimelineEntryAsync(null, resourceKey, LogFromConstants.UilmImportInsert, importOperationId);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Failed to create timeline entry for new Key {KeyId} during UilmImport: {Error}", resourceKey.ItemId, ex.Message);
-                    }
+                    var mergedIntoExisting = await _keyRepository.InsertOrMergeResourceKeysAsync(chunk.ToList()).ConfigureAwait(false) ?? new List<BlocksLanguageKey>();
+                    written += chunk.Length;
+                    merged += mergedIntoExisting.Count;
+                    var insertedKeys = chunk.Except(mergedIntoExisting).ToList();
+                    inserted += insertedKeys.Count;
+                    await CreateBulkKeyTimelineEntriesAsync(insertedKeys, LogFromConstants.UilmImportInsert, projectKey, operationId).ConfigureAwait(false);
                 }
 
-                _logger.LogInformation("SaveUilmResourceKey: Inserted UilmResourceKeys:{Count}", insertedKeys.Count);
+                if (merged > 0)
+                {
+                    _logger.LogInformation("SaveUilmResourceKey: {Count} new keys were created meanwhile by another writer and were merged into it", merged);
+                }
+                _logger.LogInformation("SaveUilmResourceKey: Inserted UilmResourceKeys:{Count}", inserted);
+            }
+
+            return written;
+        }
+
+        /// <summary>
+        /// The one timeline row of an import that succeeded and wrote no key: no key data, the import's operation id and
+        /// user, in the import's project. A failure is logged and never changes the import's result.
+        /// </summary>
+        private async Task CreateImportNoChangeTimelineEntryAsync(string projectKey, string operationId)
+        {
+            try
+            {
+                var context = BlocksContext.GetContext();
+                var timeline = new KeyTimeline
+                {
+                    EntityId = null,
+                    CurrentData = null,
+                    PreviousData = null,
+                    LogFrom = LogFromConstants.UilmImportNoChange,
+                    UserId = context?.UserId ?? SystemUserId,
+                    CreateDate = DateTime.UtcNow,
+                    LastUpdateDate = DateTime.UtcNow,
+                    OperationId = operationId
+                };
+
+                await _keyTimelineRepository.BulkSaveKeyTimelinesAsync(new List<KeyTimeline> { timeline }, projectKey).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // a timeline row never changes the import's result.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                _logger.LogError(ex, "Failed to create the no-change timeline entry of import operation {OperationId}", operationId);
             }
         }
 

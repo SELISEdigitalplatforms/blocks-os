@@ -33,5 +33,14 @@ namespace Localization.DomainService.Services.Import
 
         /// <summary>Review rows are inserted this many at a time.</summary>
         public const int ReviewRowInsertBatch = 1000;
+
+        /// <summary>The import writes key updates, key inserts and their timeline rows this many at a time.</summary>
+        public const int WriteChunkSize = 1000;
+
+        /// <summary>The stored keys of an import are looked up this many (module id, key name) pairs at a time.</summary>
+        public const int LookupChunkSize = 1000;
+
+        /// <summary>How long the download of an import file may take (a 50 MB file at about 0.7 Mbit/s).</summary>
+        public static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(10);
     }
 }

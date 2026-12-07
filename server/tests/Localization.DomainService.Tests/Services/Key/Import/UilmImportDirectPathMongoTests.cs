@@ -88,6 +88,8 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             languages.Setup(l => l.GetLanguagesAsync()).ReturnsAsync(new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English" }, new() { LanguageCode = "de-DE", LanguageName = "German" } });
             var timeline = new Mock<IKeyTimelineRepository>();
             timeline.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>())).Callback<KeyTimeline>(_timeline.Add).Returns(Task.CompletedTask);
+            timeline.Setup(t => t.BulkSaveKeyTimelinesAsync(It.IsAny<List<KeyTimeline>>(), It.IsAny<string>()))
+                .Callback<List<KeyTimeline>, string>((rows, _) => _timeline.AddRange(rows)).Returns(Task.CompletedTask);
 
             return new KeyManagementService(repository ?? _repository, timeline.Object, new Mock<ILanguageFileGenerationHistoryRepository>().Object,
                 new Mock<IValidator<KeyModel>>().Object, NullLogger<KeyManagementService>.Instance, languages.Object,
@@ -138,9 +140,11 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             var result = await Import("keys.xlsx", bytes);
 
             result.Should().BeEquivalentTo(new { Created = 0, Updated = 0, Unchanged = 1, ErrorCode = (string?)null });
-            (await Stored("btn.save")).Resources.Select(r => (r.Culture, r.Value, r.CharacterLength))
+            var stored = await Stored("btn.save");
+            stored.Resources.Select(r => (r.Culture, r.Value, r.CharacterLength))
                 .Should().BeEquivalentTo(new[] { ("en-US", "Save", 4), ("de-DE", "Speichern", 9) });
-            _timeline.Should().ContainSingle().Which.LogFrom.Should().Be("UilmImport.Update", "unchanged keys are still saved and logged, as before");
+            stored.LastUpdateDate.Should().Be(new DateTime(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc), "#304 R2: an unchanged key is not written");
+            _timeline.Should().ContainSingle().Which.LogFrom.Should().Be("UilmImport.NoChange", "#304 R3: an import that wrote no key leaves one no-change row");
         }
 
         [Fact]
@@ -225,9 +229,9 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             {
                 throw new MongoException("connection lost while inserting keys");
             }
-            if (targetMethod.Name == nameof(IKeyRepository.UpdateKeysCountOfAppAsync))
+            if (targetMethod.Name == nameof(IKeyRepository.UpdateKeysCountOfAppsAsync))
             {
-                Recounted.Add((string)args![0]!);
+                Recounted.AddRange((IReadOnlyCollection<string>)args![0]!);
             }
 
             try

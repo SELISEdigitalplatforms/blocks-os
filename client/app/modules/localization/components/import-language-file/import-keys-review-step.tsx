@@ -77,6 +77,11 @@ const KeyRow = ({ row }: { row: ILanguageImportReviewKey }) => {
         <div key={change.culture} className="flex flex-col gap-1 pl-1">
           <p className="font-mono text-xs font-semibold text-medium-emphasis">{change.culture}</p>
           <ImportValuePair mine={change.current} incoming={change.incoming} />
+          {change.current === change.incoming && (
+            <p className="text-xs text-medium-emphasis">
+              {t("IMPORT_KEYS_DIALOG.CHARACTER_LENGTH_ONLY")}
+            </p>
+          )}
         </div>
       ))}
     </li>
