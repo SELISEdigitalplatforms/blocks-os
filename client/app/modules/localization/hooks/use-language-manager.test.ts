@@ -707,6 +707,32 @@ describe("localization/hooks/use-language-manager", () => {
       );
     });
 
+    it("usePrefetchModuleKeyCount should ignore a failed fetch and let the dialog ask again", async () => {
+      const unhandled = vi.fn();
+      process.on("unhandledRejection", unhandled);
+      try {
+        svc.fetchBlocksLanguageKey
+          .mockReset()
+          .mockRejectedValueOnce(new Error("network down"))
+          .mockResolvedValueOnce({ totalCount: 6, keys: [] } as never);
+        const { result, queryClient, wrapper } = renderWithClient(() =>
+          hooks.usePrefetchModuleKeyCount(),
+        );
+        const key = localizationQueryKeys.languageKeys.countByModule("tenant-1", "m1");
+
+        expect(() => result.current("m1")).not.toThrow();
+        await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe("error"));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(unhandled).not.toHaveBeenCalled();
+
+        const { result: count } = renderHook(() => hooks.useGetModuleKeyCount("m1"), { wrapper });
+        await waitFor(() => expect(count.current.data).toBe(6));
+        expect(svc.fetchBlocksLanguageKey).toHaveBeenCalledTimes(2);
+      } finally {
+        process.off("unhandledRejection", unhandled);
+      }
+    });
+
     it("usePrefetchModuleKeyCount should do nothing without a module id", () => {
       const { result } = renderWithClient(() => hooks.usePrefetchModuleKeyCount());
       result.current("");
