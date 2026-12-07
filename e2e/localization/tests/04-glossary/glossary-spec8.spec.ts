@@ -62,7 +62,11 @@ class Spec8Fixtures {
       rule: "translate",
       language: source.languageCode,
       translations: [
-        { language: target.languageCode, value: "Arbeitsbereich", forbiddenValues: ["Werkbereich"] },
+        {
+          language: target.languageCode,
+          value: "Arbeitsbereich",
+          forbiddenValues: ["Werkbereich"],
+        },
       ],
     });
     for (const name of names.drafts) {
@@ -295,9 +299,9 @@ test.describe("Glossary — UX revamp and bulk re-check (SPEC8)", () => {
         const slow = async (route: Route) => {
           sent++;
           await new Promise((resolve) => setTimeout(resolve, 3_000));
-          await route.fulfill({ json: { content: "spät", isSuccess: true, errors: null } }).catch(
-            () => undefined,
-          );
+          await route
+            .fulfill({ json: { content: "spät", isSuccess: true, errors: null } })
+            .catch(() => undefined);
         };
         await page.route(/\/Assistant\/GetTranslationSuggestion/, slow);
         try {
@@ -364,7 +368,10 @@ test.describe("Glossary — UX revamp and bulk re-check (SPEC8)", () => {
         const link = page
           .getByRole("list", { name: "Glossaries for this key" })
           .getByRole("link", { name: names.workspace, exact: true });
-        await expect(link).toHaveAttribute("href", new RegExp(`/services/glossary/${ids.workspace}$`));
+        await expect(link).toHaveAttribute(
+          "href",
+          new RegExp(`/services/glossary/${ids.workspace}$`),
+        );
         await link.focus();
         await expect(page.getByRole("tooltip").filter({ hasText: "Tagged" })).toBeVisible();
         const payload = await translations.captureKeySave(() =>
@@ -460,7 +467,13 @@ test.describe("Glossary — UX revamp and bulk re-check (SPEC8)", () => {
         await glossary.expectGlossaryRowVisible(names.drafts[0]);
         await glossary.selectRows(names.drafts);
         await expect(glossary.bulkToolbar.getByText("3 selected")).toBeVisible();
-        for (const action of ["Approve", "Deprecate", "Tag to module", "Set whole project", "Delete"] as const) {
+        for (const action of [
+          "Approve",
+          "Deprecate",
+          "Tag to module",
+          "Set whole project",
+          "Delete",
+        ] as const) {
           await expect(glossary.bulkAction(action)).toBeVisible();
         }
         const conflictId = ids.drafts[1];
@@ -557,10 +570,17 @@ test.describe("Glossary — UX revamp and bulk re-check (SPEC8)", () => {
         await page.getByRole("button", { name: "Save", exact: true }).click();
         const body = (await save).postDataJSON() as Record<string, unknown>;
         expect(typeof body.version).toBe("number");
-        expect(body).toMatchObject({ itemId: ids.workspace, name: names.workspace, rule: "translate" });
+        expect(body).toMatchObject({
+          itemId: ids.workspace,
+          name: names.workspace,
+          rule: "translate",
+        });
         expect(body.translations).toEqual(
           expect.arrayContaining([
-            expect.objectContaining({ language: language.languageCode, value: "Espace de travail" }),
+            expect.objectContaining({
+              language: language.languageCode,
+              value: "Espace de travail",
+            }),
           ]),
         );
         await expect(page.getByText("Translation saved.").first()).toBeVisible({ timeout: 20_000 });
@@ -624,7 +644,9 @@ test.describe("Glossary — UX revamp and bulk re-check (SPEC8)", () => {
         const save = page.waitForRequest(
           (r) => r.method() === "POST" && /\/Glossary\/Save/.test(r.url()),
         );
-        await glossary.deleteGlossaryDialog.getByRole("button", { name: "Deprecate instead" }).click();
+        await glossary.deleteGlossaryDialog
+          .getByRole("button", { name: "Deprecate instead" })
+          .click();
         expect((await save).postDataJSON()).toMatchObject({
           itemId: ids.billingTerm,
           status: "deprecated",
@@ -641,7 +663,12 @@ test.describe("Glossary — UX revamp and bulk re-check (SPEC8)", () => {
           ai.script({
             content: "Öffnen Sie Ihren Arbeitsbereich",
             appliedTerms: [
-              { glossaryId: ids.workspace, term: names.workspace, rule: "translate", expected: "Arbeitsbereich" },
+              {
+                glossaryId: ids.workspace,
+                term: names.workspace,
+                rule: "translate",
+                expected: "Arbeitsbereich",
+              },
               { glossaryId: ids.legacy, term: names.legacy, rule: "keep" },
               { glossaryId: ids.drafts[0], term: names.drafts[0], rule: "forbidden" },
             ],
@@ -801,9 +828,9 @@ test.describe("Glossary — UX revamp and bulk re-check (SPEC8)", () => {
 
         const slow = async (route: Route) => {
           await new Promise((resolve) => setTimeout(resolve, 3_000));
-          await route.fulfill({ json: { content: "spät", isSuccess: true, errors: null } }).catch(
-            () => undefined,
-          );
+          await route
+            .fulfill({ json: { content: "spät", isSuccess: true, errors: null } })
+            .catch(() => undefined);
         };
         await page.route(/\/Assistant\/GetTranslationSuggestion/, slow);
         try {
@@ -816,7 +843,9 @@ test.describe("Glossary — UX revamp and bulk re-check (SPEC8)", () => {
           if (created) fixtures.extraGlossaries.push(created);
           await page.waitForTimeout(4_000);
           await expect(glossary.translationField(target.languageCode)).toHaveValue("");
-          await expect(glossary.editorSheet.getByRole("textbox", { name: "Name *" })).toHaveValue("");
+          await expect(glossary.editorSheet.getByRole("textbox", { name: "Name *" })).toHaveValue(
+            "",
+          );
         } finally {
           await page.unroute(/\/Assistant\/GetTranslationSuggestion/, slow);
         }

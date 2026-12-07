@@ -26,7 +26,10 @@ export class ConfigurationPage {
     this.newLanguageButton = page.getByRole("button", { name: "New Language" });
     this.languagesHeading = page.getByRole("heading", { name: "Languages", exact: true });
     this.languageColumnHeader = page.getByRole("columnheader", { name: "Language", exact: true });
-    this.languageCodeColumnHeader = page.getByRole("columnheader", { name: "Language Code", exact: true });
+    this.languageCodeColumnHeader = page.getByRole("columnheader", {
+      name: "Language Code",
+      exact: true,
+    });
     this.actionsColumnHeader = page.getByRole("columnheader", { name: "Actions", exact: true });
     this.webhooksHeading = page.getByRole("heading", { name: "Webhooks" });
     this.urlInput = page.getByRole("textbox", { name: "URL" });
@@ -119,7 +122,9 @@ export class ConfigurationPage {
 
   async waitForLanguageResult(languageName: string) {
     const successMessage = this.page.getByText("Language added successfully.", { exact: true });
-    const duplicateMessage = this.page.getByText(/Language is already added|already added.*language/i);
+    const duplicateMessage = this.page.getByText(
+      /Language is already added|already added.*language/i,
+    );
     const languageRow = this.page.getByRole("row").filter({ hasText: languageName });
 
     await expect
@@ -158,7 +163,9 @@ export class ConfigurationPage {
 
   async confirmMakeDefault() {
     const dialog = this.page.getByRole("dialog");
-    await expect(dialog.getByText("Are you sure you want to set this language as default?", { exact: true })).toBeVisible();
+    await expect(
+      dialog.getByText("Are you sure you want to set this language as default?", { exact: true }),
+    ).toBeVisible();
     await dialog.getByRole("button", { name: "Save" }).click();
   }
 
@@ -173,7 +180,9 @@ export class ConfigurationPage {
 
   async confirmDeleteLanguage() {
     const dialog = this.page.getByRole("dialog");
-    await expect(dialog.getByText("Are you sure you want to delete this language?", { exact: true })).toBeVisible();
+    await expect(
+      dialog.getByText("Are you sure you want to delete this language?", { exact: true }),
+    ).toBeVisible();
     await dialog.getByRole("button", { name: "Delete" }).click();
   }
 
@@ -194,7 +203,10 @@ export class ConfigurationPage {
 
   async expectDefaultLanguage(languageName: string) {
     await expect(
-      this.page.getByRole("row").filter({ hasText: languageName }).getByText("Default", { exact: true }),
+      this.page
+        .getByRole("row")
+        .filter({ hasText: languageName })
+        .getByText("Default", { exact: true }),
     ).toBeVisible({ timeout: 10_000 });
     await expect(this.getDefaultLanguageRow()).toHaveCount(1);
   }
@@ -202,9 +214,12 @@ export class ConfigurationPage {
   /** The server refuses to delete the default language; the toast shows its message, not raw JSON. */
   async expectDefaultLanguageDeleteRefused() {
     await expect(
-      this.page.getByText("The default language cannot be deleted. Set another language as default first.", {
-        exact: true,
-      }),
+      this.page.getByText(
+        "The default language cannot be deleted. Set another language as default first.",
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible({ timeout: 15_000 });
     await expect(this.page.getByText(/"languageName"/)).toHaveCount(0);
   }
@@ -272,7 +287,7 @@ export class ConfigurationPage {
 
   async saveWebhook() {
     await expect
-      .poll(async () => (await this.saveWebhookButton.isEnabled()) ? true : null, {
+      .poll(async () => ((await this.saveWebhookButton.isEnabled()) ? true : null), {
         timeout: 20_000,
         intervals: [200, 500, 1000],
       })
@@ -290,9 +305,16 @@ export class ConfigurationPage {
 
   async waitForWebhookSaveToast() {
     await expect
-      .poll(() => this.page.getByText("Webhook saved successfully.", { exact: true }).isVisible().catch(() => false), {
-        timeout: 20_000,
-      })
+      .poll(
+        () =>
+          this.page
+            .getByText("Webhook saved successfully.", { exact: true })
+            .isVisible()
+            .catch(() => false),
+        {
+          timeout: 20_000,
+        },
+      )
       .toBeTruthy();
   }
 

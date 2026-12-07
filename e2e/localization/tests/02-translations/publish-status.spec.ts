@@ -303,7 +303,6 @@ test("Publish status (SPEC19)", async ({ page, browser }) => {
       await page.evaluate(() => document.documentElement.setAttribute("dir", "rtl"));
       await page.screenshot({ path: test.info().outputPath("spec19-header-rtl.png") });
     });
-
   } finally {
     await api.keys.removeModule(moduleId).catch(() => {});
     if (addedFrench) {
