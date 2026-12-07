@@ -512,7 +512,7 @@ The old function runner (`sandbox/`, its own VM) was removed on 2026-12-02: ever
 ## Function App
 
 OS BE never calls the blocks-functions service: the console calls its user API directly at
-`<Blocks host>/api/fn/tenants/...` (ingress: `PathPrefix /api/fn/tenants`, no rewrite, ahead of the tenant `/api/fn` route; see the service's
+`<Blocks host>/api/fn/manage/...` (tenant = `x-blocks-key`; ingress: `PathPrefix /api/fn/manage`, no rewrite, ahead of the tenant `/api/fn` route; see the service's
 `service-api.yaml`). `FrontendRuntime:BLOCKS_FUNCTIONS_BASE_URL` is that host (no path; empty = the console's own
 origin) and is added to the console's `connect-src`. Setup order and the full key table: `deploy/DEVOPS.md` in the
 blocks-functions repo (step 10, section `Functions:App`).

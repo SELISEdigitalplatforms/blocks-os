@@ -5,7 +5,7 @@ import { TENANT_KEY_NAME } from "@/modules/logic/function-app/utils/tenant-key";
 
 /**
  * The blocks-functions user API, called straight from the console (OS BE never calls it):
- * `<BLOCKS_FUNCTIONS_BASE_URL or this origin>/api/fn/tenants/{project}/...`, with `x-blocks-key` = the
+ * `<BLOCKS_FUNCTIONS_BASE_URL or this origin>/api/fn/manage/...`, with `x-blocks-key` = the
  * selected project and the console's own sign-in (the session cookie; the console never holds the token in script).
  */
 export const FN_SERVICE_PREFIX = "/api/fn";
@@ -51,7 +51,7 @@ export const tenantBase = (tenantId = currentTenant()): string => {
   if (!tenantId) throw new FnServiceError(0, null, translate("NO_PROJECT"));
   let host = getRuntimeEnv("BLOCKS_FUNCTIONS_BASE_URL") || sameOrigin();
   while (host.endsWith("/")) host = host.slice(0, -1);
-  return `${host}${FN_SERVICE_PREFIX}/tenants/${encodeURIComponent(tenantId)}`;
+  return `${host}${FN_SERVICE_PREFIX}/manage`;
 };
 
 /** The error of a non-2xx answer: a known code gets the console's text, anything else the service's message. */

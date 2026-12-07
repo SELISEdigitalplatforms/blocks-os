@@ -24,8 +24,8 @@ const NAME_BY_ROOT: Record<AddRoot, RegExp> = {
   "lib/": /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/,
 };
 
-/** `/api/fn/tenants` is the Function BE management API: no function may take that id (the build refuses it too). */
-const RESERVED_FUNCTION_ID = "tenants";
+/** `/api/fn/manage` is the Function BE management API: no function may take that id (the build refuses it too). */
+const RESERVED_FUNCTION_ID = "manage";
 
 /** Why a new file cannot be made, as an i18n key, or null. */
 export type NewFileProblem = "NEW_FILE.EMPTY" | "NEW_FILE.BAD_NAME" | "NEW_FILE.BAD_FOLDER" | "NEW_FILE.TOO_DEEP" | "NEW_FILE.TAKEN" | "NEW_FILE.NEEDS_FOLDER";

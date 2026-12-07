@@ -6,7 +6,7 @@ workspace in Mongo), settings, config, lockfile, plan, permissions and its own a
 
 **OS BE and the Function BE have no link at all** (user decisions 2026-12-03 and 2026-12-06): no HTTP, no bus, no
 Redis keys between them. The OS console calls the Function BE user API directly
-(`<Blocks host>/api/fn/tenants/{tenantId}/...`, header `x-blocks-key` = the project, the console's sign-in)
+(`<Blocks host>/api/fn/manage/...`, header `x-blocks-key` = the project (the only tenant source), the console's sign-in)
 for deploy, rollback, pause/resume, status, live, runs, logs, the early scans, stats, pod events, the service audit and
 the deploy history. The Function BE reads what it needs from the OS data read-only (see "What the Function BE reads").
 Ownership: OS owns code, settings, config, versions, permissions; the Function BE owns scan, build, deploy, runtime,
@@ -32,7 +32,7 @@ runs, logs, monitor data and deploy history.
    `ctx.state`, `ctx.log.debug/info/warn/error`, and `ctx.blocks` (a ready Blocks client, called as the caller).
    There is no `ctx.call`, no `ctx.runGrant` and no workflow start; run another function in the background with
    `ctx.queue.add`.
-2. Deploy (the console does it): `POST <Blocks host>/api/fn/tenants/{t}/deploys { "commitId": "..." }` → 202
+2. Deploy (the console does it): `POST <Blocks host>/api/fn/manage/deploys { "commitId": "..." }` → 202
    `{ deployId }`; the console follows `.../deploys/{deployId}/events` (SSE). The service reads the commit from the
    project database, builds and rolls out; its Gateway route (`/api/fn` + `x-blocks-key`) takes the tenant's traffic.
 3. When the deploy succeeded, the console reads the build's lockfile (`GET .../deploys/{deployId}/lockfile`, as text)

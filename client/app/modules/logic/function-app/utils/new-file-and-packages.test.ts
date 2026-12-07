@@ -25,8 +25,8 @@ describe("inline new files", () => {
     const functions = "functions/";
     expect(newFilePath(functions, "billing/create-order", copy).problem).toBe(taken);
     expect(newFilePath("middleware/", "check-plan", copy).problem).toBe(taken);
-    // Reserved: /api/fn/tenants is the Function BE management API.
-    expect(newFilePath(functions, "tenants", copy).problem).toBe(taken);
+    // Reserved: /api/fn/manage is the Function BE management API.
+    expect(newFilePath(functions, "manage", copy).problem).toBe(taken);
   });
 
   it("builds the path from the folder and the typed name, .ts fixed", () => {
