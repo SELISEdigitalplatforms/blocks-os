@@ -65,6 +65,12 @@ export const LOGIC_FEATURES: LogicFeature[] = [
     spec: "tests/03-workflow/action-trigger-os-link.spec.ts",
   },
   {
+    id: "manual-trigger",
+    name: "Workflow — Manual Trigger and Execute Workflow",
+    enabled: true,
+    spec: "tests/03-workflow/manual-trigger.spec.ts",
+  },
+  {
     id: "monaco-editors",
     name: "Functions — bundled Monaco editors",
     enabled: true,
@@ -75,5 +81,11 @@ export const LOGIC_FEATURES: LogicFeature[] = [
     name: "Logic API — paths that used to fail with 500",
     enabled: true,
     spec: "tests/05-api/api-paths-without-500.spec.ts",
+  },
+  {
+    id: "file-parent-directory",
+    name: "Storage — file responses return the real parent directory",
+    enabled: true,
+    spec: "tests/06-storage/file-parent-directory-227.spec.ts",
   },
 ];

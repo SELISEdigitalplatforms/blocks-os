@@ -17,6 +17,8 @@ namespace Mail.DomainService.Services
         private const string EmailField = "Email";
         private const string OrganizationIdField = "OrganizationId";
         private const string TemplateRankField = "_organizationRank";
+        private const string IdentityConfigurationsCollection = "IdentityConfigurations";
+        private const string DefaultLanguageField = "DefaultLanguage";
         private readonly IDbContextProvider _dbContextProvider;
 
         private readonly IBlocksDataAccess _dataAccess;
@@ -185,6 +187,22 @@ namespace Mail.DomainService.Services
             return new EmailTemplateChoice(chosen, tied.Count > 1 ? tied : []);
         }
 
+        public async Task<string?> GetProjectDefaultLanguageAsync()
+        {
+            // IAM owns the document; only the one field is read, so no IAM type is needed here.
+            var document = await GetCollectionByName<BsonDocument>(IdentityConfigurationsCollection)
+                .Find(FilterDefinition<BsonDocument>.Empty)
+                .Project(Builders<BsonDocument>.Projection.Include(DefaultLanguageField))
+                .FirstOrDefaultAsync();
+
+            return document is not null
+                && document.TryGetValue(DefaultLanguageField, out var value)
+                && value.IsString
+                && !string.IsNullOrWhiteSpace(value.AsString)
+                    ? value.AsString.Trim()
+                    : null;
+        }
+
         public async Task<EmailTemplate?> GetEmailTemplateByIdAsync(string templateId)
         {
             return await GetCollection<EmailTemplate>().Find(t => t.ItemId == templateId).FirstOrDefaultAsync();
@@ -202,6 +220,12 @@ namespace Mail.DomainService.Services
                 candidates.Add(builder.Eq(c => c.ItemId, templateConfigurationId));
             }
             candidates.Add(builder.Eq(c => c.IsOrganizationDefault, true) & OrganizationFilter<MailServerConfiguration>(organization, includeDefault: false));
+            if (organization != MailOrganization.Default)
+            {
+                // The Default organization is never on a list, so its sends skip the shared step (C18).
+                candidates.Add(builder.AnyEq(c => c.DefaultForOrganizationIds, organization) & OrganizationFilter<MailServerConfiguration>(MailOrganization.Default, includeDefault: false));
+            }
+            candidates.Add(builder.Eq(c => c.IsProjectFallback, true) & OrganizationFilter<MailServerConfiguration>(MailOrganization.Default, includeDefault: false));
             candidates.Add(builder.Eq(c => c.IsDefault, true));
 
             // One read for the whole chain; inbound configurations never qualify.
@@ -222,10 +246,50 @@ namespace Mail.DomainService.Services
                 return new MailServerConfigurationChoice(organizationDefault, MailConfigurationSource.OrganizationDefault);
             }
 
+            if (SharedDefaultFor(found, organization) is { } sharedDefault)
+            {
+                return sharedDefault;
+            }
+
+            // Several marks only while two sets race; the lowest id wins until the later set clears the other.
+            var projectFallback = found.Find(c => c.IsProjectFallback && MailOrganization.Owns(MailOrganization.Default, c.OrganizationId));
+            if (projectFallback is not null)
+            {
+                return new MailServerConfigurationChoice(projectFallback, MailConfigurationSource.ProjectFallback);
+            }
+
             var projectDefault = found.Find(c => c.IsDefault);
             return projectDefault is null
                 ? MailServerConfigurationChoice.None
                 : new MailServerConfigurationChoice(projectDefault, MailConfigurationSource.ProjectDefault);
+        }
+
+        /// <summary>
+        /// The Default organization configuration whose DefaultForOrganizationIds lists <paramref name="organization"/>,
+        /// or null; never for the Default organization itself (C18). <paramref name="found"/> is sorted by id, so while
+        /// two assignments race and several lists hold the organization (C11) the lowest id wins, with the tie for the
+        /// caller to log, until the next assignment of that organization leaves it on one list.
+        /// </summary>
+        private static MailServerConfigurationChoice? SharedDefaultFor(List<MailServerConfiguration> found, string organization)
+        {
+            if (organization == MailOrganization.Default)
+            {
+                return null;
+            }
+
+            var shared = found.FindAll(c =>
+                c.DefaultForOrganizationIds?.Contains(organization) == true
+                && MailOrganization.Owns(MailOrganization.Default, c.OrganizationId));
+            if (shared.Count == 0)
+            {
+                return null;
+            }
+
+            IReadOnlyList<string> tied = shared.Count > 1 ? shared.ConvertAll(c => c.ItemId) : [];
+            return new MailServerConfigurationChoice(shared[0], MailConfigurationSource.OrganizationSharedDefault)
+            {
+                TiedConfigurationIds = tied
+            };
         }
 
         /// <summary>

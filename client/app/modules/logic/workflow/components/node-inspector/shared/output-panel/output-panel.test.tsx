@@ -79,6 +79,19 @@ describe("OutputPanel", () => {
     expect(screen.getByText("city:")).toBeTruthy();
   });
 
+  it("C12 (#165): a Manual Trigger offers Set mock data and shows the mock-data badge for pinned items", () => {
+    const manual = { type: "manual", category: "trigger", version: "v2" };
+    const first = renderWithProviders(<OutputPanel />, { seedWorkflow: seedSelected({ ...manual, pinData: null }) });
+    expect(screen.getByText("Set mock data")).toBeTruthy();
+    first.unmount();
+
+    renderWithProviders(<OutputPanel />, {
+      seedWorkflow: seedSelected({ ...manual, pinData: [{ id: 1 }] }),
+    });
+    expect(screen.getByText("Mock data")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove mock data" })).toBeTruthy();
+  });
+
   it("offers no Set mock data on an Error Trigger", () => {
     renderWithProviders(<OutputPanel />, { seedWorkflow: seedSelected({ type: "errorTrigger", pinData: null }) });
     expect(screen.queryByText("Set mock data")).toBeNull();

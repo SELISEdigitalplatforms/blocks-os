@@ -1,4 +1,5 @@
 using Blocks.Genesis;
+using Localization.DomainService.Services;
 using Localization.DomainService.Services.HelperService;
 using Localization.DomainService.Shared.DTOs;
 using FluentAssertions;
@@ -50,7 +51,7 @@ namespace Localization.DomainService.Tests
             _httpHelperMock.Setup(h => h.MakeHttpPostRequest<NotificationResponse>(It.IsAny<object>(), "http://notify", It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<string>()))
                 .ReturnsAsync((new NotificationResponse { isSuccess = true }, "ok"));
 
-            var result = await _service.NotifyExportEvent(true, "file1", "corr", "tenant");
+            var result = await _service.NotifyExportEvent(ExportOutcome(UilmExportStatus.Ready));
 
             result.Should().BeTrue();
         }
@@ -61,7 +62,7 @@ namespace Localization.DomainService.Tests
             _httpHelperMock.Setup(h => h.MakeHttpPostRequest<NotificationResponse>(It.IsAny<object>(), "http://notify", It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<string>()))
                 .ReturnsAsync(((NotificationResponse)null, "fail"));
 
-            var result = await _service.NotifyExportEvent(false, "file1", "corr", "tenant");
+            var result = await _service.NotifyExportEvent(ExportOutcome(UilmExportStatus.Failed));
 
             result.Should().BeFalse();
         }
@@ -278,10 +279,71 @@ namespace Localization.DomainService.Tests
             _httpHelperMock.Setup(h => h.MakeHttpPostRequest<NotificationResponse>(It.IsAny<object>(), "http://notify", It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<string>()))
                 .ReturnsAsync((new NotificationResponse { isSuccess = false }, ""));
 
-            var result = await _service.NotifyExportEvent(true, "file1", "corr", "tenant");
+            var result = await _service.NotifyExportEvent(ExportOutcome(UilmExportStatus.Ready));
 
             result.Should().BeFalse();
         }
+    
+        // ---- SPEC23 §6.8: the export result payload ----
+
+        private static UilmExportOutcome ExportOutcome(string status, string? code = null) => new()
+        {
+            FileId = "file1",
+            FileName = "uilm_xlsx_20261202093015.xlsx",
+            MessageCoRelationId = "corr",
+            CreatedBy = "user-7",
+            Status = status,
+            ErrorCode = code,
+            ErrorMessage = code is null ? null : UilmExportErrorCodes.MessageFor(code),
+            KeyCount = status == UilmExportStatus.Ready ? 240 : null,
+        };
+
+        private async Task<JsonElement> SendAndCapture(UilmExportOutcome outcome)
+        {
+            object? captured = null;
+            _httpHelperMock.Setup(h => h.MakeHttpPostRequest<NotificationResponse>(It.IsAny<object>(), "http://notify", It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<object, string, Dictionary<string, string>, string, string>((body, _, _, _, _) => captured = body)
+                .ReturnsAsync((new NotificationResponse { isSuccess = true }, "ok"));
+            await _service.NotifyExportEvent(outcome);
+            return JsonSerializer.SerializeToElement(captured);
+        }
+
+        [Fact]
+        public async Task Spec23_H2_a_ready_export_keeps_the_envelope_and_reports_the_file_and_key_count()
+        {
+            var body = await SendAndCapture(ExportOutcome(UilmExportStatus.Ready));
+
+            body.GetProperty("ResponseKey").GetString().Should().Be("corr");
+            body.GetProperty("ConnectionId").GetString().Should().Be("corr");
+            body.GetProperty("ResponseValue").GetString().Should().Be("True");
+            body.GetProperty("UserIds").EnumerateArray().Select(u => u.GetString()).Should().Equal("user-7");
+            var message = JsonDocument.Parse(body.GetProperty("DenormalizedPayload").GetString()!).RootElement.GetProperty("Message");
+            message.EnumerateObject().Select(p => p.Name).Should().Equal(
+                "IsSuccess", "FileId", "FileName", "Status", "ErrorCode", "ErrorMessage", "KeyCount", "title", "description");
+            message.GetProperty("IsSuccess").GetBoolean().Should().BeTrue();
+            message.GetProperty("FileId").GetString().Should().Be("file1");
+            message.GetProperty("Status").GetString().Should().Be("Ready");
+            message.GetProperty("KeyCount").GetInt32().Should().Be(240);
+            message.GetProperty("ErrorCode").ValueKind.Should().Be(JsonValueKind.Null);
+            message.GetProperty("ErrorMessage").ValueKind.Should().Be(JsonValueKind.Null);
+            message.GetProperty("title").GetString().Should().Be("Export ready");
+            message.GetProperty("description").GetString().Should().Be("uilm_xlsx_20261202093015.xlsx is ready to download.");
+        }
+
+        [Fact]
+        public async Task Spec23_C8_a_failed_export_reports_its_code_and_message()
+        {
+            var body = await SendAndCapture(ExportOutcome(UilmExportStatus.Failed, UilmExportErrorCodes.UploadFailed));
+
+            body.GetProperty("ResponseValue").GetString().Should().Be("False");
+            var message = JsonDocument.Parse(body.GetProperty("DenormalizedPayload").GetString()!).RootElement.GetProperty("Message");
+            message.GetProperty("IsSuccess").GetBoolean().Should().BeFalse();
+            message.GetProperty("Status").GetString().Should().Be("Failed");
+            message.GetProperty("ErrorCode").GetString().Should().Be("UPLOAD_FAILED");
+            message.GetProperty("ErrorMessage").GetString().Should().Be("The file could not be saved to storage. Try again.");
+            message.GetProperty("KeyCount").ValueKind.Should().Be(JsonValueKind.Null);
+            message.GetProperty("title").GetString().Should().Be("Export failed");
+            message.GetProperty("description").GetString().Should().Be("uilm_xlsx_20261202093015.xlsx: The file could not be saved to storage. Try again.");
+        }
     }
 }
-

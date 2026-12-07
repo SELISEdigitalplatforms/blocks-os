@@ -35,7 +35,7 @@ namespace Proxy.DomainService.Access
         /// <see cref="AuthorizeAsync"/> where a permission rule is also met by what the caller's roles grant in
         /// the tenant's <c>Permissions</c> collection, as <c>[ProtectedEndPoint]</c> checks it. Only the decision
         /// counts those grants: the context and <c>HttpContext.User</c> carry the token's permissions alone.
-        /// Used by function HTTP calls only.
+        /// Used by function HTTP calls, proxy gateway routes and workflow webhook triggers.
         /// </summary>
         Task<EndpointAccessDecision> AuthorizeWithRolePermissionsAsync(
             HttpRequest request, string tenantId, EndpointAccessPolicy policy, CancellationToken cancellationToken = default);

@@ -31,6 +31,12 @@ export const FLOW_FEATURES = [
     spec: "tests/02-translations/duplicate-keys.spec.ts",
   },
   {
+    id: "publish-status",
+    name: "Publish status (SPEC19)",
+    enabled: true,
+    spec: "tests/02-translations/publish-status.spec.ts",
+  },
+  {
     id: "modules",
     name: "Module page",
     enabled: true,

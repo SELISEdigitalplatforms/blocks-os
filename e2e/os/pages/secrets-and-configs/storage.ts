@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type Request } from "@playwright/test";
 import { e2eDebugLog } from "../../../support/env";
 import { openSecretManagement } from "../../../support/os-helpers";
 
@@ -317,4 +317,120 @@ export async function verifyCardClickRegressionGuardFlow(page: Page, s3Compatibl
       "[storage-flow] Provider card IS triggering on click now — rewrite this flow's card-click step to follow it into whatever view it now opens.",
     );
   }
+}
+
+// #217 Maximum File Size ceiling (100 MB). Helpers for 18-storage-max-file-size-217.spec.ts.
+
+export const STORAGE_SAVE_URL = /\/Storage\/Save/i;
+export const MAX_FILE_SIZE_LABEL = "Maximum File Size (MB)";
+export const MAX_FILE_SIZE_CEILING_MESSAGE = "Must be at most 100 MB";
+
+/**
+ * Records every POST to Storage/Save the page sends from now on. A step reads `length` when it
+ * starts and compares afterwards, so it can prove that the form sent no request (or exactly one).
+ */
+export function recordStorageSaveRequests(page: Page): Request[] {
+  const requests: Request[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && STORAGE_SAVE_URL.test(request.url())) {
+      requests.push(request);
+    }
+  });
+  return requests;
+}
+
+/** Fills the AWS fixture of 11-storage-flow (fake credentials) without saving. */
+export async function fillAwsFixtureFlow(page: Page, name: string) {
+  await page.getByPlaceholder("Enter name").fill(name);
+  await page.getByPlaceholder("Enter access key").fill("AKIA_TEST_KEY");
+  await page.getByPlaceholder("Enter secret key").fill("test-secret-value");
+  await page.getByPlaceholder("Enter region endpoint").fill("us-east-1");
+}
+
+export async function setMaxFileSizeFlow(page: Page, value: string) {
+  await page.getByRole("dialog").getByLabel(MAX_FILE_SIZE_LABEL).fill(value);
+}
+
+/** The Save button of the open Add or Edit Storage Configuration dialog. */
+export function storageDialogSaveButton(page: Page, heading: string) {
+  return page
+    .getByRole("dialog")
+    .filter({ hasText: heading })
+    .getByRole("button", { name: /^save$/i })
+    .last();
+}
+
+/** Opens the ⋮ menu of the card with this name and picks Edit. */
+export async function openEditStorageConfigurationFlow(page: Page, name: string) {
+  // The Data > Storage card shows the provider, not the name: narrow the grid by name first.
+  await page.getByPlaceholder("Search...").first().fill(name);
+  const cards = page
+    .getByRole("main")
+    .locator('[class*="cursor-pointer"]')
+    .filter({ has: page.locator("h3") });
+  await expect(cards).toHaveCount(1, { timeout: 15000 });
+  const card = cards.first();
+  await card.locator("button").last().click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await expect(page.getByRole("heading", { name: "Edit Storage Configuration" })).toBeVisible();
+}
+
+const STORAGE_GETS_URL = /\/Storage\/Gets(?:[?#]|$)/i;
+const DROPPED_HEADERS = /^(cookie|host|content-length|accept-encoding|connection|sec-.*|:.*)$/i;
+
+/**
+ * Teardown for the storage specs (they used to leave every configuration they saved behind in the
+ * shared project). The Storage page has no delete action, so this replays the auth headers of the
+ * page's own Storage/Gets call against Storage/Delete, which deletes by configuration name.
+ * Call it before the page opens Storage. `remove` never throws and logs no header values.
+ */
+export function trackStorageConfigurationsForCleanup(page: Page) {
+  const names = new Set<string>();
+  let getsUrl: string | undefined;
+  let getsHeaders: Record<string, string> | undefined;
+
+  page.on("request", (request) => {
+    if (request.method() !== "GET" || !STORAGE_GETS_URL.test(request.url())) return;
+    getsUrl = request.url();
+    void request
+      .allHeaders()
+      .then((all) => {
+        const headers: Record<string, string> = {};
+        for (const [key, value] of Object.entries(all)) {
+          if (!DROPPED_HEADERS.test(key)) headers[key] = value;
+        }
+        getsHeaders = headers;
+      })
+      .catch(() => undefined);
+  });
+
+  return {
+    add(...configurationNames: string[]) {
+      for (const name of configurationNames) names.add(name);
+    },
+    async remove() {
+      if (names.size === 0) return;
+      if (!getsUrl || !getsHeaders || page.isClosed()) {
+        e2eDebugLog(`[storage-cleanup] no Storage/Gets call captured; ${names.size} left behind`);
+        return;
+      }
+      const url = new URL(getsUrl);
+      const deleteBase = `${url.origin}${url.pathname.replace(/\/Gets$/i, "/Delete")}`;
+      const projectKey = url.searchParams.get("ProjectKey");
+      for (const name of [...names]) {
+        const query = new URLSearchParams({ ConfigurationName: name });
+        if (projectKey) query.set("ProjectKey", projectKey);
+        try {
+          const res = await page.request.post(`${deleteBase}?${query.toString()}`, {
+            headers: getsHeaders,
+            data: {},
+          });
+          if (res.ok()) names.delete(name);
+          else e2eDebugLog(`[storage-cleanup] Delete answered HTTP ${res.status()}`);
+        } catch (error) {
+          e2eDebugLog(`[storage-cleanup] Delete failed: ${String(error)}`);
+        }
+      }
+    },
+  };
 }

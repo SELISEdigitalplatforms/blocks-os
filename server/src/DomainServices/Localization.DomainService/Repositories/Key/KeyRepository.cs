@@ -258,6 +258,7 @@ namespace Localization.DomainService.Repositories
         private const string _completedAtField = "CompletedAt";
         private const string _skippedField = "Skipped";
         private const string _notTranslatedField = "NotTranslated";
+        private const string _completedByField = "CompletedBy";
 
         public async Task<BulkTranslateProgress> RecordBulkTranslateBatchAsync(string operationId, string batchId, bool succeeded, int skipped, int notTranslated)
         {
@@ -288,15 +289,26 @@ namespace Localization.DomainService.Repositories
             return ReadBulkTranslateProgress(progress);
         }
 
-        public async Task<bool> TryCompleteBulkTranslateAsync(string operationId)
+        public async Task<bool> TryCompleteBulkTranslateAsync(string operationId, string claimId)
         {
+            ArgumentException.ThrowIfNullOrEmpty(claimId);
+
             var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
             var collection = dataBase.GetCollection<BsonDocument>(BulkTranslateProgressCollection);
             var filter = Builders<BsonDocument>.Filter.Eq("_id", operationId)
                 & Builders<BsonDocument>.Filter.Exists(_completedAtField, false);
+            var update = Builders<BsonDocument>.Update
+                .Set(_completedAtField, DateTime.UtcNow)
+                .Set(_completedByField, claimId);
 
-            var result = await collection.UpdateOneAsync(filter, Builders<BsonDocument>.Update.Set(_completedAtField, DateTime.UtcNow));
-            return result.IsAcknowledged && result.ModifiedCount == 1;
+            var result = await collection.UpdateOneAsync(filter, update);
+            if (result.IsAcknowledged && result.ModifiedCount == 1) return true;
+
+            // Not modified: either another claimant won, or this claimant's own earlier attempt was applied on the
+            // server but its reply was lost (e.g. a timeout). The stored claim id tells the two apart.
+            var ownClaim = Builders<BsonDocument>.Filter.Eq("_id", operationId)
+                & Builders<BsonDocument>.Filter.Eq(_completedByField, claimId);
+            return await collection.CountDocumentsAsync(ownClaim, new CountOptions { Limit = 1 }) > 0;
         }
 
         /// <summary>
@@ -639,7 +651,9 @@ namespace Localization.DomainService.Repositories
             var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
             var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
 
-            var result = await collection.UpdateOneAsync(KeyNameAndModuleFilter(key), GlossaryIdsUpdate(key, setGlossaryViolations));
+            // By _id: the key the save resolved, even if a concurrent save renamed or moved it (or a legacy duplicate
+            // holds the same KeyName + ModuleId).
+            var result = await collection.UpdateOneAsync(IdFilter(key), GlossaryIdsUpdate(key, setGlossaryViolations));
             return result.MatchedCount > 0;
         }
 
@@ -651,7 +665,7 @@ namespace Localization.DomainService.Repositories
             var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
             var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
             var models = saves.Select(save => save.GlossaryIdsOnly
-                ? (WriteModel<BlocksLanguageKey>)new UpdateOneModel<BlocksLanguageKey>(KeyNameAndModuleFilter(save.Key), GlossaryIdsUpdate(save.Key, save.SetGlossaryViolations))
+                ? (WriteModel<BlocksLanguageKey>)new UpdateOneModel<BlocksLanguageKey>(IdFilter(save.Key), GlossaryIdsUpdate(save.Key, save.SetGlossaryViolations))
                 : new ReplaceOneModel<BlocksLanguageKey>(save.MatchById ? IdFilter(save.Key) : KeyNameAndModuleFilter(save.Key), save.Key) { IsUpsert = true }).ToList();
 
             var errors = new List<KeyBulkSaveError>();
@@ -672,7 +686,8 @@ namespace Localization.DomainService.Repositories
 
         /// <summary>
         /// A tag-only entry whose key was deleted after the read matched nothing; like a single save, it is then
-        /// stored as a full save of the key it was mapped from.
+        /// stored as a full save of the key it was mapped from. Both the lookup and the write go by <c>_id</c>, so a
+        /// key renamed or moved meanwhile counts as found and is never overwritten with the stale copy.
         /// </summary>
         private async Task SaveMissingTagOnlyKeysAsync(IMongoCollection<BlocksLanguageKey> collection, IReadOnlyList<KeyBulkSave> saves, List<KeyBulkSaveError> errors)
         {
@@ -680,13 +695,16 @@ namespace Localization.DomainService.Repositories
             var tagOnly = Enumerable.Range(0, saves.Count).Where(i => saves[i].GlossaryIdsOnly && !failed.Contains(i)).ToList();
             if (tagOnly.Count == 0) return;
 
-            var stored = await GetKeysByNameAndModuleAsync(tagOnly.Select(i => (saves[i].Key.KeyName, saves[i].Key.ModuleId)).Distinct().ToList());
-            var found = stored.Select(k => (k.KeyName, k.ModuleId)).ToHashSet();
-            var missing = tagOnly.Where(i => !found.Contains((saves[i].Key.KeyName, saves[i].Key.ModuleId))).ToList();
+            var ids = tagOnly.Select(i => saves[i].Key.ItemId).Distinct(StringComparer.Ordinal).ToList();
+            var found = await collection.Find(Builders<BlocksLanguageKey>.Filter.In(k => k.ItemId, ids))
+                .Project(k => k.ItemId)
+                .ToListAsync();
+            var foundIds = found.ToHashSet(StringComparer.Ordinal);
+            var missing = tagOnly.Where(i => !foundIds.Contains(saves[i].Key.ItemId)).ToList();
             if (missing.Count == 0) return;
 
             var replacements = missing
-                .Select(i => (WriteModel<BlocksLanguageKey>)new ReplaceOneModel<BlocksLanguageKey>(KeyNameAndModuleFilter(saves[i].Key), saves[i].Key) { IsUpsert = true })
+                .Select(i => (WriteModel<BlocksLanguageKey>)new ReplaceOneModel<BlocksLanguageKey>(IdFilter(saves[i].Key), saves[i].Key) { IsUpsert = true })
                 .ToList();
             try
             {
@@ -876,17 +894,34 @@ namespace Localization.DomainService.Repositories
         public Task DeleteUilmFileDuplicatesAsync(string moduleName, string language, string keepId) =>
             UilmFiles().DeleteManyAsync(f => f.ModuleName == moduleName && f.Language == language && f.Id != keepId);
 
-        public async Task<List<UilmFile>> DeleteUilmFilesOfOtherLanguagesAsync(string moduleName, IReadOnlyCollection<string> languages)
+        public async Task<List<UilmFile>> DeleteUilmFilesOfOtherLanguagesAsync(string moduleName, IReadOnlyCollection<string> languages, int olderThanVersion)
         {
             var collection = UilmFiles();
-            var filter = Builders<UilmFile>.Filter.Eq(f => f.ModuleName, moduleName) & Builders<UilmFile>.Filter.Nin(f => f.Language, languages);
-            var removed = await collection.Find(filter).ToListAsync();
-            if (removed.Count > 0)
+            var olderThan = OlderThan(olderThanVersion);
+            var candidates = await collection
+                .Find(Builders<UilmFile>.Filter.Eq(f => f.ModuleName, moduleName) & Builders<UilmFile>.Filter.Nin(f => f.Language, languages) & olderThan)
+                .ToListAsync().ConfigureAwait(false);
+            var removed = new List<UilmFile>(candidates.Count);
+            foreach (var candidate in candidates)
             {
-                await collection.DeleteManyAsync(Builders<UilmFile>.Filter.In(f => f.Id, removed.Select(f => f.Id)));
+                // The version condition is on the delete itself: a newer run may have replaced the row (same
+                // deterministic id) since the read, and that pointer must stay.
+                var deleted = await collection.FindOneAndDeleteAsync(Builders<UilmFile>.Filter.Eq(f => f.Id, candidate.Id) & olderThan).ConfigureAwait(false);
+                if (deleted != null) removed.Add(deleted);
             }
             return removed;
         }
+
+        public async Task<bool> ConfirmUilmFilePointerVersionAsync(string pointerId, int version)
+        {
+            var result = await UilmFiles().UpdateOneAsync(
+                Builders<UilmFile>.Filter.Eq(f => f.Id, pointerId) & OlderThan(version),
+                Builders<UilmFile>.Update.Set(f => f.Version, version)).ConfigureAwait(false);
+            return result.ModifiedCount > 0;
+        }
+
+        private static FilterDefinition<UilmFile> OlderThan(int version) =>
+            Builders<UilmFile>.Filter.Eq(f => f.Version, null) | Builders<UilmFile>.Filter.Lt(f => f.Version, version);
 
         public async Task<HashSet<string>> GetReferencedUilmFileIdsAsync(IReadOnlyCollection<string> fileIds)
         {
@@ -1422,15 +1457,26 @@ namespace Localization.DomainService.Repositories
             }
 
             // Some keys changed or were deleted since they were read: one read-back tells which ones were written.
+            // The date alone is not enough: another writer (an edit, a move) can stamp the same millisecond, so a key
+            // also has to hold exactly the values this write set.
+            var serializer = (IBsonDocumentSerializer)BsonSerializer.LookupSerializer<BlocksLanguageKey>();
+            var resourcesField = ElementName(serializer, nameof(BlocksLanguageKey.Resources));
+            var partialField = ElementName(serializer, nameof(BlocksLanguageKey.IsPartiallyTranslated));
             var stored = await collection.Find(Builders<BlocksLanguageKey>.Filter.In(k => k.ItemId, ids))
-                .Project(Builders<BlocksLanguageKey>.Projection.Include(k => k.LastUpdateDate))
-                .ToListAsync();
+                .Project(Builders<BlocksLanguageKey>.Projection
+                    .Include(k => k.LastUpdateDate)
+                    .Include(k => k.Resources)
+                    .Include(k => k.IsPartiallyTranslated))
+                .ToListAsync().ConfigureAwait(false);
             var written = new HashSet<string>(StringComparer.Ordinal);
             foreach (var document in stored)
             {
                 if (document.TryGetValue("_id", out var storedId) && storedId.IsString
+                    && byId.TryGetValue(storedId.AsString, out var write)
                     && document.TryGetValue(nameof(BlocksLanguageKey.LastUpdateDate), out var storedDate) && storedDate.IsValidDateTime
-                    && storedDate.ToUniversalTime() == writeTime)
+                    && storedDate.ToUniversalTime() == writeTime
+                    && document.GetValue(resourcesField, BsonNull.Value).Equals(Serialized(serializer, nameof(BlocksLanguageKey.Resources), write.Key.Resources))
+                    && document.GetValue(partialField, BsonNull.Value).Equals(Serialized(serializer, nameof(BlocksLanguageKey.IsPartiallyTranslated), write.Key.IsPartiallyTranslated)))
                 {
                     written.Add(storedId.AsString);
                 }
@@ -1521,9 +1567,13 @@ namespace Localization.DomainService.Repositories
 
         private static string ElementName(IBsonDocumentSerializer serializer, string memberName) => MemberInfo(serializer, memberName).ElementName;
 
+        /// <summary>The member's value serialized as it is stored.</summary>
+        private static BsonValue Serialized(IBsonDocumentSerializer serializer, string memberName, object? value) =>
+            value == null ? BsonNull.Value : MemberInfo(serializer, memberName).SerializeValue(value);
+
         /// <summary>The member's value serialized as it is stored, wrapped in $literal so the pipeline never reads it as an expression.</summary>
         private static BsonDocument Literal(IBsonDocumentSerializer serializer, string memberName, object? value) =>
-            new("$literal", value == null ? BsonNull.Value : MemberInfo(serializer, memberName).SerializeValue(value));
+            new("$literal", Serialized(serializer, memberName, value));
 
         public async Task<long?> UpdateUilmResourceKeysForChangeAll(List<BlocksLanguageKey> uilmResourceKeys)
         {
@@ -1580,6 +1630,28 @@ namespace Localization.DomainService.Repositories
         {
             var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
             return await dataBase.GetCollection<BlocksLanguageKey>(_collectionName).Find(expression).ToListAsync();
+        }
+
+        public async Task<List<BlocksLanguageKey>> GetKeysForImportAsync(IReadOnlyCollection<string> moduleIds, IReadOnlyCollection<string> keyNames)
+        {
+            ArgumentNullException.ThrowIfNull(moduleIds);
+            ArgumentNullException.ThrowIfNull(keyNames);
+            var keys = new List<BlocksLanguageKey>();
+            if (moduleIds.Count == 0 || keyNames.Count == 0)
+            {
+                return keys;
+            }
+
+            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
+            var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
+            foreach (var names in keyNames.Chunk(1000))
+            {
+                var filter = Builders<BlocksLanguageKey>.Filter.In(k => k.ModuleId, moduleIds)
+                    & Builders<BlocksLanguageKey>.Filter.In(k => k.KeyName, names);
+                keys.AddRange(await collection.Find(filter).ToListAsync().ConfigureAwait(false));
+            }
+
+            return keys;
         }
 
         public async Task<List<T>> GetUilmResourceKeys<T>(Expression<Func<BlocksLanguageKey, bool>> expression)
@@ -1879,26 +1951,117 @@ namespace Localization.DomainService.Repositories
             return result;
         }
 
-        public async Task SaveUilmExportedFileAsync(UilmExportedFile exportedFile)
+        private const string UilmExportedFilesCollection = "UilmExportedFiles";
+
+        /// <summary>The export history's indexes: the list's default sort, and the status filter with that sort.</summary>
+        private static readonly IReadOnlyList<CreateIndexModel<UilmExportedFile>> UilmExportedFileIndexes =
+        [
+            new(Builders<UilmExportedFile>.IndexKeys.Descending(x => x.CreateDate)),
+            new(Builders<UilmExportedFile>.IndexKeys.Ascending(x => x.Status).Descending(x => x.CreateDate)),
+        ];
+
+        private IMongoCollection<UilmExportedFile> UilmExportedFiles()
         {
             var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
-            var collection = dataBase.GetCollection<UilmExportedFile>("UilmExportedFiles");
-            
-            await collection.InsertOneAsync(exportedFile);
+            try
+            {
+                // Once per database per process, in the background; a failure is logged and never fails the request.
+                _ = MongoIndexEnsurer.EnsureAsync(dataBase, UilmExportedFilesCollection, UilmExportedFileIndexes, _logger);
+            }
+#pragma warning disable CA1031 // indexes are a performance aid; a database without a namespace (a test double) has none.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                _logger.LogWarning(ex, "Could not start the {Collection} index check", UilmExportedFilesCollection);
+            }
+            return dataBase.GetCollection<UilmExportedFile>(UilmExportedFilesCollection);
+        }
+
+        public async Task SaveUilmExportedFileAsync(UilmExportedFile exportedFile)
+        {
+            await UilmExportedFiles().InsertOneAsync(exportedFile);
+        }
+
+        public async Task<UilmExportedFile?> GetUilmExportedFileAsync(string fileId)
+        {
+            return await UilmExportedFiles().Find(Builders<UilmExportedFile>.Filter.Eq(x => x.FileId, fileId)).FirstOrDefaultAsync();
+        }
+
+        public async Task<bool> FinishUilmExportedFileAsync(UilmExportedFile finished)
+        {
+            ArgumentNullException.ThrowIfNull(finished);
+            var builder = Builders<UilmExportedFile>.Filter;
+            // Only an export still in progress is finished, so a second delivery cannot overwrite the first outcome.
+            var filter = builder.Eq(x => x.FileId, finished.FileId) & builder.Eq(x => x.Status, UilmExportStatus.InProgress);
+            var update = Builders<UilmExportedFile>.Update
+                .Set(x => x.Status, finished.Status)
+                .Set(x => x.CompletedAt, finished.CompletedAt)
+                .Set(x => x.KeyCount, finished.KeyCount)
+                .Set(x => x.SizeBytes, finished.SizeBytes)
+                .Set(x => x.ErrorCode, finished.ErrorCode)
+                .Set(x => x.ErrorMessage, finished.ErrorMessage);
+            var result = await UilmExportedFiles().UpdateOneAsync(filter, update);
+            return result.MatchedCount > 0;
+        }
+
+        /// <summary>The fields an export file is written from; translations' glossary data and history stay in the database.</summary>
+        private static readonly ProjectionDefinition<BlocksLanguageKey> ExportKeyProjection = Builders<BlocksLanguageKey>.Projection
+            .Include(x => x.ItemId)
+            .Include(x => x.TenantId)
+            .Include(x => x.ModuleId)
+            .Include(x => x.KeyName)
+            .Include(x => x.Resources)
+            .Include(x => x.Routes)
+            .Include(x => x.Context)
+            .Include(x => x.IsPartiallyTranslated);
+
+        public const int ExportKeyBatchSize = 1000;
+
+        public async Task<List<BlocksLanguageKey>> GetUilmResourceKeysForExportAsync(IReadOnlyCollection<string>? moduleIds, DateTime? startDate, DateTime? endDate)
+        {
+            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
+            var builder = Builders<BlocksLanguageKey>.Filter;
+            var filters = new List<FilterDefinition<BlocksLanguageKey>>();
+            if (moduleIds is { Count: > 0 })
+            {
+                filters.Add(builder.In(x => x.ModuleId, moduleIds));
+            }
+            if (startDate.HasValue)
+            {
+                filters.Add(builder.Gte(x => x.LastUpdateDate, startDate.Value));
+            }
+            if (endDate.HasValue)
+            {
+                filters.Add(builder.Lte(x => x.LastUpdateDate, endDate.Value));
+            }
+            var filter = filters.Count > 0 ? builder.And(filters) : builder.Empty;
+
+            var keys = new List<BlocksLanguageKey>();
+            using var cursor = await dataBase.GetCollection<BlocksLanguageKey>(_collectionName)
+                .Find(filter, new FindOptions { BatchSize = ExportKeyBatchSize })
+                .Project<BlocksLanguageKey>(ExportKeyProjection)
+                .ToCursorAsync();
+            while (await cursor.MoveNextAsync())
+            {
+                keys.AddRange(cursor.Current);
+            }
+            return keys;
         }
 
         public async Task<GetUilmExportedFilesQueryResponse> GetUilmExportedFilesAsync(GetUilmExportedFilesRequest request)
         {
-            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
-            var collection = dataBase.GetCollection<UilmExportedFile>("UilmExportedFiles");
+            ArgumentNullException.ThrowIfNull(request);
+            var collection = UilmExportedFiles();
+            var utcNow = DateTime.UtcNow;
+            var pageSize = Math.Min(request.PageSize, GetUilmExportedFilesRequest.MaxPageSize);
 
-            var filter = GetUilmExportedFilesFilter(request);
+            var filter = GetUilmExportedFilesFilter(request, utcNow);
             var sort = Builders<UilmExportedFile>.Sort.Descending(x => x.CreateDate);
 
             var findFilesTask = collection
                 .Find(filter)
-                .Skip(request.PageNumber * request.PageSize)
-                .Limit(request.PageSize)
+                .Skip(request.PageNumber * pageSize)
+                .Limit(pageSize)
                 .Sort(sort)
                 .ToListAsync();
 
@@ -1908,15 +2071,18 @@ namespace Localization.DomainService.Repositories
 
             return new GetUilmExportedFilesQueryResponse
             {
-                UilmExportedFiles = findFilesTask.Result,
+                UilmExportedFiles = findFilesTask.Result.Select(f => f.WithEffectiveStatus(utcNow)).ToList(),
                 TotalCount = countDocumentsTask.Result
             };
         }
 
-        private static FilterDefinition<UilmExportedFile> GetUilmExportedFilesFilter(GetUilmExportedFilesRequest request)
+        private static FilterDefinition<UilmExportedFile> GetUilmExportedFilesFilter(GetUilmExportedFilesRequest request, DateTime utcNow)
         {
             var builder = Builders<UilmExportedFile>.Filter;
-            var filters = new List<FilterDefinition<UilmExportedFile>>();
+            var filters = new List<FilterDefinition<UilmExportedFile>>
+            {
+                EffectiveStatusFilter(request.Statuses, utcNow)
+            };
 
             // Case-insensitive "contains" search on FileName; the text is escaped so it matches literally
             if (!string.IsNullOrEmpty(request.SearchText))
@@ -1939,6 +2105,38 @@ namespace Localization.DomainService.Repositories
             }
 
             return filters.Count > 0 ? builder.And(filters) : builder.Empty;
+        }
+
+        /// <summary>
+        /// Rows whose effective status is one of <paramref name="statuses"/> (Ready when none are given): a row without
+        /// a status is Ready, and one in progress for longer than <see cref="UilmExportStatus.Timeout"/> is Failed.
+        /// </summary>
+        private static FilterDefinition<UilmExportedFile> EffectiveStatusFilter(IEnumerable<string>? statuses, DateTime utcNow)
+        {
+            var builder = Builders<UilmExportedFile>.Filter;
+            var cutoff = utcNow - UilmExportStatus.Timeout;
+            var wanted = (statuses ?? [])
+                .Select(s => UilmExportStatus.TryNormalize(s, out var status) ? status : null)
+                .OfType<string>()
+                .Distinct()
+                .ToList();
+            if (wanted.Count == 0)
+            {
+                wanted.Add(UilmExportStatus.Ready);
+            }
+
+            var parts = new List<FilterDefinition<UilmExportedFile>>();
+            foreach (var status in wanted)
+            {
+                parts.Add(status switch
+                {
+                    UilmExportStatus.Ready => builder.Eq(x => x.Status, UilmExportStatus.Ready) | builder.Eq(x => x.Status, null),
+                    UilmExportStatus.Failed => builder.Eq(x => x.Status, UilmExportStatus.Failed)
+                        | (builder.Eq(x => x.Status, UilmExportStatus.InProgress) & builder.Lt(x => x.CreateDate, cutoff)),
+                    _ => builder.Eq(x => x.Status, UilmExportStatus.InProgress) & builder.Gte(x => x.CreateDate, cutoff),
+                });
+            }
+            return parts.Count == 1 ? parts[0] : builder.Or(parts);
         }
     }
 }

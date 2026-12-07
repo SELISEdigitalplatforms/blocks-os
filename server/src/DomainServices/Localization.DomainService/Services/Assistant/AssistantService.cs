@@ -33,6 +33,15 @@ namespace Localization.DomainService.Services
         public const string AttemptTimeoutKey = "TranslationAttemptTimeoutSeconds";
         public static readonly TimeSpan DefaultAttemptTimeLimit = TimeSpan.FromSeconds(10);
 
+        /// <summary>
+        /// Source characters per extra second of time: the answer is read whole, so a long text takes longer to come
+        /// back. A text shorter than this keeps the base limits.
+        /// </summary>
+        public const int CharactersPerExtraSecond = 100;
+
+        /// <summary>Most extra time one AI call gets for a long source text.</summary>
+        public static readonly TimeSpan MaxLengthAllowance = TimeSpan.FromSeconds(90);
+
         /// <summary>Longest wait taken from a 429 Retry-After, for the retry and for the pause of new suggestions.</summary>
         public static readonly TimeSpan MaxThrottleWait = TimeSpan.FromSeconds(20);
 
@@ -124,11 +133,13 @@ namespace Localization.DomainService.Services
             {
                 await WaitWhileThrottledAsync();
 
-                using var budget = new SuggestionBudget(_timeProvider, _gateWaitLimit, ResolveTemperature(query));
+                var allowance = LengthAllowance(query.SourceText);
+                using var budget = new SuggestionBudget(_timeProvider, _gateWaitLimit, ResolveTemperature(query),
+                    _attemptTimeLimit + allowance, SuggestionTimeLimitFor(query.SourceText));
                 try
                 {
                     var result = await SuggestTranslation(query, budget);
-                    if (budget.GateTimedOut && budget.CallCount == 0)
+                    if (budget.NoSlot && budget.CallCount == 0)
                     {
                         // Never sent: report it as such instead of as an empty answer.
                         result.Content = null;
@@ -140,7 +151,7 @@ namespace Localization.DomainService.Services
                 {
                     if (budget.Stopped)
                         _logger.LogWarning("SuggestTranslation: stopped after {CallCount} AI calls in {ElapsedMs} ms (limit {LimitMs} ms)",
-                            budget.CallCount, (long)budget.Elapsed.TotalMilliseconds, (long)SuggestionTimeLimit.TotalMilliseconds);
+                            budget.CallCount, (long)budget.Elapsed.TotalMilliseconds, (long)budget.TimeLimit.TotalMilliseconds);
                 }
             }
             finally
@@ -148,6 +159,23 @@ namespace Localization.DomainService.Services
                 _gate.Release();
             }
         }
+
+        /// <summary>
+        /// Extra time for a long source text: one second per <see cref="CharactersPerExtraSecond"/> characters, at most
+        /// <see cref="MaxLengthAllowance"/>. Zero for a text shorter than <see cref="CharactersPerExtraSecond"/>.
+        /// </summary>
+        public static TimeSpan LengthAllowance(string? sourceText)
+        {
+            var extra = TimeSpan.FromSeconds((sourceText?.Length ?? 0) / CharactersPerExtraSecond);
+            return extra > MaxLengthAllowance ? MaxLengthAllowance : extra;
+        }
+
+        /// <summary>
+        /// The active-time budget of one suggestion: <see cref="SuggestionTimeLimit"/> plus the length allowance once for
+        /// each of the two calls it must fit (the first try and one retry), so a long text is not cut off on every try.
+        /// </summary>
+        public static TimeSpan SuggestionTimeLimitFor(string? sourceText) =>
+            SuggestionTimeLimit + 2 * LengthAllowance(sourceText);
 
         private static int ReadInt(string? value, int fallback, int min, int max) =>
             int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
@@ -413,7 +441,7 @@ namespace Localization.DomainService.Services
                 return null;
             }
 
-            var output = FormatAiTextForSuggestTranslation(aiText, query.SourceText);
+            var output = FormatAiTextForSuggestTranslation(aiText, query.SourceText, query.DestinationLanguage);
             if (string.IsNullOrWhiteSpace(output))
             {
                 // The AI text stays out of the log: logs carry counts and ids only, never translations.
@@ -435,7 +463,7 @@ namespace Localization.DomainService.Services
 
         /// <summary>
         /// The outcome of one call: the text, or the failure class with the Retry-After. <see cref="Final"/> means no
-        /// call was made or none may follow (the cap was reached, no gate slot came in time, or the budget ran out).
+        /// call was made or none may follow (the cap was reached, no gate slot came or the gate failed, or the budget ran out).
         /// </summary>
         private readonly record struct AiCallResult(string? Text, TimeSpan? RetryAfter, AiCallFailure? Failure, bool Final)
         {
@@ -451,7 +479,7 @@ namespace Localization.DomainService.Services
         /// </summary>
         private async Task<AiCallResult> CallAiAsync(AiCompletionRequest template, SuggestionBudget budget)
         {
-            if (budget.GateTimedOut || budget.Expired)
+            if (budget.NoSlot || budget.Expired)
                 return AiCallResult.Ended;
             if (!budget.HasCallsLeft)
             {
@@ -460,9 +488,10 @@ namespace Localization.DomainService.Services
                 return AiCallResult.Ended;
             }
 
+            // No slot (timeout, gate failure or a stopped budget) means no request was sent: nothing to retry.
             var slot = await EnterCallGateAsync(budget);
             if (slot == null)
-                return budget.GateTimedOut || budget.Stopped ? AiCallResult.Ended : AiCallResult.Failed(AiCallFailure.Retryable);
+                return AiCallResult.Ended;
 
             if (budget.Expired)
             {
@@ -477,7 +506,7 @@ namespace Localization.DomainService.Services
             try
             {
                 // The per-call timer starts only now that the slot is held.
-                attemptLimit = new CancellationTokenSource(_attemptTimeLimit, _timeProvider);
+                attemptLimit = new CancellationTokenSource(budget.AttemptLimit, _timeProvider);
                 linked = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, attemptLimit.Token);
                 var request = new AiCompletionRequest(template.Message, template.Temperature) { CancellationToken = linked.Token };
                 completion = AiCompletion(request);
@@ -494,7 +523,7 @@ namespace Localization.DomainService.Services
             catch (OperationCanceledException ex) when (attemptLimit?.Token.IsCancellationRequested == true)
             {
                 _logger.LogWarning(ex, "SuggestTranslation: an AI call got no answer within {AttemptLimitMs} ms; cancelled and retried",
-                    (long)_attemptTimeLimit.TotalMilliseconds);
+                    (long)budget.AttemptLimit.TotalMilliseconds);
                 return AiCallResult.Failed(AiCallFailure.Retryable);
             }
             finally
@@ -526,7 +555,8 @@ namespace Localization.DomainService.Services
         /// <summary>
         /// Waits for a call-gate slot within what is left of the suggestion's gate allowance, with the budget deadline
         /// suspended. Null when no slot came in time (<see cref="SuggestionBudget.GateTimedOut"/>, one warning), the
-        /// budget was stopped, or the gate failed.
+        /// budget was stopped, or the gate failed (<see cref="SuggestionBudget.GateFailed"/>, one error). The deadline
+        /// is resumed only when a slot is held.
         /// </summary>
         private async Task<IDisposable?> EnterCallGateAsync(SuggestionBudget budget)
         {
@@ -536,13 +566,15 @@ namespace Localization.DomainService.Services
 
             budget.SuspendDeadline();
             var waitStarted = _timeProvider.GetTimestamp();
+            IDisposable? slot = null;
             try
             {
                 using var allowance = new CancellationTokenSource(remaining, _timeProvider);
                 using var waitToken = CancellationTokenSource.CreateLinkedTokenSource(allowance.Token, budget.Token);
                 try
                 {
-                    return await _callGate.EnterAsync(waitToken.Token).ConfigureAwait(false);
+                    slot = await _callGate.EnterAsync(waitToken.Token).ConfigureAwait(false);
+                    return slot;
                 }
                 catch (OperationCanceledException) when (allowance.IsCancellationRequested)
                 {
@@ -555,6 +587,8 @@ namespace Localization.DomainService.Services
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    // Like a gate timeout: no request was sent, so the suggestion ends here without a retry.
+                    budget.MarkGateFailed();
                     _logger.LogError(ex, "SuggestTranslation: the Azure OpenAI call gate failed; the call was not sent");
                     return null;
                 }
@@ -562,7 +596,9 @@ namespace Localization.DomainService.Services
             finally
             {
                 budget.AddGateWait(_timeProvider.GetElapsedTime(waitStarted));
-                budget.ResumeDeadline();
+                // The active-time budget runs only while a slot is held; without one no call follows.
+                if (slot != null)
+                    budget.ResumeDeadline();
             }
         }
 
@@ -623,18 +659,27 @@ namespace Localization.DomainService.Services
             private bool _started;
             private TimeSpan _gateWaited;
 
-            public SuggestionBudget(TimeProvider timeProvider, TimeSpan gateWaitLimit, double temperature)
+            public SuggestionBudget(TimeProvider timeProvider, TimeSpan gateWaitLimit, double temperature, TimeSpan attemptLimit, TimeSpan timeLimit)
             {
                 _timeProvider = timeProvider;
                 _gateWaitLimit = gateWaitLimit;
                 Temperature = temperature;
+                AttemptLimit = attemptLimit;
+                TimeLimit = timeLimit;
                 _deadline = new CancellationTokenSource(Timeout.InfiniteTimeSpan, timeProvider);
             }
 
             public double Temperature { get; }
+            /// <summary>Time one AI call may take: the configured limit plus the source text's length allowance.</summary>
+            public TimeSpan AttemptLimit { get; }
+            /// <summary>Active time of the whole suggestion; see <see cref="SuggestionTimeLimitFor"/>.</summary>
+            public TimeSpan TimeLimit { get; }
             public int CallCount { get; private set; }
             public bool Stopped { get; private set; }
             public bool GateTimedOut { get; private set; }
+            public bool GateFailed { get; private set; }
+            /// <summary>A gate wait ended without a slot (timeout or gate failure): no further call is made.</summary>
+            public bool NoSlot => GateTimedOut || GateFailed;
             public CancellationToken Token => _deadline.Token;
             public bool HasCallsLeft => CallCount < MaxAiCallsPerSuggestion;
             public TimeSpan GateWaitRemaining => _gateWaitLimit - _gateWaited;
@@ -646,7 +691,7 @@ namespace Localization.DomainService.Services
             {
                 get
                 {
-                    if (!_deadline.IsCancellationRequested && (!_started || Elapsed < SuggestionTimeLimit))
+                    if (!_deadline.IsCancellationRequested && (!_started || Elapsed < TimeLimit))
                         return false;
                     Stop();
                     return true;
@@ -673,13 +718,15 @@ namespace Localization.DomainService.Services
                     return;
                 _started = true;
                 _activeSince = _timeProvider.GetTimestamp();
-                var remaining = SuggestionTimeLimit - _activeBefore;
+                var remaining = TimeLimit - _activeBefore;
                 _deadline.CancelAfter(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
             }
 
             public void AddGateWait(TimeSpan waited) => _gateWaited += waited;
 
             public void MarkGateTimedOut() => GateTimedOut = true;
+
+            public void MarkGateFailed() => GateFailed = true;
 
             public void Stop() => Stopped = true;
 
@@ -814,11 +861,12 @@ namespace Localization.DomainService.Services
         /// <summary>
         /// Normalises a raw AI completion into a bare translation: removes a wrapping
         /// quote pair and a label the model may have echoed from the prompt
-        /// ("Translation: Enviar"). A colon belonging to the text itself
-        /// ("Zeit: 09:30", "Delete the event:") is preserved by treating a colon as a
-        /// label separator only when <paramref name="sourceText"/> contained none.
+        /// ("Translation: Enviar", "German: Senden"). A colon belonging to the text itself
+        /// ("Zeit: 09:30", "Delete the event:", "um 9:30 Uhr", "Remarque : …") is preserved: the
+        /// text before the first colon is removed only when <paramref name="sourceText"/> contained
+        /// no colon and that text is a label (see <see cref="IsEchoedLabel"/>).
         /// </summary>
-        public static string FormatAiTextForSuggestTranslation(string? aiText, string? sourceText = null)
+        public static string FormatAiTextForSuggestTranslation(string? aiText, string? sourceText = null, string? destinationLanguage = null)
         {
             if (string.IsNullOrWhiteSpace(aiText))
             {
@@ -836,13 +884,38 @@ namespace Localization.DomainService.Services
                 var parts = text.Split(':', 2);
                 var body = StripWrappingQuotes(parts[1].Trim());
 
-                if (!string.IsNullOrWhiteSpace(body))
+                if (!string.IsNullOrWhiteSpace(body) && IsEchoedLabel(parts[0], destinationLanguage))
                 {
                     text = body;
                 }
             }
 
             return text.Trim();
+        }
+
+        /// <summary>
+        /// "Translation", "Translated text", "Translation to German", "Output", "Result", "Answer", "Response", or the
+        /// destination language's name ("German", "German translation"), in any case and with optional wrapping quotes
+        /// or markdown emphasis. Anything else before a colon is part of the translation.
+        /// </summary>
+        private static readonly Regex _echoedLabel = new(
+            @"^(?:the\s+)?(?:translat(?:ion|ed)(?:\s+text)?(?:\s+(?:in|to|into)\s+[\p{L}\p{M} ()-]{1,60})?|output|result|answer|response)$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+        /// <summary>True when the text before an answer's first colon is a label the model echoed, not translated text.</summary>
+        public static bool IsEchoedLabel(string? prefix, string? destinationLanguage = null)
+        {
+            var label = (prefix ?? "").Trim().Trim('*', '_', '"', '\'').Trim();
+            if (label.Length == 0)
+                return false;
+            if (_echoedLabel.IsMatch(label))
+                return true;
+
+            var language = destinationLanguage?.Trim();
+            if (string.IsNullOrEmpty(language))
+                return false;
+            return string.Equals(label, language, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(label, language + " translation", StringComparison.OrdinalIgnoreCase);
         }
 
         private static readonly Regex _wrappingFence = new(@"^`{3,}\r?\n(?<inner>.*)\r?\n`{3,}$", RegexOptions.Singleline, TimeSpan.FromSeconds(1));

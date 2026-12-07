@@ -6,6 +6,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using Xunit;
 using KeyTimelineModel = Localization.DomainService.Services.KeyTimeline;
@@ -14,8 +15,17 @@ namespace Localization.DomainService.Tests
 {
     public class RepositoryImplementationTests
     {
-        [Fact]
-        public async Task BlocksWebhookRepository_SaveAsync_UsesUpsertReplace()
+        // ---- SPEC9: one effective webhook row per tenant ----
+
+        private static BlocksWebhook Webhook(string id) => new()
+        {
+            ItemId = id,
+            Url = "https://example.com/webhook",
+            ContentType = "application/json",
+            BlocksWebhookSecret = new BlocksWebhookSecret { Secret = "fake-secret", HeaderKey = "x-signature" }
+        };
+
+        private static (BlocksWebhookRepository Repository, Mock<IMongoCollection<BlocksWebhook>> Collection) WebhookRepository()
         {
             var dbContextProvider = new Mock<IDbContextProvider>();
             var database = new Mock<IMongoDatabase>();
@@ -24,72 +34,77 @@ namespace Localization.DomainService.Tests
             dbContextProvider.Setup(x => x.GetDatabase(It.IsAny<string>())).Returns(database.Object);
             database.Setup(x => x.GetCollection<BlocksWebhook>("BlocksWebhooks", It.IsAny<MongoCollectionSettings>()))
                 .Returns(collection.Object);
+            return (new BlocksWebhookRepository(dbContextProvider.Object), collection);
+        }
+
+        private static BsonDocument Render(FilterDefinition<BlocksWebhook> filter) =>
+            filter.Render(new RenderArgs<BlocksWebhook>(BsonSerializer.LookupSerializer<BlocksWebhook>(), BsonSerializer.SerializerRegistry));
+
+        [Fact]
+        public async Task BlocksWebhookRepository_ReplaceAsync_TargetsTheEffectiveRowsId_WithoutUpsert()
+        {
+            var (repository, collection) = WebhookRepository();
+            FilterDefinition<BlocksWebhook>? filter = null;
+            ReplaceOptions? options = null;
             collection.Setup(x => x.ReplaceOneAsync(
                     It.IsAny<FilterDefinition<BlocksWebhook>>(),
                     It.IsAny<BlocksWebhook>(),
                     It.IsAny<ReplaceOptions>(),
                     It.IsAny<CancellationToken>()))
+                .Callback<FilterDefinition<BlocksWebhook>, BlocksWebhook, ReplaceOptions, CancellationToken>((f, _, o, _) => (filter, options) = (f, o))
                 .ReturnsAsync(Mock.Of<ReplaceOneResult>());
+            var webhook = Webhook("webhook-1");
 
-            var repository = new BlocksWebhookRepository(dbContextProvider.Object);
-            var webhook = new BlocksWebhook
-            {
-                ItemId = "webhook-1",
-                Url = "https://example.com/webhook",
-                ContentType = "application/json",
-                BlocksWebhookSecret = new BlocksWebhookSecret { Secret = "secret", HeaderKey = "x-signature" }
-            };
+            await repository.ReplaceAsync(webhook);
 
-            await repository.SaveAsync(webhook);
-
-            collection.Verify(x => x.ReplaceOneAsync(
-                    It.IsAny<FilterDefinition<BlocksWebhook>>(),
-                    webhook,
-                    It.Is<ReplaceOptions>(o => o.IsUpsert),
-                    It.IsAny<CancellationToken>()),
-                Times.Once);
+            Render(filter!).ToJson().Should().Be(new BsonDocument("_id", "webhook-1").ToJson());
+            options!.IsUpsert.Should().BeFalse();
+            collection.Verify(x => x.ReplaceOneAsync(It.IsAny<FilterDefinition<BlocksWebhook>>(), webhook, It.IsAny<ReplaceOptions>(), It.IsAny<CancellationToken>()), Times.Once);
+            collection.Verify(x => x.InsertOneAsync(It.IsAny<BlocksWebhook>(), It.IsAny<InsertOneOptions>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
-        public async Task BlocksWebhookRepository_GetAsync_ReturnsFirstWebhook()
+        public async Task BlocksWebhookRepository_InsertAsync_InsertsTheFirstRow()
         {
-            var dbContextProvider = new Mock<IDbContextProvider>();
-            var database = new Mock<IMongoDatabase>();
-            var collection = new Mock<IMongoCollection<BlocksWebhook>>();
+            var (repository, collection) = WebhookRepository();
+            var webhook = Webhook("webhook-1");
+
+            await repository.InsertAsync(webhook);
+
+            collection.Verify(x => x.InsertOneAsync(webhook, It.IsAny<InsertOneOptions>(), It.IsAny<CancellationToken>()), Times.Once);
+            collection.Verify(x => x.ReplaceOneAsync(It.IsAny<FilterDefinition<BlocksWebhook>>(), It.IsAny<BlocksWebhook>(), It.IsAny<ReplaceOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Theory]
+        [InlineData(1, false)]
+        [InlineData(2, true)]
+        [InlineData(0, false)]
+        public async Task BlocksWebhookRepository_GetEffectiveAsync_SortsByCreateDateThenId_LimitsToTwo_AndFlagsDuplicates(int rows, bool duplicates)
+        {
+            var (repository, collection) = WebhookRepository();
             var cursor = new Mock<IAsyncCursor<BlocksWebhook>>();
-
-            dbContextProvider.Setup(x => x.GetDatabase(It.IsAny<string>())).Returns(database.Object);
-            database.Setup(x => x.GetCollection<BlocksWebhook>("BlocksWebhooks", It.IsAny<MongoCollectionSettings>()))
-                .Returns(collection.Object);
-
-            var expected = new BlocksWebhook
-            {
-                ItemId = "webhook-1",
-                Url = "https://example.com/webhook",
-                ContentType = "application/json",
-                BlocksWebhookSecret = new BlocksWebhookSecret { Secret = "secret", HeaderKey = "x-signature" }
-            };
-
-            cursor.SetupSequence(x => x.MoveNext(It.IsAny<CancellationToken>()))
-                .Returns(true)
-                .Returns(false);
+            var found = Enumerable.Range(1, rows).Select(i => Webhook("webhook-" + i)).ToList();
             cursor.SetupSequence(x => x.MoveNextAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true)
                 .ReturnsAsync(false);
-            cursor.Setup(x => x.Current).Returns(new List<BlocksWebhook> { expected });
-
+            cursor.Setup(x => x.Current).Returns(found);
+            FindOptions<BlocksWebhook, BlocksWebhook>? options = null;
             collection.Setup(x => x.FindAsync(
                     It.IsAny<FilterDefinition<BlocksWebhook>>(),
                     It.IsAny<FindOptions<BlocksWebhook, BlocksWebhook>>(),
                     It.IsAny<CancellationToken>()))
+                .Callback<FilterDefinition<BlocksWebhook>, FindOptions<BlocksWebhook, BlocksWebhook>, CancellationToken>((_, o, _) => options = o)
                 .ReturnsAsync(cursor.Object);
 
-            var repository = new BlocksWebhookRepository(dbContextProvider.Object);
+            var (effective, hasDuplicates) = await repository.GetEffectiveAsync();
 
-            var result = await repository.GetAsync();
-
-            result.Should().NotBeNull();
-            result.ItemId.Should().Be("webhook-1");
+            effective?.ItemId.Should().Be(rows == 0 ? null : "webhook-1");
+            if (rows == 0) effective.Should().BeNull();
+            hasDuplicates.Should().Be(duplicates);
+            options!.Limit.Should().Be(2);
+            options.Sort.Render(new RenderArgs<BlocksWebhook>(BsonSerializer.LookupSerializer<BlocksWebhook>(), BsonSerializer.SerializerRegistry))
+                .ToJson().Should().Be(new BsonDocument { { "CreateDate", 1 }, { "_id", 1 } }.ToJson());
+            collection.Verify(x => x.FindAsync(It.IsAny<FilterDefinition<BlocksWebhook>>(), It.IsAny<FindOptions<BlocksWebhook, BlocksWebhook>>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -167,7 +182,7 @@ namespace Localization.DomainService.Tests
             var dbContextProvider = new Mock<IDbContextProvider>();
             var repository = new EnvironmentDataMigrationRepository(dbContextProvider.Object);
 
-            await repository.BulkUpsertModulesByNameAsync(new List<BlocksLanguageModule>(), "target-tenant", shouldOverwrite: true);
+            await repository.BulkUpsertModulesByNameAsync(new List<BlocksLanguageModule>(), new List<BlocksLanguageModule>(), "target-tenant", shouldOverwrite: true);
 
             dbContextProvider.Verify(x => x.GetDatabase(It.IsAny<string>()), Times.Never);
         }

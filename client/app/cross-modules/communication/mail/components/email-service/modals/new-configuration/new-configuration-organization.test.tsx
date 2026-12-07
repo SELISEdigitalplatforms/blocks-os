@@ -150,6 +150,39 @@ describe("NewConfiguration organizations", { timeout: 20_000 }, () => {
     expect(screen.queryByText(/Acme Corp has no default yet/)).toBeNull();
   });
 
+  it("names the shared default the organization also has, which this one comes before (H13)", async () => {
+    const user = userEvent.setup();
+    renderModal({
+      organization: acme,
+      organizationHasDefault: true,
+      sharedDefaultName: "Gamil Test 2",
+    });
+    const hint =
+      "Acme Corp also has Gamil Test 2 from the Default organization. While this is the organization default, it comes first.";
+    expect(screen.getByText(hint)).toBeTruthy();
+
+    // Another organization than the page's: the shared default isn't known for it.
+    await user.click(screen.getByTestId("organization-picker"));
+    await waitFor(() => expect(screen.queryByText(hint)).toBeNull());
+  });
+
+  it("names it on edit of the organization's own configuration too (H13)", () => {
+    renderModal({
+      organization: acme,
+      isEdit: true,
+      previousData: stored,
+      sharedDefaultName: "Gamil Test 2",
+    });
+    expect(
+      screen.getByText(/^Acme Corp also has Gamil Test 2 from the Default organization\./),
+    ).toBeTruthy();
+  });
+
+  it("has no shared-default hint without a shared default", () => {
+    renderModal({ organization: acme, organizationHasDefault: true });
+    expect(screen.queryByText(/from the Default organization\. While this/)).toBeNull();
+  });
+
   it("doesn't say 'only' for the Default organization, whose configurations are shared", () => {
     renderModal({
       organization: { id: "default", name: "Default organization" },

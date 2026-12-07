@@ -46,14 +46,20 @@ namespace Localization.DomainService.Tests.Services.Assistant
             private int _releases;
 
             public bool Block { get; set; }
+            /// <summary>From this attempt on (1-based), entering throws, as a distributed gate does when its store is down.</summary>
+            public int FailFromAttempt { get; set; } = int.MaxValue;
+            /// <summary>From this attempt on (1-based), entries are held as with <see cref="Block"/>.</summary>
+            public int BlockFromAttempt { get; set; } = int.MaxValue;
             public int Attempts => Volatile.Read(ref _attempts);
             public int Entries => Volatile.Read(ref _entries);
             public int Releases => Volatile.Read(ref _releases);
 
             public async ValueTask<IDisposable> EnterAsync(CancellationToken cancellationToken = default)
             {
-                Interlocked.Increment(ref _attempts);
-                if (Block)
+                var attempt = Interlocked.Increment(ref _attempts);
+                if (attempt >= FailFromAttempt)
+                    throw new InvalidOperationException("gate store unavailable");
+                if (Block || attempt >= BlockFromAttempt)
                 {
                     var grant = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     lock (_pending) _pending.Add(grant);
@@ -720,6 +726,74 @@ namespace Localization.DomainService.Tests.Services.Assistant
         }
 
         [Fact]
+        public async Task C10_a_failing_gate_sends_nothing_is_not_retried_and_reports_not_sent()
+        {
+            _gate.FailFromAttempt = 1;
+            var service = Flow(Answer("never used"));
+
+            var result = await service.SuggestTranslation(Request("Save my secret text"));
+
+            result.NotSent.Should().BeTrue();
+            result.Content.Should().BeNull();
+            service.Calls.Should().BeEmpty();
+            service.Delays.Should().BeEmpty("no request was sent, so there is nothing to retry");
+            _gate.Attempts.Should().Be(1);
+            _logger.VerifyLog(LogLevel.Error, "SuggestTranslation: the Azure OpenAI call gate failed; the call was not sent");
+            Logged().Should().NotContain(m => m.Contains("Maximum Retry") || m.Contains("stopped after") || m.Contains("no Azure OpenAI slot"));
+            Logged().Should().NotContain(m => m.Contains("secret text"));
+        }
+
+        [Fact]
+        public async Task C10_a_gate_failure_after_a_sent_request_ends_the_suggestion_with_not_sent_false()
+        {
+            _gate.FailFromAttempt = 2;
+            var service = Flow(Fail(AiCallFailure.Retryable), Answer("never used"));
+
+            var result = await service.SuggestTranslation(Request());
+
+            result.Content.Should().BeNull();
+            result.NotSent.Should().BeFalse("one request was sent");
+            service.Calls.Should().ContainSingle();
+            service.Delays.Should().Equal(TimeSpan.FromSeconds(5));
+            _gate.Attempts.Should().Be(2, "the failed gate entry is not retried");
+            _gate.Entries.Should().Be(1);
+            _gate.Releases.Should().Be(1);
+            _logger.VerifyLog(LogLevel.Error, "SuggestTranslation: the Azure OpenAI call gate failed; the call was not sent");
+            Logged().Should().NotContain(m => m.Contains("Maximum Retry"));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task C12_a_gate_wait_without_a_slot_does_not_rearm_the_suggestion_deadline(bool gateFails)
+        {
+            var deadlineArmedAfterNoSlot = (bool?)null;
+            _logger.Setup(l => l.Log(LogLevel.Information, It.IsAny<EventId>(),
+                    It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("correction attempt made")),
+                    It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()))
+                .Callback(new InvocationAction(_ => deadlineArmedAfterNoSlot = _clock.HasArmedTimers));
+            var service = FlowWith(Config(enforcement: true), Cache(StoredWorkspace()),
+                AnswerAfter(TimeSpan.FromSeconds(5), "Öffnen Sie Ihren Werkbereich"), Answer("never used"));
+            if (gateFails)
+                _gate.FailFromAttempt = 2;
+            else
+                _gate.BlockFromAttempt = 2;
+
+            var suggestion = service.SuggestTranslation(Request("Open your Workspace"));
+            if (!gateFails)
+            {
+                await WaitUntil(() => _gate.Attempts == 2);
+                _clock.Advance(AssistantService.DefaultGateWaitLimit + TimeSpan.FromSeconds(1));
+            }
+            var result = await suggestion;
+
+            // The correction call got no slot: nothing more runs, so the active-time deadline stays stopped.
+            result.Content.Should().Be("Öffnen Sie Ihren Werkbereich");
+            service.Calls.Should().ContainSingle();
+            deadlineArmedAfterNoSlot.Should().BeFalse();
+        }
+
+        [Fact]
         public async Task C11_C17_a_per_call_timeout_after_the_slot_is_logged_once_and_releases_the_slot()
         {
             var service = Flow(Hang(AssistantService.DefaultAttemptTimeLimit), Answer("Speichern"));
@@ -733,6 +807,56 @@ namespace Localization.DomainService.Tests.Services.Assistant
             _gate.Entries.Should().Be(2);
             // The timed-out call's slot is given back once its AiCompletion has ended.
             await WaitUntil(() => _gate.Releases == 2);
+        }
+
+        [Theory]
+        [InlineData(null, 0)]
+        [InlineData(0, 0)]
+        [InlineData(99, 0)]
+        [InlineData(100, 1)]
+        [InlineData(2_000, 20)]
+        [InlineData(5_000, 50)]
+        [InlineData(20_000, 90)]
+        public void LongTextGetsOneExtraSecondPer100CharactersUpTo90(int? length, int expectedSeconds)
+        {
+            var source = length is { } n ? new string('a', n) : null;
+
+            AssistantService.LengthAllowance(source).Should().Be(TimeSpan.FromSeconds(expectedSeconds));
+            AssistantService.SuggestionTimeLimitFor(source)
+                .Should().Be(AssistantService.SuggestionTimeLimit + TimeSpan.FromSeconds(2 * expectedSeconds));
+        }
+
+        [Fact]
+        public async Task LongTextCallIsNotCancelledAtTheBasePerCallLimit()
+        {
+            // 2,000 characters: 10 s + 20 s per call. The old fixed 10 s cut this call off on every try.
+            var cancelledAt25Seconds = true;
+            var service = Flow(request =>
+            {
+                _clock.Advance(TimeSpan.FromSeconds(25));
+                cancelledAt25Seconds = request.CancellationToken.IsCancellationRequested;
+                return Task.FromResult<string?>("Langer Text");
+            });
+
+            var result = await service.SuggestTranslation(Request(new string('a', 2_000)));
+
+            cancelledAt25Seconds.Should().BeFalse();
+            result.Content.Should().Be("Langer Text");
+            service.Calls.Should().ContainSingle();
+        }
+
+        [Fact]
+        public async Task LongTextCallIsCancelledAtItsScaledLimitAndTheRetryFitsTheBudget()
+        {
+            var service = Flow(Hang(TimeSpan.FromSeconds(30)), AnswerAfter(TimeSpan.FromSeconds(25), "Langer Text"));
+
+            var result = await service.SuggestTranslation(Request(new string('a', 2_000)));
+
+            result.Content.Should().Be("Langer Text");
+            service.Calls.Should().HaveCount(2);
+            service.Calls[0].CancellationToken.IsCancellationRequested.Should().BeTrue();
+            service.Delays.Should().Equal(TimeSpan.FromSeconds(5));
+            _logger.VerifyLog(LogLevel.Warning, "SuggestTranslation: an AI call got no answer within 30000 ms; cancelled and retried", Times.Once);
         }
 
         [Fact]

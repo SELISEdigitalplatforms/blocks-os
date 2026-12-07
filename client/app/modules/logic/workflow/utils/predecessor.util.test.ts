@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Edge } from "@xyflow/react";
-import { getAllPredecessors } from "@/modules/logic/workflow/utils/predecessor.util";
+import { getAllPredecessors, getInputPanelPredecessors } from "@/modules/logic/workflow/utils/predecessor.util";
 import type { ExecutedItem } from "@/modules/logic/workflow/models/workflow.model";
 import type { EditorNode } from "@/modules/logic/workflow/models/node.model";
 
@@ -78,5 +78,40 @@ describe("getAllPredecessors", () => {
       const result = getAllPredecessors("b", nodesMap, edgesMap, executedItems);
       expect(result.map((n) => n.id)).toEqual(["a"]);
     });
+  });
+});
+
+describe("getInputPanelPredecessors", () => {
+  const item = (itemId: string, nodeId: string, parentItemIds: string[] | null) =>
+    ({ itemId, nodeId, parentItemIds, itemIndex: 0 }) as unknown as ExecutedItem;
+
+  // Merge shape: a -> c, b -> c, with d -> b upstream of b.
+  const edgesMap = {
+    e1: edge("e1", "a", "c"),
+    e2: edge("e2", "b", "c"),
+    e3: edge("e3", "d", "b"),
+  };
+
+  it("lists a connected parent that ran but produced no items, after the ones with items", () => {
+    // a returned [] (no items); b had items and fed c.
+    const executedItems = [item("i-d", "d", null), item("i-b", "b", ["i-d"]), item("i-c", "c", ["i-b"])];
+    const fromExecution = getAllPredecessors("c", nodesMap, edgesMap, executedItems).map((n) => n.id);
+    expect(fromExecution).not.toContain("a");
+
+    const result = getInputPanelPredecessors("c", nodesMap, edgesMap, executedItems).map((n) => n.id);
+    expect(result.slice(0, fromExecution.length)).toEqual(fromExecution);
+    expect(result.slice(fromExecution.length)).toEqual(["a"]);
+  });
+
+  it("matches the static graph when the node has no executed items", () => {
+    const result = getInputPanelPredecessors("c", nodesMap, edgesMap, [item("i-d", "d", null)]);
+    expect(result.map((n) => n.id)).toEqual(getAllPredecessors("c", nodesMap, edgesMap).map((n) => n.id));
+  });
+
+  it("lists each node once and never the node itself", () => {
+    const executedItems = [item("i-a", "a", null), item("i-c", "c", ["i-a"])];
+    const result = getInputPanelPredecessors("c", nodesMap, edgesMap, executedItems).map((n) => n.id);
+    expect(result[0]).toBe("a");
+    expect(result.slice().sort()).toEqual(["a", "b", "d"]);
   });
 });

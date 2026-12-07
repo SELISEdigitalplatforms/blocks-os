@@ -65,6 +65,11 @@ interface NewConfigurationProps {
   organization?: { id: string; name: string };
   /** Whether the page's organization already has a default; on create the option starts ticked when it hasn't. */
   organizationHasDefault?: boolean;
+  /**
+   * The Default organization configuration the page's organization shares as its default: the
+   * organization-default option says this one, while it is the default, comes first.
+   */
+  sharedDefaultName?: string;
 }
 
 /** Server field errors this form shows under its own fields, as English keys. */
@@ -256,6 +261,7 @@ const createSchema = ({
       clientSecret: z.string().optional(),
       mailboxAddress: z.string().optional(),
       isOrganizationDefault: z.boolean().optional(),
+      isProjectFallback: z.boolean().optional(),
     })
     .superRefine((data, ctx) => {
       const issues = [
@@ -400,6 +406,8 @@ interface OrganizationDefaultFieldProps {
   hintName?: string;
   /** A create for an organization without a default: the hint says this one becomes it. */
   isFirstDefault: boolean;
+  /** The shared configuration the organization also has as its default (only with {@link hintName}). */
+  sharedDefaultName?: string;
 }
 
 /** "Use as organization default", for outbound configurations in multi-org projects. */
@@ -407,6 +415,7 @@ function OrganizationDefaultField({
   control,
   hintName,
   isFirstDefault,
+  sharedDefaultName,
 }: Readonly<OrganizationDefaultFieldProps>) {
   const { t } = useT("os.communication.mail");
   const hintKey = isFirstDefault
@@ -434,6 +443,14 @@ function OrganizationDefaultField({
                 {t(hintKey, { organization: hintName })}
               </p>
             )}
+            {hintName && sharedDefaultName && (
+              <p className="text-sm text-muted-foreground">
+                {t("NEW_CONFIGURATION.SHARED_DEFAULT_HINT", {
+                  organization: hintName,
+                  shared: sharedDefaultName,
+                })}
+              </p>
+            )}
             <FormMessage />
           </FormItem>
         )}
@@ -442,6 +459,57 @@ function OrganizationDefaultField({
   );
 }
 
+/**
+ * "Use as project default", for outbound configurations of the Default organization. Every
+ * organization without a default of its own sends through the project default.
+ */
+function ProjectDefaultField({ control }: Readonly<{ control: Control<IEmailConfig> }>) {
+  const { t } = useT("os.communication.mail");
+  return (
+    <div className="mt-4">
+      <FormField
+        name="isProjectFallback"
+        control={control}
+        render={({ field }) => (
+          <FormItem>
+            <FormControl>
+              <Checkbox
+                className="mr-2"
+                checked={!!field.value}
+                onCheckedChange={(checked) => field.onChange(checked === true)}
+              />
+            </FormControl>
+            <FormLabel className="flex-start inline-flex">
+              {t("NEW_CONFIGURATION.USE_AS_PROJECT_DEFAULT")}
+            </FormLabel>
+            <p className="text-sm text-muted-foreground">
+              {t("NEW_CONFIGURATION.PROJECT_DEFAULT_HINT")}
+            </p>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+    </div>
+  );
+}
+
+/**
+ * Whether the saved configuration belongs to the Default organization, so it may be the project
+ * default: an edit's stored organization; on create, the picked one when the form has an
+ * organization field (the Default organization's page), else the Default organization, which the
+ * server assigns to a create without one.
+ */
+const savesToDefaultOrganization = (
+  isEdit: boolean | undefined,
+  previousData: IEmailConfig | undefined,
+  organization: { id: string } | undefined,
+  organizationId: string,
+) => {
+  if (isEdit) return !!previousData && organizationOf(previousData) === DEFAULT_ORGANIZATION_ID;
+  if (!organization) return true;
+  return organization.id === DEFAULT_ORGANIZATION_ID && organizationId === DEFAULT_ORGANIZATION_ID;
+};
+
 const NewConfiguration: React.FC<NewConfigurationProps> = ({
   dialogTitle,
   onClose,
@@ -449,6 +517,7 @@ const NewConfiguration: React.FC<NewConfigurationProps> = ({
   isEdit,
   organization,
   organizationHasDefault = false,
+  sharedDefaultName,
 }) => {
   const { t } = useT("os.communication.mail");
   const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
@@ -510,6 +579,7 @@ const NewConfiguration: React.FC<NewConfigurationProps> = ({
             // rendered here is a value that can be read back out.
             clientSecret: "",
             isOrganizationDefault: !!previousData?.isOrganizationDefault,
+            isProjectFallback: !!previousData?.isProjectFallback,
           }
         : {
             configurationId: "",
@@ -530,6 +600,7 @@ const NewConfiguration: React.FC<NewConfigurationProps> = ({
             clientSecret: "",
             // An organization's first configuration becomes its default unless unticked.
             isOrganizationDefault: !!organization && !organizationHasDefault,
+            isProjectFallback: false,
           },
     resolver: zodResolver(schema) as unknown as Resolver<IEmailConfig>,
     mode: "onChange",
@@ -541,6 +612,8 @@ const NewConfiguration: React.FC<NewConfigurationProps> = ({
   const usesPassword = usesPasswordAuthentication(provider, isInbound, authenticationType);
   const fixedTransport = getFixedTransport(provider, isInbound);
   const isGmail = provider === MailServiceProvider.Gmail;
+  const showProjectDefault =
+    !isInbound && savesToDefaultOrganization(isEdit, previousData, organization, organizationId);
 
   const availableProviders = useMemo(() => getMailProvidersFor(isInbound), [isInbound]);
 
@@ -597,6 +670,10 @@ const NewConfiguration: React.FC<NewConfigurationProps> = ({
         // Inbound configurations are never an organization's default.
         payload.isOrganizationDefault = !data.isInbound && !!data.isOrganizationDefault;
       }
+      // Sent only while the option is shown; leaving it out keeps the stored value.
+      if (showProjectDefault) {
+        payload.isProjectFallback = !!data.isProjectFallback;
+      }
       setOrganizationErrorKey(null);
       const res = await mutateAsync(payload);
       if (res?.isSuccess) {
@@ -645,6 +722,10 @@ const NewConfiguration: React.FC<NewConfigurationProps> = ({
       "isOrganizationDefault",
       nextOrganizationId === organization?.id ? !organizationHasDefault : false,
     );
+    // Only a Default organization configuration can be the project default.
+    if (nextOrganizationId !== DEFAULT_ORGANIZATION_ID) {
+      form.setValue("isProjectFallback", false);
+    }
   };
   return (
     // Scrolls within the viewport: with the Organization field and the organization-default option
@@ -1086,8 +1167,10 @@ const NewConfiguration: React.FC<NewConfigurationProps> = ({
                     control={form.control}
                     hintName={organizationHintName}
                     isFirstDefault={!isEdit && !organizationHasDefault}
+                    sharedDefaultName={sharedDefaultName}
                   />
                 )}
+                {showProjectDefault && <ProjectDefaultField control={form.control} />}
               </div>
             </DialogDescription>
           </DialogHeader>

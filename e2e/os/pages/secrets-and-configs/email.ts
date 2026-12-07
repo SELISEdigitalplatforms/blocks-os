@@ -2,13 +2,16 @@ import { expect, type Page } from "@playwright/test";
 import { openSecretManagement } from "../../../support/os-helpers";
 
 /**
- * A card's accessible names: the configuration's name, followed by its ORG DEFAULT / PROJECT DEFAULT
- * chips when the project uses organizations (blocks-os#732 H10). Each is matched exactly, so the
- * card's "More actions for <name>" button never matches.
+ * A card's accessible names: the configuration's name, followed by its ORG DEFAULT chip when the
+ * project uses organizations (blocks-os#732 H10) and its PLATFORM DEFAULT or PROJECT DEFAULT chip,
+ * which show with and without organizations (blocks-os-net-react#225 H5). Each is matched exactly,
+ * so the card's "More actions for <name>" button never matches.
  */
 export function cardNames(configName: string) {
-  return ["", " ORG DEFAULT", " PROJECT DEFAULT", " ORG DEFAULT PROJECT DEFAULT"].map(
-    (chips) => configName + chips,
+  return ["", " ORG DEFAULT"].flatMap((organizationChip) =>
+    ["", " PLATFORM DEFAULT", " PROJECT DEFAULT"].map(
+      (defaultChip) => configName + organizationChip + defaultChip,
+    ),
   );
 }
 
@@ -48,7 +51,9 @@ export async function isMultiOrgPage(page: Page) {
  * throwaway configurations, so they never take over the shared project's organization default.
  */
 export async function keepOrganizationDefaultUnticked(page: Page) {
-  const option = page.getByRole("dialog").getByRole("checkbox", { name: "Use as organization default" });
+  const option = page
+    .getByRole("dialog")
+    .getByRole("checkbox", { name: "Use as organization default" });
   if ((await option.count()) === 0) return;
   if ((await option.getAttribute("data-state")) === "checked") await option.click();
   await expect(option).toHaveAttribute("data-state", "unchecked");
@@ -59,9 +64,7 @@ export async function navigateToEmailFlow(page: Page) {
 }
 
 export async function verifyEmptyEmailStateFlow(page: Page) {
-  if (
-    await page.getByText("No email configurations found").isVisible({ timeout: 5000 })
-  ) {
+  if (await page.getByText("No email configurations found").isVisible({ timeout: 5000 })) {
     await expect(page.getByText("No email configurations found")).toBeVisible();
   }
 }
@@ -99,30 +102,22 @@ export async function verifySaveDisabledFlow(page: Page) {
       .getByText("Configuration name must be at least 3 characters")
       .isVisible({ timeout: 5000 })
   ) {
-    await expect(
-      page.getByText("Configuration name must be at least 3 characters"),
-    ).toBeVisible();
+    await expect(page.getByText("Configuration name must be at least 3 characters")).toBeVisible();
   }
 
   await page.getByPlaceholder("Enter port").fill("99999");
-  if (
-    await page.getByText("Port must be between 1 and 65535").isVisible({ timeout: 5000 })
-  ) {
+  if (await page.getByText("Port must be between 1 and 65535").isVisible({ timeout: 5000 })) {
     await expect(page.getByText("Port must be between 1 and 65535")).toBeVisible();
   }
 
   await page.getByPlaceholder("Enter sender address").fill("not-an-email");
-  if (
-    await page.getByText("Sender Address must be a valid email").isVisible({ timeout: 5000 })
-  ) {
+  if (await page.getByText("Sender Address must be a valid email").isVisible({ timeout: 5000 })) {
     await expect(page.getByText("Sender Address must be a valid email")).toBeVisible();
   }
 
   await page.getByPlaceholder("Enter password").fill("abc");
   if (
-    await page
-      .getByText("Password must be at least 6 characters long")
-      .isVisible({ timeout: 5000 })
+    await page.getByText("Password must be at least 6 characters long").isVisible({ timeout: 5000 })
   ) {
     await expect(page.getByText("Password must be at least 6 characters long")).toBeVisible();
   }
@@ -168,9 +163,7 @@ export async function fillAndSaveEmailConfigFlow(page: Page, configName: string)
   await page.getByPlaceholder("Enter Host").fill("smtp.example.com");
   await page.getByPlaceholder("Enter port").fill("587");
   await page.getByPlaceholder("Enter sender name").fill("Flow Sender");
-  await page
-    .getByPlaceholder("Enter sender address")
-    .fill(`flow-sender-${Date.now()}@example.com`);
+  await page.getByPlaceholder("Enter sender address").fill(`flow-sender-${Date.now()}@example.com`);
   await page.getByPlaceholder("Enter sender username").fill("flow-sender-user");
   await page.getByPlaceholder("Enter password").fill("SuperSecret123");
   await page.getByRole("dialog").getByRole("checkbox", { name: "Enable SSL" }).click();
@@ -205,13 +198,14 @@ export async function expandConfigRowAndVerifyFlow(page: Page, configName: strin
 
 /**
  * blocks-os#732: the organization UI follows the project's multi-org setting. Off (H12): no
- * picker, sections or chips. On (H7, H10): the picker in the header shows "Default organization",
- * the list is the Default organization's, and the seeded Default card is the project default.
- * The spec's E2E project was described as multi-org off; the shared project has it on, so the
- * flow checks whichever applies.
+ * picker, sections or organization chips. On (H7, H10): the picker in the header shows "Default
+ * organization" and the list is the Default organization's. Either way the seeded Default card is
+ * the platform default (blocks-os-net-react#225 H5, C16: it was labelled PROJECT DEFAULT before).
  */
 export async function verifyOrganizationUiFlow(page: Page) {
-  await expect(page.getByRole("button", { name: "Add Configuration" })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole("button", { name: "Add Configuration" })).toBeVisible({
+    timeout: 15000,
+  });
   // The picker renders once the organization config has loaded, which is also when the list
   // shows: wait for the list (the seeded Default card) first.
   await expect(cardTrigger(page, "Default")).toBeVisible({ timeout: 15000 });
@@ -220,12 +214,12 @@ export async function verifyOrganizationUiFlow(page: Page) {
     await expect(
       page.getByRole("heading", { name: /^Default organization · \d+ configurations?$/ }),
     ).toBeVisible();
-    await expect(cardTrigger(page, "Default")).toHaveAccessibleName("Default PROJECT DEFAULT");
+    await expect(cardTrigger(page, "Default")).toHaveAccessibleName("Default PLATFORM DEFAULT");
     return;
   }
   await expect(page.getByLabel("Organization", { exact: true })).toHaveCount(0);
   await expect(page.getByText("ORG DEFAULT", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("PROJECT DEFAULT", { exact: true })).toHaveCount(0);
+  await expect(cardTrigger(page, "Default")).toHaveAccessibleName("Default PLATFORM DEFAULT");
 }
 
 /**
@@ -239,7 +233,8 @@ export function configMenuButton(page: Page, configName: string) {
 export async function chooseFromConfigMenu(
   page: Page,
   configName: string,
-  item: "Assign templates" | "Edit" | "Delete",
+  item:
+    "Assign templates" | "Set as project default" | "Remove as project default" | "Edit" | "Delete",
 ) {
   const menuButton = configMenuButton(page, configName);
   await expect(menuButton).toBeVisible({ timeout: 15000 });
@@ -247,13 +242,27 @@ export async function chooseFromConfigMenu(
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
-/** blocks-os#732 H10 and #734 H6: an outbound card's ⋮ menu offers Assign templates, Edit, Delete. */
+/**
+ * blocks-os#732 H10 and #734 H6: an outbound card's ⋮ menu offers Assign templates, Edit, Delete.
+ * blocks-os-net-react#225 §4: a Default organization card on the Default organization's page (or
+ * without organizations) also offers "Set as project default", after Assign templates; the flows'
+ * cards are never the project default.
+ * blocks-os-net-react#226 §4 (menu order) and D6 (shown on an outbound Default-organization card on
+ * the Default organization's page, multi-org on, not the platform record or the project default):
+ * "Default for organizations…" sits between Assign templates and Set as project default.
+ */
 export async function verifyConfigMenuFlow(page: Page, configName: string) {
   const menuButton = configMenuButton(page, configName);
   await expect(menuButton).toBeVisible({ timeout: 15000 });
   await menuButton.click();
   const items = page.getByRole("menuitem");
-  await expect(items).toHaveText(["Assign templates", "Edit", "Delete"]);
+  await expect(items).toHaveText([
+    "Assign templates",
+    "Default for organizations…",
+    "Set as project default",
+    "Edit",
+    "Delete",
+  ]);
   await page.keyboard.press("Escape");
   await expect(items).toHaveCount(0);
 }
@@ -295,26 +304,28 @@ export async function editEmailConfigAndSaveFlow(
   await expect(updateButton).toBeEnabled({ timeout: 10000 });
   await updateButton.click();
   if (
-    await page.getByText("Configuration updated successfully.", { exact: true }).isVisible({ timeout: 15000 })
+    await page
+      .getByText("Configuration updated successfully.", { exact: true })
+      .isVisible({ timeout: 15000 })
   ) {
-    await expect(page.getByText("Configuration updated successfully.", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Configuration updated successfully.", { exact: true }),
+    ).toBeVisible();
   }
 }
 
 export async function deleteEmailConfigFlow(page: Page, configName: string) {
   await chooseFromConfigMenu(page, configName, "Delete");
   await expect(page.getByRole("heading", { name: "Delete configuration" })).toBeVisible();
-  // blocks-os#732 C9: the dialog says how many templates use it and that they fall back.
+  // blocks-os#732 C9: the dialog says how many templates use it and that they fall back
+  // (blocks-os-net-react#225 §4: the project default comes before the platform default).
   await expect(
-    page.getByText("Used by 0 templates; they'll use the organization default or the project default.", {
-      exact: true,
-    }),
+    page.getByText(
+      "Used by 0 templates; they'll use the organization default, the project default or the platform default.",
+      { exact: true },
+    ),
   ).toBeVisible({ timeout: 15000 });
-  if (
-    await page
-      .getByText("Are you sure you'd like to delete this configuration?")
-      .isVisible()
-  ) {
+  if (await page.getByText("Are you sure you'd like to delete this configuration?").isVisible()) {
     await expect(
       page.getByText("Are you sure you'd like to delete this configuration?"),
     ).toBeVisible();
@@ -323,8 +334,12 @@ export async function deleteEmailConfigFlow(page: Page, configName: string) {
   // The card is gone once the list reloads.
   await expect(configMenuButton(page, configName)).toHaveCount(0, { timeout: 15000 });
   if (
-    await page.getByText("Configuration deleted successfully.", { exact: true }).isVisible({ timeout: 15000 })
+    await page
+      .getByText("Configuration deleted successfully.", { exact: true })
+      .isVisible({ timeout: 15000 })
   ) {
-    await expect(page.getByText("Configuration deleted successfully.", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Configuration deleted successfully.", { exact: true }),
+    ).toBeVisible();
   }
 }

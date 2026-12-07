@@ -8,24 +8,34 @@ namespace Localization.DomainService.Services.HelperService
 {
     public class StorageHelper
     {
+        public const string PublicAccess = "Public";
+        public const string PrivateAccess = "Private";
+
+        /// <summary>The named <see cref="IHttpClientFactory"/> client for the upload PUT.</summary>
+        public const string HttpClientName = "LocalizationStorageUpload";
+
         private readonly ILogger<StorageHelper> _logger;
         private readonly IStorageDriverService _storageDriverService;
+        private readonly IHttpClientFactory? _httpClientFactory;
 
         public StorageHelper(
             ILogger<StorageHelper> logger,
-            IStorageDriverService storageDriverService)
+            IStorageDriverService storageDriverService,
+            IHttpClientFactory? httpClientFactory = null)
         {
             _logger = logger;
             _storageDriverService = storageDriverService;
+            _httpClientFactory = httpClientFactory;
         }
 
-        public async Task<bool> SaveIntoStorage(MemoryStream inputStream, string fileId, string fileName, Dictionary<string, object> metaData, string parentDirectoryId)
+        /// <summary>
+        /// Uploads <paramref name="inputStream"/> from its start under <paramref name="fileId"/>: pre-signed URL, PUT, then
+        /// completion when Storage asks for it. <paramref name="accessModifier"/> <c>Private</c> makes Storage hand out
+        /// signed, expiring download links; <c>Public</c> gives permanent anonymous ones. False when any step fails.
+        /// </summary>
+        public async Task<bool> SaveIntoStorage(MemoryStream inputStream, string fileId, string fileName, Dictionary<string, object> metaData, string parentDirectoryId, string accessModifier = PublicAccess)
         {
             _logger.LogInformation("SaveIntoStorage: Saving file to storage -- fileId -- {FileId} -- fileName -- {FileName}", fileId, fileName);
-
-            Stream stream = new MemoryStream();
-            await stream.WriteAsync(inputStream.ToArray(), 0, inputStream.ToArray().Length);
-            stream.Seek(0, SeekOrigin.Begin);
 
             var payload = new GetPreSignedUrlForUploadRequest
             {
@@ -34,7 +44,7 @@ namespace Localization.DomainService.Services.HelperService
                 Name = fileName,
                 ParentDirectoryId = string.Empty,
                 Tags = "[\"File\"]",
-                AccessModifier = "Public",
+                AccessModifier = accessModifier,
                 ModuleName = ModuleName.Localization,
             };
             var fileInfo = await _storageDriverService.GetPerSignedUrlForUploadAsync(payload);
@@ -47,19 +57,28 @@ namespace Localization.DomainService.Services.HelperService
             // The pre-signed upload URL is a credential, so only the file id is logged.
             _logger.LogInformation("SaveIntoStorage: Uploading fileId={FileId}", fileId);
 
+            // The stream is sent as it is, without another copy.
+            inputStream.Position = 0;
             using var request = new HttpRequestMessage(HttpMethod.Put, fileInfo.UploadUrl)
             {
-                Content = new StreamContent(stream)
+                Content = new StreamContent(inputStream)
             };
             AddAzureBlobHeaders(request);
 
-            using var httpClient = new HttpClient();
-            var httpResponseMessage = await httpClient.SendAsync(request);
-            stream.Close();
-
-            if (!httpResponseMessage.IsSuccessStatusCode)
+            HttpClient? ownClient = _httpClientFactory is null ? new HttpClient() : null;
+            try
             {
-                return false;
+                var httpClient = ownClient ?? _httpClientFactory!.CreateClient(HttpClientName);
+                using var httpResponseMessage = await httpClient.SendAsync(request);
+                if (!httpResponseMessage.IsSuccessStatusCode)
+                {
+                    _logger.LogError("SaveIntoStorage: Upload failed with status {StatusCode} for fileId={FileId}", (int)httpResponseMessage.StatusCode, fileId);
+                    return false;
+                }
+            }
+            finally
+            {
+                ownClient?.Dispose();
             }
 
             if (!fileInfo.UploadCompletionRequired)
@@ -97,4 +116,3 @@ namespace Localization.DomainService.Services.HelperService
         }
     }
 }
-

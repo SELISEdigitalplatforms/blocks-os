@@ -19,6 +19,8 @@ type CopyableTableValueProps = {
   valueClassName?: string;
   valueStyle?: CSSProperties;
   valueTooltip?: string;
+  /** Text direction of the value only; the copy button stays in the page direction. */
+  dir?: "ltr" | "rtl" | "auto";
 };
 
 const copyText = async (value: string): Promise<void> => {
@@ -42,6 +44,7 @@ export function CopyableTableValue({
   valueClassName,
   valueStyle,
   valueTooltip,
+  dir,
 }: Readonly<CopyableTableValueProps>) {
   const { t } = useT("localization.shared");
   const [isCopied, setIsCopied] = useState(false);
@@ -54,7 +57,7 @@ export function CopyableTableValue({
   const copyButtonRef = useRef<HTMLButtonElement>(null);
   const copyValue = value ?? "";
   const renderedValue = (
-    <span className={cn("min-w-0 max-w-full", valueClassName)} style={valueStyle}>
+    <span className={cn("min-w-0 max-w-full", valueClassName)} style={valueStyle} dir={dir}>
       {displayValue ?? copyValue}
     </span>
   );

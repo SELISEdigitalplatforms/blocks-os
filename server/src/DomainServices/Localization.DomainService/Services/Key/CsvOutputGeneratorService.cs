@@ -7,8 +7,15 @@ using System.Text;
 
 namespace Localization.DomainService.Services
 {
+    /// <summary>
+    /// The CSV export: <c>ItemId, ModuleId, Module, KeyName</c>, then per language (ordinal) <c>&lt;code&gt;</c> and,
+    /// except for the default language, <c>&lt;code&gt;_CharacterLength</c>. One row per key in the shared order; a
+    /// missing value is an empty cell. UTF-8 with a byte-order mark, so Excel reads non-Latin text.
+    /// </summary>
     public class CsvOutputGeneratorService : OutputGenerator
     {
+        private static readonly UTF8Encoding Utf8WithBom = new(encoderShouldEmitUTF8Identifier: true);
+
         private readonly ILogger<CsvOutputGeneratorService> _logger;
 
         public CsvOutputGeneratorService()
@@ -21,102 +28,67 @@ namespace Localization.DomainService.Services
             _logger = logger;
         }
 
+        /// <summary>Returns the file as a <see cref="MemoryStream"/> positioned at 0; null on an error.</summary>
         public override Task<T> GenerateAsync<T>(List<BlocksLanguage> languageSettings, List<BlocksLanguageModule> applications, List<BlocksLanguageKey> resourceKeys, string defaultLanguage)
         {
+            MemoryStream? stream = null;
             try
             {
-                var jsonOutputModels = new List<LanguageJsonModel>();
+                var identifiers = UilmExportRows.LanguageCodes(languageSettings);
 
-                foreach (BlocksLanguageKey resourceKey in resourceKeys)
+                stream = new MemoryStream();
+                using (var writer = new StreamWriter(stream, Utf8WithBom, bufferSize: 64 * 1024, leaveOpen: true))
+                using (var csv = new CsvWriter(writer, CultureInfo.InvariantCulture, leaveOpen: true))
                 {
-                    BlocksLanguageModule app = applications.FirstOrDefault(x => x.ItemId == resourceKey.ModuleId);
-
-                    // Filter out "type" culture and empty values from resources
-                    var filteredResources = resourceKey.Resources?
-                        .Where(r => !string.IsNullOrEmpty(r.Culture) && 
-                                   r.Culture.ToLower() != "type" && 
-                                   !string.IsNullOrEmpty(r.Value))
-                        .ToArray();
-
-                    var model = new LanguageJsonModel
-                    {
-                        _id = resourceKey.ItemId,
-                        ModuleId = resourceKey.ModuleId,
-                        Module = app?.ModuleName,
-                        KeyName = resourceKey.KeyName,
-                        Resources = filteredResources, // Use filtered resources
-                        TenantId = resourceKey.TenantId,
-                        IsPartiallyTranslated = resourceKey.IsPartiallyTranslated,
-                        Routes = resourceKey.Routes
-                    };
-
-                    jsonOutputModels.Add(model);
-                }
-
-                // Use all language codes from BlocksLanguage collection
-                var identifiers = languageSettings
-                    .Select(x => x.LanguageCode)
-                    .Where(x => !string.IsNullOrEmpty(x))
-                    .Distinct()
-                    .OrderBy(x => x)
-                    .ToArray();
-
-                var builder = new StringBuilder();
-                var stringWriter = new StringWriter(builder);
-                var csv = new CsvWriter(stringWriter, CultureInfo.InvariantCulture);
-
-                csv.WriteField("ItemId");
-                csv.WriteField("ModuleId");
-                csv.WriteField("Module");
-                csv.WriteField("KeyName");
-
-                foreach (string identifier in identifiers)
-                {
-                    csv.WriteField(identifier);
-                    if (identifier != defaultLanguage)
-                    {
-                        csv.WriteField(identifier + "_CharacterLength");
-                    }
-                }
-
-                csv.NextRecord();
-
-                foreach (var item in jsonOutputModels)
-                {
-                    BlocksLanguageModule app = applications.FirstOrDefault(x => x.ItemId == item.ModuleId);
-                    
-                    csv.WriteField(item._id);
-                    csv.WriteField(item.ModuleId);
-                    csv.WriteField(app?.ModuleName);
-                    csv.WriteField(item.KeyName);
+                    csv.WriteField("ItemId");
+                    csv.WriteField("ModuleId");
+                    csv.WriteField("Module");
+                    csv.WriteField("KeyName");
 
                     foreach (string identifier in identifiers)
                     {
-                        var resourceKey = item.Resources.FirstOrDefault(x => x.Culture == identifier);
-                        var resourceValue = resourceKey?.Value;
-                        csv.WriteField(resourceValue);
-
+                        csv.WriteField(identifier);
                         if (identifier != defaultLanguage)
                         {
-                            csv.WriteField(resourceKey?.CharacterLength);
+                            csv.WriteField(identifier + "_CharacterLength");
                         }
                     }
 
                     csv.NextRecord();
+
+                    foreach (var row in UilmExportRows.Order(resourceKeys, applications))
+                    {
+                        var item = row.Key;
+                        csv.WriteField(item.ItemId);
+                        csv.WriteField(item.ModuleId);
+                        csv.WriteField(row.ModuleName);
+                        csv.WriteField(item.KeyName);
+
+                        foreach (string identifier in identifiers)
+                        {
+                            // A key stored without resources is written with empty cells.
+                            var resource = item.Resources?.FirstOrDefault(x => x != null && x.Culture == identifier);
+                            csv.WriteField(resource?.Value);
+
+                            if (identifier != defaultLanguage)
+                            {
+                                csv.WriteField(resource?.CharacterLength);
+                            }
+                        }
+
+                        csv.NextRecord();
+                    }
                 }
 
-                var csvData = builder.ToString();
-                var bytes = Encoding.UTF8.GetBytes(csvData);
-                var stream = new MemoryStream(bytes);
-
+                stream.Position = 0;
                 return Task.FromResult((T)(object)stream);
             }
             catch (Exception ex)
             {
-                _logger.LogError("CsvOutputGeneratorService: GenerateAsync: Error: {ExMessage}", ex.Message);
+                stream?.Dispose();
+                _logger?.LogError("CsvOutputGeneratorService: GenerateAsync: Error: {ExMessage}", ex.Message);
                 return Task.FromResult((T)(object)null);
             }
         }
     }
 }
-

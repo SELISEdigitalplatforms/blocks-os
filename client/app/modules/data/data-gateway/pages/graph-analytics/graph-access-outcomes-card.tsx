@@ -91,14 +91,15 @@ export const GraphAccessOutcomesCard = ({
   isLoading,
   isError,
 }: GraphAccessOutcomesCardProps) => {
-  const { t } = useT(DATA_GATEWAY_ANALYTICS_MODULE);
+  const { t, language } = useT(DATA_GATEWAY_ANALYTICS_MODULE);
   const chartData = useMemo(
     () =>
       (requestsOverTime ?? []).map((bucket) => ({
         ...bucket,
-        label: formatBucketLabel(bucket.date, granularity),
+        label: formatBucketLabel(bucket.date, granularity, language),
       })),
-    [requestsOverTime, granularity],
+    // The labels are dates in the UI language, so they follow it.
+    [requestsOverTime, granularity, language],
   );
 
   const outcomes = useMemo(() => {

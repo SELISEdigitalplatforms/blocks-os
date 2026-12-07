@@ -52,6 +52,8 @@ namespace Mail.DomainService.Tests
             provider.Setup(p => p.GetCollection<MailServerConfiguration>("MailServerConfigurations"))
                 .Returns(_database.GetCollection<MailServerConfiguration>("MailServerConfigurations"));
             provider.Setup(p => p.GetCollection<BsonDocument>("Users")).Returns(_database.GetCollection<BsonDocument>("Users"));
+            provider.Setup(p => p.GetCollection<BsonDocument>("IdentityConfigurations"))
+                .Returns(_database.GetCollection<BsonDocument>("IdentityConfigurations"));
             var repository = new MailRepository(provider.Object, new Blocks.TestSupport.PassThroughBlocksDataAccess());
 
             var validator = new EmailValidator(new CommonEmailValidator(repository),
@@ -88,6 +90,15 @@ namespace Mail.DomainService.Tests
         private IMongoCollection<BsonDocument> Templates() => _database.GetCollection<BsonDocument>("EmailTemplates");
         private IMongoCollection<BsonDocument> Configurations() => _database.GetCollection<BsonDocument>("MailServerConfigurations");
         private IMongoCollection<BsonDocument> Users() => _database.GetCollection<BsonDocument>("Users");
+        private IMongoCollection<BsonDocument> IdentityConfigurations() => _database.GetCollection<BsonDocument>("IdentityConfigurations");
+
+        /// <summary>The IAM settings document, as IAM writes it; <paramref name="defaultLanguage"/> null leaves the field out.</summary>
+        private void SetProjectDefaultLanguage(string? defaultLanguage)
+        {
+            var doc = new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "IsOidcEnabled", true } };
+            if (defaultLanguage is not null) doc.Add("DefaultLanguage", defaultLanguage);
+            IdentityConfigurations().InsertOne(doc);
+        }
 
         /// <summary>A template document; <paramref name="organizationId"/> null leaves the element out.</summary>
         private static BsonDocument Template(string id, string? organizationId, string? configurationId, string name = Purpose, string language = Language)
@@ -102,13 +113,14 @@ namespace Mail.DomainService.Tests
         }
 
         /// <summary>A configuration document; optional elements are left out when null, like documents written before them.</summary>
-        private static BsonDocument Configuration(string id, string? organizationId, bool? isDefault = null, bool? isOrganizationDefault = null, bool? isInbound = null)
+        private static BsonDocument Configuration(string id, string? organizationId, bool? isDefault = null, bool? isOrganizationDefault = null, bool? isInbound = null, bool? isProjectFallback = null)
         {
             var doc = new BsonDocument { { "_id", id }, { "Name", id }, { "Host", "smtp.test" }, { "Port", 587 }, { "SenderAddress", "noreply@app.test" } };
             if (organizationId is not null) doc.Add("OrganizationId", organizationId);
             if (isDefault is not null) doc.Add("IsDefault", isDefault.Value);
             if (isOrganizationDefault is not null) doc.Add("IsOrganizationDefault", isOrganizationDefault.Value);
             if (isInbound is not null) doc.Add("IsInbound", isInbound.Value);
+            if (isProjectFallback is not null) doc.Add("IsProjectFallback", isProjectFallback.Value);
             return doc;
         }
 
@@ -260,14 +272,108 @@ namespace Mail.DomainService.Tests
         }
 
         [Fact]
-        public async Task Example6_C5_NoTemplateForTheLanguageInAnyOrganization_Returns400WithTheTemplateMessage()
+        public async Task Example6_NoTemplateForTheLanguage_NoProjectDefault_FallsBackToEnUs()
         {
             var response = await HttpSend("acme", language: "zz-ZZ");
+
+            response.IsSuccess.Should().BeTrue();
+            _sent!.EmailTemplate.ItemId.Should().Be("T2");
+            _sent.Language.Should().Be("en-US");
+            _sent.MailServerConfiguration.ItemId.Should().Be("C-acme");
+            _selectionReads.Should().Be(3, "zz-ZZ, then en-US, then the configuration");
+            _logger.Lines.Should().ContainSingle(l => l.Message.StartsWith("MAIL LANGUAGE FALLBACK:"))
+                .Which.Message.Should().Contain("no OrderConfirmation template in zz-ZZ; using the fallback language en-US");
+            _logger.Lines.Should().Contain(l => l.Message.StartsWith("MAIL MAPPING") && l.Message.Contains("languageSource=fallback"));
+        }
+
+        [Fact]
+        public async Task C5_NoTemplateInTheRequestedTheProjectDefaultOrTheFallbackLanguage_Returns400WithTheTemplateMessage()
+        {
+            SetProjectDefaultLanguage("de-CH");
+            Templates().InsertOne(Template("T6", "default", "C-def", name: "Contract", language: "fr-FR"));
+
+            var response = await HttpSend("acme", purpose: "Contract", language: "en-CH");
 
             response.IsSuccess.Should().BeFalse();
             response.Errors.Should().ContainKey("Name").WhoseValue.Should().Be(TemplateMissingMessage);
             _sender.Verify(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>()), Times.Never);
-            _selectionReads.Should().Be(1, "no template, so no configuration read");
+            _selectionReads.Should().Be(3, "en-CH, de-CH and en-US were looked up; no template, so no configuration read");
+            _logger.Lines.Should().Contain(l => l.Message.StartsWith("MAIL MAPPING: no EmailTemplate") && l.Message.Contains("languageSource=none"));
+            _logger.Lines.Should().ContainSingle(l => l.Message.StartsWith("MAIL REJECTED (validation):"))
+                .Which.Message.Should().Contain("language=en-CH");
+        }
+
+        [Fact]
+        public async Task SignatureCase_EnChWithoutTemplate_UsesTheProjectDefaultLanguage()
+        {
+            SetProjectDefaultLanguage("de-CH");
+            Templates().InsertMany([
+                Template("T6-de", "default", "C-def", name: "EsignatureLoginLink", language: "de-CH"),
+                Template("T6-en", "default", "C-def", name: "EsignatureLoginLink", language: "en-US")
+            ]);
+
+            var response = await HttpSend(null, purpose: "EsignatureLoginLink", language: "en-CH");
+
+            response.IsSuccess.Should().BeTrue();
+            ExpectSentAfterFallback("T6-de", "de-CH");
+            _logger.Lines.Should().Contain(l => l.Message.StartsWith("MAIL MAPPING") && l.Message.Contains("languageSource=project-default"));
+        }
+
+        [Fact]
+        public async Task ProjectDefaultWithoutTemplate_FallsBackToEnUs()
+        {
+            SetProjectDefaultLanguage("de-CH");
+            Templates().InsertOne(Template("T6-en", "default", "C-def", name: "EsignatureLoginLink", language: "en-US"));
+
+            (await HttpSend(null, purpose: "EsignatureLoginLink", language: "en-CH")).IsSuccess.Should().BeTrue();
+
+            ExpectSentAfterFallback("T6-en", "en-US");
+        }
+
+        [Fact]
+        public async Task RequestedLanguageWithTemplate_IsUsed_AndTheProjectDefaultIsNeverRead()
+        {
+            SetProjectDefaultLanguage("de-CH");
+            Templates().InsertOne(Template("T6-de", "default", "C-def", language: "de-CH"));
+
+            (await HttpSend(null)).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T1", "C-def");
+            _sent!.Language.Should().Be("en-US");
+            _logger.Lines.Should().NotContain(l => l.Message.StartsWith("MAIL LANGUAGE FALLBACK"));
+            _logger.Lines.Should().Contain(l => l.Message.StartsWith("MAIL MAPPING") && l.Message.Contains("languageSource=requested"));
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        public async Task BlankLanguage_GoesStraightToTheProjectDefault(string blank)
+        {
+            SetProjectDefaultLanguage("de-CH");
+            Templates().InsertOne(Template("T6-de", "default", "C-def", language: "de-CH"));
+
+            (await HttpSend(null, language: blank)).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T6-de", "C-def");
+            _sent!.Language.Should().Be("de-CH");
+        }
+
+        [Fact]
+        public async Task ProjectDefaultEqualToTheFallback_IsLookedUpOnce()
+        {
+            SetProjectDefaultLanguage("en-US");
+
+            (await HttpSend("acme", language: "zz-ZZ")).IsSuccess.Should().BeTrue();
+
+            _selectionReads.Should().Be(3, "zz-ZZ, en-US once, then the configuration");
+        }
+
+        private void ExpectSentAfterFallback(string templateId, string language)
+        {
+            _sent.Should().NotBeNull();
+            _sent!.EmailTemplate.ItemId.Should().Be(templateId);
+            _sent.Language.Should().Be(language);
+            _sent.MailServerConfiguration.ItemId.Should().Be("C-def");
         }
 
         [Fact]
@@ -566,6 +672,324 @@ namespace Mail.DomainService.Tests
 
             _logger.Lines.Should().Contain(l => l.Level == LogLevel.Error && l.Message.StartsWith("MAIL MAPPING")
                 && l.Message.Contains("organizationId=acme") && l.Message.Contains("configurationSource=none"));
+        }
+
+        // ---------- blocks-os-net-react#225: the project default (IsProjectFallback) ----------
+
+        /// <summary>Example 2: "Welcome" of the Default organization names no configuration; g1 is the project default.</summary>
+        private void SeedProjectFallback(string fallbackOrganization = "default")
+        {
+            Templates().InsertOne(Template("T-welcome", "default", "", name: "Welcome"));
+            Configurations().InsertOne(Configuration("g1", fallbackOrganization, isProjectFallback: true));
+        }
+
+        private void ExpectSource(string source) =>
+            _logger.Lines.Should().Contain(l => l.Message.StartsWith("MAIL MAPPING") && l.Message.Contains($"configurationSource={source}"));
+
+        [Fact]
+        public async Task ProjectFallback_H6_OrganizationWithoutADefault_UsesTheProjectDefault()
+        {
+            SeedProjectFallback();
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "g1");
+            _selectionReads.Should().Be(2, "C12: the project default joins the one configuration read");
+            ExpectSource("project-fallback");
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        public async Task ProjectFallback_H6_C15_StoredWithoutAnOrganization_IsADefaultOrganizationConfiguration(string? organizationId)
+        {
+            Templates().InsertOne(Template("T-welcome", "default", "", name: "Welcome"));
+            var doc = Configuration("g1", organizationId: null, isProjectFallback: true);
+            if (organizationId is not null) doc.Add("OrganizationId", organizationId);
+            Configurations().InsertOne(doc);
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "g1");
+            ExpectSource("project-fallback");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_H6_QueuedMailWithoutAnOrganization_UsesTheProjectDefault()
+        {
+            // IAM invites and password resets: the Default organization, which has no default of its own here.
+            SeedProjectFallback();
+            SignIn("acme");
+            _selectionReads = 0;
+
+            (await _service.ProcessQueuedMailAsync(Send(purpose: "Welcome"))).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "g1");
+            ExpectSource("project-fallback");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_H7_TheTemplatesOwnConfiguration_WinsOverTheProjectDefault()
+        {
+            SeedProjectFallback();
+            Configurations().InsertOne(Configuration("s1", "default"));
+            Templates().UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", "T-welcome"), Builders<BsonDocument>.Update.Set("MailConfigurationId", "s1"));
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "s1");
+            ExpectSource("template");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_H8_TheOrganizationsOwnDefault_WinsOverTheProjectDefault()
+        {
+            SeedProjectFallback();
+
+            (await HttpSend("acme", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "C-acme");
+            ExpectSource("organization-default");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_H8_TheDefaultOrganizationsOwnDefault_WinsForDefaultOrganizationSends()
+        {
+            SeedProjectFallback();
+            Configurations().InsertOne(Configuration("C-org-def", "default", isOrganizationDefault: true));
+
+            (await HttpSend("default", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "C-org-def");
+            ExpectSource("organization-default");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_H9_C10_WithoutOne_ThePlatformRecordIsUsedAsBefore()
+        {
+            // Example 5 after removal, and C10 after a delete: no configuration carries the mark.
+            Templates().InsertOne(Template("T-welcome", "default", "", name: "Welcome"));
+            Configurations().InsertOne(Configuration("g1", "default", isProjectFallback: false));
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "C-def");
+            ExpectSource("project-default");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_C11_ATemplateNamingADeletedConfiguration_ContinuesToTheProjectDefault()
+        {
+            SeedProjectFallback();
+            Templates().UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", "T-welcome"), Builders<BsonDocument>.Update.Set("MailConfigurationId", "gone"));
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "g1");
+            ExpectSource("project-fallback");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_C8_WhileTwoMarksExist_TheLowestIdWins()
+        {
+            SeedProjectFallback();
+            Configurations().InsertOne(Configuration("g0", "default", isProjectFallback: true));
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "g0");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_AnInboundMark_IsNeverUsed()
+        {
+            Templates().InsertOne(Template("T-welcome", "default", "", name: "Welcome"));
+            Configurations().InsertOne(Configuration("g1", "default", isInbound: true, isProjectFallback: true));
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "C-def");
+            ExpectSource("project-default");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_AMarkOnAnotherOrganizationsConfiguration_IsNeverUsed()
+        {
+            // The invariant keeps the mark on Default organization configurations; one written elsewhere is ignored.
+            SeedProjectFallback(fallbackOrganization: "acme");
+
+            (await HttpSend("globex", purpose: "Welcome")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-welcome", "C-def");
+            ExpectSource("project-default");
+        }
+
+        [Fact]
+        public async Task ProjectFallback_C10_NoOutboundCandidateAtAll_StillFailsAsBefore()
+        {
+            Configurations().DeleteMany(FilterDefinition<BsonDocument>.Empty);
+            Templates().InsertOne(Template("T-welcome", "default", "", name: "Welcome"));
+            Configurations().InsertOne(Configuration("g1", "default", isInbound: true, isProjectFallback: true));
+
+            var response = await HttpSend("globex", purpose: "Welcome");
+
+            response.IsSuccess.Should().BeFalse();
+            response.Errors.Should().ContainValue(ConfigurationMissingMessage);
+            ExpectSource("none");
+        }
+
+        // ---------- blocks-os-net-react#226: the shared organization default (DefaultForOrganizationIds) ----------
+
+        /// <summary>Example 2 of #226: "Invoice" of the Default organization names no configuration; g2 lists the organizations.</summary>
+        private void SeedShared(string id, string? organizationId, params string[] organizations)
+        {
+            if (Templates().CountDocuments(Builders<BsonDocument>.Filter.Eq("_id", "T-invoice")) == 0)
+            {
+                Templates().InsertOne(Template("T-invoice", "default", "", name: "Invoice"));
+            }
+            var doc = Configuration(id, organizationId);
+            doc.Add("DefaultForOrganizationIds", new BsonArray(organizations));
+            Configurations().InsertOne(doc);
+        }
+
+        [Fact]
+        public async Task SharedDefault_H8_AnOrganizationWithoutItsOwnDefault_UsesTheSharedConfigurationListingIt()
+        {
+            SeedShared("g2", "default", "acme", "globex", "initech");
+            Configurations().InsertOne(Configuration("g1", "default", isProjectFallback: true));
+
+            (await HttpSend("globex", purpose: "Invoice")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-invoice", "g2");
+            _selectionReads.Should().Be(2, "C13: the shared candidate joins the one configuration read");
+            ExpectSource("organization-shared-default");
+        }
+
+        [Fact]
+        public async Task SharedDefault_H8_QueuedMailNamingTheOrganization_UsesIt()
+        {
+            SeedShared("g2", "default", "globex");
+            SignIn("default");
+            _selectionReads = 0;
+
+            (await _service.ProcessQueuedMailAsync(new SendMail { Purpose = "Invoice", Language = Language, To = [Recipient], OrganizationId = "globex" })).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-invoice", "g2");
+            ExpectSource("organization-shared-default");
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        public async Task SharedDefault_H8_AConfigurationStoredWithoutAnOrganization_IsADefaultOrganizationOne(string? organizationId)
+        {
+            Templates().InsertOne(Template("T-invoice", "default", "", name: "Invoice"));
+            var doc = Configuration("g2", organizationId: null);
+            if (organizationId is not null) doc.Add("OrganizationId", organizationId);
+            doc.Add("DefaultForOrganizationIds", new BsonArray { "globex" });
+            Configurations().InsertOne(doc);
+
+            (await HttpSend("globex", purpose: "Invoice")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-invoice", "g2");
+        }
+
+        [Fact]
+        public async Task SharedDefault_H9_TheOrganizationsOwnDefault_WinsOverASharedOne()
+        {
+            // acme has its own default C-acme (§7 seed) and is also listed on g2.
+            SeedShared("g2", "default", "acme");
+
+            (await HttpSend("acme", purpose: "Invoice")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-invoice", "C-acme");
+            ExpectSource("organization-default");
+        }
+
+        [Fact]
+        public async Task SharedDefault_TheTemplatesOwnConfiguration_WinsOverASharedOne()
+        {
+            SeedShared("g2", "default", "globex");
+            Configurations().InsertOne(Configuration("s1", "default"));
+            Templates().UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", "T-invoice"), Builders<BsonDocument>.Update.Set("MailConfigurationId", "s1"));
+
+            (await HttpSend("globex", purpose: "Invoice")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-invoice", "s1");
+            ExpectSource("template");
+        }
+
+        [Fact]
+        public async Task SharedDefault_H10_AnOrganizationOnNoList_ContinuesToTheProjectDefault()
+        {
+            SeedShared("g2", "default", "acme");
+            Configurations().InsertOne(Configuration("g1", "default", isProjectFallback: true));
+
+            (await HttpSend("globex", purpose: "Invoice")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-invoice", "g1");
+            ExpectSource("project-fallback");
+        }
+
+        [Fact]
+        public async Task SharedDefault_H10_WithoutAProjectDefault_ThePlatformRecordIsUsed()
+        {
+            SeedShared("g2", "default", "acme");
+
+            (await HttpSend("globex", purpose: "Invoice")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-invoice", "C-def");
+            ExpectSource("project-default");
+        }
+
+        [Fact]
+        public async Task SharedDefault_C11_WhenTwoListsHoldTheOrganization_TheLowestIdWinsAndATieIsLoggedWithIdsOnly()
+        {
+            SeedShared("g3", "default", "globex");
+            SeedShared("g2", "default", "globex", "acme");
+
+            (await HttpSend("globex", purpose: "Invoice")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-invoice", "g2");
+            var warning = _logger.Lines.Should().ContainSingle(l => l.Level == LogLevel.Warning && l.Message.Contains("shared configurations")).Subject;
+            warning.Message.Should().Be("MAIL MAPPING: 2 shared configurations list organization globex; using the lowest ItemId g2. configurationIds=g2,g3");
+        }
+
+        [Fact]
+        public async Task SharedDefault_C18_DefaultOrganizationSends_NeverUseAList()
+        {
+            // "default" is never stored on a list; even if it were, the Default organization skips the step.
+            SeedShared("g2", "default", "default");
+            Configurations().InsertOne(Configuration("g1", "default", isProjectFallback: true));
+
+            (await HttpSend("default", purpose: "Invoice")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-invoice", "g1");
+            ExpectSource("project-fallback");
+        }
+
+        [Fact]
+        public async Task SharedDefault_AListOnAnotherOrganizationsConfiguration_IsNeverUsed()
+        {
+            SeedShared("x1", "acme", "globex");
+
+            (await HttpSend("globex", purpose: "Invoice")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-invoice", "C-def");
+            ExpectSource("project-default");
+        }
+
+        [Fact]
+        public async Task SharedDefault_AnInboundConfigurationListingTheOrganization_IsNeverUsed()
+        {
+            Templates().InsertOne(Template("T-invoice", "default", "", name: "Invoice"));
+            var doc = Configuration("g2", "default", isInbound: true);
+            doc.Add("DefaultForOrganizationIds", new BsonArray { "globex" });
+            Configurations().InsertOne(doc);
+
+            (await HttpSend("globex", purpose: "Invoice")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T-invoice", "C-def");
         }
 
         internal sealed record LogLine(LogLevel Level, string Message);

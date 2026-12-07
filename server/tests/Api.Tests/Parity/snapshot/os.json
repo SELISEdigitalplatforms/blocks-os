@@ -78,6 +78,13 @@
   },
   {
     "area": "os",
+    "method": "GET",
+    "template": "api/DataGateway/GetAtomicBatchAvailability",
+    "anonymous": false,
+    "source": "blocks-os-net-react#252 (DataGatewayController)"
+  },
+  {
+    "area": "os",
     "method": "POST",
     "template": "api/DataGateway/SaveConfig",
     "anonymous": false,
@@ -365,6 +372,20 @@
   },
   {
     "area": "os",
+    "method": "POST",
+    "template": "api/Mail/SetProjectFallback",
+    "anonymous": false,
+    "source": "blocks-os-net-react#225 (MailDefaultsController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Mail/SetOrganizationDefaults",
+    "anonymous": false,
+    "source": "blocks-os-net-react#226 (MailDefaultsController)"
+  },
+  {
+    "area": "os",
     "method": "GET",
     "template": "api/Mail/GetMailBoxMail",
     "anonymous": false,
@@ -552,6 +573,28 @@
     "anonymous": false,
     "source": "blocks-os/server/Api/Controllers/PeopleController.cs (PeopleController)"
   },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/PlatformAdmin/Me",
+    "anonymous": false,
+    "source": "blocks-os-net-react platform admin (PlatformAdminController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformAdminCertificates/Renew",
+    "anonymous": false,
+    "source": "blocks-os-net-react platform admin (PlatformAdminCertificatesController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/PlatformAdminTenants/List",
+    "anonymous": false,
+    "source": "blocks-os-net-react platform admin (PlatformAdminTenantsController)"
+  },
+
   {
     "area": "os",
     "method": "POST",

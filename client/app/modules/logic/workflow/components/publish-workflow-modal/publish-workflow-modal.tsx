@@ -12,6 +12,7 @@ import { Label } from "@/components/ui-kits/label/label";
 import { Loader2 } from "lucide-react";
 import { renderRichText } from "@/modules/logic/lib/rich-text";
 import { useT } from "@seliseblocks/genesis-os";
+import type { ReactNode } from "react";
 
 interface PublishWorkflowModalProps {
   open: boolean;
@@ -23,6 +24,10 @@ interface PublishWorkflowModalProps {
   onPublish: () => void;
   isPublishing: boolean;
   mode?: "publish" | "edit";
+  /** Shown first in the dialog body (the editor's Manual Trigger warning). */
+  notice?: ReactNode;
+  /** Keeps Publish disabled (the workflow cannot be published, e.g. it has only Manual Triggers). */
+  publishBlocked?: boolean;
 }
 
 export const PublishWorkflowModal = ({
@@ -35,6 +40,8 @@ export const PublishWorkflowModal = ({
   onPublish,
   isPublishing,
   mode = "publish",
+  notice,
+  publishBlocked = false,
 }: PublishWorkflowModalProps) => {
   const { t } = useT("logic.workflow");
   return (
@@ -44,6 +51,7 @@ export const PublishWorkflowModal = ({
           <DialogTitle>{mode === "publish" ? t("PUBLISH_WORKFLOW_MODAL.PUBLISH_WORKFLOW") : t("PUBLISH_WORKFLOW_MODAL.EDIT_VERSION_DETAILS")}</DialogTitle>
         </DialogHeader>
         <div className="grid gap-4 py-4">
+          {notice}
           <div className="grid gap-2">
             <Label htmlFor="version-name">
               {renderRichText(t("PUBLISH_WORKFLOW_MODAL.VERSION_NAME_0_0"), [(children) => <span className="text-red-500">{children}</span>])}
@@ -72,7 +80,7 @@ export const PublishWorkflowModal = ({
           </Button>
           <Button
             onClick={onPublish}
-            disabled={!publishVersionName.trim() || isPublishing}
+            disabled={!publishVersionName.trim() || isPublishing || publishBlocked}
           >
             {isPublishing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
             {mode === "publish" ? t("PUBLISH_WORKFLOW_MODAL.PUBLISH") : t("common:SAVE_CHANGES")}

@@ -24,18 +24,36 @@ vi.mock("@/hooks/use-toast", () => toasts);
 
 import { PublishWorkflowAction } from "@/modules/logic/workflow/components/publish-workflow-action/publish-workflow-action";
 import { WorkflowVersionActionDropdown } from "@/modules/logic/workflow/components/workflow-version/workflow-version-action-dropdown";
+import { WorkflowStoreProvider, useWorkflowStoreApi } from "@/modules/logic/workflow/store";
 
-const wrap = (ui: React.ReactElement) => {
+// The editor's nodes, for the Manual Trigger publish warning (#165). PublishWorkflowAction reads them from the
+// workflow store, so the tree is wrapped in its provider, as in the editor; without nodes nothing changes.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const SeedNodes = ({ nodes, children }: { nodes: any[]; children: React.ReactNode }) => {
+  const store = useWorkflowStoreApi();
+  const [seeded] = React.useState(() => {
+    if (nodes.length) store.getState().setWorkflow({ itemId: "w1", name: "W", nodes, edges: [] });
+    return true;
+  });
+  return seeded ? <>{children}</> : null;
+};
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const wrap = (ui: React.ReactElement, nodes: any[] = []) => {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={["/workflow/w1"]}>
-        <Routes>
-          <Route path="/workflow/:id" element={ui} />
-        </Routes>
-      </MemoryRouter>
+      <WorkflowStoreProvider>
+        <SeedNodes nodes={nodes}>
+          <MemoryRouter initialEntries={["/workflow/w1"]}>
+            <Routes>
+              <Route path="/workflow/:id" element={ui} />
+            </Routes>
+          </MemoryRouter>
+        </SeedNodes>
+      </WorkflowStoreProvider>
     </QueryClientProvider>,
   );
 };
@@ -193,5 +211,92 @@ describe("WorkflowVersionActionDropdown", () => {
     );
     await user.click(screen.getByText("Menu"));
     expect(await screen.findByText("Unpublish version")).toBeTruthy();
+  });
+});
+
+describe("PublishWorkflowAction Manual Trigger warning (#165)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const trigger = (id: string, type: string): any => ({
+    id,
+    name: id,
+    type,
+    category: "trigger",
+    version: "v2",
+    position: { x: 0, y: 0 },
+    data: {},
+  });
+  const SOME = "Manual Triggers never start the published workflow. Only its other triggers do.";
+  const ALL = "This workflow has only Manual Triggers, so it cannot be published. Add another trigger to publish it.";
+
+  it.each([
+    ["first-publish confirm", false, svc.publishWorkflow],
+    ["version dialog", true, svc.publishWorkflowNewVersion],
+  ])(
+    "H9/H11: the %s warns when Manual Triggers sit next to other triggers, then publishes as before",
+    async (_l, isDirty, publish) => {
+      const user = userEvent.setup();
+      wrap(<PublishWorkflowAction isPublished={false} isDirty={isDirty} />, [
+        trigger("m1", "manual"),
+        trigger("h1", "webhook"),
+      ]);
+      await user.click(screen.getByRole("button", { name: /Publish/ }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByRole("alert").textContent).toBe(SOME);
+      await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+      await waitFor(() => expect(publish).toHaveBeenCalled());
+    },
+  );
+
+  it.each([
+    ["first-publish confirm", false, svc.publishWorkflow],
+    ["version dialog", true, svc.publishWorkflowNewVersion],
+  ])(
+    "the %s refuses to publish when every trigger is a Manual Trigger",
+    async (_l, isDirty, publish) => {
+      const user = userEvent.setup();
+      wrap(<PublishWorkflowAction isPublished={false} isDirty={isDirty} />, [
+        trigger("m1", "manual"),
+        trigger("m2", "manual"),
+      ]);
+      await user.click(screen.getByRole("button", { name: /Publish/ }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByRole("alert").textContent).toBe(ALL);
+      const publishButton = within(dialog).getByRole("button", { name: "Publish" });
+      expect(publishButton).toBeDisabled();
+      await user.click(publishButton);
+      expect(publish).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["first-publish confirm", false],
+    ["version dialog", true],
+  ])("C10: the %s shows no warning without a Manual Trigger", async (_l, isDirty) => {
+    const user = userEvent.setup();
+    wrap(<PublishWorkflowAction isPublished={false} isDirty={isDirty} />, [
+      trigger("h1", "webhook"),
+    ]);
+    await user.click(screen.getByRole("button", { name: /Publish/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("C17: publishing a version from version history shows no warning, even with Manual Triggers in the editor", async () => {
+    const user = userEvent.setup();
+    wrap(
+      <WorkflowVersionActionDropdown
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        version={{ itemId: "v1", name: "Version 1", isPublished: false } as any}
+      >
+        <button>Menu</button>
+      </WorkflowVersionActionDropdown>,
+      [trigger("m1", "manual")],
+    );
+    await user.click(screen.getByText("Menu"));
+    await user.click(await screen.findByText("Publish version"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(within(dialog).queryByText(ALL)).toBeNull();
+    expect(within(dialog).queryByText(SOME)).toBeNull();
   });
 });

@@ -36,7 +36,7 @@ import {
   useSaveAuthClient,
 } from "@blocks-idp/authentication/hooks/use-auth-clients";
 import { useProjectStore, useT } from "@seliseblocks/genesis-os";
-import { format } from "date-fns";
+import { formatUiDate, type UiDateFormat } from "@/lib/ui-locale";
 import { KVDetailItem } from "../kv-detail-item";
 import { OneTimeSecret, OneTimeSecretDialog } from "../one-time-secret-dialog";
 
@@ -79,11 +79,22 @@ const formatLifetime = (minutes: number) => {
   return hours === 0 ? `${days} d ${rem} m` : `${days} d ${hours} h`;
 };
 
+/** Created date: "02 Mar 2026" in English, as before; other languages use their own Intl format. */
+const CREATED_DATE: UiDateFormat = {
+  englishPattern: "dd MMM yyyy",
+  intl: { day: "2-digit", month: "short", year: "numeric" },
+};
+
+const DATE_TIME: UiDateFormat = {
+  englishPattern: "dd/MM/yyyy HH:mm",
+  intl: { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+};
+
 const formatDateTime = (value?: string) => {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return format(date, "dd/MM/yyyy HH:mm");
+  return formatUiDate(date, DATE_TIME);
 };
 
 interface ClientCredentialRowProps {
@@ -233,7 +244,7 @@ const ClientCredentialRow = ({
   });
 
   const isActive = item.isActive;
-  const createdAt = item.createdDate ? format(new Date(item.createdDate), "dd MMM yyyy") : "—";
+  const createdAt = item.createdDate ? formatUiDate(new Date(item.createdDate), CREATED_DATE) : "—";
   const willEnable = !isActive;
 
   const handleConfirmStatusChange = async () => {

@@ -74,3 +74,22 @@ export const getAllPredecessors = (
     .map((id) => nodesMap[id])
     .filter(Boolean);
 };
+
+/**
+ * The upstream nodes the Input panel offers in its node dropdown: every node connected upstream on the
+ * canvas, so one that ran but returned no items is still listed and can be picked to show it had none.
+ * Nodes found in the execution data (getAllPredecessors) come first, in that order; connected nodes that
+ * produced no items follow. getAllPredecessors itself is left as is for Execute Step, which needs the
+ * nodes that actually fed the run.
+ */
+export const getInputPanelPredecessors = (
+  nodeId: string,
+  nodesMap: Record<string, EditorNode>,
+  edgesMap: Record<string, Edge>,
+  executedItems: ExecutedItem[] = []
+): EditorNode[] => {
+  const fromExecution = getAllPredecessors(nodeId, nodesMap, edgesMap, executedItems);
+  const fromGraph = getAllPredecessors(nodeId, nodesMap, edgesMap);
+  const listed = new Set(fromExecution.map((n) => n.id));
+  return [...fromExecution, ...fromGraph.filter((n) => !listed.has(n.id))];
+};

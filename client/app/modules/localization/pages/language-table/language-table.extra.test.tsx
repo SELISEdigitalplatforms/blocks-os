@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "@/modules/localization/test-utils/render";
 import * as hooks from "@/modules/localization/hooks/use-language-manager";
+import { usePublishStatus } from "@/modules/localization/hooks/use-publish-status";
+import { toast } from "@/hooks/use-toast";
 import { useLanguageViewStore } from "@/modules/localization/store/use-language-view-store";
 import { LanguageTable } from "./language-table";
 
@@ -29,6 +31,13 @@ vi.mock("@seliseblocks/genesis-os", async () => ({
 vi.mock("@/modules/localization/notification", () => ({
   useNotificationListener: vi.fn(),
 }));
+vi.mock("@/modules/localization/hooks/use-publish-status", () => ({
+  usePublishStatus: vi.fn(),
+}));
+vi.mock("@/hooks/use-toast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/use-toast")>();
+  return { ...actual, toast: vi.fn(actual.toast) };
+});
 vi.mock("@/modules/localization/components/language-table-toolbar/language-table-toolbar", () => ({
   LanguageTableToolbar: ({ disabled }: { disabled?: boolean }) => (
     <button type="button" aria-label="Table filters" disabled={disabled}>
@@ -51,8 +60,12 @@ vi.mock("@/modules/localization/components/modals/auto-translate/auto-translate"
 vi.mock("@/modules/localization/components/modals/export-key/export-key", () => ({
   default: () => null,
 }));
+const importDialogProps = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
 vi.mock("../../components/import-language-file/import-file-modal", () => ({
-  default: () => null,
+  default: (props: Record<string, unknown>) => {
+    importDialogProps.current = props;
+    return null;
+  },
 }));
 vi.mock("../localization-timeline/localization-timeline", () => ({
   default: () => null,
@@ -74,6 +87,7 @@ vi.mock("@/modules/localization/hooks/use-language-manager", async (importOrigin
   useGenerateUilmFile: vi.fn(),
   useTranslateKey: vi.fn(),
   useTranslateKeyWithPolling: vi.fn(),
+  fetchKeyTranslationBaseline: vi.fn(),
   useTranslateLanguageKeys: vi.fn(),
   useSaveBlocksLanguageKey: vi.fn(),
   useGetTranslationSuggestion: vi.fn(),
@@ -98,6 +112,20 @@ vi.mock("@/modules/localization/store/use-language-view-store", async (importOri
 });
 
 const h = vi.mocked(hooks);
+const onPublishStarted = vi.fn();
+const refreshPublishStatus = vi.fn();
+const setPublishStatus = (status: ReturnType<typeof usePublishStatus>["status"]) =>
+  vi.mocked(usePublishStatus).mockReturnValue({
+    status,
+    isSlow: false,
+    onPublishStarted,
+    refresh: refreshPublishStatus,
+  });
+const successToasts = () =>
+  vi
+    .mocked(toast)
+    .mock.calls.map(([props]) => props)
+    .filter((props) => props.variant === "success");
 
 const deleteAsync = vi.fn();
 const translateKeyAsync = vi.fn();
@@ -152,7 +180,11 @@ const setBaseMocks = (languages: unknown = baseLanguages) => {
     isPending: false,
     mutateAsync: bulkTranslateAsync,
   } as never);
-  h.useTranslateKeyWithPolling.mockReturnValue(undefined as never);
+  h.useTranslateKeyWithPolling.mockReturnValue({ checkNow: vi.fn() });
+  h.fetchKeyTranslationBaseline.mockImplementation(async (_client, _tenant, keyId) => ({
+    keyId,
+    baselineLastUpdateDate: "2026-11-23T10:00:00Z",
+  }));
   h.useSaveBlocksLanguageKey.mockReturnValue({
     isPending: false,
     mutateAsync: saveTranslationAsync,
@@ -215,6 +247,7 @@ const openExpandedRowActions = async (user: ReturnType<typeof userEvent.setup>) 
 describe("language-table (extra coverage)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setPublishStatus({ kind: "unknown" });
     queryParamsState = {
       pageNumber: 0,
       pageSize: 10,
@@ -789,6 +822,9 @@ describe("language-table (extra coverage)", () => {
       const confirm = screen.getAllByRole("button", { name: "Delete" }).at(-1)!;
       await user.click(confirm);
       await waitFor(() => expect(deleteAsync).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(successToasts().at(-1)?.description).toBe("Deleted successfully"),
+      );
     });
 
     it("surfaces an array error message on single delete", async () => {
@@ -910,7 +946,16 @@ describe("language-table (extra coverage)", () => {
       const { container } = renderWithProviders(<LanguageTable />);
       await user.click(openTopMenu(container));
       await user.click(await screen.findByText("Import keys"));
-      // The import dialog state flips without crashing.
+      // The import wizard mounts with the page's import progress callbacks and no `data` prop (SPEC21 §6).
+      await waitFor(() => expect(importDialogProps.current).not.toBeNull());
+      expect(importDialogProps.current).toEqual(
+        expect.objectContaining({
+          dialogTitle: "Import Keys",
+          onImportStarted: expect.any(Function),
+          onImportRequestFailed: expect.any(Function),
+        }),
+      );
+      expect(importDialogProps.current).not.toHaveProperty("data");
       expect(screen.getByText("Translations")).toBeTruthy();
     });
 
@@ -970,6 +1015,73 @@ describe("language-table (extra coverage)", () => {
       const confirm = await screen.findByRole("button", { name: "Publish" });
       await user.click(confirm);
       await waitFor(() => expect(generateAsync).toHaveBeenCalled());
+    });
+
+    describe("publish status (SPEC19)", () => {
+      const publishButton = () => screen.getByRole("button", { name: "Publish Changes" });
+
+      it("starts the 'publishing' state only after the publish request succeeds (H9)", async () => {
+        const user = userEvent.setup();
+        generateAsync.mockResolvedValue({ isSuccess: true });
+        primeStore([], []);
+        setKeys(oneKey());
+        renderWithProviders(<LanguageTable />);
+        await user.click(publishButton());
+        await user.click(await screen.findByRole("button", { name: "Publish" }));
+        await waitFor(() => expect(onPublishStarted).toHaveBeenCalledTimes(1));
+      });
+
+      it.each([
+        ["returns errors", () => generateAsync.mockResolvedValue({ isSuccess: false, errors: ["x"] })],
+        ["throws", () => generateAsync.mockRejectedValue(new Error("500"))],
+      ])("keeps today's error toast and never enters 'publishing' when the request %s (C6)", async (_label, arrange) => {
+        const user = userEvent.setup();
+        arrange();
+        primeStore([], []);
+        setKeys(oneKey());
+        renderWithProviders(<LanguageTable />);
+        await user.click(publishButton());
+        await user.click(await screen.findByRole("button", { name: "Publish" }));
+        await waitFor(() =>
+          expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" })),
+        );
+        expect(onPublishStarted).not.toHaveBeenCalled();
+        expect(successToasts()).toHaveLength(0);
+      });
+
+      it("shows the status on the button and keeps its name and place (H4, H12)", () => {
+        setPublishStatus({ kind: "pending" });
+        primeStore([], []);
+        setKeys(oneKey());
+        renderWithProviders(<LanguageTable />);
+        expect(publishButton()).toHaveAttribute("data-publish-status", "pending");
+        expect(screen.getByTestId("publish-status-dot")).toBeInTheDocument();
+        expect(publishButton()).toHaveAccessibleDescription(/^Unpublished changes\./);
+        const toolbar = publishButton().closest("div.flex")!;
+        const names = within(toolbar as HTMLElement)
+          .getAllByRole("button")
+          .map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim());
+        expect(names.indexOf("Publish Changes")).toBe(names.indexOf("New Key") - 1);
+      });
+
+      it("the unknown status opens the same publish dialog as before (C1)", async () => {
+        const user = userEvent.setup();
+        primeStore([], []);
+        setKeys(oneKey());
+        renderWithProviders(<LanguageTable />);
+        expect(screen.queryByTestId("publish-status-dot")).toBeNull();
+        expect(publishButton()).not.toHaveAttribute("aria-describedby");
+        await user.click(publishButton());
+        expect(await screen.findByRole("button", { name: "Publish" })).toBeInTheDocument();
+      });
+
+      it("keeps Publish Changes disabled on an empty table, whatever the status (C12)", () => {
+        setPublishStatus({ kind: "pending" });
+        primeStore([], []);
+        setKeys([]);
+        renderWithProviders(<LanguageTable />);
+        expect(publishButton()).toBeDisabled();
+      });
     });
   });
 

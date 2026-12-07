@@ -104,6 +104,13 @@ export class ModulesPage {
     await expect(menuButton).toBeVisible({ timeout });
   }
 
+  /** Opens a module row's menu (Edit, Tag glossary, Delete). */
+  async openRowMenu(moduleName: string) {
+    await this.waitForRowMenuButton(moduleName);
+    await this.getRowMenuButton(moduleName).click();
+    await expect(this.page.getByRole("menuitem", { name: "Edit" })).toBeVisible();
+  }
+
   async openEditModuleDialog(moduleName: string) {
     await this.waitForRowMenuButton(moduleName);
     const menuButton = this.getRowMenuButton(moduleName);

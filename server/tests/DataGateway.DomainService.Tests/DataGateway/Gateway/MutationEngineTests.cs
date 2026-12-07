@@ -5,6 +5,7 @@ using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Models.Constants;
+using DataGateway.DomainService.Notifications;
 using DataGateway.DomainService.Repositories;
 using DataGateway.DomainService.Services;
 using FluentAssertions;
@@ -21,7 +22,7 @@ namespace DataGateway.DomainService.Tests.Gateway;
 /// only where the GraphQL path parsed it, so an access refusal or a no-match comes before an invalid input.
 /// </summary>
 [Collection("ContextSerial")]
-public class MutationEngineTests : IDisposable
+public partial class MutationEngineTests : IDisposable
 {
     // The resolver's refusal message, which PrepareMutation passes through as it always has.
     private const string ForbiddenWriteMessage = "No policy grants access to this resource.";
@@ -164,5 +165,159 @@ public class MutationEngineTests : IDisposable
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("MongoGatewayDataEngine was created without an event publisher");
         VerifyNothingWritten();
+    }
+
+    // ---- column rules on a mutation's where and legacy filter (spec #270) ----
+
+    private const string SecretRefusal = "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.";
+
+    private const string FilterRefusal =
+        "Argument 'filter' cannot be used on this entity: a column access rule protects some of its fields. Use 'where' and 'order' instead.";
+
+    /// <summary>Product, open to signed-in writers, with <c>Secret</c> (own Custom read level) readable by admins only.</summary>
+    private static EntityModel Product() =>
+        new(Schema(
+            schemaName: "Product",
+            collectionName: "Products",
+            fields: new() { Field("ItemId"), Field("Title"), Field("Secret", read: SchemaAccessLevel.Custom) },
+            policies: new()
+            {
+                Policy(PolicyType.CLS, PolicyOperation.READ, ["Secret"],
+                    Group(PolicyLogicalOperator.AND, Rule(ConditionSource.AUTH, "roles", PolicyOperator.CONTAIN, staticValue: "admin")),
+                    priority: 1, name: "secret-read"),
+            }),
+            null);
+
+    private static Lazy<Dictionary<string, object?>> Changes() => new(() => new Dictionary<string, object?> { ["Title"] = "x" });
+
+    /// <summary>The four filtered writes with the same where and legacy filter.</summary>
+    private static IEnumerable<(string Name, Func<MongoGatewayDataEngine, Task> Run)> FilteredWrites(WhereNode? where, string? legacyFilter)
+    {
+        var entity = Product();
+        yield return ("update", e => e.UpdateAsync(entity, new UpdateCommand("updateProduct", where, Changes(), legacyFilter)));
+        yield return ("delete", e => e.DeleteAsync(entity, new DeleteCommand("deleteProduct", where, HardDelete: false, legacyFilter)));
+        yield return ("updateMany", e => e.UpdateManyAsync(entity, new UpdateManyCommand("updateManyProduct", where, Changes(), legacyFilter)));
+        yield return ("deleteMany", e => e.DeleteManyAsync(entity, new DeleteManyCommand("deleteManyProduct", where, HardDelete: false, legacyFilter)));
+    }
+
+    private async Task ShouldRefuseEveryWrite(WhereNode? where, string? legacyFilter, string expectedMessage)
+    {
+        var notifier = new Mock<IMutationNotifier>(MockBehavior.Strict);
+        var engine = new MongoGatewayDataEngine(
+            _repo.Object, Resolver(), Principals(), NullLogger.Instance, eventPublisher: _publisher.Object, notifier: notifier.Object);
+        foreach (var (name, run) in FilteredWrites(where, legacyFilter))
+        {
+            using var activity = new Activity("request").Start();
+
+            var ex = (await FluentActions.Awaiting(() => run(engine)).Should().ThrowAsync<GatewayException>()).Which;
+
+            ex.Code.Should().Be(GraphQlConstant.ForbiddenErrorCode, name);
+            ex.Message.Should().Be(expectedMessage, name);
+            var operation = GatewayOperationActivity.GetOrCreate(activity);
+            operation.FailureKind.Should().Be(GatewayFailureKind.Authorization, name);
+            operation.MongoQuery.Should().BeEmpty(name);
+        }
+
+        // No read, write, archive row, change event or notification.
+        _repo.VerifyNoOtherCalls();
+        _publisher.VerifyNoOtherCalls();
+        notifier.VerifyNoOtherCalls();
+    }
+
+    /// <summary>E4 (H4, C11): a where on a protected field refuses update, delete, updateMany and deleteMany before any repository call.</summary>
+    [Theory]
+    [InlineData("user")]
+    [InlineData("admin")]
+    public async Task WhereOnProtectedField_RefusesEveryFilteredWrite(string role)
+    {
+        SetContext(roles: [role]);
+        SetBlocksCloud(false);
+        var where = new WhereNode(new Dictionary<string, object?>
+        {
+            ["or"] = new List<object?>
+            {
+                new Dictionary<string, object?> { ["ItemId"] = new Dictionary<string, object?> { ["eq"] = "p1" } },
+                new Dictionary<string, object?> { ["Secret"] = new Dictionary<string, object?> { ["startsWith"] = "s-" } },
+            },
+        });
+
+        await ShouldRefuseEveryWrite(where, legacyFilter: null, SecretRefusal);
+    }
+
+    /// <summary>E5 (C6, C9): a legacy filter other than by id is refused, also next to a valid typed where.</summary>
+    [Theory]
+    [InlineData("""{"Secret":"s-one"}""", false)]
+    [InlineData("""{"ItemId":{"$eq":"p1"}}""", false)]
+    [InlineData("{ItemId:'p1'}", false)]
+    [InlineData("""{"Title":"a"}""", true)]
+    public async Task LegacyFilter_OnAProtectingEntity_RefusesEveryFilteredWrite(string filter, bool withTypedWhere)
+    {
+        SetContext();
+        SetBlocksCloud(false);
+        var where = withTypedWhere
+            ? new WhereNode(new Dictionary<string, object?> { ["ItemId"] = new Dictionary<string, object?> { ["eq"] = "p1" } })
+            : null;
+
+        await ShouldRefuseEveryWrite(where, filter, FilterRefusal);
+    }
+
+    /// <summary>H7, H8: the by-id legacy filter and a not-supplied one reach the repository as before.</summary>
+    [Theory]
+    [InlineData("""{"ItemId":"p1"}""")]
+    [InlineData("""{"_id":"p1"}""")]
+    [InlineData("{}")]
+    [InlineData(" {} ")]
+    [InlineData("  ")]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task LegacyByIdOrNotSupplied_ReachesTheRepository(string? filter)
+    {
+        SetContext();
+        SetBlocksCloud(false);
+        _repo.Setup(r => r.GetItemAsync(It.IsAny<string>(), It.IsAny<FilterDefinition<BsonDocument>>()))
+            .ReturnsAsync((BsonDocument?)null);
+
+        var result = await Engine().UpdateAsync(Product(), new UpdateCommand("updateProduct", null, Changes(), filter));
+
+        result.Acknowledged.Should().BeFalse();
+        _repo.Verify(r => r.GetItemAsync("Products", It.IsAny<FilterDefinition<BsonDocument>>()), Times.Once);
+    }
+
+    /// <summary>E6 (C10): a caller the row rules refuse gets the row-rule refusal, not the column guard's.</summary>
+    [Fact]
+    public async Task RowRuleRefusal_KeepsPriority()
+    {
+        SetContext();
+        SetBlocksCloud(false);
+        var entity = Product();
+        entity.Schema.EditAccessLevel = SchemaAccessLevel.Custom;
+        var where = new WhereNode(new Dictionary<string, object?> { ["Secret"] = new Dictionary<string, object?> { ["eq"] = "s-one" } });
+
+        var act = () => Engine().UpdateManyAsync(entity, new UpdateManyCommand("updateManyProduct", where, Changes()));
+
+        var ex = (await act.Should().ThrowAsync<GatewayException>()).Which;
+        ex.Code.Should().Be(GraphQlConstant.ForbiddenErrorCode);
+        ex.Message.Should().Be(ForbiddenWriteMessage);
+        _repo.VerifyNoOtherCalls();
+    }
+
+    /// <summary>E7 (H6): the root tenant may still write by a where on the protected field.</summary>
+    [Fact]
+    public async Task RootTenant_WhereOnProtectedField_ReachesTheRepository()
+    {
+        SetContext(impersonated: true);
+        SetBlocksCloud(false);
+        _repo.Setup(r => r.GetItemsAsync(
+                It.IsAny<string>(), It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<BsonDocument?>(),
+                It.IsAny<BsonDocument?>(), It.IsAny<int>(), It.IsAny<int>()))
+            .ReturnsAsync(new List<BsonDocument>());
+        var where = new WhereNode(new Dictionary<string, object?> { ["Secret"] = new Dictionary<string, object?> { ["eq"] = "s-one" } });
+
+        var result = await Engine().UpdateManyAsync(Product(), new UpdateManyCommand("updateManyProduct", where, Changes(), """{"Secret":"s-one"}"""));
+
+        result.Acknowledged.Should().BeFalse();
+        _repo.Verify(r => r.GetItemsAsync(
+            "Products", It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<BsonDocument?>(),
+            It.IsAny<BsonDocument?>(), It.IsAny<int>(), It.IsAny<int>()), Times.Once);
     }
 }

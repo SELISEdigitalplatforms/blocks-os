@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import en from "@/modules/data/i18n/data.gateway.schema.en.json";
-import type { EntityShape, ShapeField } from "@/modules/data/data-gateway/rest/entity-shape";
+import {
+  buildEntityShape,
+  type EntityShape,
+  type ShapeField,
+} from "@/modules/data/data-gateway/rest/entity-shape";
 import {
   buildBodyJsonSchema,
   buildRestRequests,
@@ -8,6 +12,8 @@ import {
   templateTitleKey,
   type RestTemplateId,
 } from "@/modules/data/data-gateway/rest/request-templates";
+import { OPERATIONS } from "@/modules/data/data-gateway/components/schema-preview/operations";
+import { checkGatewayPath } from "@/modules/data/data-gateway/rest/path-guard";
 import { routeIdFor } from "@/modules/data/data-gateway/rest/route-id";
 import { sampleValue } from "@/modules/data/data-gateway/rest/sample-values";
 
@@ -20,6 +26,11 @@ type Schema = {
   additionalProperties?: boolean;
   properties?: Record<string, Schema>;
   items?: Schema;
+  required?: string[];
+  pattern?: string;
+  minItems?: number;
+  maxItems?: number;
+  anyOf?: Schema[];
 };
 
 const f = (name: string, type: string, opts: Partial<ShapeField> = {}): ShapeField => ({
@@ -47,7 +58,7 @@ const templates = buildRestRequests(shape);
 const byId = (id: RestTemplateId) => templates.find((t) => t.id === id)!;
 
 describe("buildRestRequests", () => {
-  it("returns the ten routes in order", () =>
+  it("returns the eleven routes in order, the batch last", () =>
     expect(templates.map((t) => `${t.method} ${t.path}`)).toEqual([
       "GET /RT_Blocklist",
       "POST /RT_Blocklist:query",
@@ -59,13 +70,17 @@ describe("buildRestRequests", () => {
       "POST /RT_Blocklist:updateMany",
       "DELETE /RT_Blocklist/{itemId}",
       "POST /RT_Blocklist:deleteMany",
+      "POST :batch",
     ]));
 
-  it("names each template's own route", () => {
-    for (const t of templates) expect(routeIdFor(t.method, t.path)).toEqual({ entity: "RT_Blocklist", id: t.id });
+  it("names each entity template's own route; the batch belongs to no entity", () => {
+    for (const t of templates.filter((t) => t.id !== "batch")) {
+      expect(routeIdFor(t.method, t.path)).toEqual({ entity: "RT_Blocklist", id: t.id });
+    }
+    expect(routeIdFor("POST", byId("batch").path)).toBeNull();
   });
 
-  it("assigns the four groups", () =>
+  it("assigns the four preview groups and the batch group", () =>
     expect(templates.map((t) => t.group)).toEqual([
       "query",
       "query",
@@ -77,7 +92,35 @@ describe("buildRestRequests", () => {
       "update",
       "delete",
       "delete",
+      "batch",
     ]));
+
+  it("keeps the batch out of the schema preview, whose groups are unchanged", () => {
+    const previewGroups = OPERATIONS.map((op) => op.value as string);
+    expect(previewGroups).toEqual(["query", "insert", "update", "delete"]);
+    expect(templates.filter((t) => previewGroups.includes(t.group))).toHaveLength(10);
+    expect(previewGroups).not.toContain(byId("batch").group);
+  });
+
+  it("batch: POST :batch, no query, an insert then an update of it by $ref", () => {
+    const batch = byId("batch");
+    expect(batch).toMatchObject({ group: "batch", method: "POST", path: ":batch", query: [] });
+    expect(checkGatewayPath(batch.path, "https://api.test/api/data/gateway")).toEqual({ ok: true });
+    expect(batch.body).toEqual({
+      atomic: true,
+      operations: [
+        { id: "first", op: "insert", schema: "RT_Blocklist", input: byId("insert").body },
+        {
+          op: "update",
+          schema: "RT_Blocklist",
+          where: { ItemId: { eq: { $ref: "first.itemId" } } },
+          input: byId("insert").body,
+        },
+      ],
+    });
+    const [insert, update] = (batch.body as { operations: { input: unknown }[] }).operations;
+    expect(insert.input).not.toBe(update.input);
+  });
 
   it("list query", () =>
     expect(byId("list").query).toEqual([
@@ -172,6 +215,87 @@ describe("buildRestRequests", () => {
     expect(Object.keys(t.find((x) => x.id === "listByBody")!.body as object)).not.toContain(
       "order",
     );
+  });
+
+  // #288: the server refuses every base-entity field except Tags, OrganizationId, Language and (on insert) ItemId,
+  // so a template carrying the access lists answered 400 "Field 'Create' cannot be set on insert".
+  describe("record bodies leave out the base entity's access lists", () => {
+    const accessLists = ["Create", "Read", "Update", "Delete"];
+    const fields = [
+      { name: "Title", type: "String", isArray: false },
+      ...accessLists.map((name) => ({ name, type: "OperationAccess", isArray: false })),
+    ];
+    const entity = { schemaName: "RT_Note", fields };
+    const t = buildRestRequests(buildEntityShape(entity, [entity]));
+    const body = (id: RestTemplateId) => t.find((x) => x.id === id)!.body;
+    const expected = {
+      Title: sampleValue({ name: "Title", type: "String", isArray: false, isBase: false }),
+      Tags: [],
+    };
+
+    it("insert, update and upsert", () => {
+      expect(body("insert")).toEqual(expected);
+      expect(body("update")).toEqual(expected);
+      expect(body("upsert")).toEqual(expected);
+    });
+
+    it("insertMany and updateMany", () => {
+      expect(body("insertMany")).toEqual([expected, expected]);
+      expect((body("updateMany") as { input: unknown }).input).toEqual(expected);
+    });
+
+    it("both batch operations", () => {
+      const { operations } = body("batch") as { operations: { input: unknown }[] };
+      expect(operations.map((o) => o.input)).toEqual([expected, expected]);
+    });
+
+    it("the record JSON Schema", () => {
+      const schema = buildBodyJsonSchema(buildEntityShape(entity, [entity]), "insert") as Schema;
+      expect(Object.keys(schema.properties!)).toEqual(["Title", "Tags"]);
+    });
+  });
+});
+
+// #254 post-merge E2E: the Batch template was refused with "Unknown field 'Roles'" because the schema list also sends
+// the access lists' inner entries as top-level fields.
+describe("record bodies leave out the inner entries of the schema list", () => {
+  const listed = (name: string, type: string, isArray = false) => ({ name, type, isArray });
+  const entity = {
+    schemaName: "E2eBatchA",
+    fields: [
+      listed("Name", "String"),
+      listed("ItemId", "String"),
+      listed("Tags", "String", true),
+      ...["Create", "Read", "Update", "Delete"].map((name) => listed(name, "OperationAccess")),
+      ...["Create", "Read", "Update", "Delete"].flatMap(() => [
+        listed("Roles", "String", true),
+        listed("UserIds", "String", true),
+        listed("Permissions", "String", true),
+      ]),
+    ],
+  };
+  const shape = buildEntityShape(entity, [entity], { fromSchemaList: true });
+  const t = buildRestRequests(shape);
+  const body = (id: RestTemplateId) => t.find((x) => x.id === id)!.body;
+  const expected = { Name: "Sample text", Tags: [] };
+
+  it("insert, update, upsert, insertMany and updateMany", () => {
+    expect(body("insert")).toEqual(expected);
+    expect(body("update")).toEqual(expected);
+    expect(body("upsert")).toEqual(expected);
+    expect(body("insertMany")).toEqual([expected, expected]);
+    expect((body("updateMany") as { input: unknown }).input).toEqual(expected);
+  });
+
+  it("both batch operations", () => {
+    const { operations } = body("batch") as { operations: { input: unknown }[] };
+    expect(operations.map((o) => o.input)).toEqual([expected, expected]);
+  });
+
+  it("the record JSON Schema and the select list", () => {
+    const schema = buildBodyJsonSchema(shape, "insert") as Schema;
+    expect(Object.keys(schema.properties!)).toEqual(["Name", "Tags"]);
+    expect(t.find((x) => x.id === "getOne")!.query).toEqual([["select", "Name"]]);
   });
 });
 
@@ -279,6 +403,47 @@ describe("buildBodyJsonSchema", () => {
   });
 });
 
+describe("batch body JSON Schema", () => {
+  const schema = buildBodyJsonSchema(shape, "batch") as Schema;
+  const operation = schema.properties!.operations.items!;
+
+  it("describes the batch wrapper (spec §6.2)", () => {
+    expect(schema.$schema).toBe("http://json-schema.org/draft-07/schema#");
+    expect(schema).toMatchObject({ type: "object", required: ["operations"], additionalProperties: false });
+    expect(schema.properties!.atomic).toEqual({ type: "boolean" });
+    expect(schema.properties!.stopOnError).toEqual({ type: "boolean" });
+    expect(schema.properties!.operations).toMatchObject({ type: "array", minItems: 1, maxItems: 100 });
+  });
+
+  it("describes a closed operation", () => {
+    expect(operation).toMatchObject({ type: "object", required: ["op", "schema"], additionalProperties: false });
+    expect(Object.keys(operation.properties!)).toEqual([
+      "id",
+      "op",
+      "schema",
+      "where",
+      "itemId",
+      "input",
+      "hardDelete",
+    ]);
+    expect(operation.properties!.op.enum).toEqual(["insert", "update", "upsert", "delete"]);
+    expect(operation.properties!.id.pattern).toBe("^[A-Za-z0-9_-]{1,64}$");
+    expect(operation.properties!.hardDelete).toEqual({ type: "boolean" });
+    expect(operation.properties!.where).toEqual({ type: "object" });
+  });
+
+  it("takes a literal item id or a $ref, and one record or 1–1,000 records", () => {
+    expect(operation.properties!.itemId.anyOf).toEqual([
+      { type: "string", pattern: "^[A-Za-z0-9_-]{1,64}$" },
+      { type: "object", properties: { $ref: { type: "string" } }, required: ["$ref"], additionalProperties: false },
+    ]);
+    expect(operation.properties!.input.anyOf).toEqual([
+      { type: "object" },
+      { type: "array", minItems: 1, maxItems: 1000, items: { type: "object" } },
+    ]);
+  });
+});
+
 describe("body JSON Schema strictness", () => {
   it("closes the wrapper objects", () => {
     for (const id of ["listByBody", "updateMany", "deleteMany"] as const) {
@@ -380,6 +545,14 @@ describe("template i18n keys", () => {
     expect(templateTitleKey("list")).toBe("REST_TEMPLATES.LIST_TITLE");
     expect(templateDescriptionKey("insertMany")).toBe("REST_TEMPLATES.INSERT_MANY_DESCRIPTION");
     expect(templateTitleKey("listByBody")).toBe("REST_TEMPLATES.LIST_BY_BODY_TITLE");
+    expect(templateTitleKey("batch")).toBe("REST_TEMPLATES.BATCH_TITLE");
+  });
+
+  it("names the batch in English", () => {
+    expect(en["REST_TEMPLATES.BATCH_TITLE"]).toBe("Batch of operations");
+    expect(en["REST_TEMPLATES.BATCH_DESCRIPTION"]).toBe(
+      "Run several inserts, updates, upserts and deletes in one request; all or nothing by default.",
+    );
   });
 
   it("has an English string for every template", () => {

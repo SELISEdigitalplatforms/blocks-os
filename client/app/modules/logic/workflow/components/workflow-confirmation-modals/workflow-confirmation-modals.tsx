@@ -1,6 +1,7 @@
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { ConfirmationModal } from "@/components/confirmation-modal/confirmation-modal";
 import { useT } from "@seliseblocks/genesis-os";
+import type { ReactNode } from "react";
 
 interface ConfirmationModalProps {
   open: boolean;
@@ -10,13 +11,22 @@ interface ConfirmationModalProps {
   isVersion?: boolean;
 }
 
+interface PublishConfirmationModalProps extends ConfirmationModalProps {
+  /** Shown between the question and the buttons (the editor's Manual Trigger warning). */
+  notice?: ReactNode;
+  /** Keeps Publish disabled (the workflow cannot be published, e.g. it has only Manual Triggers). */
+  publishBlocked?: boolean;
+}
+
 export const PublishConfirmationModal = ({
   open,
   onOpenChange,
   onConfirm,
   isPending,
   isVersion,
-}: ConfirmationModalProps) => {
+  notice,
+  publishBlocked = false,
+}: PublishConfirmationModalProps) => {
   const { t } = useT("logic.workflow");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -34,9 +44,10 @@ export const PublishConfirmationModal = ({
           ),
           confirmButton: t("WORKFLOW_CONFIRMATION_MODALS.PUBLISH"),
         }}
+        notice={notice}
         onConfirm={onConfirm}
         onCancel={() => onOpenChange(false)}
-        buttonState={{ confirm: { disable: isPending } }}
+        buttonState={{ confirm: { disable: isPending || publishBlocked } }}
       />
     </Dialog>
   );

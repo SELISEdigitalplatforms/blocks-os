@@ -25,7 +25,6 @@ import {
   History,
   PencilLine,
   Plus,
-  Rocket,
   Settings2,
   Trash,
   Wand,
@@ -77,7 +76,6 @@ import {
   useGetLanguageModules,
   useGetLanguages,
   useTranslateKey,
-  useTranslateKeyWithPolling,
   useTranslateLanguageKeys,
 } from "@/modules/localization/hooks/use-language-manager";
 import { localizationQueryKeys } from "@/modules/localization/constants/query-keys";
@@ -86,9 +84,8 @@ import {
   updateLanguageViewTenantId,
 } from "@/modules/localization/store/use-language-view-store";
 import { shortGuidGenerator } from "@/components/create-project/utils";
-import ImportFileModal from "../../components/import-language-file/import-file-modal";
+import ImportKeysDialog from "../../components/import-language-file/import-file-modal";
 import LocalizationTimeline from "../localization-timeline/localization-timeline";
-import { useNotificationListener } from "@/modules/localization/notification";
 import { Pagination } from "@/modules/localization/components/shared/pagination/pagination";
 import ConfirmationModal from "@/modules/localization/components/shared/confirmation-modal/confirmation-modal";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
@@ -102,8 +99,11 @@ import { FilterControls, type SortValue } from "@/modules/localization/component
 import { InlineKeyDetails } from "./components/inline-key-details";
 import { DuplicateKeysChips } from "./components/duplicate-keys-chips";
 import { BulkEditKeysDialog } from "./components/bulk-edit-keys-dialog";
+import { PublishChangesButton } from "./components/publish-changes-button";
+import { usePublishStatus } from "@/modules/localization/hooks/use-publish-status";
 import { useLanguageTableColumns } from "./hooks/use-language-table-columns";
 import { useLanguageKeysQueries } from "./hooks/use-language-keys-queries";
+import { useTranslationJobs } from "./hooks/use-translation-jobs";
 import { useLanguageViewPreferenceSync } from "@/modules/localization/hooks/use-language-view-preference-sync";
 import {
   getImportFileLabel,
@@ -304,19 +304,6 @@ async function runKeyAction({
 }
 
 const stringifyError = (error: unknown) => JSON.stringify(error);
-
-// Returns a new Set so React state updaters see a changed reference.
-const addKeysToSet = (keys: Set<string>, keyIds: Iterable<string>) => {
-  const next = new Set(keys);
-  for (const keyId of keyIds) next.add(keyId);
-  return next;
-};
-
-const removeKeysFromSet = (keys: Set<string>, keyIds: Iterable<string>) => {
-  const next = new Set(keys);
-  for (const keyId of keyIds) next.delete(keyId);
-  return next;
-};
 
 function LanguageTableEmptyState({
   hasActiveFilters,
@@ -787,6 +774,7 @@ export function LanguageTable() {
     isPlaceholderData,
     currentTotalCount,
     refetchLanguageKeys,
+    probeTotalCount,
     showDuplicatesTruncatedNote,
     glossaryIssueCount,
   } = useLanguageKeysQueries({ queryParams, sortQueryParams, resourceSearchFilters });
@@ -799,6 +787,7 @@ export function LanguageTable() {
   } = useLanguageImportProgress({
     totalCount: currentTotalCount,
     refetch: refetchLanguageKeys,
+    probeTotalCount,
   });
 
   const { isLoading: isLanguageModulesLoading, data: languageModules } = useGetLanguageModules();
@@ -818,6 +807,7 @@ export function LanguageTable() {
     defaultValue: "keys",
   });
   const { isPending, mutateAsync } = useGenerateUilmFile();
+  const publishStatus = usePublishStatus();
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isPublishChangesDialogOpen, setIsPublishChangesDialogOpen] = useState(false);
   const [selectedLanguageKeyId, setSelectedLanguageKeyId] = useState<string | null>(null);
@@ -825,8 +815,6 @@ export function LanguageTable() {
     useDeleteLanguageKey();
   const { isPending: isTranslatingKey, mutateAsync: translateKeyAsync } = useTranslateKey();
   const [isTranslateDialogOpen, setIsTranslateDialogOpen] = useState(false);
-  const [pollingKeyId, setPollingKeyId] = useState<string | null>(null);
-  const [translatingKeys, setTranslatingKeys] = useState<Set<string>>(new Set());
   const [rowSelectionState, setRowSelectionState] = useState<RowSelectionState>({});
   // In the All view, while every loaded row is selected, the rows of later chunks are selected as
   // they load, so select-all keeps covering the list while scrolling.
@@ -875,22 +863,25 @@ export function LanguageTable() {
   // The view is kept per user and project on the blocks-os server; the cookie is this browser's copy.
   const isViewPreferenceSettled = useLanguageViewPreferenceSync(tenantId);
 
-  // Poll for translation completion when a key translation is in progress
-  useTranslateKeyWithPolling(pollingKeyId || "", tenantId, () => {
-    if (pollingKeyId) {
-      setTranslatingKeys((prev) => {
-        const next = new Set(prev);
-        next.delete(pollingKeyId);
-        return next;
-      });
-    }
-    setPollingKeyId(null);
+  const tableViewportRef = useRef<HTMLDivElement>(null);
+  const scrollAllViewToTop = useCallback(() => {
+    if (tableViewportRef.current) tableViewportRef.current.scrollTop = 0;
+  }, []);
+  // Translate state: per-key polling, bulk / Translate All windows refreshed by their events.
+  const { translatingKeys, startKeyJob, startBulkJob } = useTranslationJobs({
+    tenantId,
+    defaultLanguageCode,
+    onAllViewReset: scrollAllViewToTop,
   });
 
-  // Listen for translate-all completion notification to clear translatingKeys
-  useNotificationListener("translate-all", () => {
-    setTranslatingKeys(new Set());
-  });
+  // An import's keys reach the timeline when its worker ends; refresh the publish status then.
+  const hadImportProgressRef = useRef(false);
+  const { refresh: refreshPublishStatus } = publishStatus;
+  useEffect(() => {
+    const hasImportProgress = !!importProgress;
+    if (hadImportProgressRef.current && !hasImportProgress) refreshPublishStatus();
+    hadImportProgressRef.current = hasImportProgress;
+  }, [importProgress, refreshPublishStatus]);
 
   // Track the previous tenantId to detect actual project changes
   const prevTenantIdRef = useRef<string | null>(null);
@@ -966,6 +957,8 @@ export function LanguageTable() {
       messageCoRelationId: shortGuidGenerator(8),
       defaultLanguage: defaultLanguageCode,
     };
+    // The baseline is fetched before the request; the job is registered only once it is accepted.
+    const registerKeyJob = await startKeyJob(selectedLanguageKeyId);
 
     await runKeyAction({
       request: () => translateKeyAsync(payload),
@@ -974,8 +967,7 @@ export function LanguageTable() {
         description: t("LANGUAGE_TABLE.TRANSLATION_IN_PROGRESS"),
       },
       onSuccess: () => {
-        setPollingKeyId(selectedLanguageKeyId);
-        setTranslatingKeys((prev) => new Set(prev).add(selectedLanguageKeyId));
+        registerKeyJob();
         setIsTranslateDialogOpen(false);
       },
       describeErrors: stringifyError,
@@ -988,15 +980,27 @@ export function LanguageTable() {
       showErrorToast(t("LANGUAGE_TABLE.MISSING_IDENTIFIER"));
       return;
     }
+    let allViewReset = false;
     await runKeyAction({
-      request: () => deleteAsync({ itemId: selectedLanguageKeyId }),
+      request: async () => {
+        const response = await deleteAsync({ itemId: selectedLanguageKeyId });
+        allViewReset = response?.allViewReset === true;
+        return response;
+      },
       success: {
         title: t(COMMON_SUCCESS),
         description: t("LANGUAGE_TABLE.DELETED_SUCCESSFULLY"),
       },
       onSuccess: () => {
         setIsDeleteDialogOpen(false);
-        setRowSelectionState((current) => withoutRow(current, selectedLanguageKeyId));
+        if (isAllView && allViewReset) {
+          // The view reloads from its first chunk: start at the top, and end select-all so the
+          // reloaded rows are not ticked.
+          if (tableViewportRef.current) tableViewportRef.current.scrollTop = 0;
+          setRowSelection({});
+        } else {
+          setRowSelectionState((current) => withoutRow(current, selectedLanguageKeyId));
+        }
       },
       describeErrors: getDeleteKeyErrorMessage,
       describeException: (error) =>
@@ -1100,7 +1104,6 @@ export function LanguageTable() {
     isLoading || (isFetchingNewPage && tableData.length !== expectedRowCount);
   const tableViewportMinHeight =
     80 + Math.min(pagedPageSize, MAX_SKELETON_ROWS) * TABLE_ROW_HEIGHT_ESTIMATE;
-  const tableViewportRef = useRef<HTMLDivElement>(null);
   const [tableViewportWidth, setTableViewportWidth] = useState(0);
 
   useEffect(() => {
@@ -1283,9 +1286,10 @@ export function LanguageTable() {
     if (!tenantId || selectedCount <= 0 || bulkActionLimitReason) return;
 
     const wasAllMatching = isAllMatchingSelected;
+    let allViewReset = false;
     await runKeyAction({
-      request: () =>
-        bulkDeleteAsync(
+      request: async () => {
+        const response = await bulkDeleteAsync(
           wasAllMatching
             ? {
                 filter: allViewFilter,
@@ -1293,7 +1297,10 @@ export function LanguageTable() {
                 expectedCount: allMatchingCount,
               }
             : { itemIds: selectedKeys },
-        ),
+        );
+        allViewReset = response?.allViewReset === true;
+        return response;
+      },
       success: {
         title: t(COMMON_SUCCESS),
         description: t("LANGUAGE_TABLE.KEYS_DELETED_SUCCESSFULLY"),
@@ -1302,6 +1309,11 @@ export function LanguageTable() {
         setIsBulkDeleteDialogOpen(false);
         setRowSelection({});
         if (wasAllMatching) resetAllView();
+        // The delete reloaded the view from its first chunk (duplicates list, evicted keys
+        // selected, or every loaded row deleted), so start at the top.
+        else if (isAllView && allViewReset && tableViewportRef.current) {
+          tableViewportRef.current.scrollTop = 0;
+        }
       },
       describeErrors: getDeleteKeysErrorMessage,
       describeException: wasAllMatching
@@ -1313,10 +1325,6 @@ export function LanguageTable() {
         onAllMatchingException(error);
       },
     });
-  };
-
-  const clearTranslatingKeys = (keyIds: Set<string>) => {
-    setTranslatingKeys((prev) => removeKeysFromSet(prev, keyIds));
   };
 
   const onConfirmBulkTranslate = async () => {
@@ -1344,13 +1352,11 @@ export function LanguageTable() {
         description: t("LANGUAGE_TABLE.BULK_TRANSLATION_IN_PROGRESS"),
       },
       onSuccess: () => {
-        const keysToTranslate = new Set(selectedKeys);
-        setTranslatingKeys((prev) => addKeysToSet(prev, selectedKeys));
+        // Markers clear after 60 s; the lists refresh on the job's completion event.
+        startBulkJob("keys", selectedKeys);
         setIsBulkTranslateDialogOpen(false);
         setRowSelection({});
         if (wasAllMatching) resetAllView();
-
-        setTimeout(() => clearTranslatingKeys(keysToTranslate), 60000);
       },
       describeErrors: stringifyError,
       describeException: wasAllMatching ? describeAllMatchingError(stringifyError) : stringifyError,
@@ -1400,7 +1406,10 @@ export function LanguageTable() {
         title: t(COMMON_SUCCESS),
         description: t("LANGUAGE_TABLE.FILE_GENERATION_IN_PROGRESS"),
       },
-      onSuccess: () => setIsPublishChangesDialogOpen(false),
+      onSuccess: () => {
+        setIsPublishChangesDialogOpen(false);
+        publishStatus.onPublishStarted();
+      },
       describeErrors: stringifyError,
       describeException: stringifyError,
     });
@@ -1540,9 +1549,8 @@ export function LanguageTable() {
                 </DropdownMenu>
                 <Dialog open={isImportDialogOpen} onOpenChange={setIsImportDialogOpen}>
                   {isImportDialogOpen && (
-                    <ImportFileModal
+                    <ImportKeysDialog
                       dialogTitle={t("LANGUAGE_TABLE.IMPORT_KEYS_TITLE")}
-                      data={[]}
                       projectKey={tenantId}
                       onClose={() => setIsImportDialogOpen(false)}
                       onImportStarted={onImportStarted}
@@ -1551,23 +1559,20 @@ export function LanguageTable() {
                   )}
                 </Dialog>
                 <Dialog open={isExportDialogOpen} onOpenChange={setIsExportDialogOpen}>
-                  <ExportKey
-                    open={isExportDialogOpen}
-                    onClose={() => setIsExportDialogOpen(false)}
-                  />
+                  {/* Mounted only while open: each open starts from the defaults; results are tracked by ExportTracker. */}
+                  {isExportDialogOpen && (
+                    <ExportKey
+                      open={isExportDialogOpen}
+                      onClose={() => setIsExportDialogOpen(false)}
+                    />
+                  )}
                 </Dialog>
-                <Button
-                  onClick={onPublishChangesClick}
-                  size="default"
-                  variant="outline"
-                  className="w-full shadow-none sm:w-auto"
+                <PublishChangesButton
+                  status={publishStatus.status}
+                  isSlow={publishStatus.isSlow}
                   disabled={areLanguageKeyActionsDisabled}
-                >
-                  <Rocket className="h-5 w-5 lg:mr-2" />
-                  <span className="sr-only lg:not-sr-only">
-                    {t("LANGUAGE_TABLE.PUBLISH_CHANGES")}
-                  </span>
-                </Button>
+                  onClick={onPublishChangesClick}
+                />
                 <Button
                   size="default"
                   variant="default"
@@ -1858,7 +1863,10 @@ export function LanguageTable() {
               )}
             </Card>
             <Dialog open={isAutoTranslateDialogOpen} onOpenChange={setIsAutoTranslateDialogOpen}>
-              <AutoTranslate onClose={() => setIsAutoTranslateDialogOpen(false)} />
+              <AutoTranslate
+                onClose={() => setIsAutoTranslateDialogOpen(false)}
+                onStarted={() => startBulkJob("all", [])}
+              />
             </Dialog>
           </TabsContent>
           <TabsContent value="history">

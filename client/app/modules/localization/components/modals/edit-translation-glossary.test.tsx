@@ -101,7 +101,10 @@ describe("modals/edit-translation", () => {
     fireEvent.click(screen.getByRole("button", { name: /Save/ }));
     await waitFor(() => expect(saveKeyAsync).toHaveBeenCalled());
     expect(toast).toHaveBeenCalledWith(
-      expect.objectContaining({ description: "Language key updated successfully" }),
+      expect.objectContaining({
+        description:
+          "Language key updated successfully",
+      }),
     );
   });
 
@@ -172,7 +175,8 @@ describe("modals/edit-translation", () => {
         expect(toast).toHaveBeenCalledWith(
           expect.objectContaining({
             variant: "success",
-            description: "Language key updated successfully",
+            description:
+              "Language key updated successfully",
           }),
         ),
       );

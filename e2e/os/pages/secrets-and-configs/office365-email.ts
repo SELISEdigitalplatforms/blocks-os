@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test"
+import { expect, type Page, type Response } from "@playwright/test"
 import { cardPanel, cardTrigger, dialogSelect, keepOrganizationDefaultUnticked } from "./email"
 
 /**
@@ -97,9 +97,24 @@ export async function fillAndSaveOffice365ConfigFlow(
   const saveButton = page.getByRole("button", { name: "Save", exact: true })
   await expect(saveButton).toBeEnabled({ timeout: 10000 })
 
+  // The list refresh (/Mail/Gets) that follows the save can finish before the success toast is
+  // checked, so arm its wait before clicking Save and hand it to the details step. Only a Gets
+  // that answers after the save counts.
+  let saved = false
+  const listRefresh = page.waitForResponse(
+    (response) => saved && response.url().includes("/Mail/Gets"),
+    { timeout: 30000 },
+  )
+  listRefresh.catch(() => undefined)
+
   const [saveResponse] = await Promise.all([
     page.waitForResponse(
-      (response) => response.url().includes("/Mail/Save") && response.request().method() === "POST",
+      (response) => {
+        const isSave =
+          response.url().includes("/Mail/Save") && response.request().method() === "POST"
+        if (isSave) saved = true
+        return isSave
+      },
       { timeout: 20000 },
     ),
     saveButton.click(),
@@ -114,6 +129,8 @@ export async function fillAndSaveOffice365ConfigFlow(
   await expect(page.getByText("Configuration created successfully.", { exact: true })).toBeVisible({
     timeout: 15000,
   })
+  // Wrapped so that awaiting this flow does not also wait for the list refresh.
+  return { listRefresh }
 }
 
 /** H3: the exact label, the normalized transport, and the secret as a flag. */
@@ -121,11 +138,12 @@ export async function expandOffice365RowAndVerifyFlow(
   page: Page,
   configName: string,
   clientSecret: string,
+  listRefresh?: Promise<Response>,
 ) {
-  const listResponse = await page.waitForResponse(
-    (response) => response.url().includes("/Mail/Gets"),
-    { timeout: 20000 },
-  )
+  const listResponse = await (listRefresh ??
+    page.waitForResponse((response) => response.url().includes("/Mail/Gets"), {
+      timeout: 20000,
+    }))
   const listBody = await listResponse.text()
   expect(listBody).not.toContain(clientSecret)
   expect(listBody.toLowerCase()).not.toContain("clientsecretreference")

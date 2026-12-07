@@ -128,6 +128,7 @@
   "LANGUAGE_TABLE.TRANSLATE_KEY_TITLE": "Auto-translate this key?",
   "LANGUAGE_TABLE.TRANSLATIONS": "Translations",
   "LANGUAGE_TABLE.TRANSLATION_IN_PROGRESS": "Key translation in progress.",
+  "LANGUAGE_TABLE.TRANSLATION_STILL_RUNNING": "Translation is taking longer than expected. The new values will appear when it finishes.",
   "LANGUAGE_TABLE.UNEXPECTED_ERROR": "An unexpected error occurred.",
   "LANGUAGE_TABLE_TOOLBAR.CREATE_DATE": "Create Date",
   "LANGUAGE_TABLE_TOOLBAR.GLOSSARY_ISSUES": "Glossary issues",
@@ -168,5 +169,17 @@
   "USE_LANGUAGE_TABLE_COLUMNS.TRANSLATING": "Translating...",
   "USE_LANGUAGE_TABLE_COLUMNS.UNNAMED_KEY": "(Unnamed Key)",
   "VIRTUAL_KEY_ROWS.BACK_TO_TOP": "Back to top",
-  "VIRTUAL_KEY_ROWS.LOADING_MORE": "Loading more keys…"
+  "VIRTUAL_KEY_ROWS.LOADING_MORE": "Loading more keys…",
+  "PUBLISH_STATUS.PENDING": "Unpublished changes. Apps keep showing the last published texts until you publish.",
+  "PUBLISH_STATUS.CLEAN": "All changes are published.",
+  "PUBLISH_STATUS.NEVER_PUBLISHED": "Never published.",
+  "PUBLISH_STATUS.NOTHING_YET": "Nothing has been published yet.",
+  "PUBLISH_STATUS.LAST_PUBLISHED": "Last published {{relative}} by {{user}}.",
+  "PUBLISH_STATUS.PUBLISHING": "Publishing… The language files are being generated.",
+  "PUBLISH_STATUS.FAILED": "The last publish failed. Publish again to retry.",
+  "PUBLISH_STATUS.SLOW": "Publishing is taking longer than usual. Check History for the result.",
+  "PUBLISH_STATUS.ANNOUNCE_PENDING": "Unpublished changes",
+  "PUBLISH_STATUS.ANNOUNCE_PUBLISHING": "Publishing…",
+  "PUBLISH_STATUS.ANNOUNCE_CLEAN": "All changes are published",
+  "PUBLISH_STATUS.ANNOUNCE_FAILED": "The last publish failed"
 }

@@ -6,7 +6,7 @@ import {
   waitForLogicDashboardReady,
 } from "./create-and-delete-project"
 import { e2eBaseUrl } from "./env"
-import { ensureAuthenticated, isLoginSurface } from "./login-helper"
+import { ensureAuthenticated, isLoginSurface, isSessionEndedScreen } from "./login-helper"
 import { LOGIC_SESSION_PATH, readLogicProject } from "./logic-project"
 
 async function persistSuiteSession(page: Page) {
@@ -54,7 +54,7 @@ export async function openSharedProjectDashboard(page: Page) {
 
   await gotoDashboard()
 
-  if (await isLoginSurface(page)) {
+  if ((await isLoginSurface(page)) || (await isSessionEndedScreen(page))) {
     await ensureAuthenticated(page)
     await reseedProjectContext(page, fixture.projectName, fixtureDashboardUrl)
     return
@@ -64,6 +64,17 @@ export async function openSharedProjectDashboard(page: Page) {
     await waitForLogicDashboardReady(page, fixture.projectName)
     await persistSuiteSession(page)
   } catch (error) {
+    // Login expiry seen late: the app only redirects to /login after its token refresh fails, which can be
+    // after the isLoginSurface() check above. The saved session's 15-minute access token has expired by then
+    // and its refresh token no longer works (weekend 2026-12-04 r1-full-baseline: iam-user-node, the first
+    // test after a 20-minute one, landed on the logged-out /login page; full-after-logic: data-action-rest
+    // got the guard's "Your session has ended" screen). Recover as documented above.
+    if ((await isLoginSurface(page)) || (await isSessionEndedScreen(page))) {
+      await ensureAuthenticated(page)
+      await reseedProjectContext(page, fixture.projectName, fixtureDashboardUrl)
+      return
+    }
+
     const message = error instanceof Error ? error.message : String(error)
     const bouncedToConsole = /landed on the console/i.test(message)
 

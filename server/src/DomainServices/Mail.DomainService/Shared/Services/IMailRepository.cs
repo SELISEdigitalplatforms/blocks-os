@@ -29,12 +29,20 @@ namespace Mail.DomainService.Services
         /// </summary>
         Task<EmailTemplateChoice> GetEmailTemplateForOrganizationAsync(string? purpose, string? language, string organizationId);
 
+        /// <summary>
+        /// One read: the project default language (IdentityConfigurations.DefaultLanguage, set in IAM settings), or null
+        /// when none is set.
+        /// </summary>
+        Task<string?> GetProjectDefaultLanguageAsync();
+
         /// <summary>One read: the template with this ItemId, or null.</summary>
         Task<EmailTemplate?> GetEmailTemplateByIdAsync(string templateId);
 
         /// <summary>
-        /// One read: the first outbound configuration of the template's own, the organization's default, then the
-        /// project default. Inbound configurations are never chosen.
+        /// One read: the first outbound configuration of the template's own, the organization's default, a Default
+        /// organization configuration that lists the organization in DefaultForOrganizationIds (not for the Default
+        /// organization itself), the project default (IsProjectFallback, a Default organization configuration), then the
+        /// platform default (IsDefault). Inbound configurations are never chosen.
         /// </summary>
         Task<MailServerConfigurationChoice> GetMailServerConfigurationForSendAsync(string? templateConfigurationId, string organizationId);
         Task<bool> MailTemplateForPurposeExists(string purpose, string language);

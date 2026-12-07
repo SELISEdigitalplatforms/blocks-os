@@ -396,6 +396,42 @@ namespace Localization.DomainService.Tests.Services.Key
             _savedTimelines.Should().ContainSingle().Which.CurrentData!.LastUpdateDate.Should().Be(TranslatedKeyWriteMock.WriteTime);
         }
 
+        [Fact]
+        public async Task C11_C12_an_emptied_reserved_keyword_removes_the_violations_of_the_cultures_it_emptied_only()
+        {
+            var english = Violation("en-US", "g-en");
+            var german = Violation("de-DE", "g-de");
+            var french = Violation("fr-FR", "g-fr");
+            Pages(new List<BlocksLanguageKey> { Key("k1", english: "KEY_MISSING", german: "x", french: "", violations: new List<KeyGlossaryViolation> { english, german, french }) });
+
+            await _service.ChangeAll(TranslateAll());
+
+            var write = _writes.Should().ContainSingle().Subject.Should().ContainSingle().Subject;
+            write.Key.Resources.Should().OnlyContain(r => r.Value == "");
+            write.ViolationCultures.Should().BeEquivalentTo("en-US", "de-DE");
+            // No in-memory violations for the emptied cultures, so the guarded write removes their stored ones.
+            write.Key.GlossaryViolations.Should().ContainSingle().Which.Should().BeSameAs(french);
+        }
+
+        [Fact]
+        public async Task H13_a_culture_without_a_configured_language_name_counts_the_key_as_not_translated()
+        {
+            var languages = Languages();
+            languages.Add(new Language { LanguageCode = "it-IT", LanguageName = "" });
+            _languages.Setup(l => l.GetLanguagesAsync()).ReturnsAsync(languages);
+            var italian = Violation("it-IT", "g-it");
+            Pages(new List<BlocksLanguageKey> { Key("k1", english: "Save", violations: new List<KeyGlossaryViolation> { italian }) });
+
+            var result = await _service.ChangeAll(TranslateAll());
+
+            result.Should().Be(new TranslationRunResult(true, 0, 1, "en-US"));
+            _aiRequests.Select(r => r.DestinationLanguageCode).Should().BeEquivalentTo("de-DE", "fr-FR");
+            var write = _writes.Single().Single();
+            write.Key.Resources.Should().NotContain(r => r.Culture == "it-IT");
+            write.Key.GlossaryViolations.Should().ContainSingle().Which.Should().BeSameAs(italian);
+            write.ViolationCultures.Should().BeEmpty();
+        }
+
         // ---- H13, C16, C17, Example 8: answers not sent or empty ----
 
         [Fact]
@@ -597,7 +633,7 @@ namespace Localization.DomainService.Tests.Services.Key
         public async Task H10_each_batch_records_its_counts_and_the_completing_delivery_reports_the_totals()
         {
             _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true, 2, 1)).ReturnsAsync(new BulkTranslateProgress(3, 0, false, 3, 4));
-            _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1")).ReturnsAsync(true);
+            _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>())).ReturnsAsync(true);
 
             var result = await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 2, 1, "en-US"));
 
@@ -627,11 +663,24 @@ namespace Localization.DomainService.Tests.Services.Key
         public async Task A_claim_that_fails_twice_reports_this_batchs_outcome_with_the_recorded_totals()
         {
             _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", false, 1, 0)).ReturnsAsync(new BulkTranslateProgress(3, 1, false, 4, 2));
-            _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1")).ThrowsAsync(new TimeoutException("down"));
+            _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>())).ThrowsAsync(new TimeoutException("down"));
 
             var result = await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(false, 1, 0, "en-US"));
 
             result.Should().Be(new TranslationRunResult(false, 4, 2, "en-US"));
+        }
+
+        [Theory]
+        [InlineData(1, false)]
+        [InlineData(0, true)]
+        public async Task An_unclaimed_completion_uses_the_claimed_success_rule_over_every_batch(int failedBatches, bool expected)
+        {
+            _keyRepository.Setup(r => r.RecordBulkTranslateBatchAsync("op-1", "b2", true, 1, 0)).ReturnsAsync(new BulkTranslateProgress(3, failedBatches, false, 4, 2));
+            _keyRepository.Setup(r => r.TryCompleteBulkTranslateAsync("op-1", It.IsAny<string>())).ThrowsAsync(new TimeoutException("down"));
+
+            var result = await _service.CompleteTranslateBlocksLanguageKeysBatchAsync(Batch(2), new TranslationRunResult(true, 1, 0, "en-US"));
+
+            result.Should().Be(new TranslationRunResult(expected, 4, 2, "en-US"));
         }
 
         // ---- Publishing passes the counts on ----

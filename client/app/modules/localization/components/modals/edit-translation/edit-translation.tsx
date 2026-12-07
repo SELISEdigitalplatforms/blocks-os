@@ -36,7 +36,8 @@ import GlossaryTermMenu, {
 } from "@/modules/localization/components/glossary/glossary-term-menu";
 import { useSourceTextSelection } from "@/modules/localization/hooks/use-source-text-selection";
 import { toast } from "@/hooks/use-toast";
-import { formatErrorMessage } from "@/modules/localization/lib/error";
+import { getTextDirection } from "@/lib/text-direction";
+import { formatErrorMessage, getHttpErrorMessage } from "@/modules/localization/lib/error";
 import { useT, type TFunction } from "@seliseblocks/genesis-os/i18n";
 
 const COMMON_ERROR = "common:ERROR";
@@ -164,7 +165,10 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
     toast({
       variant: "destructive",
       title: t(COMMON_ERROR),
-      description: formatErrorMessage(outcome.status === "empty" ? outcome.errors : outcome.error),
+      // A rejected request (for example a 400 for text over the assistant's limits) is an HttpError whose
+      // message is raw JSON; getHttpErrorMessage shows the server's message instead.
+      description:
+        outcome.status === "empty" ? formatErrorMessage(outcome.errors) : getHttpErrorMessage(outcome.error),
     });
   }
 
@@ -174,35 +178,23 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
   };
 
   async function handleSave() {
-    const index = keyDetails.resources.findIndex(
-      (resource) => resource.culture === destinationLanguageCode,
-    );
-    if (index === -1) {
-      keyDetails.resources?.push({
-        culture: destinationLanguageCode,
-        value: translation,
-      });
-    } else if (keyDetails.resources) {
-      // eslint-disable-next-line react-hooks/immutability -- mutating the caller's keyDetails in place is the existing contract this save relies on.
-      keyDetails.resources[index].value = translation;
-    } else {
-      // eslint-disable-next-line react-hooks/immutability -- mutating the caller's keyDetails in place is the existing contract this save relies on.
-      keyDetails.resources = [
-        {
-          culture: destinationLanguageCode,
-          value: translation,
-        },
-      ];
-    }
+    // A new array: the cached key (shared with the page and View Details) is never written, so a
+    // refused or failed save leaves the stored values in place (issue 22).
+    const current = keyDetails.resources ?? [];
+    const edited = { culture: destinationLanguageCode, value: translation };
+    const resources = current.some((resource) => resource.culture === destinationLanguageCode)
+      ? current.map((resource) =>
+          resource.culture === destinationLanguageCode
+            ? { ...resource, value: translation }
+            : resource,
+        )
+      : [...current, edited];
     try {
       const payload = {
         itemId: keyDetails.itemId,
         keyName: keyDetails.keyName,
         moduleId: keyDetails.moduleId,
-        resources:
-          keyDetails?.resources?.length && keyDetails?.resources?.length > 0
-            ? keyDetails.resources
-            : [],
+        resources,
         routes:
           keyDetails?.routes?.length && keyDetails?.routes?.length > 0 ? keyDetails.routes : [],
         glossaryIds: keyDetails.glossaryIds,
@@ -293,7 +285,8 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
           </div>
           <DialogDescription
             ref={sourceRef}
-            className="whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2.5 text-left text-sm leading-7 text-high-emphasis"
+            dir={getTextDirection(defaultLanguage?.languageCode)}
+            className="whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2.5 text-start text-sm leading-7 text-high-emphasis"
           >
             <HighlightedSourceText
               text={defaultLanguageText}
@@ -389,6 +382,7 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
           >
             <Textarea
               id="destinationLanguageText"
+              dir={getTextDirection(destinationLanguageCode)}
               className="border-default min-h-[116px] border shadow-none"
               placeholder={t("EDIT_TRANSLATION.PLACEHOLDER")}
               value={translation}

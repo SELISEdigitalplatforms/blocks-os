@@ -52,3 +52,38 @@ describe("GlossaryTranslationChips", () => {
     expect(screen.getByText("—")).toBeTruthy();
   });
 });
+
+describe("GlossaryTranslationChips text direction (SPEC13 issue 28)", () => {
+  const withArabic = [
+    ...languages.slice(0, 2),
+    { languageCode: "ar-SA", languageName: "ar-SA", isDefault: false },
+  ] as ILanguageConfig[];
+  const arabicMeta = { ...meta, translations: { ...meta.translations, "ar-SA": "مساحة العمل" } };
+
+  it("shows an rtl translation value in the chip tooltip as rtl (H13)", async () => {
+    const user = userEvent.setup();
+    render(<GlossaryTranslationChips meta={arabicMeta} languages={withArabic} />);
+
+    await user.hover(screen.getByText("ar-SA"));
+    await screen.findByRole("tooltip");
+    const values = screen.getAllByText("مساحة العمل");
+    expect(values.some((value) => value.closest("[dir]")?.getAttribute("dir") === "rtl")).toBe(
+      true,
+    );
+  });
+
+  it("shows an ltr translation value in the chip tooltip as ltr (C9)", async () => {
+    const user = userEvent.setup();
+    render(<GlossaryTranslationChips meta={arabicMeta} languages={withArabic} />);
+
+    await user.hover(screen.getByText("de-DE"));
+    await screen.findByRole("tooltip");
+    const values = screen.getAllByText("Arbeitsbereich");
+    expect(values.some((value) => value.closest("[dir]")?.getAttribute("dir") === "ltr")).toBe(
+      true,
+    );
+    expect(values.every((value) => value.closest("[dir]")?.getAttribute("dir") !== "rtl")).toBe(
+      true,
+    );
+  });
+});

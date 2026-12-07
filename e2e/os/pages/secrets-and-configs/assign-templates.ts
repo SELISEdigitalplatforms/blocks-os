@@ -31,7 +31,9 @@ export type AssignFixtures = {
   templates: string[];
 };
 
-const GETS_URL = /\/api\/Mail\/Gets\/?(\?.*)?$/i;
+// Drift f681ad26 (2026-11-30): the console calls the mail API on the os host as /api/os/Mail/...
+// (it was /api/Mail/...), so the URL patterns accept both.
+const GETS_URL = /\/api\/(?:os\/)?Mail\/Gets\/?(\?.*)?$/i;
 
 export function assignFixtureNames(stamp = Date.now()): AssignFixtures {
   const prefix = `E2EAssign${stamp}`;
@@ -202,7 +204,7 @@ export async function selectAllMatchingFlow(page: Page, names: AssignFixtures) {
     }),
   ).toBeVisible();
   const assign = page.waitForRequest(
-    (r) => /\/api\/Mail\/AssignTemplates\/?$/i.test(r.url()) && r.method() === "POST",
+    (r) => /\/api\/(?:os\/)?Mail\/AssignTemplates\/?$/i.test(r.url()) && r.method() === "POST",
   );
   await dialog.getByRole("button", { name: `Assign ${left} templates`, exact: true }).click();
   const body = (await assign).postDataJSON() as {

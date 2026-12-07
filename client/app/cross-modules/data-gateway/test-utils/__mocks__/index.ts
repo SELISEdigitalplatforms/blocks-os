@@ -56,6 +56,7 @@ export const mockDataGatewayServiceFactory = () => ({
     configuration: {
       get: vi.fn(),
       save: vi.fn(),
+      getAtomicBatchAvailability: vi.fn(),
     },
   },
 });
