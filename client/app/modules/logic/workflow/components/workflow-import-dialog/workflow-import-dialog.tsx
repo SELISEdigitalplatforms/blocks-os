@@ -209,6 +209,52 @@ const ImportRow = ({
   );
 };
 
+/** The file's source project and export date, when the file has them. */
+const SourceLine = ({ envelope }: Readonly<{ envelope: Envelope }>) => {
+  const { t } = useT(LOGIC_WORKFLOW_MODULE);
+  const { source, exportedAt } = envelope;
+  const parts = [
+    source
+      ? t("WORKFLOW_TRANSFER.SOURCE", {
+          environment: source.environment,
+          projectName: source.projectName,
+        })
+      : null,
+    exportedAt
+      ? t("WORKFLOW_TRANSFER.EXPORTED_AT", { date: formatDate(new Date(exportedAt)) })
+      : null,
+  ].filter(Boolean);
+  if (!parts.length) return null;
+  return <p className="text-xs text-medium-emphasis">{parts.join(" · ")}</p>;
+};
+
+const withFieldValue = (
+  current: FieldValues,
+  key: string,
+  field: string,
+  value: JsonValue,
+): FieldValues => {
+  const row = { ...current[key] };
+  if (value === undefined) delete row[field];
+  else row[field] = value;
+  return { ...current, [key]: row };
+};
+
+const toRowChoices = (
+  rows: ImportPreview["rows"],
+  creates: Record<string, boolean>,
+  fieldValues: FieldValues,
+): ImportRowChoice[] =>
+  rows.map((row) => {
+    const create = row.status === "new" && !!creates[row.key];
+    const fields = fieldValues[row.key];
+    return {
+      key: row.key,
+      action: create ? "create" : "skip",
+      fields: create && fields && Object.keys(fields).length ? fields : undefined,
+    };
+  });
+
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -288,25 +334,12 @@ export const WorkflowImportDialog = ({ open, onOpenChange }: Props) => {
   };
 
   const setFieldValue = (key: string, field: string, value: JsonValue) =>
-    setFieldValues((current) => {
-      const row = { ...current[key] };
-      if (value === undefined) delete row[field];
-      else row[field] = value;
-      return { ...current, [key]: row };
-    });
+    setFieldValues((current) => withFieldValue(current, key, field, value));
 
   const confirm = async () => {
     if (!envelope || !preview) return;
     setApplyError(null);
-    const rows: ImportRowChoice[] = preview.rows.map((row) => {
-      const create = row.status === "new" && !!creates[row.key];
-      const fields = fieldValues[row.key];
-      return {
-        key: row.key,
-        action: create ? "create" : "skip",
-        fields: create && fields && Object.keys(fields).length ? fields : undefined,
-      };
-    });
+    const rows = toRowChoices(preview.rows, creates, fieldValues);
     try {
       await apply.mutateAsync({
         items: envelope.items,
@@ -325,7 +358,6 @@ export const WorkflowImportDialog = ({ open, onOpenChange }: Props) => {
   const createCount = preview?.rows.filter(
     (row) => row.status === "new" && creates[row.key],
   ).length;
-  const source = envelope?.source;
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
@@ -395,22 +427,7 @@ export const WorkflowImportDialog = ({ open, onOpenChange }: Props) => {
 
           {preview && envelope ? (
             <div className="flex flex-col gap-3" data-testid="workflow-import-review">
-              {source || envelope.exportedAt ? (
-                <p className="text-xs text-medium-emphasis">
-                  {source
-                    ? t("WORKFLOW_TRANSFER.SOURCE", {
-                        environment: source.environment,
-                        projectName: source.projectName,
-                      })
-                    : null}
-                  {source && envelope.exportedAt ? " · " : null}
-                  {envelope.exportedAt
-                    ? t("WORKFLOW_TRANSFER.EXPORTED_AT", {
-                        date: formatDate(new Date(envelope.exportedAt)),
-                      })
-                    : null}
-                </p>
-              ) : null}
+              <SourceLine envelope={envelope} />
               <ImportSecretChecklist
                 missing={preview.secrets.missing}
                 duplicate={preview.secrets.duplicates}

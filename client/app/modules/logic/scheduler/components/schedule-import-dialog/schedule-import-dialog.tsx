@@ -267,6 +267,35 @@ const ImportRow = ({
   );
 };
 
+/** Where the file came from, how many schedules it holds, and the notes that apply to every import. */
+const SourceInfo = ({ envelope }: Readonly<{ envelope: Envelope }>) => {
+  const { t } = useT(LOGIC_SCHEDULER_MODULE);
+  const source = envelope.source;
+  return (
+    <div className="flex flex-col gap-1 text-xs text-medium-emphasis">
+      <p>
+        {source
+          ? `${t("SCHEDULE_TRANSFER.SOURCE", {
+              environment: source.environment,
+              projectName: source.projectName,
+            })} · `
+          : null}
+        {envelope.exportedAt
+          ? `${t("SCHEDULE_TRANSFER.EXPORTED_AT", {
+              date: formatDate(new Date(envelope.exportedAt)),
+            })} · `
+          : null}
+        {t("SCHEDULE_TRANSFER.ITEM_COUNT", { count: envelope.items.length })}
+      </p>
+      {envelope.maskedValues.length ? (
+        <p>{t("SCHEDULE_TRANSFER.MASKED_NOTE", { count: envelope.maskedValues.length })}</p>
+      ) : null}
+      <p>{t("SCHEDULE_TRANSFER.SIGNING_SECRET_NOTE")}</p>
+      <p className="font-semibold text-high-emphasis">{t("SCHEDULE_TRANSFER.INACTIVE_NOTE")}</p>
+    </div>
+  );
+};
+
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -383,7 +412,6 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
   const reading = read.isPending || previewMutation.isPending;
   const busy = reading || apply.isPending;
   const createCount = preview?.rows.filter(isCreate).length;
-  const source = envelope?.source;
 
   return (
     <Dialog
@@ -459,31 +487,7 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
 
           {preview && envelope ? (
             <div className="flex flex-col gap-3" data-testid="schedule-import-review">
-              <div className="flex flex-col gap-1 text-xs text-medium-emphasis">
-                <p>
-                  {source
-                    ? `${t("SCHEDULE_TRANSFER.SOURCE", {
-                        environment: source.environment,
-                        projectName: source.projectName,
-                      })} · `
-                    : null}
-                  {envelope.exportedAt
-                    ? `${t("SCHEDULE_TRANSFER.EXPORTED_AT", {
-                        date: formatDate(new Date(envelope.exportedAt)),
-                      })} · `
-                    : null}
-                  {t("SCHEDULE_TRANSFER.ITEM_COUNT", { count: envelope.items.length })}
-                </p>
-                {envelope.maskedValues.length ? (
-                  <p>
-                    {t("SCHEDULE_TRANSFER.MASKED_NOTE", { count: envelope.maskedValues.length })}
-                  </p>
-                ) : null}
-                <p>{t("SCHEDULE_TRANSFER.SIGNING_SECRET_NOTE")}</p>
-                <p className="font-semibold text-high-emphasis">
-                  {t("SCHEDULE_TRANSFER.INACTIVE_NOTE")}
-                </p>
-              </div>
+              <SourceInfo envelope={envelope} />
               <ImportSecretChecklist
                 missing={preview.secrets.missing}
                 duplicate={preview.secrets.duplicates}

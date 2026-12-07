@@ -44,6 +44,31 @@ import { ScheduleExecutionsTab } from "@/modules/logic/scheduler/components/sche
 import { ScheduleTimingFields } from "@/modules/logic/scheduler/components/schedule-timing-fields";
 import { UTC } from "@/modules/logic/scheduler/utils/timezone";
 
+/** Exports this one schedule as a background job (story #258 S4). */
+const ExportScheduleButton = ({
+  itemId,
+  disabled,
+}: Readonly<{ itemId: string; disabled: boolean }>) => {
+  const { t } = useT("logic.scheduler");
+  const { startExport, isExporting } = useScheduleExport();
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="gap-1.5"
+      disabled={disabled || isExporting}
+      onClick={() => void startExport({ itemIds: [itemId] })}
+    >
+      {isExporting ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      ) : (
+        <Download className="h-3.5 w-3.5" />
+      )}
+      {t("SCHEDULE_TRANSFER.EXPORT")}
+    </Button>
+  );
+};
+
 export const ScheduleDetails = () => {
   const { t } = useT("logic.scheduler");
   const navigate = useNavigate();
@@ -69,7 +94,6 @@ export const ScheduleDetails = () => {
   });
 
   const { mutateAsync: updateScheduleAsync, isPending: isUpdating } = useUpdateSchedule();
-  const { startExport, isExporting } = useScheduleExport();
 
   useEffect(() => {
     if (scheduleId && isFetched && !isLoading && !schedule) {
@@ -177,20 +201,7 @@ export const ScheduleDetails = () => {
               />
             </div>
 
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5"
-              disabled={isInternal || isExporting}
-              onClick={() => void startExport({ itemIds: [schedule.itemId] })}
-            >
-              {isExporting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
-              )}
-              {t("SCHEDULE_TRANSFER.EXPORT")}
-            </Button>
+            <ExportScheduleButton itemId={schedule.itemId} disabled={isInternal} />
 
             <Button
               variant="outline"
