@@ -40,7 +40,7 @@ export type RuntimeKey =
   | "BLOCKS_MONITOR_CLIENT_ID"
   | "BLOCKS_RELEASE_CLIENT_ID"
   | "BLOCKS_STUDIO_CLIENT_ID"
-  /** Host of the blocks-functions user API (`/api/fn-service`); empty = this origin. */
+  /** Host of the blocks-functions user API (`/api/fn`); empty = this origin. */
   | "BLOCKS_FUNCTIONS_BASE_URL"
   | "BLOCKS_CNAME_BASE_URL"
   // data console (modules/data)

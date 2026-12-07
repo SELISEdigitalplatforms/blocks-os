@@ -21,8 +21,12 @@ const CANCEL = "functions/orders/cancel-order.ts";
 
 describe("inline new files", () => {
   it("a function id used in another folder is taken (ids are file names)", () => {
-    expect(newFilePath("functions/", "billing/create-order", copy).problem).toBe("NEW_FILE.TAKEN");
-    expect(newFilePath("middleware/", "check-plan", copy).problem).toBe("NEW_FILE.TAKEN");
+    const taken = "NEW_FILE.TAKEN";
+    const functions = "functions/";
+    expect(newFilePath(functions, "billing/create-order", copy).problem).toBe(taken);
+    expect(newFilePath("middleware/", "check-plan", copy).problem).toBe(taken);
+    // Reserved: /api/fn/tenants is the Function BE management API.
+    expect(newFilePath(functions, "tenants", copy).problem).toBe(taken);
   });
 
   it("builds the path from the folder and the typed name, .ts fixed", () => {

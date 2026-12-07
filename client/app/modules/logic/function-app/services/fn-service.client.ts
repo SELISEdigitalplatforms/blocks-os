@@ -5,10 +5,10 @@ import { TENANT_KEY_NAME } from "@/modules/logic/function-app/utils/tenant-key";
 
 /**
  * The blocks-functions user API, called straight from the console (OS BE never calls it):
- * `<BLOCKS_FUNCTIONS_BASE_URL or this origin>/api/fn-service/tenants/{project}/...`, with `x-blocks-key` = the
+ * `<BLOCKS_FUNCTIONS_BASE_URL or this origin>/api/fn/tenants/{project}/...`, with `x-blocks-key` = the
  * selected project and the console's own sign-in (the session cookie; the console never holds the token in script).
  */
-export const FN_SERVICE_PREFIX = "/api/fn-service";
+export const FN_SERVICE_PREFIX = "/api/fn";
 
 /** Codes the service answers that have a clear text for the user (`FN_SERVICE.<code>`). */
 const KNOWN_CODES = new Set([

@@ -24,6 +24,9 @@ const NAME_BY_ROOT: Record<AddRoot, RegExp> = {
   "lib/": /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/,
 };
 
+/** `/api/fn/tenants` is the Function BE management API: no function may take that id (the build refuses it too). */
+const RESERVED_FUNCTION_ID = "tenants";
+
 /** Why a new file cannot be made, as an i18n key, or null. */
 export type NewFileProblem = "NEW_FILE.EMPTY" | "NEW_FILE.BAD_NAME" | "NEW_FILE.BAD_FOLDER" | "NEW_FILE.TOO_DEEP" | "NEW_FILE.TAKEN" | "NEW_FILE.NEEDS_FOLDER";
 
@@ -49,9 +52,10 @@ export const newFilePath = (
   if (!NAME_BY_ROOT[root].test(name)) return { path: null, problem: "NEW_FILE.BAD_NAME" };
   const path = [root.slice(0, -1), ...folders, `${name}.ts`].join("/");
   const existing = presentFiles(copy).map((file) => file.path);
+  const isFunction = root === "functions/";
   const taken =
     existing.includes(path) ||
-    (root === "functions/" && existing.some((other) => functionIdOf(other) === name)) ||
+    (isFunction && (name === RESERVED_FUNCTION_ID || existing.some((other) => functionIdOf(other) === name))) ||
     (root === "middleware/" && existing.some((other) => middlewareNameOf(other) === name));
   return taken ? { path: null, problem: "NEW_FILE.TAKEN" } : { path, problem: null };
 };
