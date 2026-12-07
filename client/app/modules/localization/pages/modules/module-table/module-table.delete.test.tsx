@@ -7,6 +7,7 @@ import { useCurrentUser } from "@/modules/localization/hooks/use-user-lookup";
 import { ModuleTable } from "./module-table";
 
 const deleteModalProps = vi.fn();
+const prefetchKeyCountMock = vi.fn();
 
 vi.mock("react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router")>()),
@@ -18,6 +19,7 @@ vi.mock("@seliseblocks/genesis-os", async () => ({
 }));
 vi.mock("@/modules/localization/hooks/use-language-manager", () => ({
   useGetLanguageModules: vi.fn(),
+  usePrefetchModuleKeyCount: () => prefetchKeyCountMock,
 }));
 vi.mock("@/modules/localization/hooks/use-user-lookup", () => ({
   useCurrentUser: vi.fn(),
@@ -104,5 +106,38 @@ describe("module-table (delete module)", () => {
 
     await user.click(screen.getByText("close-delete-dialog"));
     expect(screen.queryByText("delete-dialog-Module 1")).toBeNull();
+  });
+
+  it("fetches the module's key count as soon as its row menu opens, before Delete is clicked", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ModuleTable />);
+    expect(prefetchKeyCountMock).not.toHaveBeenCalled();
+
+    await openRowMenu(user);
+    expect(await screen.findByText("Delete")).toBeTruthy();
+
+    expect(prefetchKeyCountMock).toHaveBeenCalledTimes(1);
+    expect(prefetchKeyCountMock).toHaveBeenCalledWith("m1");
+    expect(deleteModalProps).not.toHaveBeenCalled();
+  });
+
+  it("fetches the key count of the row whose menu was opened", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ModuleTable />);
+
+    const triggers = screen.getAllByRole("button").filter((b) => b.className.includes("h-8 w-8 p-0"));
+    await user.click(triggers[2]);
+    await screen.findByText("Delete");
+
+    expect(prefetchKeyCountMock).toHaveBeenCalledWith("m3");
+    expect(prefetchKeyCountMock).not.toHaveBeenCalledWith("m1");
+  });
+
+  it("does not fetch any key count when rows are only clicked or hovered", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ModuleTable />);
+
+    await user.hover(screen.getByText("Module 2"));
+    expect(prefetchKeyCountMock).not.toHaveBeenCalled();
   });
 });
