@@ -1632,26 +1632,71 @@ namespace Localization.DomainService.Repositories
             return await dataBase.GetCollection<BlocksLanguageKey>(_collectionName).Find(expression).ToListAsync();
         }
 
-        public async Task<List<BlocksLanguageKey>> GetKeysForImportAsync(IReadOnlyCollection<string> moduleIds, IReadOnlyCollection<string> keyNames)
+        public async Task<List<BlocksLanguageKey>> GetKeysForImportAsync(IReadOnlyCollection<(string ModuleId, string KeyName)> pairs)
         {
-            ArgumentNullException.ThrowIfNull(moduleIds);
-            ArgumentNullException.ThrowIfNull(keyNames);
+            ArgumentNullException.ThrowIfNull(pairs);
             var keys = new List<BlocksLanguageKey>();
-            if (moduleIds.Count == 0 || keyNames.Count == 0)
+            if (pairs.Count == 0)
             {
                 return keys;
             }
 
             var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
             var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
-            foreach (var names in keyNames.Chunk(1000))
+            var projection = Builders<BlocksLanguageKey>.Projection
+                .Include(k => k.ItemId)
+                .Include(k => k.ModuleId)
+                .Include(k => k.KeyName)
+                .Include(k => k.Resources)
+                .Include(k => k.Routes)
+                .Include(k => k.IsPartiallyTranslated)
+                .Include(k => k.CreateDate)
+                .Include(k => k.LastUpdateDate);
+            var filter = Builders<BlocksLanguageKey>.Filter;
+            foreach (var chunk in pairs.Distinct().Chunk(Services.Import.UilmImportLimits.LookupChunkSize))
             {
-                var filter = Builders<BlocksLanguageKey>.Filter.In(k => k.ModuleId, moduleIds)
-                    & Builders<BlocksLanguageKey>.Filter.In(k => k.KeyName, names);
-                keys.AddRange(await collection.Find(filter).ToListAsync().ConfigureAwait(false));
+                // One clause per module with only that module's names: exact pairs, served by ix_keys_moduleid_keyname_id.
+                var clauses = chunk
+                    .GroupBy(p => p.ModuleId, StringComparer.Ordinal)
+                    .Select(g => filter.Eq(k => k.ModuleId, g.Key) & filter.In(k => k.KeyName, g.Select(p => p.KeyName)))
+                    .ToList();
+                keys.AddRange(await collection.Find(filter.Or(clauses)).Project<BlocksLanguageKey>(projection).ToListAsync().ConfigureAwait(false));
             }
 
             return keys;
+        }
+
+        public async Task<long> UpdateImportedKeysAsync(IReadOnlyCollection<BlocksLanguageKey> keys)
+        {
+            ArgumentNullException.ThrowIfNull(keys);
+            if (keys.Count == 0)
+            {
+                return 0;
+            }
+
+            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
+            var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
+            var bulkOps = new List<WriteModel<BlocksLanguageKey>>(keys.Count);
+            foreach (var key in keys)
+            {
+                var update = Builders<BlocksLanguageKey>.Update
+                    .Set(x => x.Resources, key.Resources)
+                    .Set(x => x.ModuleId, key.ModuleId)
+                    .Set(x => x.KeyName, key.KeyName)
+                    .Set(x => x.LastUpdateDate, key.LastUpdateDate)
+                    .Set(x => x.IsPartiallyTranslated, key.IsPartiallyTranslated);
+                // As UpdateUilmResourceKeys: keys without violations must not wipe the stored ones.
+                if (key.GlossaryViolations != null)
+                {
+                    update = update.Set(x => x.GlossaryViolations, key.GlossaryViolations);
+                }
+
+                // Upsert as before, for a key deleted between the analysis and the write.
+                bulkOps.Add(new UpdateOneModel<BlocksLanguageKey>(Builders<BlocksLanguageKey>.Filter.Eq(x => x.ItemId, key.ItemId), update) { IsUpsert = true });
+            }
+
+            var response = await collection.BulkWriteAsync(bulkOps, new BulkWriteOptions { IsOrdered = false }).ConfigureAwait(false);
+            return response?.ModifiedCount ?? 0;
         }
 
         public async Task<List<T>> GetUilmResourceKeys<T>(Expression<Func<BlocksLanguageKey, bool>> expression)
@@ -1894,6 +1939,49 @@ namespace Localization.DomainService.Repositories
             }
 
             return true;
+        }
+
+        public async Task UpdateKeysCountOfAppsAsync(IReadOnlyCollection<string> appIds, bool isExternal, string tenantId, string organizationId)
+        {
+            ArgumentNullException.ThrowIfNull(appIds);
+            var ids = appIds.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+            if (ids.Count == 0)
+            {
+                return;
+            }
+
+            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
+            var filter = Builders<BsonDocument>.Filter;
+            // The same collection and filter UpdateKeysCountOfAppAsync counts, for all modules in one aggregate.
+            var match = filter.In("AppId", ids);
+            if (isExternal)
+            {
+                match &= filter.Eq("OrganizationId", organizationId);
+            }
+
+            var counted = await dataBase.GetCollection<BsonDocument>(isExternal ? _collectionName : "UilmResourceKeys")
+                .Aggregate()
+                .Match(match)
+                .Group(new BsonDocument { { "_id", "$AppId" }, { "n", new BsonDocument("$sum", 1) } })
+                .ToListAsync().ConfigureAwait(false);
+            var counts = counted.ToDictionary(d => d["_id"].AsString, d => d["n"].ToInt64(), StringComparer.Ordinal);
+            long CountOf(string id) => counts.TryGetValue(id, out var n) ? n : 0;
+
+            var unordered = new BulkWriteOptions { IsOrdered = false };
+            if (!isExternal)
+            {
+                await dataBase.GetCollection<BsonDocument>("UilmApplications").BulkWriteAsync(
+                    ids.Select(id => new UpdateOneModel<BsonDocument>(filter.Eq("_id", id), Builders<BsonDocument>.Update.Set("NumberOfKeys", CountOf(id)))),
+                    unordered).ConfigureAwait(false);
+                await dataBase.GetCollection<BsonDocument>("BlocksLanguageApplications").BulkWriteAsync(
+                    ids.Select(id => new UpdateOneModel<BsonDocument>(filter.Eq("OrganizationId", organizationId) & filter.Eq("ActualId", id), Builders<BsonDocument>.Update.Set("NumberOfKeys", CountOf(id)))),
+                    unordered).ConfigureAwait(false);
+                return;
+            }
+
+            await dataBase.GetCollection<BsonDocument>("BlocksLanguageApplications").BulkWriteAsync(
+                ids.Select(id => new UpdateOneModel<BsonDocument>(filter.Eq("_id", id), Builders<BsonDocument>.Update.Set("NumberOfKeys", CountOf(id)))),
+                unordered).ConfigureAwait(false);
         }
 
         public async Task InsertUilmApplications(List<BlocksLanguageModule> uilmApplicationsToBeInserted, string clientTenantId)

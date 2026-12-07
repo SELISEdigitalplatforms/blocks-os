@@ -521,6 +521,40 @@ describe("ImportKeysDialog — review", () => {
     await screen.findAllByTestId("import-review-key");
     expect(mocks.getPresignedUrl).toHaveBeenCalledTimes(1);
   });
+
+  it("shows the length-only hint only under a change whose values are equal (#304 H5)", async () => {
+    const rows: ILanguageImportReviewKey[] = [
+      {
+        rowIndex: 1,
+        moduleName: "web",
+        keyName: "btn.save",
+        status: "changed",
+        reasonCode: null,
+        changes: [{ culture: "en-US", current: "Save", incoming: "Save" }],
+      },
+      {
+        rowIndex: 2,
+        moduleName: "web",
+        keyName: "btn.cancel",
+        status: "changed",
+        reasonCode: null,
+        changes: [{ culture: "en-US", current: "Cancel", incoming: "Close" }],
+      },
+    ];
+    server.use(
+      uilmImportReviewKeysHandler(
+        (body) => ({ body: exampleReviewKeysPage(body, rows) }),
+        calls.keys,
+      ),
+    );
+    const user = userEvent.setup();
+    renderDialog();
+    await openReview(user);
+
+    const [lengthOnly, valueChange] = screen.getAllByTestId("import-review-key");
+    expect(within(lengthOnly).getByText("Only the character length changes.")).toBeInTheDocument();
+    expect(within(valueChange).queryByText("Only the character length changes.")).toBeNull();
+  });
 });
 
 describe("ImportKeysDialog — import and result", () => {

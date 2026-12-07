@@ -14,6 +14,8 @@ namespace Localization.DomainService.Services
         public const string BulkTranslateKey = "BulkTranslateKey";
         public const string UilmImportUpdate = "UilmImport.Update";
         public const string UilmImportInsert = "UilmImport.Insert";
+        /// <summary>The one row an import leaves when it succeeded and wrote no key (no key data, the import's operation id).</summary>
+        public const string UilmImportNoChange = "UilmImport.NoChange";
         public const string Rollback = "Rollback";
         public const string Published = "Published";
         public const string PublishFailed = "PublishFailed";

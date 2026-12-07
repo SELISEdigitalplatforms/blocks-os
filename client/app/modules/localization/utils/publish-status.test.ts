@@ -188,6 +188,34 @@ describe("utils/publish-status — isIgnorableOperation", () => {
   });
 });
 
+describe("utils/publish-status — import that changed no keys (#304 C10)", () => {
+  const noChangeImport = op({
+    operationId: "imp",
+    logFrom: "UilmImport.NoChange",
+    affectedKeysCount: 1,
+  });
+
+  it("ignores a UilmImport.NoChange operation", () => {
+    expect(isIgnorableOperation(noChangeImport)).toBe(true);
+  });
+
+  it("stays clean when the only operation since the publish is a no-change import", () => {
+    expect(
+      derivePublishStatus(input({ changesSince: { totalCount: 1, operations: [noChangeImport] } })),
+    ).toEqual({ kind: "clean", lastPublished });
+  });
+
+  it("is still pending after an import that wrote keys", () => {
+    const update = op({ operationId: "imp2", logFrom: "UilmImport.Update", affectedKeysCount: 50 });
+    expect(isIgnorableOperation(update)).toBe(false);
+    expect(
+      derivePublishStatus(
+        input({ changesSince: { totalCount: 2, operations: [noChangeImport, update] } }),
+      ),
+    ).toEqual({ kind: "pending", lastPublished });
+  });
+});
+
 describe("utils/publish-status — isMarkerPending", () => {
   it("is pending when the marker is newer than the last publish, or nothing was published", () => {
     expect(isMarkerPending("2026-12-01T12:00:00Z", "2026-12-01T10:00:00Z")).toBe(true);

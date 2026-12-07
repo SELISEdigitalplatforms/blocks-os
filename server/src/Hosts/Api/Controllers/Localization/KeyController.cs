@@ -486,8 +486,10 @@ namespace Api.Controllers.Localization
 
         /// <summary>
         /// Imports a UILM file. Existing keys merge (a non-empty value replaces that language's value; empty values and
-        /// languages absent from the file keep the stored ones). New keys are added; removed keys are ignored.
-        /// Without <c>ReviewId</c> the file is queued as before (the CLI and the browser extension). With it, the review
+        /// languages absent from the file keep the stored ones; a CharacterLength the file gives counts as a change). New keys
+        /// are added; removed keys are ignored. Only new and changed keys are written and get a timeline row; unchanged keys
+        /// keep their LastUpdateDate. An import that succeeds and changes no key leaves one <c>UilmImport.NoChange</c>
+        /// timeline row. Without <c>ReviewId</c> the file is queued as before (the CLI and the browser extension). With it, the review
         /// is re-checked first: 400 REVIEW_NOT_FOUND, REVIEW_FILE_MISMATCH, REVIEW_MISMATCH or NOTHING_TO_IMPORT;
         /// 409 REVIEW_ALREADY_APPLIED, FILE_CHANGED or KEYS_CHANGED_AFTER_REVIEW. The result is notified with MessageCoRelationId.
         /// </summary>

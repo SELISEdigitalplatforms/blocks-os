@@ -20,6 +20,9 @@ namespace Localization.DomainService.Services.Import
     /// <summary>Reads an import file from the caller's tenant Storage, never more than the size limit.</summary>
     internal static partial class UilmImportFileReader
     {
+        /// <summary>The named client the download uses; registered with <see cref="UilmImportLimits.DownloadTimeout"/>.</summary>
+        public const string HttpClientName = "UilmImportDownload";
+
         [LoggerMessage(Level = LogLevel.Error, Message = "ImportUilmFile: File data is null with the file Id: {FileId}")]
         private static partial void LogFileNotFound(ILogger logger, string fileId);
 
@@ -45,10 +48,11 @@ namespace Localization.DomainService.Services.Import
         }
 
         /// <summary>
-        /// Downloads the file. <c>FILE_TOO_LARGE</c> (413) beyond <paramref name="maxBytes"/>, read at most one chunk
-        /// past it; <c>FILE_DOWNLOAD_FAILED</c> (502) when the download fails.
+        /// Downloads the file with the <see cref="HttpClientName"/> client. <c>FILE_TOO_LARGE</c> (413) beyond
+        /// <paramref name="maxBytes"/>, read at most one chunk past it; <c>FILE_DOWNLOAD_FAILED</c> (502) when the download
+        /// fails or times out.
         /// </summary>
-        public static async Task<UilmImportFile> DownloadAsync(IHttpClientFactory httpClientFactory, FileResponse file, ILogger logger, long maxBytes = UilmImportLimits.MaxFileBytes)
+        public static async Task<UilmImportFile> DownloadAsync(IHttpClientFactory httpClientFactory, FileResponse file, ILogger logger, long maxBytes = UilmImportLimits.MaxFileBytes, TimeSpan? timeout = null)
         {
             if (file.SizeInBytes > maxBytes)
             {
@@ -56,13 +60,15 @@ namespace Localization.DomainService.Services.Import
                 return UilmImportFile.Failed(UilmImportErrorCodes.FileTooLarge, 413, file);
             }
 
-            using var httpClient = httpClientFactory.CreateClient();
+            using var httpClient = httpClientFactory.CreateClient(HttpClientName);
             using var request = new HttpRequestMessage(HttpMethod.Get, file.Url);
             request.Headers.Add("X-Blocks-Key", BlocksContext.GetContext()?.TenantId);
 
+            // The client's timeout ends with the headers; this one also covers reading the body.
+            using var deadline = new CancellationTokenSource(timeout ?? UilmImportLimits.DownloadTimeout);
             try
             {
-                using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+                using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
                     LogDownloadFailedStatus(logger, (int)response.StatusCode, file.ItemId);
@@ -75,12 +81,12 @@ namespace Localization.DomainService.Services.Import
                     return UilmImportFile.Failed(UilmImportErrorCodes.FileTooLarge, 413, file);
                 }
 
-                var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
                 await using var streamScope = stream.ConfigureAwait(false);
                 using var buffer = new MemoryStream();
                 var chunk = new byte[81920];
                 int read;
-                while ((read = await stream.ReadAsync(chunk).ConfigureAwait(false)) > 0)
+                while ((read = await stream.ReadAsync(chunk, deadline.Token).ConfigureAwait(false)) > 0)
                 {
                     await buffer.WriteAsync(chunk.AsMemory(0, read)).ConfigureAwait(false);
                     if (buffer.Length > maxBytes)
@@ -94,6 +100,12 @@ namespace Localization.DomainService.Services.Import
             }
             catch (HttpRequestException ex)
             {
+                LogDownloadFailed(logger, ex, file.ItemId);
+                return UilmImportFile.Failed(UilmImportErrorCodes.FileDownloadFailed, 502, file);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException)
+            {
+                // A cancellation is the client's or the download's timeout; an IOException a broken body.
                 LogDownloadFailed(logger, ex, file.ItemId);
                 return UilmImportFile.Failed(UilmImportErrorCodes.FileDownloadFailed, 502, file);
             }
