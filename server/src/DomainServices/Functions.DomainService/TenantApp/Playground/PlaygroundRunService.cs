@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Functions.DomainService.TenantApp.Actions;
-using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Tenants;
 using Functions.DomainService.TenantApp.Workspace;
 using Blocks.Genesis;

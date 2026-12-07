@@ -164,6 +164,44 @@ describe("DashboardPage", () => {
     await waitFor(() => expect(service.current.rollback).toHaveBeenCalledTimes(1));
   });
 
+  it("A rollback started here is followed and its live commit recorded in OS when it succeeds", async () => {
+    const previous = "b52e0d3ccc";
+    service.current.openStream.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/deploys/r1/events"
+          ? sseBody([{ event: "stage", data: { deployId: "r1", tenantId: "t1", kind: "rollback", commitId: previous, status: "succeeded", stage: "done", createdAt: "", updatedAt: "", warnings: [] } }])
+          : sseBody([{ event: "live", data: live({}) }]),
+      ),
+    );
+    service.current.getSettings.mockResolvedValue(settingsFixture({ deployedCommitId: "a41f9c2bbb", previousCommitId: previous, liveDeployId: "d3" }));
+    service.current.getDeploys.mockResolvedValue({ items: [deploy({ deployId: "d3" })], totalCount: 1 });
+    service.current.rollback.mockResolvedValue(deploy({ deployId: "r1", kind: "rollback", status: "queued" }));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Roll back" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Roll back" }));
+
+    await waitFor(() => expect(service.current.recordLive).toHaveBeenCalledWith({ deployId: "r1", kind: "rollback", commitId: previous, lockfile: null }));
+  });
+
+  it("A succeeded deploy OS has not recorded (its console closed early) is recorded from here", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    service.current.getSettings.mockResolvedValue(settingsFixture({ liveDeployId: "d6" }));
+    service.current.getDeploys.mockResolvedValue({ items: [deploy({ deployId: "d7", commitId: "c7" }), deploy({ deployId: "d6" })], totalCount: 2 });
+    renderPage();
+
+    await waitFor(() => expect(service.current.recordLive).toHaveBeenCalledWith({ deployId: "d7", kind: "deploy", commitId: "c7", lockfile: null }));
+  });
+
+  it("Nothing is recorded again when the newest succeeded deploy is the recorded one", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    service.current.getSettings.mockResolvedValue(settingsFixture({ liveDeployId: "d8" }));
+    service.current.getDeploys.mockResolvedValue({ items: [deploy({ deployId: "d9", status: "failed" }), deploy({ deployId: "d8" })], totalCount: 2 });
+    renderPage();
+
+    expect(await screen.findByText("failed")).toBeVisible();
+    expect(service.current.recordLive).not.toHaveBeenCalled();
+  });
+
   it("Roll back is not offered without a previous version", async () => {
     service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
     service.current.getDeploys.mockResolvedValue({ items: [deploy({})], totalCount: 1 });

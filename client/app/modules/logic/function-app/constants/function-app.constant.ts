@@ -1,7 +1,10 @@
 /** i18n namespace of the Tenant Function App screens (`modules/logic/i18n/logic.function-app.en.json`). */
 export const FUNCTION_APP_MODULE = "logic.function-app";
 
-/** Paths under `api.logic` (base `/api/logic`). */
+/**
+ * Paths under `api.logic` (base `/api/logic`). Deploy, status, live, runs, logs, scans, stats, pod events, the service
+ * audit and the deploy history go to the Function BE (`fn-service.client`).
+ */
 const BASE = "/functionapp";
 
 export const FUNCTION_APP_ENDPOINTS = {
@@ -13,28 +16,17 @@ export const FUNCTION_APP_ENDPOINTS = {
   WORKSPACE_HISTORY: `${BASE}/workspace/history`,
   WORKSPACE_COMMITS: `${BASE}/workspace/commits`,
   WORKSPACE_RESTORE: `${BASE}/workspace/restore`,
-  DEPLOYS: `${BASE}/deploys`,
-  ROLLBACK: `${BASE}/rollback`,
-  PAUSE: `${BASE}/pause`,
-  RESUME: `${BASE}/resume`,
-  STATUS: `${BASE}/status`,
+  /** OS: the plan it keeps (the Function BE reads it from the OS data). */
+  PLAN: `${BASE}/plan`,
+  /** OS: the console records what a deploy or rollback that succeeded made live (commit, lockfile). */
   LIVE: `${BASE}/live`,
-  LIVE_STREAM: `${BASE}/live/stream`,
-  /** Appended to `FUNCTIONS/<id>`: the live log lines of one function (Server-Sent Events). */
-  FUNCTION_LOGS_STREAM_SUFFIX: "/logs/stream",
-  RUNS: `${BASE}/runs`,
   SETTINGS: `${BASE}/settings`,
   /** Deployed functions with visibility, access rules and routes (workflow function step). */
   FUNCTIONS: `${BASE}/functions`,
-  MONITOR_RUNS: `${BASE}/monitor/runs`,
-  MONITOR_STATS: `${BASE}/monitor/stats`,
-  MONITOR_POD_EVENTS: `${BASE}/monitor/pod-events`,
+  /** OS: its own audit (settings, config, plan, lockfile, live commit); the service's audit comes from the Function BE. */
   MONITOR_AUDIT: `${BASE}/monitor/audit`,
-  MONITOR_BUILDS: `${BASE}/monitor/builds`,
   PACKAGES_SEARCH: `${BASE}/packages/search`,
   PACKAGES_VERSIONS: `${BASE}/packages/versions`,
-  SCANS_PACKAGES: `${BASE}/scans/packages`,
-  SCANS_COMMITS: `${BASE}/scans/commits`,
   PLAYGROUND_SAVED: `${BASE}/playground/saved`,
   PLAYGROUND_ACTION: `${BASE}/playground/action`,
   PLAYGROUND_SCHEDULE: `${BASE}/playground/schedule`,
@@ -73,13 +65,6 @@ export const FUNCTION_APP_QUERY_KEY = "function-app";
 
 /** Breadcrumb titles of the Function App pages: the `-` route segment is hidden. */
 export const FUNCTION_APP_CRUMBS: Record<string, string | null> = { "/app/functions/-": null };
-
-/**
- * ctx.config keys Blocks keeps for itself (server `ReservedConfigKeys`, e.g. the migrated old functions' workflow key):
- * functions read them, but users never see or set them, so the screens never list them.
- */
-const RESERVED_CONFIG_PREFIX = "classic.";
-export const isReservedConfigName = (name: string) => name.toLowerCase().startsWith(RESERVED_CONFIG_PREFIX);
 
 /** OS pages the screens link to (relative to the environment route). */
 export const OS_SECRETS_PATH = "secret-management/secret";

@@ -5,12 +5,11 @@ import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/func
 import { DeployReview } from "@/modules/logic/function-app/components/deploy-dialog/deploy-review";
 import { DeployProgress } from "@/modules/logic/function-app/components/deploy-dialog/deploy-progress";
 import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
-import { useDeployProgress } from "@/modules/logic/function-app/hooks/use-deploy-progress";
-import { useRefreshAfterDeploy, useStartDeploy } from "@/modules/logic/function-app/hooks/use-deploys";
+import { useFollowDeploy } from "@/modules/logic/function-app/hooks/use-deploy-result";
+import { useStartDeploy } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { scmErrorMessage } from "@/modules/logic/function-app/components/scm/scm-errors";
 import { useVersions, VERSIONS_PAGE } from "@/modules/logic/function-app/components/scm/use-scm";
-import type { DeployOutcome } from "@/modules/logic/function-app/utils/deploy-steps";
 
 interface IDeployDialogProps {
   /** The version picked first; none = the newest saved version. */
@@ -23,17 +22,6 @@ interface IDeployDialogProps {
   start?: boolean;
   onClose: () => void;
 }
-
-/** Refreshes the live version, deploy list and status once, when the deploy is over. */
-const useRefreshWhenOver = (outcome: DeployOutcome, deployId: string | null) => {
-  const refreshAfterDeploy = useRefreshAfterDeploy();
-  const refreshedFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (outcome === "running" || !deployId || refreshedFor.current === deployId) return;
-    refreshedFor.current = deployId;
-    refreshAfterDeploy().catch(() => undefined);
-  }, [outcome, deployId, refreshAfterDeploy]);
-};
 
 /**
  * The deploy dialog (OS style): review a saved version, then follow its steps to "live" or to the failure and its fix.
@@ -49,8 +37,8 @@ export const DeployDialog = ({ commitId = null, previousLive, runningDeployId = 
   const [startError, setStartError] = useState<string | null>(null);
   const [liveBefore, setLiveBefore] = useState<string | null>(previousLive ?? null);
   const autoStarted = useRef(false);
-  const { record, outcome, isMissing } = useDeployProgress(deployId);
-  useRefreshWhenOver(outcome, deployId);
+  // When it is over: a success is recorded in OS (live commit, lockfile), then the screens read again.
+  const { record, outcome, isMissing } = useFollowDeploy(deployId);
 
   const selected = picked ?? versions?.items[0]?.id ?? null;
 

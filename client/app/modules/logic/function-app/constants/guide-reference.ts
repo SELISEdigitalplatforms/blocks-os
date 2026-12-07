@@ -240,31 +240,6 @@ return { orders: isAdmin ? all : mine };`,
     errors: ["FN_FORBIDDEN", "FN_NO_TOKEN"],
   },
   {
-    id: "ctx.runGrant",
-    covers: ["runGrant"],
-    sdkTypes: ["FnRunGrant"],
-    name: "ctx.runGrant",
-    group: G.caller,
-    tag: "Caller",
-    meaning: "A fresh caller token for later tries of a job, for migrated functions that retry as the caller. hold keeps a grant while the caller is signed in, token gives a new token once per try, release ends it. Grants end after 2 hours. Never log or store the token.",
-    signature: [
-      "ctx.runGrant.hold(runId: string, options: { maxAttempts: number }): Promise<{ expiresAt: string }>",
-      "ctx.runGrant.token(runId: string, attempt: number): Promise<string>",
-      "ctx.runGrant.release(runId: string): Promise<void>",
-    ],
-    members: ["hold", "token", "release"],
-    limits: [
-      { label: "maxAttempts", value: "2 to 10" },
-      { label: "Grant lifetime", value: "2 hours" },
-    ],
-    example: `await ctx.runGrant.hold(input.jobId, { maxAttempts: 3 });
-// later, in the retry:
-const token = await ctx.runGrant.token(input.jobId, 2);
-// when the job is done:
-await ctx.runGrant.release(input.jobId);`,
-    errors: ["FN_RUN_GRANT_INVALID", "FN_RUN_GRANT_REFUSED", "FN_RUN_GRANT_UNAVAILABLE"],
-  },
-  {
     id: "ctx.requestId",
     covers: ["requestId"],
     name: "ctx.requestId",
@@ -340,7 +315,7 @@ const response = await fetch("https://api.example.com", { headers: { authorizati
     name: "ctx.db",
     group: G.data,
     tag: "Data",
-    meaning: "Your project database. Read and write documents in collections, and group changes in a transaction so they all happen or none do.",
+    meaning: "Your tenant's database (the one database of this project environment). Read and write documents in your own collections, and group changes in a transaction so they all happen or none do. Protected system collections (users, roles, permissions, secrets, data schemas and policies, Function* collections, system.*) are refused.",
     signature: [
       "ctx.db.collection<T>(name: string): FnCollection<T>",
       "ctx.db.transaction<R>(work: (tx) => Promise<R>): Promise<R>",
@@ -349,7 +324,8 @@ const response = await fetch("https://api.example.com", { headers: { authorizati
     ],
     members: ["find", "findOne", "insertOne", "insertMany", "updateOne", "updateMany", "deleteOne", "deleteMany", "countDocuments", "aggregate", "createIndex", "collection", "transaction", "toObjectId", "newObjectId"],
     limits: [
-      { label: "Collection names", value: "letters, digits, _ . - and up to 120 characters; not system.*, no $" },
+      { label: "Collection names", value: "letters, digits, _ . - and up to 120 characters; no $" },
+      { label: "Protected collections", value: "IAM (Users, Roles, Permissions, Organizations, ...), Secrets, Data schemas/policies/validations, any Function* name and system.* are refused, in any case" },
       { label: "find", value: "100 documents by default, at most 1000; skip up to 100 000" },
       { label: "Answer size", value: "at most 900 KB or 1000 documents" },
       { label: "Query time", value: "5 seconds per query" },
@@ -366,7 +342,7 @@ const id = await ctx.db.transaction(async (tx) => {
   const { insertedId } = await tx.collection("orders").insertOne({ sku, at: new Date() });
   return insertedId;
 });`,
-    errors: ["FN_DB_INVALID", "FN_DB_FORBIDDEN", "FN_DB_UNAVAILABLE", "FN_DB_TOO_LARGE", "FN_DB_TX_EXPIRED", "FN_DB_DUPLICATE_KEY"],
+    errors: ["FN_DB_INVALID", "FN_DB_FORBIDDEN", "FN_DB_SYSTEM_COLLECTION", "FN_DB_UNAVAILABLE", "FN_DB_TOO_LARGE", "FN_DB_TX_EXPIRED", "FN_DB_DUPLICATE_KEY"],
   },
   {
     id: "ctx.cache",

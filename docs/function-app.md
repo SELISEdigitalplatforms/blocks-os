@@ -1,21 +1,25 @@
 # Tenant Function App (OS server side)
 
 The functions of one tenant run as one Node app in pods (repo `blocks-functions`). OS keeps the source (a git-like
-workspace in Mongo), issues the tenant-scoped logins, stores monitor data and relays deploy/control calls to the
-`blocks-functions` service. Code: `server/src/DomainServices/Functions.DomainService/TenantApp/`.
+workspace in Mongo), settings, config, lockfile, plan, permissions and its own audit. Code:
+`server/src/DomainServices/Functions.DomainService/TenantApp/`.
 
-**The Function side never calls OS** (user decision 2026-12-03; build 2026-12-06). OS calls the service over HTTP
-(`FunctionsServiceClient`, OS-signed JWT). The service and the tenant pods talk back through the Blocks bus and the
-Blocks Redis (`CacheConnectionString`), both of which they already hold. See "System traffic" below.
+**OS BE and the Function BE have no link at all** (user decisions 2026-12-03 and 2026-12-06): no HTTP, no bus, no
+Redis keys between them. The OS console calls the Function BE user API directly
+(`<Blocks host>/api/fn-service/v1/tenants/{tenantId}/...`, header `x-blocks-key` = the project, the console's sign-in)
+for deploy, rollback, pause/resume, status, live, runs, logs, the early scans, stats, pod events, the service audit and
+the deploy history. The Function BE reads what it needs from the OS data read-only (see "What the Function BE reads").
+Ownership: OS owns code, settings, config, versions, permissions; the Function BE owns scan, build, deploy, runtime,
+runs, logs, monitor data and deploy history.
 
 ## The only runtime
 
 - Since 2026-12-02 every tenant runs on the Function App (user decision: hard switch, no sandbox). The old runner
   (`sandbox/`), its OS run path and the old functions console are removed. There is no per-tenant switch and no
   rollback to the old path; an old `Runtime` field in `FunctionAppTenants` is ignored.
-- Actions always go to the tenant inbox `fn:{<tenantId>}:in` (nothing deployed = dropped, logged).
+- Actions always go to the tenant inbox `fn:{<tenantId>}:in` on the tenant pods' Redis (nothing deployed = dropped, logged).
 - `/api/fn/*` is served only by the cluster Gateway; OS has no `/api/fn` route any more.
-- The tenant logins (Redis ACL user, DB user) are issued on the first deploy or rollback.
+- OS issues no pod logins (removed 2026-12-06): the Function BE gives the pods their logins.
 - The workflow "function" step calls the function over HTTP through the Gateway (see "Workflow function step").
 
 ### Writing and deploying functions
@@ -26,9 +30,13 @@ Blocks Redis (`CacheConnectionString`), both of which they already hold. See "Sy
    `ctx.secrets.get`, `ctx.cache.get/set/delete/increment/setExpiry/getMany`, `ctx.db.collection/transaction/
    toObjectId/newObjectId`, `ctx.queue.add`, `ctx.schedule.runAt`, `ctx.channels.publish/subscribe`, `ctx.websocket`,
    `ctx.state`, `ctx.log.debug/info/warn/error`, and `ctx.blocks` (a ready Blocks client, called as the caller).
-   There is no `ctx.call` and no workflow start; run another function in the background with `ctx.queue.add`.
-2. `POST /api/logic/functionapp/deploys { "commitId": "..." }` — the service builds and rolls out; its Gateway
-   route (`/api/fn` + `x-blocks-key`) takes the tenant's traffic from then on.
+   There is no `ctx.call`, no `ctx.runGrant` and no workflow start; run another function in the background with
+   `ctx.queue.add`.
+2. Deploy (the console does it): `POST <Blocks host>/api/fn-service/v1/tenants/{t}/deploys { "commitId": "..." }` → 202
+   `{ deployId }`; the console follows `.../deploys/{deployId}/events` (SSE). The service reads the commit from the
+   project database, builds and rolls out; its Gateway route (`/api/fn` + `x-blocks-key`) takes the tenant's traffic.
+3. When the deploy succeeded, the console reads the build's lockfile (`GET .../deploys/{deployId}/lockfile`, as text)
+   and records the result in OS: `POST /api/logic/functionapp/live` (see "Deploy result").
 
 ## Ingress
 
@@ -37,25 +45,36 @@ Blocks Redis (`CacheConnectionString`), both of which they already hold. See "Sy
 - OS has no route the pods or the service call. The old `/fn/runtime/*`, `/fn/service/*`, `/fn/monitor/service-batches`
   and `/fn/.well-known/jwks.json` are removed.
 
-## System traffic (service and pods to OS, no HTTP)
+## What the Function BE reads (read-only, no call to OS)
 
-Every Redis key starts with `fnsys:`. Tenant pods cannot reach `fnsys:*`: the tenant Redis login only matches
-`fn:{<tenantId>}:*` (tenant ids hold no glob characters; test `FnsysIsolationTests`).
-
-| What | How | OS side |
+| Data | Where | Fields |
 |---|---|---|
-| Tenant snapshot | Redis key `fnsys:snapshot:{tenantId}` (JSON: tenant, config, blocks, auth, secretNames; no logins, no private keys; no TTL) | `TenantSnapshotPublisher` writes it with one Lua script, only when `tenant.version` is higher than the stored one (missing or unreadable counts as older). Written on every config, login-rotation and secret change signal (before the signal) and before every deploy or rollback is sent. **Project changes** (disabled, environment, allowed origins and application domains, cookie key, JWT key, root key) reach it too: `TenantUpdateSubscriber` (Worker) listens to the Blocks channel `tenant::updates` (every project change publishes there) and `TenantSnapshotRefresher` composes the snapshot from the announced project; if the content differs from the stored one (version left out) it raises the tenant version, writes the snapshot and sends the change signal. A root project change refreshes every tenant (they carry the root key). `TenantSnapshotBackfillService` does the same for every tenant with a function app record at Worker start (a missing snapshot is written; content that differs gets a raised version, an equal version is never rewritten in place) |
-| OS JWKS | Redis key `fnsys:os-jwks` (public keys only) | `OsJwksPublisher` (Api and Worker): at start, then checked every 10 minutes, written again when missing or different. No signing key: nothing written |
-| Run grants | request `XADD fnsys:rungrant:req` field `d` = `{ requestId, op token or release, tenantId, runId, functionId, attempt (token), expiresAt }`; reply `RPUSH fnsys:rungrant:rep:{requestId}` `{ status 200/404/409/503/500, token? }`, expiry 30 s | `RunGrantBusConsumer` (Worker): consumer group `os`, polls every 100 ms, takes over entries pending more than 30 s (`XAUTOCLAIM`); `RunGrantBusHandler` skips expired requests (no reply), de-duplicates with `SET fnsys:rungrant:seen:{requestId} NX EX 120` (a request id is served at most once, so an attempt's token is issued once), then runs `RunGrantService`, replies, then acknowledges. 400/429 become 500 |
-| Deploy result | bus queue `blocks_logic_function_service_events`, message `FunctionDeployFinished` `{ deployId, tenantId, kind, status, stage, errorCode?, nodeVersion?, build?, lockfileSha256? }` | `FunctionDeployFinishedConsumer` → `DeployFinishedService`: tenant must match the deploy record; the deploy end is recorded once (repeats change nothing); on success with a new `lockfileSha256` it fetches `GET /v1/deploys/{deployId}/lockfile` from the service, checks the SHA-256 and stores it (503 tried 3 times; a hash mismatch is refused). A lockfile that cannot be fetched or checked is kept as pending (`FunctionAppPendingLockfiles`, one per tenant; a newer deploy replaces it) and `PendingLockfileRetryService` (Worker) tries again every minute, giving up after 24 hours with a warning |
-| Monitor | same queue: `FunctionServiceMonitor` `{ batchId, podEvents, auditEvents, builds, droppedItems }` and `FunctionTenantMinutes` `{ batchId, tenantId, podName, minutes, droppedItems, forgedEvents }` | `FunctionAppMonitorIntakeService`: batch id de-dup stays; records of unknown tenants are dropped |
+| Function settings of a tenant | root DB `FunctionAppTenants`, `_id` = tenant id (C# property names, no camelCase) | `Config` (map), `SecretNames`, `PausedFunctions`, `WebSocketsEnabled` (absent = true), `WorkflowStepEnabled` (absent = true), `Plan` `{ Plan: free\|subscribed, MaxPods?, Size? { CpuRequest, CpuLimit, MemoryRequest, MemoryLimit } }` (absent = service defaults), `Version`, `Namespace`, `DeployedCommitId`, `PreviousCommitId`. Old fields (`RedisUser`, `MongoUser`, `MongoDatabase`, `LoginsIssuedAt`, `Runtime`) are no longer written |
+| Commits, files, lockfile of the next build | tenant DB `FunctionWorkspaceCommits`, `FunctionWorkspaceBlobs`, `FunctionWorkspaceHeads`, `FunctionAppLockfiles` (`_id` = tenant id, `Lockfile` text) | as OS writes them |
+| Tenant keys, domains, disabled, database | root `Tenants` (Genesis) | as Blocks writes them |
 
-- The build report is not stored. `GET monitor/builds/{buildId}` reads it from the service (`GET /v1/deploys/{deployId}`)
-  when asked; the build is still shown (without `reportJson`) when the service cannot answer. Build log and SBOM are gone
-  (the service never sent them). Builds stored before 2026-12 may still hold a `reportJson`.
-- Genesis does not redeliver a message whose consumer threw (it logs the error and completes the message), so the
-  consumers retry in the process where it helps (a deploy record that is not stored yet), the lockfile has its pending
-  retry, and every handler is safe to run twice.
+Test `FunctionAppSwitchTests.TheStoredRecord_KeepsTheFieldNamesTheFunctionBeReads` guards the `FunctionAppTenants` names.
+
+## Tenant Redis (Actions and change signals)
+
+OS writes to the tenant pods' Redis only, through `Functions:App:Redis:WriterConnectionString` (a login that may only
+add to `fn:{t}:in` and `fn:{t}:changes`). There is **no fallback** to the Blocks Redis: an empty key answers 503
+(`FN_UNAVAILABLE`) naming the key. Every settings or config change adds `{ type: "" }` to `fn:{t}:changes` after it is
+saved; a failed signal is logged and the saved change stands (pods read their settings again when they start).
+
+## Deploy result
+
+`POST functionapp/live` (function::manage) `{ deployId, kind: deploy|rollback, commitId, lockfile? }` → the settings
+view. The console sends it when a deploy or rollback it followed succeeded, and the dashboard sends it for the newest
+succeeded deploy OS has not recorded (`liveDeployId` in `GET settings` is the last recorded one; one try per page
+session). Rules:
+- `deployId` is the Function BE deploy id (`d` + 20 hex); `commitId` (1–128) must be a commit of the project (404);
+  for a rollback it is the commit of the build it returned to (the deploy record's `commitId`, else the deploy in the
+  list with the same `buildId`; the console records nothing when it cannot tell). `lockfile` only with `deploy`, an npm
+  v7+ lockfile of at most 5 MB, stored as the next build's lockfile.
+- Once per deploy id (the last 20 are kept in `FunctionAppTenants.LiveDeployIds`): a repeat changes nothing. The live
+  commit moves by compare-and-swap; the commit live before becomes `PreviousCommitId` (kept when the live one stays).
+- Function permissions are reconciled (also on a repeat) and the change is audited `deploy.live` / `rollback.live`.
 
 ## Settings (`Functions:App`, logic area view)
 
@@ -63,17 +82,11 @@ Names only; values come from the environment or the vault.
 
 | Key | Meaning |
 |---|---|
-| `Mongo:Url` / `Mongo:DatabaseFormat` | DB URL for the pods (no user) / `fn_{0}` (tenant id lower case). Empty URL = no ctx.db |
-| `Blocks:BaseUrl` | the project's Blocks API for `ctx.blocks` (a ready `@seliseblocks/client`); the snapshot has only `blocks: { baseUrl }`, no endpoint list. Empty = not offered |
-
-The snapshot also carries `auth` (cookie sign-in of browser callers, blocks-functions docs/security.md "Cookie sign-in"):
-`thirdPartyCookieKey` = the tenant's `ThirdPartyJwtTokenParameters.CookieKey` (left out and logged when it is not a
-valid cookie name) and `allowedOrigins` = the tenant's `Applications[].Domain` (`*` skipped). No `auth` when both are empty.
-| `Service:BaseUrl`, `Service:Issuer`, `Service:Audience` | blocks-functions service and the JWT OS signs for it |
-| `Service:SigningKeyPem` | RSA private key (secret) |
-| `RunGrants:Enabled`, `Minutes`, `MaxPerTenant`, `MaxPerUser` | run grants (see below); `Enabled` true by default |
+| `Redis:WriterConnectionString` | the tenant pods' Redis login for Actions and change signals (secret; no fallback) |
 | `Npm:RegistryUrl`, `Npm:TimeoutSeconds`, `Npm:CacheMinutes` | package search |
 | `Gateway:BaseUrl` | the cluster Gateway that serves `/api/fn` (internal DNS, not a secret; default `http://fn-gateway-envoy.envoy-gateway-system.svc`). Empty = the workflow function step fails with "not set up" |
+
+Removed 2026-12-06: `Mongo:Url`, `Blocks:BaseUrl` (pod logins and the snapshot), `RunGrants:*`.
 
 ## Workflow function step (node type `function`, v3)
 
@@ -93,7 +106,8 @@ valid cookie name) and `allowedOrigins` = the tenant's `Applications[].Domain` (
   with the function's `{ code, message, fix }`; 401/403 without a token says the function needs a signed-in caller; 403
   with a token says a role or permission is missing. A step with a failed item fails. No continue-on-error or retry
   setting (no workflow node has one today).
-- Steps saved as v1/v2 (`functionId`, `inputMode`, `inputExpression`) run as a POST by id.
+- Steps saved as v1/v2 (`functionId`, `inputMode`, `inputExpression`) run in the same node as a POST by id (the migration
+  rewrites them to v3; the old migrated-step behaviour and its `classic.workflowKey` were removed 2026-12-06).
 - `GET functionapp/functions` (`function::read`) → `{ commitId, functions: [{ id, name, visibility, triggers, routes,
   access, needsSignedInCaller, hasAccessRules, canBeCalledOverHttp }] }` from the live commit's settings (cached per
   commit). The editor warns when a private function (or one with access rules) is used by a workflow that can run
@@ -139,21 +153,14 @@ user; every change names the draft version it was made on and a stale version an
 ### Early security checks (warn only)
 
 The deploy scan of the blocks-functions service stays the hard gate. These checks only warn; they never block a save,
-a version or an add. Both go to the service with the same OS-signed JWT as deploys, 20 s per call.
+a version or an add. The console runs them against the Function BE (OS BE stores nothing and calls nothing):
 
-- `POST scans/packages` `{ packages: [{ name, version }] }` (1 to 50, npm names; `function::read`) →
-  `{ status, results: [{ name, version, risk, issueCount, fixedVersion?, license, licenseAllowed, blocked, reason }] }`.
-  `risk` is `none`|`low`|`medium`|`high`|`critical`. `status` is `done`, or `unavailable`/`failed` when the service is
-  down, slow, not configured or has no scan API yet (then `results` holds only cached verdicts). Each verdict is
-  cached 6 h per project and `name@version` (in memory, per OS instance). Service call: `POST /v1/tenants/{id}/scans/packages`.
-- Code check of a saved version: after each new commit (`workspace/commit`, `versions/{id}/restore`) OS marks it
-  `pending` and queues it (in-process queue, one background reader; best effort, lost on restart). The job sends the
-  `.ts` files added or changed against the parent commit (not `.d.ts`, settings or `package.json`; at most 50 files
-  and 2 MiB) to `POST /v1/tenants/{id}/scans/code` and stores `{ CommitId, Status, Findings[], CreatedAt, DurationMs }`.
-  Status `pending` | `done` | `unavailable` | `failed`; no changed code = `done` without a call.
-- `GET scans/commits/{commitId}` (`function::read`) → `{ commitId, status, findings: [{ ruleId, severity, path, line,
-  message, fix }], durationMs }`; `none` when no check was asked (or it expired).
-- Commit answers and `history` / `commits/{id}` items carry `scanStatus` (null when none was asked).
+- Packages: `POST .../scans/packages { packages: [{ name, version }] }` → 202 `{ scanId }`, then
+  `GET .../scans/{scanId}` until `done` (result `{ results: [...] }`) or `failed`.
+- Code check of a saved version: after a commit or restore the console takes the `.ts` files added or changed against
+  the parent commit (`workspace/diff?from=<parent>&to=<commit>`; not `.d.ts` or settings; at most 50 files and 2 MiB),
+  sends `POST .../scans/code { files }` → 202 `{ scanId }` and polls `GET .../scans/{scanId}` (2 minutes at most) for the
+  PROBLEMS panel. Results are kept by the service for 1 hour; nothing is stored per commit.
 
 ### Settings files (strict at save)
 
@@ -161,7 +168,7 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
   (`http`, `action`, `schedule`, `websocket`), `routes` (≤50 × `{ method: GET|POST|PUT|PATCH|DELETE|HEAD, path ≤256 }`),
   `schedules` (≤5 × `{ cron: 5 fields, payload? }`), `tags` (≤20 × ≤64 chars), `skipMiddleware` (≤100 names),
   `bodyLimitBytes` and `rateLimitPerMinute` (positive whole numbers), `schema` (any), `actions` (OS-only, ≤100
-  Action names), `actionGrantAttempts` (OS-only, 1–10: Action runs get a run grant of the sender),
+  Action names),
   `allowImpersonatedToken` (true|false), `invalidToken` (`refuse`|`anonymous`; `anonymous` only with
   visibility `public`: a malformed, expired or other-project token makes the call anonymous instead of 401/403),
   `access` (private only: `{ roles?, permissions?, roleMatch?, permissionMatch?, combine? }`, or
@@ -170,23 +177,6 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
 - `POST functionapp/caller/role-permissions` `{ permissions: [≤50] }` → `{ granted }`: any signed-in user; which of
   the asked permissions the caller's own roles grant in its organization (Permissions collection). Used by migrated
   old functions, whose permission rules counted role grants.
-- **Run grants** (old delegated retries; `Functions:App:RunGrants`: `Enabled` true by default (false = off switch), `Minutes` ≤120,
-  `MaxPerTenant` 2000, `MaxPerUser` 200). `POST functionapp/caller/run-grants` `{ runId, functionId, maxAttempts 2–10 }`
-  (any signed-in user, with the caller's own token) writes a Genesis delegation grant (user, org, token_version,
-  security_stamp, impersonation session) keyed by tenant + run id; 409 when the run already has one, 429 over a cap.
-  `GET functionapp/caller/run-grants` → `{ enabled, minutes, maxAttempts, actionGrants }`.
-  **Action runs** (old event runs' token): when OS routes an Action to a function with `actionGrantAttempts`, it holds
-  the grant itself from the message's own delegation grant (only an authenticated user of the routed tenant whose held
-  grant names the same tenant, user and organization; impersonation session from the held grant; client grants get
-  none), run id = GUID of `"event\n<eventId>\n<functionId>"` (the migrated run id), serving attempts 1 to the setting;
-  same caps, audit (`source: action`), release and 2 h end. Any failure routes the Action without a grant. Code holds
-  (`POST functionapp/caller/run-grants`) refuse run ids of that shape (version 5 GUID), so code cannot take an Action
-  run's id and give the run another user's token.
-  Only the service gets tokens, over the Redis request and reply in "System traffic" (`op: token`,
-  `{ tenantId, runId, functionId, attempt 1–10 }`; the tenant is the one the door verified for the pod) → one IAM token
-  exchange per attempt, rising attempts only (409 replay, 404 no live grant / other function / ended); `op: release`
-  deletes it. Every hold, issue, refusal and release is audited
-  (`runGrant.*`); the grant id and the token are never logged or returned (except the token to the service).
 - `.blocks/middleware/<name>.json` takes only `order` (whole number, required), `phases` (`before`, `after`,
   `error`; required), `name`, `match`.
 - **Middleware match rule:** `match` takes only `functions: { include?, exclude? }` and `tags: { any?, all?, none? }`
@@ -210,7 +200,7 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
   A permission that already exists (also one made in IAM) is left as it is.
 - **Rename** (old → new resource on Save): the new copies get the old resource's `Roles` per organization; the old
   permission is not touched (the deployed version still checks it).
-- **After a successful deploy or rollback** (`FunctionDeployFinished`, also on a repeat delivery): resources of the live
+- **After a successful deploy or rollback** (`POST functionapp/live`, also on a repeat): resources of the live
   functions get their missing copies; function-app permissions (tag `function-app` only) that neither the live
   commit, the head nor any working copy names are archived like IAM archives (`IsArchived`, every copy, `Roles` kept,
   role `Count` recounted). Never deleted. Saving a resource that is archived restores it with its roles; a resource a
@@ -239,39 +229,39 @@ a version or an add. Both go to the service with the same OS-signed JWT as deplo
   the settings view. One key per call; key `[A-Za-z0-9._-]{1,128}`, value ≤4096 chars, at most 100 keys (400).
   Read, change and compare-and-swap on the settings version (whole `Config` map written, so keys with dots stay
   plain keys); a given `expectedVersion` that moved answers 409, without it a lost race is retried 3 times.
-  Raises the version, writes the snapshot and sends the change signal (pods fetch the snapshot again). Removing an absent key changes
+  Raises the version and sends the change signal (pods read their settings again). Removing an absent key changes
   nothing.
 - `GET config-status?names=a,b&secrets=x,y` → `{ config: { a: { set } }, secrets: { x: { set } } }`, at most 100
   names each. Config: the key exists. Secret: it is in `secretNames` and exactly one vault secret has that name
   (same rule as `ctx.secrets.get`). Never returns values.
-- Reserved keys `classic.*` (any case; kept by Blocks, e.g. `classic.workflowKey` for migrated old functions):
-  functions read them as `ctx.config`, but every settings view leaves them out, `PUT`/`DELETE settings/config/{key}`
-  and a `PUT settings` config holding one answer 400, and a `PUT settings` config save keeps the stored ones
-  (compare-and-swap). `POST settings/classic-workflow-key` (function::manage) makes the workflow step key once
-  (random, 32 bytes; a valid stored key is kept) and never returns it; check it with `config-status?names=classic.workflowKey`.
 - `GET settings/lockfile` (function::read) → `{ set, sha256 }`; `PUT settings/lockfile` (function::manage) with
   `{ lockfile, expectedSha256 }` (null when none is stored) sets the package-lock.json the next build installs from
   (npm v7+, at most 5 MB; 409 when the stored one changed; audited `lockfile.set`). The builder still allows only
-  registry sources and scans the packages; each deploy stores the build's own lockfile. Used by the migration tool.
+  registry sources and scans the packages; the console stores the build's own lockfile when a deploy succeeded (`POST functionapp/live`).
 
 ### Monitor and deploys
 
-- `GET monitor/runs` and `GET monitor/runs/{requestId}`: relayed to the blocks-functions service
-  (`GET /v1/tenants/{t}/runs`, `/runs/{requestId}`); runs and their logs live there (`FunctionRuns`), not in OS.
-- `GET deploys` items now carry `buildStatus` (null until the build reported), `errorCount`, `warningCount` and
-  `findings` (first 5 build errors `{ code, where, message, fix }`; only for builds stored before 2026-12, which still hold their report). Full report: `GET monitor/builds/{buildId}`, read from the service.
+- Runs, run logs, live view, status, stats, pod events, the service audit and the deploy list come from the Function BE
+  (the console calls it); OS stores none of them. Build summaries and reports are in the deploy records
+  (`GET .../deploys`, `GET .../deploys/{deployId}`).
+- `GET functionapp/monitor/audit?page=&size=` (function::read): the OS audit (`source: os`: settings, config, plan,
+  lockfile, live commit, permissions, playground sends), newest first, page size 1–100. The dashboard shows it merged
+  with the Function BE audit (`source: service`); one side that cannot answer is left out.
+- `GET functionapp/plan` (function::read) and `PUT functionapp/plan` (function::manage) `{ plan: free|subscribed,
+  maxPods? (1..50, free = 1), size? { cpuRequest, cpuLimit, memoryRequest, memoryLimit } }`: stored on
+  `FunctionAppTenants.Plan`; the Function BE reads it from there.
 
 ## Stores
 
-Root DB: `FunctionAppTenants`, `FunctionAppDeploys`, `FunctionAppServiceBatches` (batch ids, TTL 2 days).
+Root DB: `FunctionAppTenants`.
 Project's IAM (written by OS only for function permissions, see above): `Permissions`, role `Count` in `Roles`.
 Tenant DB: `FunctionWorkspaceBlobs`, `FunctionWorkspaceCommits`, `FunctionWorkspaceHeads`, `FunctionWorkingCopies`,
-`FunctionAppLockfiles`, `FunctionAppScanResults` (code check per commit, index on `CommitId`, TTL 30 d on `CreatedAt`), and monitor data with TTL on `ReceivedAt`:
-`FunctionMinuteStats` (7 d), `FunctionPodEvents` (30 d), `FunctionAppBuilds` (14 d), `FunctionAppAuditEvents` (365 d),
-`FunctionAppMonitorBatches` (2 d).
-`FunctionAppBuilds` rows hold the status, counts and hash of a build; the report text is read from the service when asked.
+`FunctionAppLockfiles`, `FunctionAppSavedRequests` and `FunctionAppAuditEvents` (OS audit, TTL 365 d on `ReceivedAt`).
 New workspaces start with the log-only default files `middleware/default.ts`, `lib/index.ts` and `init.ts`
-(`WorkspaceDefaults`); `functions/`, `middleware/` and `lib/` take up to 4 sub-folders and ids are file names. Runs, logs, builds and audit use their own names, not the old runner's
-collections (`FunctionRuns`, `FunctionRunLogs`, `FunctionBuilds`, `FunctionAuditEvents`, left in place, no longer
-written). Login passwords: tenant secrets
-`fn-app-redis-password`, `fn-app-mongo-password` (type service).
+(`WorkspaceDefaults`); `functions/`, `middleware/` and `lib/` take up to 4 sub-folders and ids are file names.
+No longer written (removed 2026-12-06, left in place, old rows expire by TTL or can be dropped): root
+`FunctionAppDeploys`, `FunctionAppServiceBatches`; tenant `FunctionAppBuilds`, `FunctionPodEvents`, `FunctionMinuteStats`,
+`FunctionAppMonitorBatches`, the service rows of `FunctionAppAuditEvents` (`source: service`); the Blocks Redis keys
+`fnsys:*`; the tenant secrets `fn-app-redis-password`, `fn-app-mongo-password`. Older leftovers:
+`FunctionAppScanResults`, `FunctionAppPendingLockfiles`, and the old runner's `FunctionRuns`, `FunctionRunLogs`,
+`FunctionBuilds`, `FunctionAuditEvents`.

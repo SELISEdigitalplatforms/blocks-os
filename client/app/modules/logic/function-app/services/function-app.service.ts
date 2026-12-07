@@ -1,25 +1,30 @@
-import { api, getRuntimeEnv } from "@/lib/http-client";
+import { api } from "@/lib/http-client";
 import {
   FUNCTION_APP_ENDPOINTS as E,
   FUNCTION_CALL_PREFIX,
 } from "@/modules/logic/function-app/constants/function-app.constant";
 import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
+import { currentTenant, fnFetch, FnServiceError, fnOpenStream, fnRequest } from "@/modules/logic/function-app/services/fn-service.client";
 import {
   type IWorkspaceChangeOp,
   type IWorkspaceChangesResult,
 } from "@/modules/logic/function-app/types/functions-editor.types";
 import type {
   IAuditEvent,
-  IBuildEntry,
   ICommitResult,
   IDeployEntry,
   IDeployRecord,
+  IFnAuditEvent,
+  IFnDeployList,
+  IFnPage,
+  IFnPodEvent,
   IFunctionAppSettings,
   IMinutePoint,
   INpmPackageHit,
   INpmPackageVersions,
   IPage,
   IPodEvent,
+  IRecordLivePayload,
   IFunctionRunDetail,
   IFunctionRunFilters,
   IFunctionRunList,
@@ -103,48 +108,63 @@ export class FunctionAppService {
   restore = (commitId: string, path: string | null, expectedVersion: number): Promise<{ version: number }> =>
     this.http.post(E.WORKSPACE_RESTORE, { commitId, path, expectedVersion });
 
-  // Deploy and control
-  deploy = (commitId: string): Promise<IDeployEntry> => this.http.post(E.DEPLOYS, { commitId });
-
-  getDeploys = (page: number, size: number): Promise<IPage<IDeployEntry>> =>
-    this.http.get(`${E.DEPLOYS}${query({ page, size })}`);
-
-  getDeploy = (deployId: string): Promise<IDeployRecord | null> =>
-    this.http.get(`${E.DEPLOYS}/${encodeURIComponent(deployId)}`);
-
-  rollback = (): Promise<IDeployEntry> => this.http.post(E.ROLLBACK, {});
-
-  pause = (): Promise<void> => this.http.post(E.PAUSE, {});
-
-  resume = (): Promise<void> => this.http.post(E.RESUME, {});
-
-  getStatus = (): Promise<ITenantStatus | null> => this.http.get(E.STATUS);
-
-  getLive = (): Promise<ITenantLive | null> => this.http.get(E.LIVE);
-
-  getRunTail = (requestId: string, after = 0): Promise<IRunLogTail | null> =>
-    this.http.get(`${E.RUNS}/${encodeURIComponent(requestId)}/tail${query({ after })}`);
-
-  /**
-   * A GET Server-Sent Events stream (deploy events, live view). The shared client streams only with POST, so this is
-   * a plain fetch with the console's cookie session and `x-blocks-key`, like every other call of the client.
-   */
-  openStream = async (path: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> => {
-    const headers: Record<string, string> = { Accept: "text/event-stream" };
-    const key = getRuntimeEnv("BLOCKS_X_BLOCKS_KEY");
-    if (key) headers["X-Blocks-Key"] = key;
-    const response = await fetch(`${sameOrigin()}/api/logic${path}`, { headers, credentials: "include", signal });
-    if (!response.ok || !response.body) throw Object.assign(new Error(`stream ${response.status}`), { status: response.status });
-    return response.body;
+  // Deploy and control: the blocks-functions user API, called from here (OS BE never calls it). Long operations answer
+  // 202 at once; their progress comes from the deploy's event stream.
+  deploy = async (commitId: string): Promise<IDeployEntry> => {
+    const accepted = await fnRequest<{ deployId: string }>("/deploys", { method: "POST", body: { commitId } });
+    return acceptedEntry(accepted.deployId, "deploy", commitId);
   };
 
-  deployEventsPath = (deployId: string) => `${E.DEPLOYS}/${encodeURIComponent(deployId)}/events`;
+  /** Newest first, as the service keeps them (`{ items, total }` mapped to the console's page). */
+  getDeploys = async (page: number, size: number): Promise<IPage<IDeployEntry>> => {
+    const list = await fnRequest<IFnDeployList>(`/deploys${query({ page, size })}`);
+    return { items: (list?.items ?? []).map(deployEntryOf), totalCount: list?.total ?? 0 };
+  };
 
-  liveStreamPath = () => E.LIVE_STREAM;
+  getDeploy = (deployId: string): Promise<IDeployRecord | null> => fnRequest(`/deploys/${encodeURIComponent(deployId)}`);
+
+  /** The package-lock.json of a deploy's build, as text exactly as the service stored it; null when it has none (404). */
+  getDeployLockfile = async (deployId: string): Promise<string | null> => {
+    try {
+      const response = await fnFetch(`/deploys/${encodeURIComponent(deployId)}/lockfile`);
+      const text = await response.text();
+      return text.trim() ? text : null;
+    } catch (error) {
+      if (error instanceof FnServiceError && error.status === 404) return null;
+      throw error;
+    }
+  };
+
+  /** OS records what a deploy or rollback that succeeded made live (OS BE never asks the service). */
+  recordLive = (payload: IRecordLivePayload): Promise<IFunctionAppSettings> => this.http.post(E.LIVE, payload);
+
+  rollback = async (): Promise<IDeployEntry> => {
+    const accepted = await fnRequest<{ deployId: string }>("/rollback", { method: "POST" });
+    return acceptedEntry(accepted.deployId, "rollback", null);
+  };
+
+  pause = (): Promise<void> => fnRequest("/pause", { method: "POST" });
+
+  resume = (): Promise<void> => fnRequest("/resume", { method: "POST" });
+
+  getStatus = (): Promise<ITenantStatus | null> => fnRequest("/status");
+
+  getLive = (): Promise<ITenantLive | null> => fnRequest("/live");
+
+  getRunTail = (requestId: string, after = 0): Promise<IRunLogTail | null> =>
+    fnRequest(`/runs/${encodeURIComponent(requestId)}/logs${query({ after })}`);
+
+  /** A Server-Sent Events stream of the service; `lastEventId` resumes after that event. */
+  openStream = (path: string, signal: AbortSignal, lastEventId?: string | null): Promise<ReadableStream<Uint8Array>> =>
+    fnOpenStream(path, signal, lastEventId);
+
+  deployEventsPath = (deployId: string) => `/deploys/${encodeURIComponent(deployId)}/events`;
+
+  liveStreamPath = () => "/live/stream";
 
   /** The live log stream of one function; the service ends it after a few minutes, the caller opens it again. */
   openFunctionLogs = (functionId: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> =>
-    this.openStream(`${E.FUNCTIONS}/${encodeURIComponent(functionId)}${E.FUNCTION_LOGS_STREAM_SUFFIX}`, signal);
+    fnOpenStream(`/functions/${encodeURIComponent(functionId)}/logs/stream`, signal);
 
   // Settings
   getSettings = (): Promise<IFunctionAppSettings> => this.http.get(E.SETTINGS);
@@ -154,25 +174,33 @@ export class FunctionAppService {
 
   // Monitor
   /** Run history from the Function BE (`FunctionRuns`), newest first; `before` pages backwards. */
-  getRuns = (filters: IFunctionRunFilters): Promise<IFunctionRunList> =>
-    this.http.get(`${E.MONITOR_RUNS}${query({ ...filters })}`);
+  getRuns = (filters: IFunctionRunFilters): Promise<IFunctionRunList> => fnRequest(`/runs${query({ ...filters })}`);
 
-  getRun = (requestId: string): Promise<IFunctionRunDetail> =>
-    this.http.get(`${E.MONITOR_RUNS}/${encodeURIComponent(requestId)}`);
+  getRun = (requestId: string): Promise<IFunctionRunDetail> => fnRequest(`/runs/${encodeURIComponent(requestId)}`);
 
-  getStats = (from: string, to: string, functionId?: string | null): Promise<IMinutePoint[]> =>
-    this.http.get(`${E.MONITOR_STATS}${query({ from, to, functionId })}`);
+  /** Minute stats of the project (or one function) from the Function BE; the range is at most 7 days. */
+  getStats = async (from: string, to: string, functionId?: string | null): Promise<IMinutePoint[]> => {
+    const answer = await fnRequest<{ items?: IMinutePoint[] } | null>(`/stats${query({ from, to, functionId })}`);
+    return answer?.items ?? [];
+  };
 
-  getPodEvents = (page: number, size: number): Promise<IPage<IPodEvent>> =>
-    this.http.get(`${E.MONITOR_POD_EVENTS}${query({ page, size })}`);
+  /** Pod events (restarts, OOM kills, scaling) from the Function BE, newest first. */
+  getPodEvents = async (page: number, size: number): Promise<IPage<IPodEvent>> => {
+    const answer = await fnRequest<IFnPage<IFnPodEvent> | null>(`/pod-events${query({ page, size })}`);
+    return { items: (answer?.items ?? []).map(podEventOf), totalCount: answer?.total ?? 0 };
+  };
 
-  getBuilds = (page: number, size: number): Promise<IPage<IBuildEntry>> =>
-    this.http.get(`${E.MONITOR_BUILDS}${query({ page, size })}`);
-
-  getBuild = (buildId: string): Promise<IBuildEntry> => this.http.get(`${E.MONITOR_BUILDS}/${encodeURIComponent(buildId)}`);
-
-  getAudit = (page: number, size: number): Promise<IPage<IAuditEvent>> =>
-    this.http.get(`${E.MONITOR_AUDIT}${query({ page, size })}`);
+  /**
+   * The newest audit entries of both owners, newest first: OS (settings, config, plan, lockfile, live commit) and the
+   * Function BE (deploys, pauses, scans). One side that cannot answer leaves its entries out; both failing is an error.
+   */
+  getAudit = async (page: number, size: number): Promise<IPage<IAuditEvent>> => {
+    const [os, service] = await Promise.allSettled([
+      this.http.get<IPage<IAuditEvent>>(`${E.MONITOR_AUDIT}${query({ page, size })}`),
+      fnRequest<IFnPage<IFnAuditEvent> | null>(`/audit${query({ page, size })}`),
+    ]);
+    return mergeAudit(os, service, size);
+  };
 
   // Packages
   searchPackages = (q: string, size = 20): Promise<INpmPackageHit[]> =>
@@ -235,5 +263,71 @@ export interface IConfigStatus {
   config: Record<string, { set: boolean }>;
   secrets: Record<string, { set: boolean; reason?: SecretReason | null }>;
 }
+
+/** A pod event of the service as the console shows it. */
+const podEventOf = (event: IFnPodEvent): IPodEvent => ({
+  id: event.eventId,
+  kind: event.kind,
+  pod: event.pod ?? null,
+  reason: event.reason,
+  message: event.message,
+  count: event.count,
+  at: event.at,
+});
+
+/** An audit entry of the service as the console shows it (detail values as text). */
+const auditEventOf = (event: IFnAuditEvent): IAuditEvent => ({
+  id: event.eventId,
+  type: event.type,
+  at: event.at,
+  actor: event.actor ?? null,
+  deployId: event.deployId ?? null,
+  source: "service",
+  details: Object.fromEntries(Object.entries(event.details ?? {}).map(([key, value]) => [key, String(value)])),
+});
+
+/** Both audit sides, newest first, at most `size`; one failed side is left out, both failed throws the OS error. */
+export const mergeAudit = (
+  os: PromiseSettledResult<IPage<IAuditEvent>>,
+  service: PromiseSettledResult<IFnPage<IFnAuditEvent> | null>,
+  size: number,
+): IPage<IAuditEvent> => {
+  if (os.status === "rejected" && service.status === "rejected") throw os.reason;
+  const osPage = os.status === "fulfilled" ? os.value : { items: [], totalCount: 0 };
+  const servicePage = service.status === "fulfilled" ? service.value : null;
+  const items = [...osPage.items, ...(servicePage?.items ?? []).map(auditEventOf)].sort((a, b) => b.at.localeCompare(a.at)).slice(0, size);
+  return { items, totalCount: osPage.totalCount + (servicePage?.total ?? 0) };
+};
+
+/** A deploy the service just accepted, until the list shows it. */
+const acceptedEntry = (deployId: string, kind: "deploy" | "rollback", commitId: string | null): IDeployEntry => ({
+  deployId,
+  tenantId: currentTenant(),
+  kind,
+  commitId,
+  buildId: null,
+  requestedBy: null,
+  requestedAt: new Date().toISOString(),
+  status: "queued",
+  stage: "queued",
+  errorCode: null,
+  finishedAt: null,
+});
+
+/** A deploy of the service's list as the console shows it. */
+export const deployEntryOf = (item: IFnDeployList["items"][number]): IDeployEntry => ({
+  deployId: item.deployId,
+  tenantId: currentTenant(),
+  kind: item.kind,
+  commitId: item.commitId ?? null,
+  buildId: item.buildId ?? null,
+  requestedBy: item.requestedBy ?? null,
+  requestedAt: item.createdAt,
+  status: item.status,
+  stage: item.stage,
+  errorCode: item.errorCode ?? null,
+  finishedAt: item.stage === "done" ? item.updatedAt : null,
+  nodeVersion: item.nodeVersion ?? null,
+});
 
 export const functionAppService = new FunctionAppService();

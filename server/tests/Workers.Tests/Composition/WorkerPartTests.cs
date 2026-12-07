@@ -54,7 +54,6 @@ public class WorkerPartTests
             "blocks_logic_workflow_data_trigger_listener",
             "blocks_logic_action_workflow_listener",
             "blocks_logic_action_function_listener",
-            "blocks_logic_function_service_events",
             "blocks_logic_workflow_scheduler_trigger_listener",
             "blocks_logic_workflow_error_trigger_listener",
             "blocks_logic_workflow_import_listener",

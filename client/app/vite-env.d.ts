@@ -29,6 +29,7 @@ interface ImportMetaEnv {
   readonly BLOCKS_RELEASE_CALLBACK_URL: string;
   readonly BLOCKS_STUDIO_BASE_URL: string;
   readonly BLOCKS_STUDIO_CALLBACK_URL: string;
+  readonly BLOCKS_FUNCTIONS_BASE_URL: string;
   readonly BLOCKS_CLOUD_DASHBOARD_URL: string;
 }
 

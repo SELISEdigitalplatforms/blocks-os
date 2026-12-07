@@ -3,7 +3,6 @@ using System.Text.Json.Nodes;
 using Blocks.Genesis;
 using Blocks.Genesis.Notifications;
 using FluentAssertions;
-using Functions.DomainService.TenantApp.Events;
 using Mail.DomainService.Mails;
 using Microsoft.Extensions.DependencyInjection;
 using Scheduler.DomainService.Models;
@@ -25,8 +24,6 @@ public class LogicMessageCompatTests
         typeof(SendMail), typeof(AddExcuationNodeEvent), typeof(WorkflowImportEvent), typeof(DataChangeEvent),
         typeof(BlocksAction), typeof(EmailTriggerEvent), typeof(PublishScheduleCommand), typeof(ErrorTriggerEvent),
         typeof(PushRequested),
-        // The blocks-functions service's events (not cut-off types; fixtures follow the service contract).
-        typeof(FunctionDeployFinished), typeof(FunctionServiceMonitor), typeof(FunctionTenantMinutes),
         // New (story #258), no old sender: the fixture keeps the job message's JSON (the id only) honest.
         typeof(Blocks.DataTransfer.Jobs.DataTransferJobMessage),
     }.ToDictionary(t => t.Name);

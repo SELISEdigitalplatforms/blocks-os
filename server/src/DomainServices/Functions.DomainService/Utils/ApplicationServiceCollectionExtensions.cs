@@ -14,7 +14,7 @@ namespace Functions.DomainService.Utils
         public static IServiceCollection AddFunctionsServices(
             this IServiceCollection services, IConfiguration? configuration = null)
         {
-            // ISecretService (DECISIONS D6): the tenant login passwords live in the secret store.
+            // ISecretService (DECISIONS D6): the in-process secret resolver reads the secret store.
             services.AddBlocksSecrets();
 
             // The secret names a tenant may allow for its functions (FunctionAppConfigService).
@@ -26,11 +26,10 @@ namespace Functions.DomainService.Utils
             return services;
         }
 
-        /// <summary>Worker only: the Action trigger (puts received actions in the tenant inbox) and the service's bus and Redis work.</summary>
+        /// <summary>Worker only: the Action trigger (puts received actions in the tenant inbox).</summary>
         public static IServiceCollection AddFunctionsWorkerServices(this IServiceCollection services)
         {
             services.AddSingleton<IFunctionActionTriggerService, FunctionAppActionTrigger>();
-            services.AddFunctionAppWorkerServices();
             return services;
         }
 

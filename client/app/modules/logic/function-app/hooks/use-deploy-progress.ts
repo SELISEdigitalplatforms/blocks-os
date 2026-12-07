@@ -7,6 +7,11 @@ import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 
 /** How often the record is read when the event stream is not available (proxy, network, a reload of the service). */
 export const DEPLOY_POLL_MS = 2_000;
+/** The stream is opened again this often at most (it ends after 30 min, or when a replica restarts), resuming by event id. */
+export const DEPLOY_STREAM_RECONNECTS = 5;
+export const DEPLOY_RECONNECT_MS = 1_000;
+/** Answers that will not change by asking again: no sign-in, no permission, no such deploy, too many streams. */
+const FINAL_STATUSES: ReadonlySet<number> = new Set([401, 403, 404, 429]);
 
 const parseRecord = (data: string): IDeployRecord | null => {
   try {
@@ -19,9 +24,54 @@ const parseRecord = (data: string): IDeployRecord | null => {
 
 const isOver = (record: IDeployRecord | null) => deployOutcome(record) !== "running";
 
+interface IStreamSteps {
+  accept: (data: string) => void;
+  isOver: () => boolean;
+  setStreaming: (on: boolean) => void;
+  wait: (ms: number) => Promise<void>;
+}
+
+/** One open stream: its `stage` events until it ends or the deploy is over. Answers the last event id seen. */
+const readStream = async (body: ReadableStream<Uint8Array>, steps: IStreamSteps, lastEventId: string | null) => {
+  let last = lastEventId;
+  for await (const event of readSse(body)) {
+    if (event.id) last = event.id;
+    if (event.event === "stage") steps.accept(event.data);
+    if (steps.isOver()) break;
+  }
+  return last;
+};
+
 /**
- * Follows one deploy: the service's `stage` events (each one the whole record), and when the stream fails or ends
- * early, the record every 2 s until the deploy is over. Leaving the screen stops the watching, not the deploy.
+ * The deploy's event stream, opened again with `Last-Event-ID` when an open stream ends or breaks before the deploy is
+ * over (up to 5 times). Returns when the deploy is over, the stream could not be opened, or it was refused for good.
+ */
+const followStream = async (deployId: string, signal: AbortSignal, steps: IStreamSteps) => {
+  let lastEventId: string | null = null;
+  for (let attempt = 0; attempt <= DEPLOY_STREAM_RECONNECTS; attempt++) {
+    let opened = false;
+    try {
+      const body = await functionAppService.openStream(functionAppService.deployEventsPath(deployId), signal, lastEventId);
+      opened = true;
+      steps.setStreaming(true);
+      lastEventId = await readStream(body, steps, lastEventId);
+    } catch (error) {
+      const status = errorInfo(error).status;
+      // Not opened at all (proxy, no stream support) or refused for good: the caller reads the record instead.
+      if (!opened || (status !== null && FINAL_STATUSES.has(status))) return;
+    } finally {
+      steps.setStreaming(false);
+    }
+    if (signal.aborted || steps.isOver()) return;
+    await steps.wait(DEPLOY_RECONNECT_MS * (attempt + 1));
+  }
+};
+
+/**
+ * Follows one deploy: the service's `stage` events (each one the whole record). When an open stream ends or breaks
+ * before the deploy is over it is opened again with `Last-Event-ID` (no state is sent twice), up to 5 times; when it
+ * cannot be opened, the record is read every 2 s until the deploy is over. No request waits for the build. Leaving
+ * the screen stops the watching, not the deploy.
  * The polling also stops when the service has no such deploy (an empty answer or 404): `isMissing` is then true.
  */
 export const useDeployProgress = (deployId: string | null) => {
@@ -65,18 +115,15 @@ export const useDeployProgress = (deployId: string | null) => {
     };
 
     const stream = async () => {
-      try {
-        const body = await functionAppService.openStream(functionAppService.deployEventsPath(deployId), abort.signal);
-        setIsStreaming(true);
-        for await (const event of readSse(body)) {
-          if (event.event === "stage") accept(parseRecord(event.data));
-          if (isOver(latest.current)) break;
-        }
-      } catch {
-        // Falls back to polling below.
-      } finally {
-        setIsStreaming(false);
-      }
+      await followStream(deployId, abort.signal, {
+        accept: (data) => accept(parseRecord(data)),
+        isOver: () => isOver(latest.current),
+        setStreaming: setIsStreaming,
+        wait: (ms) =>
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, ms);
+          }),
+      });
       if (!abort.signal.aborted && !isOver(latest.current)) await poll();
     };
 

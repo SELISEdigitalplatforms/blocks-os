@@ -7,7 +7,7 @@ namespace Functions.DomainService.TenantApp.Workspace
     /// Function and middleware settings files (<c>.blocks/functions/&lt;id&gt;.json</c>, <c>.blocks/middleware/&lt;name&gt;.json</c>).
     /// Checked strictly at save (<see cref="WorkspaceSettingsRules"/>, same shape as the build contract) and passed to
     /// the build request as they are. OS fills <c>id</c>/<c>name</c>/<c>file</c> from the path and removes its own
-    /// fields <c>actions</c> and <c>actionGrantAttempts</c>.
+    /// field <c>actions</c>.
     /// </summary>
     public static class WorkspaceSettings
     {
@@ -16,11 +16,6 @@ namespace Functions.DomainService.TenantApp.Workspace
         /// <summary>OS-only: the Action names a function subscribes to (routed to the inbox, not sent to the builder).</summary>
         public const string ActionsField = "actions";
 
-        /// <summary>
-        /// OS-only: Action runs of the function get a fresh token of the Action's sender for attempts 1 to this number
-        /// (a run grant OS holds when it routes the Action; not sent to the builder).
-        /// </summary>
-        public const string ActionGrantAttemptsField = "actionGrantAttempts";
         private const string PhasesField = "phases";
         private const string OrderField = "order";
         private const string TriggersField = "triggers";
@@ -74,7 +69,6 @@ namespace Functions.DomainService.TenantApp.Workspace
         {
             var entry = Parse(content);
             entry.Remove(ActionsField);
-            entry.Remove(ActionGrantAttemptsField);
             entry["id"] = functionId;
             entry["file"] = file;
             if (entry["name"] is null) entry["name"] = functionId;
@@ -103,12 +97,6 @@ namespace Functions.DomainService.TenantApp.Workspace
             if (!hasAction || settings[ActionsField] is not JsonArray actions) return [];
             return [.. actions.Where(a => a?.GetValueKind() == JsonValueKind.String).Select(a => a!.GetValue<string>())];
         }
-
-        /// <summary>How many attempts of the function's Action runs get a token from a run grant (0 = none).</summary>
-        public static int ActionGrantAttemptsOf(string? content)
-            => Parse(content)[ActionGrantAttemptsField] is JsonValue value && value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<int>(out var attempts)
-                ? Math.Max(0, attempts)
-                : 0;
 
         private static JsonObject Parse(string? content)
         {

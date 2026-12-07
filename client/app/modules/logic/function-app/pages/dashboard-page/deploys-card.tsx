@@ -9,6 +9,7 @@ import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useDeploys, useRollback } from "@/modules/logic/function-app/hooks/use-deploys";
+import { useFollowDeploy, useLiveCatchUp } from "@/modules/logic/function-app/hooks/use-deploy-result";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import type { IDeployEntry } from "@/modules/logic/function-app/types/function-app.types";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
@@ -47,14 +48,15 @@ const DeployRow = ({ deploy }: Readonly<{ deploy: IDeployEntry }>) => {
 };
 
 /** The Rollback button with its confirm dialog; the card shows it only when a rollback can start. */
-const RollbackButton = () => {
+const RollbackButton = ({ onStarted }: Readonly<{ onStarted: (deployId: string) => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const [open, setOpen] = useState(false);
   const rollback = useRollback();
 
   const confirm = async () => {
     try {
-      await rollback.mutateAsync();
+      const entry = await rollback.mutateAsync();
+      onStarted(entry.deployId);
       showSuccessToast({ description: t("DASHBOARD.ROLLBACK_STARTED") });
     } catch (error) {
       showErrorToast({ errors: errorInfo(error).message ?? t("DASHBOARD.ROLLBACK_FAILED") });
@@ -85,20 +87,28 @@ const RollbackButton = () => {
   );
 };
 
-/** Recent deploys and rollbacks with the Node version of each build, and Rollback while a previous version exists and no deploy is running. */
+/**
+ * Recent deploys and rollbacks with the Node version of each build, and Rollback while a previous version exists and no
+ * deploy is running. A rollback started here is followed and recorded in OS when it succeeds; a succeeded deploy OS has
+ * not recorded yet (its console was closed early) is recorded here.
+ */
 export const DeploysCard = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const { data: settings } = useFunctionAppSettings();
   const { data: deploys, isError } = useDeploys(ROWS);
+  const [rollbackId, setRollbackId] = useState<string | null>(null);
+  useFollowDeploy(rollbackId);
   const items = deploys?.items ?? [];
-  const canRollback = !!settings?.previousCommitId && !items.some(isRunning);
+  const running = items.some(isRunning);
+  useLiveCatchUp(items, settings?.liveDeployId, !!settings && !!deploys && !running);
+  const canRollback = !!settings?.previousCommitId && !running;
 
   return (
     <Card>
       <CardContent className="flex flex-col gap-3 p-5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-base font-semibold">{t("DASHBOARD.DEPLOYS")}</span>
-          {canRollback && <RollbackButton />}
+          {canRollback && <RollbackButton onStarted={setRollbackId} />}
         </div>
         {isError && <p className="text-xs text-error">{t("DASHBOARD.DEPLOYS_FAILED")}</p>}
         {!isError && items.length === 0 && <p className="text-xs text-medium-emphasis">{t("DASHBOARD.NO_DEPLOYS")}</p>}

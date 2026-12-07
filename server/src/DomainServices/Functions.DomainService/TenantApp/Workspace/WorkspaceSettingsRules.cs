@@ -6,7 +6,7 @@ namespace Functions.DomainService.TenantApp.Workspace
     /// <summary>
     /// Strict checks of the settings files at save, the same shape the builder takes (blocks-functions
     /// <c>packages/contracts/src/build.ts</c>: <c>functionSchema</c>, <c>middlewareSchema</c>), plus the OS-only
-    /// <c>actions</c> and <c>actionGrantAttempts</c>. <c>access</c> is checked by <see cref="WorkspaceAccessRules"/>. An unknown field is refused here, so the build never fails on it later.
+    /// <c>actions</c>. <c>access</c> is checked by <see cref="WorkspaceAccessRules"/>. An unknown field is refused here, so the build never fails on it later.
     /// One list entry per field: a new field is one new line.
     /// </summary>
     public static class WorkspaceSettingsRules
@@ -58,7 +58,6 @@ namespace Functions.DomainService.TenantApp.Workspace
             ["rateLimitPerMinute"] = n => IsInt(n, 1, int.MaxValue) ? null : "rateLimitPerMinute is a positive whole number.",
             [InvalidTokenField] = n => IsOneOf(n, InvalidTokenModes) ? null : "invalidToken is refuse or anonymous.",
             ["allowImpersonatedToken"] = n => IsBool(n) ? null : "allowImpersonatedToken is true or false.",
-            [WorkspaceSettings.ActionGrantAttemptsField] = n => IsInt(n, 1, FunctionAppOptions.RunGrantOptions.MaxAttemptsLimit) ? null : "actionGrantAttempts is a whole number from 1 to 10.",
             ["schema"] = _ => null,
         };
 

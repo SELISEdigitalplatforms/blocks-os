@@ -39,7 +39,7 @@ import {
 import { toPersistedNode } from "@/modules/logic/workflow/utils/to-persisted-node";
 import { WorkflowExecutions } from "@/modules/logic/workflow/components/workflow-execution";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { showErrorToast } from "@/hooks/use-toast";
+import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { PublishWorkflowAction } from "@/modules/logic/workflow/components/publish-workflow-action";
 import { WorkflowVersions } from "@/modules/logic/workflow/components/workflow-version";
 import { useGetLastSuccessfulExecution } from "@/modules/logic/workflow/hooks";
@@ -50,6 +50,17 @@ import { RenameWorkflow } from "@/modules/logic/workflow/components/rename-workf
 import { WorkflowSettings } from "@/modules/logic/workflow/components/workflow-settings/workflow-settings";
 import { useWorkflowExport } from "@/modules/logic/workflow/hooks/use-workflow-transfer";
 import { EXECUTION_ID_PARAM } from "@/modules/logic/workflow/constants/workflow-execution.constant";
+import { Workflow, WorkflowEdge } from "@/modules/logic/workflow/models/workflow.model";
+
+/** An edge as stored: without the colours and markers the executions view puts on a run's edges. */
+const toPlainEdge = (edge: WorkflowEdge): WorkflowEdge => {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { markerEnd, className, style, data, ...rest } = edge;
+  if (!data) return rest as WorkflowEdge;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { isExecutionTraversed, ...plainData } = data as Record<string, unknown>;
+  return { ...rest, data: plainData } as WorkflowEdge;
+};
 
 const WORKFLOW_TABS = ["editor", "executions", "versions"] as const;
 type WorkflowTab = (typeof WORKFLOW_TABS)[number];
@@ -146,6 +157,24 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
   });
 
   const handleManualSave = () => saveNow();
+
+  // A run's workflow replaces the editor's, unsaved: the user saves it (or not) from the editor.
+  const handleCopyExecutionToEditor = (snapshot: Workflow) => {
+    const current = data?.data;
+    if (!current) return;
+    workflowStore.getState().setWorkflow({
+      ...current,
+      nodes: snapshot.nodes.map((node) => toPersistedNode(node) as Workflow["nodes"][number]),
+      edges: snapshot.edges.map(toPlainEdge),
+      items: [],
+      nodeExecutions: [],
+    });
+    // The editor shows no run's results: they belong to the editor's own last run, not this copy.
+    workflowStore.getState().clearStepExecutionData();
+    workflowStore.setState({ hasUnsavedChanges: true });
+    setActiveTab("editor");
+    showSuccessToast({ description: t("WORKFLOW_DETAILS.EXECUTION_COPIED_TO_EDITOR") });
+  };
   const showDirtyBanner =
     !isLoading && isFetchedAfterMount && data?.data?.isDirty && !isDirtyBannerDismissed;
 
@@ -323,7 +352,7 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
             </TabsContent>
 
             <TabsContent value="executions" className="flex-1 overflow-hidden">
-              <WorkflowExecutions />
+              <WorkflowExecutions onCopyToEditor={handleCopyExecutionToEditor} />
             </TabsContent>
 
             <TabsContent value="versions" className="flex-1 overflow-hidden">
