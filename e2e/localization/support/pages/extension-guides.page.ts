@@ -33,7 +33,9 @@ export class ExtensionGuidesPage {
     this.heading = page.getByRole("heading", { name: "Extension Guides" });
     this.setupHeading = page.getByRole("heading", { name: "Set up a Blocks instance" });
     this.jsonSetupHeading = page.getByRole("heading", { name: "JSON setup" });
-    this.manageSavedInstancesHeading = page.getByRole("heading", { name: "Manage saved instances" });
+    this.manageSavedInstancesHeading = page.getByRole("heading", {
+      name: "Manage saved instances",
+    });
     this.connectBlocksText = page.getByText(/Connect SELISE Blocks/);
   }
 
@@ -132,7 +134,13 @@ export class ExtensionGuidesPage {
     await expect
       .poll(
         async () => {
-          if (await this.page.getByText("Copied").isVisible().catch(() => false)) return "toast";
+          if (
+            await this.page
+              .getByText("Copied")
+              .isVisible()
+              .catch(() => false)
+          )
+            return "toast";
           const label = await button.getAttribute("aria-label");
           if (label && /copied/i.test(label)) return "label";
           try {
@@ -149,7 +157,9 @@ export class ExtensionGuidesPage {
   }
 
   async expectAlternativeSetupOptionsVisible() {
-    await expect(this.page.getByRole("heading", { name: "Alternative setup options" })).toBeVisible();
+    await expect(
+      this.page.getByRole("heading", { name: "Alternative setup options" }),
+    ).toBeVisible();
   }
 
   async expectActiveInstanceVisible() {

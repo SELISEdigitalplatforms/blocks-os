@@ -277,9 +277,7 @@ test.describe("Glossary — frontend on the new backend (SPEC7)", () => {
           await glossary.searchGlossaries(names.g1);
           await glossary.openDeleteGlossaryDialog(names.g1);
           // G1 is global: the count is every key in the project.
-          await glossary.expectDeleteUsage(
-            /^Applies to every key in the project \(\d+ keys?\)\.$/,
-          );
+          await glossary.expectDeleteUsage(/^Applies to every key in the project \(\d+ keys?\)\.$/);
           expect(usage).toHaveLength(1);
           const url = new URL(usage[0]);
           expect(url.searchParams.get("itemId")).toBe(ids.g1);
@@ -470,7 +468,10 @@ test.describe("Glossary — frontend on the new backend (SPEC7)", () => {
           await glossary.expectVersionConflict();
           await glossary.reloadLatest();
           await expect(
-            glossary.editorSheet.getByRole("button", { name: `Remove variant ${variant}`, exact: true }),
+            glossary.editorSheet.getByRole("button", {
+              name: `Remove variant ${variant}`,
+              exact: true,
+            }),
           ).toBeVisible({ timeout: 15_000 });
           await glossary.clickUpdateButton();
           await glossary.expectEditSuccess(names.g1);
