@@ -134,8 +134,8 @@ test.describe("Extension Guides", () => {
       await guides.copyButton("Copy X-Blocks-Key");
       await expect(
         page.getByRole("heading", { name: "Get the runtime configuration" }),
-      ).toBeVisible();
-      await guides.copyButton("Copy Terminal command");
+      ).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Copy Terminal command" })).toHaveCount(0);
     });
 
     await test.step("Manage saved instances section is visible", async () => {
