@@ -35,7 +35,7 @@ describe("fn-service client", () => {
 
     expect(answer.deployId).toBe("d1");
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://blocks.test/api/fn-service/v1/tenants/PROJ1/deploys");
+    expect(url).toBe("https://blocks.test/api/fn-service/tenants/PROJ1/deploys");
     expect(init?.method).toBe("POST");
     expect(init?.credentials).toBe("include");
     expect((init?.headers as Record<string, string>)["x-blocks-key"]).toBe("PROJ1");
