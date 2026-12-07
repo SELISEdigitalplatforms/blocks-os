@@ -1,5 +1,11 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import { InfiniteQueryObserver, QueryClient, QueryObserver } from "@tanstack/react-query";
+import {
+  InfiniteQueryObserver,
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { languageManagerService } from "@/modules/localization/services/language-manager.service";
@@ -669,6 +675,129 @@ describe("localization/hooks/use-language-manager", () => {
     const { result } = renderQ(() => hooks.useGetModuleKeyCount(""));
     expect(result.current.fetchStatus).toBe("idle");
     expect(svc.fetchBlocksLanguageKey).not.toHaveBeenCalled();
+  });
+
+  describe("module key count prefetch (SPEC27)", () => {
+    // A client that keeps unobserved data, as the app's does, so prefetched counts survive until the dialog mounts.
+    const renderWithClient = <T>(cb: () => T) => {
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const wrapper = ({ children }: { children: React.ReactNode }) =>
+        createElement(QueryClientProvider, { client: queryClient }, children);
+      return { queryClient, wrapper, ...renderHook(cb, { wrapper }) };
+    };
+
+    it("usePrefetchModuleKeyCount should fetch one key of the module into the count query", async () => {
+      svc.fetchBlocksLanguageKey.mockResolvedValue({ totalCount: 4, keys: [{}] } as never);
+      const { result, queryClient } = renderWithClient(() => hooks.usePrefetchModuleKeyCount());
+
+      result.current("m1");
+
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(
+            localizationQueryKeys.languageKeys.countByModule("tenant-1", "m1"),
+          ),
+        ).toEqual({ totalCount: 4, keys: [{}] }),
+      );
+      expect(svc.fetchBlocksLanguageKey).toHaveBeenCalledTimes(1);
+      expect(svc.fetchBlocksLanguageKey).toHaveBeenCalledWith(
+        expect.objectContaining({ pageNumber: 0, pageSize: 1, moduleIds: ["m1"] }),
+      );
+    });
+
+    it("usePrefetchModuleKeyCount should do nothing without a module id", () => {
+      const { result } = renderWithClient(() => hooks.usePrefetchModuleKeyCount());
+      result.current("");
+      expect(svc.fetchBlocksLanguageKey).not.toHaveBeenCalled();
+    });
+
+    it("usePrefetchModuleKeyCount should not ask again while the count is still fresh", async () => {
+      svc.fetchBlocksLanguageKey.mockResolvedValue({ totalCount: 4, keys: [] } as never);
+      const { result, queryClient } = renderWithClient(() => hooks.usePrefetchModuleKeyCount());
+      const key = localizationQueryKeys.languageKeys.countByModule("tenant-1", "m1");
+
+      result.current("m1");
+      await waitFor(() => expect(queryClient.getQueryData(key)).toBeDefined());
+      result.current("m1");
+      result.current("m1");
+
+      expect(svc.fetchBlocksLanguageKey).toHaveBeenCalledTimes(1);
+    });
+
+    it("usePrefetchModuleKeyCount should keep tenants apart", async () => {
+      svc.fetchBlocksLanguageKey.mockResolvedValue({ totalCount: 1, keys: [] } as never);
+      project.tenantId = "tenant-2";
+      const { result, queryClient } = renderWithClient(() => hooks.usePrefetchModuleKeyCount());
+
+      result.current("m1");
+
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(
+            localizationQueryKeys.languageKeys.countByModule("tenant-2", "m1"),
+          ),
+        ).toBeDefined(),
+      );
+      expect(
+        queryClient.getQueryData(localizationQueryKeys.languageKeys.countByModule("tenant-1", "m1")),
+      ).toBeUndefined();
+    });
+
+    it("useGetModuleKeyCount should open with a prefetched count without loading or asking again", async () => {
+      svc.fetchBlocksLanguageKey.mockResolvedValue({ totalCount: 9, keys: [] } as never);
+      const { result: prefetch, queryClient, wrapper } = renderWithClient(() =>
+        hooks.usePrefetchModuleKeyCount(),
+      );
+      prefetch.current("m1");
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(
+            localizationQueryKeys.languageKeys.countByModule("tenant-1", "m1"),
+          ),
+        ).toBeDefined(),
+      );
+
+      const { result } = renderHook(() => hooks.useGetModuleKeyCount("m1"), { wrapper });
+
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.isFetching).toBe(false);
+      expect(result.current.data).toBe(9);
+      expect(svc.fetchBlocksLanguageKey).toHaveBeenCalledTimes(1);
+    });
+
+    it("useGetModuleKeyCount should check a count older than the fresh window again on open", async () => {
+      svc.fetchBlocksLanguageKey.mockResolvedValue({ totalCount: 5, keys: [] } as never);
+      const { queryClient, wrapper } = renderWithClient(() => null);
+      const key = localizationQueryKeys.languageKeys.countByModule("tenant-1", "m1");
+      queryClient.setQueryData(key, { totalCount: 2, keys: [] }, {
+        updatedAt: Date.now() - hooks.MODULE_KEY_COUNT_STALE_MS - 1,
+      });
+
+      const { result } = renderHook(() => hooks.useGetModuleKeyCount("m1"), { wrapper });
+
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.data).toBe(2);
+      expect(result.current.isFetching).toBe(true);
+      await waitFor(() => expect(result.current.data).toBe(5));
+      expect(result.current.isFetching).toBe(false);
+      expect(svc.fetchBlocksLanguageKey).toHaveBeenCalledTimes(1);
+    });
+
+    it("useGetModuleKeyCount should fetch again after key lists are invalidated", async () => {
+      svc.fetchBlocksLanguageKey
+        .mockReset()
+        .mockResolvedValueOnce({ totalCount: 3, keys: [] } as never)
+        .mockResolvedValueOnce({ totalCount: 4, keys: [] } as never);
+      const { result, queryClient } = renderWithClient(() => hooks.useGetModuleKeyCount("m1"));
+      await waitFor(() => expect(result.current.data).toBe(3));
+
+      await queryClient.invalidateQueries({ queryKey: localizationQueryKeys.languageKeys.all });
+
+      await waitFor(() => expect(result.current.data).toBe(4));
+      expect(svc.fetchBlocksLanguageKey).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("useGetLanguageModules should fetch modules", async () => {
