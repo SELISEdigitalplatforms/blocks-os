@@ -69,9 +69,7 @@ namespace Functions.DomainService.Tests.TenantApp
         [InlineData("""{ "rateLimitPerMinute": 1.5 }""", "rateLimitPerMinute")]
         [InlineData("""{ "visibility": "public", "invalidToken": "ignore" }""", "invalidToken")]
         [InlineData("""{ "allowImpersonatedToken": "yes" }""", "allowImpersonatedToken")]
-        [InlineData("""{ "actionGrantAttempts": 0 }""", "actionGrantAttempts")]
-        [InlineData("""{ "actionGrantAttempts": 11 }""", "actionGrantAttempts")]
-        [InlineData("""{ "actionGrantAttempts": "3" }""", "actionGrantAttempts")]
+        [InlineData("""{ "actionGrantAttempts": 3 }""", "actionGrantAttempts")]
         public void FunctionSettings_UnknownFieldsAndBadValues_AreRefusedAtSave(string settings, string field)
             => WorkspaceSettings.Problem(OrdersSettings, settings).Should().Contain(field);
 
@@ -164,15 +162,6 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public void PackageRanges_AreRefusedForTheBuild()
-        {
-            var act = () => BuildRequestComposer.PackagesOf("""{ "dependencies": { "zod": "^3.0.0", "dayjs": "1.11.10" } }""");
-
-            act.Should().Throw<FunctionAppException>().Where(e => e.StatusCode == 400 && e.Message.Contains("zod@^3.0.0"));
-            BuildRequestComposer.PackagesOf("""{ "dependencies": { "dayjs": "1.11.10" } }""")["dayjs"]!.GetValue<string>().Should().Be("1.11.10");
-        }
-
-        [Fact]
         public void AccessRules_ForSignedInCallers_AreAccepted_AndPassedToTheBuild()
         {
             const string settings = """{ "visibility": "private", "access": { "roles": ["admin"], "permissions": ["orders::write"], "roleMatch": "all", "permissionMatch": "any", "combine": "and" } }""";
@@ -180,15 +169,6 @@ namespace Functions.DomainService.Tests.TenantApp
             WorkspaceSettings.Problem(OrdersSettings, """{ "access": { "roles": ["admin"] } }""").Should().BeNull("visibility defaults to private");
 
             WorkspaceSettings.FunctionEntry("orders", OrdersFile, settings)["access"]!["combine"]!.GetValue<string>().Should().Be("and");
-        }
-
-        [Fact]
-        public void ActionGrantAttempts_IsAccepted_ButKeptFromTheBuild_ItIsAnOsSetting()
-        {
-            const string settings = """{ "triggers": ["action"], "actions": ["order.created"], "actionGrantAttempts": 3 }""";
-            WorkspaceSettings.Problem(OrdersSettings, settings).Should().BeNull();
-            WorkspaceSettings.FunctionEntry("orders", OrdersFile, settings).ContainsKey("actionGrantAttempts").Should().BeFalse();
-            WorkspaceSettings.ActionGrantAttemptsOf(settings).Should().Be(3);
         }
 
         [Fact]
@@ -243,15 +223,6 @@ namespace Functions.DomainService.Tests.TenantApp
             WorkspaceSettings.Problem(WorkspacePathRules.ActionsFile, """[{ "name": "order.created", "payload": { "orderId": "string" } }]""").Should().BeNull();
             WorkspaceSettings.Problem(WorkspacePathRules.ActionsFile, """{ "name": "order.created" }""").Should().Contain("JSON array");
             WorkspaceSettings.Problem(WorkspacePathRules.ActionsFile, """[{ "name": "order.created" }]""").Should().Contain("payload");
-        }
-
-        [Fact]
-        public void Actions_GoIntoTheDeployBody_OnlyAsAJsonArray()
-        {
-            BuildRequestComposer.ActionsOf(null).Should().BeNull();
-            BuildRequestComposer.ActionsOf("""[{ "name": "a", "payload": {} }]""")!.Count.Should().Be(1);
-            var act = () => BuildRequestComposer.ActionsOf("{}");
-            act.Should().Throw<FunctionAppException>();
         }
     }
 }

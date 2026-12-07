@@ -118,6 +118,29 @@ describe("DeployDialog", () => {
     expect(screen.getByText("All 9 steps done")).toBeVisible();
   });
 
+  it("Succeeded_RecordsTheLiveCommitAndTheBuildLockfileInOs_Once", async () => {
+    // OS BE never asks the service: the console carries the result (live commit, lockfile text as stored).
+    const lockfile = '{ "lockfileVersion": 3, "packages": {} }';
+    service.current.getDeployLockfile.mockResolvedValue(lockfile);
+    service.current.recordLive.mockResolvedValue(settingsFixture({ deployedCommitId: C13 }));
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: record({ status: "succeeded", stage: "done" }) }]));
+    renderDialog();
+    fireEvent.click(await screen.findByRole("button", { name: DEPLOY_V13 }));
+
+    await waitFor(() => expect(service.current.recordLive).toHaveBeenCalledWith({ deployId: "d1", kind: "deploy", commitId: C13, lockfile }));
+    expect(service.current.getDeployLockfile).toHaveBeenCalledWith("d1");
+    expect(service.current.recordLive).toHaveBeenCalledTimes(1);
+  });
+
+  it("Failed_RecordsNothingInOs", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: failedRecord }]));
+    renderDialog();
+    fireEvent.click(await screen.findByRole("button", { name: DEPLOY_V13 }));
+
+    expect(await screen.findByText("A package needs an update")).toBeVisible();
+    expect(service.current.recordLive).not.toHaveBeenCalled();
+  });
+
   it("Failed_ShowsAPlainReasonWithItsFix_AndDeploysAgain", async () => {
     service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: failedRecord }]));
     renderDialog();
@@ -175,6 +198,6 @@ describe("DeployDialog", () => {
 
     expect(await screen.findByText("v13 is live")).toBeVisible();
     expect(service.current.deploy).not.toHaveBeenCalled();
-    expect(service.current.openStream).toHaveBeenCalledWith("/functionapp/deploys/d9/events", expect.anything());
+    expect(service.current.openStream).toHaveBeenCalledWith("/deploys/d9/events", expect.anything(), null);
   });
 });

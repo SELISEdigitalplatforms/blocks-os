@@ -62,6 +62,41 @@ export const setAccess = (
 export const setVisibility = (visibility: FunctionAccess): Partial<IFunctionSettings> =>
   visibility === "public" ? { visibility, access: undefined } : { visibility };
 
+/** Same limit as the build contract (`ACCESS_LIMITS.maxResourceLength`). */
+export const MAX_RESOURCE_CHARS = 256;
+
+/** "Who can call it": anyone, any signed-in user (optionally with role / permission rules), or users with an IAM permission. */
+export type CallerMode = "public" | "signed-in" | "permission";
+
+export const callerModeOf = (settings: IFunctionSettings): CallerMode => {
+  if (settings.visibility === "public") return "public";
+  return typeof settings.access?.resource === "string" ? "permission" : "signed-in";
+};
+
+/** The resource first offered for a function: `Service::Controller::Action` like Blocks endpoints. */
+export const defaultResource = (functionId: string) => `fn::${functionId}::call`;
+
+/**
+ * Changes the caller mode. A permission replaces the role / permission rules (the build refuses both together); leaving
+ * the permission mode removes it.
+ */
+export const setCallerMode = (settings: IFunctionSettings, mode: CallerMode, functionId: string): Partial<IFunctionSettings> => {
+  if (mode === "public") return setVisibility("public");
+  if (mode === "permission") {
+    const resource = settings.access?.resource ?? defaultResource(functionId);
+    return { visibility: "private", access: { resource } };
+  }
+  return callerModeOf(settings) === "permission" ? { visibility: "private", access: undefined } : { visibility: "private" };
+};
+
+/** Why a resource cannot be saved (same rule as the save check), or null. */
+export const resourceProblem = (value: string): "blank" | "long" | "upper" | null => {
+  if (value.trim().length === 0) return "blank";
+  if (value.length > MAX_RESOURCE_CHARS) return "long";
+  // IAM lowercases resources on edit and the door matches exactly.
+  return value === value.toLowerCase() ? null : "upper";
+};
+
 type Translate = (key: string, options?: Record<string, string | number>) => string;
 
 const CLAUSE_KEYS = {

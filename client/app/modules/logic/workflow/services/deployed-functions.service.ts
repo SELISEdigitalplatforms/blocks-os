@@ -12,6 +12,8 @@ export interface IDeployedFunctionAccess {
   roleMatch: string;
   permissionMatch: string;
   combine: string;
+  /** The IAM permission the Blocks protected-endpoint check needs (then the lists are empty). */
+  resource?: string | null;
 }
 
 /** A function of the live (deployed) version, as `GET functionapp/functions` returns it. */

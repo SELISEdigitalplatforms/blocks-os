@@ -55,4 +55,10 @@ describe("readSse", () => {
     const error = '{"runId":"r1","status":"FAILED","errorCode":"USER_ERROR","message":"boom"}';
     expect(await all(bodyOf(`event: error\ndata: ${error}\n\n`))).toEqual([{ event: "error", data: error }]);
   });
+
+  it("gives each event its id, for Last-Event-ID resume; an event without id has none", async () => {
+    const events = await all(bodyOf("id: t1/running/building\nevent: stage\ndata: {}\n\n", "event: stage\ndata: {}\n\n"));
+    expect(events[0].id).toBe("t1/running/building");
+    expect(events[1].id).toBeUndefined();
+  });
 });

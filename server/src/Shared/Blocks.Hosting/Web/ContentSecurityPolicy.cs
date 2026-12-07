@@ -36,6 +36,8 @@ public static class ContentSecurityPolicy
         "BLOCKS_OS_BASE_URL",
         "BLOCKS_OS_URL",
         "BLOCKS_APP_URL",
+        // the blocks-functions user API (deploy, status, live, runs, logs, scans) the console calls directly.
+        "BLOCKS_FUNCTIONS_BASE_URL",
         // data: fetched by the data-gateway schema preview and the import modal.
         "BLOCKS_GRAPHQL_PUBLIC_URL",
         "BLOCKS_DATA_IMPORT_SAMPLE_FILE",

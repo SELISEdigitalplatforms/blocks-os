@@ -1,3 +1,5 @@
+using Functions.DomainService.TenantApp.Access;
+
 namespace Functions.DomainService.TenantApp.Workspace
 {
     /// <summary>
@@ -45,13 +47,16 @@ namespace Functions.DomainService.TenantApp.Workspace
         private readonly IWorkingCopyRepository _copies;
         private readonly IWorkspaceFileChecker _checker;
         private readonly WorkspaceDrafts _drafts;
+        private readonly IFunctionPermissionService? _permissions;
 
-        public WorkspaceService(IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, IWorkingCopyRepository copies, IWorkspaceFileChecker checker)
+        /// <param name="permissions">Registers the IAM permission of a function's <c>access.resource</c> on save; null = none (tests).</param>
+        public WorkspaceService(IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, IWorkingCopyRepository copies, IWorkspaceFileChecker checker, IFunctionPermissionService? permissions = null)
         {
             _blobs = blobs;
             _commits = commits;
             _copies = copies;
             _checker = checker;
+            _permissions = permissions;
             _drafts = new WorkspaceDrafts(blobs, commits, copies);
         }
 
@@ -90,6 +95,7 @@ namespace Functions.DomainService.TenantApp.Workspace
             if (settingsProblem is not null) throw FunctionAppException.BadRequest(settingsProblem);
 
             var copy = await _drafts.LoadForChangeAsync(tenantId, userId, expectedVersion, cancellationToken);
+            await RegisterPermissionAsync(tenantId, userId, path, content, copy, cancellationToken);
             var hash = await _blobs.PutAsync(tenantId, content, cancellationToken);
             copy.Files.RemoveAll(f => f.Path == path);
             copy.Files.Add(new WorkspaceFileRef { Path = path, Hash = hash, Size = size });
@@ -98,6 +104,21 @@ namespace Functions.DomainService.TenantApp.Workspace
             await _drafts.SaveAsync(copy, expectedVersion, cancellationToken);
             var findings = WorkspacePathRules.IsSource(path) ? await _checker.CheckAsync(tenantId, path, content, cancellationToken) : [];
             return new WorkspaceSaveResult(copy.Version, hash, findings);
+        }
+
+        /// <summary>
+        /// Before a function settings file with <c>access.resource</c> is stored: its IAM permission exists (a failure
+        /// refuses the save, so a retry does both). A save that then loses to a newer version leaves an unused permission
+        /// with no roles, which the next deploy archives.
+        /// </summary>
+        private async Task RegisterPermissionAsync(string tenantId, string userId, string path, string content, WorkingCopyEntity copy, CancellationToken cancellationToken)
+        {
+            if (_permissions is null || WorkspaceAccessRules.ResourceOf(content) is null) return;
+            var functionId = FunctionResourceUsage.FunctionIdOfSettings(path);
+            if (functionId is null) return;
+            var old = copy.Files.FirstOrDefault(f => f.Path == path);
+            var oldContent = old is null ? null : (await _blobs.GetManyAsync(tenantId, [old.Hash], cancellationToken)).GetValueOrDefault(old.Hash);
+            await _permissions.RegisterAsync(new FunctionSettingsSave(tenantId, userId, functionId, oldContent, content), cancellationToken);
         }
 
         public async Task<long> DeleteFileAsync(string tenantId, string userId, string path, long expectedVersion, CancellationToken cancellationToken = default)

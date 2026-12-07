@@ -1,4 +1,5 @@
-import { useT } from "@seliseblocks/genesis-os";
+import { Link } from "react-router";
+import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import {
   Tooltip,
@@ -12,6 +13,22 @@ import { BadgeAlert, BadgeCheck } from "lucide-react";
 import { useMemo } from "react";
 import { PermissionState, useRoleDetailsStore } from "./role-details-state";
 import { getGrantPermissionTooltip } from "@blocks-idp/iam/utils/grant-scope";
+import { functionIdOf } from "./function-permissions";
+/** "Open function": the settings of the function whose `access.resource` this permission is. */
+const OpenFunctionLink = ({ functionId }: Readonly<{ functionId: string }>) => {
+  const { t } = useT("os.idp.roles");
+  const scoped = useScopedPath();
+  return (
+    <Link
+      to={scoped(`functions/${functionId}`)}
+      className="shrink-0 whitespace-nowrap text-xs text-primary hover:underline"
+      onClick={(event) => event.stopPropagation()}
+    >
+      {t("PERMISSION_TOGGLE_CARD.OPEN_FUNCTION")}
+    </Link>
+  );
+};
+
 type PermissionToggleCardProps = {
   permission: PermissionState;
   checked: boolean;
@@ -29,6 +46,7 @@ export const PermissionToggleCard = ({
   isAllDependentPermissionsChecked,
 }: PermissionToggleCardProps) => {
   const { t } = useT("os.idp.roles");
+  const functionId = functionIdOf(permission);
   const isEditMode = useRoleDetailsStore((state) => state.isEditMode);
   // A permission the caller does not hold can be neither added nor removed.
   const isLocked = useRoleDetailsStore(
@@ -103,6 +121,7 @@ export const PermissionToggleCard = ({
           </span>
         </div>
       </label>
+      {functionId && <OpenFunctionLink functionId={functionId} />}
     </div>
   );
   if (!isLocked || !isEditMode) return card;

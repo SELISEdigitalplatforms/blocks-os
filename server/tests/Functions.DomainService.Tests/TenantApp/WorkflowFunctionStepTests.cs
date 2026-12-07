@@ -354,13 +354,8 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public void The_node_runs_steps_saved_as_v3_and_the_legacy_node_v1_v2()
-        {
-            ((INodeExecutor)Node()).Versions.Should().BeEquivalentTo("v3");
-            var factory = new Mock<IHttpClientFactory>();
-            ((INodeExecutor)new ActionFunctionLegacyNode(factory.Object, _auth.Object, Options.Create(new FunctionAppOptions()), _tenants.Object)).Versions
-                .Should().BeEquivalentTo("v1", "v2");
-        }
+        public void The_node_runs_steps_saved_as_v1_v2_and_v3()
+            => ((INodeExecutor)Node()).Versions.Should().BeEquivalentTo("v1", "v2", "v3");
 
         private sealed record SentRequest(string Method, string Url, Dictionary<string, string> Headers, string? Body);
 

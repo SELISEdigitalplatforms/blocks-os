@@ -80,6 +80,7 @@ namespace Identifier.DomainService.Tests.Services
     public partial class ProjectManagementServiceTests
     {
         private readonly Mock<IProjectRepository> _repo = new();
+        private const string MainConnection = "mongodb://localhost";
         private readonly Mock<IBlocksSecret> _blocksSecret = new();
         private readonly Mock<IMessageClient> _messageClient = new();
         private readonly Mock<IStorageDriverService> _storage = new();
@@ -103,16 +104,17 @@ namespace Identifier.DomainService.Tests.Services
                 })
                 .Build();
 
-            _blocksSecret.SetupGet(s => s.DatabaseConnectionString).Returns("mongodb://localhost");
+            _blocksSecret.SetupGet(s => s.DatabaseConnectionString).Returns(MainConnection);
             _encoding.Setup(e => e.EncodeToBase26Async(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>()))
                      .ReturnsAsync("abcde");
         }
 
-        private ProjectManagementService Service(IConfiguration? configuration = null) => new(
+        private ProjectManagementService Service(IConfiguration? configuration = null, ITenantDbConnectionProtector? connectionProtector = null) => new(
             _repo.Object, _blocksSecret.Object, _messageClient.Object, configuration ?? _configuration,
             _storage.Object, _tenants.Object, _certManager.Object, _encoding.Object, _cache.Object,
             new CryptoService(),
-            HttpFactoryStub.Unreachable());
+            HttpFactoryStub.Unreachable(),
+            connectionProtector ?? Blocks.TestSupport.TestTenantDbKeys.NoKey());
 
         // The environment's CNAME label, which the shared API host is built from.
         private static IConfiguration WithCnameRecordDomain(string label) =>
@@ -140,6 +142,49 @@ namespace Identifier.DomainService.Tests.Services
             _repo.Verify(r => r.UpdateTenantAssetAsync(It.IsAny<TenantAsset>()), Times.Once);
             _repo.Verify(r => r.InsertProjectAsync(It.IsAny<Tenant>()), Times.Once);
             _messageClient.Verify(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<Tenant>>()), Times.Once);
+        }
+
+        // The new tenant is written to the root DB and queued for the worker: both must carry the encrypted string.
+        [Fact]
+        public async Task SaveProjectAsync_WithKey_StoresAndQueuesEncryptedConnection()
+        {
+            using var _ = new BlocksTestContext();
+            Tenant? inserted = null;
+            Tenant? queued = null;
+            _repo.Setup(r => r.InsertProjectAsync(It.IsAny<Tenant>())).Callback<Tenant>(t => inserted = t).Returns(Task.CompletedTask);
+            _messageClient.Setup(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<Tenant>>()))
+                .Callback<ConsumerMessage<Tenant>>(m => queued = m.Payload).Returns(Task.CompletedTask);
+            var request = new CreateProjectRequest
+            {
+                Name = "Proj",
+                applicationContexts = new List<ApplicationContext> { new() { Environment = "dev", Domain = "https://dev.example.com" } }
+            };
+
+            var response = await Service(connectionProtector: Blocks.TestSupport.TestTenantDbKeys.Protector()).SaveProjectAsync(request);
+
+            response.IsSuccess.Should().BeTrue();
+            inserted!.DbConnectionString.Should().StartWith("enc:v1:t1:");
+            queued!.DbConnectionString.Should().Be(inserted.DbConnectionString);
+            Blocks.TestSupport.TestTenantDbKeys.Protector().Decrypt(inserted.TenantId, inserted.DbConnectionString)
+                .Should().Be(MainConnection, "dev falls back to the main connection here");
+        }
+
+        // Before the key is configured (rollout), a new tenant is stored exactly as before.
+        [Fact]
+        public async Task SaveProjectAsync_NoKey_StoresPlainConnection()
+        {
+            using var _ = new BlocksTestContext();
+            Tenant? inserted = null;
+            _repo.Setup(r => r.InsertProjectAsync(It.IsAny<Tenant>())).Callback<Tenant>(t => inserted = t).Returns(Task.CompletedTask);
+            var request = new CreateProjectRequest
+            {
+                Name = "Proj",
+                applicationContexts = new List<ApplicationContext> { new() { Environment = "dev", Domain = "https://dev.example.com" } }
+            };
+
+            await Service().SaveProjectAsync(request);
+
+            inserted!.DbConnectionString.Should().Be(MainConnection);
         }
 
         [Fact]
@@ -1181,6 +1226,26 @@ namespace Identifier.DomainService.Tests.Services
         /// Group + project and no ResourceId: every repository of this project goes, and naming one
         /// would instead single that repository out across every project in the group.
         /// </summary>
+        // The tenant comes from the Genesis cache (plain string). The broadcast must carry the stored (encrypted)
+        // form, and the cached object itself must stay plain.
+        [Fact]
+        public async Task DisableProjectAsync_WithKey_BroadcastsEncryptedConnection_AndLeavesCachedTenantPlain()
+        {
+            using var _ = new BlocksTestContext();
+            var tenant = TenantWith();
+            var plainConnection = tenant.DbConnectionString;
+            _tenants.Setup(t => t.GetTenantByID("t1")).Returns(tenant);
+            TenantCacheUpdateMessage? broadcast = null;
+            _tenants.Setup(t => t.UpdateTenantVersionAsync(It.IsAny<TenantCacheUpdateMessage>()))
+                .Callback<TenantCacheUpdateMessage>(m => broadcast = m).Returns(Task.CompletedTask);
+
+            await Service(connectionProtector: Blocks.TestSupport.TestTenantDbKeys.Protector()).DisableProjectAsync("t1");
+
+            broadcast!.Tenant!.DbConnectionString.Should().StartWith("enc:v1:");
+            broadcast.Tenant.IsDisabled.Should().BeTrue();
+            tenant.DbConnectionString.Should().Be(plainConnection);
+        }
+
         [Fact]
         public async Task DisableProjectAsync_AsksReleaseToTearDownEveryRepoOfThatProject()
         {

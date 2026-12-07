@@ -34,7 +34,7 @@ namespace Logic.Worker;
 /// <summary>
 /// The logic worker's share of a worker process: workflow node execution (17 node queues) and the workflow triggers
 /// (email, data, action, schedule, error), workflow import, queued mail and mail status, mobile push, and the Functions
-/// result, retry and sweep services. The registrations are the old logic worker's (import/blocks-logic/server/Worker at
+/// services: the blocks-functions service events (deploy result, monitor data), the run grant request consumer, the snapshot backfill. The registrations are the old logic worker's (import/blocks-logic/server/Worker at
 /// the cut-off), moved onto the merged domain services: logic's Identifier and DataAccess copies are os's Identifier and
 /// Blocks.DataAccess now (Task 19). <c>BlocksAction</c> is handled by <see cref="BlocksActionConsumer"/> and
 /// <c>PublishScheduleCommand</c> by <see cref="SchedulerTriggerConsumer"/>; both type names are shared with other
@@ -111,7 +111,6 @@ public sealed class LogicWorkerPart : IWorkerPart
         services.AddFunctionsServices(areaConfiguration);
         services.AddFunctionsWorkerServices();
         services.AddSingleton<INodeExecutor, ActionFunctionNode>();
-        services.AddSingleton<INodeExecutor, ActionFunctionLegacyNode>();
         services.AddStorageDomainServices();
         services.RegisterBlocksStorageServices();
 

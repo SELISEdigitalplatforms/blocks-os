@@ -101,7 +101,7 @@ public class LogicConsumerTableTests
         var registered = built.Services
             .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
             .ToList();
-        registered.Should().HaveCount(9, "one consumer per message type, as in the old worker");
+        registered.Should().HaveCount(9, "one consumer per message type: the old worker's 9");
         // Logic alone is the only consuming part: each type goes straight to the old worker's consumer (no router).
         built.RoutedHandlers.Should().BeEmpty();
         registered.ToDictionary(d => d.ServiceType.GetGenericArguments()[0].Name, d => d.ImplementationType!.FullName)
@@ -140,13 +140,14 @@ public class LogicConsumerTableTests
     }
 
     [Fact]
-    public void Hosted_services_are_the_ping_the_proxy_stats_flush_and_the_notification_worker()
+    public void Hosted_services_are_the_ping_the_proxy_stats_flush_the_notification_worker_and_the_function_service_work()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "logic");
 
         // The periodic ping, ProxyStatsFlushService (AddProxyServices: the proxy node's traffic counters, flushed with an
         // atomic $inc) and NotificationWorker (AddBlocksNotifications, Genesis). The old runner's 9 Functions services
-        // are gone with the runner (2026-12-02).
+        // are gone with the runner (2026-12-02). The Function App has no hosted Worker work: OS and the Function BE have no
+        // link (no HTTP, no bus, no Redis keys between them).
         built.HostedServiceTypes.Select(t => t!.FullName).Should().BeEquivalentTo(
         [
             typeof(PeriodicPingBackgroundService).FullName,

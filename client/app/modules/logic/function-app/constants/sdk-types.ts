@@ -1,9 +1,11 @@
 /**
  * The typed SDK for Monaco, so `ctx.` completion and hover docs work in every workspace file:
- * - `@seliseblocks/client/functions`: the function author types, copied from blocks-functions
- *   `packages/sdk/src/functions.ts` (JSDoc and limits included). When the SDK changes, copy it here again (a test
+ * - The function author types (`FnHandler`, `FnContext`, ...) are GLOBAL: a function file needs no import line. They are
+ *   copied from blocks-functions `packages/sdk/src/functions.ts` (JSDoc and limits included) into one module
+ *   (`@seliseblocks/client/functions`, kept so an old `import type` line and the generated action types still resolve);
+ *   `GLOBAL_DECLARATIONS` makes every type of that module global. When the SDK changes, copy it here again (a test
  *   checks that every `ctx` member is in the reference).
- * - `@seliseblocks/client`: minimal types of the Blocks client (`ctx.blocks`), from blocks-cli `blocks-client` (types only).
+ * - `@seliseblocks/client`: the exact types of the Blocks client (`ctx.blocks`), version 0.4.0, in `client-types.ts`.
  */
 export const SDK_MODULE_NAME = "@seliseblocks/client/functions";
 
@@ -13,18 +15,21 @@ export const SDK_LIB_URI = "file:///node_modules/@seliseblocks/client/functions.
 /** Module of the Blocks client types (`ctx.blocks`). */
 export const CLIENT_MODULE_NAME = "@seliseblocks/client";
 
-/** Virtual file name Monaco keeps the Blocks client types under. */
-export const CLIENT_LIB_URI = "file:///node_modules/@seliseblocks/client/index.d.ts";
+/** Virtual folder Monaco keeps the Blocks client type files under (see \`CLIENT_TYPE_FILES\`). */
+export const CLIENT_LIB_ROOT = "file:///node_modules/@seliseblocks/client/";
+
+/** Virtual file name Monaco keeps the global author types under. */
+export const GLOBAL_LIB_URI = "file:///node_modules/@seliseblocks/client/globals.d.ts";
 
 export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions" {
   /**
-   * Types for Blocks function authors. Import them from \`@seliseblocks/client/functions\` (types only, no runtime code):
+   * Types for Blocks function authors. They are global (\`FnHandler\`, \`FnContext\`, ... need no import line; see
+   * \`globals.ts\`). The old \`import type ... from '@seliseblocks/client/functions'\` still resolves to this file.
    *
    * Function, middleware, lib and init files are TypeScript (\`.ts\`) and type checked strictly. Code that is not
    * typed yet may start with \`// @ts-nocheck\` on its first line (no type errors, still scanned and bundled).
    *
    * \`\`\`ts
-   * import type { FnHandler } from '@seliseblocks/client/functions';
    * const hello: FnHandler = async (input, ctx) => ({ hello: ctx.user?.sub ?? 'guest' });
    * export default hello;
    * \`\`\`
@@ -81,6 +86,7 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     | 'FN_IPC_BAD_MESSAGE'
     | 'FN_DB_INVALID'
     | 'FN_DB_FORBIDDEN'
+    | 'FN_DB_SYSTEM_COLLECTION'
     | 'FN_DB_UNAVAILABLE'
     | 'FN_DB_TOO_LARGE'
     | 'FN_DB_TX_EXPIRED'
@@ -96,9 +102,7 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     | 'FN_FETCH_LOOP'
     | 'FN_SEND_INVALID'
     | 'FN_SEND_LIMIT'
-    | 'FN_RUN_GRANT_INVALID'
-    | 'FN_RUN_GRANT_REFUSED'
-    | 'FN_RUN_GRANT_UNAVAILABLE'
+    | 'FN_ACCESS_UNAVAILABLE'
     | 'FN_ERROR';
 
   /** Body of every error answer. */
@@ -118,6 +122,15 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
    * or one string split on spaces and commas); values match exactly.
    */
   export interface FnAccessRules {
+    /**
+     * The Blocks \`[ProtectedEndPoint]\` check, same logic as Blocks services (e.g. \`fn::orders::create\`, 1 to 256
+     * characters). Cannot be combined with the other fields. Order: 1. a signed-in caller (401); 2. quota: a
+     * \`ResourceLimits\` row of this resource with \`Limit - Usage <= 0\` answers 429; 3. a \`Permissions\` row (same
+     * resource, the token's \`org_id\`, "default" when empty) that lists one of the token's \`roles\`, or whose resource
+     * is in the token's \`permissions\` (403 otherwise). Read on every call (no cache). When the check cannot be made the
+     * call answers 503 \`FN_ACCESS_UNAVAILABLE\` and the function does not run. OS creates the IAM permission on Save.
+     */
+    readonly resource?: string;
     /** Max 50, each max 128 characters. */
     readonly roles?: readonly string[];
     /** Max 50, each max 128 characters. */
@@ -130,8 +143,54 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     readonly combine?: 'or' | 'and';
   }
 
-  /** Verified claims of the caller's token. Access rules (\`FnAccessRules\`) were already checked when the run started. */
-  export type FnUser = Readonly<Record<string, unknown>> & { readonly sub?: string };
+  /**
+   * The signed-in caller, shaped like Blocks Genesis \`BlocksContext\` (same fields, camelCase), built from the verified
+   * claims of the token. Frozen. Text fields are \`''\` and lists are \`[]\` when the token does not carry the claim.
+   * Access rules (\`FnAccessRules\`) were already checked when the run started. The token itself is only in \`ctx.token\`.
+   *
+   * Before this shape, \`ctx.user\` was the raw claims: read them now from \`ctx.user.claims\` (\`ctx.user.sub\` still works).
+   */
+  export interface FnUser {
+    /** Tenant (project) id: the tenant claim (\`tenant_id\`). */
+    readonly tenantId: string;
+    /** The \`user_id\` claim. */
+    readonly userId: string;
+    /** Roles of the roles claim: one value per item of a JSON array; a single string is one role (not split). */
+    readonly roles: readonly string[];
+    /** Permissions of the permissions claim, read like \`roles\`. */
+    readonly permissions: readonly string[];
+    /** The \`org_id\` claim. */
+    readonly organizationId: string;
+    readonly email: string;
+    /** The \`user_name\` claim. */
+    readonly userName: string;
+    /** The \`name\` claim. */
+    readonly displayName: string;
+    /** The \`phone\` claim. */
+    readonly phoneNumber: string;
+    /** Always \`true\`: \`ctx.user\` is \`null\` for an anonymous call. */
+    readonly isAuthenticated: boolean;
+    /** Token expiry as an ISO 8601 UTC string (\`exp\` as seconds or as a date text); \`''\` when unreadable. */
+    readonly expireOn: string;
+    /** The \`request_uri\` claim. */
+    readonly requestUri: string;
+    /** Host of the \`Origin\` header, else of \`Referer\`; \`''\` for a call without a browser origin. */
+    readonly applicationDomain: string;
+    /** The \`impersonated\` claim is \`true\`: a root admin acts as this user. */
+    readonly impersonated: boolean;
+    /** The \`original_tenant_id\` claim (the root project for an impersonation); this project when absent. */
+    readonly originalTenantId: string;
+    /** The \`impersonation_session_id\` claim. */
+    readonly impersonationSessionId: string;
+    /** The \`client_id\` claim. */
+    readonly clientId: string;
+    /** The \`sid\` claim. */
+    readonly sessionId: string;
+    /** The subject (\`sub\`) claim, when the token has one. */
+    readonly sub?: string;
+    /** All verified claims of the token, read-only, so no claim is lost. */
+    readonly claims: Readonly<Record<string, unknown>>;
+  }
 
   /** The incoming HTTP request, without platform headers (key, authorization, proxy and trace headers). */
   export interface FnRequest {
@@ -257,11 +316,15 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
 
   /** Collections, inside or outside a transaction. */
   export interface FnDbScope {
-    /** Names: letters, digits, \`_ . -\`, max 120; not \`system.*\`, no \`$\`. */
+    /**
+     * Names: letters, digits, \`_ . -\`, max 120, no \`$\`. Protected system collections of the project database (IAM such as
+     * Users/Roles/Permissions, Secrets, Data schemas and policies, every \`Function*\` name, \`system.*\`; any case) answer
+     * FN_DB_SYSTEM_COLLECTION.
+     */
     collection<T extends FnDocument = FnDocument>(name: string): FnCollection<T>;
   }
 
-  /** The tenant database. */
+  /** The tenant's database (the project environment's one database; every function can read and write). */
   export interface FnDb extends FnDbScope {
     /**
      * Runs \`work\` in a transaction: committed when it resolves, aborted when it throws or takes longer than
@@ -348,26 +411,16 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     readonly applicationDomain: string;
   }
 
-  /**
-   * Run grants: a later attempt of a long-running job gets a fresh token of the caller who started it, for up to
-   * 2 hours. Hold one while the caller's token is still valid; ask once per later attempt; release it when the job
-   * ends. Off unless the platform turned it on (FN_RUN_GRANT_UNAVAILABLE). An Action run of a function with the setting
-   * \`actionGrantAttempts\` needs no hold: the platform holds the grant of the Action's sender for run id
-   * GUID-of(event id, function id), and attempt 1 gets its token from it too.
-   */
-  export interface FnRunGrant {
-    /** Holds a grant for \`runId\` (unique per job; not a version 5 GUID, kept for Action runs) with this run's caller token, for attempts 2 to \`maxAttempts\` (2 to 10). */
-    hold(runId: string, options: { maxAttempts: number }): Promise<{ expiresAt: string }>;
-    /** A fresh caller token for attempt \`attempt\` (1 to 10; 1 only for an Action run's grant), once per attempt, in rising order. Never log or store it. */
-    token(runId: string, attempt: number): Promise<string>;
-    /** Ends the grant of \`runId\` (no error when there is none). */
-    release(runId: string): Promise<void>;
-  }
-
-  /** Permission checks against the caller's token. */
+  /** Role and permission checks against the caller's token. */
   export interface FnAuth {
     /** Throws 403 FN_FORBIDDEN when the token lacks the permission or role (401 FN_NO_TOKEN without token). */
     requirePermission(permission: string): void;
+    /** True when the token's roles claim has \`role\` (exact, case-sensitive). \`false\` without token. */
+    hasRole(role: string): boolean;
+    /** True when the token's permissions claim has \`permission\` (exact, case-sensitive). \`false\` without token. */
+    hasPermission(permission: string): boolean;
+    /** Throws 403 FN_FORBIDDEN when the token lacks the role (401 FN_NO_TOKEN without token). */
+    requireRole(role: string): void;
   }
 
   /** Resources shared by request handlers and init hooks. */
@@ -411,14 +464,42 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
   }
 
   /**
-   * Starts workflows and functions of this app. Only declared actions and functions with the \`action\` trigger exist
-   * here; the platform checks again. \`await\` waits until the platform accepted the send, not until the work ran.
-   * Limits: 64 KB of data, 100 sends per run, 20 per second per project, 5 deep (a send from a run started by a send).
+   * Starts workflows and functions of this app in the background. \`await\` waits until the send was accepted, not until
+   * the work ran or finished.
+   *
+   * \`ctx.send.workflow.<name>(data)\`: starts workflows.
+   * - Declare the action once in \`.blocks/actions.json\` (name and fields). A deploy registers the Blocks action
+   *   \`fn.<name>\`; a workflow uses it as its trigger.
+   * - Flow: your function -> pod -> Function BE checks -> Blocks bus -> the workflow starts.
+   * - \`await\` = accepted by the Function BE, the workflow is not finished.
+   *
+   * \`ctx.send.function.<functionId>(data)\`: starts another function of this app.
+   * - The target function needs the \`action\` trigger.
+   * - Flow: your function -> tenant Redis queue -> the target runs in the background as a new run.
+   * - \`await\` = queued, the target is not finished.
+   *
+   * Checks by the platform:
+   * - the name must be declared in this deployed version (a wrong name or field is a type error and the deploy stops);
+   * - data is a JSON object, at most 64 KB;
+   * - 20 sends per second per project, 100 per run, 5 hops (a send from a run that a send started counts one more);
+   * - a deploy that removes an action a published workflow uses is stopped (FN_DEPLOY_ACTION_IN_USE).
+   * A refused send throws FN_SEND_INVALID or FN_SEND_LIMIT (catch it with try/catch); an uncaught one ends the run
+   * with that error, stored with the run.
+   *
+   * Which one: a workflow for a business process with steps, approvals or other services (\`ctx.send.workflow\`); another
+   * function for code of this app that should run on its own (\`ctx.send.function\`); \`ctx.queue.add\` for a retried job
+   * of this same function with delay or an idempotency key.
+   *
+   * \`\`\`ts
+   * // .blocks/actions.json: [{ "name": "order.created", "payload": { "orderId": "string" } }]
+   * await ctx.send.workflow.order.created({ orderId });
+   * await ctx.send.function.notify({ userId });
+   * \`\`\`
    */
   export interface FnSend {
-    /** \`ctx.send.workflow.order.created({ orderId })\` sends the action \`fn.order.created\` to workflows. */
+    /** \`ctx.send.workflow.order.created({ orderId })\` sends the declared action \`fn.order.created\`; workflows start on it. */
     readonly workflow: FnWorkflowSenders;
-    /** \`ctx.send.function.notify({ userId })\` starts the function \`notify\` in the background. */
+    /** \`ctx.send.function.notify({ userId })\` queues the function \`notify\` (it needs the \`action\` trigger); it runs as a new run. */
     readonly function: { readonly [F in keyof FnFunctionTargets]: (data: FnFunctionTargets[F]) => Promise<FnSent> };
   }
 
@@ -428,7 +509,7 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     readonly functionId: string;
     readonly request: FnRequest;
     readonly response: FnResponse;
-    /** Verified token claims, or null when the call has no token. */
+    /** The signed-in caller (see \`FnUser\`), or null when the call has no token. */
     readonly user: FnUser | null;
     /**
      * The caller's raw token (already verified), e.g. to call another API as the caller. Undefined without a caller
@@ -448,10 +529,8 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
     readonly websocket: FnWebSocket | null;
     /** Values of this run, shared by middleware and the function (e.g. a start time set in \`before\`, read in \`after\`). */
     readonly state: Record<string, unknown>;
-    /** Starts workflows (declared actions) and functions (with the \`action\` trigger) in the background. */
+    /** Starts workflows (declared actions) and functions (with the \`action\` trigger) in the background; see \`FnSend\`. */
     readonly send: FnSend;
-    /** Fresh caller tokens for later attempts of a job (see FnRunGrant). */
-    readonly runGrant: FnRunGrant;
     /** Ends the run with an error answer \`{ code, message, fix, requestId }\`. */
     throwError(status: number, code: string, message: string, fix?: string): never;
   }
@@ -482,7 +561,6 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
    * a listed phase without its hook stops the pod at start.
    *
    * \`\`\`ts
-   * import type { FnMiddleware } from '@seliseblocks/client/functions';
    * const audit: FnMiddleware = {
    *   before: (_input, ctx, next) => { ctx.state.started = Date.now(); next(); },
    *   after: (_result, _input, ctx) => { ctx.response.setHeader('x-ms', String(Date.now() - Number(ctx.state.started))); },
@@ -507,212 +585,13 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
 }
 `;
 
-export const CLIENT_DECLARATIONS = `declare module "@seliseblocks/client" {
-  /**
-   * Minimal types of the Blocks client (@seliseblocks/client 0.4.0) for the editor: the clients and their methods.
-   * Request bodies are loose; the full types are in the package.
-   */
-  export type BlocksBody = Record<string, unknown>;
-  export type BlocksQueryValue = boolean | number | string | ReadonlyArray<boolean | number | string>;
-  export type BlocksHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-
-  export type BlocksBaseResponse = Record<string, unknown> & { errors?: unknown; isSuccess?: boolean; message?: string };
-  export type BlocksQueryResponse<T = unknown> = BlocksBaseResponse & { data?: T };
-  export type BlocksQueryListResponse<T = unknown> = BlocksBaseResponse & { data?: T[]; pageNo?: number; pageSize?: number; totalCount?: number };
-  export type BlocksUser = Record<string, unknown> & {
-    active?: boolean;
-    email?: string;
-    firstName?: string;
-    itemId?: string;
-    language?: string;
-    lastName?: string;
-    permissions?: string[];
-    roles?: string[];
-  };
-  export type BlocksIamListRequest = Record<string, unknown> & { filter?: Record<string, unknown>; pageNo?: number; pageSize?: number; search?: string };
-
-  /** Error of a failed Blocks API call. */
-  export declare class BlocksApiError extends Error {
-    readonly status: number;
-    readonly statusText: string;
-    readonly body: unknown;
-  }
-
-  /** Error answer of a Blocks function: { code, message, fix, requestId }. */
-  export declare class BlocksFunctionError extends BlocksApiError {
-    readonly code: string;
-    readonly fix: string;
-    readonly requestId: string;
-  }
-
-  export type BlocksRequestOptions = {
-    accessToken?: string;
-    auth?: boolean;
-    body?: unknown;
-    headers?: HeadersInit;
-    method?: string;
-    query?: Record<string, BlocksQueryValue | undefined>;
-    signal?: AbortSignal;
-  };
-
-  /** Raw calls to the Blocks API (base URL and x-blocks-key are added). */
-  export interface BlocksHttpClient {
-    request<T>(path: string, options?: BlocksRequestOptions): Promise<T>;
-    send(path: string, options?: BlocksRequestOptions): Promise<Response>;
-    external<T = unknown>(url: string, options?: { body?: BodyInit | null; headers?: HeadersInit; method?: string }): Promise<T>;
-  }
-
-  export interface BlocksAuthenticationClient {
-    accessToken(): Promise<string | undefined>;
-    isAuthenticated(): Promise<boolean>;
-    userInfo(): Promise<Record<string, unknown>>;
-    loginOptions(): Promise<unknown[]>;
-    login(request: BlocksBody): Promise<Record<string, unknown>>;
-    refresh(request?: BlocksBody): Promise<Record<string, unknown>>;
-    logout(request?: BlocksBody): Promise<Record<string, unknown>>;
-    signup(request: BlocksBody): Promise<Record<string, unknown>>;
-    recover(request: BlocksBody): Promise<Record<string, unknown>>;
-    resetPassword(request: BlocksBody): Promise<Record<string, unknown>>;
-    changePassword(request: BlocksBody): Promise<Record<string, unknown>>;
-    activate(request: BlocksBody): Promise<Record<string, unknown>>;
-    json<T>(path: string, options?: BlocksBody): Promise<T>;
-  }
-
-  export type BlocksDataCollection<T = Record<string, unknown>> = {
-    create(payload: Partial<T>): Promise<unknown>;
-    delete(itemId: string, options?: BlocksBody): Promise<unknown>;
-    get(itemId: string, options?: BlocksBody): Promise<unknown>;
-    list(options?: BlocksBody): Promise<unknown>;
-    update(itemId: string, payload: Partial<T>): Promise<unknown>;
-  };
-
-  export interface BlocksDataClient {
-    /** Items of one data schema (create, get, list, update, delete). */
-    collection<T = Record<string, unknown>>(schemaName: string, options?: BlocksBody): BlocksDataCollection<T>;
-    graphql(request: { query: string; variables?: Record<string, unknown> } & BlocksBody): Promise<unknown>;
-    schemas: {
-      list(options?: BlocksBody): Promise<unknown>;
-      get(schemaName: string): Promise<unknown>;
-      getById(id: string): Promise<unknown>;
-    };
-    files: {
-      get(fileId: string, options?: BlocksBody): Promise<unknown>;
-      getMany(request: BlocksBody): Promise<unknown>;
-      presignedUploadUrl(request: BlocksBody): Promise<unknown>;
-      delete(request: BlocksBody): Promise<unknown>;
-      copy(request: BlocksBody): Promise<unknown>;
-      move(request: BlocksBody): Promise<unknown>;
-      rename(request: BlocksBody): Promise<unknown>;
-    };
-    directories: {
-      create(request: BlocksBody): Promise<unknown>;
-      get(directoryId: string): Promise<unknown>;
-      update(request: BlocksBody): Promise<unknown>;
-      delete(request: BlocksBody): Promise<unknown>;
-      move(request: BlocksBody): Promise<unknown>;
-    };
-  }
-
-  export interface BlocksIAMClient {
-    /** The caller's IAM account (roles, permissions, organization). */
-    me(): Promise<BlocksQueryResponse<BlocksUser>>;
-    updateMe(request: BlocksBody): Promise<BlocksBaseResponse>;
-    users: {
-      create(request: BlocksBody): Promise<BlocksBaseResponse>;
-      update(id: string, request: BlocksBody): Promise<BlocksBaseResponse>;
-      deactivate(request: BlocksBody): Promise<BlocksBaseResponse>;
-      activate(request: { userId: string; reason: string }): Promise<BlocksBaseResponse>;
-      list(request?: BlocksIamListRequest): Promise<BlocksQueryListResponse<BlocksUser>>;
-      get(id: string, options?: { organizationId?: string }): Promise<BlocksQueryResponse<BlocksUser>>;
-      updateAccess(request: BlocksBody): Promise<BlocksBaseResponse>;
-      revokeAccess(request: BlocksBody): Promise<BlocksBaseResponse>;
-      exists(email: string): Promise<unknown>;
-    };
-    roles: {
-      create(request: BlocksBody): Promise<BlocksBaseResponse>;
-      update(request: BlocksBody): Promise<BlocksBaseResponse>;
-      list(request?: BlocksIamListRequest): Promise<BlocksQueryListResponse>;
-      get(id: string): Promise<BlocksQueryResponse>;
-      assignPermissions(request: BlocksBody): Promise<BlocksBaseResponse>;
-    };
-    permissions: {
-      create(request: BlocksBody): Promise<BlocksBaseResponse>;
-      update(id: string, request: BlocksBody): Promise<BlocksBaseResponse>;
-      list(request?: BlocksIamListRequest): Promise<BlocksQueryListResponse>;
-      get(id: string): Promise<BlocksQueryResponse>;
-    };
-    organizations: {
-      create(request: BlocksBody): Promise<BlocksBaseResponse>;
-      update(id: string, request: BlocksBody): Promise<BlocksBaseResponse>;
-      list(query?: Record<string, BlocksQueryValue | undefined>): Promise<BlocksQueryListResponse>;
-      get(id: string): Promise<BlocksQueryResponse>;
-      my(): Promise<BlocksBaseResponse>;
-    };
-  }
-
-  export interface BlocksLocalizationClient {
-    languages(): Promise<unknown[]>;
-    modules(): Promise<unknown[]>;
-    translations(moduleName: string, language: string): Promise<Record<string, string>>;
-    load(language: string, modules: string[]): Promise<Record<string, string>>;
-    t(key: string, fallback?: string, options?: { language?: string; moduleName?: string }): string;
-  }
-
-  export type BlocksFunctionInvokeOptions = {
-    body?: unknown;
-    headers?: HeadersInit;
-    method?: BlocksHttpMethod;
-    path?: string;
-    query?: Record<string, BlocksQueryValue | undefined>;
-    auth?: boolean;
-    signal?: AbortSignal;
-  };
-
-  export interface BlocksLogicClient {
-    functions: {
-      url(target: string, path?: string): string;
-      /** Calls a function and answers its body; a function error throws BlocksFunctionError. */
-      call<T = unknown>(target: string, options?: BlocksFunctionInvokeOptions): Promise<T>;
-      invoke<T = unknown>(target: string, options?: BlocksFunctionInvokeOptions): Promise<{ status: number; headers: Headers; body: T; requestId?: string }>;
-      invokeRaw(target: string, options?: BlocksFunctionInvokeOptions): Promise<Response>;
-    };
-    proxy: {
-      url(slug: string, path?: string): string;
-      request<T = unknown>(slug: string, options?: BlocksFunctionInvokeOptions): Promise<T>;
-      requestRaw(slug: string, options?: BlocksFunctionInvokeOptions): Promise<Response>;
-    };
-  }
-
-  export interface BlocksMailClient {
-    send(request: { to?: string[]; cc?: string[]; bcc?: string[]; purpose?: string; language?: string; bodyDataContext?: Record<string, string>; subjectDataContext?: Record<string, string> } & BlocksBody): Promise<Record<string, unknown>>;
-    sendToAny(request: BlocksBody): Promise<Record<string, unknown>>;
-  }
-
-  export interface BlocksMfaClient {
-    config(): Promise<Record<string, unknown>>;
-    generate(request: BlocksBody): Promise<Record<string, unknown>>;
-    verify(request: BlocksBody): Promise<Record<string, unknown>>;
-  }
-
-  export interface BlocksNotifierClient {
-    notify(request: { configurationName: string; denormalizedPayload: string; userIds?: string[]; roles?: string[]; organizationIds?: string[] } & BlocksBody): Promise<Record<string, unknown>>;
-    getNotifications(options?: BlocksBody): Promise<Record<string, unknown>>;
-    markAllNotificationAsRead(): Promise<Record<string, unknown>>;
-    markNotificationAsRead(request: BlocksBody): Promise<Record<string, unknown>>;
-  }
-
-  /** A ready Blocks client: one property per Blocks service. */
-  export type BlocksClient = {
-    auth: BlocksAuthenticationClient;
-    config: Readonly<{ apiUrl: string; xBlocksKey: string; appDomain?: string }>;
-    data: BlocksDataClient;
-    http: BlocksHttpClient;
-    iam: BlocksIAMClient;
-    localization: BlocksLocalizationClient;
-    logic: BlocksLogicClient;
-    mail: BlocksMailClient;
-    mfa: BlocksMfaClient;
-    notifier: BlocksNotifierClient;
-  };
-}
-`;
+/**
+ * Global versions of every type in `SDK_DECLARATIONS` (a script file: no import or export, so the names are global),
+ * made from it, so a new SDK type is global without an edit here. Mirrors blocks-functions `packages/sdk/src/globals.ts`.
+ */
+export const GLOBAL_DECLARATIONS = [...SDK_DECLARATIONS.matchAll(/^ {2}export (?:type|interface) (\w+)(<[^>]*>)?/gm)]
+  .map(([, name, generics]) => {
+    const args = generics ? `<${generics.slice(1, -1).split(",").map((part) => part.trim().split(" ")[0]).join(", ")}>` : "";
+    return `type ${name}${generics ?? ""} = import("${SDK_MODULE_NAME}").${name}${args};`;
+  })
+  .join("\n");

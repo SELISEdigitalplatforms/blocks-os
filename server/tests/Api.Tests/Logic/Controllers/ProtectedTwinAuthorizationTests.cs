@@ -166,15 +166,13 @@ namespace Api.Tests.Logic.Controllers
             Row(typeof(FunctionAppCommitsController), "RestoreVersion", FunctionManage),
             Row(typeof(FunctionAppConfigController), "Set", FunctionManage),
             Row(typeof(FunctionAppConfigController), "Remove", FunctionManage),
-            Row(typeof(FunctionAppConfigController), "EnsureWorkflowKey", FunctionManage),
             Row(typeof(FunctionAppLockfileController), "Get", FunctionRead),
             Row(typeof(FunctionAppLockfileController), "Set", FunctionManage),
             Row(typeof(FunctionAppConfigController), "Status", FunctionRead),
-            Row(typeof(FunctionAppMonitorController), "Runs", FunctionRead),
-            Row(typeof(FunctionAppMonitorController), "Run", FunctionRead),
-            // Early security checks (warn only): reads, so a viewer of the editor sees the warnings too.
-            Row(typeof(FunctionAppScansController), "Packages", FunctionRead),
-            Row(typeof(FunctionAppScansController), "Commit", FunctionRead),
+            Row(typeof(FunctionAppDeployController), "GetPlan", FunctionRead),
+            Row(typeof(FunctionAppDeployController), "SetPlan", FunctionManage),
+            Row(typeof(FunctionAppDeployController), "RecordLive", FunctionManage),
+            Row(typeof(FunctionAppAuditController), "Audit", FunctionRead),
         };
 
         [Theory]
@@ -191,8 +189,6 @@ namespace Api.Tests.Logic.Controllers
 
         [Theory]
         [InlineData(typeof(global::Api.Controllers.Logic.FunctionAppCallerController), "RolePermissions")]
-        [InlineData(typeof(global::Api.Controllers.Logic.FunctionAppCallerRunGrantController), "Hold")]
-        [InlineData(typeof(global::Api.Controllers.Logic.FunctionAppCallerRunGrantController), "Status")]
         public void CallerRoutes_NeedASignedInCaller_ButNoNamedPermission(Type controller, string action)
         {
             // Asked by function code with its caller's token: the callers of a function are the project's users.

@@ -511,15 +511,30 @@ The old function runner (`sandbox/`, its own VM) was removed on 2026-12-02: ever
 
 ## Function App
 
-OS talks to the blocks-functions service. Setup order and the full key table: `deploy/DEVOPS.md` in the blocks-functions
-repo (step 10, section `Functions:App`).
+OS BE never calls the blocks-functions service: the console calls its user API directly at
+`<Blocks host>/api/fn-service/...` (the ingress forwards that prefix to the service unchanged; see the service's
+`service-api.yaml`). `FrontendRuntime:BLOCKS_FUNCTIONS_BASE_URL` is that host (no path; empty = the console's own
+origin) and is added to the console's `connect-src`. Setup order and the full key table: `deploy/DEVOPS.md` in the
+blocks-functions repo (step 10, section `Functions:App`).
 
-- In git (appsettings of Api and Worker, per env): `Service:BaseUrl`, `Service:Issuer`, `Service:Audience`,
-  `Runtime:Audience`, `Runtime:ServiceAccountName`, `Mongo:DatabaseFormat`, `Gateway:BaseUrl` (the cluster Gateway
+- Removed (2026-12-06): `Functions:App:Service:BaseUrl`, `:Issuer`, `:Audience` and the secret `:SigningKeyPem`
+  (delete it from the vault), and the Redis key `fnsys:os-jwks`.
+- Removed (2026-12-06): `Functions:App:Mongo:DatabaseFormat` — the pods' DB login is on the tenant's own database
+  (`Tenants.DBName`); there is no separate `fn_<tenant>` database.
+- Removed (2026-12-06): `Functions:App:Mongo:Url`, `Functions:App:Blocks:BaseUrl` and `Functions:App:RunGrants:*` (OS no
+  longer issues pod logins, writes no tenant snapshot and holds no run grants), the Blocks Redis keys `fnsys:*` (OS
+  writes none; delete leftovers), the tenant secrets `fn-app-redis-password` / `fn-app-mongo-password`, and the bus
+  queue `blocks_logic_function_service_events` (OS consumes nothing from the Function BE; the queue can be deleted
+  once the Function BE stops sending).
+- In git (appsettings of Api and Worker, per env): `Gateway:BaseUrl` (the cluster Gateway
   that serves `/api/fn`, internal service DNS `http://fn-gateway-envoy.envoy-gateway-system.svc`; the workflow
   "function" step calls it from the Api and the worker, so both must reach it; empty = the step fails with "not set up").
-- From the vault or environment (never in git): `Service:SigningKeyPem`, `Service:CallbackToken`, `Service:MonitorToken`,
-  `Runtime:ClusterIssuer`, `Redis:Url`, `Mongo:Url`, `Blocks:BaseUrl`, `Npm:RegistryUrl`.
+- From the vault or environment (never in git): `Functions:App:Redis:WriterConnectionString` (the tenant pods' Redis,
+  a login that may only add to `fn:{t}:in` and `fn:{t}:changes`; required by Api and worker: there is no fallback to the
+  Blocks Redis; empty = Actions and playground sends fail with 503, change signals are skipped and logged), `Npm:RegistryUrl`.
+- OS BE and the Function BE share nothing at run time: no HTTP, no bus, no Redis keys. The Function BE reads the OS
+  data (root `FunctionAppTenants`, the tenant workspace collections) read-only from Mongo (`docs/function-app.md`
+  "What the Function BE reads").
 - A missing value does not stop startup. The feature that needs it answers 503 (or a clear error) when used.
 - Restart the Api and the worker after a change.
 

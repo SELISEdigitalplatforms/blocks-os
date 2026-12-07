@@ -7,7 +7,6 @@ namespace Functions.DomainService.TenantApp.Tenants
     public interface IFunctionAppTenantRepository
     {
         Task<FunctionAppTenantEntity?> GetAsync(string tenantId, CancellationToken cancellationToken = default);
-        Task<FunctionAppTenantEntity?> GetByNamespaceAsync(string kubernetesNamespace, CancellationToken cancellationToken = default);
 
         /// <summary>Applies the given settings (null = unchanged) and raises the version.</summary>
         Task<FunctionAppTenantEntity> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default);
@@ -18,15 +17,19 @@ namespace Functions.DomainService.TenantApp.Tenants
         /// </summary>
         Task<FunctionAppTenantEntity?> ReplaceConfigAsync(string tenantId, Dictionary<string, string> config, long expectedVersion, string? actor, CancellationToken cancellationToken = default);
 
-        /// <summary>Records the login names and raises the version (a rotation must look newer to the pods).</summary>
-        Task<FunctionAppTenantEntity> SetLoginsAsync(string tenantId, string redisUser, string? mongoUser, string? mongoDatabase, CancellationToken cancellationToken = default);
+        /// <summary>Stores the plan and raises the version.</summary>
+        Task<FunctionAppTenantEntity> SetPlanAsync(string tenantId, FunctionAppPlan plan, string? actor, CancellationToken cancellationToken = default);
 
-        /// <summary>Records the commit now live; the one live before becomes the previous commit.</summary>
-        Task SetDeployedAsync(string tenantId, string commitId, CancellationToken cancellationToken = default);
-
-        /// <summary>After a rollback: the previous commit is live again.</summary>
-        Task SwapToPreviousAsync(string tenantId, CancellationToken cancellationToken = default);
+        /// <summary>
+        /// Records that deploy <paramref name="deployId"/> (a deploy or a rollback) made <paramref name="commitId"/> live; the
+        /// commit live before becomes the previous one. Once per deploy id (a repeat changes nothing), by compare-and-swap on
+        /// the live and previous commit. 409 when the record kept changing.
+        /// </summary>
+        Task<LiveCommitChange> RecordLiveAsync(string tenantId, string deployId, string commitId, string? actor, CancellationToken cancellationToken = default);
     }
+
+    /// <summary>The record after <see cref="IFunctionAppTenantRepository.RecordLiveAsync"/>; <paramref name="Changed"/> false for a repeat.</summary>
+    public sealed record LiveCommitChange(FunctionAppTenantEntity Tenant, bool Changed);
 
     /// <summary>A settings change; null fields stay as they are.</summary>
     public sealed record FunctionAppSettingsChange(
@@ -40,6 +43,8 @@ namespace Functions.DomainService.TenantApp.Tenants
     public sealed class FunctionAppTenantRepository : IFunctionAppTenantRepository
     {
         private const int DuplicateKey = 11000;
+        private const int MaxLiveTries = 3;
+        private const int MaxLiveDeployIds = 20;
         private readonly IDbContextProvider _db;
         private int _indexed;
 
@@ -62,9 +67,6 @@ namespace Functions.DomainService.TenantApp.Tenants
 
         public async Task<FunctionAppTenantEntity?> GetAsync(string tenantId, CancellationToken cancellationToken = default)
             => await Collection().Find(t => t.TenantId == tenantId).FirstOrDefaultAsync(cancellationToken);
-
-        public async Task<FunctionAppTenantEntity?> GetByNamespaceAsync(string kubernetesNamespace, CancellationToken cancellationToken = default)
-            => await Collection().Find(t => t.Namespace == kubernetesNamespace).FirstOrDefaultAsync(cancellationToken);
 
         public Task<FunctionAppTenantEntity> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default)
         {
@@ -100,29 +102,53 @@ namespace Functions.DomainService.TenantApp.Tenants
             }
         }
 
-        public Task<FunctionAppTenantEntity> SetLoginsAsync(string tenantId, string redisUser, string? mongoUser, string? mongoDatabase, CancellationToken cancellationToken = default)
-            => UpsertAsync(tenantId, Builders<FunctionAppTenantEntity>.Update
-                .Set(t => t.RedisUser, redisUser)
-                .Set(t => t.MongoUser, mongoUser)
-                .Set(t => t.MongoDatabase, mongoDatabase)
-                .Set(t => t.LoginsIssuedAt, DateTime.UtcNow), cancellationToken);
+        public Task<FunctionAppTenantEntity> SetPlanAsync(string tenantId, FunctionAppPlan plan, string? actor, CancellationToken cancellationToken = default)
+            => UpsertAsync(tenantId, Builders<FunctionAppTenantEntity>.Update.Set(t => t.Plan, plan).Set(t => t.UpdatedBy, actor), cancellationToken);
 
-        public async Task SetDeployedAsync(string tenantId, string commitId, CancellationToken cancellationToken = default)
+        public async Task<LiveCommitChange> RecordLiveAsync(string tenantId, string deployId, string commitId, string? actor, CancellationToken cancellationToken = default)
         {
-            var current = await GetAsync(tenantId, cancellationToken);
-            if (current?.DeployedCommitId == commitId) return;
-            await UpsertAsync(tenantId, Builders<FunctionAppTenantEntity>.Update
-                .Set(t => t.PreviousCommitId, current?.DeployedCommitId)
-                .Set(t => t.DeployedCommitId, commitId), cancellationToken);
+            await EnsureIndexesAsync(cancellationToken);
+            for (var attempt = 1; attempt <= MaxLiveTries; attempt++)
+            {
+                var current = await GetAsync(tenantId, cancellationToken);
+                if (current is not null && current.LiveDeployIds.Contains(deployId, StringComparer.Ordinal)) return new LiveCommitChange(current, false);
+
+                var saved = await TryRecordLiveAsync(tenantId, deployId, current, commitId, PreviousAfter(current, commitId), actor, cancellationToken);
+                if (saved is not null) return new LiveCommitChange(saved, true);
+            }
+            throw FunctionAppException.Conflict("The live version changed meanwhile; try again.");
         }
 
-        public async Task SwapToPreviousAsync(string tenantId, CancellationToken cancellationToken = default)
+        /// <summary>The previous commit once <paramref name="commitId"/> is live: the one live before, kept when it stays live.</summary>
+        internal static string? PreviousAfter(FunctionAppTenantEntity? current, string commitId)
+            => current?.DeployedCommitId == commitId ? current.PreviousCommitId : current?.DeployedCommitId;
+
+        private async Task<FunctionAppTenantEntity?> TryRecordLiveAsync(
+            string tenantId, string deployId, FunctionAppTenantEntity? current, string live, string? previous, string? actor, CancellationToken cancellationToken)
         {
-            var current = await GetAsync(tenantId, cancellationToken);
-            if (current?.PreviousCommitId is null) return;
-            await UpsertAsync(tenantId, Builders<FunctionAppTenantEntity>.Update
-                .Set(t => t.PreviousCommitId, current.DeployedCommitId)
-                .Set(t => t.DeployedCommitId, current.PreviousCommitId), cancellationToken);
+            var f = Builders<FunctionAppTenantEntity>.Filter;
+            var filter = f.Eq(t => t.TenantId, tenantId)
+                & f.Eq(t => t.DeployedCommitId, current?.DeployedCommitId)
+                & f.Eq(t => t.PreviousCommitId, current?.PreviousCommitId)
+                & f.Not(f.AnyEq(t => t.LiveDeployIds, deployId));
+            var update = Builders<FunctionAppTenantEntity>.Update
+                .Set(t => t.DeployedCommitId, live)
+                .Set(t => t.PreviousCommitId, previous)
+                .PushEach(t => t.LiveDeployIds, [deployId], slice: -MaxLiveDeployIds)
+                .Set(t => t.UpdatedBy, actor)
+                .Inc(t => t.Version, 1)
+                .Set(t => t.UpdatedAt, DateTime.UtcNow)
+                .SetOnInsert(t => t.Namespace, FunctionAppConstants.NamespaceOf(tenantId));
+            var options = new FindOneAndUpdateOptions<FunctionAppTenantEntity> { IsUpsert = current is null, ReturnDocument = ReturnDocument.After };
+            try
+            {
+                return await Collection().FindOneAndUpdateAsync(filter, update, options, cancellationToken);
+            }
+            catch (MongoCommandException ex) when (ex.Code == DuplicateKey)
+            {
+                // The record was created meanwhile: the insert of the upsert lost; read it again.
+                return null;
+            }
         }
 
         private async Task<FunctionAppTenantEntity> UpsertAsync(

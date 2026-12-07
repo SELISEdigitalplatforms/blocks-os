@@ -31,6 +31,6 @@ export const BLOCKED_MODULES: ReadonlySet<string> = new Set(
 /** True for an import specifier or a dependency name the build refuses. */
 export const isBlockedModule = (name: string) => BLOCKED_MODULES.has(name);
 
-/** The old SDK package name that no longer exists, and the one that replaces it (types: `@seliseblocks/client/functions`). */
+/** The old SDK package name that no longer exists, and the one that replaces it (the author types are global now). */
 export const OLD_SDK_PACKAGE = "@blocks/functions";
 export const SDK_PACKAGE = "@seliseblocks/client";

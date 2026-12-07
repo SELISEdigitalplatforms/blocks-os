@@ -218,6 +218,23 @@ public class SeedTenantPermissionsTests(MongoshFixture mongo)
         Permissions(mongo, tenantDb).CountDocuments(SeedRows).Should().Be(0);
     }
 
+    // Tenant DB connection strings are encrypted at rest (enc:v1:...); the script holds no key and must say so.
+    [Fact]
+    public void A_tenant_whose_connection_string_is_encrypted_fails_with_a_clear_message()
+    {
+        var root = MongoshFixture.NewDatabaseName();
+        var tenantDb = MongoshFixture.NewDatabaseName();
+        var tenant = Seed.Tenant(mongo.Client, root, "a", tenantDb);
+        Seed.Collection(mongo.Client, root, "Tenants").UpdateOne(new BsonDocument("_id", tenant["_id"]),
+            Builders<BsonDocument>.Update.Set("DbConnectionString", "enc:v1:t1:c2VjcmV0LXZhbHVlLW5vdC1mb3ItbG9ncw=="));
+
+        var result = Run(root);
+
+        result.ExitCode.Should().Be(1);
+        result.Output.Should().Contain("connection string is encrypted").And.NotContain("c2VjcmV0");
+        Permissions(mongo, tenantDb).CountDocuments(SeedRows).Should().Be(0);
+    }
+
     [Fact]
     public void One_tenant_failing_does_not_stop_the_others_and_the_run_ends_with_a_summary_and_exit_1()
     {

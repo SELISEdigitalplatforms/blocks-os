@@ -6,7 +6,8 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <!-- A single version per package, the highest in use across the five source repos (union minus unused).
-       SeliseBlocks.Genesis.OS 4.6.8 (4.6.8: MailServerConfiguration.IsProjectFallback and DefaultForOrganizationIds;
+       SeliseBlocks.Genesis.OS 4.6.9 (4.6.9: Tenant.DbConnectionString encrypted at rest (enc:v1, ITenantDbConnectionProtector);
+       4.6.8: MailServerConfiguration.IsProjectFallback and DefaultForOrganizationIds;
        4.6.7: "Not empty" from evaluation version 3 also refuses an insert that leaves the
        property out; 4.6.6 added EXISTS_IN / NOT_EXISTS_IN and PolicyRule.Reference for cross-schema access policies;
        4.6.5 added MessageContext.Queue, which the merged worker routes by) and
@@ -68,7 +69,7 @@
     <PackageVersion Include="Parquet.Net" Version="5.3.0" />
     <PackageVersion Include="PdfSharp" Version="6.2.4" />
     <PackageVersion Include="SeliseBlocks.ConfigurationDriver" Version="10.0.0-preview.1" />
-    <PackageVersion Include="SeliseBlocks.Genesis.OS" Version="4.6.8" />
+    <PackageVersion Include="SeliseBlocks.Genesis.OS" Version="4.6.9" />
     <PackageVersion Include="SeliseBlocks.Localization.OS" Version="4.0.2" />
     <PackageVersion Include="SeliseBlocks.MonitorDriver.OS" Version="4.1.0" />
     <PackageVersion Include="SeliseBlocks.ReleaseDriver.OS" Version="4.0.5" />

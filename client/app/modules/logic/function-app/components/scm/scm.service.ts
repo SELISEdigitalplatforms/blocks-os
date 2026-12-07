@@ -1,10 +1,9 @@
 import { api } from "@/lib/http-client";
 import { FUNCTION_APP_ENDPOINTS as E } from "@/modules/logic/function-app/constants/function-app.constant";
-import type { IPage, IWorkspaceDiffEntry } from "@/modules/logic/function-app/types/function-app.types";
+import type { IWorkspaceDiffEntry } from "@/modules/logic/function-app/types/function-app.types";
 import type {
   IConfigStatus,
   IConflictView,
-  IDeployListItem,
   IDiffQuery,
   IDiffSummaryEntry,
   ISaveVersionResult,
@@ -49,9 +48,6 @@ export class ScmService {
     this.http.post(`${E.WORKSPACE}/update`, { expectedVersion });
 
   getConflict = (path: string): Promise<IConflictView> => this.http.get(`${E.WORKSPACE}/conflicts${query({ path })}`);
-
-  getDeploys = (page: number, size: number): Promise<IPage<IDeployListItem>> =>
-    this.http.get(`${E.DEPLOYS}${query({ page, size })}`);
 
   getConfigStatus = (names: readonly string[], secrets: readonly string[]): Promise<IConfigStatus> =>
     this.http.get(`${CONFIG_STATUS}${query({ names: names.join(","), secrets: secrets.join(",") })}`);

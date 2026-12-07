@@ -92,9 +92,9 @@ const useRefreshing = <TArgs, TResult>(run: (args: TArgs) => Promise<TResult>, a
   });
 };
 
-/** A new saved version gets its security check shown in PROBLEMS (asked by the server after the save). */
+/** A new saved version gets its security check shown in PROBLEMS (the console asks the Function BE after the save). */
 const trackCheck = (saved: ISaveVersionResult) => {
-  if (saved.committed && saved.commit) useSecurityScanStore.getState().track(saved.commit.id);
+  if (saved.committed && saved.commit) useSecurityScanStore.getState().track(saved.commit);
   return saved;
 };
 

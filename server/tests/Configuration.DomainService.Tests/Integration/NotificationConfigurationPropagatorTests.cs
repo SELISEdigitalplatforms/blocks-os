@@ -26,6 +26,9 @@ namespace Configuration.DomainService.Tests.Integration
         private const string OtherCluster = "mongodb://other-cluster";
         private const string BrokenCluster = "mongodb://user:pw-not-for-logs@broken-cluster";
         private const string RootDbName = "BlocksRootDb";
+        private const string RootTenantDbName = "root_tenant";
+        private const string TenantADbName = "tenant_a";
+        private const string TenantBDbName = "tenant_b";
         private const string Name = "DataImportFailed";
 
         private readonly MongoIntegrationFixture _fixture;
@@ -93,12 +96,12 @@ namespace Configuration.DomainService.Tests.Integration
             return secret.Object;
         }
 
-        private NotificationConfigurationPropagator Propagator() => new(new Provider(Db), Secret(), _logger);
+        private NotificationConfigurationPropagator Propagator() => new(new Provider(Db), Secret(), _logger, TestTenantDbKeys.Protector());
 
-        private IMongoDatabase RootTenantDb => Db(MainCluster, "root_tenant");
+        private IMongoDatabase RootTenantDb => Db(MainCluster, RootTenantDbName);
         private IMongoDatabase SeedDb => Db(MainCluster, NotificationConfigurationPropagator.SeedDatabaseName);
-        private IMongoDatabase TenantA => Db(MainCluster, "tenant_a");
-        private IMongoDatabase TenantB => Db(OtherCluster, "tenant_b");
+        private IMongoDatabase TenantA => Db(MainCluster, TenantADbName);
+        private IMongoDatabase TenantB => Db(OtherCluster, TenantBDbName);
         private IMongoDatabase TenantDisabled => Db(MainCluster, "tenant_off");
 
         private async Task SeedRegistryAsync(bool withBroken = false)
@@ -106,9 +109,9 @@ namespace Configuration.DomainService.Tests.Integration
             var tenants = Db(MainCluster, RootDbName).GetCollection<BsonDocument>("Tenants");
             var docs = new List<BsonDocument>
             {
-                Tenant("ROOT", "root_tenant", MainCluster, isRoot: true),
-                Tenant("A", "tenant_a", MainCluster),
-                Tenant("B", "tenant_b", OtherCluster),
+                Tenant("ROOT", RootTenantDbName, MainCluster, isRoot: true),
+                Tenant("A", TenantADbName, MainCluster),
+                Tenant("B", TenantBDbName, OtherCluster),
                 Tenant("OFF", "tenant_off", MainCluster, disabled: true),
             };
             if (withBroken)
@@ -311,6 +314,30 @@ namespace Configuration.DomainService.Tests.Integration
             summary.Count(NotificationPropagationOutcome.Inserted).Should().Be(4);
             _logger.Entries.Should().Contain(e => e.Message.Contains("Failed=1") && e.Message.Contains("FailedTargets=BROKEN"));
             _logger.Entries.Should().NotContain(e => e.Message.Contains("pw-not-for-logs") || e.Message.Contains("broken-cluster"));
+        }
+
+        [Fact]
+        public async Task EncryptedRegistryValues_AreDecrypted_AndTargetsComparedByPlainString()
+        {
+            var foreignValue = new TenantDbConnectionProtector(TestTenantDbKeys.OtherKeyRing).Encrypt("BAD", MainCluster);
+            await Db(MainCluster, RootDbName).GetCollection<BsonDocument>("Tenants").InsertManyAsync(new[]
+            {
+                Tenant("ROOT", RootTenantDbName, TestTenantDbKeys.Encrypt("ROOT", MainCluster), isRoot: true),
+                Tenant("A", TenantADbName, TestTenantDbKeys.Encrypt("A", MainCluster)),
+                // Same database as A, stored in plain: written once, because targets are grouped by the plain string.
+                Tenant("A2", TenantADbName, MainCluster),
+                Tenant("B", TenantBDbName, OtherCluster),
+                Tenant("BAD", "tenant_bad", foreignValue),
+            });
+            await PutKvAsync(RootTenantDb, BuiltIn());
+
+            var summary = await Propagator().PropagateAsync(Event());
+
+            summary.Count(NotificationPropagationOutcome.Inserted).Should().Be(3, "seed, A (once for A and A2) and B");
+            (await KvCountAsync(TenantA)).Should().Be(1);
+            (await GetKvAsync(TenantB)).Should().NotBeNull();
+            summary.Results.Single(r => r.TargetId == "BAD").Outcome.Should().Be(NotificationPropagationOutcome.Failed);
+            _logger.Entries.Should().NotContain(e => e.Message.Contains(MainCluster));
         }
 
         [Fact]
@@ -561,7 +588,7 @@ namespace Configuration.DomainService.Tests.Integration
             var secret = new Mock<IBlocksSecret>();
             secret.SetupGet(s => s.DatabaseConnectionString).Returns(BrokenCluster);
             secret.SetupGet(s => s.RootDatabaseName).Returns(RootDbName);
-            var propagator = new NotificationConfigurationPropagator(new Provider(Db), secret.Object, _logger);
+            var propagator = new NotificationConfigurationPropagator(new Provider(Db), secret.Object, _logger, TestTenantDbKeys.Protector());
 
             var act = () => propagator.PropagateAsync(Event());
 

@@ -1,5 +1,5 @@
 /**
- * The ctx reference: every member of the SDK (`@seliseblocks/client/functions`) in plain words, with its real limits (from the
+ * The ctx reference: every member of the SDK (global types, no import) in plain words, with its real limits (from the
  * blocks-functions README), an example and the errors it can answer with. Names are the SDK's own. A test checks
  * that every member of the SDK declarations appears here, so a new SDK member cannot be forgotten.
  */
@@ -78,9 +78,7 @@ export const CTX_ITEMS: readonly ICtxItem[] = [
     tag: "Request",
     meaning: "The first argument of your function. For a web request it is the parsed body; for a background job or schedule it is the payload; for a live connection it is the event.",
     signature: ["export default async (input, ctx) => { /* ... */ }", "type FnHandler<I = unknown, O = unknown> = (input: I, ctx: FnContext) => O | Promise<O>;"],
-    example: `import type { FnHandler } from "@seliseblocks/client/functions";
-
-const hello: FnHandler<{ name?: string }> = async (input, ctx) => {
+    example: `const hello: FnHandler<{ name?: string }> = async (input, ctx) => {
   return { hello: input.name ?? "world" };
 };
 export default hello;`,
@@ -157,14 +155,21 @@ return new Response("hello", { headers: { "content-type": "text/plain" } });`,
   {
     id: "ctx.user",
     covers: ["user"],
+    sdkTypes: ["FnUser"],
     name: "ctx.user",
     group: G.caller,
     tag: "Caller",
-    meaning: "The verified sign-in claims of the caller, or null when the call came without a token. Public functions accept calls with no token, so always check for null.",
-    signature: ["ctx.user: FnUser | null", "type FnUser = Readonly<Record<string, unknown>> & { readonly sub?: string }"],
-    members: ["sub"],
-    example: `const who = ctx.user?.sub ?? "guest";
-ctx.log.info("called", { who });`,
+    meaning: "The signed-in caller, shaped like the Blocks context (read-only), or null when the call came without a token. Public functions accept calls with no token, so always check for null. Text fields are an empty string and lists are empty when the token does not carry the value. The token itself is only in ctx.token. The raw token claims are in ctx.user.claims.",
+    signature: [
+      "ctx.user: FnUser | null",
+      "FnUser = { tenantId, userId, roles: string[], permissions: string[], organizationId, email, userName, displayName, phoneNumber, isAuthenticated, expireOn, requestUri, applicationDomain, impersonated, originalTenantId, impersonationSessionId, clientId, sessionId, sub?, claims }",
+    ],
+    members: ["tenantId", "userId", "roles", "permissions", "organizationId", "email", "userName", "displayName", "phoneNumber", "isAuthenticated", "expireOn", "requestUri", "applicationDomain", "impersonated", "originalTenantId", "impersonationSessionId", "clientId", "sessionId", "sub", "claims"],
+    example: `const user = ctx.user;
+if (user?.roles.includes("admin")) {
+  ctx.log.info("admin call", { userId: user.userId, org: user.organizationId, email: user.email });
+}
+const rawClaim = user?.claims["custom_claim"];`,
     errors: ["FN_NO_TOKEN", "FN_BAD_TOKEN", "FN_WRONG_TENANT"],
   },
   {
@@ -188,10 +193,50 @@ ctx.log.info("called", { who });`,
     group: G.caller,
     tag: "Caller",
     meaning: "Stops the run unless the caller's token has the permission or role. Answers 403 when it lacks it, and 401 when there is no token. For one rule for the whole function, set roles and permissions in Settings → Trigger → Web address instead.",
-    signature: ["ctx.auth.requirePermission(permission: string): void"],
-    members: ["requirePermission"],
+    signature: [
+      "ctx.auth.requirePermission(permission: string): void",
+      "ctx.auth.hasRole(role: string): boolean",
+      "ctx.auth.hasPermission(permission: string): boolean",
+      "ctx.auth.requireRole(role: string): void",
+    ],
+    members: ["requirePermission", "hasRole", "hasPermission", "requireRole"],
     example: `ctx.auth.requirePermission("orders::write");
 // code below runs only for callers who may write orders`,
+    errors: ["FN_FORBIDDEN", "FN_NO_TOKEN"],
+  },
+  {
+    id: "ctx.auth.hasRole",
+    name: "ctx.auth.hasRole",
+    group: G.caller,
+    tag: "Caller",
+    meaning: "True when the caller's token has the role (exact match). False when there is no token. It never stops the run, so use it to change what you return.",
+    signature: ["ctx.auth.hasRole(role: string): boolean"],
+    members: ["hasRole"],
+    example: `const isAdmin = ctx.auth.hasRole("admin");
+return { orders: isAdmin ? all : mine };`,
+  },
+  {
+    id: "ctx.auth.hasPermission",
+    name: "ctx.auth.hasPermission",
+    group: G.caller,
+    tag: "Caller",
+    meaning: "True when the caller's token has the permission (exact match). False when there is no token. It never stops the run.",
+    signature: ["ctx.auth.hasPermission(permission: string): boolean"],
+    members: ["hasPermission"],
+    example: `if (ctx.auth.hasPermission("orders::write")) {
+  // show the edit controls
+}`,
+  },
+  {
+    id: "ctx.auth.requireRole",
+    name: "ctx.auth.requireRole",
+    group: G.caller,
+    tag: "Caller",
+    meaning: "Stops the run unless the caller's token has the role. Answers 403 when it lacks it, and 401 when there is no token.",
+    signature: ["ctx.auth.requireRole(role: string): void"],
+    members: ["requireRole"],
+    example: `ctx.auth.requireRole("admin");
+// code below runs only for admins`,
     errors: ["FN_FORBIDDEN", "FN_NO_TOKEN"],
   },
   {
@@ -270,7 +315,7 @@ const response = await fetch("https://api.example.com", { headers: { authorizati
     name: "ctx.db",
     group: G.data,
     tag: "Data",
-    meaning: "Your project database. Read and write documents in collections, and group changes in a transaction so they all happen or none do.",
+    meaning: "Your tenant's database (the one database of this project environment). Read and write documents in your own collections, and group changes in a transaction so they all happen or none do. Protected system collections (users, roles, permissions, secrets, data schemas and policies, Function* collections, system.*) are refused.",
     signature: [
       "ctx.db.collection<T>(name: string): FnCollection<T>",
       "ctx.db.transaction<R>(work: (tx) => Promise<R>): Promise<R>",
@@ -279,7 +324,8 @@ const response = await fetch("https://api.example.com", { headers: { authorizati
     ],
     members: ["find", "findOne", "insertOne", "insertMany", "updateOne", "updateMany", "deleteOne", "deleteMany", "countDocuments", "aggregate", "createIndex", "collection", "transaction", "toObjectId", "newObjectId"],
     limits: [
-      { label: "Collection names", value: "letters, digits, _ . - and up to 120 characters; not system.*, no $" },
+      { label: "Collection names", value: "letters, digits, _ . - and up to 120 characters; no $" },
+      { label: "Protected collections", value: "IAM (Users, Roles, Permissions, Organizations, ...), Secrets, Data schemas/policies/validations, any Function* name and system.* are refused, in any case" },
       { label: "find", value: "100 documents by default, at most 1000; skip up to 100 000" },
       { label: "Answer size", value: "at most 900 KB or 1000 documents" },
       { label: "Query time", value: "5 seconds per query" },
@@ -296,7 +342,7 @@ const id = await ctx.db.transaction(async (tx) => {
   const { insertedId } = await tx.collection("orders").insertOne({ sku, at: new Date() });
   return insertedId;
 });`,
-    errors: ["FN_DB_INVALID", "FN_DB_FORBIDDEN", "FN_DB_UNAVAILABLE", "FN_DB_TOO_LARGE", "FN_DB_TX_EXPIRED", "FN_DB_DUPLICATE_KEY"],
+    errors: ["FN_DB_INVALID", "FN_DB_FORBIDDEN", "FN_DB_SYSTEM_COLLECTION", "FN_DB_UNAVAILABLE", "FN_DB_TOO_LARGE", "FN_DB_TX_EXPIRED", "FN_DB_DUPLICATE_KEY"],
   },
   {
     id: "ctx.cache",
@@ -393,7 +439,7 @@ if (hits > 30) ctx.throwError(429, "SLOW_DOWN", "Too many calls.", "Wait a minut
     name: "ctx.send",
     group: G.messaging,
     tag: TAG.MESSAGING,
-    meaning: "Starts workflows and other functions in the background. Workflow actions must be declared in .blocks/actions.json (name and payload fields); ctx.send.workflow.<name>(data) is then typed by those fields. ctx.send.function.<id>(data) starts a function that has the action trigger. await waits until the platform accepted the send, not until the work ran. The platform checks every send again.",
+    meaning: "Starts workflows and other functions in the background. await waits until the send was accepted, not until the work finished. ctx.send.workflow.<name>(data): declare the action once in .blocks/actions.json (name and fields); a deploy registers the Blocks action fn.<name>, and a workflow uses it as its trigger. Flow: your function, the pod, Function BE checks, the Blocks bus, the workflow starts. await means the Function BE accepted it. ctx.send.function.<functionId>(data): the target function needs the action trigger. Flow: your function, the tenant Redis queue, the target runs in the background as a new run. await means it is queued. The platform checks the name (it must be declared in this deployed version; a wrong name or field is a type error and the deploy stops), the size, the rates and the depth. A deploy that removes an action a published workflow uses is stopped. A refused send throws, so you can catch it with try/catch; if you do not, the error is stored with the run. Use a workflow for a business process with steps, approvals or other services. Use ctx.send.function for code of this app that should run on its own. Use ctx.queue.add for a retried job of this same function, with a delay or an idempotency key.",
     signature: [
       "ctx.send.workflow.<action>(data): Promise<FnSent>",
       "ctx.send.function.<functionId>(data): Promise<FnSent>",
@@ -408,8 +454,14 @@ if (hits > 30) ctx.throwError(429, "SLOW_DOWN", "Too many calls.", "Wait a minut
       { label: "Actions file", value: ".blocks/actions.json: [{ name, label?, payload }]; payload field types: string, number, boolean, string[], number[], object, object[]" },
     ],
     example: `// .blocks/actions.json: [{ "name": "order.created", "payload": { "orderId": "string", "total": "number" } }]
+// 1. Start workflows that use the action fn.order.created
 await ctx.send.workflow.order.created({ orderId, total });
-await ctx.send.function.notify({ userId });`,
+// 2. Queue another function of this app (it needs the "action" trigger)
+try {
+  await ctx.send.function.notify({ userId });
+} catch (error) {
+  ctx.log.warn("send refused", { error: String(error) }); // FN_SEND_INVALID or FN_SEND_LIMIT
+}`,
     errors: ["FN_SEND_INVALID", "FN_SEND_LIMIT"],
   },
   {

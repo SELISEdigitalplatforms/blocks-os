@@ -2,12 +2,13 @@ import type { Monaco } from "@monaco-editor/react";
 import { typescriptApi } from "@/modules/logic/lib/monaco-loader";
 import { PACKAGE_MARKER_OWNER, type IMarkerLike } from "@/modules/logic/function-app/components/problems/problem-model";
 import { useProblemsStore } from "@/modules/logic/function-app/components/problems/problems-store";
-import { CLIENT_DECLARATIONS, CLIENT_LIB_URI, SDK_DECLARATIONS, SDK_LIB_URI } from "@/modules/logic/function-app/constants/sdk-types";
+import { CLIENT_LIB_ROOT, GLOBAL_DECLARATIONS, GLOBAL_LIB_URI, SDK_DECLARATIONS, SDK_LIB_URI } from "@/modules/logic/function-app/constants/sdk-types";
+import { CLIENT_TYPE_FILES } from "@/modules/logic/function-app/constants/client-types";
 import { ACTION_TYPES_URI } from "@/modules/logic/function-app/utils/action-types";
 import type { IMissingImport } from "@/modules/logic/function-app/utils/code-scan";
 
 /**
- * The parts of Monaco that the Problems and IntelliSense features use: the typed SDK (`@seliseblocks/client/functions` and `@seliseblocks/client`), the
+ * The parts of Monaco that the Problems and IntelliSense features use: the typed SDK (global author types, and `@seliseblocks/client` for `ctx.blocks`), the
  * "Add package" code action, the markers of imports that are not installed, and the list of markers for the panel.
  */
 
@@ -17,14 +18,17 @@ const PACKAGE_MARKER_SOURCE = "blocks-functions-packages";
 let sdkInstalled = false;
 let actionRegistered = false;
 
-/** Makes `import type { FnHandler } from "@seliseblocks/client/functions"` and `ctx.` (also `ctx.blocks.`) completion and hover docs work in every file. */
+/** Makes the global `FnHandler`, `FnContext`, ... types (no import line) and `ctx.` (also `ctx.blocks.`) completion and hover docs work in every file. */
 export const installSdkTypes = (monaco: Monaco) => {
   if (sdkInstalled) return;
   const typescript = typescriptApi(monaco);
   if (!typescript) return;
   sdkInstalled = true;
   typescript.typescriptDefaults.addExtraLib(SDK_DECLARATIONS, SDK_LIB_URI);
-  typescript.typescriptDefaults.addExtraLib(CLIENT_DECLARATIONS, CLIENT_LIB_URI);
+  typescript.typescriptDefaults.addExtraLib(GLOBAL_DECLARATIONS, GLOBAL_LIB_URI);
+  for (const [name, text] of Object.entries(CLIENT_TYPE_FILES)) {
+    typescript.typescriptDefaults.addExtraLib(text, `${CLIENT_LIB_ROOT}${name}`);
+  }
 };
 
 let actionTypesLib: { handle: { dispose: () => void }; text: string } | null = null;

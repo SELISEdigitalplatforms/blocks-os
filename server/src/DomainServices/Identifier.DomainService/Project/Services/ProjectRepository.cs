@@ -27,6 +27,7 @@ namespace Identifier.DomainService.Projects
         private readonly IBlocksDataAccess _dataAccess;
         private readonly IStorageConfigurationSeedCopier _storageSeedCopier;
         private readonly IMailConfigurationSeedCopier _mailSeedCopier;
+        private readonly ITenantDbConnectionProtector _connectionProtector;
 
         private const string _projectStatusTraceCollectionName = "ProjectStatusTracers";
         private const string _legacyDefaultUserRoleSlug = "user";
@@ -42,9 +43,11 @@ namespace Identifier.DomainService.Projects
                                  IDataGatewayRootProvisioner dataGatewayRoot,
                                  IBlocksDataAccess dataAccess,
                                  IStorageConfigurationSeedCopier storageSeedCopier,
-                                 IMailConfigurationSeedCopier mailSeedCopier)
+                                 IMailConfigurationSeedCopier mailSeedCopier,
+                                 ITenantDbConnectionProtector connectionProtector)
         {
             _dataAccess = dataAccess;
+            _connectionProtector = connectionProtector;
             _storageSeedCopier = storageSeedCopier;
             _mailSeedCopier = mailSeedCopier;
             _dbContextProvider = dbContextProvider;
@@ -120,7 +123,7 @@ namespace Identifier.DomainService.Projects
         {
             var collection = _clientDb.GetCollection<Tenant>(IdentifierConstants.TenantCollectionName);
 
-            await collection.InsertOneAsync(project);
+            await collection.InsertOneAsync(ToStored(project));
         }
 
         public async Task UpdateTenantAssetAsync(TenantAsset asset)
@@ -200,8 +203,19 @@ namespace Identifier.DomainService.Projects
             var collection = _clientDb.GetCollection<Tenant>(IdentifierConstants.TenantCollectionName);
             var filter = Builders<Tenant>.Filter.Eq(mc => mc.ItemId, project.ItemId);
 
-            await collection.ReplaceOneAsync(filter, project);
+            await collection.ReplaceOneAsync(filter, ToStored(project));
         }
+
+        /// <summary>
+        /// The tenant as it must be stored (see <see cref="TenantStoredForm"/>): a plain connection string from a cached
+        /// tenant is never written back when a key is configured. The caller's object is not changed (it may be the
+        /// cached instance, which must stay plain).
+        /// </summary>
+        private Tenant ToStored(Tenant project) => _connectionProtector.ToStoredCopy(project);
+
+        /// <summary>Opens the project's own database; the stored connection string may be encrypted.</summary>
+        private IMongoDatabase OpenProjectDatabase(Tenant project) =>
+            _dbContextProvider.GetDatabase(_connectionProtector.Decrypt(project.TenantId, project.DbConnectionString), project.DBName);
 
         // Provisioning owns this one field. Setting it alone, rather than replacing the document
         // with the copy the worker was handed at creation, keeps whatever changed on the tenant
@@ -430,7 +444,7 @@ namespace Identifier.DomainService.Projects
         {
             if (statusTracer.IsDefaultConfigurationCopied && statusTracer.IsSeedSchemaApplied) return;
 
-            var dataBase = _dbContextProvider.GetDatabase(project.DbConnectionString, project.DBName);
+            var dataBase = OpenProjectDatabase(project);
 
             if (!statusTracer.IsDefaultConfigurationCopied)
             {
@@ -684,7 +698,7 @@ namespace Identifier.DomainService.Projects
         public async Task SaveRepoInfoAsync(Tenant project, List<Resource>? resources)
         {
             // This runs alongside tenant insertion, so the registry may not contain it yet.
-            var targetDb = _dbContextProvider.GetDatabase(project.DbConnectionString, project.DBName);
+            var targetDb = OpenProjectDatabase(project);
             var tenantSlug = await _urlEncodingService.EncodeToBase26Async(project.TenantGroupId, project.TenantGroupId, 5);
 
             List<BsonDocument> documents = [];

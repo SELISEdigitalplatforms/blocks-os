@@ -8,7 +8,6 @@ using Blocks.Hosting.Web;
 using Blocks.EurolmDriver;
 using DomainService.Utilities;
 using Functions.DomainService.Services;
-using Functions.DomainService.TenantApp;
 using Functions.DomainService.Utils;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Services;
@@ -88,11 +87,8 @@ public static class LogicArea
         services.AddProxyServices();
         services.AddSchedulerServices();
         services.AddFunctionsServices(view);
-        services.AddFunctionAppApiServices();
         // The workflow "function" step: an HTTP call to the Function App Gateway (Functions depends on Workflow).
         services.AddSingleton<Workflow.DomainService.Nodes.INodeExecutor, Functions.DomainService.Nodes.ActionFunctionNode>();
-        // v1/v2 function steps: the old step behaviour for a project whose old functions were migrated.
-        services.AddSingleton<Workflow.DomainService.Nodes.INodeExecutor, Functions.DomainService.Nodes.ActionFunctionLegacyNode>();
         // The storage driver's facade over the storage services the data area registered (AddStorageDomainServices).
         services.TryAddSingleton<StorageDriver.IStorageDriverService, StorageDriver.StorageDriverService>();
         services.AddNotifierSendPolicy();

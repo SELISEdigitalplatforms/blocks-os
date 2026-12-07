@@ -22,13 +22,13 @@ namespace Functions.DomainService.Nodes
     /// </list>
     /// The step fails without calling the function when the project turned workflow function steps off, or when that
     /// setting cannot be read (never fail open).
-    /// v1/v2 steps (saved before the Function App) run in <see cref="ActionFunctionLegacyNode"/>: with the old step
-    /// behaviour for a project whose old functions were migrated, else here, as a POST by id with their body setting.
+    /// v1/v2 steps (saved before the Function App; the migration rewrites them to v3) run here too, as a POST by id with
+    /// their body setting.
     /// Registered as <c>INodeExecutor</c> by the Api and Worker composition roots.
     /// </summary>
-    public class ActionFunctionNode : NodeExecutorBase<ActionFunctionParameters>, INodeExecutor
+    public sealed class ActionFunctionNode : NodeExecutorBase<ActionFunctionParameters>, INodeExecutor
     {
-        private static readonly IReadOnlyCollection<string> SupportedVersions = ["v3"];
+        private static readonly IReadOnlyCollection<string> SupportedVersions = ["v1", "v2", "v3"];
 
         internal const string StepsOffMessage = "Workflow function steps are turned off for this project.";
         internal const string StepSwitchUnreadableMessage = "The function step setting of this project could not be read. Try again later.";
@@ -50,7 +50,7 @@ namespace Functions.DomainService.Nodes
         public override string NodeType => "function";
         /// <summary>The first version (as every type that began at v1); <see cref="Versions"/> lists all it runs.</summary>
         public override string Version => "v1";
-        public virtual IReadOnlyCollection<string> Versions => SupportedVersions;
+        public IReadOnlyCollection<string> Versions => SupportedVersions;
 
         protected override async Task<NodeExecutionResult> ExecuteAsync(NodeExecutionContext context, ActionFunctionParameters? nodeParameters)
         {
@@ -165,7 +165,7 @@ namespace Functions.DomainService.Nodes
             => parseExpression<string>(text ?? string.Empty, item, context) ?? string.Empty;
 
         /// <summary>The token of the user who started the run, or null (schedule, Action, anonymous webhook…). Never logged.</summary>
-        protected async Task<string?> UserTokenAsync(NodeExecutionContext context)
+        private async Task<string?> UserTokenAsync(NodeExecutionContext context)
         {
             try
             {

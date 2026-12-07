@@ -633,3 +633,37 @@
     padding: 12px 16px;
   }
 }
+
+/* "Who can call": status line, scrolling result lists, summary. */
+.se-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--vs-ui2);
+  font-size: 12px;
+}
+
+.se-status[data-status="live"] {
+  background: color-mix(in srgb, var(--vs-ok) 14%, transparent);
+}
+
+.se-status[data-status="error"] {
+  background: color-mix(in srgb, var(--vs-err) 14%, transparent);
+}
+
+.se-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.se-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px dashed var(--vs-border);
+  border-radius: 4px;
+  font-size: 12px;
+}

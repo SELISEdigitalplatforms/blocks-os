@@ -24,7 +24,8 @@ namespace Workers.Tests.LogicHost
             // Genesis actions with the Workflow and the Function switch on; one BlocksActionConsumer takes both.
             ("blocks_logic_action_workflow_listener", 10, false),
             ("blocks_logic_action_function_listener", 10, false),
-            ("blocks_logic_workflow_scheduler_trigger_listener", 10, false),
+            // The blocks-functions service's events (deploy result, monitor data, pod minutes).
+                ("blocks_logic_workflow_scheduler_trigger_listener", 10, false),
             // Failed production runs whose workflow has an alert (blocks-logic#380); same prefetch as the other triggers.
             ("blocks_logic_workflow_error_trigger_listener", 10, false),
             ("blocks_logic_workflow_import_listener", 5, false),
@@ -61,7 +62,7 @@ namespace Workers.Tests.LogicHost
                 "blocks_logic_workflow_data_trigger_listener",
                 "blocks_logic_action_workflow_listener",
                 "blocks_logic_action_function_listener",
-                "blocks_logic_workflow_scheduler_trigger_listener",
+                    "blocks_logic_workflow_scheduler_trigger_listener",
                 "blocks_logic_workflow_error_trigger_listener",
                 "blocks_logic_workflow_import_listener",
                 "blocks_email_listener",

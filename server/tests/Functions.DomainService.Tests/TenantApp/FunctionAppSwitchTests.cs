@@ -1,7 +1,6 @@
 using FluentAssertions;
-using Functions.DomainService.TenantApp.Monitor;
-using Functions.DomainService.TenantApp.Logins;
-using Functions.DomainService.TenantApp.Service;
+using Functions.DomainService.TenantApp;
+using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Tenants;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
@@ -19,7 +18,7 @@ namespace Functions.DomainService.Tests.TenantApp
         private readonly Mock<IFunctionAppAuditWriter> _audit = new();
 
         private FunctionAppSettingsService Service()
-            => new(_tenants.Object, Mock.Of<ITenantLoginService>(), _signals.Object, _audit.Object);
+            => new(_tenants.Object, _signals.Object, _audit.Object);
 
         [Fact]
         public void ARecordWrittenBeforeTheSwitches_ReadsAsOn()
@@ -29,6 +28,23 @@ namespace Functions.DomainService.Tests.TenantApp
             old.WebSocketsEnabled.Should().BeTrue();
             old.WorkflowStepEnabled.Should().BeTrue();
             FunctionAppSettingsService.View(old).WebSocketsEnabled.Should().BeTrue();
+        }
+
+        [Fact]
+        public void TheStoredRecord_KeepsTheFieldNamesTheFunctionBeReads()
+        {
+            // The Function BE reads FunctionAppTenants read-only (config, secret names, paused functions, switches, plan):
+            // a renamed property would silently cut it off.
+            var record = new FunctionAppTenantEntity
+            {
+                TenantId = Tenant, Version = 5, Config = new() { ["a"] = "1" }, SecretNames = ["s"], PausedFunctions = ["f"],
+                Plan = new FunctionAppPlan { Plan = "subscribed", MaxPods = 3, Size = new FunctionAppPlanSize { CpuRequest = "150m", CpuLimit = "200m", MemoryRequest = "300Mi", MemoryLimit = "400Mi" } },
+                DeployedCommitId = "c1",
+            }.ToBsonDocument();
+
+            record.Names.Should().Contain(["_id", "Version", "Config", "SecretNames", "PausedFunctions", "WebSocketsEnabled", "WorkflowStepEnabled", "Plan", "DeployedCommitId"]);
+            record["Plan"].AsBsonDocument.Names.Should().Equal("Plan", "MaxPods", "Size");
+            record["Plan"]["Size"].AsBsonDocument.Names.Should().Equal("CpuRequest", "CpuLimit", "MemoryRequest", "MemoryLimit");
         }
 
         [Fact]

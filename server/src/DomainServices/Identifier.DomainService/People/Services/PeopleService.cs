@@ -33,6 +33,7 @@ namespace Identifier.DomainService.People
         private readonly IProjectRepository _projectRepository;
         private readonly ITenants _tenants;
         private readonly IBuiltInNotificationSender? _notificationSender;
+        private readonly ITenantDbConnectionProtector _connectionProtector;
 
         public PeopleService(
             ILogger<PeopleService> logger,
@@ -41,8 +42,10 @@ namespace Identifier.DomainService.People
             ICacheClient cacheClient,
             IProjectRepository projectRepository,
             ITenants tenants,
+            ITenantDbConnectionProtector connectionProtector,
             IBuiltInNotificationSender? notificationSender = null)
         {
+            _connectionProtector = connectionProtector;
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _peopleRepository = peopleRepository ?? throw new ArgumentNullException(nameof(peopleRepository));
             _invitationMessenger = invitationMessenger ?? throw new ArgumentNullException(nameof(invitationMessenger));
@@ -1092,7 +1095,8 @@ namespace Identifier.DomainService.People
                 {
                     Action = "upsert",
                     TenantId = tenantdId,
-                    Tenant = _tenants.GetTenantByID(tenantdId)
+                    // The cached tenant holds the plain connection string; broadcast the stored form.
+                    Tenant = _connectionProtector.ToStoredCopy(_tenants.GetTenantByID(tenantdId))
 
                 }));
             }

@@ -40,7 +40,8 @@ namespace Functions.DomainService.TenantApp.Catalog
             if (node is not JsonObject access) return null;
             return new FunctionAccessView(
                 Texts(access["roles"]), Texts(access["permissions"]),
-                Text(access["roleMatch"]) ?? Any, Text(access["permissionMatch"]) ?? Any, Text(access["combine"]) ?? "or");
+                Text(access["roleMatch"]) ?? Any, Text(access["permissionMatch"]) ?? Any, Text(access["combine"]) ?? "or",
+                Text(access[WorkspaceAccessRules.ResourceField]));
         }
 
         private static List<string> Texts(JsonNode? node)

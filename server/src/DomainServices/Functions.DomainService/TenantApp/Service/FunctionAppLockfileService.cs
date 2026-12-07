@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Functions.DomainService.TenantApp.Monitor;
+using Functions.DomainService.TenantApp.Audit;
 
 namespace Functions.DomainService.TenantApp.Service
 {
@@ -10,8 +10,8 @@ namespace Functions.DomainService.TenantApp.Service
 
     /// <summary>
     /// The package-lock.json the next build installs from (<c>npm ci</c> when it fits the workspace packages). The
-    /// last deploy stores the build's own lockfile; this sets one before a deploy, e.g. the migration tool carrying an old
-    /// function's lockfile so transitive versions stay the same. The builder still checks it (registry sources only)
+    /// console stores the build's own lockfile when its deploy succeeded (<see cref="IDeployResultService"/>); this sets one
+    /// by hand. The builder still checks it (registry sources only)
     /// and scans the installed packages.
     /// </summary>
     public interface IFunctionAppLockfileService
@@ -25,6 +25,7 @@ namespace Functions.DomainService.TenantApp.Service
     /// <inheritdoc cref="IFunctionAppLockfileService"/>
     public sealed class FunctionAppLockfileService(IFunctionAppLockfileRepository lockfiles, IFunctionAppAuditWriter audit) : IFunctionAppLockfileService
     {
+        public const int MaxLockfileChars = 5 * 1024 * 1024;
         private const int MinLockfileVersion = 2;
         private const int Sha256HexChars = 64;
         private const string ChangedMessage = "The stored lockfile changed. Read it again (GET settings/lockfile) and retry.";
@@ -51,8 +52,8 @@ namespace Functions.DomainService.TenantApp.Service
         /// <summary>Why a lockfile text is refused: empty, over the size limit, or not an npm v7+ lockfile object.</summary>
         internal static string? LockfileProblem(string? lockfile)
         {
-            if (string.IsNullOrEmpty(lockfile) || lockfile.Length > DeployCallbackService.MaxLockfileChars)
-                return $"lockfile is a text of 1 to {DeployCallbackService.MaxLockfileChars} characters.";
+            if (string.IsNullOrEmpty(lockfile) || lockfile.Length > MaxLockfileChars)
+                return $"lockfile is a text of 1 to {MaxLockfileChars} characters.";
             try
             {
                 using var document = JsonDocument.Parse(lockfile);
