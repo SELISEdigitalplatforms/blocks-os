@@ -49,6 +49,15 @@ describe("ExtensionGuides", () => {
     expect(screen.getByText(/"BLOCKS_X_BLOCKS_KEY": "runtime-blocks-key"/)).toBeTruthy();
   });
 
+  it("does not show the curl runtime configuration card", () => {
+    render(<ExtensionGuides />);
+
+    expect(screen.queryByText("Get the runtime configuration with curl")).toBeNull();
+    expect(screen.queryByText(/^curl /)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy Terminal command" })).toBeNull();
+    expect(getRuntimeEnvMock).not.toHaveBeenCalledWith("BLOCKS_OS_BASE_URL");
+  });
+
   it("offers a button to copy the Key Mode AI agent instructions", () => {
     render(<ExtensionGuides />);
 
