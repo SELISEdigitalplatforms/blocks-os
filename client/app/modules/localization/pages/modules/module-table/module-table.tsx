@@ -24,7 +24,10 @@ import NewModule from "@/modules/localization/components/modals/new-module/new-m
 import EditModule from "@/modules/localization/components/modals/edit-module/edit-module";
 import TagGlossaryModal from "@/modules/localization/components/modals/tag-glossary-modal/tag-glossary-modal";
 import DeleteModuleModal from "@/modules/localization/components/modals/delete-module-modal/delete-module-modal";
-import { useGetLanguageModules } from "@/modules/localization/hooks/use-language-manager";
+import {
+  useGetLanguageModules,
+  usePrefetchModuleKeyCount,
+} from "@/modules/localization/hooks/use-language-manager";
 import { IModuleGets } from "@/modules/localization/models/language";
 import { FilterControls } from "@/modules/localization/components/shared/filter-toolbar";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
@@ -85,6 +88,7 @@ interface RenderModuleRowsParams {
   onEditModule: (module: IModuleGets) => void;
   onTagGlossaryModule: (module: IModuleGets) => void;
   onDeleteModule: (module: IModuleGets) => void;
+  onRowMenuOpen: (module: IModuleGets) => void;
 }
 
 function renderModuleRows({
@@ -99,6 +103,7 @@ function renderModuleRows({
   onEditModule,
   onTagGlossaryModule,
   onDeleteModule,
+  onRowMenuOpen,
 }: RenderModuleRowsParams) {
   if (modules.length === 0) {
     return (
@@ -142,6 +147,7 @@ function renderModuleRows({
           onEdit={() => onEditModule(module)}
           onTagGlossary={() => onTagGlossaryModule(module)}
           onDelete={() => onDeleteModule(module)}
+          onMenuOpen={() => onRowMenuOpen(module)}
         />
       </TableCell>
     </TableRow>
@@ -153,14 +159,16 @@ const RowActionsCell = ({
   onEdit,
   onTagGlossary,
   onDelete,
+  onMenuOpen,
 }: {
   onEdit: () => void;
   onTagGlossary: () => void;
   onDelete: () => void;
+  onMenuOpen: () => void;
 }) => {
   const { t } = useT("localization.modules");
   return (
-    <DropdownMenu modal={false}>
+    <DropdownMenu modal={false} onOpenChange={(open) => open && onMenuOpen()}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
@@ -219,6 +227,8 @@ export function ModuleTable() {
   const [editTarget, setEditTarget] = useState<IModuleGets | null>(null);
   const [tagTarget, setTagTarget] = useState<IModuleGets | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<IModuleGets | null>(null);
+  // Opening a row menu fetches that module's key count, so the Delete module dialog usually opens with it.
+  const prefetchModuleKeyCount = usePrefetchModuleKeyCount();
 
   // Pagination state
   const [pageNumber, setPageNumber] = useState(0);
@@ -378,6 +388,7 @@ export function ModuleTable() {
                         onEditModule: setEditTarget,
                         onTagGlossaryModule: setTagTarget,
                         onDeleteModule: setDeleteTarget,
+                        onRowMenuOpen: (m) => prefetchModuleKeyCount(m.itemId),
                       })}
                 </TableBody>
               </Table>
