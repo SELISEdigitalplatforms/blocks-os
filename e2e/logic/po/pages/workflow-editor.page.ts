@@ -1,8 +1,8 @@
-import fs from "fs";
 import { expect, type Locator, type Page, type Response } from "@playwright/test";
 import { e2eBaseUrl } from "../../support/env";
+import { isPost, transferApiFrom } from "../../support/workflow-transfer";
 
-/** One node of an exported workflow file (client utils/workflow-export.ts). */
+/** One node of a workflow in an export file (`blocks.logic.workflow-export` item, #284). */
 export type ExportedWorkflowNode = {
   id: string;
   name: string;
@@ -374,14 +374,25 @@ export class WorkflowEditorPage {
     await expect(this.saveButton).toBeDisabled({ timeout: 15_000 });
   }
 
-  /** Header ⋮ → Export: downloads the saved workflow (use-export-workflow.ts) and parses it. */
+  /**
+   * Header ⋮ → Export: starts the server export job of the saved workflow (#284). The export file cannot be
+   * downloaded, so the saved workflow is read back through `Workflow/Get` (with the credentials of the export
+   * request) and returned instead.
+   */
   async exportWorkflow(): Promise<ExportedWorkflow> {
     await this.openHeaderMenu();
-    const downloadPromise = this.page.waitForEvent("download");
+    const started = this.page.waitForResponse(isPost(/\/Workflow\/Export$/), { timeout: 60_000 });
     await this.page.getByRole("menuitem", { name: "Export" }).click();
-    const download = await downloadPromise;
-    const filePath = await download.path();
-    return JSON.parse(fs.readFileSync(filePath, "utf8")) as ExportedWorkflow;
+    const response = await started;
+    expect(response.status(), "Workflow/Export").toBe(200);
+    const workflowId = /\/workflow\/([^/?#]+)/.exec(this.page.url())?.[1] ?? "";
+    expect(workflowId, "the workflow id in the editor URL").not.toBe("");
+    const api = await transferApiFrom(this.page, response.request());
+    const saved = await api.get(
+      `/api/logic/Workflow/Get?WorkflowId=${encodeURIComponent(workflowId)}`,
+    );
+    expect(saved.status(), "Workflow/Get").toBe(200);
+    return ((await saved.json()) as { data: ExportedWorkflow }).data;
   }
 
   /**

@@ -6,7 +6,7 @@ import { ClipboardComponent } from "../components/clipboard.component";
  * Schedule details page `/app/:itemId/schedule/:scheduleId`.
  *
  * Layout:
- *   - Header (name + Active/Inactive badge + Status switch + Edit + Delete)
+ *   - Header (name + Active/Inactive badge + Status switch + Export + Edit + Delete)
  *   - Tabs: Overview (default) | Executions (history list + right-side details sheet)
  *   - Overview cards:
  *     - Timing & Schedule  (cron + cron preset badge + Start/End date fallback)
@@ -37,6 +37,14 @@ export class ScheduleDetailsPage {
 
   get statusSwitch(): Locator {
     return this.page.getByRole("switch").first();
+  }
+
+  get inactiveBadge(): Locator {
+    return this.page.getByText("Inactive", { exact: true }).first();
+  }
+
+  get exportButton(): Locator {
+    return this.page.getByRole("button", { name: "Export", exact: true });
   }
 
   get editButton(): Locator {
@@ -97,11 +105,15 @@ export class ScheduleDetailsPage {
   }
 
   async expectNoExecutionsYet(): Promise<void> {
-    await expect(this.page.getByRole("heading", { name: "No executions yet" })).toBeVisible({ timeout: 30_000 });
+    await expect(this.page.getByRole("heading", { name: "No executions yet" })).toBeVisible({
+      timeout: 30_000,
+    });
   }
 
   async expectNoExecutionMatches(): Promise<void> {
-    await expect(this.page.getByRole("heading", { name: "No executions match this filter." })).toBeVisible({
+    await expect(
+      this.page.getByRole("heading", { name: "No executions match this filter." }),
+    ).toBeVisible({
       timeout: 30_000,
     });
   }
@@ -116,7 +128,10 @@ export class ScheduleDetailsPage {
         async () => {
           await this.page.reload({ waitUntil: "domcontentloaded" });
           await this.clickExecutionsTab();
-          await this.executionRows.first().waitFor({ timeout: 10_000 }).catch(() => undefined);
+          await this.executionRows
+            .first()
+            .waitFor({ timeout: 10_000 })
+            .catch(() => undefined);
           return this.executionRows.count();
         },
         { timeout, intervals: [15_000] },
@@ -126,7 +141,10 @@ export class ScheduleDetailsPage {
 
   /** Picks an outcome in the toolbar's "Outcome" radio filter. */
   async filterOutcome(outcome: "All" | "Succeeded" | "Failed"): Promise<void> {
-    await this.page.getByRole("button", { name: /Outcome/ }).first().click();
+    await this.page
+      .getByRole("button", { name: /Outcome/ })
+      .first()
+      .click();
     await this.page.getByRole("radio", { name: outcome }).click();
     await this.page.keyboard.press("Escape");
   }
@@ -135,7 +153,9 @@ export class ScheduleDetailsPage {
     const row = this.executionRows.first();
     await row.click();
     await expect(this.executionSheet).toBeVisible({ timeout: 15_000 });
-    await expect(this.executionSheet.getByRole("region", { name: "Overview" })).toBeVisible({ timeout: 15_000 });
+    await expect(this.executionSheet.getByRole("region", { name: "Overview" })).toBeVisible({
+      timeout: 15_000,
+    });
     return row;
   }
 
@@ -154,7 +174,9 @@ export class ScheduleDetailsPage {
   }
 
   async expectEvaluatedIn(timeZone: string): Promise<void> {
-    await expect(this.page.getByText(`Evaluated in ${timeZone}`, { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(this.page.getByText(`Evaluated in ${timeZone}`, { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
   }
 
   get nextRunLabel(): Locator {
@@ -267,9 +289,9 @@ export class ScheduleDetailsPage {
     const clipboard = new ClipboardComponent(this.page);
     await clipboard.grantPermissions();
     await this.copyPayloadButton.click();
-    await expect(
-      this.page.getByRole("button", { name: /Copied/ }),
-    ).toBeVisible({ timeout: 10_000 });
+    await expect(this.page.getByRole("button", { name: /Copied/ })).toBeVisible({
+      timeout: 10_000,
+    });
     const text = await clipboard.readText();
     expect(text.length).toBeGreaterThan(0);
   }
@@ -283,8 +305,6 @@ export class ScheduleDetailsPage {
   // ---- Webhook URL copy ---------------------------------------------------
 
   get webhookUrlCopyButton(): Locator {
-    return this.page.locator(
-      ":text('Webhook Configuration') ~ * :text('Endpoint URL') ~ * button",
-    );
+    return this.page.locator(":text('Webhook Configuration') ~ * :text('Endpoint URL') ~ * button");
   }
 }

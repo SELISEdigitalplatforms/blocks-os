@@ -50,5 +50,40 @@ namespace Scheduler.DomainService.Tests
 
             ScheduleRepository.WithTimeZone(projection).Should().BeSameAs(projection);
         }
+
+        // ---------- WithTransferFields (spec #285 6.3) ----------
+
+        [Fact]
+        public void NoProjectionStaysNoneForTheExport()
+        {
+            ScheduleRepository.WithTransferFields(null).Should().BeNull();
+        }
+
+        [Fact]
+        public void AnInclusionProjectionGetsEveryMissingTransferField()
+        {
+            var result = ScheduleRepository.WithTransferFields(Doc("{ Name: 1, CronExpression: 1, _id: 1 }"));
+
+            Render(result!).Should().Be(BsonDocument.Parse(
+                "{ Name: 1, CronExpression: 1, _id: 1, Description: 1, OrganizationId: 1, Tags: 1, Language: 1, TimeZone: 1, StartDate: 1, EndDate: 1, Payload: 1, Webhook: 1 }").ToJson());
+        }
+
+        [Fact]
+        public void AnInclusionProjectionWithEveryTransferFieldIsUnchanged()
+        {
+            var projection = Doc("{ Name: 1, Description: 1, OrganizationId: 1, Tags: 1, Language: 1, CronExpression: 1, TimeZone: 1, StartDate: 1, EndDate: 1, Payload: 1, Webhook: 1 }");
+
+            ScheduleRepository.WithTransferFields(projection).Should().BeSameAs(projection);
+        }
+
+        [Theory]
+        [InlineData("{ Payload: 0 }")]
+        [InlineData("{ Webhook: false, _id: 1 }")]
+        public void AnExclusionProjectionIsUnchangedForTheExport(string json)
+        {
+            var projection = Doc(json);
+
+            ScheduleRepository.WithTransferFields(projection).Should().BeSameAs(projection);
+        }
     }
 }

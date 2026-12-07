@@ -960,5 +960,39 @@
       "BodyKey": "NOTIF_DATA_RECORD_CHANGED_BODY",
       "Link": null
     }
+  },
+  {
+    "Name": "export-finished",
+    "ChannelToNotify": 0,
+    "NotificationType": 2,
+    "NotifyMethod": "export-finished",
+    "EnablePersistence": true,
+    "IsBuiltIn": true,
+    "Scope": 1,
+    "Description": "An export file is ready to download, or the export failed. Sent to the user who started the export, also when that user has left the page.",
+    "Importance": 2,
+    "Kind": 1,
+    "SourceService": "blocks-os",
+    "ConsumerAppRecommendation": "Listen on \"export-finished\" on the Notifier hub. The payload carries the job id, area, kind and status.",
+    "ConsumerAppNote": "Portal only: sent when an export or import is started from the Blocks console.",
+    "LiveEnabled": true,
+    "PushEnabled": false
+  },
+  {
+    "Name": "import-finished",
+    "ChannelToNotify": 0,
+    "NotificationType": 2,
+    "NotifyMethod": "import-finished",
+    "EnablePersistence": true,
+    "IsBuiltIn": true,
+    "Scope": 1,
+    "Description": "An import finished, or failed. Sent to the user who started the import, also when that user has left the page.",
+    "Importance": 2,
+    "Kind": 1,
+    "SourceService": "blocks-os",
+    "ConsumerAppRecommendation": "Listen on \"import-finished\" on the Notifier hub. The payload carries the job id, area, kind and status.",
+    "ConsumerAppNote": "Portal only: sent when an export or import is started from the Blocks console.",
+    "LiveEnabled": true,
+    "PushEnabled": false
   }
 ]

@@ -1,6 +1,5 @@
 import { API_BASES } from "@/modules/logic/constants/endpoint.constant";
 
-
 const WORKFLOW_SUBPATH = "/Workflow";
 
 export const WORKFLOW_ENDPOINTS = {
@@ -27,9 +26,8 @@ export const WORKFLOW_ENDPOINTS = {
   STEP_EXECUTE: `${API_BASES.WORKFLOW}${WORKFLOW_SUBPATH}/StepExecute`,
   TRIGGER_LISTENER: `${API_BASES.WORKFLOW}${WORKFLOW_SUBPATH}/TriggerListener`,
   MANUAL_RUN: `${API_BASES.WORKFLOW}${WORKFLOW_SUBPATH}/ManualRun`,
-  IMPORT: `${API_BASES.WORKFLOW}${WORKFLOW_SUBPATH}/Import`,
-} as const;
-
-export const STORAGE_ENDPOINTS = {
-  GET_PRESIGNED_URL: `${API_BASES.WORKFLOW}/Storage/GetPreSignedUrlForUpload`,
+  EXPORT: `${API_BASES.WORKFLOW}${WORKFLOW_SUBPATH}/Export`,
+  IMPORT_READ: `${API_BASES.WORKFLOW}${WORKFLOW_SUBPATH}/ImportRead`,
+  IMPORT_PREVIEW: `${API_BASES.WORKFLOW}${WORKFLOW_SUBPATH}/ImportPreview`,
+  IMPORT_APPLY: `${API_BASES.WORKFLOW}${WORKFLOW_SUBPATH}/ImportApply`,
 } as const;

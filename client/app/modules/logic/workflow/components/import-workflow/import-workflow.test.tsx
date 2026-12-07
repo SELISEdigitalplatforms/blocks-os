@@ -1,45 +1,28 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-const hook = vi.hoisted(() => ({ importWorkflow: vi.fn(), isImporting: false }));
-vi.mock("@/modules/logic/workflow/hooks/use-import-workflow", () => ({
-  useImportWorkflow: () => hook,
+vi.mock("@/modules/logic/workflow/components/workflow-import-dialog", () => ({
+  WorkflowImportDialog: ({ open }: { open: boolean }) =>
+    open ? <div role="dialog">import dialog</div> : null,
 }));
 
 import { ImportWorkflow } from "@/modules/logic/workflow/components/import-workflow/import-workflow";
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  hook.isImporting = false;
-});
-
-const fileInput = (container: HTMLElement) =>
-  container.querySelector('input[type="file"]') as HTMLInputElement;
-
 describe("ImportWorkflow", () => {
-  it("renders a JSON-restricted file input and an Import button (H4)", () => {
-    const { container } = render(<ImportWorkflow />);
+  it("renders an Import button and no dialog until it is clicked", () => {
+    render(<ImportWorkflow />);
     expect(screen.getByRole("button", { name: /import/i })).toBeTruthy();
-    expect(fileInput(container).accept).toBe("application/json,.json");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("passes the selected file to the import orchestration (H5)", () => {
-    const { container } = render(<ImportWorkflow />);
-    const file = new File(["{}"], "wf.json", { type: "application/json" });
-    fireEvent.change(fileInput(container), { target: { files: [file] } });
-    expect(hook.importWorkflow).toHaveBeenCalledWith(file);
+  it("opens the import dialog", () => {
+    render(<ImportWorkflow />);
+    fireEvent.click(screen.getByRole("button", { name: /import/i }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
-  it("does nothing when the picker is dismissed with no file", () => {
-    const { container } = render(<ImportWorkflow />);
-    fireEvent.change(fileInput(container), { target: { files: [] } });
-    expect(hook.importWorkflow).not.toHaveBeenCalled();
-  });
-
-  it("disables the control while an import is in flight (C9)", () => {
-    hook.isImporting = true;
-    const { container } = render(<ImportWorkflow />);
-    expect(screen.getByRole("button", { name: /import/i })).toHaveProperty("disabled", true);
-    expect(fileInput(container).disabled).toBe(true);
+  it("uses the given label", () => {
+    render(<ImportWorkflow label="Import a file" hideLabelOnMobile={false} />);
+    expect(screen.getByRole("button", { name: "Import a file" })).toBeTruthy();
   });
 });

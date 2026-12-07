@@ -30,6 +30,7 @@
   </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/Blocks.DataAccess/Blocks.DataAccess.csproj" />
+    <Project Path="src/Shared/Blocks.DataTransfer/Blocks.DataTransfer.csproj" />
     <Project Path="src/Shared/Blocks.Distributed/Blocks.Distributed.csproj" />
     <Project Path="src/Shared/Blocks.Hosting/Blocks.Hosting.csproj" />
     <Project Path="src/Shared/Blocks.Lmt/Blocks.Lmt.csproj" />

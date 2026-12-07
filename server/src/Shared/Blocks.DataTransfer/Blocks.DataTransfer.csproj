@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The shared transfer toolkit of story #258 (S1, #282): envelope, secrets, redaction and diff,
+    with no business logic. ASP.NET Core for IFormFile and the MVC filters. It must not reference a domain service,
+    a storage project or a host: Workflow and Scheduler reference it, and Blocks.Lmt never does.
+  -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+    <ProjectReference Include="..\Blocks.Lmt\Blocks.Lmt.csproj" />
+    <ProjectReference Include="..\Blocks.Secrets\Blocks.Secrets.csproj" />
+    <!-- Transfer jobs (#283): export files in project storage, the two built-in notifications, the job store. -->
+    <ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" />
+    <ProjectReference Include="..\Blocks.Notifications\Blocks.Notifications.csproj" />
+    <PackageReference Include="MongoDB.Driver" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Shared.Tests" />
+  </ItemGroup>
+
+</Project>

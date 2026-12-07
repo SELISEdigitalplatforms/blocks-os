@@ -10,6 +10,9 @@ import { e2eBaseUrl } from "../../support/env";
  *   - populated TanStack table with Name / Cron Expression / Start date /
  *     End date / Status columns and a per-row action menu (Open / Edit /
  *     Delete). The Delete menu item opens the shared DeleteScheduleDialog.
+ *
+ * Title row (every state, story #258 S4): Import, Export all / Export selected (n). Populated rows start with a "Select {name}" checkbox (Radix: a button with
+ * role="checkbox"), plus "Select all on this page" in the header.
  */
 export class SchedulesListPage {
   constructor(private readonly page: Page) {}
@@ -48,7 +51,10 @@ export class SchedulesListPage {
    * skeleton rows (rendered under the same column headers) have no link.
    */
   get loadedDataRow(): Locator {
-    return this.page.getByRole("row").filter({ has: this.page.getByRole("link") }).first();
+    return this.page
+      .getByRole("row")
+      .filter({ has: this.page.getByRole("link") })
+      .first();
   }
 
   /**
@@ -78,6 +84,21 @@ export class SchedulesListPage {
     await expect(this.page.getByRole("columnheader", { name: "Start date" })).toBeVisible();
     await expect(this.page.getByRole("columnheader", { name: "End date" })).toBeVisible();
     await expect(this.page.getByRole("columnheader", { name: "Status" })).toBeVisible();
+  }
+
+  // ---- Transfer (title row + row selection) --------------------------------
+
+  get importButton(): Locator {
+    return this.page.getByRole("button", { name: "Import", exact: true });
+  }
+
+  /** "Export all" without a selection, "Export selected (n)" with n selected rows. */
+  get exportButton(): Locator {
+    return this.page.getByRole("button", { name: /^Export (all|selected \(\d+\))$/ });
+  }
+
+  rowCheckbox(name: string): Locator {
+    return this.page.getByRole("checkbox", { name: `Select ${name}`, exact: true });
   }
 
   // ---- Search --------------------------------------------------------------
@@ -117,9 +138,9 @@ export class SchedulesListPage {
     return this.page.getByRole("row").nth(1);
   }
 
-  /** Trigger button (EllipsisVertical icon) inside a row. */
+  /** Trigger button (EllipsisVertical icon) inside a row; the selection checkbox is a button too. */
   rowMenuTrigger(row: Locator): Locator {
-    return row.locator("button").first();
+    return row.locator("button:not([role='checkbox'])").first();
   }
 
   /**
@@ -143,9 +164,9 @@ export class SchedulesListPage {
     await this.page.getByRole("menuitem", { name }).click({ force: true });
   }
 
-  /** Read the name cell of the first data row. */
+  /** Read the name of the first data row (its link; the first cell is the selection checkbox). */
   async firstRowName(): Promise<string> {
-    return (await this.firstDataRow.locator("td").first().innerText()).trim();
+    return (await this.firstDataRow.getByRole("link").first().innerText()).trim();
   }
 
   async hasFirstRow(): Promise<boolean> {

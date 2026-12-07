@@ -6,20 +6,38 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { ReactFlowProvider } from "@xyflow/react";
 import { TooltipProvider } from "@/components/ui-kits/tooltip/tooltip";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { WorkflowStoreProvider, useWorkflowStoreApi, type WorkflowStore } from "@/modules/logic/workflow/store";
+import {
+  WorkflowStoreProvider,
+  useWorkflowStoreApi,
+  type WorkflowStore,
+} from "@/modules/logic/workflow/store";
 
-vi.mock("@/hooks/use-toast", () => ({ showErrorToast: vi.fn(), showSuccessToast: vi.fn(), showInfoToast: vi.fn() }));
+vi.mock("@/hooks/use-toast", () => ({
+  showErrorToast: vi.fn(),
+  showSuccessToast: vi.fn(),
+  showInfoToast: vi.fn(),
+}));
 const svc = vi.hoisted(() => ({
   getWorkflowById: vi.fn(),
   getLastSuccessfulExecution: vi.fn().mockResolvedValue(null),
   updateWorkflow: vi.fn().mockResolvedValue({ isSuccess: true }),
 }));
 vi.mock("@/modules/logic/workflow/services/workflow.service", () => ({ workflowService: svc }));
-vi.mock("@/modules/logic/workflow/hooks/use-export-workflow", () => ({ useExportWorkflow: () => ({ exportWorkflow: vi.fn(), isExporting: false }) }));
-vi.mock("@/modules/logic/workflow/components/workflow-editor", () => ({ WorkflowEditor: () => null }));
-vi.mock("@/modules/logic/workflow/components/workflow-version", () => ({ WorkflowVersions: () => null }));
-vi.mock("@/modules/logic/workflow/components/publish-workflow-action", () => ({ PublishWorkflowAction: () => null }));
-vi.mock("@/modules/logic/workflow/components/workflow-execution", () => ({ WorkflowExecutions: () => null }));
+vi.mock("@/modules/logic/workflow/hooks/use-workflow-transfer", () => ({
+  useWorkflowExport: () => ({ startExport: vi.fn(), pendingSelection: undefined }),
+}));
+vi.mock("@/modules/logic/workflow/components/workflow-editor", () => ({
+  WorkflowEditor: () => null,
+}));
+vi.mock("@/modules/logic/workflow/components/workflow-version", () => ({
+  WorkflowVersions: () => null,
+}));
+vi.mock("@/modules/logic/workflow/components/publish-workflow-action", () => ({
+  PublishWorkflowAction: () => null,
+}));
+vi.mock("@/modules/logic/workflow/components/workflow-execution", () => ({
+  WorkflowExecutions: () => null,
+}));
 
 import { WorkflowDetailsContent } from "@/modules/logic/workflow/pages/workflow-details/workflow-details";
 
@@ -41,7 +59,15 @@ const switchNode = (handleLabel: string) => ({
 });
 const serverCopy = (handleLabel: string, lastUpdatedDate = "2026-10-22T01:00:00Z") => ({
   isSuccess: true,
-  data: { itemId: "wf1", name: "Flow", nodes: [switchNode(handleLabel)], edges: [], isDirty: false, isPublished: false, lastUpdatedDate },
+  data: {
+    itemId: "wf1",
+    name: "Flow",
+    nodes: [switchNode(handleLabel)],
+    edges: [],
+    isDirty: false,
+    isPublished: false,
+    lastUpdatedDate,
+  },
 });
 
 const held: { store?: WorkflowStore } = {};
@@ -55,7 +81,9 @@ const Probe = () => {
 const store = { getState: () => held.store!.getState() };
 
 const renderPage = () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } });
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+  });
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={["/p1/app/workflow/wf1"]}>
@@ -80,13 +108,18 @@ const renderPage = () => {
   return qc;
 };
 
-const label = () => (store.getState().nodesMap.s1.parameters as { rules: { handleLabel: string }[] }).rules[0].handleLabel;
+const label = () =>
+  (store.getState().nodesMap.s1.parameters as { rules: { handleLabel: string }[] }).rules[0]
+    .handleLabel;
 const rename = (text: string) =>
   act(() => {
     const node = store.getState().nodesMap.s1;
     const parameters = node.parameters as { rules: object[] };
     store.getState().selectNode(node);
-    store.getState().updateNodeParameters("s1", { ...parameters, rules: [{ ...(parameters.rules[0] as object), handleLabel: text }] });
+    store.getState().updateNodeParameters("s1", {
+      ...parameters,
+      rules: [{ ...(parameters.rules[0] as object), handleLabel: text }],
+    });
   });
 
 beforeEach(() => vi.clearAllMocks());
@@ -109,12 +142,17 @@ describe("WorkflowDetails reload", () => {
     expect(label()).toBe("Test");
     expect(store.getState().hasUnsavedChanges).toBe(true);
     // The inspector's copy and the store's copy agree.
-    expect((store.getState().selectedNode?.parameters as { rules: { handleLabel: string }[] }).rules[0].handleLabel).toBe("Test");
+    expect(
+      (store.getState().selectedNode?.parameters as { rules: { handleLabel: string }[] }).rules[0]
+        .handleLabel,
+    ).toBe("Test");
 
     svc.getWorkflowById.mockResolvedValue(serverCopy("Test", "2026-10-22T01:06:00Z"));
     await userEvent.setup().click(screen.getByRole("button", { name: /Save/ }));
     await waitFor(() => expect(svc.updateWorkflow).toHaveBeenCalledTimes(1));
-    const sent = svc.updateWorkflow.mock.calls[0][0] as { nodes: { parameters: { rules: { handleLabel: string }[] } }[] };
+    const sent = svc.updateWorkflow.mock.calls[0][0] as {
+      nodes: { parameters: { rules: { handleLabel: string }[] } }[];
+    };
     expect(sent.nodes[0].parameters.rules[0].handleLabel).toBe("Test");
     await waitFor(() => expect(store.getState().hasUnsavedChanges).toBe(false));
     expect(label()).toBe("Test");
@@ -127,7 +165,9 @@ describe("WorkflowDetails reload", () => {
 
     rename("First");
     let finishSave: (v: unknown) => void = () => {};
-    svc.updateWorkflow.mockImplementationOnce(() => new Promise((resolve) => (finishSave = resolve)));
+    svc.updateWorkflow.mockImplementationOnce(
+      () => new Promise((resolve) => (finishSave = resolve)),
+    );
     svc.getWorkflowById.mockResolvedValue(serverCopy("First", "2026-10-22T01:05:00Z"));
     await userEvent.setup().click(screen.getByRole("button", { name: /Save/ }));
     await waitFor(() => expect(svc.updateWorkflow).toHaveBeenCalledTimes(1));

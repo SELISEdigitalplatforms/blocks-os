@@ -28,6 +28,8 @@
     <!-- The leader lease, the config-changed signal and the Azure OpenAI cap (design 8, 9.2). -->
     <ProjectReference Include="..\..\..\Shared\Blocks.Distributed\Blocks.Distributed.csproj" />
     <ProjectReference Include="..\..\..\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />
+    <!-- The shared import and export helper (story #258); the transfer job consumer runs in the logic part. -->
+    <ProjectReference Include="..\..\..\Shared\Blocks.DataTransfer\Blocks.DataTransfer.csproj" />
     <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
     <ProjectReference Include="..\..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
   </ItemGroup>
@@ -35,6 +37,8 @@
   <ItemGroup>
     <!-- One source for the Api and the localization part: the Azure OpenAI cap over IDistributedSemaphore (design §8). -->
     <Compile Include="..\..\Api\Composition\Localization\DistributedAssistantConcurrencyGate.cs" Link="Services\Localization\DistributedAssistantConcurrencyGate.cs" />
+    <!-- One source for the Api (preview) and the logic part (apply job): the workflow import's target lookups (story #258). -->
+    <Compile Include="..\..\Api\Composition\Logic\WorkflowImportTargetReader.cs" Link="Services\Logic\WorkflowImportTargetReader.cs" />
   </ItemGroup>
 
   <ItemGroup>

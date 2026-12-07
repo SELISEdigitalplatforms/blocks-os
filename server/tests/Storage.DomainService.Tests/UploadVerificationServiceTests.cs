@@ -99,6 +99,33 @@ public class UploadVerificationServiceTests
     }
 
     [Fact]
+    public async Task VerifyAsync_EmptyJsonLinesCandidate_IsVerifiedWithoutReadingBytes()
+    {
+        var version = NewVersion();
+        version.StorageKey = QuarantineKey;
+        SetUpHappyPathCandidate("Verification/", new StorageObjectMetadata { SizeInBytes = 0 });
+
+        var result = await _sut.VerifyAsync(_storageService.Object, DefaultConfiguration(), version, UploadSessionId, "logs.jsonl");
+
+        result.IsVerified.Should().BeTrue();
+        _storageService.Verify(s => s.ReadCandidateInitialBytesAsync(It.IsAny<string>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task VerifyAsync_EmptyPdfCandidate_IsStillRejectedOnType()
+    {
+        var version = NewVersion();
+        version.StorageKey = QuarantineKey;
+        SetUpHappyPathCandidate("Verification/", new StorageObjectMetadata { SizeInBytes = 0 });
+
+        var result = await _sut.VerifyAsync(_storageService.Object, DefaultConfiguration(), version, UploadSessionId, FileName);
+
+        result.IsVerified.Should().BeFalse();
+        result.RejectionReason.Should().Be("real_file_type_does_not_match_extension");
+        _storageService.Verify(s => s.ReadCandidateInitialBytesAsync(It.IsAny<string>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
     public async Task VerifyAsync_ActualSizeDiffersFromDeclaredSize_Rejects()
     {
         var version = NewVersion(new FileVersionOptions { ItemId = "version-1", ExpectedSizeInBytes = 100 });

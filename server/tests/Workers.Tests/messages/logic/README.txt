@@ -17,3 +17,6 @@ Three more files are NOT from the cut-off types: FunctionDeployFinished.json, Fu
 FunctionTenantMinutes.json are the bodies the blocks-functions service sends on the queue
 blocks_logic_function_service_events (contract: blocks-functions packages/contracts/src/fnsys.ts, written 2026-12-06),
 with every optional field set. They keep the contract's JSON and the Genesis type names honest.
+
+DataTransferJobMessage.json is NOT from a cut-off type either: the shared data transfer job message (story #258, new in
+2026-12) has no old sender. It is the body the Api sends on blocks_logic_data_transfer_listener: the job id only.

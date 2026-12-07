@@ -10,6 +10,7 @@ using Scheduler.DomainService.Models;
 using Scheduler.DomainService.Repositories;
 using Scheduler.DomainService.Utils;
 using Blocks.Genesis.Entities.Logic;
+using Configuration.DomainService.Organizations;
 
 namespace Scheduler.DomainService.Services
 {
@@ -23,13 +24,17 @@ namespace Scheduler.DomainService.Services
         private readonly ILogger<ScheduleService> _logger;
         private readonly IBuiltInNotificationSender? _builtIn;
         private readonly TimeProvider _timeProvider;
+        private readonly IOrganizationReader? _organizations;
 
+        /// <param name="organizationReader">Checks a non-default <c>OrganizationId</c> on create; without it such an id is refused.</param>
         public ScheduleService(IScheduleRepository scheduleRepository,
                                IMessageClient messageClient,
                                ILogger<ScheduleService> logger,
                                IBuiltInNotificationSender? builtInNotifications = null,
-                               TimeProvider? timeProvider = null)
+                               TimeProvider? timeProvider = null,
+                               IOrganizationReader? organizationReader = null)
         {
+            _organizations = organizationReader;
             _builtIn = builtInNotifications;
             _timeProvider = timeProvider ?? TimeProvider.System;
             _scheduleRepository = scheduleRepository;
@@ -48,6 +53,16 @@ namespace Scheduler.DomainService.Services
             {
                 return CreateMutationErrorResponse(ValidationFailed, ScheduleTimeZones.InvalidMessage);
             }
+            if (string.IsNullOrWhiteSpace(request.Name))
+            {
+                return CreateMutationErrorResponse(ValidationFailed, "Name is required");
+            }
+            var organizationId = OrganizationIds.Normalize(request.OrganizationId).Trim();
+            if (organizationId != OrganizationIds.Default
+                && (_organizations is null || !await _organizations.ExistsEnabledAsync(organizationId).ConfigureAwait(false)))
+            {
+                return CreateMutationErrorResponse("organization_not_found", "Organization was not found");
+            }
             var schedule = new Schedule
             {
                 TimeZone = timeZone,
@@ -58,11 +73,14 @@ namespace Scheduler.DomainService.Services
                 CronExpression = request.CronExpression,
                 StartDate = request.StartDate,
                 EndDate = request.EndDate,
-                IsActive = true,
+                IsActive = request.IsActive,
                 Kind = ScheduleKind.Application,
                 TriggerType = ScheduleTriggerType.Webhook,
                 Webhook = request.Webhook,
                 Queue = null,
+                OrganizationId = organizationId,
+                Tags = request.Tags?.ToList() ?? [],
+                Language = request.Language,
                 CreatedBy = BlocksContext.GetContext()?.UserId ?? "",
                 CreatedDate = DateTime.UtcNow,
             };
@@ -82,6 +100,11 @@ namespace Scheduler.DomainService.Services
                 _logger.LogError(ex, "Failed to create schedule in the repository.");
                 return CreateMutationErrorResponse("create_failed", "Failed to create schedule");
             }
+            // A new inactive schedule has no job, and the registry would only remove one: activating it (Update) queues it.
+            if (!schedule.IsActive)
+            {
+                return CreateMutationSuccessResponse(schedule.ItemId);
+            }
             try
             {
                 await EnqueueScheduleJobUpsertedAsync(schedule.ItemId);
@@ -93,7 +116,10 @@ namespace Scheduler.DomainService.Services
                 // Todo
                 // remove schedule from repository if enqueue fails
                 _logger.LogError(ex, "Failed to enqueue schedule {ItemId} for registration.", schedule.ItemId);
-                return CreateMutationErrorResponse("enqueue_failed", "Failed to register schedule");
+                // The schedule is saved: its id goes back with the error.
+                var failed = CreateMutationErrorResponse("enqueue_failed", "Failed to register schedule");
+                failed.ItemId = schedule.ItemId;
+                return failed;
             }
 
         }
