@@ -206,7 +206,10 @@ namespace Shared.Tests.DataAccess
 
             // Eight since blocks-os#735 and #736 added os-email-template-copy-finished and -delete-finished (SPEC33 H6, SPEC34 H5).
             // Fifteen since logic's seven names joined the class in Phase 5 (stage B1).
-            names.Should().HaveCount(15).And.OnlyHaveUniqueItems().And.OnlyContain(n => n.StartsWith("os-") || n.StartsWith("logic-"));
+            // Seventeen since story #258 added the shared export-finished and import-finished (no area prefix).
+            string[] transferNames = ["export-finished", "import-finished"];
+            names.Should().HaveCount(17).And.OnlyHaveUniqueItems()
+                .And.OnlyContain(n => n.StartsWith("os-") || n.StartsWith("logic-") || transferNames.Contains(n));
             names.Should().OnlyContain(n => !RetiredNotificationNames.Contains(n));
         }
     }
