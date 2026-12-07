@@ -16,18 +16,6 @@ import { CopyableSnippet } from "@/modules/localization/components/shared/copyab
 
 const MODULE = "localization.tools";
 
-/**
- * Drops trailing slashes without a regex. `/\/+$/` is an anchored repeat, so a long run of
- * slashes that fails to match backtracks quadratically.
- */
-function trimTrailingSlashes(value: string): string {
-  let end = value.length;
-  while (end > 0 && value[end - 1] === "/") {
-    end--;
-  }
-  return value.slice(0, end);
-}
-
 const renderBold = (text: string) =>
   renderRichText(text, {
     b: (children) => <strong className="font-medium text-foreground">{children}</strong>,
@@ -39,8 +27,6 @@ export const ExtensionGuides = () => {
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const apiBaseUrl = getRuntimeEnv("BLOCKS_PUBLIC_API_BASE_URL");
   const blocksKey = getRuntimeEnv("BLOCKS_X_BLOCKS_KEY");
-  // Localization is served by the os host, whose page carries the runtime configuration.
-  const localizationBaseUrl = getRuntimeEnv("BLOCKS_OS_BASE_URL");
   const extensionConfig = JSON.stringify(
     {
       BLOCKS_PUBLIC_API_BASE_URL: apiBaseUrl,
@@ -49,9 +35,6 @@ export const ExtensionGuides = () => {
     null,
     2,
   );
-  const runtimeConfigCommand = localizationBaseUrl
-    ? `curl ${trimTrailingSlashes(localizationBaseUrl)}`
-    : "";
 
   useEffect(() => {
     if (!copiedField) return;
@@ -196,22 +179,6 @@ export const ExtensionGuides = () => {
               id="v4-blocks-key"
               label="X-Blocks-Key"
               value={blocksKey}
-              copiedField={copiedField}
-              onCopy={copyToClipboard}
-            />
-          </div>
-        </div>
-
-        <div className="mt-5 rounded-lg border p-4 sm:p-5">
-          <h3 className="font-semibold">{t("EXTENSION_GUIDES.CURL_TITLE")}</h3>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            {renderBold(t("EXTENSION_GUIDES.CURL_DESCRIPTION"))}
-          </p>
-          <div className="mt-3">
-            <CopyableSnippet
-              id="runtime-config-curl"
-              label={t("EXTENSION_GUIDES.TERMINAL_COMMAND_LABEL")}
-              value={runtimeConfigCommand}
               copiedField={copiedField}
               onCopy={copyToClipboard}
             />

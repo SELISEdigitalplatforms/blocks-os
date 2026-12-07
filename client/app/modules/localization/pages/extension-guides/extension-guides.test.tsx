@@ -27,9 +27,6 @@ describe("ExtensionGuides", () => {
       if (key === "BLOCKS_X_BLOCKS_KEY") {
         return "runtime-blocks-key";
       }
-      if (key === "BLOCKS_OS_BASE_URL") {
-        return "https://os.example.com/";
-      }
       return "";
     });
   });
@@ -43,15 +40,22 @@ describe("ExtensionGuides", () => {
     expect(getRuntimeEnvMock).toHaveBeenCalledWith("BLOCKS_X_BLOCKS_KEY");
   });
 
-  it("provides copyable JSON and curl alternatives from runtime configuration", () => {
+  it("provides copyable JSON from runtime configuration", () => {
     render(<ExtensionGuides />);
 
     expect(
       screen.getByText(/"BLOCKS_PUBLIC_API_BASE_URL": "https:\/\/runtime-api\.example\.com"/),
     ).toBeTruthy();
     expect(screen.getByText(/"BLOCKS_X_BLOCKS_KEY": "runtime-blocks-key"/)).toBeTruthy();
-    expect(screen.getByText("curl https://os.example.com")).toBeTruthy();
-    expect(getRuntimeEnvMock).toHaveBeenCalledWith("BLOCKS_OS_BASE_URL");
+  });
+
+  it("does not show the curl runtime configuration card", () => {
+    render(<ExtensionGuides />);
+
+    expect(screen.queryByText("Get the runtime configuration with curl")).toBeNull();
+    expect(screen.queryByText(/^curl /)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy Terminal command" })).toBeNull();
+    expect(getRuntimeEnvMock).not.toHaveBeenCalledWith("BLOCKS_OS_BASE_URL");
   });
 
   it("offers a button to copy the Key Mode AI agent instructions", () => {
@@ -69,7 +73,6 @@ describe("ExtensionGuides copy to clipboard", () => {
     getRuntimeEnvMock.mockImplementation((key: string) => {
       if (key === "BLOCKS_PUBLIC_API_BASE_URL") return "https://runtime-api.example.com";
       if (key === "BLOCKS_X_BLOCKS_KEY") return "runtime-blocks-key";
-      if (key === "BLOCKS_OS_BASE_URL") return "https://os.example.com/";
       return "";
     });
   });
