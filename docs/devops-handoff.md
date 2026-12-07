@@ -533,7 +533,7 @@ blocks-functions repo (step 10, section `Functions:App`).
   a login that may only add to `fn:{t}:in` and `fn:{t}:changes`; required by Api and worker: there is no fallback to the
   Blocks Redis; empty = Actions and playground sends fail with 503, change signals are skipped and logged), `Npm:RegistryUrl`.
 - OS BE and the Function BE share nothing at run time: no HTTP, no bus, no Redis keys. The Function BE reads the OS
-  data (root `FunctionAppTenants`, the tenant workspace collections) read-only from Mongo (`docs/function-app.md`
+  data (`FunctionAppTenants` and the workspace collections, all in the tenant DB) read-only from Mongo (`docs/function-app.md`
   "What the Function BE reads").
 - A missing value does not stop startup. The feature that needs it answers 503 (or a clear error) when used.
 - Restart the Api and the worker after a change.

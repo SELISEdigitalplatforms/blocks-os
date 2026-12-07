@@ -49,7 +49,7 @@ runs, logs, monitor data and deploy history.
 
 | Data | Where | Fields |
 |---|---|---|
-| Function settings of a tenant | root DB `FunctionAppTenants`, `_id` = tenant id (C# property names, no camelCase) | `Config` (map), `SecretNames`, `PausedFunctions`, `WebSocketsEnabled` (absent = true), `WorkflowStepEnabled` (absent = true), `Plan` `{ Plan: free\|subscribed, MaxPods?, Size? { CpuRequest, CpuLimit, MemoryRequest, MemoryLimit } }` (absent = service defaults), `Version`, `Namespace`, `DeployedCommitId`, `PreviousCommitId`. Old fields (`RedisUser`, `MongoUser`, `MongoDatabase`, `LoginsIssuedAt`, `Runtime`) are no longer written |
+| Function settings of a tenant | tenant (project) DB `FunctionAppTenants`, `_id` = tenant id (C# property names, no camelCase) | `Config` (map), `SecretNames`, `PausedFunctions`, `WebSocketsEnabled` (absent = true), `WorkflowStepEnabled` (absent = true), `Plan` `{ Plan: free\|subscribed, MaxPods?, Size? { CpuRequest, CpuLimit, MemoryRequest, MemoryLimit } }` (absent = service defaults), `Version`, `Namespace`, `DeployedCommitId`, `PreviousCommitId`. Old fields (`RedisUser`, `MongoUser`, `MongoDatabase`, `LoginsIssuedAt`, `Runtime`) are no longer written |
 | Commits, files, lockfile of the next build | tenant DB `FunctionWorkspaceCommits`, `FunctionWorkspaceBlobs`, `FunctionWorkspaceHeads`, `FunctionAppLockfiles` (`_id` = tenant id, `Lockfile` text) | as OS writes them |
 | Tenant keys, domains, disabled, database | root `Tenants` (Genesis) | as Blocks writes them |
 
@@ -253,7 +253,7 @@ a version or an add. The console runs them against the Function BE (OS BE stores
 
 ## Stores
 
-Root DB: `FunctionAppTenants`.
+Tenant DB (the request's project, `IDbContextProvider.GetCollection`): `FunctionAppTenants`.
 Project's IAM (written by OS only for function permissions, see above): `Permissions`, role `Count` in `Roles`.
 Tenant DB: `FunctionWorkspaceBlobs`, `FunctionWorkspaceCommits`, `FunctionWorkspaceHeads`, `FunctionWorkingCopies`,
 `FunctionAppLockfiles`, `FunctionAppSavedRequests` and `FunctionAppAuditEvents` (OS audit, TTL 365 d on `ReceivedAt`).
