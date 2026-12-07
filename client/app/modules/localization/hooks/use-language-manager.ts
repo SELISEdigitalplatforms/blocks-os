@@ -485,7 +485,8 @@ export const usePrefetchModuleKeyCount = () => {
   return useCallback(
     (moduleId: string) => {
       if (!moduleId) return;
-      void queryClient.prefetchQuery(moduleKeyCountQuery(tenantId, moduleId));
+      // Reuses a count that is still fresh and fetches otherwise.
+      queryClient.query(moduleKeyCountQuery(tenantId, moduleId)).catch(noop);
     },
     [queryClient, tenantId],
   );
